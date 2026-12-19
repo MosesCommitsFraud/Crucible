@@ -447,3 +447,59 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     assert_eq!(git(&tree, &["log", "--oneline", "--branches"]).lines().count(), 1);
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let plain = app.thread;
+    let restore = async |app: &App, thread, to| soon(app.client.call(Call::Restore { thread, to })).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    app.send("say one").await;
+    app.turn(TurnState::Finished).await;
+    std::fs::write(tree.join("mine"), "before").unwrap();
+
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let turn = app.conversation().await.turns[1].id;
+    let start = Kept::Before { turn };
+    // The turn runs once its start was kept. From here on, everything counts as its change.
+    let name = format!("refs/crucible/{}/{turn}/start", app.thread);
+    soon(async {
+        while git(&root, &["for-each-ref", &name]).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    std::fs::write(tree.join("mine"), "after").unwrap();
+    std::fs::write(tree.join("new"), "").unwrap();
+    assert!(matches!(restore(&app, app.thread, start).await, Err(ClientError::Refused(_))));
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+
+    let call = Call::ChangesSince { thread: app.thread, since: start };
+    let Reply::Changes { changes: Some(changes) } = soon(app.client.call(call)).await.unwrap() else {
+        panic!("the start was kept")
+    };
+    assert!(changes.patch.contains("+after") && changes.patch.contains("b/new"), "{}", changes.patch);
+    // The user works in the project's folder, so nothing is put back there.
+    assert!(matches!(restore(&app, plain, start).await, Err(ClientError::Refused(_))));
+    let unknown = Kept::Before { turn: TurnId::new() };
+    assert!(matches!(restore(&app, app.thread, unknown).await, Err(ClientError::Refused(_))));
+
+    let Reply::Restored { before } = restore(&app, app.thread, start).await.unwrap() else { panic!() };
+    assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "before");
+    assert!(!tree.join("new").exists());
+    restore(&app, app.thread, before).await.unwrap();
+    assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
+    assert!(tree.join("new").exists());
+
+    app.send("say back").await;
+    app.turn(TurnState::Finished).await;
+    daemon.stop().await;
+}

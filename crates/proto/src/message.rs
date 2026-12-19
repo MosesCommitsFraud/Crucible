@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
-use crate::model::{Account, Changes, Command, Conversation, Event, Overview, Repository};
+use crate::model::{Account, Changes, Command, Conversation, Event, Kept, Overview, Repository};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -42,6 +42,17 @@ pub enum Call {
         thread: ThreadId,
         #[serde(default)]
         turn: Option<TurnId>,
+    },
+    /// How the files of a thread differ now from a state that was kept. Going back to it undoes this.
+    ChangesSince {
+        thread: ThreadId,
+        since: Kept,
+    },
+    /// Brings the files in the thread's own worktree back to a state that was kept. Its commits and the
+    /// conversation stay as they are, and so do ignored files. Refused while a thread works in there.
+    Restore {
+        thread: ThreadId,
+        to: Kept,
     },
     /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
     RemoveWorktree {
@@ -107,6 +118,10 @@ pub enum Reply {
     Changes {
         #[serde(default)]
         changes: Option<Changes>,
+    },
+    /// The files are back. How they were until now was kept as this.
+    Restored {
+        before: Kept,
     },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
@@ -176,6 +191,8 @@ mod tests {
             Call::Run { command: CommandId::new(), body },
             Call::Subscribe { after: Some(3) },
             Call::Accounts,
+            Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
+            Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,

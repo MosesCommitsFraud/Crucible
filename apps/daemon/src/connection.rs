@@ -101,6 +101,8 @@ async fn read(
             Call::Accounts => engine.accounts().await,
             Call::Repository { project } => engine.repository(project).await,
             Call::Changes { thread, turn } => engine.changes(thread, turn).await,
+            Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
+            Call::Restore { thread, to } => engine.restore(thread, to).await,
             Call::RemoveWorktree { thread, discard } => engine.remove_worktree(thread, discard).await,
             Call::Status => engine.status().await,
             Call::Logs { lines } => match logfile::tail(log, lines as usize) {

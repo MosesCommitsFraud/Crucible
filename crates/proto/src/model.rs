@@ -469,6 +469,16 @@ pub struct Capabilities {
     pub efforts: Vec<String>,
 }
 
+/// A state of a thread's files that the daemon kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kept", rename_all = "snake_case")]
+pub enum Kept {
+    /// Before this turn changed anything.
+    Before { turn: TurnId },
+    /// Before files were brought back to another state at this time.
+    Restored { at: Time },
+}
+
 /// What changed in a folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changes {

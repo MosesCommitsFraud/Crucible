@@ -5,6 +5,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_proto::{Content, Failure, FailureKind, Files, Found, FoundLine, Reason, Reply};
@@ -59,15 +60,19 @@ fn around(line: &str, words: &str) -> String {
 pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
     blocking(move || {
         let path = inside(&folder, &path)?;
-        let size = fs::metadata(&path).map_err(gone)?.len();
+        let known = fs::metadata(&path).map_err(gone)?;
+        let size = known.len();
         if size > LARGEST {
-            return Ok(Reply::File(Content::Large { bytes: size }));
+            // Not worth reading it only to know that.
+            let changed = known.modified().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
+            let version = format!("{size}-{}", changed.unwrap_or_default().as_nanos());
+            return Ok(Reply::File(Content::Large { bytes: size, version }));
         }
         let bytes = fs::read(&path).map_err(gone)?;
         let version = version(&bytes);
         Ok(Reply::File(match String::from_utf8(bytes) {
             Ok(text) if !text.contains('\0') => Content::Text { text, version },
-            _ => Content::Binary { bytes: size },
+            _ => Content::Binary { bytes: size, version },
         }))
     })
     .await
@@ -209,9 +214,14 @@ mod tests {
         fs::write(folder.path().join("zeros"), [0, 0]).unwrap();
         fs::write(folder.path().join("log"), vec![b'a'; LARGEST as usize + 1]).unwrap();
         let read = async |path: &str| read(folder.path().to_owned(), path.into()).await.unwrap();
-        assert_eq!(read("image").await, Reply::File(Content::Binary { bytes: 4 }));
-        assert_eq!(read("zeros").await, Reply::File(Content::Binary { bytes: 2 }));
-        assert_eq!(read("log").await, Reply::File(Content::Large { bytes: LARGEST + 1 }));
+        let kind = async |path| match read(path).await {
+            Reply::File(Content::Binary { bytes, version }) => (false, bytes, !version.is_empty()),
+            Reply::File(Content::Large { bytes, version }) => (true, bytes, !version.is_empty()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(kind("image").await, (false, 4, true));
+        assert_eq!(kind("zeros").await, (false, 2, true));
+        assert_eq!(kind("log").await, (true, LARGEST + 1, true));
     }
 
     #[tokio::test]

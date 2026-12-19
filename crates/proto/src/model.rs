@@ -214,10 +214,14 @@ pub enum Content {
     },
     Binary {
         bytes: u64,
+        #[serde(default)]
+        version: String,
     },
-    /// Too large to be shown.
+    /// Too large to be shown as text.
     Large {
         bytes: u64,
+        #[serde(default)]
+        version: String,
     },
 }
 

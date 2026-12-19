@@ -8,6 +8,7 @@ use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
 
 use crate::app::App;
+use crate::attach::is_image;
 use crate::reason::said;
 use crate::tabs::Tab;
 
@@ -22,6 +23,10 @@ const FILES: Access<App> = Access {
         if let Some(path) = app.opened_file() {
             let _ = tx.reveal_path(path);
         }
+    },
+    picture: |app, path, version| {
+        let path = Path::new(&app.thread()?.workdir).join(path);
+        if is_image(&path) { app.pictures.large(&path, version) } else { None }
     },
     quote: |app, Quote { path, lines: (first, last), text }, tx| {
         let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };

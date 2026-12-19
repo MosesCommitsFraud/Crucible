@@ -507,13 +507,17 @@ impl App {
         self.look_at_changes();
     }
 
-    /// Whether the changes are there to look for something.
-    pub fn finds_changes(&self) -> bool {
+    /// Whether there is something beside the chat that can be searched.
+    pub fn looks_beside(&self) -> bool {
         self.reviewing
-            && self.tab == Tab::Changes
+            && matches!(self.tab, Tab::Changes | Tab::Files)
             && self.open.is_some()
             && self.page.is_none()
             && self.palette.is_none()
+    }
+
+    pub fn find_beside(&mut self, tx: &mut Tx) {
+        if self.tab == Tab::Files { self.files.find(tx) } else { self.review.find(tx) }
     }
 
     pub fn choose_changes(&mut self, source: Source) {

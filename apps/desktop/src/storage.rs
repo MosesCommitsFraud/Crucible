@@ -1,5 +1,6 @@
 //! The settings page about build folders: what takes space, and deleting what is not needed.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, icon_button, working};
@@ -9,7 +10,7 @@ use crucible_proto::{
 };
 use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, el, row, spacer, text};
-use rune_kit::{Checkbox, Switch};
+use rune_kit::{Checkbox, SegmentedControl, Select, SelectOption, SelectState, Switch};
 
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -27,6 +28,15 @@ const LIMITS: [u64; 4] = [25, 50, 100, 0];
 const SETTLE: [u32; 4] = [3, 7, 30, 0];
 const CLEAN: [u32; 4] = [1, 3, 14, 0];
 const FORGET: [u32; 4] = [7, 30, 90, 0];
+
+/// What comes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    #[default]
+    Size,
+    /// The latest first.
+    Use,
+}
 
 /// What is known about the build folders.
 #[derive(Default)]
@@ -48,6 +58,10 @@ pub struct Storage {
     /// Paths of those the user wants to delete.
     pub chosen: BTreeSet<String>,
     pub asking: bool,
+    pub order: Order,
+    /// Only what belongs to this project is shown.
+    pub only: Option<ProjectId>,
+    projects: SelectState,
     /// Paths of those that are being deleted.
     pub deleting: BTreeSet<String>,
 }
@@ -66,8 +80,26 @@ impl Storage {
         }
     }
 
-    fn picked(&self) -> impl Iterator<Item = &BuildFolder> {
-        self.folders.iter().flatten().filter(|it| self.chosen.contains(&it.path))
+    /// Nothing that is hidden right now, because nobody sees that it would be deleted too.
+    pub fn picked(&self) -> impl Iterator<Item = &BuildFolder> {
+        self.shown().into_iter().filter(|it| self.chosen.contains(&it.path))
+    }
+
+    fn shown(&self) -> Vec<&BuildFolder> {
+        self.sorted(self.folders.iter().flatten(), |it| (it.project, it.bytes, it.used))
+    }
+
+    fn sorted<'a, T>(
+        &self,
+        all: impl Iterator<Item = &'a T>,
+        about: impl Fn(&T) -> (Option<ProjectId>, u64, Option<Time>),
+    ) -> Vec<&'a T> {
+        let mut shown: Vec<_> = all.filter(|it| self.only.is_none() || about(it).0 == self.only).collect();
+        match self.order {
+            Order::Size => shown.sort_by_key(|it| Reverse(about(it).1)),
+            Order::Use => shown.sort_by_key(|it| Reverse(about(it).2)),
+        }
+        shown
     }
 }
 
@@ -156,7 +188,9 @@ impl App {
     fn delete_chosen(&mut self) {
         self.storage.asking = false;
         let Some(link) = &self.link else { return };
-        for path in std::mem::take(&mut self.storage.chosen) {
+        let picked: Vec<_> = self.storage.picked().map(|it| it.path.clone()).collect();
+        for path in picked {
+            self.storage.chosen.remove(&path);
             link.clean_storage(path.clone());
             self.storage.deleting.insert(path);
         }
@@ -187,14 +221,15 @@ impl App {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Vec<El> {
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let note = |said: String| text(said).font(font::UI).color(theme.muted).wrap();
     let Some(folders) = &storage.folders else {
         let wait = row().key("wait").gap(8.0).center_y().child(working(look, theme.muted));
         return vec![wait.child(note(texts.measuring.into()))];
     };
-    let total: u64 = folders.iter().map(|it| it.bytes).sum();
+    let shown = storage.shown();
+    let total: u64 = shown.iter().map(|it| it.bytes).sum();
     let when = storage.measured.and_then(|it| overview::span(it, app.now));
     let when = when.map_or(texts.just_measured.to_owned(), |it| format!("{} {it}", texts.measured_before));
     let again = button(look, texts.measure, false, !storage.measuring, App::measure_storage).key("measure");
@@ -221,9 +256,11 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     let mut page = vec![note(texts.builds_detail.into()).key("detail").pb(16.0), head];
     if folders.is_empty() {
         page.push(note(texts.no_builds.into()).key("none"));
+    } else {
+        page.push(sorting(app, look, layer));
     }
-    let largest = folders.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
-    page.extend(folders.iter().map(|it| line(app, it, largest, look)));
+    let largest = shown.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
+    page.extend(shown.into_iter().map(|it| line(app, it, largest, look)));
     page.extend(worktrees(app, look));
     page.push(text(texts.warnings).key("warnings").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
@@ -266,10 +303,36 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     page
 }
 
+fn sorting(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    /// Instead of the id of a project.
+    const ALL: &str = "all";
+    let (texts, storage) = (look.texts, &app.storage);
+    let mut options = vec![SelectOption::new(ALL, texts.all_projects)];
+    options.extend(
+        overview::projects(app).into_iter().map(|it| SelectOption::new(it.id.to_string(), it.name.clone())),
+    );
+    let chosen = storage.only.map_or(ALL.to_owned(), |it| it.to_string());
+    let project = Select::options("only", options)
+        .label(texts.projects)
+        .current(Some(&chosen))
+        .open_state(&storage.projects, |app: &mut App| &mut app.storage.projects)
+        .on_choose(|app: &mut App, id, _| {
+            app.storage.only = app.state.projects.keys().copied().find(|it| it.to_string() == id);
+        })
+        .build(&look.theme.kit, layer);
+    let order = SegmentedControl::new(&[texts.by_size, texts.by_use], Some(storage.order as usize))
+        .key("order")
+        .label(texts.by_size)
+        .fit()
+        .on_pick(|app: &mut App, index, _| app.storage.order = [Order::Size, Order::Use][index])
+        .build(&look.theme.kit);
+    row().key("sorting").w_full().pb(8.0).gap(8.0).center_y().child(project).child(spacer()).child(order)
+}
+
 /// All of them, also without build folders.
 fn worktrees(app: &App, look: &Look) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let trees = &app.storage.worktrees;
+    let trees = app.storage.sorted(app.storage.worktrees.iter(), |it| (it.project, it.bytes, it.used));
     if trees.is_empty() {
         return Vec::new();
     }

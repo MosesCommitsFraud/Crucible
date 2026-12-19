@@ -125,6 +125,8 @@ texts! {
     start_empty: "Mit leeren Daten beginnen", "Start with empty data";
     start_empty_act: "Beginnen", "Start";
     start_empty_detail: "Projekte und Threads fehlen dann in Crucible. Ihre Ordner bleiben.", "Projects and threads are then missing from Crucible. Their folders stay.";
+    by_size: "Nach Größe", "By size";
+    by_use: "Zuletzt benutzt", "Last used";
     just_measured: "Gerade gemessen", "Measured just now";
     measured_before: "Gemessen vor", "Measured before";
     no_builds: "Keine Build-Ordner oder Pakete gefunden", "No build folders or packages found";

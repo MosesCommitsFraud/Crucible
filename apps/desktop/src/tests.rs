@@ -957,6 +957,29 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
 }
 
 #[test]
+fn only_what_is_shown_is_deleted() {
+    let mut window = Window::sized((1280.0, 2000.0), |app| *app = scene("storage"));
+    assert_eq!(window.rt.state.storage.picked().count(), 2);
+    let top = |window: &Window, path: &str| window.rect(path, |it| it.text.as_deref() == Some(path))[1];
+    let (large, small) = ("/data/worktrees/crucible-0/target", "/data/worktrees/website-1f2e3d4c/target");
+    assert!(top(&window, large) < top(&window, small));
+    let recent = window.rt.state.storage.folders.iter().flatten().max_by_key(|it| it.used).unwrap();
+    let recent = recent.path.clone();
+    assert!(top(&window, &recent) > top(&window, large));
+    window.rt.state.storage.order = crate::storage::Order::Use;
+    window.click("/only-trigger");
+    window.settle();
+    assert!(top(&window, &recent) < top(&window, large));
+
+    // What was left over belongs to no project, so it is not there with one.
+    let project = window.rt.state.state.projects.values().find(|it| it.name == "crucible").unwrap().id;
+    window.click(&format!("/only-option-{project}"));
+    window.settle();
+    assert!(!window.shows(small));
+    assert_eq!((window.rt.state.storage.picked().count(), window.rt.state.storage.chosen.len()), (1, 2));
+}
+
+#[test]
 fn a_build_folder_is_deleted_only_after_asking() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

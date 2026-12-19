@@ -48,7 +48,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     cx.zoom(app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
-    let theme = Theme::new(&app.colors(dark), dark, glass);
+    let theme = Theme::new(&app.colors(dark), dark, glass, app.settings.ligatures);
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();

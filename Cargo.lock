@@ -263,6 +263,7 @@ dependencies = [
  "crucible-client",
  "crucible-core",
  "crucible-diff",
+ "crucible-files",
  "crucible-kit",
  "crucible-proto",
  "crucible-terminal",
@@ -297,6 +298,18 @@ dependencies = [
  "fs4",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "crucible-files"
+version = "0.0.1"
+dependencies = [
+ "crucible-kit",
+ "crucible-proto",
+ "crucible-theme",
+ "rune",
+ "rune-kit",
+ "serde",
 ]
 
 [[package]]

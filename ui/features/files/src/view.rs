@@ -1,0 +1,257 @@
+use std::collections::HashSet;
+
+use crucible_kit::{Look, button, file_name, icon_button, split_path};
+use crucible_theme::{font, icons, size};
+use rune::{El, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune_kit::code_editor::CodeEditor;
+use rune_kit::syntax::lang_for_path;
+use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
+
+use crate::{Browser, CODE, Other, Text};
+
+/// With this much room the tree stays beside the file.
+const BOTH_FROM: f32 = 640.0;
+const TREE: f32 = 220.0;
+
+/// How the view finds its state within the window's, and what it cannot do by itself.
+pub struct Access<S> {
+    pub read: fn(&S) -> &Browser,
+    pub write: fn(&mut S) -> &mut Browser,
+    pub open: fn(&mut S, &str, &mut Tx),
+    pub save: fn(&mut S),
+    /// Opens the file with the program at this place, or with the usual one.
+    pub open_with: fn(&mut S, Option<usize>, &mut Tx),
+    /// Shows the file in its folder.
+    pub reveal: fn(&mut S, &mut Tx),
+    /// Says in the language of the app why a file cannot be read.
+    pub said: fn(&crucible_proto::Failure, &'static crucible_kit::Texts) -> String,
+}
+
+impl<S> Clone for Access<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Access<S> {}
+
+/// The tree and the open file, next to each other if there is room. `programs` can open a file too.
+pub fn browser<S: 'static>(
+    state: &S,
+    look: &Look,
+    access: Access<S>,
+    room: f32,
+    programs: &[&str],
+    layer: &mut Vec<El>,
+) -> El {
+    let browser = (access.read)(state);
+    let both = room >= BOTH_FROM;
+    let body = row().key("files").w_full().grow(1.0).min_h(0.0);
+    let Some(path) = browser.open.as_deref() else {
+        return body.child(tree(state, look, access).w_full());
+    };
+    let tree = both.then(|| {
+        let line = [0.0, 1.0, 0.0, 0.0];
+        tree(state, look, access).w(TREE).border_sides(line, look.theme.line)
+    });
+    let page = browser.texts.get(path);
+    let pane = col()
+        .key("file")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(bar(browser, path, page, look, access, both, programs, layer))
+        .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
+        .child(match (page, &browser.other) {
+            (Some(page), _) => code(path, page, look, access),
+            (None, Some(Other::Binary)) => note(look, look.texts.file_binary),
+            (None, Some(Other::Large)) => note(look, look.texts.file_large),
+            (None, Some(Other::Failed(failure))) => note(look, &(access.said)(failure, look.texts)),
+            (None, None) => note(look, look.texts.file_loading),
+        });
+    body.children(tree).child(pane)
+}
+
+fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
+    let (theme, texts, write) = (&look.theme, look.texts, access.write);
+    let browser = (access.read)(state);
+    let search = TextInput::new(&browser.search)
+        .plain()
+        .label(texts.find_file)
+        .placeholder(texts.find_file)
+        .width(None)
+        .on_edit(move |state: &mut S| &mut write(state).search)
+        .on_change(move |state: &mut S, _| write(state).plant())
+        .build(&theme.kit)
+        .key("field");
+    let search = row()
+        .key("find-file")
+        .w_full()
+        .h(size::HEADER)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .child(icon(&icons::SEARCH, size::ICON).color(theme.muted).a11y_hidden())
+        .child(search.grow(1.0).min_w(0.0));
+    let body = match &browser.files {
+        None => note(look, texts.files_loading),
+        Some(_) if browser.tree.is_empty() => note(look, texts.nothing_found),
+        Some(files) => {
+            let changed: HashSet<String> =
+                browser.texts.iter().filter(|it| it.1.changed()).map(|it| it.0.clone()).collect();
+            let dot = theme.text;
+            let mut style = TreeStyle::from_kit(&theme.kit)
+                .label(font::UI, theme.text, theme.text)
+                .chevron_colors(theme.muted, theme.muted)
+                .radius(size::CONTROL_RADIUS)
+                .hover(theme.raised)
+                .chevron_only_folders(true);
+            (style.row_height, style.selected) = (size::ROW, theme.raised);
+            let tree = Tree::new(
+                move |state: &S| &(access.read)(state).tree,
+                move |state: &mut S| &mut write(state).tree,
+                FileNode::label,
+            )
+            .name(texts.files_tab)
+            .row(move |node, row| {
+                let item = TreeItem::file(node, row);
+                if changed.contains(&node.path) { item.dot(dot) } else { item }
+            })
+            .style(style)
+            .open_on_click(true)
+            .on_open(move |state: &mut S, path, tx| (access.open)(state, path, tx))
+            .build(state, &theme.kit)
+            .grow(1.0)
+            .min_h(0.0);
+            let more = files.cut.then(|| {
+                row()
+                    .key("more")
+                    .w_full()
+                    .px(12.0)
+                    .py(8.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
+                    .child(text(texts.files_cut).font(font::SMALL).color(theme.muted).wrap())
+            });
+            col()
+                .key("list")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(col().key("tree").w_full().grow(1.0).min_h(0.0).px(6.0).child(tree))
+                .children(more)
+        }
+    };
+    col().key("all").h_full().min_h(0.0).child(search).child(body)
+}
+
+#[expect(clippy::too_many_arguments, reason = "each is a different thing to show")]
+fn bar<S: 'static>(
+    browser: &Browser,
+    path: &str,
+    page: Option<&Text>,
+    look: &Look,
+    access: Access<S>,
+    both: bool,
+    programs: &[&str],
+    layer: &mut Vec<El>,
+) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let back = (!both).then(|| {
+        icon_button(look, &icons::ARROW_LEFT, texts.all_files)
+            .key("back")
+            .on_press(move |state: &mut S| (access.write)(state).close())
+    });
+    let save = page.filter(|it| it.changed() && it.newer.is_none()).map(|it| {
+        let ready = it.saved.is_some() && it.saving.is_none();
+        button(look, texts.save, true, ready, move |state: &mut S| (access.save)(state)).key("save")
+    });
+    let menu = Menu::new("open-in")
+        .label(texts.open_in)
+        .trigger(icon_button(look, &icons::EXTERNAL_LINK, texts.open_in))
+        .open_state(&browser.menu, move |state: &mut S| &mut (access.write)(state).menu);
+    let menu = programs.iter().enumerate().fold(menu, |menu, (place, name)| {
+        let item = MenuItem::new(*name).key(format!("program-{place}"));
+        menu.item(item.on_select_tx(move |state: &mut S, tx| (access.open_with)(state, Some(place), tx)))
+    });
+    let menu = if programs.is_empty() { menu } else { menu.separator() };
+    let menu = menu
+        .item(
+            MenuItem::new(texts.usual_program)
+                .key("usual")
+                .on_select_tx(move |state: &mut S, tx| (access.open_with)(state, None, tx)),
+        )
+        .item(
+            MenuItem::new(texts.show_in_folder)
+                .key("reveal")
+                .on_select_tx(move |state: &mut S, tx| (access.reveal)(state, tx)),
+        )
+        .build(&theme.kit, layer);
+    row()
+        .key("file-bar")
+        .w_full()
+        .h(size::HEADER)
+        .pl(if both { 16.0 } else { 8.0 })
+        .pr(8.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .children(back)
+        .children(file_name(look, path))
+        .child(spacer())
+        .children(save)
+        .child(menu)
+}
+
+/// The file was changed by someone else too, and the user has to choose.
+fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let choose = move |mine| move |state: &mut S| (access.write)(state).settle(mine);
+    row()
+        .key("newer")
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(8.0)
+        .center_y()
+        .role("alert")
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.muted).a11y_hidden())
+        .child(text(texts.because_moved).font(font::UI).color(theme.text).wrap().grow(1.0).shrink())
+        .child(button(look, texts.take_theirs, false, true, choose(false)).key("theirs"))
+        .child(button(look, texts.keep_mine, false, true, choose(true)).key("mine"))
+}
+
+fn code<S: 'static>(path: &str, page: &Text, look: &Look, access: Access<S>) -> El {
+    let theme = &look.theme;
+    let write = access.write;
+    let editor = CodeEditor::new(&page.edit)
+        .plain()
+        .key(CODE)
+        .label(split_path(path).1)
+        .language_opt(lang_for_path(path).map(str::to_owned))
+        .syntax_theme(theme.syntax)
+        .style(font::CODE)
+        .reveal_caret_on_focus(true)
+        .on_edit_opt(move |state: &mut S| {
+            let browser = write(state);
+            browser.texts.get_mut(browser.open.as_ref()?).map(|it| &mut it.edit)
+        })
+        .build(&theme.kit);
+    col()
+        .key(format!("code-{path}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(editor)
+}
+
+fn note(look: &Look, words: &str) -> El {
+    col()
+        .key("note")
+        .w_full()
+        .grow(1.0)
+        .center()
+        .padding(24.0)
+        .child(text(words.to_owned()).font(font::UI).color(look.theme.muted).wrap())
+}

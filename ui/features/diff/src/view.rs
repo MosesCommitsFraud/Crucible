@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts, counts, file_name, icon_button, said_counts, spl
 use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
-use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
+use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow, LineKind};
 use rune_kit::{Menu, MenuItem};
 
 use crate::{Found, Review, Source, comments, find};
@@ -28,6 +28,8 @@ pub struct Access<S> {
     /// The files at these paths should be as they were before the changes shown, or only a section of the one
     /// file. A renamed file has two.
     pub discard: fn(&mut S, Vec<String>, Option<Section>),
+    /// Shows a file as a whole, at this line.
+    pub open_file: fn(&mut S, &str, Option<usize>, &mut Tx),
     /// The collected comments should go to the agent.
     pub send: fn(&mut S, &'static Texts),
 }
@@ -146,6 +148,14 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .children(file_name(&header, it.path()))
                 .child(spacer())
                 .children(counts(&header, it.additions(), it.deletions()))
+                .children(it.new_path.clone().map(|path| {
+                    let changed =
+                        it.hunks.iter().flat_map(|it| &it.lines).find(|it| it.kind != LineKind::Context);
+                    let line = changed.and_then(|it| it.new).map(|it| it as usize);
+                    icon_button(&header, &icons::EXTERNAL_LINK, texts.open_file).key("open-file").on_press(
+                        move |state: &mut S, tx: &mut Tx| (access.open_file)(state, &path, line, tx),
+                    )
+                }))
                 .children(can_discard.then(|| {
                     let paths: BTreeSet<String> = it.old_path.iter().chain(&it.new_path).cloned().collect();
                     let paths: Vec<String> = paths.into_iter().collect();

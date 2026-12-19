@@ -1,0 +1,192 @@
+//! The files of the open thread, as far as the daemon and other programs are needed for them.
+
+use std::path::{Path, PathBuf};
+
+use crucible_files::{Access, browser};
+use crucible_kit::Look;
+use crucible_proto::{Content, Failure, Files, Reason, ThreadId};
+use rune::{El, Tx};
+
+use crate::app::App;
+use crate::reason::said;
+use crate::tabs::Tab;
+
+const FILES: Access<App> = Access {
+    read: |app| &app.files,
+    write: |app| &mut app.files,
+    open: |app, path, tx| app.open_file(path, None, tx),
+    save: App::save_file,
+    open_with: App::open_with,
+    reveal: |app, tx| {
+        if let Some(path) = app.opened_file() {
+            let _ = tx.reveal_path(path);
+        }
+    },
+    said,
+};
+
+/// Another program that can show a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub name: &'static str,
+    path: PathBuf,
+}
+
+impl App {
+    /// Reads the tree and the open file again, if they are shown.
+    pub fn look_at_files(&mut self) {
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        if !self.reviewing || self.tab != Tab::Files {
+            return;
+        }
+        // Again after the answer, if it is already asked for.
+        if !self.listing.ask(thread) {
+            return;
+        }
+        link.files(thread);
+        if let Some(path) = self.files.opened() {
+            link.file(thread, path.to_owned());
+        }
+    }
+
+    pub fn files_listed(&mut self, thread: ThreadId, result: Result<Files, Failure>) {
+        let again = self.listing.answered(thread);
+        if self.open != Some(thread) {
+            return;
+        }
+        match result {
+            Ok(files) => self.files.list(files),
+            Err(problem) => self.problem = Some(problem),
+        }
+        if again {
+            self.look_at_files();
+        }
+    }
+
+    pub fn file_read(&mut self, thread: ThreadId, path: &str, content: Result<Content, Failure>) {
+        if self.open == Some(thread) {
+            self.files.read(path, content);
+        }
+    }
+
+    /// Shows a file of the open thread, from wherever it is mentioned.
+    pub fn open_file(&mut self, path: &str, line: Option<usize>, tx: &mut Tx) {
+        self.files.open(path, line, tx);
+        self.show_tab(Tab::Files, tx);
+        // The list may be on its way already, but this one is not.
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.file(thread, path.to_owned());
+        }
+    }
+
+    pub fn save_file(&mut self) {
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        if let Some(save) = self.files.save() {
+            link.save_file(thread, save);
+        }
+    }
+
+    pub fn file_saved(&mut self, thread: ThreadId, path: &str, result: Result<String, Failure>) {
+        if self.open != Some(thread) {
+            return;
+        }
+        self.files.saved(path, result.as_ref().ok());
+        // What was read in between may be older than what was written.
+        if let Some(link) = &self.link {
+            link.file(thread, path.to_owned());
+        }
+        if let Err(problem) = result.map_err(|it| (it.reason != Some(Reason::Moved)).then_some(it)) {
+            // The other case is shown above the file.
+            self.problem = problem.or(self.problem.take());
+        }
+    }
+
+    fn opened_file(&self) -> Option<PathBuf> {
+        Some(Path::new(&self.thread()?.workdir).join(self.files.opened()?))
+    }
+
+    fn open_with(&mut self, program: Option<usize>, tx: &mut Tx) {
+        let Some(path) = self.opened_file() else { return };
+        let _ = match program.and_then(|it| self.programs.get(it)) {
+            Some(program) => tx.open_paths_with(&program.path, [path]),
+            None => tx.open_path(path),
+        };
+    }
+}
+
+pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let programs: Vec<_> = app.programs.iter().map(|it| it.name).collect();
+    browser(app, look, FILES, app.workspace, &programs, layer)
+}
+
+/// The editors that are installed, where their installers put them.
+pub fn programs() -> Vec<Program> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let known = |name, places: &[PathBuf]| {
+        places.iter().find(|it| it.exists()).map(|path| Program { name, path: path.clone() })
+    };
+    EDITORS.iter().filter_map(|(name, file)| known(name, &places(file, &home))).collect()
+}
+
+#[cfg(target_os = "macos")]
+const EDITORS: &[(&str, &str)] = &[
+    ("Visual Studio Code", "Visual Studio Code.app"),
+    ("Cursor", "Cursor.app"),
+    ("Zed", "Zed.app"),
+    ("Sublime Text", "Sublime Text.app"),
+    ("Xcode", "Xcode.app"),
+];
+
+#[cfg(target_os = "macos")]
+fn places(app: &str, home: &Path) -> Vec<PathBuf> {
+    vec![Path::new("/Applications").join(app), home.join("Applications").join(app)]
+}
+
+#[cfg(windows)]
+const EDITORS: &[(&str, &str)] = &[
+    ("Visual Studio Code", r"Microsoft VS Code\Code.exe"),
+    ("Cursor", r"cursor\Cursor.exe"),
+    ("Zed", r"Zed\Zed.exe"),
+    ("Sublime Text", r"Sublime Text\sublime_text.exe"),
+];
+
+#[cfg(windows)]
+fn places(program: &str, home: &Path) -> Vec<PathBuf> {
+    let everyone = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let mine = home.join(r"AppData\Local\Programs");
+    everyone.into_iter().chain([mine]).map(|it| it.join(program)).collect()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+const EDITORS: &[(&str, &str)] =
+    &[("Visual Studio Code", "code"), ("Cursor", "cursor"), ("Zed", "zed"), ("Sublime Text", "subl")];
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn places(program: &str, _: &Path) -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).map(|it| it.join(program)).collect()
+}
+
+/// Asks for the same thing only once at a time.
+#[derive(Default)]
+pub struct Listing(Option<(ThreadId, bool)>);
+
+impl Listing {
+    /// Whether to ask now. Otherwise the answer says to ask again.
+    fn ask(&mut self, thread: ThreadId) -> bool {
+        match &mut self.0 {
+            Some((asked, again)) if *asked == thread => {
+                *again = true;
+                false
+            }
+            other => {
+                *other = Some((thread, false));
+                true
+            }
+        }
+    }
+
+    fn answered(&mut self, thread: ThreadId) -> bool {
+        self.0.take_if(|it| it.0 == thread).is_some_and(|it| it.1)
+    }
+}

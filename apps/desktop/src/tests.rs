@@ -23,6 +23,7 @@ use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
+use crate::tabs::Tab;
 use crate::themes::Choice;
 use crate::{demo, window};
 use crucible_theme::Named;
@@ -1155,7 +1156,11 @@ fn a_terminal_runs_beside_the_chat() {
 
         // It goes on while something else is shown.
         window.command('d');
-        assert!(window.rt.state.tab.is_none() && window.rt.state.reviewing && window.rt.state.pane.is_none());
+        assert!(
+            window.rt.state.tab == Tab::Changes
+                && window.rt.state.reviewing
+                && window.rt.state.pane.is_none()
+        );
         window.command('j');
         window.until(|app| on_screen(app, "\none\n"));
 
@@ -1165,7 +1170,7 @@ fn a_terminal_runs_beside_the_chat() {
         window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
         window.settle();
         assert!(window.rt.state.tab != first && !on_screen(&window.rt.state, "\none\n"));
-        let second = window.rt.state.tab.unwrap();
+        let Tab::Terminal(second) = window.rt.state.tab else { panic!("no second terminal") };
         window.click(&format!("/tab-{second}/close"));
         window.until(|app| app.terminals.len() == 1);
         assert_eq!(window.rt.state.tab, first);
@@ -1176,9 +1181,37 @@ fn a_terminal_runs_beside_the_chat() {
         window.press(Key::Text("exit".into()));
         window.press(Key::Enter);
         window.until(|app| app.terminals.is_empty());
-        assert!(window.rt.state.tab.is_none() && window.rt.state.reviewing);
+        assert!(window.rt.state.tab == Tab::Changes && window.rt.state.reviewing);
         assert_eq!(window.rt.state.problem, None);
     });
+}
+
+#[test]
+fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
+    let mut window = Window::new(|app| {
+        *app = scene("terminal");
+        let last = app.terminals.len() - 1;
+        app.terminals[0].title = "a title that is as long as a path".into();
+        app.tab = Tab::Terminal(app.terminals[last].id);
+    });
+    let in_view = |window: &mut Window| {
+        window.settle();
+        let Tab::Terminal(shown) = window.rt.state.tab else { panic!("no terminal") };
+        let close = format!("/tab-{shown}/close");
+        let [x, _, width, _] = window.rect("its button", |it| it.path.ends_with(&close));
+        let [left, _, room, _] = window.rect("the tabs", |it| it.path.ends_with("/tabs/list"));
+        assert!(left <= x && x + width <= left + room, "{x} is not in {left} and {room}");
+    };
+    in_view(&mut window);
+    window.rt.update(|app, _| {
+        app.terminals.last_mut().unwrap().title = "another title as long as a path".into();
+    });
+    in_view(&mut window);
+    // Also after the tabs were gone in between.
+    window.command('j');
+    window.settle();
+    window.command('j');
+    in_view(&mut window);
 }
 
 #[test]
@@ -1318,4 +1351,98 @@ fn the_system_tells_what_the_user_does_not_see() {
     asking.focused = false;
     asking.hear(Update::Event { seq: 20, event: Event::RequestOpened(request) }.into());
     assert_eq!(told.take()[0].why, Why::Permission);
+}
+
+#[test]
+fn files_are_read_changed_and_saved_beside_the_chat() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("src/one.rs");
+        std::fs::create_dir(folder.path().join("src")).unwrap();
+        std::fs::write(&file, "fn one() {}\n").unwrap();
+        std::fs::write(folder.path().join("two.bin"), [0, 1, 2]).unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        window.command('e');
+        window.until_shown("two.bin");
+        assert!(!window.shows("one.rs"), "folders start closed");
+
+        // A search opens the folder.
+        window.click("/find-file/field");
+        window.press(Key::Text("one".into()));
+        window.until_shown("one.rs");
+        assert!(!window.shows("two.bin"));
+        let [x, y, ..] =
+            window.rect("the file", |it| it.text.as_deref().is_some_and(|it| it.contains("one.rs")));
+        window.press_at(x + 4.0, y + 4.0);
+        window.until_shown("fn one() {}");
+
+        // What is typed is only in the window until it is saved.
+        let [x, y, ..] =
+            window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("fn one")));
+        window.press_at(x + 1.0, y + 4.0);
+        window.press(Key::Text("pub ".into()));
+        assert_eq!(window.rt.state.files.edits()["src/one.rs"].text, "pub fn one() {}\n");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "fn one() {}\n");
+        window.command('s');
+        window.until(|app| app.files.edits().is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "pub fn one() {}\n");
+
+        // Nothing that another program wrote is lost.
+        window.press(Key::Text("/* mine */ ".into()));
+        std::fs::write(&file, "theirs\n").unwrap();
+        window.command('s');
+        window.wait("choice", |it| it.rt.elements().iter().any(|it| it.path.ends_with("/newer/mine")));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
+        assert_eq!(window.rt.state.problem, None);
+        window.click("/newer/mine");
+        window.command('s');
+        window.until(|app| app.files.edits().is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "pub /* mine */ fn one() {}\n");
+
+        // Another file of another thread does not take it along.
+        window.press(Key::Text("half ".into()));
+        let thread = window.rt.state.open.unwrap();
+        window.rt.state.new_thread(None);
+        assert!(window.rt.state.files.edits().is_empty());
+        window.rt.state.open(thread);
+        assert_eq!(window.rt.state.files.edits().len(), 1);
+    });
+}
+
+#[test]
+fn the_chat_and_the_changes_lead_to_a_file() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.click("/open-file");
+    assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
+    assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Files);
+
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.click("/open-file");
+    assert!(window.rt.state.files.opened().is_some() && window.rt.state.tab == Tab::Files);
+}
+
+#[test]
+fn a_large_file_is_still_fast() {
+    let text: String =
+        (0..40_000).map(|it| format!("    let value_{it} = compute({it}); // a line\n")).collect();
+    let mut window = Window::new(|app| {
+        *app = scene("file");
+        let content = Content::Text { text, version: "9".into() };
+        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), Ok(content)));
+    });
+    window.settle();
+    let [x, y, ..] =
+        window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("value_0")));
+    window.press_at(x + 1.0, y + 4.0);
+    let start = Instant::now();
+    for _ in 0..20 {
+        window.press(Key::Text("x".into()));
+    }
+    let each = start.elapsed() / 20;
+    let edits = window.rt.state.files.edits();
+    assert!(edits["src/log/writer.rs"].text.contains(&"x".repeat(20)), "nothing was typed");
+    println!("each key: {each:?}");
+    assert!(each < Duration::from_millis(250), "each key takes {each:?}");
 }

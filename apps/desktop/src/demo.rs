@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crucible_client::Update;
 use crucible_diff::{Comment, touched};
+use crucible_files::Edit;
 use crucible_proto::*;
 use crucible_theme::Named;
 use rune::{ClipboardImage, PointerPress, TextEdit, Tx};
@@ -16,6 +17,7 @@ use crate::link::News;
 use crate::overview::Grouping;
 use crate::restore::GoingBack;
 use crate::settings::Page;
+use crate::tabs::Tab;
 use crate::themes;
 use crate::worktree::Unsaved;
 
@@ -186,6 +188,20 @@ pub const SCENES: &[Scene] = &[
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: true }));
         app.review.set_split(true);
         (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
+    }),
+    ("files", |app| files(app, None)),
+    ("file", |app| files(app, Some("src/log/writer.rs"))),
+    ("file-newer", |app| {
+        files(app, None);
+        let mine = Edit { text: WRITER.replace("8 * 1024", "4 * 1024"), version: "1".into() };
+        app.files.set_edits([("src/log/writer.rs".to_owned(), mine)].into());
+        app.open_file("src/log/writer.rs", None, &mut Tx::default());
+        let content = Content::Text { text: WRITER.into(), version: "2".into() };
+        app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), Ok(content)));
+    }),
+    ("files-wide", |app| {
+        files(app, Some("src/log/writer.rs"));
+        (app.sidebar, app.workspace) = (false, 760.0);
     }),
     ("terminal", |app| terminal(app, false)),
     ("terminal-ended", |app| terminal(app, true)),
@@ -506,7 +522,74 @@ fn terminal(app: &mut App, ended: bool) {
     let output = SCREEN.replace("\\e", "\x1b").replace('\n', "\r\n").trim_end().to_owned();
     pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output: output.into_bytes() });
     let shown = app.terminals[0].id;
-    (app.reviewing, app.tab, app.pane) = (true, Some(shown), Some((shown, pane)));
+    (app.reviewing, app.tab, app.pane) = (true, Tab::Terminal(shown), Some((shown, pane)));
+}
+
+const WRITER: &str = r#"//! Writes the log in blocks, so that a line does not cost a call to the system.
+
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::Path;
+
+/// How much is collected before it is written.
+const BLOCK: usize = 8 * 1024;
+
+pub struct Writer {
+    file: File,
+    buffer: Vec<u8>,
+}
+
+impl Writer {
+    pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        let file = File::options().create(true).append(true).open(path)?;
+        Ok(Self { file, buffer: Vec::with_capacity(BLOCK) })
+    }
+
+    pub fn line(&mut self, text: &str) -> io::Result<()> {
+        self.buffer.extend_from_slice(text.as_bytes());
+        self.buffer.push(b'\n');
+        if self.buffer.len() >= BLOCK { self.flush() } else { Ok(()) }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.write_all(&self.buffer)?;
+        self.buffer.clear();
+        Ok(())
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        let _ = self.flush();
+    }
+}
+"#;
+
+fn files(app: &mut App, shown: Option<&str>) {
+    conversation(app, TurnState::Finished);
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+    let paths = [
+        ".github/workflows/ci.yml",
+        "docs/aufbau.md",
+        "src/log/mod.rs",
+        "src/log/rotate.rs",
+        "src/log/writer.rs",
+        "src/main.rs",
+        "src/net/client.rs",
+        "tests/log.rs",
+        ".gitignore",
+        "Cargo.lock",
+        "Cargo.toml",
+        "README.md",
+    ];
+    app.files.list(Files { paths: paths.map(str::to_owned).to_vec(), cut: false });
+    (app.reviewing, app.tab) = (true, Tab::Files);
+    app.open_file(shown.unwrap_or("src/main.rs"), shown.map(|_| 20), &mut Tx::default());
+    let content = Content::Text { text: WRITER.into(), version: "1".into() };
+    match shown {
+        Some(path) => app.hear(News::File(app.open.expect("just opened"), path.into(), Ok(content))),
+        None => app.files.close(),
+    }
 }
 
 fn conversation(app: &mut App, state: TurnState) {

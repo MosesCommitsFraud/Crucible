@@ -8,6 +8,7 @@ mod composer;
 mod confirm;
 #[cfg(debug_assertions)]
 mod demo;
+mod files;
 mod info;
 mod link;
 mod memory;
@@ -20,6 +21,7 @@ mod restore;
 mod settings;
 mod sidebar;
 mod storage;
+mod tabs;
 mod terminals;
 #[cfg(test)]
 mod tests;
@@ -70,6 +72,10 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.toggle_changes();
     } else if key.is_command('j') && app.open.is_some() {
         app.toggle_terminal(tx);
+    } else if key.is_command('e') && app.open.is_some() {
+        app.toggle_files();
+    } else if key.is_command('s') && app.tab == tabs::Tab::Files {
+        app.save_file();
     } else if key.is_command('f') && app.finds_changes() {
         app.review.find(tx);
     } else if key.is_command(',') {
@@ -129,6 +135,7 @@ fn main() {
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
                 app.teller = Some(Box::new(tell));
+                app.programs = files::programs();
                 match link {
                     Ok(link) => app.link = Some(link),
                     Err(error) => app.problem = Some(reason::own(&error)),

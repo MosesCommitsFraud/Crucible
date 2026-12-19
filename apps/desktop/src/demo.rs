@@ -248,7 +248,17 @@ fn build_folders(app: &mut App) {
         changed: false,
         kept: None,
     });
-    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000) };
+    let news = |name: &str, hours: Time, bytes, kept: Option<Reason>| Tidied {
+        at: NOW - hours * 60 * MINUTE,
+        path: format!("/data/worktrees/{name}"),
+        bytes,
+        kept: kept.map(Failure::from),
+    };
+    let tidied = vec![
+        news("website-7c1e09aa/node_modules", 5, 0, Some(Reason::Changed)),
+        news("crucible-41d2b7f0/target", 5, 12_300_000_000, None),
+    ];
+    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000), tidied };
     app.hear(News::Storage(Ok(measured)));
 }
 

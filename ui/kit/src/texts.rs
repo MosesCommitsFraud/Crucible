@@ -121,6 +121,8 @@ texts! {
     warn_builds: "Wenn ein Projekt mehr Build-Daten hat als", "When a project has more builds than";
     never: "Nie", "Never";
     tidying: "Aufräumen", "Tidying up";
+    tidied: "Zuletzt von selbst aufgeräumt", "Tidied up recently";
+    deleted: "Gelöscht", "Deleted";
     settle_after: "Threads ohne Aktivität erledigen nach", "Settle threads without activity after";
     settle_detail: "Angeheftete und zurückgestellte Threads bleiben.", "Pinned and snoozed threads stay.";
     clean_after: "Build-Ordner und Pakete erledigter Worktrees löschen nach", "Delete build folders and packages of settled worktrees after";

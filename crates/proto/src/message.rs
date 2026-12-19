@@ -255,6 +255,7 @@ reasons! {
     Building Conflict "a build is running",
     Mounted Conflict "another drive is mounted in it",
     Tracked Conflict "contains tracked files",
+    Changed Conflict "its packages were changed",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1497,6 +1497,22 @@ fn the_composer_stays_in_place_when_the_repository_is_known() {
 }
 
 #[test]
+fn viewed_files_stay_so_while_another_thread_is_open() {
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.click("/viewed");
+    window.settle();
+    let app = &mut window.rt.state;
+    let viewed = app.review.viewed().to_vec();
+    assert_eq!(viewed.len(), 1);
+    let own = app.open.unwrap();
+    let other = app.state.threads.keys().copied().find(|it| *it != own).unwrap();
+    app.open(other);
+    assert!(app.review.viewed().is_empty());
+    app.open(own);
+    assert_eq!(app.review.viewed(), viewed);
+}
+
+#[test]
 fn older_turns_open_to_show_what_was_done() {
     let mut window = Window::new(|app| *app = scene("older"));
     let turn = window.rt.state.chat.items()[0].turn;

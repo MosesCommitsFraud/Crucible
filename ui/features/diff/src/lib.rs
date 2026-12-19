@@ -3,8 +3,9 @@
 mod comments;
 mod find;
 mod view;
+mod viewed;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
 use crucible_proto::{Changes, Commit, Section};
@@ -102,6 +103,9 @@ pub struct Review {
     comments: Vec<Comment>,
     writing: Option<Writing>,
     finding: Option<Finding>,
+    /// What the user has seen, and what each file that is shown is now.
+    viewed: Vec<u64>,
+    prints: Vec<u64>,
     nothing: TextEdit,
 }
 
@@ -111,7 +115,9 @@ impl Review {
         let Some(changes) = changes else {
             let (comments, source) = (self.comments(), self.source.clone());
             let commits = std::mem::take(&mut self.commits);
+            let viewed = std::mem::take(&mut self.viewed);
             self.clear();
+            self.viewed = viewed;
             (self.source, self.commits) = (source, commits);
             self.set_comments(comments);
             self.found = Found::NoRepository;
@@ -120,17 +126,25 @@ impl Review {
         if matches!(&self.found, Found::Changes(it) if *it == changes) {
             return;
         }
-        let closed: HashSet<String> = self
-            .diff
-            .files()
-            .iter()
-            .enumerate()
-            .filter(|(place, _)| self.diff.collapsed(*place))
-            .map(|(_, file)| file.path().to_owned())
+        // Whether each was closed, and whether the user had seen it.
+        let files = self.diff.files().iter().enumerate();
+        let before: HashMap<String, (bool, bool)> = files
+            .map(|(place, file)| {
+                (file.path().to_owned(), (self.diff.collapsed(place), self.is_viewed(place)))
+            })
             .collect();
         self.set_files(diff::parse_folded(&changes.patch, CONTEXT));
+        self.prints = viewed::prints(&changes.patch);
+        if self.prints.len() != self.diff.files().len() {
+            self.prints.clear();
+        }
         for place in 0..self.diff.files().len() {
-            if closed.contains(self.diff.files()[place].path()) {
+            let viewed = self.is_viewed(place);
+            let close = match before.get(self.diff.files()[place].path()) {
+                Some((closed, seen)) => *closed && (viewed || !seen),
+                None => viewed,
+            };
+            if close {
                 self.diff.set_collapsed(place, true);
             }
         }
@@ -210,6 +224,7 @@ impl Review {
         if self.source != source {
             self.source = source;
             self.found = Found::Nothing;
+            self.prints.clear();
             self.set_files(Vec::new());
             self.annotate();
         }
@@ -283,6 +298,41 @@ mod tests {
         }
         review.set_source(Source::LastTurn);
         assert!(review.sections.is_empty());
+    }
+
+    #[test]
+    fn a_viewed_file_is_open_again_once_it_changes() {
+        let mut review = Review::default();
+        review.show(changes(PATCH));
+        review.view(1, true);
+        assert_eq!(review.count_viewed(), 1);
+        assert!(!review.is_viewed(0) && review.is_viewed(1) && review.diff.collapsed(1));
+
+        // Another file changes.
+        review.show(changes(&PATCH.replace("+c", "+d")));
+        assert!(review.is_viewed(1) && review.diff.collapsed(1));
+        // This one does.
+        let (one, two) = PATCH.split_at(PATCH.rfind("diff --git").unwrap_or_default());
+        review.show(changes(&format!("{one}{}", two.replace("+b", "+x"))));
+        assert!(!review.is_viewed(1) && !review.diff.collapsed(1));
+
+        // It is as it was, in another window.
+        let viewed = review.viewed().to_vec();
+        let mut review = Review::default();
+        review.set_viewed(viewed);
+        review.show(changes(PATCH));
+        assert!(review.is_viewed(1) && review.diff.collapsed(1) && !review.diff.collapsed(0));
+        review.view(1, false);
+        assert!(review.viewed().is_empty() && !review.diff.collapsed(1));
+    }
+
+    #[test]
+    fn every_file_of_a_patch_has_a_print() {
+        assert!(viewed::prints("").is_empty());
+        assert_eq!(viewed::prints(PATCH).len(), 2);
+        // A line that only looks like the beginning of a file.
+        let tricky = PATCH.replace("+c", "+diff --git a/x b/x");
+        assert_eq!(viewed::prints(&tricky).len(), 2);
     }
 
     #[test]

@@ -262,6 +262,9 @@ texts! {
     awaits_permission: "Wartet auf deine Freigabe", "Waits for your approval";
     awaits_answer: "Wartet auf deine Antwort", "Waits for your answer";
     one_of: "{} von {}", "{} of {}";
+    viewed_of: "{} von {} angesehen", "{} of {} viewed";
+    mark_viewed: "Als angesehen markieren", "Mark as viewed";
+    mark_unviewed: "Nicht mehr als angesehen markieren", "Mark as not viewed";
     permission: "Darf der Agent das ausführen?", "May the agent do this?";
     allow: "Erlauben", "Allow";
     deny: "Ablehnen", "Deny";

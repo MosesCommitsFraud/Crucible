@@ -145,6 +145,8 @@ pub struct App {
     pub review: Review,
     /// Comments on the changes of threads that are not open.
     comments: HashMap<ThreadId, Vec<Comment>>,
+    /// The files that the user has seen in them.
+    viewed: HashMap<ThreadId, Vec<u64>>,
     looking: Option<Looking>,
     /// Whether the changes are beside the chat, and how wide.
     pub reviewing: bool,
@@ -250,6 +252,7 @@ impl App {
             chat: Chat::default(),
             review: Review::default(),
             comments: HashMap::new(),
+            viewed: HashMap::new(),
             looking: None,
             reviewing: false,
             workspace: size::WORKSPACE,
@@ -335,6 +338,7 @@ impl App {
         self.shortcuts = kept.shortcuts;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
+        self.viewed.extend(kept.viewed);
         self.edits.extend(kept.edits);
         self.memory = Some(memory);
         Ok(())
@@ -360,6 +364,11 @@ impl App {
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
+            viewed: {
+                let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
+                let others = self.viewed.iter().map(|(thread, it)| (*thread, it.clone()));
+                others.chain(open).filter(|it| !it.1.is_empty()).collect()
+            },
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));
                 let others = self.comments.iter().map(|(thread, it)| (*thread, it.clone()));
@@ -697,6 +706,7 @@ impl App {
         self.open = Some(thread);
         self.info = false;
         self.review.set_comments(self.comments.remove(&thread).unwrap_or_default());
+        self.review.set_viewed(self.viewed.remove(&thread).unwrap_or_default());
         self.files.set_edits(self.edits.remove(&thread).unwrap_or_default());
         self.load();
         self.look_at_changes();
@@ -708,6 +718,7 @@ impl App {
     fn leave(&mut self) {
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
+            self.viewed.insert(thread, self.review.viewed().to_vec());
             self.edits.insert(thread, self.files.edits());
         }
         self.loading = None;

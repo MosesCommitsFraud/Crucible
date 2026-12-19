@@ -134,6 +134,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     })
     .file_header(move |state: &S, file, closed| {
         let can_discard = (access.can_discard)(state);
+        let viewed = (access.read)(state).is_viewed(file);
         (access.read)(state).diff.files().get(file).map_or_else(row, |it| {
             row()
                 .w_full()
@@ -165,6 +166,17 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                         .key("discard")
                         .on_press(move |state: &mut S| (access.discard)(state, paths.clone(), None))
                 }))
+                .child({
+                    let (glyph, label) = if viewed {
+                        (&icons::CIRCLE_CHECK, texts.mark_unviewed)
+                    } else {
+                        (&icons::CIRCLE, texts.mark_viewed)
+                    };
+                    icon_button(&header, glyph, label)
+                        .key("viewed")
+                        .a11y_selected(viewed)
+                        .on_press(move |state: &mut S| (access.write)(state).view(file, !viewed))
+                })
         })
     })
     .marks(move |state: &S, file, line| (access.read)(state).marks(file, line))
@@ -215,8 +227,15 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
 /// How many files there are, and the menu to go to one of them.
 fn file_list<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
     let (theme, texts, files) = (&look.theme, look.texts, review.diff.files());
+    let said = match review.count_viewed() {
+        0 => (texts.files)(files.len()),
+        viewed => {
+            let (viewed, all) = (viewed.to_string(), files.len().to_string());
+            texts.viewed_of.replacen("{}", &viewed, 1).replacen("{}", &all, 1)
+        }
+    };
     let trigger = trigger(look)
-        .child(text((texts.files)(files.len())).font(font::SMALL).color(theme.muted).truncate().shrink())
+        .child(text(said).font(font::SMALL).color(theme.muted).truncate().shrink())
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
     let menu = Menu::new("file-list")
         .label(texts.go_to_file)

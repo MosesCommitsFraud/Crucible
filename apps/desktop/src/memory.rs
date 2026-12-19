@@ -45,6 +45,8 @@ pub struct Kept {
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.
     pub comments: BTreeMap<ThreadId, Vec<Comment>>,
+    /// Which changed files the user has seen.
+    pub viewed: BTreeMap<ThreadId, Vec<u64>>,
     /// What was typed into files and not saved.
     pub edits: BTreeMap<ThreadId, BTreeMap<String, Edit>>,
 }

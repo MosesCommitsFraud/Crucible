@@ -211,12 +211,19 @@ fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
 }
 
 /// The tabs, and below them what the chosen one shows.
-pub fn beside(app: &App, look: &Look, changes: impl FnOnce(&mut Vec<El>) -> El, layer: &mut Vec<El>) -> El {
+/// `buttons` is what the window's own buttons take at the right.
+pub fn beside(
+    app: &App,
+    look: &Look,
+    buttons: f32,
+    changes: impl FnOnce(&mut Vec<El>) -> El,
+    layer: &mut Vec<El>,
+) -> El {
     let shown = match app.tab {
         Tab::Changes => changes(layer),
         Tab::Files => crate::files::files(app, look, layer),
         Tab::Terminal(_) => terminal(app, look),
     };
-    let tabs = tabs(app, look, layer);
+    let tabs = tabs(app, look, layer).pr(buttons.max(8.0));
     col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs).child(shown)
 }

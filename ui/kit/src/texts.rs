@@ -366,6 +366,9 @@ texts! {
     side_by_side: "Nebeneinander", "Side by side";
     resize: "Breite ändern", "Change the width";
     close: "Schließen", "Close";
+    minimize: "Minimieren", "Minimize";
+    maximize: "Maximieren", "Maximize";
+    restore_window: "Verkleinern", "Restore";
     no_newline: "Kein Zeilenumbruch am Ende", "No newline at the end";
     binary_file: "Keine Textdatei", "Not a text file";
     only_moved: "Nur verschoben", "Only moved";

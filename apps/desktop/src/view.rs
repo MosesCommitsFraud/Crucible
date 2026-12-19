@@ -46,12 +46,15 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
-    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
+    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency() && app.buttons.is_none();
     cx.zoom(app.settings.zoom());
+    cx.titlebar_height(size::HEADER * app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
     let theme = Theme::new(&app.colors(dark), dark, glass, app.settings.ligatures);
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
-    let lights = cx.titlebar_inset();
+    cx.caption_color(look.theme.text);
+    let taken = cx.chrome_insets();
+    let (lights, buttons) = app.buttons.map_or((taken.leading, taken.trailing), |it| (0.0, it));
     let mut layer = Vec::new();
     let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - 1.0;
     let column = info::fits(app, room);
@@ -66,7 +69,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, column, &mut layer))
+        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, buttons, column, &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
@@ -77,7 +80,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         match app.page {
             Some(page) => settings::page(app, page, &look, &mut layer),
             None if app.breakage.is_some() => broken::page(app, &look),
-            None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room, &mut layer),
+            None if app.reviewing && app.open.is_some() => {
+                beside(app, &look, chat, room, buttons, &mut layer)
+            }
             None => chat,
         },
     );
@@ -101,17 +106,19 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .motion(app.settings.motion())
         .child(sidebar::sidebar(app, &look, lights, &mut layer))
         .child(card);
+    #[cfg(debug_assertions)]
+    layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
     let window = if glass { window.system_material(SystemMaterial::Sidebar) } else { window };
     rune_kit::root(window, layer)
 }
 
 /// The chat with the changes next to it, or over it if there is no room for both.
-fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> El {
+fn beside(app: &App, look: &Look, chat: El, room: f32, buttons: f32, layer: &mut Vec<El>) -> El {
     let changes = |layer: &mut Vec<El>| {
         let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
         col().w_full().grow(1.0).min_h(0.0).child(changes).children(commit::bar(app, look))
     };
-    let beside = tabs::beside(app, look, changes, layer);
+    let beside = tabs::beside(app, look, buttons, changes, layer);
     SplitPane::horizontal(1.0 - app.workspace / room, chat, beside)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)
@@ -135,8 +142,9 @@ fn width(app: &App, room: f32, column: bool) -> f32 {
     }
 }
 
-/// `known` says whether the infos about the thread are beside the chat already.
-fn header(app: &App, look: &Look, lights: f32, known: bool, layer: &mut Vec<El>) -> El {
+/// `lights` and `buttons` is what the window's own buttons take at the left and at the right. `known` says whether
+/// the infos about the thread are beside the chat already.
+fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let title =
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
@@ -161,12 +169,14 @@ fn header(app: &App, look: &Look, lights: f32, known: bool, layer: &mut Vec<El>)
     });
     // The window's own buttons reach over the collapsed sidebar into the card.
     let start = (lights - size::RAIL).max(0.0) + 16.0;
+    // What is beside the chat has them instead.
+    let end = if app.reviewing && app.open.is_some() { 16.0 } else { buttons.max(16.0) };
     row()
         .key("header")
         .w_full()
         .h(size::HEADER)
         .pl(start)
-        .pr(16.0)
+        .pr(end)
         .gap(5.0)
         .center_y()
         .window_drag()

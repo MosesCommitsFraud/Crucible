@@ -6,9 +6,10 @@ use std::sync::Arc;
 use crucible_client::Update;
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
+use crucible_kit::Look;
 use crucible_proto::*;
-use crucible_theme::{Named, icons};
-use rune::{ClipboardImage, PointerPress, TextEdit, Tx};
+use crucible_theme::{Named, icons, size};
+use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 
 use crate::agents::Signing;
 use crate::app::{App, Connection, Setup};
@@ -28,7 +29,42 @@ use crate::worktree::{Tree, Unsaved};
 
 type Scene = (&'static str, fn(&mut App));
 
+/// What the three buttons of a window take on Windows.
+pub const BUTTONS: f32 = 3.0 * rune::Titlebar::CAPTION_BUTTON_WIDTH;
+
+/// Stands in for the buttons that only Windows itself draws.
+pub fn caption(width: f32, look: &Look) -> El {
+    let line = || el().size(10.0, 1.0).fill(look.theme.text);
+    let square = || el().size(10.0, 10.0).border(1.0, look.theme.text);
+    let cross = || icon(&icons::X, 15.0).color(look.theme.text);
+    let signs = [line(), square(), cross()];
+    row()
+        .key("caption")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .justify_end()
+        .children(signs.map(|it| row().size(width / 3.0, size::HEADER).center().child(it)))
+}
+
 pub const SCENES: &[Scene] = &[
+    ("windows", |app| {
+        conversation(app, TurnState::Finished);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("windows-settings", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("windows-new", |app| {
+        overview(app);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("windows-changes", |app| {
+        conversation(app, TurnState::Finished);
+        app.toggle_changes();
+        app.buttons = Some(BUTTONS);
+    }),
     ("steps", |app| {
         conversation(app, TurnState::Finished);
         app.chat.open_all();

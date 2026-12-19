@@ -51,8 +51,8 @@ mod worktree;
 use crucible_client::{Profile, launch};
 use crucible_kit::Texts;
 use crucible_proto::ThreadId;
-use crucible_theme::fonts;
-use rune::{App as Window, AppHandle, AppSpec, Chrome, Key, KeyEvent, Tx};
+use crucible_theme::{fonts, size};
+use rune::{App as Window, AppHandle, AppSpec, Key, KeyEvent, Titlebar, Tx};
 
 use rune_notify::{Identity, Notification};
 
@@ -86,11 +86,8 @@ fn window() -> Window<App> {
         }
     });
     let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
-    window.transparent(true).chrome(Chrome {
-        full_size_content: true,
-        traffic_lights: Some((18.0, 24.0)),
-        drag_regions: true,
-    })
+    // Every system draws its own buttons into it: macOS at the left, Windows and Linux at the right.
+    window.transparent(true).titlebar(Titlebar::new(size::HEADER).traffic_lights(18.0, 24.0))
 }
 
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
@@ -130,6 +127,20 @@ fn tell(Told { thread, title, why }: Told) {
     rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
 }
 
+/// What the window's own buttons are called where the window draws them itself.
+fn caption(label: rune::Label<'_>) -> Option<String> {
+    let languages = rune::system_languages();
+    let texts = Texts::of(languages.first().map(String::as_str));
+    let name = match label {
+        rune::Label::Minimize => texts.minimize,
+        rune::Label::Maximize => texts.maximize,
+        rune::Label::Restore => texts.restore_window,
+        rune::Label::Close => texts.close,
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
 /// The program is also what installs and uninstalls it on Windows. Both end it here.
 #[cfg(windows)]
 fn install() {
@@ -150,6 +161,7 @@ fn main() {
     #[cfg(windows)]
     install();
     rune::set_app_id(ID);
+    rune::set_labels(caption);
     let window = window();
     let handle = window.handle();
     hear_clicks(handle.clone());

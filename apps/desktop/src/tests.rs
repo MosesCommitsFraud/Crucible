@@ -31,7 +31,7 @@ use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
 use crate::themes::Choice;
 use crate::{demo, window};
-use crucible_theme::Named;
+use crucible_theme::{Named, size};
 
 const SIZE: (f32, f32) = (1280.0, 820.0);
 
@@ -2057,6 +2057,29 @@ fn the_last_answer_can_be_copied() {
     window.settle();
     window.click("/copy");
     assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
+}
+
+#[test]
+fn nothing_lies_under_the_buttons_of_a_window_on_windows() {
+    let scenes = ["windows", "windows-changes", "windows-settings", "windows-new"];
+    for (scene, width) in scenes.into_iter().flat_map(|it| [(it, 1280.0), (it, 720.0)]) {
+        let mut window = Window::sized((width, 820.0), |app| *app = self::scene(scene));
+        window.settle();
+        let elements = window.rt.elements();
+        let covered: Vec<_> = elements
+            .iter()
+            .filter(|it| !it.exiting && !it.path.contains("/caption"))
+            // Without room for both, the changes cover the chat.
+            .filter(|it| width > 2.0 * size::PANE_MIN || !it.path.contains("/split-first/"))
+            .filter(|it| it.focusable || it.text.is_some())
+            .filter(|it| {
+                let [x, y, wide, _] = it.rect;
+                x + wide > width - demo::BUTTONS && y < size::HEADER / 2.0
+            })
+            .map(|it| (&it.path, it.rect))
+            .collect();
+        assert!(covered.is_empty(), "{scene} at {width}: {covered:?}");
+    }
 }
 
 #[test]

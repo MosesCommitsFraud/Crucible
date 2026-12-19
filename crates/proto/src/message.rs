@@ -56,6 +56,15 @@ pub enum Call {
         thread: ThreadId,
         to: Kept,
     },
+    /// Brings only these files in the thread's folder back to how they were since then, or without `since`, to
+    /// where [`Call::Changes`] starts. The paths are those in the patch. Answered like [`Call::Restore`], and the
+    /// same call with that state brings them back again. Refused while a thread works in there.
+    Discard {
+        thread: ThreadId,
+        #[serde(default)]
+        since: Option<Kept>,
+        paths: Vec<String>,
+    },
     /// What of a thread's folder is not committed or not on the server yet. Asks no server.
     Outgoing {
         thread: ThreadId,
@@ -228,6 +237,7 @@ mod tests {
             Call::Accounts,
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
+            Call::Discard { thread, since: None, paths: vec!["file".into()] },
             Call::Outgoing { thread },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },

@@ -177,16 +177,42 @@ impl Engine {
         if !folder.exists() || !crucible_git::known(folder, &name).await.map_err(conflict)? {
             return Err(Failure::new(FailureKind::NotFound, "this state of the files was not kept"));
         }
-        // Every state has its own name, so that none is lost if this is done more than once.
-        let mut at = now();
-        while crucible_git::known(folder, &kept(thread, Kept::Restored { at })).await.map_err(conflict)? {
-            at += 1;
-        }
-        let before = Kept::Restored { at };
+        let before = unused(folder, thread).await.map_err(conflict)?;
         crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(conflict)?;
         // Before the next message can reach the agent, which still waits for this.
         self.ask(|reply| Message::Restored { thread, reply }).await?;
         Ok(Reply::Restored { before })
+    }
+
+    pub async fn discard(&self, thread: ThreadId, since: Option<Kept>, paths: &[String]) -> Answered {
+        let conflict = |error| Failure::new(FailureKind::Conflict, format!("{error:#}"));
+        let (place, _held) = self.resting(thread).await?;
+        let since = match since {
+            Some(since) => kept(thread, since),
+            None => place.since().await.map_err(conflict)?,
+        };
+        let before = unused(&place.folder, thread).await.map_err(conflict)?;
+        let done = crucible_git::discard(&place.folder, &since, paths, &kept(thread, before)).await;
+        done.map_err(conflict)?;
+        self.ask(|reply| Message::Restored { thread, reply }).await?;
+        Ok(Reply::Restored { before })
+    }
+
+    /// The thread's folder while nobody works in it. Until the guards are dropped, messages for it wait.
+    async fn resting(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
+        let place = async || self.ask(|reply| Message::Place { thread, turn: None, reply }).await;
+        let busy = || Failure::new(FailureKind::Conflict, "stop the running turn first");
+        let found = place().await?;
+        if found.busy {
+            return Err(busy());
+        }
+        let mut guards = Vec::new();
+        for keeping in found.allowed()? {
+            guards.push(keeping.lock_owned().await);
+        }
+        // One may have begun while this waited.
+        let found = place().await?;
+        if found.busy { Err(busy()) } else { Ok((found, guards)) }
     }
 
     pub async fn outgoing(&self, thread: ThreadId) -> Answered {
@@ -197,11 +223,7 @@ impl Engine {
     }
 
     pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
-        if place.busy {
-            return Err(Failure::new(FailureKind::Conflict, "stop the running turn first"));
-        }
-        let _held = place.allowed()?.lock_owned().await;
+        let (place, _held) = self.resting(thread).await?;
         let done = crucible_git::commit_all(&place.folder, message).await;
         done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
         self.outgoing(thread).await
@@ -209,7 +231,10 @@ impl Engine {
 
     pub async fn push(&self, thread: ThreadId) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
-        let _held = place.allowed()?.lock_owned().await;
+        let mut held = Vec::new();
+        for keeping in place.allowed()? {
+            held.push(keeping.lock_owned().await);
+        }
         let done = crucible_git::push(&place.folder).await;
         done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
         self.outgoing(thread).await
@@ -425,6 +450,10 @@ impl Worker {
                     end: checkpoint(thread, id, "end"),
                     running: self.state.active_turn(thread).is_some_and(|it| it.id == id),
                 });
+                let keeping = |folder: &str, engine: &mut Self| {
+                    let users = engine.state.threads.values().filter(|it| it.workdir == folder);
+                    users.map(|it| engine.keeping.entry(it.id).or_default().clone()).collect()
+                };
                 let found = self.state.threads.get(&thread).cloned().map(|it| Place {
                     turn,
                     busy: self.state.threads.values().any(|other| {
@@ -433,7 +462,7 @@ impl Worker {
                     trusted: it
                         .project
                         .is_none_or(|it| self.state.projects.get(&it).is_some_and(|it| it.trusted)),
-                    keeping: self.keeping.entry(thread).or_default().clone(),
+                    keeping: keeping(&it.workdir, self),
                     folder: PathBuf::from(&it.workdir),
                     repository: self.worktree(thread).map(|it| it.repository),
                 });
@@ -455,7 +484,7 @@ impl Worker {
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::Restored { thread, reply } => {
-                let _ = reply.send(self.step(None, Input::Restored { thread }).map(drop));
+                let _ = reply.send(self.restored(thread));
             }
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
@@ -660,6 +689,14 @@ impl Worker {
         });
     }
 
+    /// Everyone who works in the same folder has to know.
+    fn restored(&mut self, thread: ThreadId) -> Result<(), Failure> {
+        let folder = self.state.threads.get(&thread).map(|it| it.workdir.clone());
+        let users = self.state.threads.values().filter(|it| Some(&it.workdir) == folder.as_ref());
+        let users: Vec<ThreadId> = users.map(|it| it.id).collect();
+        users.into_iter().try_for_each(|thread| self.step(None, Input::Restored { thread }).map(drop))
+    }
+
     fn deliver(&mut self, thread: ThreadId, text: &str) {
         let restored = self.state.threads.get(&thread).is_some_and(|it| it.restored);
         // At the end, since a message may begin with a command of the provider.
@@ -816,6 +853,15 @@ impl Worker {
     }
 }
 
+/// A name for how the files are now. Every state has its own, so that none is lost if this is done more than once.
+async fn unused(folder: &Path, thread: ThreadId) -> Result<Kept> {
+    let mut at = now();
+    while crucible_git::known(folder, &kept(thread, Kept::Restored { at })).await? {
+        at += 1;
+    }
+    Ok(Kept::Restored { at })
+}
+
 /// Where a thread works, and the turn that is asked for.
 struct Place {
     folder: PathBuf,
@@ -825,8 +871,8 @@ struct Place {
     /// A thread works in the folder right now.
     busy: bool,
     trusted: bool,
-    /// Held while something in the folder changes or is kept, so that the thread's next turn waits for it.
-    keeping: Arc<Mutex<()>>,
+    /// Held while something in the folder changes or is kept, so that the next turn in there waits for it.
+    keeping: Vec<Arc<Mutex<()>>>,
 }
 
 struct AskedTurn {
@@ -837,7 +883,7 @@ struct AskedTurn {
 
 impl Place {
     /// What the next turn waits for, if Git may run the project's hooks.
-    fn allowed(&self) -> Result<Arc<Mutex<()>>, Failure> {
+    fn allowed(&self) -> Result<Vec<Arc<Mutex<()>>>, Failure> {
         if !self.trusted {
             return Err(Failure::new(FailureKind::NotAllowed, "trust this project first"));
         }
@@ -887,11 +933,15 @@ impl Place {
                 Ok(None)
             };
         }
-        let since = match &self.repository {
-            Some(repository) => crucible_git::fork_point(repository, folder).await?,
-            None => "HEAD".into(),
-        };
-        crucible_git::changes(folder, &since, LONGEST_PATCH).await.map(Some)
+        crucible_git::changes(folder, &self.since().await?, LONGEST_PATCH).await.map(Some)
+    }
+
+    /// The commit that the thread's changes are counted from.
+    async fn since(&self) -> Result<String> {
+        match &self.repository {
+            Some(repository) => crucible_git::fork_point(repository, &self.folder).await,
+            None => Ok("HEAD".into()),
+        }
     }
 }
 

@@ -14,6 +14,7 @@ use crate::app::{App, Connection, Setup};
 use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
+use crate::making::Kind;
 use crate::overview::Grouping;
 use crate::restore::GoingBack;
 use crate::settings::Page;
@@ -129,6 +130,24 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.apart = true;
         app.bases.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+    }),
+    ("clone", |app| {
+        overview(app);
+        app.make_project(Kind::Clone, &mut Tx::default());
+        if let Some(making) = &mut app.making {
+            making.said = TextEdit::new("https://example.org/team/werkzeug.git");
+            making.parent = "/Projekte".into();
+        }
+    }),
+    ("cloning", |app| {
+        overview(app);
+        app.clones = vec![Cloning {
+            project: ProjectId::new(),
+            name: "werkzeug".into(),
+            folder: "/Projekte/werkzeug".into(),
+            percent: 45,
+        }];
+        app.list.adding.open();
     }),
     ("palette", |app| {
         overview(app);

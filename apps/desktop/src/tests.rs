@@ -1629,6 +1629,49 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 }
 
 #[test]
+fn projects_are_cloned_and_made_from_the_window() {
+    with_daemon(|profile| {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("tool.git");
+        std::fs::create_dir(&from).unwrap();
+        git(&from, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(from.join("file"), "one").unwrap();
+        git(&from, &["add", "."]);
+        git(&from, &["commit", "--quiet", "--message", "first"]);
+
+        let on = |app: &App, name: &str| {
+            app.project().is_some_and(|it| app.state.projects.get(&it).is_some_and(|it| it.name == name))
+        };
+        let mut window = Window::connected(profile);
+        let begin = |window: &mut Window, way: &str, said: &str| {
+            window.click("/add");
+            window.settle();
+            window.click(way);
+            window.settle();
+            window.rt.state.making.as_mut().unwrap().parent = dir.path().to_owned();
+            window.press(Key::Text(said.into()));
+            window.press(Key::Enter);
+            assert!(window.rt.state.making.is_none());
+        };
+        begin(&mut window, "/clone", from.to_str().unwrap());
+        window.until(|app| on(app, "tool"));
+        assert_eq!(std::fs::read_to_string(dir.path().join("tool/file")).unwrap(), "one");
+        // Somebody else's code is not trusted just because it is here.
+        assert!(window.rt.state.untrusted().is_some() && window.rt.state.clones.is_empty());
+
+        begin(&mut window, "/empty", "new one");
+        window.until(|app| on(app, "new one"));
+        assert!(dir.path().join("new one/.git").is_dir());
+
+        // Nothing is written over.
+        begin(&mut window, "/empty", "tool");
+        window.until(|app| app.problem.is_some());
+        assert_eq!(window.rt.state.problem.take().unwrap().reason, Some(Reason::FolderTaken));
+        assert!(dir.path().join("tool/file").exists());
+    });
+}
+
+#[test]
 fn marked_code_goes_into_the_message_with_its_place() {
     let mut window = Window::new(|app| *app = scene("file"));
     window.settle();

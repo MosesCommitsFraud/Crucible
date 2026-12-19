@@ -26,6 +26,16 @@ macro_rules! texts {
 texts! {
     new_thread: "Neuer Thread", "New thread";
     add_project: "Projekt hinzufügen", "Add project";
+    clone_project: "Repository klonen", "Clone a repository";
+    create_project: "Neues Projekt", "New project";
+    choose_folder: "Ordner auswählen", "Choose a folder";
+    clone_address: "Adresse, zum Beispiel https://… oder git@…", "Address, such as https://… or git@…";
+    project_name: "Name des Projekts", "Name of the project";
+    made_in: "Wird angelegt in", "Will be made in";
+    change: "Ändern", "Change";
+    clone: "Klonen", "Clone";
+    create: "Anlegen", "Create";
+    stop_clone: "Klonen abbrechen", "Stop cloning";
     open_folder: "Ordner öffnen", "Open the folder";
     remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
@@ -111,6 +121,9 @@ texts! {
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
+    because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
+    because_stopped: "Abgebrochen.", "It was stopped.";
+    because_no_parent: "Den Ordner, in dem es liegen soll, gibt es nicht.", "The folder it should be in does not exist.";
     because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";
     because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";
     because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";

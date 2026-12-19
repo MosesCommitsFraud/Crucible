@@ -11,6 +11,7 @@ mod demo;
 mod files;
 mod info;
 mod link;
+mod making;
 mod memory;
 mod notices;
 mod overview;

@@ -1,6 +1,7 @@
 //! Working copies of a repository. Everything goes through the installed Git, so the user's hooks, settings
 //! and sign-ins apply as they do in a terminal.
 
+mod clone;
 mod outgoing;
 mod search;
 
@@ -13,6 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 use tokio::process::Command;
 
+pub use clone::{clone, create};
 pub use outgoing::{Commit, Outgoing, commit_all, outgoing, push};
 pub use search::{Line, search};
 
@@ -537,6 +539,12 @@ pub enum Refusal {
     NoBranch,
     #[error("the file has changed since")]
     Moved,
+    #[error("there is already something in this place")]
+    Taken,
+    #[error("the folder it should be in does not exist")]
+    NoFolder,
+    #[error("it was stopped")]
+    Stopped,
 }
 
 /// One path from the top of the repository, whatever characters it has.

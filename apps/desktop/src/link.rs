@@ -7,9 +7,9 @@ use anyhow::Result;
 use crucible_client::{Client, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Command, Content, Conversation, Failure, Files, Found, Kept,
-    Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span, TerminalData,
-    TerminalId, TerminalPlace, ThreadId,
+    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
+    Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span,
+    TerminalData, TerminalId, TerminalPlace, ThreadId,
 };
 use tokio::sync::mpsc;
 
@@ -54,6 +54,10 @@ pub enum News {
     NotOpened(TerminalId, Failure),
     /// What can run in a terminal.
     Programs(Vec<Program>),
+    /// Projects that are being cloned.
+    Clones(Vec<Cloning>),
+    /// A new project is there, or why not.
+    Made(ProjectId, Result<(), Failure>),
     Files(ThreadId, Result<Files, Failure>),
     /// A file was made or moved, or could not be.
     FileChanged(ThreadId, Change, Result<(), Failure>),
@@ -96,6 +100,10 @@ enum Wish {
     CleanStorage(String),
     OpenTerminal(TerminalId, TerminalPlace, (u16, u16), Option<String>),
     Programs,
+    Clones,
+    StopClone(ProjectId),
+    /// With an address, as a copy of what is there.
+    MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
     Attach(Option<ThreadId>, Given),
@@ -212,6 +220,22 @@ impl Link {
 
     pub fn programs(&self) {
         self.wish(Wish::Programs);
+    }
+
+    pub fn clones(&self) {
+        self.wish(Wish::Clones);
+    }
+
+    pub fn clone_project(&self, project: ProjectId, address: String, folder: String) {
+        self.wish(Wish::MakeProject(project, Some(address), folder));
+    }
+
+    pub fn create_project(&self, project: ProjectId, folder: String) {
+        self.wish(Wish::MakeProject(project, None, folder));
+    }
+
+    pub fn stop_clone(&self, project: ProjectId) {
+        self.wish(Wish::StopClone(project));
     }
 
     /// `program` is the id of one of the programs, or the user's own shell.
@@ -358,6 +382,24 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Storage(found) => Some(News::LastStorage(found)),
                     _ => None,
                 }),
+                Some(Wish::Clones) => ask(&client, Call::Clones, &report, |reply| match reply {
+                    Reply::Clones { clones } => Some(News::Clones(clones)),
+                    _ => None,
+                }),
+                Some(Wish::StopClone(project)) => {
+                    ask(&client, Call::StopClone { project }, &report, |_| None);
+                }
+                Some(Wish::MakeProject(project, address, folder)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let call = match address {
+                        Some(address) => Call::CloneProject { project, address, folder },
+                        None => Call::CreateProject { project, folder },
+                    };
+                    tokio::spawn(async move {
+                        let made = client.call(call).await.map(drop).map_err(Failure::from);
+                        report(News::Made(project, made));
+                    });
+                }
                 Some(Wish::Programs) => ask(&client, Call::Programs, &report, |reply| match reply {
                     Reply::Programs { programs } => Some(News::Programs(programs)),
                     _ => None,

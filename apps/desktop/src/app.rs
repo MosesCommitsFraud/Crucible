@@ -11,9 +11,9 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Program,
-    Project, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState,
-    Time, ToolClass, ToolState, TurnId,
+    Account, Answer, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode,
+    Program, Project, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId,
+    ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -24,6 +24,7 @@ use crate::branch;
 use crate::commit::Leaving;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
+use crate::making::Making;
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
 use crate::overview::{self, Grouping};
@@ -97,6 +98,8 @@ pub struct Sidebar {
     pub menu: Option<(ThreadId, PointerPress)>,
     pub project_menu: Option<(ProjectId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,
+    /// Whether the menu with the ways to a project is open.
+    pub adding: MenuState,
     pub notice: Option<Notice>,
 }
 
@@ -170,6 +173,8 @@ pub struct App {
     pub places: SelectState,
     pub picker: Option<Picker>,
     pub palette: Option<Palette>,
+    pub making: Option<Making>,
+    pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
@@ -237,6 +242,8 @@ impl App {
             places: SelectState::default(),
             picker: None,
             palette: None,
+            making: None,
+            clones: Vec::new(),
             unsaved: None,
             going_back: None,
             leaving: None,
@@ -324,11 +331,13 @@ impl App {
             Some(None) => self.save(),
             None => {}
         }
-        let pace = if overview::working(self).next().is_some() { 1000 } else { 60_000 };
+        let pace =
+            if overview::working(self).next().is_some() || !self.clones.is_empty() { 1000 } else { 60_000 };
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
             self.recall_storage();
+            self.watch_clones();
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
@@ -374,6 +383,8 @@ impl App {
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
             News::Said(words, result) => self.said_found(words, result),
+            News::Clones(clones) => self.clones = clones,
+            News::Made(project, result) => self.made(project, result),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
@@ -400,6 +411,7 @@ impl App {
                 if let Some(link) = &self.link {
                     link.accounts();
                     link.programs();
+                    link.clones();
                 }
                 self.storage.asked = None;
                 self.recall_storage();

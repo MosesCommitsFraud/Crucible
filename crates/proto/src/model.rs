@@ -28,7 +28,34 @@ pub struct Project {
     pub keep_builds: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<ProjectAction>,
+    /// What the user agreed to have done with new worktrees. It only runs while the project's file says the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<WorktreeSetup>,
 }
+
+/// How a new worktree of a project is made ready. Kept in `.crucible/worktree.json`, for everyone who works on it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorktreeSetup {
+    /// A command that runs in the new worktree, before the agent starts.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub setup: String,
+    /// Files that Git ignores and that are copied from the project's folder, such as `.env`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub copy: Vec<String>,
+    /// A command that runs in the worktree before it is removed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cleanup: String,
+}
+
+impl WorktreeSetup {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The error of a turn that never began, because the command that makes its worktree ready failed.
+pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
 /// A command that the user keeps for a project, such as its tests.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +574,11 @@ pub enum Command {
     SetActions {
         project: ProjectId,
         actions: Vec<ProjectAction>,
+    },
+    /// Lets exactly this run in new worktrees of the project.
+    AgreeToSetup {
+        project: ProjectId,
+        setup: WorktreeSetup,
     },
     SetTerms {
         terms: Terms,

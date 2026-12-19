@@ -973,6 +973,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         folder: None,
         keep_builds: false,
         actions: Vec::new(),
+        setup: None,
     };
     let folder = BuildFolder {
         path: "/p/target".into(),

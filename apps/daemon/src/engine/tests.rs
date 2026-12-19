@@ -154,6 +154,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         folder: None,
         keep_builds: false,
         actions: Vec::new(),
+        setup: None,
     };
     let thread = Thread {
         id: ThreadId::new(),

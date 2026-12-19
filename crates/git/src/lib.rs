@@ -81,9 +81,13 @@ pub fn half_made(folder: &Path) -> bool {
     if inside.next().is_none() {
         return true;
     }
-    let link = read(&folder.join(".git"));
-    let Some(own) = link.strip_prefix("gitdir:") else { return false };
-    read(&folder.join(own.trim()).join("locked")).trim() == UNFINISHED
+    own_folder(folder).is_some_and(|it| read(&it.join("locked")).trim() == UNFINISHED)
+}
+
+/// Where the repository keeps what belongs to the worktree in `folder` alone. `None` if it is no worktree.
+pub fn own_folder(folder: &Path) -> Option<PathBuf> {
+    let link = std::fs::read_to_string(folder.join(".git")).ok()?;
+    Some(folder.join(link.strip_prefix("gitdir:")?.trim()))
 }
 
 /// Checks `branch` out in a new folder, or in one where that was interrupted. A branch that does not exist yet

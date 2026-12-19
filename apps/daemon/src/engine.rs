@@ -14,10 +14,10 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept,
     Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
+    ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
-use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -26,6 +26,7 @@ use crate::attachments::Attachments;
 use crate::backups;
 use crate::expiry::{PREFIX, Tidying};
 use crate::logins::Logins;
+use crate::setup;
 use crate::storage::{Owners, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
 
@@ -136,6 +137,12 @@ enum Message {
         text: String,
         attachments: Vec<Attachment>,
         result: Result<()>,
+    },
+    /// Something happens while a worktree is made ready.
+    Preparing {
+        thread: ThreadId,
+        turn: TurnId,
+        event: ProviderEvent,
     },
     /// Time to look for sessions nobody needs at the moment.
     Round,
@@ -418,7 +425,7 @@ impl Engine {
         if threads.iter().any(|it| self.terminals.used(TerminalPlace::Thread { thread: *it })) {
             return Err(Failure::from(Reason::Open));
         }
-        let unsaved = crucible_git::remove_worktree(&worktree.repository, &worktree.folder, false).await;
+        let unsaved = worktree.remove(false).await;
         if unsaved.map_err(refused)?.is_empty() { Ok(bytes) } else { Err(Failure::from(Reason::Unsaved)) }
     }
 
@@ -469,15 +476,30 @@ impl Engine {
         removed.map(|unsaved| Reply::RemovedWorktree { unsaved }).map_err(refused)
     }
 
+    pub async fn worktree_setup(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        setup::read(&root).map(|setup| Reply::WorktreeSetup { setup }).map_err(refused)
+    }
+
+    pub async fn save_worktree_setup(&self, project: ProjectId, setup: WorktreeSetup) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        // Says no if the project is not trusted.
+        self.run(CommandId::new(), Command::AgreeToSetup { project, setup: setup.clone() }).await?;
+        setup::write(&root, &setup).map(|()| Reply::Done).map_err(refused)
+    }
+
+    pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
+        let (worktree, _held) = self.released(thread).await?;
+        setup::finish(&worktree.folder);
+        Ok(Reply::Done)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
             return Ok(Reply::RemovedWorktree { unsaved: Vec::new() });
         }
-        crucible_git::remove_worktree(&worktree.repository, &worktree.folder, discard)
-            .await
-            .map(|unsaved| Reply::RemovedWorktree { unsaved })
-            .map_err(refused)
+        worktree.remove(discard).await.map(|unsaved| Reply::RemovedWorktree { unsaved }).map_err(refused)
     }
 
     pub async fn status(&self) -> Answered {
@@ -523,7 +545,7 @@ struct Worker {
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
-    preparing: HashMap<ThreadId, TurnId>,
+    preparing: HashMap<ThreadId, (TurnId, Arc<Notify>)>,
     /// Held while a thread's checkpoint is made, so that its next turn changes nothing before that.
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
     /// When old checkpoints were looked for.
@@ -720,13 +742,22 @@ impl Worker {
             }
             Message::Placed { thread, turn, text, attachments, result } => {
                 // The user may have stopped the turn meanwhile.
-                if self.preparing.get(&thread) != Some(&turn) {
+                if self.preparing.get(&thread).is_none_or(|it| it.0 != turn) {
                     return;
                 }
                 self.preparing.remove(&thread);
                 match result {
                     Ok(()) => self.deliver(thread, &text, &attachments),
+                    Err(error) if error.is::<setup::Failed>() => {
+                        let how = Ended::Failed(error.to_string());
+                        self.report(thread, ProviderEvent::TurnEnded { how, usage: None });
+                    }
                     Err(error) => self.check(thread, Err(error)),
+                }
+            }
+            Message::Preparing { thread, turn, event } => {
+                if self.preparing.get(&thread).is_some_and(|it| it.0 == turn) {
+                    self.report(thread, event);
                 }
             }
             Message::Round => {
@@ -927,13 +958,14 @@ impl Worker {
                     return self.deliver(thread, &text, &attachments);
                 }
                 let keeping = self.keeping.entry(thread).or_default().clone();
-                self.preparing.insert(thread, turn);
+                let stop = Arc::new(Notify::new());
+                self.preparing.insert(thread, (turn, stop.clone()));
                 let (inbox, placing) = (self.inbox.clone(), self.placing.clone());
                 tokio::spawn(async move {
                     let result = match worktree {
                         Some(worktree) => {
-                            let _held = placing.lock().await;
-                            worktree.make().await
+                            let report = Report { inbox: inbox.clone(), thread, turn };
+                            worktree.prepare(&placing, &report, &stop).await
                         }
                         None => Ok(()),
                     };
@@ -953,7 +985,8 @@ impl Worker {
                 (thread, self.existing(thread, |session| session.answer(&native, &answer)))
             }
             Effect::Interrupt { thread, turn } => {
-                if self.preparing.remove(&thread).is_some() {
+                if let Some((_, stop)) = self.preparing.remove(&thread) {
+                    stop.notify_one();
                     return self
                         .report(thread, ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
                 }
@@ -1050,8 +1083,10 @@ impl Worker {
 
     fn worktree(&self, thread: ThreadId) -> Option<Worktree> {
         let thread = self.state.threads.get(&thread)?;
+        let project = self.state.projects.get(&thread.project?)?;
         Some(Worktree {
-            repository: PathBuf::from(&self.state.projects.get(&thread.project?)?.root),
+            repository: PathBuf::from(&project.root),
+            setup: project.setup.clone(),
             folder: PathBuf::from(&thread.workdir),
             branch: thread.branch.clone()?,
             base: thread.base.clone(),
@@ -1062,7 +1097,8 @@ impl Worker {
     /// The thread's own worktree, if it has to be made, or made again after it was removed.
     fn missing_worktree(&self, thread: ThreadId) -> Option<Worktree> {
         // While one is being made or removed, nobody can say what will be there.
-        self.worktree(thread).filter(|it| !it.made() || self.placing.try_lock().is_err())
+        self.worktree(thread)
+            .filter(|it| !it.made() || setup::is_pending(&it.folder) || self.placing.try_lock().is_err())
     }
 
     /// Ends the idle sessions in a thread's worktree, so that nobody changes anything in it.
@@ -1330,6 +1366,20 @@ async fn keep(folder: &Path, name: &str) {
     }
 }
 
+/// Tells the turn what happens while its worktree is made ready.
+pub struct Report {
+    inbox: mpsc::Sender<Message>,
+    thread: ThreadId,
+    turn: TurnId,
+}
+
+impl Report {
+    pub async fn say(&self, event: ProviderEvent) {
+        let Self { inbox, thread, turn } = self;
+        let _ = inbox.send(Message::Preparing { thread: *thread, turn: *turn, event }).await;
+    }
+}
+
 struct Worktree {
     repository: PathBuf,
     folder: PathBuf,
@@ -1337,6 +1387,8 @@ struct Worktree {
     base: Option<String>,
     /// The checkpoint it starts with instead.
     origin: Option<String>,
+    /// What the user agreed to.
+    setup: Option<WorktreeSetup>,
 }
 
 impl Worktree {
@@ -1344,11 +1396,46 @@ impl Worktree {
         self.folder.exists() && !crucible_git::half_made(&self.folder)
     }
 
+    /// Makes it, and makes it ready. What failed or was stopped there begins again the next time.
+    async fn prepare(&self, placing: &Mutex<()>, report: &Report, stop: &Notify) -> Result<()> {
+        {
+            let _held = placing.lock().await;
+            if !self.made() {
+                self.make().await?;
+                setup::begin(&self.folder)?;
+            }
+        }
+        if setup::is_pending(&self.folder) {
+            setup::run(&self.repository, &self.folder, self.setup.as_ref(), report, stop).await?;
+            setup::finish(&self.folder);
+        }
+        Ok(())
+    }
+
+    /// Removes it, or says what would be lost.
+    async fn remove(&self, discard: bool) -> Result<Vec<String>> {
+        let Self { repository, folder, setup, .. } = self;
+        // The cleanup takes a moment, and may leave something itself.
+        for cleaned in [false, true] {
+            if !discard {
+                let unsaved = setup::unsaved(repository, folder, setup.as_ref()).await?;
+                if !unsaved.is_empty() {
+                    return Ok(unsaved);
+                }
+            }
+            if !cleaned {
+                setup::clean_up(repository, folder, setup.as_ref()).await;
+            }
+        }
+        setup::remove_copies(repository, folder, setup.as_ref());
+        crucible_git::remove_worktree(repository, folder, discard).await
+    }
+
     async fn make(&self) -> Result<()> {
         if self.made() {
             return Ok(());
         }
-        let Self { repository, folder, branch, base, origin } = self;
+        let Self { repository, folder, branch, base, origin, .. } = self;
         match origin {
             Some(origin) => crucible_git::add_worktree_from(repository, folder, branch, origin).await,
             None => crucible_git::add_worktree(repository, folder, branch, base.as_deref()).await,

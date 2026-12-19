@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 
 use crate::Providers;
+use crate::expiry::{PREFIX, Tidying};
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -30,6 +31,8 @@ const LONGEST_PATCH: usize = 2 * 1024 * 1024;
 const REST: Duration = Duration::from_secs(30 * 60);
 /// How often resting sessions are looked for.
 const ROUND: Duration = Duration::from_secs(60);
+/// How often old checkpoints are looked for.
+const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
 const LIVE_EVENTS: usize = 4096;
 
 type Answered = Result<Reply, Failure>;
@@ -230,6 +233,8 @@ struct Worker {
     preparing: HashMap<ThreadId, TurnId>,
     /// Held while a thread's checkpoint is made, so that its next turn changes nothing before that.
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
+    /// When old checkpoints were looked for.
+    tidied: Option<Instant>,
 }
 
 fn now() -> Time {
@@ -268,6 +273,7 @@ pub fn start(
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
+        tidied: None,
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
@@ -351,7 +357,10 @@ impl Worker {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
             Message::Placed { thread, turn, text, result } => self.placed(thread, turn, &text, result),
-            Message::Round => self.rest(),
+            Message::Round => {
+                self.rest();
+                self.tidy();
+            }
             Message::ShutDown => {}
         }
     }
@@ -618,6 +627,15 @@ impl Worker {
         call(open.session.as_mut())
     }
 
+    /// Removes old checkpoints once a day, in the background.
+    fn tidy(&mut self) {
+        if self.tidied.is_some_and(|it| it.elapsed() < TIDY) {
+            return;
+        }
+        self.tidied = Some(Instant::now());
+        tokio::spawn(Tidying::new(&self.state).run(now() / 1000, self.placing.clone()));
+    }
+
     /// Ends sessions that only take up memory.
     fn rest(&mut self) {
         let state = &self.state;
@@ -721,13 +739,13 @@ impl Place {
 fn kept(thread: ThreadId, state: Kept) -> String {
     match state {
         Kept::Before { turn } => checkpoint(thread, turn, "start"),
-        Kept::Restored { at } => format!("refs/crucible/{thread}/restored/{at}"),
+        Kept::Restored { at } => format!("{PREFIX}{thread}/restored/{at}"),
     }
 }
 
 /// How a thread's folder looked when a turn began or ended.
 fn checkpoint(thread: ThreadId, turn: TurnId, moment: &str) -> String {
-    format!("refs/crucible/{thread}/{turn}/{moment}")
+    format!("{PREFIX}{thread}/{turn}/{moment}")
 }
 
 /// A turn goes on without it: it only means that its changes cannot be told apart later.

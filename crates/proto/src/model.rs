@@ -1,0 +1,457 @@
+//! The data model: what the daemon owns and clients show.
+//!
+//! Changes are additive. New optional fields have defaults, and kinds a client does not know yet are read
+//! as `Unknown` where they are only displayed.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
+
+/// Milliseconds since the Unix epoch.
+pub type Time = u64;
+
+/// A folder agents work in. It starts restricted: until the user trusts it, no agent runs there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: ProjectId,
+    pub name: String,
+    pub root: String,
+    #[serde(default)]
+    pub trusted: bool,
+}
+
+/// How much an agent may do without asking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// May change nothing.
+    ReadOnly,
+    /// Asks before commands and changes.
+    #[default]
+    Supervised,
+    /// Changes files without asking, asks before commands.
+    AcceptEdits,
+    /// The provider decides what is risky.
+    Automatic,
+    /// Never asks.
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadState {
+    #[default]
+    Active,
+    /// Done: still readable and searchable, and active again with the next message.
+    Settled,
+    Archived,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Thread {
+    pub id: ThreadId,
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    pub title: String,
+    /// The provider account this thread runs with.
+    pub account: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub mode: Mode,
+    pub workdir: String,
+    /// The branch of the thread's own worktree, if it has one.
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub state: ThreadState,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub snoozed_until: Option<Time>,
+    /// Finished since the user last looked.
+    #[serde(default)]
+    pub unread: bool,
+    /// Messages waiting for the running turn to end.
+    #[serde(default)]
+    pub queue: Vec<Queued>,
+    /// The provider's own session, to resume it.
+    #[serde(default)]
+    pub native: Option<String>,
+    /// Counts provider sessions. Answers and events of an earlier one no longer apply.
+    #[serde(default)]
+    pub generation: u64,
+    pub created: Time,
+    pub updated: Time,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Queued {
+    pub turn: TurnId,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnState {
+    Starting,
+    Running,
+    /// A request waits for the user.
+    Waiting,
+    Stopping,
+    Finished,
+    Stopped,
+    /// The provider's process or the daemon went away.
+    Interrupted,
+    Failed,
+}
+
+impl TurnState {
+    /// Still owned by a provider.
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Starting | Self::Running | Self::Waiting | Self::Stopping)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    #[serde(default)]
+    pub input: u64,
+    #[serde(default)]
+    pub output: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub cache_write: u64,
+    /// What the API would charge, in US dollars. Unknown if the provider does not say.
+    #[serde(default)]
+    pub cost: Option<f64>,
+}
+
+/// One message and everything the agent does about it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Turn {
+    pub id: TurnId,
+    pub thread: ThreadId,
+    pub state: TurnState,
+    pub started: Time,
+    #[serde(default)]
+    pub ended: Option<Time>,
+    #[serde(default)]
+    pub usage: Option<Usage>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: ItemId,
+    pub thread: ThreadId,
+    pub turn: TurnId,
+    #[serde(flatten)]
+    pub kind: ItemKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ItemKind {
+    User {
+        text: String,
+    },
+    Text {
+        text: String,
+    },
+    Thinking {
+        text: String,
+        #[serde(default)]
+        done: bool,
+    },
+    Tool(Tool),
+    /// Something the user should know about the session, such as a compaction.
+    Notice {
+        text: String,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolState {
+    Running,
+    Done,
+    Failed,
+    /// Refused by the user or cut off by a stop.
+    Cancelled,
+}
+
+/// What a tool does, so that the interface can show it without knowing the provider's names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolClass {
+    Read,
+    Search,
+    Edit,
+    Command,
+    Web,
+    Task,
+    Todo,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tool {
+    /// The provider's id for this call.
+    pub call: String,
+    pub name: String,
+    #[serde(default)]
+    pub class: ToolClass,
+    /// One line: the file, the command or the search.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub input: Value,
+    #[serde(default)]
+    pub output: String,
+    /// The change as a unified diff, for edits.
+    #[serde(default)]
+    pub diff: Option<String>,
+    pub state: ToolState,
+    /// The call of the subagent this ran in.
+    #[serde(default)]
+    pub parent: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: RequestId,
+    pub thread: ThreadId,
+    pub turn: TurnId,
+    /// The provider session that asked. An answer only counts for that one.
+    pub generation: u64,
+    /// The provider's id for this request.
+    pub native: String,
+    #[serde(flatten)]
+    pub kind: RequestKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RequestKind {
+    Permission {
+        tool: String,
+        #[serde(default)]
+        class: ToolClass,
+        title: String,
+        #[serde(default)]
+        input: Value,
+    },
+    Question {
+        questions: Vec<Question>,
+    },
+    Plan {
+        plan: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub header: String,
+    pub text: String,
+    #[serde(default)]
+    pub multiple: bool,
+    #[serde(default)]
+    pub options: Vec<Choice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// The user's decision. It is valid once, for exactly the request it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum Answer {
+    Allow,
+    Deny {
+        #[serde(default)]
+        reason: String,
+    },
+    /// One entry per question, with the chosen labels or the user's own words.
+    Choices {
+        choices: Vec<Vec<String>>,
+    },
+}
+
+/// How a message reaches a thread that is already working.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// After the running turn.
+    #[default]
+    Queue,
+    /// Into the running turn, if the provider can.
+    Steer,
+}
+
+/// What a client asks the daemon to change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    AddProject {
+        id: ProjectId,
+        name: String,
+        root: String,
+    },
+    TrustProject {
+        project: ProjectId,
+        trusted: bool,
+    },
+    RemoveProject {
+        project: ProjectId,
+    },
+    CreateThread {
+        id: ThreadId,
+        #[serde(default)]
+        project: Option<ProjectId>,
+        account: String,
+        workdir: String,
+        #[serde(default)]
+        branch: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default)]
+        mode: Mode,
+    },
+    Send {
+        thread: ThreadId,
+        text: String,
+        #[serde(default)]
+        delivery: Delivery,
+    },
+    Unqueue {
+        thread: ThreadId,
+        turn: TurnId,
+    },
+    Answer {
+        thread: ThreadId,
+        request: RequestId,
+        answer: Answer,
+    },
+    Stop {
+        thread: ThreadId,
+    },
+    Rename {
+        thread: ThreadId,
+        title: String,
+    },
+    /// Takes effect with the next turn.
+    Configure {
+        thread: ThreadId,
+        model: Option<String>,
+        effort: Option<String>,
+        mode: Mode,
+    },
+    Pin {
+        thread: ThreadId,
+        pinned: bool,
+    },
+    Snooze {
+        thread: ThreadId,
+        until: Option<Time>,
+    },
+    SetState {
+        thread: ThreadId,
+        state: ThreadState,
+    },
+    MarkRead {
+        thread: ThreadId,
+    },
+}
+
+/// A change that happened. Records are sent whole, so applying an event twice is harmless; only `Append`
+/// depends on what was there before.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", content = "data", rename_all = "snake_case")]
+pub enum Event {
+    Project(Project),
+    ProjectRemoved(ProjectId),
+    Thread(Thread),
+    Turn(Turn),
+    Item(Item),
+    /// More text for a text, a thought or a tool's output.
+    Append {
+        thread: ThreadId,
+        item: ItemId,
+        text: String,
+    },
+    RequestOpened(Request),
+    RequestClosed {
+        thread: ThreadId,
+        request: RequestId,
+    },
+}
+
+/// Everything a client needs for its overview. Conversations are loaded one by one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Overview {
+    pub projects: Vec<Project>,
+    pub threads: Vec<Thread>,
+    /// The latest turn of each thread.
+    pub turns: Vec<Turn>,
+    pub requests: Vec<Request>,
+}
+
+/// One conversation as of event `seq`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Conversation {
+    pub seq: u64,
+    pub turns: Vec<Turn>,
+    pub items: Vec<Item>,
+}
+
+/// A provider account as the user can choose it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Why this account cannot be used right now.
+    #[serde(default)]
+    pub problem: Option<String>,
+    #[serde(default)]
+    pub capabilities: Capabilities,
+    #[serde(default)]
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// Takes messages into a running turn.
+    #[serde(default)]
+    pub steer: bool,
+    /// Continues a session after its process ended.
+    #[serde(default)]
+    pub resume: bool,
+    #[serde(default)]
+    pub modes: Vec<Mode>,
+    #[serde(default)]
+    pub efforts: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+}

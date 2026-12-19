@@ -139,7 +139,7 @@ fn main() {
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
                 app.teller = Some(Box::new(tell));
-                app.programs = files::programs();
+                app.editors = files::editors();
                 match link {
                     Ok(link) => app.link = Some(link),
                     Err(error) => app.problem = Some(reason::own(&error)),

@@ -130,7 +130,7 @@ pub struct Thread {
 pub struct Terminal {
     pub id: TerminalId,
     pub place: TerminalPlace,
-    /// As its program set it, or empty.
+    /// As its program set it, or what it was opened with. Empty for the user's own shell.
     #[serde(default)]
     pub title: String,
     /// Its program could not really run. What it wrote can still be read.
@@ -138,6 +138,16 @@ pub struct Terminal {
     pub ended: bool,
     #[serde(default)]
     pub code: Option<u32>,
+}
+
+/// Something that can run in a terminal instead of the user's own shell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Program {
+    pub id: String,
+    pub name: String,
+    /// An agent's own interface and no shell.
+    #[serde(default)]
+    pub agent: bool,
 }
 
 /// The folder a terminal starts in.

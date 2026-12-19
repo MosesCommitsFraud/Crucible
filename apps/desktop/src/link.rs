@@ -8,8 +8,8 @@ use crucible_client::{Client, Profile, Sink, Update, Watching};
 use crucible_files::Save;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Command, Content, Conversation, Failure, Files, Kept, Measured,
-    Outgoing, ProjectId, Reason, Reply, Repository, Section, Span, TerminalData, TerminalId, TerminalPlace,
-    ThreadId,
+    Outgoing, Program, ProjectId, Reason, Reply, Repository, Section, Span, TerminalData, TerminalId,
+    TerminalPlace, ThreadId,
 };
 use tokio::sync::mpsc;
 
@@ -52,6 +52,8 @@ pub enum News {
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
     NotOpened(TerminalId, Failure),
+    /// What can run in a terminal.
+    Programs(Vec<Program>),
     Files(ThreadId, Result<Files, Failure>),
     /// What is in a file, or why that is not known.
     File(ThreadId, String, Result<Content, Failure>),
@@ -86,7 +88,8 @@ enum Wish {
     Storage,
     LastStorage,
     CleanStorage(String),
-    OpenTerminal(TerminalId, TerminalPlace, (u16, u16)),
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), Option<String>),
+    Programs,
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
     Attach(Option<ThreadId>, Given),
@@ -198,8 +201,19 @@ impl Link {
         self.wish(Wish::RemoveWorktree(thread, discard));
     }
 
-    pub fn open_terminal(&self, id: TerminalId, place: TerminalPlace, room: (u16, u16)) {
-        self.wish(Wish::OpenTerminal(id, place, room));
+    pub fn programs(&self) {
+        self.wish(Wish::Programs);
+    }
+
+    /// `program` is the id of one of the programs, or the user's own shell.
+    pub fn open_terminal(
+        &self,
+        id: TerminalId,
+        place: TerminalPlace,
+        room: (u16, u16),
+        program: Option<String>,
+    ) {
+        self.wish(Wish::OpenTerminal(id, place, room, program));
     }
 
     pub fn close_terminal(&self, id: TerminalId) {
@@ -323,8 +337,12 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Storage(found) => Some(News::LastStorage(found)),
                     _ => None,
                 }),
-                Some(Wish::OpenTerminal(terminal, place, (columns, rows))) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None };
+                Some(Wish::Programs) => ask(&client, Call::Programs, &report, |reply| match reply {
+                    Reply::Programs { programs } => Some(News::Programs(programs)),
+                    _ => None,
+                }),
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows), program)) => {
+                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

@@ -1,0 +1,453 @@
+//! Decides what an input changes. Nothing here reads a clock, a file or a process.
+
+use crucible_proto::{
+    Answer, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project, Queued, Request,
+    RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
+};
+
+use crate::provider::{Ended, ProviderEvent};
+use crate::state::{State, closed};
+
+const TITLE_LENGTH: usize = 60;
+
+/// What the decision needs to know from outside.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Context {
+    pub now: Time,
+    /// The thread's provider takes messages into a running turn.
+    pub steer: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Input {
+    Command(Command),
+    Provider {
+        thread: ThreadId,
+        generation: u64,
+        event: ProviderEvent,
+    },
+    /// The daemon started and finds what the last one left behind.
+    Recover,
+    /// The provider did not confirm a stop in time.
+    StopTimedOut {
+        thread: ThreadId,
+        turn: TurnId,
+    },
+}
+
+/// Something to do outside, after the events are stored.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    /// Give the provider a message, opening or resuming the session first if needed.
+    Deliver {
+        thread: ThreadId,
+        turn: TurnId,
+        text: String,
+    },
+    /// Add a message to the running turn.
+    Steer {
+        thread: ThreadId,
+        text: String,
+    },
+    Answer {
+        thread: ThreadId,
+        native: String,
+        answer: Answer,
+    },
+    Interrupt {
+        thread: ThreadId,
+        turn: TurnId,
+    },
+    /// End the session's process. Its exit arrives as [`ProviderEvent::Exited`].
+    Kill {
+        thread: ThreadId,
+    },
+    /// Close an idle session.
+    Close {
+        thread: ThreadId,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Decision {
+    pub events: Vec<Event>,
+    pub effects: Vec<Effect>,
+}
+
+impl Decision {
+    fn event(event: Event) -> Self {
+        Self { events: vec![event], effects: Vec::new() }
+    }
+}
+
+type Decided = Result<Decision, Failure>;
+
+fn conflict(message: &str) -> Failure {
+    Failure::new(FailureKind::Conflict, message)
+}
+
+fn invalid(message: &str) -> Failure {
+    Failure::new(FailureKind::Invalid, message)
+}
+
+impl State {
+    /// What `input` changes. A refused input changes nothing.
+    pub fn decide(&self, context: Context, input: Input) -> Decided {
+        match input {
+            Input::Command(command) => self.command(context, command),
+            Input::Provider { thread, generation, event } => {
+                Ok(self.provider(context, thread, generation, event))
+            }
+            Input::Recover => {
+                let mut decision = Decision::default();
+                for id in self.active_threads() {
+                    let Some(thread) = self.threads.get(&id) else { continue };
+                    let next = Thread { generation: thread.generation + 1, ..thread.clone() };
+                    self.end_turn(&mut decision, context.now, next, TurnState::Interrupted, None, None);
+                }
+                Ok(decision)
+            }
+            Input::StopTimedOut { thread, turn } => {
+                let stuck = self
+                    .turns
+                    .get(&thread)
+                    .is_some_and(|it| it.id == turn && it.state == TurnState::Stopping);
+                let effects = if stuck { vec![Effect::Kill { thread }] } else { Vec::new() };
+                Ok(Decision { effects, ..Decision::default() })
+            }
+        }
+    }
+
+    fn thread(&self, id: ThreadId) -> Result<&Thread, Failure> {
+        self.threads.get(&id).ok_or_else(|| Failure::new(FailureKind::NotFound, "this thread does not exist"))
+    }
+
+    /// Changes one thread's record.
+    fn change(&self, id: ThreadId, change: impl FnOnce(&mut Thread)) -> Decided {
+        let mut thread = self.thread(id)?.clone();
+        change(&mut thread);
+        Ok(Decision::event(Event::Thread(thread)))
+    }
+
+    fn command(&self, context: Context, command: Command) -> Decided {
+        match command {
+            Command::AddProject { id, name, root } => {
+                if root.trim().is_empty() || name.trim().is_empty() {
+                    return Err(invalid("a project needs a name and a folder"));
+                }
+                if self.projects.contains_key(&id) || self.projects.values().any(|it| it.root == root) {
+                    return Err(conflict("this folder is already a project"));
+                }
+                Ok(Decision::event(Event::Project(Project { id, name, root, trusted: false })))
+            }
+            Command::TrustProject { project, trusted } => {
+                let mut project = self.project(project)?.clone();
+                project.trusted = trusted;
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::RemoveProject { project } => {
+                self.project(project)?;
+                let used = |it: &Thread| it.project == Some(project) && it.state != ThreadState::Archived;
+                if self.threads.values().any(used) {
+                    return Err(conflict("archive the project's threads first"));
+                }
+                Ok(Decision::event(Event::ProjectRemoved(project)))
+            }
+            Command::CreateThread { id, project, account, workdir, branch, model, effort, mode } => {
+                if self.threads.contains_key(&id) {
+                    return Err(conflict("this thread already exists"));
+                }
+                if account.is_empty() || workdir.is_empty() {
+                    return Err(invalid("a thread needs an account and a folder"));
+                }
+                if let Some(project) = project {
+                    self.project(project)?;
+                }
+                Ok(Decision::event(Event::Thread(Thread {
+                    id,
+                    project,
+                    title: String::new(),
+                    account,
+                    model,
+                    effort,
+                    mode,
+                    workdir,
+                    branch,
+                    state: ThreadState::Active,
+                    pinned: false,
+                    snoozed_until: None,
+                    unread: false,
+                    queue: Vec::new(),
+                    native: None,
+                    generation: 0,
+                    created: context.now,
+                    updated: context.now,
+                })))
+            }
+            Command::Send { thread, text, delivery } => self.send(context, thread, text, delivery),
+            Command::Unqueue { thread, turn } => {
+                self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
+            }
+            Command::Answer { thread, request, answer } => {
+                let request = self
+                    .requests
+                    .get(&request)
+                    .filter(|it| it.thread == thread)
+                    .ok_or_else(|| conflict("this request is no longer open"))?;
+                self.answer(request, answer)
+            }
+            Command::Stop { thread } => {
+                self.thread(thread)?;
+                let Some(turn) = self.active_turn(thread) else { return Err(conflict("nothing is running")) };
+                if turn.state == TurnState::Stopping {
+                    return Ok(Decision::default());
+                }
+                let mut decision = Decision::default();
+                self.close_requests(&mut decision, thread);
+                decision.events.push(Event::Turn(Turn { state: TurnState::Stopping, ..turn.clone() }));
+                decision.effects.push(Effect::Interrupt { thread, turn: turn.id });
+                Ok(decision)
+            }
+            Command::Rename { thread, title } => {
+                let title = title.trim();
+                if title.is_empty() {
+                    return Err(invalid("a title cannot be empty"));
+                }
+                self.change(thread, |it| it.title = title.into())
+            }
+            Command::Configure { thread, model, effort, mode } => self.change(thread, |it| {
+                it.model = model;
+                it.effort = effort;
+                it.mode = mode;
+            }),
+            Command::Pin { thread, pinned } => self.change(thread, |it| it.pinned = pinned),
+            Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),
+            Command::SetState { thread, state } => {
+                if state != ThreadState::Active && self.active_turn(thread).is_some() {
+                    return Err(conflict("stop the running turn first"));
+                }
+                let mut decision = self.change(thread, |it| it.state = state)?;
+                if state != ThreadState::Active {
+                    decision.effects.push(Effect::Close { thread });
+                }
+                Ok(decision)
+            }
+            Command::MarkRead { thread } => self.change(thread, |it| it.unread = false),
+        }
+    }
+
+    fn project(&self, id: crucible_proto::ProjectId) -> Result<&Project, Failure> {
+        self.projects
+            .get(&id)
+            .ok_or_else(|| Failure::new(FailureKind::NotFound, "this project does not exist"))
+    }
+
+    fn send(&self, context: Context, id: ThreadId, text: String, delivery: Delivery) -> Decided {
+        let thread = self.thread(id)?;
+        if text.trim().is_empty() {
+            return Err(invalid("the message is empty"));
+        }
+        if let Some(project) = thread.project
+            && !self.projects.get(&project).is_some_and(|it| it.trusted)
+        {
+            return Err(Failure::new(
+                FailureKind::NotAllowed,
+                "trust this project before an agent works in it",
+            ));
+        }
+        let Some(turn) = self.active_turn(id) else {
+            let mut decision = Decision::default();
+            start_turn(&mut decision, context.now, thread.clone(), TurnId::new(), text);
+            return Ok(decision);
+        };
+        if delivery == Delivery::Steer && context.steer && turn.state != TurnState::Stopping {
+            let item = Item {
+                id: ItemId::new(),
+                thread: id,
+                turn: turn.id,
+                kind: ItemKind::User { text: text.clone() },
+            };
+            return Ok(Decision {
+                events: vec![Event::Item(item)],
+                effects: vec![Effect::Steer { thread: id, text }],
+            });
+        }
+        self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text }))
+    }
+
+    fn answer(&self, request: &Request, answer: Answer) -> Decided {
+        let thread = self.thread(request.thread)?;
+        if thread.generation != request.generation {
+            return Err(conflict("the session that asked has ended"));
+        }
+        let fits = match (&request.kind, &answer) {
+            (_, Answer::Deny { .. }) => true,
+            (RequestKind::Question { questions }, Answer::Choices { choices }) => {
+                questions.len() == choices.len()
+            }
+            (RequestKind::Permission { .. } | RequestKind::Plan { .. }, Answer::Allow) => true,
+            _ => false,
+        };
+        if !fits {
+            return Err(invalid("this answer does not fit the request"));
+        }
+        let mut decision = Decision::event(Event::RequestClosed { thread: thread.id, request: request.id });
+        self.resume_if_answered(&mut decision, request);
+        decision.effects.push(Effect::Answer { thread: thread.id, native: request.native.clone(), answer });
+        Ok(decision)
+    }
+
+    /// A waiting turn runs again once its last request is closed.
+    fn resume_if_answered(&self, decision: &mut Decision, closed: &Request) {
+        let others = self.requests_of(closed.thread).any(|it| it.id != closed.id);
+        if let Some(turn) = self.active_turn(closed.thread)
+            && turn.state == TurnState::Waiting
+            && !others
+        {
+            decision.events.push(Event::Turn(Turn { state: TurnState::Running, ..turn.clone() }));
+        }
+    }
+
+    fn close_requests(&self, decision: &mut Decision, thread: ThreadId) {
+        let closed =
+            self.requests_of(thread).map(|request| Event::RequestClosed { thread, request: request.id });
+        decision.events.extend(closed);
+    }
+
+    /// Events of an ended session or turn arrive late and change nothing.
+    fn provider(&self, context: Context, id: ThreadId, generation: u64, event: ProviderEvent) -> Decision {
+        let mut decision = Decision::default();
+        let Some(thread) = self.threads.get(&id).filter(|it| it.generation == generation) else {
+            return decision;
+        };
+        let turn = self.active_turn(id);
+        match event {
+            ProviderEvent::Session { native } => {
+                if thread.native.as_ref() != Some(&native) {
+                    decision.events.push(Event::Thread(Thread { native: Some(native), ..thread.clone() }));
+                }
+            }
+            ProviderEvent::Working => running(&mut decision, turn),
+            ProviderEvent::Item { id: item, kind } => {
+                let Some(turn) = turn else { return decision };
+                running(&mut decision, Some(turn));
+                decision.events.push(Event::Item(Item { id: item, thread: id, turn: turn.id, kind }));
+            }
+            ProviderEvent::Append { id: item, text } => {
+                if turn.is_some() && !text.is_empty() {
+                    decision.events.push(Event::Append { thread: id, item, text });
+                }
+            }
+            ProviderEvent::RequestOpened { id: request, native, kind } => match turn {
+                Some(turn) if turn.state != TurnState::Stopping => {
+                    let request =
+                        Request { id: request, thread: id, turn: turn.id, generation, native, kind };
+                    decision.events.push(Event::RequestOpened(request));
+                    if turn.state != TurnState::Waiting {
+                        decision.events.push(Event::Turn(Turn { state: TurnState::Waiting, ..turn.clone() }));
+                    }
+                }
+                _ => decision.effects.push(Effect::Answer {
+                    thread: id,
+                    native,
+                    answer: Answer::Deny { reason: "The user stopped this turn.".into() },
+                }),
+            },
+            ProviderEvent::RequestClosed { id: request } => {
+                if let Some(request) = self.requests.get(&request).filter(|it| it.thread == id) {
+                    decision.events.push(Event::RequestClosed { thread: id, request: request.id });
+                    self.resume_if_answered(&mut decision, request);
+                }
+            }
+            ProviderEvent::TurnEnded { how, usage } => {
+                let Some(turn) = turn else { return decision };
+                let (state, error) = match how {
+                    _ if turn.state == TurnState::Stopping => (TurnState::Stopped, None),
+                    Ended::Finished => (TurnState::Finished, None),
+                    Ended::Stopped => (TurnState::Stopped, None),
+                    Ended::Failed(error) => (TurnState::Failed, Some(error)),
+                };
+                self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
+            }
+            ProviderEvent::Exited { error } => {
+                let next = Thread { generation: generation + 1, ..thread.clone() };
+                match turn.map(|turn| turn.state) {
+                    Some(TurnState::Stopping) => {
+                        self.end_turn(&mut decision, context.now, next, TurnState::Stopped, None, None);
+                    }
+                    Some(_) => {
+                        self.end_turn(&mut decision, context.now, next, TurnState::Interrupted, error, None)
+                    }
+                    None => decision.events.push(Event::Thread(next)),
+                }
+            }
+        }
+        decision
+    }
+
+    /// Closes everything the turn left open. Only a finished turn lets the next queued message start.
+    fn end_turn(
+        &self,
+        decision: &mut Decision,
+        now: Time,
+        mut thread: Thread,
+        state: TurnState,
+        error: Option<String>,
+        usage: Option<Usage>,
+    ) {
+        let Some(turn) = self.active_turn(thread.id) else { return };
+        self.close_requests(decision, thread.id);
+        let open = self.open_items.values().filter(|item| item.thread == thread.id);
+        decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state))));
+        let usage = usage.or_else(|| turn.usage.clone());
+        decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
+        thread.unread = true;
+        thread.updated = now;
+        if state == TurnState::Finished && !thread.queue.is_empty() {
+            let next = thread.queue.remove(0);
+            start_turn(decision, now, thread, next.turn, next.text);
+        } else {
+            decision.events.push(Event::Thread(thread));
+        }
+    }
+}
+
+fn running(decision: &mut Decision, turn: Option<&Turn>) {
+    if let Some(turn) = turn.filter(|turn| turn.state == TurnState::Starting) {
+        decision.events.push(Event::Turn(Turn { state: TurnState::Running, ..turn.clone() }));
+    }
+}
+
+fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: TurnId, text: String) {
+    let id = thread.id;
+    if thread.title.is_empty() {
+        thread.title = title(&text);
+    }
+    thread.state = ThreadState::Active;
+    thread.snoozed_until = None;
+    thread.updated = now;
+    decision.events.push(Event::Thread(thread));
+    decision.events.push(Event::Turn(Turn {
+        id: turn,
+        thread: id,
+        state: TurnState::Starting,
+        started: now,
+        ended: None,
+        usage: None,
+        error: None,
+    }));
+    let kind = ItemKind::User { text: text.clone() };
+    decision.events.push(Event::Item(Item { id: ItemId::new(), thread: id, turn, kind }));
+    decision.effects.push(Effect::Deliver { thread: id, turn, text });
+}
+
+/// The first line of a message, cut at a word.
+fn title(text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or_default().trim();
+    if line.chars().count() <= TITLE_LENGTH {
+        return line.into();
+    }
+    let cut: String = line.chars().take(TITLE_LENGTH).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(words, _)| words);
+    format!("{cut}…")
+}

@@ -2,7 +2,7 @@
 
 use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
-use crucible_proto::{Changes, Kept, ThreadId, TurnId};
+use crucible_proto::{Changes, Kept, Section, ThreadId, TurnId};
 use rune::{El, row, spacer};
 
 use crate::app::{App, Notice};
@@ -52,10 +52,10 @@ impl App {
     }
 
     /// Asks nothing first, since it can be undone.
-    pub fn discard(&mut self, paths: Vec<String>) {
+    pub fn discard(&mut self, paths: Vec<String>, section: Option<Section>) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         let turn = self.state.turns.get(&thread).filter(|_| self.review.source() == Source::LastTurn);
-        link.discard(thread, turn.map(|it| Kept::Before { turn: it.id }), paths);
+        link.discard(thread, turn.map(|it| Kept::Before { turn: it.id }), paths, section);
     }
 
     pub fn discarded(&mut self, thread: ThreadId, paths: Vec<String>, since: Option<Kept>, before: Kept) {

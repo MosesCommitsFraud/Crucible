@@ -526,6 +526,16 @@ pub struct BuildFolder {
     pub kept: Option<Failure>,
 }
 
+/// Lines in a row that differ, as a patch shows them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    /// The number of its first line before and after the change. Without any there, of the line that follows.
+    pub old: u32,
+    pub new: u32,
+    pub removed: Vec<String>,
+    pub added: Vec<String>,
+}
+
 /// What build folders took at some time.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Measured {

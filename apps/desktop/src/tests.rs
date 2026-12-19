@@ -810,6 +810,8 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
         git(folder.path(), &["init", "--quiet"]);
+        // Git for Windows would write the file back with other line ends.
+        git(folder.path(), &["config", "core.autocrlf", "false"]);
         std::fs::write(folder.path().join("notes"), "one\n").unwrap();
         git(folder.path(), &["add", "."]);
         git(folder.path(), &["commit", "--quiet", "--message", "first"]);
@@ -821,6 +823,22 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.click("/header/changes");
         assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
         assert!(window.shows("notes") && window.shows("three"));
+
+        // A single section goes back, and comes back like a file.
+        let notes = || std::fs::read_to_string(folder.path().join("notes")).unwrap();
+        window.click("/discard-section");
+        window.until(|app| matches!(app.list.notice, Some(Notice::Discarded(..))));
+        assert_eq!(notes(), "one\n");
+        window.until(|app| app.review.totals() == Some((0, 0)));
+        window.click("/notice/undo");
+        window.until(|app| app.review.totals() == Some((2, 0)));
+        assert_eq!(notes(), "one\ntwo\nthree\n");
+        // What was changed meanwhile is not touched, but shown.
+        std::fs::write(folder.path().join("notes"), "one\ntwo\nfour\nthree\n").unwrap();
+        window.click("/discard-section");
+        window.until(|app| app.review.totals() == Some((3, 0)));
+        assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::Moved));
+        std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
 
         // What changes while nobody works is seen the next time the changes are opened.
         std::fs::write(folder.path().join("new"), "file\n").unwrap();

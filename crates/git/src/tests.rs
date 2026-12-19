@@ -283,6 +283,59 @@ async fn only_the_chosen_files_go_back() {
 }
 
 #[tokio::test]
+async fn one_section_goes_back_and_the_others_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    // Git for Windows would write the file back with other line ends.
+    say(root, &["config", "core.autocrlf", "false"]).await;
+    std::fs::create_dir(root.join("in")).unwrap();
+    let file = root.join("in/a b");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, "one\ntwo\n\nthree\r\nfour\nfive").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "more"]).await;
+    // Something new above, a line gone below an empty one, and another end.
+    std::fs::write(&file, "zero\nnull\none\ntwo\n\nfour\nsix\n").unwrap();
+    let lines = |it: &[&str]| it.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>();
+    let section = |old, new, removed: &[&str], added: &[&str]| Section {
+        old,
+        new,
+        removed: lines(removed),
+        added: lines(added),
+    };
+    let discard = async |folder: &Path, section: &Section, before: &str| {
+        discard_section(folder, "HEAD", "in/a b", section, before).await
+    };
+    let gone = section(4, 6, &["three"], &[]);
+    let others = [
+        section(4, 5, &["three"], &[]),
+        section(3, 6, &[""], &[]),
+        section(4, 6, &["tree"], &[]),
+        section(1, 1, &[], &["zero"]),
+        section(0, 0, &[], &[]),
+        section(90, 90, &["three"], &[]),
+    ];
+    let before = read();
+    for other in &others {
+        let error = discard(root, other, "refs/crucible/a").await.unwrap_err();
+        assert_eq!(error.downcast_ref(), Some(&Refusal::Moved), "{other:?}");
+        assert_eq!(read(), before);
+    }
+    discard(root, &gone, "refs/crucible/a").await.unwrap();
+    assert_eq!(read(), "zero\nnull\none\ntwo\n\nthree\r\nfour\nsix\n");
+    assert!(discard(root, &gone, "refs/crucible/b").await.is_err());
+    discard(&root.join("in"), &section(6, 8, &["five"], &["six"]), "refs/crucible/b").await.unwrap();
+    assert_eq!(read(), "zero\nnull\none\ntwo\n\nthree\r\nfour\nfive");
+    discard(root, &section(1, 1, &[], &["zero", "null"]), "refs/crucible/c").await.unwrap();
+    assert_eq!(say(root, &["status", "--porcelain"]).await, "");
+
+    // All of it comes back like a whole file.
+    super::discard(root, "refs/crucible/a", &["in/a b".to_owned()], "refs/crucible/d").await.unwrap();
+    assert_eq!(read(), before);
+}
+
+#[tokio::test]
 async fn nothing_is_restored_over_what_no_checkpoint_has() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

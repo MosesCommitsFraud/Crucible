@@ -1,12 +1,16 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{Look, Texts, counts, file_name, icon_button};
+use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, col, icon, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
 use rune_kit::{Menu, MenuItem};
 
 use crate::{Found, Review, Source, comments};
+
+/// As high as a line of code.
+const LINE: f32 = font::CODE.line_height;
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -16,8 +20,9 @@ pub struct Access<S> {
     pub close: fn(&mut S),
     /// Whether files may go back right now.
     pub can_discard: fn(&S) -> bool,
-    /// The files at these paths should be as they were before the changes shown. A renamed file has two.
-    pub discard: fn(&mut S, Vec<String>),
+    /// The files at these paths should be as they were before the changes shown, or only a section of the one
+    /// file. A renamed file has two.
+    pub discard: fn(&mut S, Vec<String>, Option<Section>),
     /// The collected comments should go to the agent.
     pub send: fn(&mut S, &'static Texts),
 }
@@ -87,7 +92,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         Found::Changes(_) if files == 0 => return pane.child(note(texts.no_changes)).children(comments),
         Found::Changes(changes) => changes.cut,
     };
-    let (header, card, noted) = (look.clone(), theme.card, look.clone());
+    let (header, card, noted, line) = (look.clone(), theme.card, look.clone(), look.clone());
     let diff = DiffView::new(
         move |state: &S| &(access.read)(state).diff,
         move |state: &mut S| &mut (access.write)(state).diff,
@@ -99,9 +104,25 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     .header_height(size::BLOCK_HEADER)
     .decorate_row(move |state: &S, row, el| {
         // In a new file everything would be green, which says nothing. The bar remains.
-        let file = (access.read)(state).diff.files().get(row.file);
+        let review = (access.read)(state);
+        let file = review.diff.files().get(row.file);
         let new = file.is_some_and(|it| it.status == FileStatus::Added);
-        if new && row.kind == DiffRowKind::Line { el.fill(card) } else { el }
+        let el = if new && row.kind == DiffRowKind::Line { el.fill(card) } else { el };
+        let Some(place) = review.section(row).filter(|_| (access.can_discard)(state)) else { return el };
+        let (file, place) = (row.file, place.clone());
+        let discard = icon_button(&line, &icons::ARROW_BACK_UP, texts.discard_section)
+            .key("discard-section")
+            .size(LINE, LINE)
+            .fill(line.theme.raised)
+            .pin(None, Some(0.0), Some(0.0), None)
+            .sticky_right(8.0)
+            .group_opacity(0.0, 1.0)
+            .on_press(move |state: &mut S| {
+                if let Some((path, section)) = (access.read)(state).describe(file, &place) {
+                    (access.discard)(state, vec![path], Some(section));
+                }
+            });
+        el.hover_group().child(discard)
     })
     .file_header(move |state: &S, file, closed| {
         let can_discard = (access.can_discard)(state);
@@ -126,7 +147,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                     let paths: Vec<String> = paths.into_iter().collect();
                     icon_button(&header, &icons::ARROW_BACK_UP, texts.discard_file)
                         .key("discard")
-                        .on_press(move |state: &mut S| (access.discard)(state, paths.clone()))
+                        .on_press(move |state: &mut S| (access.discard)(state, paths.clone(), None))
                 }))
         })
     })

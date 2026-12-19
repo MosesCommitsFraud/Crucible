@@ -6,7 +6,7 @@ use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
     Account, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing, ProjectId, Reply,
-    Repository, ThreadId, TurnId,
+    Repository, Section, ThreadId, TurnId,
 };
 use tokio::sync::mpsc;
 
@@ -60,7 +60,7 @@ enum Wish {
     Changes(ThreadId, Option<TurnId>),
     RemoveWorktree(ThreadId, bool),
     ChangesSince(ThreadId, Kept),
-    Discard(ThreadId, Option<Kept>, Vec<String>),
+    Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
     Restore(ThreadId, Kept),
     Outgoing(ThreadId),
     /// Whether it is also pushed.
@@ -122,8 +122,14 @@ impl Link {
         self.wish(Wish::Restore(thread, to));
     }
 
-    pub fn discard(&self, thread: ThreadId, since: Option<Kept>, paths: Vec<String>) {
-        self.wish(Wish::Discard(thread, since, paths));
+    pub fn discard(
+        &self,
+        thread: ThreadId,
+        since: Option<Kept>,
+        paths: Vec<String>,
+        section: Option<Section>,
+    ) {
+        self.wish(Wish::Discard(thread, since, paths, section));
     }
 
     pub fn outgoing(&self, thread: ThreadId) {
@@ -203,8 +209,8 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         _ => None,
                     });
                 }
-                Some(Wish::Discard(thread, since, paths)) => {
-                    let call = Call::Discard { thread, since, paths: paths.clone() };
+                Some(Wish::Discard(thread, since, paths, section)) => {
+                    let call = Call::Discard { thread, since, paths: paths.clone(), section };
                     ask(&client, call, &report, move |reply| match reply {
                         Reply::Restored { before } => Some(News::Discarded { thread, paths, since, before }),
                         _ => None,

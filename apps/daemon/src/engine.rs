@@ -12,7 +12,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
+    ProjectId, Reason, Reply, Repository, Section, ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -189,14 +189,30 @@ impl Engine {
         Ok(Reply::Restored { before })
     }
 
-    pub async fn discard(&self, thread: ThreadId, since: Option<Kept>, paths: &[String]) -> Answered {
+    pub async fn discard(
+        &self,
+        thread: ThreadId,
+        since: Option<Kept>,
+        paths: &[String],
+        section: Option<Section>,
+    ) -> Answered {
         let (place, _held) = self.resting(thread).await?;
         let since = match since {
             Some(since) => kept(thread, since),
             None => place.since().await.map_err(refused)?,
         };
         let before = unused(&place.folder, thread).await.map_err(refused)?;
-        let done = crucible_git::discard(&place.folder, &since, paths, &kept(thread, before)).await;
+        let name = kept(thread, before);
+        let done = match (section, paths) {
+            (None, _) => crucible_git::discard(&place.folder, &since, paths, &name).await,
+            (Some(Section { old, new, removed, added }), [path]) => {
+                let section = crucible_git::Section { old, new, removed, added };
+                crucible_git::discard_section(&place.folder, &since, path, &section, &name).await
+            }
+            (Some(_), _) => {
+                return Err(Failure::new(FailureKind::Invalid, "a section belongs to one file"));
+            }
+        };
         done.map_err(refused)?;
         self.ask(|reply| Message::Restored { thread, reply }).await?;
         Ok(Reply::Restored { before })

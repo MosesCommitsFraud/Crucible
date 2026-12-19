@@ -3,12 +3,13 @@
 mod comments;
 mod view;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
-use crucible_proto::Changes;
+use crucible_proto::{Changes, Section};
 use rune::TextEdit;
 use rune_kit::MenuState;
-use rune_kit::diff::{self, DiffMode, DiffState};
+use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
 
 use comments::Writing;
 pub use comments::{Comment, message};
@@ -53,11 +54,38 @@ pub enum Source {
     LastTurn,
 }
 
+/// Where a section is within its file: the hunk, and the lines in it.
+type Place = (usize, Range<usize>);
+
+/// Every run of changed lines. A new, deleted or moved file only goes back as a whole.
+fn sections(files: &[FileDiff]) -> HashMap<(usize, Side, u32), Place> {
+    let mut sections = HashMap::new();
+    for (file, it) in files.iter().enumerate().filter(|it| it.1.status == FileStatus::Modified) {
+        for (hunk, it) in it.hunks.iter().enumerate() {
+            let mut start = 0;
+            for run in
+                it.lines.chunk_by(|a, b| (a.kind == LineKind::Context) == (b.kind == LineKind::Context))
+            {
+                let place = start..start + run.len();
+                start = place.end;
+                let first = match &run[0] {
+                    it if it.kind == LineKind::Context => None,
+                    it => it.old.map(|line| (Side::Old, line)).or(it.new.map(|line| (Side::New, line))),
+                };
+                sections.extend(first.map(|(side, line)| ((file, side, line), (hunk, place))));
+            }
+        }
+    }
+    sections
+}
+
 /// The changes of the open thread and how the user looks at them.
 #[derive(Default)]
 pub struct Review {
     found: Found,
     diff: DiffState,
+    /// By the file and the first line of each.
+    sections: HashMap<(usize, Side, u32), Place>,
     source: Source,
     sources: MenuState,
     comments: Vec<Comment>,
@@ -87,7 +115,7 @@ impl Review {
             .filter(|(place, _)| self.diff.collapsed(*place))
             .map(|(_, file)| file.path().to_owned())
             .collect();
-        self.diff.set_files(diff::parse_folded(&changes.patch, CONTEXT));
+        self.set_files(diff::parse_folded(&changes.patch, CONTEXT));
         for place in 0..self.diff.files().len() {
             if closed.contains(self.diff.files()[place].path()) {
                 self.diff.set_collapsed(place, true);
@@ -95,6 +123,35 @@ impl Review {
         }
         self.found = Found::Changes(changes);
         self.annotate();
+    }
+
+    fn set_files(&mut self, files: Vec<FileDiff>) {
+        self.sections = sections(&files);
+        self.diff.set_files(files);
+    }
+
+    /// The section that begins in this row.
+    fn section(&self, row: DiffRowMeta) -> Option<&Place> {
+        let at = |side, line: Option<u32>| self.sections.get(&(row.file, side, line?));
+        at(Side::Old, row.old_line).or_else(|| at(Side::New, row.new_line))
+    }
+
+    /// What the daemon has to know about a section, with the path of its file.
+    fn describe(&self, file: usize, (hunk, place): &Place) -> Option<(String, Section)> {
+        let file = self.diff.files().get(file)?;
+        let hunk = file.hunks.get(*hunk)?;
+        let lines = hunk.lines.get(place.clone())?;
+        let before = place.start.checked_sub(1).and_then(|it| hunk.lines.get(it));
+        let first = |side| {
+            let own = lines.iter().find_map(|it| it.number(side));
+            own.or(before.and_then(|it| it.number(side)).map(|it| it + 1)).unwrap_or(hunk.first(side))
+        };
+        let of = |kind| lines.iter().filter(|it| it.kind == kind).map(|it| it.text.clone()).collect();
+        let (removed, added) = (of(LineKind::Removed), of(LineKind::Added));
+        Some((
+            file.path().to_owned(),
+            Section { old: first(Side::Old), new: first(Side::New), removed, added },
+        ))
     }
 
     /// For another thread, without the comments on this one. One or two columns stay as they were.
@@ -126,7 +183,7 @@ impl Review {
         if self.source != source {
             self.source = source;
             self.found = Found::Nothing;
-            self.diff.set_files(Vec::new());
+            self.set_files(Vec::new());
             self.annotate();
         }
     }
@@ -162,6 +219,32 @@ mod tests {
         assert_eq!((review.source(), review.comments().len()), (Source::LastTurn, 1));
         review.clear();
         assert_eq!(review.source(), Source::Thread);
+    }
+
+    #[test]
+    fn every_run_of_changed_lines_is_a_section() {
+        let mut review = Review::default();
+        let file =
+            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,5 +1,6 @@\n+new\n a\n-b\n c\n-d\n+D\n+E\n e\n";
+        let added = "diff --git a/g b/g\nnew file mode 100644\n--- /dev/null\n+++ b/g\n@@ -0,0 +1 @@\n+x\n";
+        review.show(changes(&format!("{file}{added}")));
+        let mut found: Vec<_> =
+            review.sections.iter().filter_map(|(key, it)| review.describe(key.0, it)).collect();
+        found.sort_by_key(|it| it.1.old);
+        let section = |old, new, removed: &[&str], added: &[&str]| {
+            let lines = |it: &[&str]| it.iter().map(|it| (*it).to_owned()).collect();
+            ("f".to_owned(), Section { old, new, removed: lines(removed), added: lines(added) })
+        };
+        let expected =
+            [section(1, 1, &[], &["new"]), section(2, 3, &["b"], &[]), section(4, 4, &["d"], &["D", "E"])];
+        assert_eq!(found, expected);
+        for split in [false, true] {
+            review.set_split(split);
+            let rows = (0..review.diff.row_count()).filter_map(|it| review.diff.row_meta(it));
+            assert_eq!(rows.filter(|it| review.section(*it).is_some()).count(), 3, "{split}");
+        }
+        review.set_source(Source::LastTurn);
+        assert!(review.sections.is_empty());
     }
 
     #[test]

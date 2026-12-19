@@ -25,6 +25,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::CreditsAgent) => texts.because_credits_agent,
         Some(Reason::NoServer) => texts.because_no_server,
         Some(Reason::NoBranch) => texts.because_no_branch,
+        Some(Reason::Moved) => texts.because_moved,
         Some(Reason::Working) => texts.because_working,
         Some(Reason::Building) => texts.because_building,
         Some(Reason::Mounted) => texts.because_mounted,

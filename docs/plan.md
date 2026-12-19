@@ -1,6 +1,6 @@
 # Crucible: Plan
 
-Stand 15.12.2026. Entwurf vor dem Release des Blood-Compilers.
+Stand 19.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht.
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
 Was sich durch Blood noch ändern kann, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans funktioniert auch ohne Blood.
 
@@ -53,6 +53,7 @@ Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig
 | VMs | starten, stoppen, Bildschirm, Befehle; auch für Agenten | 9 |
 | Lokale Modelle | auf dem Server starten, stoppen, laden und Agenten anbieten | 10 |
 | Browser | eingebaut, von dir und von Agenten bedienbar | 11 |
+| Themes | fünf mitgelieferte und ein Editor für eigene | 12 |
 
 ### Später
 
@@ -471,7 +472,7 @@ Der Grundgedanke: Das teure Modell denkt nur an den Stellen, an denen es den Unt
 
 #### Bedienung
 
-Im Eingabefeld steht neben Modell und Freigabe eine Auswahl:
+Das Fenster für Modell und Aufwand beginnt mit einer Auswahl:
 
 | Auswahl | Was läuft | Wofür |
 |---|---|---|
@@ -566,7 +567,7 @@ Zurück kommt `task_report`: Ergebnis, geänderte Dateien, Prüfungen, offene Fr
 
 #### Ansicht
 
-Eine schmale Leiste über der Unterhaltung zeigt Orchestrator, Advisor und Arbeiter mit Zustand und aktuellem Schritt. Ein Klick öffnet den Arbeiter daneben, dort kannst du mitlesen, steuern oder ihn stoppen. Rat vom Advisor erscheint als eingeklappte Zeile im Verlauf. Fragen und Freigaben aller Arbeiter laufen in die gemeinsame Liste aus 6.4.
+Die Infos zum Thread zeigen Orchestrator, Advisor und Arbeiter mit Zustand und aktuellem Schritt. Ein Klick öffnet den Arbeiter daneben, dort kannst du mitlesen, steuern oder ihn stoppen. Rat vom Advisor erscheint als eingeklappte Zeile im Verlauf. Fragen und Freigaben aller Arbeiter laufen in die gemeinsame Liste aus 6.4.
 
 #### Was andere machen
 
@@ -791,7 +792,9 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 ## 8. Oberfläche
 
-Aufbau mit fester Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rechts. Die Gestaltung ist nativ, ruhig und dicht.
+Aufbau mit Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rechts. Die Seitenleiste lässt sich auf Symbole einklappen. Die Gestaltung ist nativ, ruhig und dicht.
+
+Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md). Bei Widersprüchen gelten diese beiden Dokumente.
 
 ```text
 ┌──────────────┬───────────────────────────────┬──────────────────────────┐
@@ -804,13 +807,13 @@ Aufbau mit fester Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rec
 │ ▾ Projekt B  │                               │                          │
 │   ○ Thread 3 ├───────────────────────────────┤                          │
 │              │ Eingabe                       │                          │
-│ Issues · PRs │ Allein/Team · Modell · Rechte ├──────────────────────────┤
+│ Issues · PRs │ Modell · Aufwand · Rechte     ├──────────────────────────┤
 │ Nutzung      │ Arbeiten auf                  │ Terminal                 │
 │ Maschinen    │                               │                          │
 └──────────────┴───────────────────────────────┴──────────────────────────┘
 ```
 
-- **Farbe** bedeutet etwas: ein warmes Rot nur für die eine Hauptaktion und laufende Arbeit. Alles andere bleibt neutral, ohne Texturen und Effekte. Fehler bekommen zusätzlich Symbol und Text, weil Rot hier auch Markenfarbe ist.
+- **Farbe** nur für Zustände: Bernstein heißt „du bist dran“, Rot heißt Fehler, immer mit Symbol oder Text. Die Hauptaktion hebt sich durch Helligkeit ab. Alles andere bleibt neutral. Durchscheinend ist nur der Rahmen.
 - **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als Dekoration, Status-Pillen überall.
 - **Diagramme** schlicht: dünne Linien, feines Raster, kleine Beschriftung.
 - Befehlspalette mit Strg+K, alles per Tastatur, Kürzel änderbar.
@@ -819,7 +822,7 @@ Aufbau mit fester Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rec
 - Werkzeugaufrufe sind zusammengefasst und lassen sich aufklappen.
 - Normale Eingaben bleiben als Entwurf erhalten, auch nach einem Absturz. Geheimnisfelder sind davon ausgenommen.
 
-Layout, Tastaturfokus, Barrierefreiheit, Textauswahl, Skalierung, Übersetzungen und virtualisierte Listen entstehen ab Phase 1A in `ui/kit`. Nach Phase 4 folgen die endgültigen Gestaltungswerte in `ui/theme`.
+Layout, Tastaturfokus, Barrierefreiheit, Textauswahl, Skalierung, Übersetzungen und virtualisierte Listen entstehen ab Phase 1A in `ui/kit`. Die Gestaltungswerte stehen in `ui/theme`.
 
 ---
 
@@ -994,7 +997,7 @@ Für S2 zunächst das UI-Grundgerüst prüfen, für S5 zunächst den Daemon und 
 - `crucible-mcp`, Werkzeugverzeichnis, Rechte je Gruppe.
 - Subagenten und Nachrichten nach 6.5 und 6.6.
 - Verwaltung fremder MCP-Server, Karte für Geheimnisse.
-- Team nach 6.8 mit eigenem Advisor, optionalem nativem Weg nach S6, geprüften Aufgaben, Modellklassen, Vorlagen, Team-Leiste und Budget auf Basis der Live-Nutzung aus Phase 3.
+- Team nach 6.8 mit eigenem Advisor, optionalem nativem Weg nach S6, geprüften Aufgaben, Modellklassen, Vorlagen, Teamübersicht in den Infos zum Thread und Budget auf Basis der Live-Nutzung aus Phase 3.
 
 **Abnahme.** Ein Claude-Thread gibt eine Aufgabe an Codex in einem eigenen Worktree, beantwortet eine Rückfrage und übernimmt das Ergebnis. Eine absichtliche Endlosschleife hält von selbst an. Ein Team erledigt drei unabhängige Teile mit den verfügbaren Konten und prüft das kombinierte Ergebnis. Ein eingeschränkter Arbeiter kann über einen Prüfbefehl keine zusätzlichen Rechte erhalten.
 
@@ -1133,6 +1136,11 @@ Ziele, noch nicht gemessen. S2 prüft die UI-Werte, ab Phase 1A folgt die Messun
 - Für Abhängigkeiten ist Renovate mit zentraler Versionspflege vorgesehen. Der Probelauf in S8 entscheidet über die Abdeckung der Git-Pins und externen Werkzeuge.
 - Die Dreitagesfrist bleibt bestehen. Automatisches Löschen setzt die eindeutige Zuordnung nach 7.12 voraus.
 
+**Entschieden am 19.12.2026**
+
+- **Gestaltung:** [0001](entscheidungen/0001-design.md) mit Schriften, Farben, Glas und Maßen, [0002](entscheidungen/0002-ansichten.md) mit allen Ansichten. Ersetzt das warme Rot für Hauptaktion und laufende Arbeit.
+- **Themes:** fünf mitgelieferte und ein Editor gehören zu 1.0.
+
 **Nach dem Blood-Release**
 
 1. Stufe nach Abschnitt 5 und der erste Worker.
@@ -1141,5 +1149,4 @@ Ziele, noch nicht gemessen. S2 prüft die UI-Werte, ab Phase 1A folgt die Messun
 
 2. Browser gestreamt oder eingebettet (S4).
 3. Daten aus der bisherigen App übernehmen? Vorschlag: nur Projekte und Maschinen importieren, alte Threads bleiben dort lesbar.
-4. Farben der Oberfläche.
-5. Standardvorlage für Teams, nach der Messung in Phase 5.
+4. Standardvorlage für Teams, nach der Messung in Phase 5.

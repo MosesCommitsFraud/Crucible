@@ -1,12 +1,16 @@
 //! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use crucible_client::Update;
 use crucible_diff::{Comment, touched};
 use crucible_proto::*;
 use crucible_theme::Named;
-use rune::{PointerPress, TextEdit, Tx};
+use rune::{ClipboardImage, PointerPress, TextEdit, Tx};
 
 use crate::app::{App, Connection, Setup};
+use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
 use crate::overview::Grouping;
@@ -20,6 +24,25 @@ type Scene = (&'static str, fn(&mut App));
 pub const SCENES: &[Scene] = &[
     ("conversation", |app| conversation(app, TurnState::Finished)),
     ("working", |app| conversation(app, TurnState::Running)),
+    ("attached", |app| {
+        conversation(app, TurnState::Running);
+        let files = [picture("Bildschirmfoto.png", (960, 600)), plain(Path::new("docs/ablauf.pdf"))];
+        // A still does not wait for it, and a scene comes before the setup.
+        app.pictures.start(Arc::new(|| {}));
+        let _ = app.pictures.get(&files[0].path).map(|it| it.wait().is_ok());
+        app.attached.insert(app.open, Attached { files: files.to_vec(), pending: 0 });
+        let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) else { return };
+        let text = "So sieht es danach aus.".into();
+        thread.queue.push(Queued { turn: TurnId::new(), text, attachments: files.to_vec() });
+        let thread = thread.id;
+        let Some(turn) = app.state.active_turn(thread).map(|it| it.id) else { return };
+        let kind = ItemKind::User {
+            text: "Der Dialog steht jetzt zu weit links.".into(),
+            attachments: files.to_vec(),
+        };
+        let item = Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind };
+        app.hear(Update::Event { seq: 9, event: Event::Item(item) }.into());
+    }),
     ("permission", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);
@@ -529,4 +552,23 @@ fn request(app: &mut App, kind: RequestKind) {
     let (thread, turn) = (app.open.expect("a conversation is open"), TurnId::new());
     let request = Request { id: RequestId::new(), thread, turn, generation: 1, native: "1".into(), kind };
     app.hear(News::from(Update::Event { seq: 3, event: Event::RequestOpened(request) }));
+}
+
+/// A made-up image, in a file like a real one.
+fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
+    let pixels = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    let shade = |(x, y): (u32, u32)| {
+        let bar = y < 60 || (x < 220 && y % 70 < 26);
+        if bar {
+            [94, 110, 160, 255]
+        } else {
+            [(40 + x * 90 / width) as u8, (44 + y * 60 / height) as u8, 88, 255]
+        }
+    };
+    let pixels: Vec<u8> = pixels.flat_map(shade).collect();
+    let path = std::env::temp_dir().join(format!("crucible-demo-{width}x{height}.png"));
+    if let Some(image) = ClipboardImage::from_rgba(width, height, &pixels) {
+        let _ = std::fs::write(&path, image.png());
+    }
+    Attachment { name: name.into(), image: true, ..plain(&path) }
 }

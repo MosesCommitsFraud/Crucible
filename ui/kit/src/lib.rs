@@ -1,5 +1,6 @@
 //! Texts and building blocks shared by the parts of the interface.
 
+mod attached;
 mod file;
 mod step;
 mod texts;
@@ -12,6 +13,7 @@ use rune::{
 };
 use rune_kit::Loader;
 
+pub use attached::{file, picture};
 pub use file::{counts, file_name, said_counts, split_path};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use crucible_diff::Comment;
-use crucible_proto::{ProjectId, ThreadId, Time};
+use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::overview::Grouping;
@@ -24,6 +24,8 @@ pub struct Kept {
     /// For a new thread.
     pub draft: String,
     pub drafts: BTreeMap<ThreadId, String>,
+    pub attached: Vec<Attachment>,
+    pub attached_to: BTreeMap<ThreadId, Vec<Attachment>>,
     pub grouping: Grouping,
     pub closed: BTreeSet<ProjectId>,
     pub narrow: bool,

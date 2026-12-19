@@ -19,6 +19,7 @@ const CHAT: Access<App> = Access {
     write: |app| &mut app.chat,
     can_go_back: App::can_restore,
     go_back: App::go_back,
+    picture: |app, path| app.pictures.get(path),
 };
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
@@ -46,6 +47,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
     let chat = col()
         .key("chat")
+        .on_drop_files(|app: &mut App, files, _| app.attach_files(files))
+        .on_drop_hover(|app: &mut App, over, _| app.dropping = over)
         .w_full()
         .h_full()
         .min_w(0.0)

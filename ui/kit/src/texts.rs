@@ -114,6 +114,7 @@ texts! {
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";
     because_tracked: "Darin liegen Dateien, die Git verfolgt.", "It contains files that Git tracks.";
     because_no_image: "Das ist kein Bild, das Agenten sehen können", "This is not an image that agents can see";
+    because_too_large: "Dieses Bild ist zu groß", "This image is too large";
     because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
     because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
     packages_changed: "Nach der Installation wurde hier etwas verändert.", "Something in here was changed after the installation.";
@@ -168,6 +169,8 @@ texts! {
 
     message: "Nachricht an den Agenten", "Message to the agent";
     send: "Senden", "Send";
+    attach: "Dateien anhängen", "Attach files";
+    is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Einreihen", "Queue";
     stop: "Stoppen", "Stop";
     queued: "Wartet", "Queued";

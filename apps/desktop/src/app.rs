@@ -11,13 +11,14 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
-    ProjectId, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, TurnId,
+    ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time,
+    ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{ComboboxState, MenuState, SelectState};
 
+use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
 use crate::link::{Link, News};
@@ -124,6 +125,10 @@ pub struct App {
     /// What was typed but not sent, for each thread and for the new one.
     drafts: HashMap<Option<ThreadId>, TextEdit>,
     blank: TextEdit,
+    pub attached: HashMap<Option<ThreadId>, Attached>,
+    pub pictures: Pictures,
+    /// Whether files are held over the chat.
+    pub dropping: bool,
     /// Where a new thread will work.
     pub project: Option<ProjectId>,
     pub account: Option<String>,
@@ -180,6 +185,9 @@ impl App {
             loading: None,
             drafts: HashMap::new(),
             blank: TextEdit::new(""),
+            attached: HashMap::new(),
+            pictures: Pictures::default(),
+            dropping: false,
             project: None,
             account: None,
             apart: false,
@@ -211,6 +219,10 @@ impl App {
         for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
             self.drafts.entry(thread).or_insert_with(|| TextEdit::new(text));
         }
+        let attached = kept.attached_to.into_iter().map(|(thread, files)| (Some(thread), files));
+        for (draft, files) in attached.chain([(None, kept.attached)]).filter(|it| !it.1.is_empty()) {
+            self.attached.entry(draft).or_default().files = files;
+        }
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
         self.sidebar = !kept.narrow;
@@ -227,9 +239,12 @@ impl App {
 
     fn kept(&self) -> memory::Kept {
         let written = self.drafts.iter().filter(|it| !it.1.text.trim().is_empty());
+        let attached = self.attached.iter().filter(|it| !it.1.files.is_empty());
         memory::Kept {
             draft: self.drafts.get(&None).map(|it| it.text.clone()).unwrap_or_default(),
             drafts: written.filter_map(|(thread, it)| Some(((*thread)?, it.text.clone()))).collect(),
+            attached: self.attached.get(&None).map(|it| it.files.clone()).unwrap_or_default(),
+            attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
             narrow: !self.sidebar,
@@ -271,7 +286,9 @@ impl App {
             self.recall_storage();
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
-        due || problem != self.problem.is_some()
+        // Not only if nothing else is new, since it takes note of them.
+        let arrived = self.pictures.arrived();
+        arrived || due || problem != self.problem.is_some()
     }
 
     pub fn hear(&mut self, news: News) {
@@ -297,6 +314,7 @@ impl App {
                     pane.connect(move |data| watching.send(data));
                 }
             }
+            News::Attached(draft, result) => self.taken(draft, result),
             News::NotOpened(id, problem) => {
                 self.terminal_failed(id);
                 self.problem = Some(problem);
@@ -509,6 +527,7 @@ impl App {
         }
         self.loading = None;
         self.chat.clear();
+        self.pictures.forget();
         self.review.clear();
         self.leaving = None;
         self.tab = None;
@@ -596,7 +615,8 @@ impl App {
             Some(_) => self.thread().is_some(),
             None => self.project().is_some() && self.account().is_some(),
         };
-        ready && self.untrusted().is_none() && !self.draft().text.trim().is_empty()
+        let written = !self.draft().text.trim().is_empty() || !self.attached().is_empty();
+        ready && self.untrusted().is_none() && written && !self.attaching()
     }
 
     /// The project a new thread starts in: the chosen one, or the only one.
@@ -614,13 +634,15 @@ impl App {
         let text = self.draft().text.trim().to_owned();
         let thread = match self.open {
             Some(thread) => thread,
-            None => match self.create(&text) {
+            // Without words, the thread is named after what came with it.
+            None => match self.create(if text.is_empty() { &self.attached()[0].name } else { &text }) {
                 Some(thread) => thread,
                 None => return,
             },
         };
         self.problem = None;
-        self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Queue });
+        let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
+        self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         self.drafts.remove(&self.open);
         self.save();
         if self.open.is_none() {
@@ -696,26 +718,29 @@ impl App {
 
     /// Puts a waiting message into the running turn.
     pub fn send_now(&mut self, turn: TurnId) {
-        if let Some((thread, text)) = self.take_back(turn) {
-            self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Steer });
+        if let Some((thread, Queued { text, attachments, .. })) = self.take_back(turn) {
+            self.run(Command::Send { thread, text, attachments, delivery: Delivery::Steer });
         }
     }
 
     /// Puts a waiting message back where it was written, above what is there now.
     pub fn edit_queued(&mut self, turn: TurnId) {
-        let Some((_, mut text)) = self.take_back(turn) else { return };
+        let Some((_, Queued { mut text, attachments, .. })) = self.take_back(turn) else { return };
         let draft = self.draft().text.trim();
         if !draft.is_empty() {
             text = format!("{text}\n\n{draft}");
         }
         *self.draft_mut() = TextEdit::new(text);
+        if !attachments.is_empty() {
+            self.attached.entry(self.open).or_default().files.splice(..0, attachments);
+        }
     }
 
-    fn take_back(&self, turn: TurnId) -> Option<(ThreadId, String)> {
+    fn take_back(&self, turn: TurnId) -> Option<(ThreadId, Queued)> {
         let thread = self.thread()?;
-        let text = thread.queue.iter().find(|it| it.turn == turn)?.text.clone();
+        let waiting = thread.queue.iter().find(|it| it.turn == turn)?.clone();
         self.unqueue(turn);
-        Some((thread.id, text))
+        Some((thread.id, waiting))
     }
 
     pub fn add_project(&mut self, root: &Path) {

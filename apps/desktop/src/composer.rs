@@ -1,12 +1,13 @@
 //! Where messages are written, with what the agent may do and which model it uses.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, icon_button};
 use crucible_proto::{Mode, Queued, TurnId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, SelectOption, TextArea};
 
 use crate::app::{App, Setup};
+use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
 
 pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -20,6 +21,7 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .width(None)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
+        .on_input_paste(|app: &mut App, content, _| app.paste(content))
         .build(&theme.kit)
         .key("input");
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
@@ -28,11 +30,15 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());
+    let clip = icon_button(look, &icons::PAPERCLIP, texts.attach)
+        .key("attach")
+        .on_press(|app: &mut App, tx: &mut Tx| app.pick_files(tx));
     let actions = row()
         .key("actions")
         .w_full()
         .gap(4.0)
         .center_y()
+        .child(clip)
         .child(spacer())
         .children(picker(app, look, layer))
         .child(modes(app, look, layer))
@@ -47,7 +53,9 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .radius(size::MESSAGE_RADIUS)
         .fill(theme.card)
-        .border(1.0, theme.line)
+        .border(1.0, if app.dropping { theme.text } else { theme.line })
+        .children(attached(app, look))
+        .children(blind(app, look))
         .child(input)
         .child(actions);
     col().key("composer").w_full().gap(6.0).child(field).children(place(app, look, layer))
@@ -138,10 +146,10 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
     let steer = app.account().is_some_and(|it| it.capabilities.steer);
     let queue = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
-    queue.iter().map(|it| queued(it, steer, look)).collect()
+    queue.iter().map(|it| queued(app, it, steer, look)).collect()
 }
 
-fn queued(waiting: &Queued, steer: bool, look: &Look) -> El {
+fn queued(app: &App, waiting: &Queued, steer: bool, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let turn = waiting.turn;
     let action = |label: &str, key: &str, act: fn(&mut App, TurnId)| {
@@ -180,15 +188,20 @@ fn queued(waiting: &Queued, steer: bool, look: &Look) -> El {
         .radius(size::MESSAGE_RADIUS)
         .border(1.0, theme.muted.alpha(0.5))
         .border_dash(4.0, 3.0)
-        .child(
+        .children((!waiting.attachments.is_empty()).then(|| {
+            let files = waiting.attachments.iter();
+            let files = files.map(|it| shown(app, look, it, size::ROW).key(it.path.clone()));
+            row().key("attached").pr(8.0).gap(6.0).flex_wrap().children(files)
+        }))
+        .children((!waiting.text.is_empty()).then(|| {
             text(waiting.text.clone())
                 .key("said")
                 .font(font::CHAT)
                 .color(theme.muted)
                 .wrap()
                 .wrap_anywhere()
-                .pr(8.0),
-        )
+                .pr(8.0)
+        }))
         .child(actions);
     row().key(turn.to_string()).w_full().justify_end().child(bubble)
 }

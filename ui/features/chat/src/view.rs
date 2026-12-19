@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Step, block, counts, file_name, icon_button, shimmer};
+use crucible_kit::{Look, Step, block, counts, file, file_name, icon_button, picture, shimmer};
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
@@ -12,6 +12,8 @@ use crate::{Access, Chat};
 
 /// The most of a tool's output that is laid out. The rest is still in the daemon.
 const SHOWN_OUTPUT: usize = 20_000;
+/// How high the images of a message are.
+const PICTURE: f32 = 140.0;
 
 /// The whole conversation, following its end while the user is there.
 /// What still runs is timed up to `now`. `after` comes below the last line and moves along with it.
@@ -84,7 +86,8 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     fn user(&self, state: &S, id: ItemId) -> El {
-        let Some(Item { kind: ItemKind::User { text: said, .. }, turn, .. }) = self.chat.item(id) else {
+        let Some(Item { kind: ItemKind::User { text: said, attachments }, turn, .. }) = self.chat.item(id)
+        else {
             return col();
         };
         let theme = &self.look.theme;
@@ -95,9 +98,21 @@ impl<S: 'static> Rows<'_, S> {
             .py(9.0)
             .radius(size::MESSAGE_RADIUS)
             .fill(theme.raised)
-            .child(
-                text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true),
-            );
+            .gap(8.0)
+            .children((!attachments.is_empty()).then(|| {
+                let shown = attachments.iter().map(|it| {
+                    let shown = if it.image {
+                        picture(self.look, &it.name, (self.access.picture)(state, &it.path).as_ref(), PICTURE)
+                    } else {
+                        file(self.look, &it.path)
+                    };
+                    shown.key(it.path.clone())
+                });
+                row().key("attached").gap(8.0).flex_wrap().children(shown)
+            }))
+            .children((!said.is_empty()).then(|| {
+                text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true)
+            }));
         let (turn, go_back) = (*turn, self.access.go_back);
         let back = (self.access.can_go_back)(state).then(|| {
             icon_button(self.look, &icons::ARROW_BACK_UP, self.look.texts.restore)

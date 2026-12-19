@@ -57,6 +57,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.new_thread(None);
     } else if key.is_command('d') && app.open.is_some() {
         app.toggle_review();
+    } else if key.is_command('f') && app.finds_changes() {
+        app.review.find(tx);
     } else if key.is_command(',') {
         app.toggle_settings();
     } else if key.is_command('+') || key.is_command('=') {

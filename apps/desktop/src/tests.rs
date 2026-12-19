@@ -824,6 +824,19 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
         assert!(window.shows("notes") && window.shows("three"));
 
+        // Words are looked for while they are typed.
+        window.command('f');
+        window.settle();
+        window.press(Key::Text("t".into()));
+        window.settle();
+        assert!(window.shows("1 / 2"));
+        window.press(Key::Enter);
+        window.settle();
+        assert!(window.shows("2 / 2"));
+        window.press(Key::Escape);
+        window.settle();
+        assert!(!window.shows("2 / 2") && window.rt.state.reviewing);
+
         // A single section goes back, and comes back like a file.
         let notes = || std::fs::read_to_string(folder.path().join("notes")).unwrap();
         window.click("/discard-section");

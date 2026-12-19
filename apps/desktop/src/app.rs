@@ -400,6 +400,11 @@ impl App {
         self.look_at_changes();
     }
 
+    /// Whether the changes are there to look for something.
+    pub fn finds_changes(&self) -> bool {
+        self.reviewing && self.open.is_some() && self.page.is_none() && self.palette.is_none()
+    }
+
     pub fn choose_changes(&mut self, source: Source) {
         self.review.set_source(source);
         self.look_at_changes();

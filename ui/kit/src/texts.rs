@@ -171,6 +171,9 @@ texts! {
     changes: "Änderungen", "Changes";
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
+    find_changes: "Änderungen durchsuchen", "Search the changes";
+    previous_hit: "Vorheriger Treffer", "Previous match";
+    next_hit: "Nächster Treffer", "Next match";
     changes_source: "Welche Änderungen", "Which changes";
     turn_not_kept: "Zu diesem Turn ist kein Anfangsstand gesichert.", "The state before this turn was not kept.";
     toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";

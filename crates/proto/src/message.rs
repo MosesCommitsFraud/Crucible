@@ -35,6 +35,13 @@ pub enum Call {
     Repository {
         project: ProjectId,
     },
+    /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
+    RemoveWorktree {
+        thread: ThreadId,
+        /// Also if something in it is not saved. Only after the user saw what that is.
+        #[serde(default)]
+        discard: bool,
+    },
     Status,
     Logs {
         lines: u32,
@@ -86,6 +93,11 @@ pub enum Reply {
     Repository {
         #[serde(default)]
         repository: Option<Repository>,
+    },
+    /// What is not saved, so nothing was removed. Empty if the worktree is gone.
+    RemovedWorktree {
+        #[serde(default)]
+        unsaved: Vec<String>,
     },
     Status(Status),
     Logs {

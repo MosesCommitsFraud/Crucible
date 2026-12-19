@@ -353,3 +353,41 @@ async fn a_worktree_that_cannot_be_made_ends_the_turn_with_the_reason() {
     assert!(error.contains("git"), "{error}");
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn a_worktree_is_removed_only_at_rest_and_comes_back_with_the_next_message() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let plain = app.thread;
+    let remove = async |app: &App, thread, discard| {
+        soon(app.client.call(Call::RemoveWorktree { thread, discard })).await
+    };
+    let gone = Reply::RemovedWorktree { unsaved: Vec::new() };
+    let tree = on_a_branch(&mut app, &root).await;
+    // A thread in a folder of the user's has nothing that Crucible may remove.
+    assert!(matches!(remove(&app, plain, true).await, Err(ClientError::Refused(_))));
+
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    assert!(matches!(remove(&app, app.thread, true).await, Err(ClientError::Refused(_))));
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+
+    std::fs::write(tree.join("notes"), "").unwrap();
+    let unsaved = Reply::RemovedWorktree { unsaved: vec!["notes".into()] };
+    assert_eq!(remove(&app, app.thread, false).await.unwrap(), unsaved);
+    assert!(tree.join("notes").exists());
+    assert_eq!(remove(&app, app.thread, true).await.unwrap(), gone);
+    assert!(!tree.exists());
+    assert_eq!(remove(&app, app.thread, false).await.unwrap(), gone);
+
+    app.send("say back").await;
+    app.turn(TurnState::Finished).await;
+    assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
+    daemon.stop().await;
+}

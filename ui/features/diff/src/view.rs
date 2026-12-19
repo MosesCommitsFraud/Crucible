@@ -1,0 +1,134 @@
+use crucible_kit::{Look, counts, file_name, icon_button};
+use crucible_theme::{font, icons, size};
+use rune::{El, col, icon, row, spacer, text};
+use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
+
+use crate::{Found, Review};
+
+/// How the view finds its state within the window's.
+pub struct Access<S> {
+    pub read: fn(&S) -> &Review,
+    pub write: fn(&mut S) -> &mut Review,
+}
+
+impl<S> Clone for Access<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Access<S> {}
+
+/// All changes below a bar with what can be done about them.
+pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, close: fn(&mut S)) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let review = (access.read)(state);
+    let split = review.is_split();
+    let files = review.diff.files().len();
+    let bar = row()
+        .key("bar")
+        .w_full()
+        .h(size::HEADER)
+        .pl(16.0)
+        .pr(8.0)
+        .gap(8.0)
+        .center_y()
+        .window_drag()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .child(text(texts.changes).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+        .children((files > 0).then(|| {
+            text((texts.files)(files)).key("files").font(font::SMALL).color(theme.muted).truncate().shrink()
+        }))
+        .child(spacer())
+        .child(
+            icon_button(look, &icons::COLUMNS, texts.side_by_side)
+                .key("split")
+                .a11y_selected(split)
+                .on_press(move |state: &mut S| (access.write)(state).set_split(!split)),
+        )
+        .child(
+            icon_button(look, &icons::X, texts.close)
+                .key("close")
+                .on_press(move |state: &mut S| close(state)),
+        );
+    let note = |words: &'static str| {
+        col()
+            .key("note")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .padding(24.0)
+            .child(text(words).font(font::UI).color(theme.muted).wrap())
+    };
+    let pane = col().w_full().h_full().min_w(0.0).child(bar);
+    let cut = match &review.found {
+        Found::Nothing => return pane.child(note(texts.changes_loading)),
+        Found::NoRepository => return pane.child(note(texts.no_repository)),
+        Found::Changes(_) if files == 0 => return pane.child(note(texts.no_changes)),
+        Found::Changes(changes) => changes.cut,
+    };
+    let (header, card) = (look.clone(), theme.card);
+    let diff = DiffView::new(
+        move |state: &S| &(access.read)(state).diff,
+        move |state: &mut S| &mut (access.write)(state).diff,
+    )
+    .key("changes")
+    .look(theme.diff)
+    .syntax_theme(theme.syntax)
+    .fold_row(FoldRow::LineInfo)
+    .header_height(size::BLOCK_HEADER)
+    .decorate_row(move |state: &S, row, el| {
+        // In a new file everything would be green, which says nothing. The bar remains.
+        let file = (access.read)(state).diff.files().get(row.file);
+        let new = file.is_some_and(|it| it.status == FileStatus::Added);
+        if new && row.kind == DiffRowKind::Line { el.fill(card) } else { el }
+    })
+    .file_header(move |state: &S, file, closed| {
+        (access.read)(state).diff.files().get(file).map_or_else(row, |it| {
+            row()
+                .w_full()
+                .h_full()
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .fill(header.theme.code)
+                .child(
+                    icon(if closed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }, size::ICON)
+                        .color(header.theme.muted)
+                        .a11y_hidden(),
+                )
+                .children(file_name(&header, it.path()))
+                .child(spacer())
+                .children(counts(&header, it.additions(), it.deletions()))
+        })
+    })
+    .labels(move |label| {
+        Some(match label {
+            DiffLabel::List => texts.changes.into(),
+            DiffLabel::UnchangedLines(count) | DiffLabel::UnmodifiedLines(count) => {
+                (texts.unchanged_lines)(count as usize)
+            }
+            DiffLabel::NoNewlineAtEndOfFile => texts.no_newline.into(),
+            DiffLabel::BinaryFile => texts.binary_file.into(),
+            DiffLabel::MovedWithoutChanges => texts.only_moved.into(),
+            DiffLabel::ModeChanged => texts.mode_changed.into(),
+            DiffLabel::EmptyFile => texts.empty_file.into(),
+            DiffLabel::NoChanges => texts.no_changes.into(),
+            DiffLabel::FileStatus(FileStatus::Added) => texts.file_added.into(),
+            DiffLabel::FileStatus(FileStatus::Deleted) => texts.file_deleted.into(),
+            DiffLabel::FileStatus(FileStatus::Renamed) => texts.file_renamed.into(),
+            _ => return None,
+        })
+    })
+    .build(state, &theme.kit);
+    let more = cut.then(|| {
+        row()
+            .key("cut")
+            .w_full()
+            .px(16.0)
+            .py(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
+            .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
+    });
+    pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more)
+}

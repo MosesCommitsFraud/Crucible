@@ -1,0 +1,101 @@
+# Befunde aus Phase 0
+
+Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle Tests in der CI unter Linux, Windows und macOS. „Offen“ heißt: Es gibt noch keinen Nachweis. Die Fragen stehen in [Abschnitt 11 des Plans](plan.md#11-phasen).
+
+## Überblick
+
+| Prüfung | Ergebnis | Offen |
+|---|---|---|
+| S1 Blood | nicht erschienen, das Repository ist leer | alles, siehe [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
+| S2 Rune | trägt die Oberfläche, Zeiten unter den Zielen ([Messungen](messungen.md)) | Screenreader, hohe DPI unter Windows, GPU im echten Fenster |
+| S3 OpenCode | angebunden über ACP | ein Turn mit echtem Modell, MCP, Kinder |
+| S4 Browser | noch nicht begonnen | vor Phase 11 |
+| S5 Übernahme | neu geschrieben statt übernommen | Referenzbuild der alten Crates |
+| S6 Claude | angebunden über `stream-json` | ein Turn mit echtem Modell, Advisor |
+| S7 Wiederanlauf | umgesetzt und getestet | Stromausfall |
+| S8 Updates | Regeln und Prüfbefehl stehen | Renovate-Probelauf, Updates der App |
+| S9 Maschinen | noch nicht begonnen | vor Phase 8 und 9 |
+
+## S2 Rune
+
+**Weiter mit Rune.** Fenster, Seitenleiste, Verlauf, Eingabefeld und Dialoge laufen in headless Tests mit echten Klicks und Tasten, ohne Maus oder Bildschirm zu berühren.
+
+- Lange Verläufe liegen in der virtuellen Liste von Rune. Auch mit 1200 Einträgen oder 20.000 geänderten Zeilen bleibt jedes Bild unter 16 ms, gemessen ohne GPU.
+- Auf macOS kann ein einzelner Teil des Fensters durchsichtig sein. Auf den anderen Systemen zeichnet Crucible die Seitenleiste deckend.
+- Mitteilungen brauchen auf macOS ein App-Bundle.
+- Rune hat noch keine stabile Ausgabe. Crucible hängt deshalb an einem festen Commit, und nur `apps/desktop` und `ui/` dürfen Rune verwenden. `cargo xtask deps verify` prüft das.
+
+**Ausweichweg:** Daemon, Protokoll und CLI kennen Rune nicht. Eine andere Oberfläche ersetzt nur `apps/desktop` und `ui/`.
+
+## S3 OpenCode
+
+Geprüft mit OpenCode 1.19.6 über `opencode acp`.
+
+- In der Grundeinstellung fragt OpenCode fast nie. Crucible gibt die Rechte beim Start über die Umgebung mit. Bestätigt OpenCode sie nicht, beginnt die Sitzung nicht.
+- Jede Sitzung ist ein eigener Prozess. Zwei Sitzungen im selben Ordner haben deshalb getrennte Rechte.
+- Das Protokoll kann keine Nachricht in einen laufenden Turn geben. Crucible reiht sie ein.
+- „Automatisch“ gibt es bei OpenCode nicht und steht dort nicht zur Wahl.
+
+**Offen:** Ein Turn mit echtem Modell läuft nur von Hand, weil er Nutzung kostet: `cargo test -p crucible-acp -- --ignored answers`.
+
+**Ausweichweg:** die HTTP-Schnittstelle von `opencode serve`.
+
+## S5 Übernahme
+
+Der Daemon ist neu geschrieben, mit den Erfahrungen aus DevBench als Vorlage. Der Referenzbuild der alten Crates aus [uebernahme.md](uebernahme.md) ist nicht gelaufen und für das Fundament nicht mehr nötig. Vor der Übernahme einzelner Bausteine für Server oder VMs bleibt er Pflicht.
+
+## S6 Claude Code und Codex
+
+Geprüft mit Claude Code 2.1.330 und Codex 0.171.0.
+
+- Claude Code läuft als `claude -p` mit `stream-json` in beide Richtungen. Freigaben kommen als Anfrage über denselben Strom.
+- Codex läuft als `codex app-server`. Alle fünf Rechtestufen öffnen einen Thread. Modelle und Aufwandsstufen nennt Codex ohne Anfrage an ein Modell.
+- Beide CLIs behalten ihre Anmeldung selbst. Crucible liest keine Zugangsdaten.
+
+**Offen:** Ein Turn mit echtem Modell, von Hand mit `cargo test -p crucible-claude -- --ignored` und `cargo test -p crucible-codex -- --ignored answers`. Advisor und Nutzungsdaten folgen vor Phase 5.
+
+**Ausweichweg:** Ein Adapter, der versagt, betrifft nur seinen Anbieter. Die anderen arbeiten weiter.
+
+## S7 Wiederanlauf
+
+- Jeder Befehl hat eine ID. Dieselbe ID liefert die erste Quittung, ein abweichender Inhalt wird abgelehnt.
+- Ereignisse, Quittung und ausstehende Wirkungen stehen in einer Transaktion.
+- War eine Wirkung nach einem Absturz unbestätigt, wird sie einmal gemeldet und nie wiederholt.
+- Laufende Turns gelten nach einem Neustart als unterbrochen. Nichts startet von selbst.
+- Vor dem Zurücksetzen von Dateien sichert Crucible den aktuellen Stand, auch eigene Änderungen. Das geht nur in einem eigenen Worktree, in dem kein Agent arbeitet.
+
+Getestet mit verlorener Verbindung, hart beendetem Daemon, beschädigter Datenbank und 200 erzeugten Ereignisfolgen.
+
+## S8 Updates und Abhängigkeiten
+
+- Versionen stehen nur im Root-Manifest, Git-Abhängigkeiten an vollständigen Commits, Actions an Commits.
+- `cargo xtask deps verify` prüft das in jedem PR. Lizenzen, Quellen und RustSec prüft `cargo-deny`.
+- Die CLIs der Anbieter aktualisiert Crucible nicht. Es zeigt ihre Version.
+
+**Offen:** Der Probelauf von Renovate braucht die Installation der GitHub-App ([Issue 3](https://github.com/MosesCommitsFraud/Crucible/issues/3)). Updates der App selbst kommen mit den Paketen ([Issue 14](https://github.com/MosesCommitsFraud/Crucible/issues/14)).
+
+**Ausweichweg:** `cargo update -p <Paket>` von Hand, geprüft durch dieselbe CI.
+
+## Forks von OpenCode und T3 Code
+
+Gelesen wurden die Beschreibungen der Projekte, für OpenCode (Rune) auch der Code. Übernommen ist nichts davon.
+
+| Projekt | Grundlage | Idee für Crucible |
+|---|---|---|
+| [Overtune](https://github.com/dankuomu/opencode-overtune) | OpenCode (Rune) | passt am besten. Threads aller Projekte mit eigenem Status samt Subagenten, Gruppen unabhängig vom Ordner, Vorschau neben dem Chat |
+| [OpenCode Vim](https://github.com/leohenon/opencode-vim) | OpenCode | Vim-Tasten im Eingabefeld, abschaltbar |
+| [shuvcode](https://github.com/shuv1337/shuvcode) | OpenCode | folgt OpenCode eng, nichts Eigenes gefunden |
+| [M3 Code](https://github.com/MiaAI-Lab/m3code) | T3 Code | findet lokale Modellserver selbst und weicht nie still in die Cloud aus. Nützlich für Phase 10 |
+| [N3 Code](https://github.com/jasonkneen/n3code) | T3 Code | native macOS-Hülle statt Electron |
+| [T3 Kanban](https://github.com/what1f/t3kanban) | T3 Code | Threads als Aufgaben mit Ziel und Prüfschritt. Nützlich für Phase 5 |
+
+## Prüfzeitpunkte der offenen Fragen
+
+| Frage | Wann | Sonst |
+|---|---|---|
+| Echter Turn mit allen drei Anbietern | vor M1, von Hand | nur geprüfte Anbieter anbieten |
+| Screenreader, hohe DPI, GPU | in M1 im Alltag, spätestens Phase 12 | Grenzen notieren |
+| Stromausfall | mit den Updates in 1C | Wiederherstellung aus der Sicherung |
+| Advisor, Nutzungsdaten | vor Phase 5 | ohne Advisor beginnen |
+| Browser in Rune | vor Phase 11 | eigenes Fenster |
+| Server, Gast-Daemon, GPU | vor Phase 8 und 9 auf der Zielhardware | nur lokaler Betrieb |

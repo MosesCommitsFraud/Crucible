@@ -53,7 +53,12 @@ impl World {
     }
 
     fn send(&mut self, text: &str) -> Decision {
-        self.run(Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue })
+        self.run(Command::Send {
+            thread: self.thread,
+            text: text.into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        })
     }
 
     fn report(&mut self, event: ProviderEvent) -> Decision {
@@ -143,7 +148,12 @@ fn a_stopped_turn_never_starts_queued_messages() {
 fn steering_needs_a_provider_that_can() {
     let mut world = World::new();
     world.send("one");
-    let steer = Command::Send { thread: world.thread, text: "more".into(), delivery: Delivery::Steer };
+    let steer = Command::Send {
+        thread: world.thread,
+        text: "more".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Steer,
+    };
     assert!(world.run(steer.clone()).effects.is_empty());
     world.steer = true;
     // Nobody has heard of the turn yet, so the message waits for its end.
@@ -235,7 +245,8 @@ fn agents_only_work_in_trusted_projects() {
         effort: None,
         mode: Mode::Full,
     });
-    let send = Command::Send { thread, text: "go".into(), delivery: Delivery::Queue };
+    let send =
+        Command::Send { thread, text: "go".into(), attachments: Vec::new(), delivery: Delivery::Queue };
     assert_eq!(world.refused(send.clone()), FailureKind::NotAllowed);
     assert_eq!(world.refused(Command::RemoveProject { project }), FailureKind::Conflict);
     world.run(Command::TrustProject { project, trusted: true });
@@ -278,7 +289,12 @@ fn generated_sequences_keep_the_rules() {
             let input = match next(13) {
                 0..=2 => {
                     let delivery = if next(2) == 0 { Delivery::Queue } else { Delivery::Steer };
-                    Input::Command(Command::Send { thread, text: "go".into(), delivery })
+                    Input::Command(Command::Send {
+                        thread,
+                        text: "go".into(),
+                        attachments: Vec::new(),
+                        delivery,
+                    })
                 }
                 3 => Input::Command(Command::Stop { thread }),
                 4 => Input::Command(Command::Answer { thread, request, answer: Answer::Allow }),
@@ -396,7 +412,12 @@ fn an_agent_that_goes_on_by_itself_has_a_turn_of_its_own() {
     assert!(world.state.active_turn(world.thread).is_none() && world.state.requests.is_empty());
 
     // A message that was sent first keeps its turn until its own end.
-    world.run(Command::Send { thread: world.thread, text: "go".into(), delivery: Delivery::default() });
+    world.run(Command::Send {
+        thread: world.thread,
+        text: "go".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::default(),
+    });
     let users = world.state.turns[&world.thread].id;
     assert_eq!(world.report(ProviderEvent::OwnTurn { turn: own }), Decision::default());
     assert_eq!(world.report(ended(own)), Decision::default());
@@ -507,4 +528,30 @@ fn an_agent_whose_files_went_back_is_told_until_it_has_worked() {
     world.send("fourth");
     world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
     assert!(!world.record().restored);
+}
+
+#[test]
+fn attachments_stay_with_their_message() {
+    let mut world = World::new();
+    let image = |name: &str| Attachment { name: name.into(), path: format!("/{name}"), image: true };
+    let send = |thread, name: &str| Command::Send {
+        thread,
+        text: String::new(),
+        attachments: vec![image(name)],
+        delivery: Delivery::Queue,
+    };
+    let decision = world.run(send(world.thread, "plan.png"));
+    assert!(
+        matches!(decision.effects.as_slice(), [Effect::Deliver { attachments, .. }] if *attachments == [image("plan.png")])
+    );
+    assert_eq!(world.state.threads[&world.thread].title, "plan.png");
+    world.run(send(world.thread, "next.png"));
+    assert_eq!(world.state.threads[&world.thread].queue[0].attachments, [image("next.png")]);
+    world.report(ProviderEvent::Working);
+    let decision = world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    let said = decision.events.iter().find_map(|it| match it {
+        Event::Item(Item { kind: ItemKind::User { attachments, .. }, .. }) => Some(attachments.clone()),
+        _ => None,
+    });
+    assert_eq!(said, Some(vec![image("next.png")]));
 }

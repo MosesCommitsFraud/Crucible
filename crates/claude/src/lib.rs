@@ -53,7 +53,6 @@ impl Provider for Claude {
 }
 
 fn undetected(installed: bool) -> Account {
-    let model = |id: &str, name: &str| Model { id: id.into(), name: name.into() };
     Account {
         id: "claude".into(),
         name: "Claude Code".into(),
@@ -66,6 +65,10 @@ fn undetected(installed: bool) -> Account {
             efforts: ["low", "medium", "high", "xhigh", "max"].map(str::to_owned).to_vec(),
         },
         // Aliases every version knows, until a session has reported the real list.
-        models: vec![model("opus", "Opus"), model("sonnet", "Sonnet"), model("haiku", "Haiku")],
+        models: vec![
+            Model::new("opus", "Opus"),
+            Model::new("sonnet", "Sonnet"),
+            Model::new("haiku", "Haiku"),
+        ],
     }
 }

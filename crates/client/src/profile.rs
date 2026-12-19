@@ -38,6 +38,11 @@ impl Profile {
         self.data.join("worktrees")
     }
 
+    /// Images that messages have.
+    pub fn attachments(&self) -> PathBuf {
+        self.data.join("attachments")
+    }
+
     pub fn log(&self) -> PathBuf {
         self.data.join("crucibled.log")
     }

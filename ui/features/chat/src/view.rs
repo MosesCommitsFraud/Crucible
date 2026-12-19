@@ -84,7 +84,7 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     fn user(&self, state: &S, id: ItemId) -> El {
-        let Some(Item { kind: ItemKind::User { text: said }, turn, .. }) = self.chat.item(id) else {
+        let Some(Item { kind: ItemKind::User { text: said, .. }, turn, .. }) = self.chat.item(id) else {
             return col();
         };
         let theme = &self.look.theme;

@@ -1,7 +1,7 @@
 //! The lines written to Codex. What it writes is read field by field in `translate`, because new versions
 //! add kinds and fields.
 
-use crucible_agent::SessionSpec;
+use crucible_agent::{Prompt, SessionSpec};
 use crucible_proto::{Mode, Model};
 use serde_json::{Value, json};
 
@@ -66,15 +66,19 @@ pub fn thread(spec: &SessionSpec) -> String {
     }
 }
 
-pub fn input(text: &str) -> Value {
-    json!([{ "type": "text", "text": text }])
+pub fn input(prompt: &Prompt) -> Value {
+    let words = (!prompt.text.is_empty()).then(|| json!({ "type": "text", "text": prompt.text }));
+    let images = prompt.images.iter().map(|it| json!({ "type": "localImage", "path": it.path }));
+    words.into_iter().chain(images).collect()
 }
 
 pub fn models(result: &Value) -> Vec<Model> {
     listed(result)
         .filter_map(|it| {
             let id = it["model"].as_str().or(it["id"].as_str())?;
-            Some(Model { id: id.into(), name: it["displayName"].as_str().unwrap_or(id).into() })
+            // Older versions do not say it.
+            let sees = it["inputModalities"].as_array().is_none_or(|it| it.contains(&"image".into()));
+            Some(Model { blind: !sees, ..Model::new(id, it["displayName"].as_str().unwrap_or(id)) })
         })
         .collect()
 }
@@ -88,4 +92,31 @@ pub fn efforts(result: &Value) -> Vec<String> {
 
 fn listed(result: &Value) -> impl Iterator<Item = &Value> {
     result["data"].as_array().into_iter().flatten().filter(|it| it["hidden"] != true)
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_agent::prompt::Image;
+    use crucible_proto::Blob;
+
+    use super::*;
+
+    #[test]
+    fn images_go_by_their_path() {
+        let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1]) };
+        let mut prompt = Prompt { text: "look".into(), images: vec![image] };
+        let shown = json!({ "type": "localImage", "path": "/i.png" });
+        assert_eq!(input(&prompt), json!([{ "type": "text", "text": "look" }, shown]));
+        prompt.text.clear();
+        assert_eq!(input(&prompt), json!([shown]));
+    }
+
+    #[test]
+    fn some_models_cannot_see() {
+        let model = |name: &str, takes: Value| json!({ "model": name, "inputModalities": takes });
+        let list =
+            [model("a", json!(["text"])), model("b", json!(["text", "image"])), model("c", Value::Null)];
+        let blind: Vec<bool> = models(&json!({ "data": list })).iter().map(|it| it.blind).collect();
+        assert_eq!(blind, [true, false, false]);
+    }
 }

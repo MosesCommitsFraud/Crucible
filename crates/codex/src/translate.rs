@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crucible_agent::process::{Dialect, Step};
-use crucible_agent::{Ended, ProviderEvent, SessionSpec, inside};
+use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
     Answer, Choice, Context, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage,
 };
@@ -32,7 +32,7 @@ pub struct Translator {
     next: u64,
     native: Option<String>,
     /// Messages from before the thread was there.
-    early: Vec<String>,
+    early: Vec<Prompt>,
     /// Whether the user waits for the end of a turn.
     open: bool,
     /// The running turn. Codex names it a moment after it was asked for.
@@ -40,9 +40,9 @@ pub struct Translator {
     starting: Option<u64>,
     interrupted: bool,
     /// Steering messages Codex has not taken yet.
-    steers: HashMap<u64, String>,
+    steers: HashMap<u64, Prompt>,
     /// Those it did not take, because the turn was over. They start the next one.
-    late: Vec<String>,
+    late: Vec<Prompt>,
     /// The turn is over, but not all steering messages are settled.
     ended: Option<Ended>,
     items: HashMap<String, ItemId>,
@@ -86,7 +86,7 @@ impl Translator {
         self.next
     }
 
-    fn turn(&mut self, message: &str) -> String {
+    fn turn(&mut self, message: &Prompt) -> String {
         let id = self.id();
         self.starting = Some(id);
         let mut params = json!({
@@ -120,7 +120,7 @@ impl Translator {
                         self.early.clear();
                         self.finish(Ended::Stopped, step);
                     } else if !self.early.is_empty() {
-                        let message = std::mem::take(&mut self.early).join("\n\n");
+                        let message = Prompt::join(std::mem::take(&mut self.early));
                         step.replies.push(self.turn(&message));
                     }
                 }
@@ -154,8 +154,8 @@ impl Translator {
         if self.interrupted {
             step.replies.push(self.stop(turn));
         } else if !self.late.is_empty() {
-            let message = std::mem::take(&mut self.late).join("\n\n");
-            step.replies.extend(self.steer(&message));
+            let message = Prompt::join(std::mem::take(&mut self.late));
+            step.replies.extend(self.steer(message));
         }
     }
 
@@ -262,7 +262,7 @@ impl Translator {
         }
         match self.ended.take() {
             Some(Ended::Finished) if !self.late.is_empty() => {
-                let message = std::mem::take(&mut self.late).join("\n\n");
+                let message = Prompt::join(std::mem::take(&mut self.late));
                 step.replies.push(self.turn(&message));
             }
             Some(how) => self.finish(how, step),
@@ -366,30 +366,30 @@ impl Dialect for Translator {
         lines
     }
 
-    fn send(&mut self, message: &str) -> Vec<String> {
+    fn send(&mut self, message: Prompt) -> Vec<String> {
         self.open = true;
         self.interrupted = false;
         self.usage = Usage::default();
         if self.native.is_none() {
-            self.early.push(message.into());
+            self.early.push(message);
             return Vec::new();
         }
-        vec![self.turn(message)]
+        vec![self.turn(&message)]
     }
 
-    fn steer(&mut self, message: &str) -> Vec<String> {
+    fn steer(&mut self, message: Prompt) -> Vec<String> {
         if self.native.is_none() {
-            self.early.push(message.into());
+            self.early.push(message);
             return Vec::new();
         }
         let Some(turn) = self.turn.clone() else {
-            self.late.push(message.into());
+            self.late.push(message);
             return Vec::new();
         };
         let id = self.id();
-        self.steers.insert(id, message.into());
         let params =
-            json!({ "threadId": self.native, "expectedTurnId": turn, "input": protocol::input(message) });
+            json!({ "threadId": self.native, "expectedTurnId": turn, "input": protocol::input(&message) });
+        self.steers.insert(id, message);
         vec![protocol::request(id, "turn/steer", &params)]
     }
 
@@ -418,7 +418,7 @@ impl Dialect for Translator {
         if let Answer::Deny { reason } = answer
             && !reason.trim().is_empty()
         {
-            lines.extend(self.steer(reason));
+            lines.extend(self.steer(reason.as_str().into()));
         }
         lines
     }

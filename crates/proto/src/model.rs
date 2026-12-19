@@ -160,6 +160,19 @@ pub struct Background {
 pub struct Queued {
     pub turn: TurnId,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+
+/// Something the user gave to a message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub name: String,
+    /// Where the daemon runs.
+    pub path: String,
+    /// The model sees it. Any other file is for the agent to read.
+    #[serde(default)]
+    pub image: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +262,8 @@ pub struct Item {
 pub enum ItemKind {
     User {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     Text {
         text: String,
@@ -436,6 +451,8 @@ pub enum Command {
     Send {
         thread: ThreadId,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
         #[serde(default)]
         delivery: Delivery,
     },
@@ -700,4 +717,13 @@ pub struct Repository {
 pub struct Model {
     pub id: String,
     pub name: String,
+    /// It cannot see images.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blind: bool,
+}
+
+impl Model {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { id: id.into(), name: name.into(), blind: false }
+    }
 }

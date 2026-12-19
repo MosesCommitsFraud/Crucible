@@ -55,7 +55,7 @@ impl Talk {
 }
 
 fn user(text: &str) -> ItemKind {
-    ItemKind::User { text: text.into() }
+    ItemKind::User { text: text.into(), attachments: Vec::new() }
 }
 
 fn answer(text: &str) -> ItemKind {

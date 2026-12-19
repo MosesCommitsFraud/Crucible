@@ -33,7 +33,7 @@ fn thread(codex: &mut Translator) -> Step {
 fn working() -> Translator {
     let mut codex = Translator::new(spec());
     thread(&mut codex);
-    codex.send("go");
+    codex.send("go".into());
     assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
     codex
 }
@@ -61,7 +61,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 fn a_message_waits_for_the_thread() {
     let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
     assert_eq!(codex.start().len(), 4);
-    assert!(codex.send("hello").is_empty());
+    assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
     let (method, params) = asked(&step.replies[0]);
@@ -222,14 +222,14 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
 fn a_stop_reaches_a_turn_that_has_no_name_yet() {
     let mut codex = Translator::new(spec());
     thread(&mut codex);
-    let start: Value = serde_json::from_str(&codex.send("go")[0]).unwrap();
+    let start: Value = serde_json::from_str(&codex.send("go".into())[0]).unwrap();
     assert!(codex.interrupt().is_empty());
     let step = read(&mut codex, json!({ "id": start["id"], "result": { "turn": { "id": "u1" } } }));
     let (method, params) = asked(&step.replies[0]);
     assert_eq!((method.as_str(), &params["turnId"]), ("turn/interrupt", &json!("u1")));
 
     let mut codex = Translator::new(spec());
-    codex.send("go");
+    codex.send("go".into());
     codex.interrupt();
     let step = thread(&mut codex);
     assert!(step.replies.is_empty());
@@ -239,7 +239,7 @@ fn a_stop_reaches_a_turn_that_has_no_name_yet() {
 #[test]
 fn a_steering_message_that_comes_too_late_is_not_lost() {
     let mut codex = working();
-    let steer: Value = serde_json::from_str(&codex.steer("and this")[0]).unwrap();
+    let steer: Value = serde_json::from_str(&codex.steer("and this".into())[0]).unwrap();
     assert_eq!(how(&complete(&mut codex, "u1", "completed")), None);
     let step = read(&mut codex, json!({ "id": steer["id"], "error": { "message": "no active turn" } }));
     assert_eq!(how(&step), None);

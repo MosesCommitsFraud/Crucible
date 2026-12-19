@@ -1,3 +1,6 @@
+use crucible_agent::prompt::Image;
+use crucible_proto::Blob;
+
 use super::*;
 
 struct Run(Translator);
@@ -5,7 +8,7 @@ struct Run(Translator);
 impl Run {
     fn new() -> Self {
         let mut translator = Translator::new("/work".into());
-        translator.send("m1", "go");
+        translator.send("m1", &"go".into());
         Self(translator)
     }
 
@@ -208,17 +211,17 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
         (&Ended::Finished, 5, 7, 11, Some(0.5))
     );
 
-    run.0.send("m2", "again");
+    run.0.send("m2", &"again".into());
     let events = run.result(json!({ "is_error": true, "result": "Out of credit", "total_cost_usd": 0.75 }));
     let (how, used) = ended(&events);
     assert_eq!((how, used.cost), (&Ended::Failed("Out of credit".into()), Some(0.25)));
 
-    run.0.send("m3", "again");
+    run.0.send("m3", &"again".into());
     run.0.interrupt("i1");
     let events = run.result(json!({ "is_error": true, "terminal_reason": "aborted_tools" }));
     assert_eq!(ended(&events).0, &Ended::Stopped);
     // Finished before the stop arrived.
-    run.0.send("m4", "again");
+    run.0.send("m4", &"again".into());
     run.0.interrupt("i2");
     assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
 }
@@ -231,7 +234,7 @@ fn work_claude_started_itself_is_a_turn_of_its_own() {
     let [ProviderEvent::OwnTurn { turn }, ProviderEvent::Working] = begun[..] else { panic!("{begun:?}") };
     // A second message belongs to the same turn, and so does what the user adds.
     assert_eq!(run.stream(json!({ "type": "message_start", "message": { "id": "b" } })).len(), 1);
-    run.0.steer("s1", "and this");
+    run.0.steer("s1", &"and this".into());
     assert_eq!(run.result(json!({})), []);
     run.read(json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } }));
     run.0.interrupt("i1");
@@ -239,7 +242,7 @@ fn work_claude_started_itself_is_a_turn_of_its_own() {
     assert!(
         matches!(&events[..], [ProviderEvent::OwnTurnEnded { turn: it, how: Ended::Stopped, .. }] if *it == turn)
     );
-    run.0.send("m2", "a new question");
+    run.0.send("m2", &"a new question".into());
     assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
 }
 
@@ -248,7 +251,7 @@ fn work_claude_started_itself_does_not_end_the_next_turn() {
     let mut run = Run::new();
     ended(&run.result(json!({})));
     run.message("own");
-    run.0.send("m2", "a new question");
+    run.0.send("m2", &"a new question".into());
     assert_eq!(run.result(json!({})), []);
     run.message("b");
     assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
@@ -258,7 +261,7 @@ fn work_claude_started_itself_does_not_end_the_next_turn() {
 #[test]
 fn a_turn_goes_on_until_claude_has_taken_every_steering_message() {
     let mut run = Run::new();
-    assert!(run.0.steer("s1", "and this").contains("\"priority\":\"next\""));
+    assert!(run.0.steer("s1", &"and this".into()).contains("\"priority\":\"next\""));
     assert_eq!(run.result(json!({ "usage": { "output_tokens": 1 } })), []);
     run.read(json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } }));
     assert_eq!(ended(&run.result(json!({ "usage": { "output_tokens": 2 } }))).1.output, 3);
@@ -277,7 +280,7 @@ fn the_session_is_reported_when_it_changes_and_models_without_the_default() {
     let response =
         json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "models": models } });
     let step = run.read(json!({ "type": "control_response", "response": response }));
-    assert_eq!(step.models.unwrap(), [Model { id: "opus".into(), name: "Opus".into() }]);
+    assert_eq!(step.models.unwrap(), [Model::new("opus", "Opus")]);
 }
 
 #[test]
@@ -353,4 +356,19 @@ fn the_list_of_things_to_do_is_always_whole() {
     assert_eq!(call("TaskUpdate", update, "Updated task #9 status"), "Updated task #9 status");
     let todos = json!({ "todos": [{ "content": "Test", "status": "pending", "activeForm": "Testing" }] });
     assert_eq!(call("TodoWrite", todos, "ok"), "- [ ] Test");
+}
+
+#[test]
+fn images_come_before_the_words() {
+    let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1, 2, 3]) };
+    let mut prompt = Prompt { text: "look".into(), images: vec![image] };
+    let content = |prompt: &Prompt| {
+        let line: Value = serde_json::from_str(&protocol::user("m1", prompt, false)).unwrap();
+        line["message"]["content"].clone()
+    };
+    let source = json!({ "type": "base64", "media_type": "image/png", "data": "AQID" });
+    let shown = json!({ "type": "image", "source": source });
+    assert_eq!(content(&prompt), json!([shown, { "type": "text", "text": "look" }]));
+    prompt.text.clear();
+    assert_eq!(content(&prompt), json!([shown]));
 }

@@ -1,5 +1,6 @@
 //! The Crucible daemon. One engine owns the state; connections and providers only send it messages.
 
+mod attachments;
 mod connection;
 mod engine;
 mod expiry;
@@ -21,6 +22,7 @@ use crucible_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
 
+use crate::attachments::Attachments;
 use crate::engine::Engine;
 use crate::terminals::Terminals;
 
@@ -63,7 +65,9 @@ impl Home {
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let store = Store::open(&home.profile.database())?;
     let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
-    let (engine, mut stopped) = engine::start(store, providers, home.profile.worktrees())?;
+    let attachments = Attachments::new(home.profile.attachments());
+    let (engine, mut stopped) =
+        engine::start(store, providers, home.profile.worktrees(), attachments.clone())?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let terminals = Terminals::new();
     let closing = tokio::spawn(close_archived(engine.clone(), terminals.clone()));
@@ -77,8 +81,9 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
             stream = listener.accept() => match stream {
                 Ok(stream) => {
                     let (engine, terminals, log) = (engine.clone(), terminals.clone(), log.clone());
+                    let attachments = attachments.clone();
                     connections.spawn(async move {
-                        if let Err(error) = connection::serve(stream, engine, terminals, log).await {
+                        if let Err(error) = connection::serve(stream, engine, terminals, attachments, log).await {
                             log::warn!("a connection ended: {error}");
                         }
                     });

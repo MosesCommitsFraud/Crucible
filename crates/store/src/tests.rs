@@ -37,7 +37,12 @@ impl World {
     }
 
     fn send(&mut self, text: &str) {
-        let command = Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue };
+        let command = Command::Send {
+            thread: self.thread,
+            text: text.into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        };
         self.step(Input::Command(command));
     }
 
@@ -173,4 +178,20 @@ fn a_newer_database_is_refused() {
     let path = dir.path().join("state.db");
     Store::open(&path).unwrap().db.pragma_update(None, "user_version", 99).unwrap();
     assert!(matches!(Store::open(&path), Err(StoreError::Newer { found: 99, .. })));
+}
+
+#[test]
+fn attachments_are_found_where_they_are_sent_or_waiting() {
+    let mut world = World::new(Store::in_memory().unwrap());
+    assert!(world.store.attachments().unwrap().is_empty());
+    for path in ["/sent", "/waiting"] {
+        let file = Attachment { name: "it".into(), path: path.into(), image: true };
+        world.step(Input::Command(Command::Send {
+            thread: world.thread,
+            text: String::new(),
+            attachments: vec![file],
+            delivery: Delivery::Queue,
+        }));
+    }
+    assert_eq!(world.store.attachments().unwrap(), ["/sent", "/waiting"].map(String::from).into());
 }

@@ -61,7 +61,7 @@ fn inspect(program: &Path, account: &SharedAccount) {
         .lines()
         .map(str::trim)
         .filter(|it| it.contains('/') && !it.contains(' '))
-        .map(|it| Model { id: it.into(), name: it.into() })
+        .map(|it| Model::new(it, it))
         .collect();
     let mut account = account.lock();
     account.version = version.split_whitespace().last().map(str::to_owned);

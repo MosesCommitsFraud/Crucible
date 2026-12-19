@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
+use crucible_agent::prompt::Image;
+use crucible_proto::Blob;
+
 use super::*;
 
 fn spec() -> SessionSpec {
@@ -16,7 +19,11 @@ fn parsed(line: &str) -> Value {
 
 /// The answer to `initialize` of a version that can do everything.
 fn hello(agent: &mut Translator) -> Step {
-    let abilities = json!({ "loadSession": true, "sessionCapabilities": { "resume": {} } });
+    let abilities = json!({
+        "loadSession": true,
+        "sessionCapabilities": { "resume": {} },
+        "promptCapabilities": { "image": true },
+    });
     read(agent, json!({ "id": INITIALIZE, "result": { "agentCapabilities": abilities } }))
 }
 
@@ -33,7 +40,7 @@ fn working() -> (Translator, Value) {
     let mut agent = Translator::new(spec());
     hello(&mut agent);
     session(&mut agent);
-    let prompt = parsed(&agent.send("go")[0]);
+    let prompt = parsed(&agent.send("go".into())[0]);
     assert_eq!(prompt["method"], "session/prompt");
     (agent, prompt["id"].clone())
 }
@@ -66,7 +73,7 @@ fn a_message_waits_for_the_session_and_its_settings() {
     let spec = SessionSpec { model: Some("a/two".into()), mode: Mode::ReadOnly, ..spec() };
     let mut agent = Translator::new(spec);
     assert_eq!(agent.start().len(), 1);
-    assert!(agent.send("hello").is_empty());
+    assert!(agent.send("hello".into()).is_empty());
     assert_eq!(parsed(&hello(&mut agent).replies[0])["method"], "session/new");
     let step = session(&mut agent);
     assert_eq!(step.models.unwrap().len(), 2);
@@ -86,13 +93,13 @@ fn a_message_waits_for_the_session_and_its_settings() {
 #[test]
 fn nothing_starts_with_more_rights_than_chosen() {
     let mut agent = Translator::new(SessionSpec { mode: Mode::ReadOnly, ..spec() });
-    agent.send("hello");
+    agent.send("hello".into());
     hello(&mut agent);
     let step = read(&mut agent, json!({ "id": SESSION, "result": { "sessionId": "s" } }));
     assert!(step.fatal.is_some() && step.replies.is_empty());
 
     let mut agent = Translator::new(SessionSpec { mode: Mode::ReadOnly, ..spec() });
-    agent.send("hello");
+    agent.send("hello".into());
     hello(&mut agent);
     let setting = parsed(&session(&mut agent).replies[0]);
     let step = read(&mut agent, json!({ "id": setting["id"], "error": { "message": "unknown mode" } }));
@@ -221,7 +228,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
     let cost = |amount: f64| json!({ "sessionUpdate": "usage_update", "used": 900, "size": 1000, "cost": { "amount": amount, "currency": "USD" } });
     update(&mut agent, cost(1.0));
     let mut turn = |total: f64| {
-        let prompt = parsed(&agent.send("go")[0]);
+        let prompt = parsed(&agent.send("go".into())[0]);
         update(&mut agent, cost(total));
         let usage = json!({ "inputTokens": 3, "outputTokens": 2, "thoughtTokens": 1, "cachedReadTokens": 9 });
         let end = json!({ "id": prompt["id"], "result": { "stopReason": "end_turn", "usage": usage } });
@@ -239,7 +246,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
 #[test]
 fn a_stop_before_the_session_is_there_counts() {
     let mut agent = Translator::new(spec());
-    agent.send("go");
+    agent.send("go".into());
     hello(&mut agent);
     assert!(agent.interrupt().is_empty());
     let step = session(&mut agent);
@@ -257,4 +264,22 @@ fn what_is_not_about_this_turn_is_ignored() {
     assert_eq!(agent.read("not json"), Step::default());
     let step = read(&mut agent, json!({ "id": 8, "method": "fs/read_text_file", "params": {} }));
     assert!(step.replies[0].contains("-32601"));
+}
+
+#[test]
+fn images_are_sent_unless_the_agent_is_blind() {
+    let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1, 2, 3]) };
+    let mut agent = Translator::new(spec());
+    let content = agent.prompt(&Prompt { text: "look".into(), images: vec![image] });
+    assert_eq!(
+        parsed(&content)["params"]["prompt"],
+        json!([
+            { "type": "text", "text": "look" },
+            { "type": "image", "mimeType": "image/png", "data": "AQID" },
+        ])
+    );
+    hello(&mut agent);
+    assert!(!agent.blind);
+    read(&mut agent, json!({ "id": INITIALIZE, "result": { "agentCapabilities": { "loadSession": true } } }));
+    assert!(agent.blind);
 }

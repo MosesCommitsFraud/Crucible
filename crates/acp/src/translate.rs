@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crucible_agent::process::{Dialect, Step};
-use crucible_agent::{Ended, ProviderEvent, SessionSpec};
+use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use crucible_proto::{
     Answer, Context, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Tool, ToolClass, ToolState, Usage,
 };
@@ -36,7 +36,9 @@ pub struct Translator {
     /// Settings OpenCode has not confirmed yet. Messages wait for them.
     settings: HashSet<u64>,
     ready: bool,
-    early: Vec<String>,
+    early: Vec<Prompt>,
+    /// It takes no images.
+    blind: bool,
     /// The prompt that is being answered.
     prompt: Option<u64>,
     /// Whether the user waits for the end of a turn.
@@ -67,6 +69,7 @@ impl Translator {
             settings: HashSet::new(),
             ready: false,
             early: Vec::new(),
+            blind: false,
             prompt: None,
             open: false,
             working: false,
@@ -85,8 +88,11 @@ impl Translator {
         (self.next, line(&json!({ "id": self.next, "method": method, "params": params })))
     }
 
-    fn prompt(&mut self, message: &str) -> String {
-        let content = json!([{ "type": "text", "text": message }]);
+    fn prompt(&mut self, message: &Prompt) -> String {
+        let words = (!message.text.is_empty()).then(|| json!({ "type": "text", "text": message.text }));
+        let images = message.images.iter();
+        let images = images.map(|it| json!({ "type": "image", "mimeType": it.media, "data": it.data }));
+        let content: Value = words.into_iter().chain(images).collect();
         let params = json!({ "sessionId": self.native, "prompt": content });
         let (id, line) = self.request("session/prompt", &params);
         self.prompt = Some(id);
@@ -117,10 +123,14 @@ impl Translator {
         let error = message.get("error").map(failure);
         let result = &message["result"];
         match id {
-            INITIALIZE => match error.map_or_else(|| self.session(&result["agentCapabilities"]), Err) {
-                Ok(line) => step.replies.push(line),
-                Err(error) => step.fatal = Some(error),
-            },
+            INITIALIZE => {
+                let abilities = &result["agentCapabilities"];
+                self.blind = abilities["promptCapabilities"]["image"] != true;
+                match error.map_or_else(|| self.session(abilities), Err) {
+                    Ok(line) => step.replies.push(line),
+                    Err(error) => step.fatal = Some(error),
+                }
+            }
             SESSION => {
                 if error.is_some() {
                     step.fatal = error;
@@ -128,6 +138,9 @@ impl Translator {
                 }
                 self.native = result["sessionId"].as_str().map(str::to_owned).or(self.spec.native.take());
                 step.models = models(result);
+                for model in step.models.iter_mut().flatten() {
+                    model.blind = self.blind;
+                }
                 self.configure(result, step);
                 self.begin(step);
             }
@@ -194,7 +207,7 @@ impl Translator {
         if self.interrupted && self.open {
             self.finish(Ended::Stopped, &Value::Null, step);
         } else if !early.is_empty() {
-            step.replies.push(self.prompt(&early.join("\n\n")));
+            step.replies.push(self.prompt(&Prompt::join(early)));
         }
     }
 
@@ -363,18 +376,18 @@ impl Dialect for Translator {
         vec![line(&json!({ "id": INITIALIZE, "method": "initialize", "params": params }))]
     }
 
-    fn send(&mut self, message: &str) -> Vec<String> {
+    fn send(&mut self, message: Prompt) -> Vec<String> {
         self.open = true;
         self.interrupted = false;
         if !self.ready {
-            self.early.push(message.into());
+            self.early.push(message);
             return Vec::new();
         }
-        vec![self.prompt(message)]
+        vec![self.prompt(&message)]
     }
 
     /// The account says that it cannot, so nobody asks.
-    fn steer(&mut self, _: &str) -> Vec<String> {
+    fn steer(&mut self, _: Prompt) -> Vec<String> {
         Vec::new()
     }
 
@@ -441,7 +454,7 @@ fn models(session: &Value) -> Option<Vec<Model>> {
     let offered = options(session).find(|it| it["category"] == "model")?["options"].as_array()?;
     let model = |it: &Value| {
         let id = it["value"].as_str()?;
-        Some(Model { id: id.into(), name: it["name"].as_str().unwrap_or(id).into() })
+        Some(Model::new(id, it["name"].as_str().unwrap_or(id)))
     };
     // Options may come in groups.
     let flat = offered

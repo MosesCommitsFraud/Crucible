@@ -18,7 +18,12 @@ pub use outgoing::{Commit, Outgoing, commit_all, outgoing, push};
 pub struct Repository {
     /// `None` while no branch is checked out.
     pub branch: Option<String>,
+    /// Its own branches and those last seen on servers, such as `origin/main`, the latest commits first.
+    pub branches: Vec<String>,
 }
+
+/// More branches than this are of no help to anyone who looks for one.
+const BRANCHES: &str = "--count=500";
 
 /// The repository `folder` belongs to, or `None` if there is none with at least one commit.
 pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
@@ -27,11 +32,54 @@ pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
     }
     let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     let branch = head.status.success().then(|| text(&head.stdout));
-    Ok(Some(Repository { branch }))
+    let format = "--format=%(refname)%09%(symref)";
+    let list = ["for-each-ref", "--sort=-committerdate", BRANCHES, format, "refs/heads", "refs/remotes"];
+    let list = run(folder, list).await?;
+    let names = text(&list.stdout);
+    done(list)?;
+    let name = |line: &str| {
+        // What a server is on is only another name for one of the others.
+        let name =
+            line.split_once('\t').map_or(Some(line), |(name, other)| other.is_empty().then_some(name))?;
+        Some(name.strip_prefix("refs/heads/").or(name.strip_prefix("refs/remotes/"))?.to_owned())
+    };
+    let mut branches: Vec<String> = Vec::new();
+    for name in names.lines().filter_map(name) {
+        if !branches.contains(&name) {
+            branches.push(name);
+        }
+    }
+    Ok(Some(Repository { branch, branches }))
 }
 
-/// Checks `branch` out in a new folder. A branch that does not exist yet starts at what `repository` is on.
-pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str) -> Result<()> {
+/// The commit of one of the [`Repository::branches`], if there still is such a branch.
+async fn tip(repository: &Path, branch: &str) -> Result<Option<String>> {
+    for kind in ["heads", "remotes"] {
+        let name = format!("refs/{kind}/{branch}^{{commit}}");
+        let found = run(repository, ["rev-parse", "--verify", "--quiet", &name]).await?;
+        if found.status.success() {
+            return Ok(Some(text(&found.stdout)));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether Git was interrupted while it made the worktree in `folder`. Until it is done, it says so in the
+/// repository.
+pub fn half_made(folder: &Path) -> bool {
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+    let Ok(mut inside) = folder.read_dir() else { return false };
+    if inside.next().is_none() {
+        return true;
+    }
+    let link = read(&folder.join(".git"));
+    let Some(own) = link.strip_prefix("gitdir:") else { return false };
+    read(&folder.join(own.trim()).join("locked")).trim() == "initializing"
+}
+
+/// Checks `branch` out in a new folder, or in one where that was interrupted. A branch that does not exist yet
+/// starts at the branch `base`, or without one at what `repository` is on.
+pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str, base: Option<&str>) -> Result<()> {
     let name = format!("refs/heads/{branch}");
     if !run(repository, ["check-ref-format", &name]).await?.status.success() {
         bail!("\"{branch}\" cannot be the name of a branch");
@@ -39,18 +87,30 @@ pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str) -> Res
     if let Some(parent) = folder.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("could not create {}", parent.display()))?;
     }
+    if half_made(folder) && folder.join(".git").exists() {
+        // Nobody has worked in there yet. Asked twice, Git also removes what is locked.
+        let mut arguments: Vec<&OsStr> = ["worktree", "remove", "--force", "--force"].map(OsStr::new).into();
+        arguments.push(folder.as_os_str());
+        done(run(repository, arguments).await?)?;
+    }
     let known = run(repository, ["show-ref", "--verify", "--quiet", &name]).await?.status.success();
     // A folder that was deleted by hand is still registered. `--force` replaces that entry, but never takes a
     // folder that exists or a branch that is in use elsewhere, which is checked first.
     if known && let Some(other) = checked_out(repository, &name).await?.filter(|it| Path::new(it).exists()) {
         bail!("the branch \"{branch}\" is already used in {other}");
     }
+    let start = match base {
+        Some(base) if !known => {
+            tip(repository, base).await?.with_context(|| format!("there is no branch \"{base}\""))?
+        }
+        _ => "HEAD".into(),
+    };
     let folder = folder.as_os_str();
     let mut arguments: Vec<&OsStr> = ["worktree", "add", "--quiet", "--force"].map(OsStr::new).into();
     if known {
         arguments.extend([folder, branch.as_ref()]);
     } else {
-        arguments.extend(["--no-track".as_ref(), "-b".as_ref(), branch.as_ref(), folder, "HEAD".as_ref()]);
+        arguments.extend(["--no-track".as_ref(), "-b".as_ref(), branch.as_ref(), folder, start.as_ref()]);
     }
     done(run(repository, arguments).await?)
 }
@@ -359,10 +419,18 @@ fn clip(mut patch: String, limit: usize) -> Changes {
     Changes { patch, cut }
 }
 
-/// The last commit a worktree has in common with what `repository` is on now.
-pub async fn fork_point(repository: &Path, worktree: &Path) -> Result<String> {
-    let head = run(repository, ["rev-parse", "HEAD"]).await?;
-    let base = run(worktree, ["merge-base", "HEAD", &text(&head.stdout)]).await?;
+/// The last commit a worktree has in common with the branch `base`, or without one, or if it is gone, with what
+/// `repository` is on now.
+pub async fn fork_point(repository: &Path, worktree: &Path, base: Option<&str>) -> Result<String> {
+    let chosen = match base {
+        Some(base) => tip(repository, base).await?,
+        None => None,
+    };
+    let start = match chosen {
+        Some(commit) => commit,
+        None => text(&run(repository, ["rev-parse", "HEAD"]).await?.stdout),
+    };
+    let base = run(worktree, ["merge-base", "HEAD", &start]).await?;
     let commit = text(&base.stdout);
     done(base)?;
     Ok(commit)
@@ -408,6 +476,8 @@ fn git(folder: &Path) -> Command {
     ] {
         command.env_remove(variable);
     }
+    // Some of what Git says is compared here.
+    command.env("LC_ALL", "C");
     // Nobody could answer.
     command.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]

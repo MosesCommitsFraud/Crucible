@@ -231,6 +231,7 @@ fn overview(app: &mut App) {
         mode: Mode::Supervised,
         workdir: project.root.clone(),
         branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
+        base: None,
         state: ThreadState::Active,
         pinned: false,
         snoozed_until: None,
@@ -265,7 +266,8 @@ fn overview(app: &mut App) {
         turn(threads[4].id, TurnState::Failed),
     ];
     app.project = Some(projects[0].id);
-    app.repositories.insert(projects[0].id, Some(Repository { branch: Some("main".into()) }));
+    app.repositories
+        .insert(projects[0].id, Some(Repository { branch: Some("main".into()), branches: Vec::new() }));
     app.hear(News::from(Update::Snapshot {
         seq: 0,
         overview: Overview { projects, threads, turns, requests: Vec::new() },

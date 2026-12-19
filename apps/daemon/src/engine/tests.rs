@@ -86,6 +86,7 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
         effort: None,
         mode: Mode::Supervised,
         branch: None,
+        base: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let ended = || provider.ended.load(Ordering::SeqCst);

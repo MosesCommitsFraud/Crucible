@@ -16,6 +16,7 @@ fn create(thread: ThreadId) -> Command {
         account: "test".into(),
         workdir: "/work".into(),
         branch: None,
+        base: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

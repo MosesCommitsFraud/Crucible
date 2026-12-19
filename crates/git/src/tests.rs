@@ -29,7 +29,10 @@ async fn folders_know_their_branch() {
     repository_in(dir.path()).await;
     assert_eq!(repository(dir.path()).await.unwrap().unwrap().branch.as_deref(), Some("main"));
     say(dir.path(), &["checkout", "--quiet", "--detach"]).await;
-    assert_eq!(repository(dir.path()).await.unwrap(), Some(Repository { branch: None }));
+    assert_eq!(
+        repository(dir.path()).await.unwrap(),
+        Some(Repository { branch: None, branches: vec!["main".into()] })
+    );
 }
 
 #[tokio::test]
@@ -38,14 +41,14 @@ async fn a_worktree_keeps_its_branch_when_its_folder_is_gone() {
     let (root, tree) = (dir.path().join("project"), dir.path().join("trees/one"));
     std::fs::create_dir(&root).unwrap();
     repository_in(&root).await;
-    add_worktree(&root, &tree, "crucible/one").await.unwrap();
+    add_worktree(&root, &tree, "crucible/one", None).await.unwrap();
     assert_eq!(repository(&tree).await.unwrap().unwrap().branch.as_deref(), Some("crucible/one"));
     std::fs::write(tree.join("file"), "two").unwrap();
     say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
     assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "one");
 
     std::fs::remove_dir_all(&tree).unwrap();
-    add_worktree(&root, &tree, "crucible/one").await.unwrap();
+    add_worktree(&root, &tree, "crucible/one", None).await.unwrap();
     assert_eq!(std::fs::read_to_string(tree.join("file")).unwrap(), "two");
 }
 
@@ -55,17 +58,17 @@ async fn a_branch_in_use_and_a_folder_with_content_are_left_alone() {
     let root = dir.path().join("project");
     std::fs::create_dir(&root).unwrap();
     repository_in(&root).await;
-    let error = add_worktree(&root, &dir.path().join("tree"), "main").await.unwrap_err();
+    let error = add_worktree(&root, &dir.path().join("tree"), "main", None).await.unwrap_err();
     assert!(error.to_string().contains("already used"), "{error}");
 
     let full = dir.path().join("full");
     std::fs::create_dir(&full).unwrap();
     std::fs::write(full.join("mine"), "").unwrap();
-    add_worktree(&root, &full, "other").await.unwrap_err();
+    add_worktree(&root, &full, "other", None).await.unwrap_err();
     assert!(full.join("mine").exists());
 
     for name in ["--force", "a..b", ""] {
-        add_worktree(&root, &dir.path().join("named"), name).await.unwrap_err();
+        add_worktree(&root, &dir.path().join("named"), name, None).await.unwrap_err();
     }
 }
 
@@ -79,7 +82,7 @@ async fn nothing_unsaved_is_removed_by_accident() {
     say(&root, &["add", ".gitignore"]).await;
     say(&root, &["commit", "--quiet", "--message", "ignore"]).await;
 
-    add_worktree(&root, &tree, "work").await.unwrap();
+    add_worktree(&root, &tree, "work", None).await.unwrap();
     assert!(unsaved(&tree).await.unwrap().is_empty());
     for (file, content) in [("file", "changed"), ("new one", ""), (".env", "")] {
         std::fs::write(tree.join(file), content).unwrap();
@@ -92,7 +95,7 @@ async fn nothing_unsaved_is_removed_by_accident() {
     assert!(!tree.exists());
 
     // A commit on no branch would be gone too, one on the branch stays.
-    add_worktree(&root, &tree, "work").await.unwrap();
+    add_worktree(&root, &tree, "work", None).await.unwrap();
     say(&tree, &["commit", "--quiet", "--allow-empty", "--message", "kept"]).await;
     assert!(unsaved(&tree).await.unwrap().is_empty());
     say(&tree, &["checkout", "--quiet", "--detach"]).await;
@@ -115,8 +118,8 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     for (name, value) in [("diff.noprefix", "true"), ("color.ui", "always")] {
         say(&root, &["config", name, value]).await;
     }
-    add_worktree(&root, &tree, "work").await.unwrap();
-    let since = fork_point(&root, &tree).await.unwrap();
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    let since = fork_point(&root, &tree, None).await.unwrap();
     assert_eq!(changes(&tree, &since, 10_000).await.unwrap(), Changes::default());
 
     std::fs::write(tree.join("file"), "two").unwrap();
@@ -127,7 +130,7 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     say(&root, &["add", "other"]).await;
     say(&root, &["commit", "--quiet", "--message", "elsewhere"]).await;
 
-    let since = fork_point(&root, &tree).await.unwrap();
+    let since = fork_point(&root, &tree, None).await.unwrap();
     let before = say(&tree, &["status", "--porcelain"]).await;
     let found = changes(&tree, &since, 10_000).await.unwrap();
     assert!(!found.cut);
@@ -340,7 +343,7 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     std::fs::create_dir(&root).unwrap();
     say(&server, &["init", "--quiet", "--bare"]).await;
     repository_in(&root).await;
-    add_worktree(&root, &tree, "work").await.unwrap();
+    add_worktree(&root, &tree, "work", None).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().remote, None);
     assert!(push(&tree).await.unwrap_err().to_string().contains("no server"));
 
@@ -399,4 +402,67 @@ async fn a_commit_takes_nothing_from_beside_the_folder() {
     commit_all(&part, "Add a file").await.unwrap();
     assert!(!outgoing(&part).await.unwrap().uncommitted);
     assert_eq!(say(root, &["status", "--porcelain"]).await, "?? beside");
+}
+
+#[tokio::test]
+async fn a_worktree_starts_at_the_chosen_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, server) = (dir.path().join("project"), dir.path().join("server"));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    say(&root, &["checkout", "--quiet", "-b", "next"]).await;
+    std::fs::write(root.join("file"), "next").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "next"]).await;
+    say(&root, &["push", "--quiet", "origin", "next:later"]).await;
+    say(&root, &["remote", "set-head", "origin", "later"]).await;
+    say(&root, &["checkout", "--quiet", "main"]).await;
+    let mut branches = repository(&root).await.unwrap().unwrap().branches;
+    branches.sort();
+    assert_eq!(branches, ["main", "next", "origin/later"]);
+
+    for (index, base) in ["next", "origin/later"].into_iter().enumerate() {
+        let (tree, branch) = (dir.path().join(format!("tree{index}")), format!("work{index}"));
+        add_worktree(&root, &tree, &branch, Some(base)).await.unwrap();
+        assert_eq!(std::fs::read_to_string(tree.join("file")).unwrap(), "next");
+        let since = fork_point(&root, &tree, Some(base)).await.unwrap();
+        assert_eq!(changes(&tree, &since, 10_000).await.unwrap(), Changes::default());
+        // Compared with what the project is on, everything of the other branch would be the thread's.
+        let since = fork_point(&root, &tree, Some("gone")).await.unwrap();
+        assert!(changes(&tree, &since, 10_000).await.unwrap().patch.contains("+next"));
+    }
+    for base in ["gone", "--force", "HEAD"] {
+        let tree = dir.path().join("none");
+        assert!(add_worktree(&root, &tree, "none", Some(base)).await.is_err(), "{base}");
+        assert!(!tree.exists());
+    }
+}
+
+#[tokio::test]
+async fn a_worktree_that_was_interrupted_is_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    assert!(!half_made(&root) && !half_made(&tree));
+    std::fs::create_dir(&tree).unwrap();
+    assert!(half_made(&tree));
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    assert!(!half_made(&tree) && tree.join("file").exists());
+
+    // What Git leaves behind if it is ended before the files are there.
+    let own = root.join(".git/worktrees/tree");
+    std::fs::write(own.join("locked"), "initializing\n").unwrap();
+    std::fs::remove_file(own.join("index")).unwrap();
+    std::fs::remove_file(tree.join("file")).unwrap();
+    assert!(half_made(&tree));
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    assert!(!half_made(&tree) && tree.join("file").exists());
+
+    // The user may have locked it for a reason of their own.
+    say(&root, &["worktree", "lock", "--reason", "on a stick", &tree.to_string_lossy()]).await;
+    assert!(!half_made(&tree));
 }

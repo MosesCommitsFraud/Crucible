@@ -165,12 +165,15 @@ impl State {
                 }
                 Ok(Decision::event(Event::ProjectRemoved(project)))
             }
-            Command::CreateThread { id, project, account, workdir, branch, model, effort, mode } => {
+            Command::CreateThread { id, project, account, workdir, branch, base, model, effort, mode } => {
                 if self.threads.contains_key(&id) {
                     return Err(conflict("this thread already exists"));
                 }
                 if account.is_empty() || workdir.is_empty() {
                     return Err(invalid("a thread needs an account and a folder"));
+                }
+                if base.is_some() && branch.is_none() {
+                    return Err(invalid("only a branch of its own can start somewhere"));
                 }
                 if let Some(project) = project {
                     self.project(project)?;
@@ -185,6 +188,7 @@ impl State {
                     mode,
                     workdir,
                     branch,
+                    base,
                     state: ThreadState::Active,
                     pinned: false,
                     snoozed_until: None,

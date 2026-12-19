@@ -153,7 +153,9 @@ impl Engine {
         // Git may take its time, so the engine does not wait for it.
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        Ok(Reply::Repository { repository: found.map(|it| Repository { branch: it.branch }) })
+        Ok(Reply::Repository {
+            repository: found.map(|it| Repository { branch: it.branch, branches: it.branches }),
+        })
     }
 
     pub async fn changes(&self, thread: ThreadId, turn: Option<TurnId>) -> Answered {
@@ -465,6 +467,7 @@ impl Worker {
                     keeping: keeping(&it.workdir, self),
                     folder: PathBuf::from(&it.workdir),
                     repository: self.worktree(thread).map(|it| it.repository),
+                    base: it.base.clone(),
                 });
                 let missing = || Failure::new(FailureKind::NotFound, "this thread does not exist");
                 let _ = reply.send(found.ok_or_else(missing));
@@ -721,13 +724,14 @@ impl Worker {
             repository: PathBuf::from(&self.state.projects.get(&thread.project?)?.root),
             folder: PathBuf::from(&thread.workdir),
             branch: thread.branch.clone()?,
+            base: thread.base.clone(),
         })
     }
 
     /// The thread's own worktree, if it has to be made, or made again after it was removed.
     fn missing_worktree(&self, thread: ThreadId) -> Option<Worktree> {
         // While one is being made or removed, nobody can say what will be there.
-        self.worktree(thread).filter(|it| !it.folder.exists() || self.placing.try_lock().is_err())
+        self.worktree(thread).filter(|it| !it.made() || self.placing.try_lock().is_err())
     }
 
     /// Ends the idle sessions in a thread's worktree, so that nobody changes anything in it.
@@ -867,6 +871,7 @@ struct Place {
     folder: PathBuf,
     /// What its own worktree branched off from.
     repository: Option<PathBuf>,
+    base: Option<String>,
     turn: Option<AskedTurn>,
     /// A thread works in the folder right now.
     busy: bool,
@@ -939,7 +944,9 @@ impl Place {
     /// The commit that the thread's changes are counted from.
     async fn since(&self) -> Result<String> {
         match &self.repository {
-            Some(repository) => crucible_git::fork_point(repository, &self.folder).await,
+            Some(repository) => {
+                crucible_git::fork_point(repository, &self.folder, self.base.as_deref()).await
+            }
             None => Ok("HEAD".into()),
         }
     }
@@ -969,14 +976,19 @@ struct Worktree {
     repository: PathBuf,
     folder: PathBuf,
     branch: String,
+    base: Option<String>,
 }
 
 impl Worktree {
+    fn made(&self) -> bool {
+        self.folder.exists() && !crucible_git::half_made(&self.folder)
+    }
+
     async fn make(&self) -> Result<()> {
-        if self.folder.exists() {
+        if self.made() {
             return Ok(());
         }
-        crucible_git::add_worktree(&self.repository, &self.folder, &self.branch).await
+        crucible_git::add_worktree(&self.repository, &self.folder, &self.branch, self.base.as_deref()).await
     }
 }
 

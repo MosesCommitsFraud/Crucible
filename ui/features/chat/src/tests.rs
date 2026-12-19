@@ -83,35 +83,35 @@ fn tool(call: &str, class: ToolClass, state: ToolState) -> Tool {
 }
 
 #[test]
-fn reads_searches_and_thoughts_are_grouped_only_when_adjacent() {
+fn steps_are_grouped_only_when_nothing_is_said_between_them() {
     let mut talk = Talk::new();
     talk.turn(TurnState::Finished);
     let said = talk.add(user("go"));
-    let thoughts = vec![talk.add(thought(true)), talk.add(thought(true))];
     let first = vec![
+        talk.add(thought(true)),
         talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done))),
-        talk.add(ItemKind::Tool(tool("b", ToolClass::Search, ToolState::Done))),
+        talk.add(ItemKind::Tool(tool("b", ToolClass::Command, ToolState::Failed))),
     ];
-    let command = talk.add(ItemKind::Tool(tool("c", ToolClass::Command, ToolState::Done)));
-    let second = vec![talk.add(ItemKind::Tool(tool("d", ToolClass::Read, ToolState::Done)))];
-    let failed = talk.add(ItemKind::Tool(tool("e", ToolClass::Read, ToolState::Failed)));
+    let between = talk.add(answer("now I know"));
+    let second = vec![
+        talk.add(ItemKind::Tool(tool("c", ToolClass::Edit, ToolState::Done))),
+        talk.add(ItemKind::Tool(tool("d", ToolClass::Search, ToolState::Done))),
+    ];
     let said_back = talk.add(answer("done"));
     assert_eq!(
         talk.rows(),
         [
             Row::User(said),
-            Row::Thoughts(thoughts),
-            Row::Explored(first),
-            Row::Step(command),
-            Row::Explored(second),
-            Row::Step(failed),
+            Row::Steps(first),
+            Row::Answer(between),
+            Row::Steps(second),
             Row::Answer(said_back),
         ]
     );
 }
 
 #[test]
-fn an_older_turn_shows_only_its_answer_until_it_is_opened() {
+fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
     let mut talk = Talk::new();
     let old = talk.turn(TurnState::Finished);
     let asked = talk.add(user("one"));
@@ -125,8 +125,14 @@ fn an_older_turn_shows_only_its_answer_until_it_is_opened() {
         let of = |id| items.iter().find(|it| it.id == id).map(|it| it.turn);
         fold(talk.rows(), &talk.conversation.turns, of, |_| opened)
     };
-    // The newest one is shown as a whole.
-    assert_eq!(shown(&talk, false), talk.rows());
+    let folded = [Row::User(asked), Row::Worked(old), Row::User(steered), Row::Answer(answered)];
+    assert_eq!(shown(&talk, false), folded);
+    // Without an answer, the way is all there is to see. And while it works, it is what matters.
+    for state in [TurnState::Failed, TurnState::Running] {
+        talk.conversation.turns[0].state = state;
+        assert_eq!(shown(&talk, false), talk.rows());
+    }
+    talk.conversation.turns[0].state = TurnState::Finished;
 
     let quick = talk.turn(TurnState::Finished);
     let thanks = talk.add(user("thanks"));
@@ -134,15 +140,14 @@ fn an_older_turn_shows_only_its_answer_until_it_is_opened() {
     talk.turn(TurnState::Running);
     let next = talk.add(user("two"));
     let rest = [Row::User(thanks), Row::Answer(welcome), Row::User(next)];
-    let folded = [Row::User(asked), Row::Worked(old), Row::User(steered), Row::Answer(answered)];
     assert_eq!(shown(&talk, false)[..7], [&folded[..], &rest[..]].concat());
     let opened = [
         Row::User(asked),
         Row::Worked(old),
-        Row::Step(step),
+        Row::Steps(vec![step]),
         Row::Answer(between),
         Row::User(steered),
-        Row::Step(change),
+        Row::Steps(vec![change]),
         Row::Answer(answered),
     ];
     assert_eq!(shown(&talk, true)[..7], opened);
@@ -157,7 +162,7 @@ fn a_subagent_keeps_its_steps_and_is_never_grouped() {
     let outside = talk.add(ItemKind::Tool(tool("x", ToolClass::Command, ToolState::Done)));
     let inside = Tool { parent: Some("task".into()), ..tool("y", ToolClass::Read, ToolState::Running) };
     let inside = talk.add(ItemKind::Tool(inside));
-    assert_eq!(talk.rows(), [Row::Task(task, vec![inside]), Row::Step(outside)]);
+    assert_eq!(talk.rows(), [Row::Task(task, vec![inside]), Row::Steps(vec![outside])]);
 }
 
 #[test]

@@ -145,11 +145,6 @@ impl Chat {
         self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened);
     }
 
-    /// Whether nothing was said to the agent after this turn.
-    fn is_newest(&self, turn: TurnId) -> bool {
-        self.conversation.as_ref().and_then(|it| it.1.turns.last()).is_none_or(|it| it.id == turn)
-    }
-
     pub fn items(&self) -> &[Item] {
         self.conversation.as_ref().map_or(&[], |it| &it.1.items)
     }
@@ -165,6 +160,15 @@ impl Chat {
     fn toggle(&mut self, key: &str, usually: bool) {
         let open = self.is_open(key, usually);
         self.toggled.insert(key.to_owned(), !open);
+        self.arrange();
+    }
+
+    /// Shows everything there is, for stills.
+    pub fn open_all(&mut self) {
+        let Some((_, conversation)) = &self.conversation else { return };
+        let turns = conversation.turns.iter().map(|it| rows::worked(it.id));
+        let items = conversation.items.iter().flat_map(|it| [it.id.to_string(), format!("step-{}", it.id)]);
+        self.toggled = turns.chain(items).map(|key| (key, true)).collect();
         self.arrange();
     }
 

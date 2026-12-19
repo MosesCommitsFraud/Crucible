@@ -257,8 +257,18 @@ texts! {
     disconnected: "Verbindung getrennt, neuer Versuch läuft", "Connection lost, trying again";
 
     thinking: "Denkt nach", "Thinking";
-    thought: "Gedacht", "Thought";
-    exploring: "Erkundet", "Exploring";
+    thought: "Nachgedacht", "Thought";
+    thought_for: "{} nachgedacht", "Thought for {}";
+    reading: "Liest", "Reading";
+    searching: "Sucht", "Searching";
+    did_read: "Gelesen", "Read";
+    did_search: "Gesucht", "Searched";
+    did_edit: "Bearbeitet", "Edited";
+    did_run: "Ausgeführt", "Ran";
+    edited: "{} bearbeitet", "edited {}";
+    show_whole: "Ganz anzeigen", "Show all";
+    show_less: "Weniger anzeigen", "Show less";
+    copy_answer: "Antwort kopieren", "Copy the answer";
     running: "Führt aus", "Running";
     task: "Subagent", "Subagent";
     todo: "Aufgabenliste", "To-do list";
@@ -530,8 +540,11 @@ texts! {
     states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
-    files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");
-    searches: ("1 Suche", "{n} Suchen"), ("1 search", "{n} searches");
+    files_edited: ("1 Datei bearbeitet", "{n} Dateien bearbeitet"), ("edited 1 file", "edited {n} files");
+    commands: ("1 Befehl ausgeführt", "{n} Befehle ausgeführt"), ("ran 1 command", "ran {n} commands");
+    failed_steps: ("1 fehlgeschlagen", "{n} fehlgeschlagen"), ("1 failed", "{n} failed");
+    files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("read 1 file", "read {n} files");
+    searches: ("1 Suche", "{n} Suchen"), ("searched once", "searched {n} times");
     steps: ("1 Schritt", "{n} Schritte"), ("1 step", "{n} steps");
 }
 

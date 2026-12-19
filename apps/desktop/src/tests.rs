@@ -139,6 +139,12 @@ impl Window {
         self.press_at(x + width / 2.0, y + height / 2.0);
     }
 
+    fn click_text(&mut self, text: &str) {
+        let found = |it: &ElementInfo| it.text.as_deref().is_some_and(|it| it.contains(text));
+        let [x, y, width, height] = self.rect(text, found);
+        self.press_at(x + width / 2.0, y + height / 2.0);
+    }
+
     /// Takes the middle of one to the given part of the other one's height.
     fn drag(&mut self, from: &str, to: &str, part: f32) {
         self.settle();
@@ -209,6 +215,11 @@ impl Window {
         self.rt.key(KeyEvent::from(Key::Enter));
         self.frame();
     }
+}
+
+/// What the windows are written in here: the language of the system, which is not the same everywhere.
+fn texts() -> &'static Texts {
+    Texts::of(rune::system_languages().first().map(String::as_str))
 }
 
 /// The state of a scene, without a window.
@@ -1561,7 +1572,16 @@ fn older_turns_open_to_show_what_was_done() {
     assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
     window.click(&format!("/worked-{turn}/#0"));
     window.settle();
-    assert!(window.shows("cargo clippy"));
+    // First what was done in a sentence, then each step, then all of it.
+    let texts = texts();
+    let sentence = format!("{}, {}", (texts.commands)(2), (texts.failed_steps)(1));
+    assert!(window.shows(&sentence) && !window.shows("cargo clippy"));
+    window.click_text(&sentence);
+    window.settle();
+    assert!(window.shows("cargo clippy") && !window.shows("error: unused import"));
+    window.click_text("cargo clippy");
+    window.settle();
+    assert!(window.shows("error: unused import"));
 
     // What is looked for may be among it.
     let mut window = Window::new(|app| *app = scene("older"));
@@ -2030,6 +2050,16 @@ fn an_image_is_pasted_but_text_stays_text() {
 }
 
 #[test]
+fn the_last_answer_can_be_copied() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    window.click("/copy");
+    assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
+}
+
+#[test]
 fn a_waiting_message_gives_its_attachments_back() {
     let mut app = scene("attached");
     let waiting = app.thread().unwrap().queue.last().unwrap().clone();
@@ -2144,7 +2174,8 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
 
 #[test]
 fn the_chat_and_the_changes_lead_to_a_file() {
-    let mut window = Window::new(|app| *app = scene("conversation"));
+    let mut window = Window::new(|app| *app = scene("steps"));
+    window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
     assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Files);

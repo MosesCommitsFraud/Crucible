@@ -77,6 +77,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Step(id) => self.step(*id),
             Row::Task(id, children) => self.task(*id, children),
             Row::Notice(id) => self.notice(*id),
+            Row::OnItsOwn(_) => self.line(&icons::INFO_CIRCLE, self.look.texts.on_its_own, false),
             Row::Working(_) => self.working(),
             Row::Ended(turn) => self.ended(*turn),
         }

@@ -7,7 +7,7 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, ProviderEvent};
 use crucible_proto::{
     Answer, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass,
-    ToolState, Usage,
+    ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -47,10 +47,12 @@ pub struct Translator {
     asks: HashMap<String, Ask>,
     /// Messages that were streamed; their snapshots repeat what is known.
     streamed: HashSet<String>,
-    /// Whether the user waits for the end of a turn.
+    /// Whether a turn is under way.
     turn: bool,
-    /// Claude went on by itself, for instance after a background command. Its end is not the turn's.
-    own_work: bool,
+    /// Claude began that turn by itself, for instance after a background command.
+    own: Option<TurnId>,
+    /// The user sent a message while Claude worked by itself. The next end is not that message's.
+    ends_before: bool,
     interrupted: bool,
     /// Whether commands or subagents go on without the turn that started them.
     pub background: bool,
@@ -75,6 +77,7 @@ impl Translator {
     }
 
     pub fn send(&mut self, uuid: &str, message: &str) -> String {
+        self.ends_before |= self.own.take().is_some();
         self.turn = true;
         self.interrupted = false;
         self.usage = Usage::default();
@@ -173,7 +176,10 @@ impl Translator {
         match text(&event["type"]) {
             "message_start" => {
                 if !self.turn {
-                    self.own_work = true;
+                    let turn = TurnId::new();
+                    (self.turn, self.own) = (true, Some(turn));
+                    (self.interrupted, self.usage) = (false, Usage::default());
+                    step.events.push(ProviderEvent::OwnTurn { turn });
                 }
                 self.blocks.clear();
                 let message = &event["message"];
@@ -334,7 +340,7 @@ impl Translator {
         self.count(line);
         self.blocks.clear();
         self.streamed.clear();
-        if std::mem::take(&mut self.own_work) || !self.turn {
+        if std::mem::take(&mut self.ends_before) || !self.turn {
             self.usage = Usage::default();
             return;
         }
@@ -353,7 +359,10 @@ impl Translator {
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();
         let usage = Some(std::mem::take(&mut self.usage));
-        step.events.push(ProviderEvent::TurnEnded { how, usage });
+        step.events.push(match self.own.take() {
+            Some(turn) => ProviderEvent::OwnTurnEnded { turn, how, usage },
+            None => ProviderEvent::TurnEnded { how, usage },
+        });
     }
 
     fn count(&mut self, line: &Value) {

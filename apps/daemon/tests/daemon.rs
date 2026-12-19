@@ -464,6 +464,30 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     assert_eq!(patch(&app, TurnId::new()).await, None);
     // The user's own history shows none of it.
     assert_eq!(git(&tree, &["log", "--oneline", "--branches"]).lines().count(), 1);
+
+    // What an agent does without a message is a turn like any other: it can be stopped and has its own changes.
+    app.send("later wait").await;
+    let own = soon(async {
+        loop {
+            let last = app.conversation().await.turns.pop().unwrap();
+            if last.on_its_own {
+                return last;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_eq!(own.state, TurnState::Running);
+    soon(async {
+        while patch(&app, own.id).await.is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    std::fs::write(tree.join("alone"), "").unwrap();
+    assert!(patch(&app, own.id).await.unwrap().contains("b/alone"));
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
     daemon.stop().await;
 }
 

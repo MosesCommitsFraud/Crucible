@@ -7,7 +7,7 @@
 use anyhow::{Result, bail};
 use crucible_proto::{
     Account, Answer, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool, ToolClass,
-    ToolState, Usage,
+    ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
 
@@ -35,7 +35,7 @@ impl Provider for Scripted {
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let (calls, inbox) = mpsc::unbounded_channel();
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
-        let actor = Actor { events, inbox, ignores_stops: false };
+        let actor = Actor { events, inbox, ignores_stops: false, later: None };
         tokio::spawn(actor.run(native));
         Ok(Box::new(Handle { calls }))
     }
@@ -87,6 +87,8 @@ struct Actor {
     events: Events,
     inbox: mpsc::UnboundedReceiver<Call>,
     ignores_stops: bool,
+    /// What it does on its own once the turn has ended.
+    later: Option<String>,
 }
 
 /// Why a turn's steps stopped early.
@@ -115,6 +117,16 @@ impl Actor {
                     let words = text.split_whitespace().count() as u64;
                     let usage = Usage { input: words, output: words, ..Usage::default() };
                     self.emit(ProviderEvent::TurnEnded { how, usage: Some(usage) }).await;
+                    if let Some(text) = self.later.take() {
+                        let turn = TurnId::new();
+                        self.emit(ProviderEvent::OwnTurn { turn }).await;
+                        let how = match self.turn(&text).await {
+                            Ok(()) => Ended::Finished,
+                            Err(Cut::Ended(how)) => how,
+                            Err(Cut::Gone(error)) => break error,
+                        };
+                        self.emit(ProviderEvent::OwnTurnEnded { turn, how, usage: None }).await;
+                    }
                 }
                 Some(Call::Answer(..) | Call::Interrupt) => {}
                 Some(Call::Kill) | None => break None,
@@ -150,6 +162,7 @@ impl Actor {
                 "wait" => {
                     self.wait_for(None).await?;
                 }
+                "later" => self.later = Some(rest.into()),
                 "ignore" => self.ignores_stops = true,
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
                 "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),

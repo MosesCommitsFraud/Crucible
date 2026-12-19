@@ -379,6 +379,31 @@ fn a_thread_that_was_brought_back_stays_for_a_while() {
 }
 
 #[test]
+fn an_agent_that_goes_on_by_itself_has_a_turn_of_its_own() {
+    let mut world = World::new();
+    world.run(Command::SetState { thread: world.thread, state: ThreadState::Settled });
+    let own = TurnId::new();
+    world.report(ProviderEvent::OwnTurn { turn: own });
+    let turn = world.state.turns[&world.thread].clone();
+    assert_eq!((turn.id, turn.state, turn.on_its_own), (own, TurnState::Running, true));
+    assert_eq!(world.record().state, ThreadState::Active);
+    world.ask();
+    assert_eq!(world.state.turns[&world.thread].state, TurnState::Waiting);
+    // Only its own end ends it.
+    let ended = |turn| ProviderEvent::OwnTurnEnded { turn, how: Ended::Finished, usage: None };
+    assert_eq!(world.report(ended(TurnId::new())), Decision::default());
+    world.report(ended(own));
+    assert!(world.state.active_turn(world.thread).is_none() && world.state.requests.is_empty());
+
+    // A message that was sent first keeps its turn until its own end.
+    world.run(Command::Send { thread: world.thread, text: "go".into(), delivery: Delivery::default() });
+    let users = world.state.turns[&world.thread].id;
+    assert_eq!(world.report(ProviderEvent::OwnTurn { turn: own }), Decision::default());
+    assert_eq!(world.report(ended(own)), Decision::default());
+    assert_eq!(world.state.active_turn(world.thread).map(|it| it.id), Some(users));
+}
+
+#[test]
 fn the_user_decides_when_crucible_tidies_up() {
     let mut world = World::new();
     let thread = world.thread;

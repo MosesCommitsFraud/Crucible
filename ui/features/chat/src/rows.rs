@@ -15,6 +15,8 @@ pub(crate) enum Row {
     /// A subagent and what it did.
     Task(ItemId, Vec<ItemId>),
     Notice(ItemId),
+    /// From here on, the agent worked without a message.
+    OnItsOwn(TurnId),
     /// The agent works, but nothing shown so far says so.
     Working(TurnId),
     /// A turn that did not simply finish.
@@ -34,6 +36,7 @@ impl Row {
             Self::Thoughts(ids) | Self::Explored(ids) => ids[0].to_string(),
             Self::Working(turn) => format!("working-{turn}"),
             Self::Ended(turn) => format!("ended-{turn}"),
+            Self::OnItsOwn(turn) => format!("own-{turn}"),
         }
     }
 }
@@ -51,6 +54,7 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
                 let turn = turns.next().expect("just seen");
                 end(&mut rows, turn.id, turn.state);
             }
+            rows.extend(turns.peek().filter(|it| it.on_its_own).map(|it| Row::OnItsOwn(it.id)));
         }
         busy = false;
         let id = item.id;

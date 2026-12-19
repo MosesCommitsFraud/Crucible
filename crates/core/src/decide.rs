@@ -412,12 +412,26 @@ impl State {
             }
             ProviderEvent::TurnEnded { how, usage } => {
                 let Some(turn) = turn else { return decision };
-                let (state, error) = match how {
-                    _ if turn.state == TurnState::Stopping => (TurnState::Stopped, None),
-                    Ended::Finished => (TurnState::Finished, None),
-                    Ended::Stopped => (TurnState::Stopped, None),
-                    Ended::Failed(error) => (TurnState::Failed, Some(error)),
-                };
+                let (state, error) = outcome(turn, how);
+                self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
+            }
+            ProviderEvent::OwnTurn { turn: own } => {
+                // The user was faster. What the agent does now is shown as a part of their turn.
+                if turn.is_some() {
+                    return decision;
+                }
+                decision.events.push(Event::Thread(Thread {
+                    state: ThreadState::Active,
+                    snoozed_until: None,
+                    updated: context.now,
+                    ..thread.clone()
+                }));
+                let turn = Turn { on_its_own: true, ..new_turn(id, own, context.now) };
+                decision.events.push(Event::Turn(Turn { state: TurnState::Running, ..turn }));
+            }
+            ProviderEvent::OwnTurnEnded { turn: own, how, usage } => {
+                let Some(turn) = turn.filter(|it| it.id == own) else { return decision };
+                let (state, error) = outcome(turn, how);
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
             ProviderEvent::Exited { error } => {
@@ -478,17 +492,32 @@ fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: Turn
     thread.snoozed_until = None;
     thread.updated = now;
     decision.events.push(Event::Thread(thread));
-    decision.events.push(Event::Turn(Turn {
-        id: turn,
-        thread: id,
+    decision.events.push(Event::Turn(new_turn(id, turn, now)));
+    decision.events.push(Event::Item(said(id, turn, text.clone())));
+    decision.effects.push(Effect::Deliver { thread: id, turn, text });
+}
+
+fn new_turn(thread: ThreadId, id: TurnId, now: Time) -> Turn {
+    Turn {
+        id,
+        thread,
         state: TurnState::Starting,
         started: now,
         ended: None,
         usage: None,
         error: None,
-    }));
-    decision.events.push(Event::Item(said(id, turn, text.clone())));
-    decision.effects.push(Effect::Deliver { thread: id, turn, text });
+        on_its_own: false,
+    }
+}
+
+/// How a turn ended. After a stop, nothing else counts.
+fn outcome(turn: &Turn, how: Ended) -> (TurnState, Option<String>) {
+    match how {
+        _ if turn.state == TurnState::Stopping => (TurnState::Stopped, None),
+        Ended::Finished => (TurnState::Finished, None),
+        Ended::Stopped => (TurnState::Stopped, None),
+        Ended::Failed(error) => (TurnState::Failed, Some(error)),
+    }
 }
 
 fn said(thread: ThreadId, turn: TurnId, text: String) -> Item {

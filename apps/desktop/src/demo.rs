@@ -6,6 +6,7 @@ use crucible_proto::*;
 use rune::{PointerPress, TextEdit, Tx};
 
 use crate::app::{App, Connection, Setup};
+use crate::commit::Leaving;
 use crate::link::News;
 use crate::overview::Grouping;
 use crate::restore::GoingBack;
@@ -147,6 +148,19 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Agents);
     }),
+    ("commit", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
+    }),
+    ("commit-message", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
+        app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
+    }),
     ("going-back", |app| {
         conversation(app, TurnState::Finished);
         let to = Kept::Before { turn: TurnId::new() };
@@ -162,6 +176,19 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+fn outgoing(signed: bool) -> Outgoing {
+    let commit = |title: &str, credits_agent| Commit { id: title.into(), title: title.into(), credits_agent };
+    Outgoing {
+        branch: Some("fix/logger-flush".into()),
+        uncommitted: true,
+        commits: vec![
+            commit("Test für die letzte Zeile", signed),
+            commit("Logger beim Beenden leeren", false),
+        ],
+        remote: Some("origin".into()),
+    }
+}
 
 const CHANGES: &str = include_str!("demo.patch");
 const NOW: Time = 1_800_000_000_000;

@@ -18,6 +18,7 @@ use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{MenuState, SelectState};
 
 use crate::branch;
+use crate::commit::Leaving;
 use crate::link::{Link, News};
 use crate::memory::{self, Memory};
 use crate::overview::{self, Grouping};
@@ -127,6 +128,7 @@ pub struct App {
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
+    pub leaving: Option<Leaving>,
     pub sidebar: bool,
     pub settings: Settings,
     /// The page of the settings that is open.
@@ -168,6 +170,7 @@ impl App {
             palette: None,
             unsaved: None,
             going_back: None,
+            leaving: None,
             sidebar: true,
             settings: Settings::default(),
             page: None,
@@ -251,6 +254,8 @@ impl App {
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
+            News::Outgoing(thread, found) => self.outgoing(thread, found),
+            News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Problem(problem) => self.problem = Some(problem),
         }
@@ -337,6 +342,9 @@ impl App {
             _ => {
                 self.looking = Some(Looking { thread, turn, again: false });
                 link.changes(thread, turn);
+                if self.reviewing {
+                    link.outgoing(thread);
+                }
             }
         }
     }
@@ -424,6 +432,7 @@ impl App {
         self.loading = None;
         self.chat.clear();
         self.review.clear();
+        self.leaving = None;
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {

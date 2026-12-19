@@ -2,6 +2,7 @@
 
 mod app;
 mod branch;
+mod commit;
 mod composer;
 mod confirm;
 #[cfg(debug_assertions)]

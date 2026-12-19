@@ -9,7 +9,7 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
-use crate::{composer, info, palette, restore, settings, sidebar, worktree};
+use crate::{commit, composer, info, palette, restore, settings, sidebar, worktree};
 
 const CHAT: Access<App> = Access {
     read: |app| &app.chat,
@@ -92,7 +92,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
 /// The chat with the changes next to it, or over it if there is no room for both.
 fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> El {
-    let changes = review(app, look, REVIEW, layer).fill(look.theme.card);
+    let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
+    let changes =
+        col().w_full().h_full().fill(look.theme.card).child(changes).children(commit::bar(app, look));
     SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)

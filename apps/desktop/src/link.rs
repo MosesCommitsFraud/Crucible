@@ -84,7 +84,7 @@ impl From<Update> for News {
 enum Wish {
     Run(Command),
     Open(ThreadId),
-    Accounts,
+    Accounts(Call),
     Repository(ProjectId),
     Changes(ThreadId, Span, bool),
     RemoveWorktree(ThreadId, bool),
@@ -98,8 +98,8 @@ enum Wish {
     Storage,
     LastStorage,
     CleanStorage(String),
-    /// With a program, or one of the project's actions.
-    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), Option<String>, Option<String>),
+    /// With a program, one of the project's actions or an account that signs in.
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 3]),
     Programs,
     Clones,
     StopClone(ProjectId),
@@ -160,8 +160,9 @@ impl Link {
         self.wish(Wish::Open(thread));
     }
 
-    pub fn accounts(&self) {
-        self.wish(Wish::Accounts);
+    /// For the calls that are answered with all accounts.
+    pub fn accounts(&self, call: Call) {
+        self.wish(Wish::Accounts(call));
     }
 
     pub fn repository(&self, project: ProjectId) {
@@ -247,8 +248,9 @@ impl Link {
         room: (u16, u16),
         program: Option<String>,
         action: Option<String>,
+        login: Option<String>,
     ) {
-        self.wish(Wish::OpenTerminal(id, place, room, program, action));
+        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login]));
     }
 
     pub fn close_terminal(&self, id: TerminalId) {
@@ -326,7 +328,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
                     _ => None,
                 }),
-                Some(Wish::Accounts) => ask(&client, Call::Accounts, &report, |reply| match reply {
+                Some(Wish::Accounts(call)) => ask(&client, call, &report, |reply| match reply {
                     Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
                     _ => None,
                 }),
@@ -406,8 +408,8 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Programs { programs } => Some(News::Programs(programs)),
                     _ => None,
                 }),
-                Some(Wish::OpenTerminal(terminal, place, (columns, rows), program, action)) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login: None };
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login])) => {
+                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

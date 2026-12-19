@@ -11,15 +11,16 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode,
-    Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread,
-    ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    Account, Answer, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept,
+    Mode, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms,
+    Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{ComboboxState, MenuState, SelectState};
 
 use crate::actions::Editing;
+use crate::agents::Agents;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
@@ -120,6 +121,7 @@ pub struct App {
     pub connection: Connection,
     pub state: State,
     pub accounts: Vec<Account>,
+    pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
     /// Comments on the changes of threads that are not open.
@@ -215,6 +217,7 @@ impl App {
             connection: Connection::Connecting,
             state: State::default(),
             accounts: Vec::new(),
+            agents: Agents::default(),
             chat: Chat::default(),
             review: Review::default(),
             comments: HashMap::new(),
@@ -375,7 +378,7 @@ impl App {
         match news {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
-            News::Accounts(accounts) => self.accounts = accounts,
+            News::Accounts(accounts) => self.accounts_known(accounts),
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
@@ -411,6 +414,7 @@ impl App {
             // Being here is enough: the window is drawn again.
             News::Drawn => {}
             News::Problem(problem) => {
+                self.agents.checking = false;
                 // What is shown is old then.
                 if problem.reason == Some(Reason::Moved) {
                     self.look_at_changes();
@@ -429,7 +433,7 @@ impl App {
                     self.new_thread(None);
                 }
                 if let Some(link) = &self.link {
-                    link.accounts();
+                    link.accounts(Call::Accounts);
                     link.programs();
                     link.clones();
                 }

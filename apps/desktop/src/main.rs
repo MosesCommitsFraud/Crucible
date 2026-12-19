@@ -1,6 +1,7 @@
 //! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
 
 mod actions;
+mod agents;
 mod app;
 mod attach;
 mod branch;

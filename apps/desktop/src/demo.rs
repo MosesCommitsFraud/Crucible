@@ -269,6 +269,15 @@ pub const SCENES: &[Scene] = &[
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
     }),
+    ("changes-viewed", |app| {
+        conversation(app, TurnState::Finished);
+        let changes = Some(Changes { patch: CHANGES.into(), ..Changes::default() });
+        app.review.show(changes.clone());
+        app.review.set_viewed(app.review.prints().iter().copied().take(1).collect());
+        app.review.set_source(Source::LastTurn);
+        app.review.show(changes);
+        app.reviewing = true;
+    }),
     ("comments", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));

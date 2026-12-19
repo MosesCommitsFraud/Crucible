@@ -303,13 +303,19 @@ fn background_work_is_known_until_the_list_is_empty() {
     let mut run = Run::new();
     let mut tasks = |tasks: Value| {
         let line = json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks });
-        assert_eq!(run.read(line), Step::default());
-        run.0.background
+        let events = run.read(line).events;
+        let [ProviderEvent::Background(now)] = &events[..] else { panic!("{events:?}") };
+        assert_eq!(run.0.background, !now.is_empty());
+        now.iter().map(|it| format!("{} {}", it.id, it.title)).collect::<Vec<_>>()
     };
     let task = json!({ "task_id": "b1", "task_type": "local_bash", "description": "npm run dev" });
-    assert!(tasks(json!([{ "task_id": "w", "ambient": true }, task])));
-    assert!(!tasks(json!([{ "task_id": "w", "ambient": true }, { "task_id": "r", "off_host": true }])));
-    assert!(!tasks(json!([])));
+    assert_eq!(tasks(json!([{ "task_id": "w", "ambient": true }, task])), ["b1 npm run dev"]);
+    assert!(
+        tasks(json!([{ "task_id": "w", "ambient": true }, { "task_id": "r", "off_host": true }])).is_empty()
+    );
+    assert!(tasks(json!([])).is_empty());
+    let stop = protocol::stop_task("i", "b1");
+    assert!(stop.contains("\"subtype\":\"stop_task\"") && stop.contains("\"task_id\":\"b1\""));
 }
 
 #[test]

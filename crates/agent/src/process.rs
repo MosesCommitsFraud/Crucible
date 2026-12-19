@@ -58,6 +58,10 @@ pub trait Dialect: Send + 'static {
     /// Nothing if the request was withdrawn.
     fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String>;
     fn interrupt(&mut self) -> Vec<String>;
+    /// Ends something in the background, by the id it was reported with.
+    fn stop_background(&mut self, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn read(&mut self, line: &str) -> Step;
     /// Whether something goes on in the background, see [`Session::busy`].
     fn busy(&self) -> bool {
@@ -105,6 +109,7 @@ enum Call {
     Steer(String),
     Answer(String, Answer),
     Interrupt,
+    StopBackground(String),
     Kill,
 }
 
@@ -135,6 +140,10 @@ impl Session for Handle {
 
     fn interrupt(&mut self) -> Result<()> {
         self.call(Call::Interrupt)
+    }
+
+    fn stop_background(&mut self, id: &str) -> Result<()> {
+        self.call(Call::StopBackground(id.into()))
     }
 
     fn busy(&self) -> bool {
@@ -209,6 +218,7 @@ async fn run(
                     Some(Call::Steer(text)) => write(dialect.steer(&text)),
                     Some(Call::Answer(native, answer)) => write(dialect.answer(&native, &answer)),
                     Some(Call::Interrupt) => write(dialect.interrupt()),
+                    Some(Call::StopBackground(id)) => write(dialect.stop_background(&id)),
                     Some(Call::Kill) | None => {
                         killed = true;
                         end(&mut child, pid);

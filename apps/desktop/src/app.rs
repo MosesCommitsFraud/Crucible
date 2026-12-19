@@ -635,6 +635,12 @@ impl App {
         }
     }
 
+    pub fn stop_background(&mut self, id: String) {
+        if let Some(thread) = self.open {
+            self.run(Command::StopBackground { thread, id });
+        }
+    }
+
     pub fn unqueue(&self, turn: TurnId) {
         if let Some(thread) = self.open {
             self.run(Command::Unqueue { thread, turn });

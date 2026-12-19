@@ -1,6 +1,6 @@
 //! What a provider's session reports, in the same terms for every provider.
 
-use crucible_proto::{ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
+use crucible_proto::{Background, ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderEvent {
@@ -42,6 +42,8 @@ pub enum ProviderEvent {
         how: Ended,
         usage: Option<Usage>,
     },
+    /// Everything that goes on in the background now.
+    Background(Vec<Background>),
     /// The session's process is gone.
     Exited {
         error: Option<String>,

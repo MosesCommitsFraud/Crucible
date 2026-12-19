@@ -234,6 +234,7 @@ mod tests {
             revived: None,
             settled: Some(1),
             restored: false,
+            background: Vec::new(),
             unread: false,
             queue: Vec::new(),
             native: None,

@@ -65,6 +65,10 @@ pub enum Effect {
         thread: ThreadId,
         turn: TurnId,
     },
+    StopBackground {
+        thread: ThreadId,
+        id: String,
+    },
     /// End the session's process. Its exit arrives as [`ProviderEvent::Exited`].
     Kill {
         thread: ThreadId,
@@ -109,9 +113,12 @@ impl State {
                 let mut decision = Decision::default();
                 for id in self.active_threads() {
                     let Some(thread) = self.threads.get(&id) else { continue };
-                    let next = Thread { generation: thread.generation + 1, ..thread.clone() };
+                    let next = without_session(thread);
                     self.end_turn(&mut decision, context.now, next, TurnState::Interrupted, None, None);
                 }
+                let idle = self.threads.values().filter(|it| self.active_turn(it.id).is_none());
+                let left = idle.filter(|it| !it.background.is_empty());
+                decision.events.extend(left.map(|it| Event::Thread(without_session(it))));
                 Ok(decision)
             }
             // An agent without a session has seen no files yet.
@@ -206,6 +213,7 @@ impl State {
                     revived: None,
                     settled: None,
                     restored: false,
+                    background: Vec::new(),
                     unread: false,
                     queue: Vec::new(),
                     native: None,
@@ -239,6 +247,12 @@ impl State {
                 decision.events.push(Event::Turn(Turn { state: TurnState::Stopping, ..turn.clone() }));
                 decision.effects.push(Effect::Interrupt { thread, turn: turn.id });
                 Ok(decision)
+            }
+            Command::StopBackground { thread, id } => {
+                if !self.thread(thread)?.background.iter().any(|it| it.id == id) {
+                    return Err(Failure::from(Reason::NothingRuns));
+                }
+                Ok(Decision { effects: vec![Effect::StopBackground { thread, id }], ..Decision::default() })
             }
             Command::Rename { thread, title } => {
                 let title = title.trim();
@@ -434,8 +448,13 @@ impl State {
                 let (state, error) = outcome(turn, how);
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
+            ProviderEvent::Background(background) => {
+                if thread.background != background {
+                    decision.events.push(Event::Thread(Thread { background, ..thread.clone() }));
+                }
+            }
             ProviderEvent::Exited { error } => {
-                let next = Thread { generation: generation + 1, ..thread.clone() };
+                let next = without_session(thread);
                 match turn.map(|turn| turn.state) {
                     Some(TurnState::Stopping) => {
                         self.end_turn(&mut decision, context.now, next, TurnState::Stopped, None, None);
@@ -475,6 +494,11 @@ impl State {
             decision.events.push(Event::Thread(thread));
         }
     }
+}
+
+/// A thread whose session is gone, with all it had started.
+fn without_session(thread: &Thread) -> Thread {
+    Thread { generation: thread.generation + 1, background: Vec::new(), ..thread.clone() }
 }
 
 fn running(decision: &mut Decision, turn: Option<&Turn>) {

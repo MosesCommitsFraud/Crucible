@@ -297,6 +297,10 @@ const MINUTE: Time = 60_000;
 
 /// A list of things to do and two subagents.
 fn work(app: &mut App) {
+    if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
+        let task = |id: &str, title: &str| Background { id: id.into(), title: title.into() };
+        thread.background = vec![task("b1", "cargo watch -x test"), task("b2", "tail -f app.log")];
+    }
     let thread = app.open.expect("a conversation is open");
     let turn = app.state.active_turn(thread).expect("it works").id;
     let mut known = app.state.turns[&thread].clone();
@@ -379,6 +383,7 @@ fn overview(app: &mut App) {
         revived: None,
         settled: None,
         restored: false,
+        background: Vec::new(),
         unread: false,
         queue: Vec::new(),
         native: None,

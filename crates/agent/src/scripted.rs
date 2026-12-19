@@ -6,8 +6,8 @@
 
 use anyhow::{Result, bail};
 use crucible_proto::{
-    Account, Answer, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool, ToolClass,
-    ToolState, TurnId, Usage,
+    Account, Answer, Background, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool,
+    ToolClass, ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
 
@@ -35,7 +35,7 @@ impl Provider for Scripted {
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let (calls, inbox) = mpsc::unbounded_channel();
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
-        let actor = Actor { events, inbox, ignores_stops: false, later: None };
+        let actor = Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None };
         tokio::spawn(actor.run(native));
         Ok(Box::new(Handle { calls }))
     }
@@ -45,6 +45,7 @@ enum Call {
     Send(String),
     Answer(String, Answer),
     Interrupt,
+    StopBackground(String),
     Kill,
 }
 
@@ -78,6 +79,10 @@ impl Session for Handle {
         self.call(Call::Interrupt)
     }
 
+    fn stop_background(&mut self, id: &str) -> Result<()> {
+        self.call(Call::StopBackground(id.into()))
+    }
+
     fn kill(&mut self) {
         let _ = self.calls.send(Call::Kill);
     }
@@ -87,6 +92,7 @@ struct Actor {
     events: Events,
     inbox: mpsc::UnboundedReceiver<Call>,
     ignores_stops: bool,
+    background: Vec<Background>,
     /// What it does on its own once the turn has ended.
     later: Option<String>,
 }
@@ -129,6 +135,7 @@ impl Actor {
                     }
                 }
                 Some(Call::Answer(..) | Call::Interrupt) => {}
+                Some(Call::StopBackground(id)) => self.stop_background(&id).await,
                 Some(Call::Kill) | None => break None,
             }
         };
@@ -163,6 +170,10 @@ impl Actor {
                     self.wait_for(None).await?;
                 }
                 "later" => self.later = Some(rest.into()),
+                "background" => {
+                    self.background.push(Background { id: ItemId::new().to_string(), title: rest.into() });
+                    self.emit(ProviderEvent::Background(self.background.clone())).await;
+                }
                 "ignore" => self.ignores_stops = true,
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
                 "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),
@@ -170,6 +181,11 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    async fn stop_background(&mut self, id: &str) {
+        self.background.retain(|it| it.id != id);
+        self.emit(ProviderEvent::Background(self.background.clone())).await;
     }
 
     async fn say(&self, text: &str) {
@@ -207,6 +223,7 @@ impl Actor {
                     return Ok(answer == Answer::Allow);
                 }
                 Some(Call::Interrupt) if !self.ignores_stops => return Err(Cut::Ended(Ended::Stopped)),
+                Some(Call::StopBackground(id)) => self.stop_background(&id).await,
                 Some(Call::Kill) | None => return Err(Cut::Gone(None)),
                 Some(_) => {}
             }

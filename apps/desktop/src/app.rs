@@ -17,6 +17,7 @@ use rune_kit::{MenuState, SelectState};
 use crate::link::{Link, News};
 use crate::memory::{Kept, Memory};
 use crate::overview::{self, Grouping};
+use crate::palette::Palette;
 use crate::picker::Picker;
 
 #[derive(Debug, PartialEq)]
@@ -82,6 +83,7 @@ pub struct App {
     pub modes: MenuState,
     pub places: SelectState,
     pub picker: Option<Picker>,
+    pub palette: Option<Palette>,
     pub sidebar: bool,
     pub problem: Option<String>,
 }
@@ -108,6 +110,7 @@ impl App {
             modes: MenuState::new(),
             places: SelectState::default(),
             picker: None,
+            palette: None,
             sidebar: true,
             problem: None,
         }

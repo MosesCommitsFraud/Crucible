@@ -63,6 +63,10 @@ pub const SCENES: &[Scene] = &[
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });
         app.pick(&mut Tx::default());
     }),
+    ("palette", |app| {
+        overview(app);
+        app.toggle_palette(&mut Tx::default());
+    }),
     ("modes", |app| {
         overview(app);
         app.modes.open();

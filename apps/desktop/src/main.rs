@@ -7,6 +7,7 @@ mod demo;
 mod link;
 mod memory;
 mod overview;
+mod palette;
 mod picker;
 mod sidebar;
 #[cfg(test)]
@@ -40,11 +41,13 @@ fn window() -> Window<App> {
     })
 }
 
-fn on_key(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
+fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('b') {
         app.sidebar = !app.sidebar;
     } else if key.is_command('n') {
         app.new_thread(None);
+    } else if key.is_command('k') {
+        app.toggle_palette(tx);
     } else {
         return false;
     }

@@ -521,3 +521,46 @@ fn an_unreadable_memory_is_set_aside() {
     let aside = std::fs::read_to_string(folder.path().join("window.json.unreadable")).unwrap();
     assert!(aside.contains("half"));
 }
+
+#[test]
+fn the_palette_opens_threads_and_runs_actions() {
+    let mut window = Window::new(|app| *app = scene("new"));
+    let wanted = titled(&window.rt.state, "Kontaktformular").id;
+    window.command('k');
+    window.rt.settle_all();
+    window.frame();
+    window.press(Key::Text("kontakt".into()));
+    window.press(Key::Enter);
+    assert!(window.rt.state.palette.is_none());
+    assert_eq!(window.rt.state.open, Some(wanted));
+
+    // Both languages work, whatever the system speaks.
+    for name in ["sidebar", "seitenleiste ein"] {
+        let before = window.rt.state.sidebar;
+        window.rt.settle_all();
+        window.command('k');
+        window.rt.settle_all();
+        window.frame();
+        window.press(Key::Text(name.into()));
+        // The threads come first.
+        while !window.rt.elements().iter().any(|it| it.path.ends_with("/entry-0")) {
+            window.frame();
+        }
+        window.press(Key::End);
+        for _ in 0..5 {
+            window.press(Key::Down);
+        }
+        window.press(Key::Enter);
+        assert_eq!(window.rt.state.sidebar, !before);
+    }
+
+    window.rt.settle_all();
+    window.command('k');
+    window.rt.settle_all();
+    window.frame();
+    window.press(Key::Text("nothing like this".into()));
+    window.press(Key::Enter);
+    assert!(window.rt.state.palette.is_some());
+    window.press(Key::Escape);
+    assert!(window.rt.state.palette.is_none());
+}

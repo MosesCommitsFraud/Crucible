@@ -492,6 +492,31 @@ pub struct Changes {
     pub cut: bool,
 }
 
+/// What has not left a folder yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outgoing {
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// Files differ from the last commit, new ones included.
+    #[serde(default)]
+    pub uncommitted: bool,
+    /// Commits that are not on the server as far as it is known here, the newest first.
+    #[serde(default)]
+    pub commits: Vec<Commit>,
+    /// Where they would go. `None` without a branch or a server.
+    #[serde(default)]
+    pub remote: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    pub id: String,
+    pub title: String,
+    /// Names an agent as its author or co-author, so it is not pushed like this.
+    #[serde(default)]
+    pub credits_agent: bool,
+}
+
 /// The Git repository a project is in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {

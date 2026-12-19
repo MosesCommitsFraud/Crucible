@@ -286,3 +286,73 @@ async fn only_the_checkpoints_that_were_meant_are_forgotten() {
     assert!(known(root, "refs/crucible/b").await.unwrap());
     assert_eq!(say(root, &["branch", "--list"]).await, "* main");
 }
+
+#[tokio::test]
+async fn work_is_committed_and_pushed_in_the_users_name_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, root, tree) =
+        (dir.path().join("server"), dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&server).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    say(&server, &["init", "--quiet", "--bare"]).await;
+    repository_in(&root).await;
+    add_worktree(&root, &tree, "work").await.unwrap();
+    assert_eq!(outgoing(&tree).await.unwrap().remote, None);
+    assert!(push(&tree).await.unwrap_err().to_string().contains("no server"));
+
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    say(&root, &["push", "--quiet", "origin", "main"]).await;
+    std::fs::write(tree.join("new"), "").unwrap();
+    let found = outgoing(&tree).await.unwrap();
+    assert_eq!((found.uncommitted, found.commits.len()), (true, 0));
+    assert!(commit_all(&tree, " ").await.is_err());
+    commit_all(&tree, "Add a file\n\nFor a reason").await.unwrap();
+    let found = outgoing(&tree).await.unwrap();
+    assert_eq!((found.uncommitted, found.remote.as_deref()), (false, Some("origin")));
+    assert_eq!(found.commits.iter().map(|it| it.title.as_str()).collect::<Vec<_>>(), ["Add a file"]);
+    assert_eq!(say(&tree, &["log", "-1", "--format=%an"]).await, "Test");
+    push(&tree).await.unwrap();
+    assert_eq!(outgoing(&tree).await.unwrap().commits, []);
+
+    // An agent that commits by itself may sign.
+    let signed = "More\n\nCo-Authored-By: Claude <noreply@example.invalid>";
+    assert!(commit_all(&tree, signed).await.is_err());
+    say(&tree, &["commit", "--quiet", "--allow-empty", "--message", signed]).await;
+    assert!(outgoing(&tree).await.unwrap().commits[0].credits_agent);
+    assert!(push(&tree).await.unwrap_err().to_string().contains("More"));
+    say(&tree, &["commit", "--quiet", "--amend", "--allow-empty", "--message", "Explain Claude Code"]).await;
+    push(&tree).await.unwrap();
+    let there = say(&server, &["log", "--format=%s", "work"]).await;
+    assert_eq!(there, "Explain Claude Code\nAdd a file\nfirst");
+}
+
+#[tokio::test]
+async fn nothing_on_the_server_is_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, root) = (dir.path().join("server"), dir.path().join("project"));
+    std::fs::create_dir(&server).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    say(&server, &["init", "--quiet", "--bare"]).await;
+    repository_in(&root).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    push(&root).await.unwrap();
+    let pushed = say(&server, &["rev-parse", "main"]).await;
+    say(&root, &["commit", "--quiet", "--amend", "--message", "other"]).await;
+    assert!(push(&root).await.is_err());
+    assert_eq!(say(&server, &["rev-parse", "main"]).await, pushed);
+}
+
+#[tokio::test]
+async fn a_commit_takes_nothing_from_beside_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, part) = (dir.path(), dir.path().join("part"));
+    std::fs::create_dir(&part).unwrap();
+    repository_in(root).await;
+    std::fs::write(root.join("beside"), "").unwrap();
+    assert!(!outgoing(&part).await.unwrap().uncommitted);
+    std::fs::write(part.join("new"), "").unwrap();
+    assert!(outgoing(&part).await.unwrap().uncommitted);
+    commit_all(&part, "Add a file").await.unwrap();
+    assert!(!outgoing(&part).await.unwrap().uncommitted);
+    assert_eq!(say(root, &["status", "--porcelain"]).await, "?? beside");
+}

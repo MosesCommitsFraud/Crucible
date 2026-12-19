@@ -92,6 +92,16 @@ async fn read(
         let mut subscription = None;
         let mut end = None;
         let result = match message.call {
+            Call::Commit { thread, message: text } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.commit(thread, &text).await });
+                continue;
+            }
+            Call::Push { thread } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.push(thread).await });
+                continue;
+            }
             Call::Subscribe { after } => engine.subscribe(after).await.map(|(reply, stream)| {
                 subscription = Some(stream);
                 reply
@@ -103,6 +113,7 @@ async fn read(
             Call::Changes { thread, turn } => engine.changes(thread, turn).await,
             Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
             Call::Restore { thread, to } => engine.restore(thread, to).await,
+            Call::Outgoing { thread } => engine.outgoing(thread).await,
             Call::RemoveWorktree { thread, discard } => engine.remove_worktree(thread, discard).await,
             Call::Status => engine.status().await,
             Call::Logs { lines } => match logfile::tail(log, lines as usize) {
@@ -133,6 +144,25 @@ async fn read(
             forwarding = Some(Box::pin(forward(stream, outgoing.clone())));
         }
     }
+}
+
+/// Answers once it is done, while other requests go on. It is also finished if the client leaves, and does not
+/// keep the connection open.
+fn later(
+    id: u64,
+    outgoing: &mpsc::Sender<ServerMessage>,
+    work: impl Future<Output = Result<Reply, Failure>> + Send + 'static,
+) {
+    let outgoing = outgoing.downgrade();
+    tokio::spawn(async move {
+        let result = match work.await {
+            Ok(reply) => Outcome::Ok(reply),
+            Err(failure) => Outcome::Err(failure),
+        };
+        if let Some(outgoing) = outgoing.upgrade() {
+            let _ = outgoing.send(ServerMessage::Response { id, result }).await;
+        }
+    });
 }
 
 fn request_id(frame: &Frame) -> Option<u64> {

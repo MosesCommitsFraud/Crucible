@@ -75,7 +75,7 @@ impl Window {
             if done(&self.rt.state) {
                 break;
             }
-            let problem = self.rt.state.problem.as_deref();
+            let problem = self.rt.state.problem.as_ref();
             assert!(start.elapsed() < Duration::from_secs(20), "it took too long, problem: {problem:?}");
             std::thread::sleep(Duration::from_millis(5));
         }

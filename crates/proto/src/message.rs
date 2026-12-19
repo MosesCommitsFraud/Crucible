@@ -194,7 +194,60 @@ pub struct Status {
 #[error("{message}")]
 pub struct Failure {
     pub kind: FailureKind,
+    /// In English, for logs and for what has no [`Reason`].
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+}
+
+macro_rules! reasons {
+    ($($name:ident $kind:ident $text:literal,)*) => {
+        /// Why something was refused, as far as a client can say it in its own words.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Reason {
+            $($name,)*
+            /// From a newer daemon. The message says it.
+            #[serde(other)]
+            Unknown,
+        }
+
+        impl From<Reason> for Failure {
+            fn from(reason: Reason) -> Self {
+                let (kind, message) = match reason {
+                    $(Reason::$name => (FailureKind::$kind, $text),)*
+                    Reason::Unknown => (FailureKind::Internal, "unknown"),
+                };
+                Self { kind, message: message.into(), reason: Some(reason) }
+            }
+        }
+    };
+}
+
+reasons! {
+    NoThread NotFound "this thread does not exist",
+    NoProject NotFound "this project does not exist",
+    NoAccount NotFound "this account does not exist",
+    KnownProject Conflict "this folder is already a project",
+    ThreadsLeft Conflict "archive the project's threads first",
+    Closed Conflict "this request is no longer open",
+    SessionEnded Conflict "the session that asked has ended",
+    NothingRuns Conflict "nothing is running",
+    Running Conflict "stop the running turn first",
+    Untrusted NotAllowed "trust this project first",
+    NotKept NotFound "this state of the files was not kept",
+    NoWorktree Conflict "this thread has no worktree of its own",
+    Placing Conflict "another worktree is being made or removed",
+    NoFolder NotFound "this thread's folder does not exist",
+    Stopping Internal "the daemon is stopping",
+    Merging Conflict "finish or abort the merge in this folder first",
+    CreditsAgent Conflict "the message names an agent as an author",
+    NoServer Conflict "this repository has no server to push to",
+    NoBranch Conflict "no branch is checked out",
+    Working Conflict "an agent is working there",
+    Building Conflict "a build is running",
+    Mounted Conflict "another drive is mounted in it",
+    Tracked Conflict "contains tracked files",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,7 +266,7 @@ pub enum FailureKind {
 
 impl Failure {
     pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into() }
+        Self { kind, message: message.into(), reason: None }
     }
 }
 
@@ -222,6 +275,17 @@ mod tests {
     use super::*;
     use crate::ids::{ItemId, TurnId};
     use crate::model::{Item, ItemKind, Mode};
+
+    #[test]
+    fn a_reason_from_a_newer_daemon_still_has_its_words() {
+        let json = serde_json::json!({ "kind": "conflict", "message": "new", "reason": "not_known_yet" });
+        let failure: Failure = serde_json::from_value(json).unwrap();
+        assert_eq!((failure.reason, failure.to_string()), (Some(Reason::Unknown), "new".into()));
+        let failure = Failure::from(Reason::ThreadsLeft);
+        let json = serde_json::to_value(&failure).unwrap();
+        assert_eq!(json["reason"], "threads_left");
+        assert_eq!(serde_json::from_value::<Failure>(json).unwrap(), failure);
+    }
 
     #[test]
     fn messages_keep_their_shape_on_the_wire() {

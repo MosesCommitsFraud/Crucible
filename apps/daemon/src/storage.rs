@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_core::State;
-use crucible_proto::{BuildFolder, ProjectId, ThreadId, Time};
+use crucible_proto::{BuildFolder, Failure, FailureKind, ProjectId, Reason, ThreadId, Time};
 use tokio::sync::Mutex;
 
 /// A project's folder or a worktree.
@@ -112,7 +112,9 @@ impl Owners {
     pub fn clean(self, path: &Path, on_its_own: bool) -> Result<u64> {
         let owners = self.with_leftovers();
         let (owner, about) = owners.of(path).context("this folder belongs to no project")?;
-        anyhow::ensure!(!about.busy, WORKING);
+        if about.busy {
+            return Err(Failure::from(Reason::Working).into());
+        }
         anyhow::ensure!(!on_its_own || owners.unused.contains(owner), "its worktree is needed again");
         let bytes = crucible_disk::size(path).bytes;
         crucible_disk::delete(owner, path)?;
@@ -120,17 +122,38 @@ impl Owners {
     }
 }
 
-const WORKING: &str = "an agent is working there";
+/// What the other crates say, with the reasons that the app knows.
+pub fn refused(error: anyhow::Error) -> Failure {
+    use crucible_disk::Refusal as Disk;
+    use crucible_git::Refusal as Git;
+    let disk = error.downcast_ref().map(|it| match it {
+        Disk::Building => Reason::Building,
+        Disk::Mounted => Reason::Mounted,
+        Disk::Tracked => Reason::Tracked,
+    });
+    let git = error.downcast_ref().map(|it| match it {
+        Git::Merging => Reason::Merging,
+        Git::CreditsAgent => Reason::CreditsAgent,
+        Git::NoServer => Reason::NoServer,
+        Git::NoBranch => Reason::NoBranch,
+    });
+    match disk.or(git) {
+        Some(reason) => reason.into(),
+        None => {
+            error.downcast().unwrap_or_else(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))
+        }
+    }
+}
 
 /// Why it cannot be deleted.
-fn kept(owner: &Path, about: &Owner, path: &Path, mounts: bool) -> Option<String> {
+fn kept(owner: &Path, about: &Owner, path: &Path, mounts: bool) -> Option<Failure> {
     if about.busy {
-        return Some(WORKING.into());
+        return Some(Reason::Working.into());
     }
     if mounts {
-        return Some("another drive is mounted in it".into());
+        return Some(Reason::Mounted.into());
     }
-    crucible_disk::check(owner, path).err().map(|error| format!("{error:#}"))
+    crucible_disk::check(owner, path).err().map(refused)
 }
 
 #[cfg(test)]

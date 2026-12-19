@@ -1,8 +1,8 @@
 //! Decides what an input changes. Nothing here reads a clock, a file or a process.
 
 use crucible_proto::{
-    Answer, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project, Queued, Request,
-    RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
+    Answer, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project, Queued, Reason,
+    Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
 };
 
 use serde::{Deserialize, Serialize};
@@ -131,7 +131,7 @@ impl State {
     }
 
     fn thread(&self, id: ThreadId) -> Result<&Thread, Failure> {
-        self.threads.get(&id).ok_or_else(|| Failure::new(FailureKind::NotFound, "this thread does not exist"))
+        self.threads.get(&id).ok_or_else(|| Failure::from(Reason::NoThread))
     }
 
     /// Changes one thread's record.
@@ -148,7 +148,7 @@ impl State {
                     return Err(invalid("a project needs a name and a folder"));
                 }
                 if self.projects.contains_key(&id) || self.projects.values().any(|it| it.root == root) {
-                    return Err(conflict("this folder is already a project"));
+                    return Err(Failure::from(Reason::KnownProject));
                 }
                 Ok(Decision::event(Event::Project(Project { id, name, root, trusted: false })))
             }
@@ -161,7 +161,7 @@ impl State {
                 self.project(project)?;
                 let used = |it: &Thread| it.project == Some(project) && it.state != ThreadState::Archived;
                 if self.threads.values().any(used) {
-                    return Err(conflict("archive the project's threads first"));
+                    return Err(Failure::from(Reason::ThreadsLeft));
                 }
                 Ok(Decision::event(Event::ProjectRemoved(project)))
             }
@@ -212,12 +212,14 @@ impl State {
                     .requests
                     .get(&request)
                     .filter(|it| it.thread == thread)
-                    .ok_or_else(|| conflict("this request is no longer open"))?;
+                    .ok_or_else(|| Failure::from(Reason::Closed))?;
                 self.answer(request, answer)
             }
             Command::Stop { thread } => {
                 self.thread(thread)?;
-                let Some(turn) = self.active_turn(thread) else { return Err(conflict("nothing is running")) };
+                let Some(turn) = self.active_turn(thread) else {
+                    return Err(Failure::from(Reason::NothingRuns));
+                };
                 if turn.state == TurnState::Stopping {
                     return Ok(Decision::default());
                 }
@@ -243,7 +245,7 @@ impl State {
             Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),
             Command::SetState { thread, state } => {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
-                    return Err(conflict("stop the running turn first"));
+                    return Err(Failure::from(Reason::Running));
                 }
                 let mut decision = self.change(thread, |it| {
                     if state == ThreadState::Active && it.state != state {
@@ -266,9 +268,7 @@ impl State {
     }
 
     fn project(&self, id: crucible_proto::ProjectId) -> Result<&Project, Failure> {
-        self.projects
-            .get(&id)
-            .ok_or_else(|| Failure::new(FailureKind::NotFound, "this project does not exist"))
+        self.projects.get(&id).ok_or_else(|| Failure::from(Reason::NoProject))
     }
 
     fn send(&self, context: Context, id: ThreadId, text: String, delivery: Delivery) -> Decided {
@@ -279,10 +279,7 @@ impl State {
         if let Some(project) = thread.project
             && !self.projects.get(&project).is_some_and(|it| it.trusted)
         {
-            return Err(Failure::new(
-                FailureKind::NotAllowed,
-                "trust this project before an agent works in it",
-            ));
+            return Err(Failure::from(Reason::Untrusted));
         }
         let Some(turn) = self.active_turn(id) else {
             let mut decision = Decision::default();
@@ -304,7 +301,7 @@ impl State {
     fn answer(&self, request: &Request, answer: Answer) -> Decided {
         let thread = self.thread(request.thread)?;
         if thread.generation != request.generation {
-            return Err(conflict("the session that asked has ended"));
+            return Err(Failure::from(Reason::SessionEnded));
         }
         let fits = match (&request.kind, &answer) {
             (_, Answer::Deny { .. }) => true,

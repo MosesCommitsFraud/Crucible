@@ -12,7 +12,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Outgoing, ProjectId,
-    Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
+    Reason, Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -20,7 +20,7 @@ use tokio::time::Instant;
 
 use crate::Providers;
 use crate::expiry::{PREFIX, Tidying};
-use crate::storage::Owners;
+use crate::storage::{Owners, refused};
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -126,7 +126,7 @@ impl Engine {
         &self,
         message: impl FnOnce(oneshot::Sender<Result<T, Failure>>) -> Message,
     ) -> Result<T, Failure> {
-        let gone = || Failure::new(FailureKind::Internal, "the daemon is stopping");
+        let gone = || Failure::from(Reason::Stopping);
         let (reply, answer) = oneshot::channel();
         self.inbox.send(message(reply)).await.map_err(|_| gone())?;
         answer.await.map_err(|_| gone())?
@@ -173,29 +173,27 @@ impl Engine {
     }
 
     pub async fn restore(&self, thread: ThreadId, to: Kept) -> Answered {
-        let conflict = |error| Failure::new(FailureKind::Conflict, format!("{error:#}"));
         let (worktree, _held) = self.released(thread).await?;
         let (folder, name) = (&worktree.folder, kept(thread, to));
-        if !folder.exists() || !crucible_git::known(folder, &name).await.map_err(conflict)? {
-            return Err(Failure::new(FailureKind::NotFound, "this state of the files was not kept"));
+        if !folder.exists() || !crucible_git::known(folder, &name).await.map_err(refused)? {
+            return Err(Failure::from(Reason::NotKept));
         }
-        let before = unused(folder, thread).await.map_err(conflict)?;
-        crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(conflict)?;
+        let before = unused(folder, thread).await.map_err(refused)?;
+        crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(refused)?;
         // Before the next message can reach the agent, which still waits for this.
         self.ask(|reply| Message::Restored { thread, reply }).await?;
         Ok(Reply::Restored { before })
     }
 
     pub async fn discard(&self, thread: ThreadId, since: Option<Kept>, paths: &[String]) -> Answered {
-        let conflict = |error| Failure::new(FailureKind::Conflict, format!("{error:#}"));
         let (place, _held) = self.resting(thread).await?;
         let since = match since {
             Some(since) => kept(thread, since),
-            None => place.since().await.map_err(conflict)?,
+            None => place.since().await.map_err(refused)?,
         };
-        let before = unused(&place.folder, thread).await.map_err(conflict)?;
+        let before = unused(&place.folder, thread).await.map_err(refused)?;
         let done = crucible_git::discard(&place.folder, &since, paths, &kept(thread, before)).await;
-        done.map_err(conflict)?;
+        done.map_err(refused)?;
         self.ask(|reply| Message::Restored { thread, reply }).await?;
         Ok(Reply::Restored { before })
     }
@@ -203,7 +201,7 @@ impl Engine {
     /// The thread's folder while nobody works in it. Until the guards are dropped, messages for it wait.
     async fn resting(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
         let place = async || self.ask(|reply| Message::Place { thread, turn: None, reply }).await;
-        let busy = || Failure::new(FailureKind::Conflict, "stop the running turn first");
+        let busy = || Failure::from(Reason::Running);
         let found = place().await?;
         if found.busy {
             return Err(busy());
@@ -227,7 +225,7 @@ impl Engine {
     pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
         let (place, _held) = self.resting(thread).await?;
         let done = crucible_git::commit_all(&place.folder, message).await;
-        done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        done.map_err(refused)?;
         self.outgoing(thread).await
     }
 
@@ -238,7 +236,7 @@ impl Engine {
             held.push(keeping.lock_owned().await);
         }
         let done = crucible_git::push(&place.folder).await;
-        done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        done.map_err(refused)?;
         self.outgoing(thread).await
     }
 
@@ -283,7 +281,7 @@ impl Engine {
         });
         let cleaned =
             cleaned.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
-        let bytes = cleaned.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        let bytes = cleaned.map_err(refused)?;
         log::info!("deleted a build folder of {} MB", bytes / 1_000_000);
         Ok(Reply::Cleaned { bytes })
     }
@@ -307,7 +305,7 @@ impl Engine {
         crucible_git::remove_worktree(&worktree.repository, &worktree.folder, discard)
             .await
             .map(|unsaved| Reply::RemovedWorktree { unsaved })
-            .map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))
+            .map_err(refused)
     }
 
     pub async fn status(&self) -> Answered {
@@ -435,7 +433,7 @@ impl Worker {
                 let found = if self.state.threads.contains_key(&thread) {
                     self.store.conversation(thread).map(Reply::Conversation).map_err(|error| internal(&error))
                 } else {
-                    Err(Failure::new(FailureKind::NotFound, "this thread does not exist"))
+                    Err(Failure::from(Reason::NoThread))
                 };
                 let _ = reply.send(found);
             }
@@ -469,7 +467,7 @@ impl Worker {
                     repository: self.worktree(thread).map(|it| it.repository),
                     base: it.base.clone(),
                 });
-                let missing = || Failure::new(FailureKind::NotFound, "this thread does not exist");
+                let missing = || Failure::from(Reason::NoThread);
                 let _ = reply.send(found.ok_or_else(missing));
             }
             Message::Owners { reply } => {
@@ -479,7 +477,7 @@ impl Worker {
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
-                let missing = || Failure::new(FailureKind::NotFound, "this project does not exist");
+                let missing = || Failure::from(Reason::NoProject);
                 let _ = reply.send(found.ok_or_else(missing));
             }
             Message::Status { reply } => {
@@ -509,7 +507,7 @@ impl Worker {
         if let Command::CreateThread { account, .. } = &command
             && !self.providers.contains_key(account)
         {
-            return Err(Failure::new(FailureKind::NotFound, "this account does not exist"));
+            return Err(Failure::from(Reason::NoAccount));
         }
         let placed = self.place(command.clone())?;
         let seq = self.step(Some((id, command)), Input::Command(placed))?;
@@ -736,16 +734,15 @@ impl Worker {
 
     /// Ends the idle sessions in a thread's worktree, so that nobody changes anything in it.
     fn release(&mut self, thread: ThreadId) -> Result<Released, Failure> {
-        let conflict = |message: &str| Failure::new(FailureKind::Conflict, message);
         let worktree = self.worktree(thread).filter(|it| it.folder.starts_with(&self.worktrees));
-        let worktree = worktree.ok_or_else(|| conflict("this thread has no worktree of its own"))?;
+        let worktree = worktree.ok_or_else(|| Failure::from(Reason::NoWorktree))?;
         let users = self.state.threads.values().filter(|it| Path::new(&it.workdir) == worktree.folder);
         let users: Vec<ThreadId> = users.map(|it| it.id).collect();
         if users.iter().any(|it| self.state.active_turn(*it).is_some()) {
-            return Err(conflict("stop the running turn first"));
+            return Err(Failure::from(Reason::Running));
         }
         let held = self.placing.clone().try_lock_owned();
-        let held = held.map_err(|_| conflict("another worktree is being made or removed"))?;
+        let held = held.map_err(|_| Failure::from(Reason::Placing))?;
         for user in &users {
             if let Some(mut open) = self.sessions.remove(user) {
                 open.session.kill();
@@ -890,10 +887,10 @@ impl Place {
     /// What the next turn waits for, if Git may run the project's hooks.
     fn allowed(&self) -> Result<Vec<Arc<Mutex<()>>>, Failure> {
         if !self.trusted {
-            return Err(Failure::new(FailureKind::NotAllowed, "trust this project first"));
+            return Err(Failure::from(Reason::Untrusted));
         }
         if !self.folder.exists() {
-            return Err(Failure::new(FailureKind::NotFound, "this thread's folder does not exist"));
+            return Err(Failure::from(Reason::NoFolder));
         }
         Ok(self.keeping.clone())
     }

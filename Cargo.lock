@@ -193,6 +193,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -201,6 +202,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

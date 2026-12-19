@@ -13,6 +13,7 @@ mod memory;
 mod overview;
 mod palette;
 mod picker;
+mod reason;
 mod restore;
 mod settings;
 mod sidebar;
@@ -83,14 +84,14 @@ fn main() {
             handle.update(move |app, tx| {
                 let link = Profile::from_environment().and_then(|profile| {
                     if let Err(error) = app.remember(profile.data()) {
-                        app.problem = Some(format!("{error:#}"));
+                        app.problem = Some(reason::own(&error));
                     }
                     tx.set_color_scheme(app.settings.scheme());
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
                 match link {
                     Ok(link) => app.link = Some(link),
-                    Err(error) => app.problem = Some(format!("{error:#}")),
+                    Err(error) => app.problem = Some(reason::own(&error)),
                 }
             });
         })

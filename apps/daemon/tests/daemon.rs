@@ -636,7 +636,7 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     assert_eq!(paths, [own.as_path(), theirs.as_path(), left.as_path()]);
     assert_eq!((&found[0].threads, found[0].owner.as_str()), (&vec![app.thread], tree.to_str().unwrap()));
     assert!(found[0].bytes >= 2_000_000 && found[0].used.is_some());
-    assert!(found[0].kept.as_deref().is_some_and(|it| it.contains("working")));
+    assert!(found[0].kept.as_ref().is_some_and(|it| it.reason == Some(Reason::Working)));
     assert_eq!((&found[1].kept, &found[2].kept, found[2].project), (&None, &None, None));
     assert!(matches!(clean(&app, &own).await, Err(ClientError::Refused(_))));
 

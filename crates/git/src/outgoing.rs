@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 
-use crate::{done, run, text};
+use crate::{Refusal, done, run, text};
 
 /// Names that appear when an agent signs a commit as its author.
 const AGENTS: [&str; 8] =
@@ -51,19 +51,19 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
 pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
     let message = message.trim();
     ensure!(!message.is_empty(), "a commit needs a message");
-    ensure!(!credits_agent(message), "the message names an agent as an author");
+    ensure!(!credits_agent(message), Refusal::CreditsAgent);
     done(run(folder, ["add", "--all", "--", "."]).await?)?;
     done(run(folder, ["commit", "--quiet", "-m", message]).await?)
 }
 
 /// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
 pub async fn push(folder: &Path) -> Result<()> {
-    let branch = branch(folder).await?.context("no branch is checked out")?;
+    let branch = branch(folder).await?.ok_or(Refusal::NoBranch)?;
     let outgoing = outgoing(folder).await?;
     if let Some(commit) = outgoing.commits.iter().find(|it| it.credits_agent) {
         bail!("the commit \"{}\" names an agent as an author", commit.title);
     }
-    let remote = outgoing.remote.context("this repository has no server to push to")?;
+    let remote = outgoing.remote.ok_or(Refusal::NoServer)?;
     if followed(folder).await?.is_some() {
         return done(run(folder, ["push", "--quiet"]).await?);
     }

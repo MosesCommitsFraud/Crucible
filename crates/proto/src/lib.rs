@@ -10,5 +10,5 @@ pub mod model;
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use ids::{CommandId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
-pub use message::{Call, ClientMessage, Failure, FailureKind, Reply, ServerMessage};
+pub use message::{Call, ClientMessage, Failure, FailureKind, Reason, Reply, ServerMessage};
 pub use model::*;

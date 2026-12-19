@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{Look, Texts, button, working};
-use crucible_proto::{BuildFolder, ThreadState, Time};
+use crucible_proto::{BuildFolder, Failure, ThreadState, Time};
 use crucible_theme::font;
 use rune::{El, col, el, row, spacer, text};
 use rune_kit::Checkbox;
@@ -11,6 +11,7 @@ use rune_kit::Checkbox;
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::overview;
+use crate::reason::said;
 
 /// What is known about the build folders.
 #[derive(Default)]
@@ -42,7 +43,7 @@ impl App {
         }
     }
 
-    pub fn storage_measured(&mut self, result: Result<Vec<BuildFolder>, String>) {
+    pub fn storage_measured(&mut self, result: Result<Vec<BuildFolder>, Failure>) {
         self.storage.measuring = false;
         match result {
             Ok(folders) => {
@@ -79,7 +80,7 @@ impl App {
         }
     }
 
-    pub fn storage_cleaned(&mut self, path: &str, result: Result<(), String>) {
+    pub fn storage_cleaned(&mut self, path: &str, result: Result<(), Failure>) {
         self.storage.deleting.remove(path);
         let Some(folders) = &mut self.storage.folders else { return };
         match result {
@@ -158,7 +159,10 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .child(part(1.0 - share).key("free"))
         .a11y_hidden();
     let used = folder.used.map(|it| overview::span(it, app.now).unwrap_or_else(|| texts.now.into()));
-    let kept = folder.kept.as_ref().map(|it| small(format!("{}: {it}", texts.stays)).key("kept").wrap());
+    let kept = folder
+        .kept
+        .as_ref()
+        .map(|it| small(format!("{}: {}", texts.stays, said(it, texts))).key("kept").wrap());
     row()
         .key(folder.path.clone())
         .w_full()

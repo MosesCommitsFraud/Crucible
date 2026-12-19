@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
+use crate::message::Failure;
 
 /// Milliseconds since the Unix epoch.
 pub type Time = u64;
@@ -522,7 +523,7 @@ pub struct BuildFolder {
     pub used: Option<Time>,
     /// Why it cannot be deleted right now.
     #[serde(default)]
-    pub kept: Option<String>,
+    pub kept: Option<Failure>,
 }
 
 /// What has not left a folder yet.

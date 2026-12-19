@@ -11,6 +11,7 @@ use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
 use crate::overview::{self, Grouping, Shelf, Status};
+use crate::reason::own;
 use crate::settings;
 
 mod menu;
@@ -636,6 +637,6 @@ pub fn pick_project(tx: &mut Tx) {
     tx.open_folder(FileDialogOptions::default(), |app: &mut App, chosen, _| match chosen {
         Ok(Some(folder)) => app.add_project(&folder),
         Ok(None) => {}
-        Err(error) => app.problem = Some(error.to_string()),
+        Err(error) => app.problem = Some(own(&error)),
     });
 }

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
@@ -78,6 +78,17 @@ pub fn size(folder: &Path) -> Size {
     size
 }
 
+/// Why a build folder stays, as far as a user can do something about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("a build is running")]
+    Building,
+    #[error("another drive is mounted in it")]
+    Mounted,
+    #[error("contains tracked files")]
+    Tracked,
+}
+
 /// Fails with the reason why `target` must not be deleted. `owner` is the project or worktree it belongs to.
 pub fn check(owner: &Path, target: &Path) -> Result<()> {
     locked(owner, target).map(drop)
@@ -86,7 +97,7 @@ pub fn check(owner: &Path, target: &Path) -> Result<()> {
 /// Deletes a build folder if every check passes right before that.
 pub fn delete(owner: &Path, target: &Path) -> Result<()> {
     let locks = locked(owner, target)?;
-    ensure!(!size(target).mounts, "another drive is mounted in it");
+    ensure!(!size(target).mounts, Refusal::Mounted);
     // Windows deletes no file that is open.
     let _locks = (!cfg!(windows)).then_some(locks);
     fs::remove_dir_all(target).with_context(|| format!("could not delete all of {}", target.display()))
@@ -100,7 +111,7 @@ fn locked(owner: &Path, target: &Path) -> Result<Vec<File>> {
     // A link anywhere on the way there would lead elsewhere.
     ensure!(target.canonicalize()? == owner.canonicalize()?.join(inside), "outside its worktree");
     ensure!(made_by_cargo(target), "not made by Cargo");
-    ensure!(!tracked(owner, inside)?, "contains tracked files");
+    ensure!(!tracked(owner, inside)?, Refusal::Tracked);
     let mut places = folders(target)?;
     // With `--target`, there is one more folder in between.
     for place in places.clone() {
@@ -111,7 +122,7 @@ fn locked(owner: &Path, target: &Path) -> Result<Vec<File>> {
         let lock = File::open(lock)?;
         match lock.try_lock() {
             Ok(()) => locks.push(lock),
-            Err(TryLockError::WouldBlock) => bail!("a build is running"),
+            Err(TryLockError::WouldBlock) => return Err(Refusal::Building.into()),
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
     }

@@ -7,6 +7,7 @@ mod expiry;
 mod files;
 pub mod logfile;
 mod programs;
+mod said;
 mod storage;
 mod terminals;
 
@@ -73,7 +74,6 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let terminals = Terminals::new();
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
-    let log = home.profile.log();
     let mut connections = JoinSet::new();
     let terminated = terminated();
     tokio::pin!(terminated);
@@ -82,10 +82,10 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         tokio::select! {
             stream = listener.accept() => match stream {
                 Ok(stream) => {
-                    let (engine, terminals, log) = (engine.clone(), terminals.clone(), log.clone());
-                    let attachments = attachments.clone();
+                    let (engine, terminals) = (engine.clone(), terminals.clone());
+                    let (attachments, profile) = (attachments.clone(), home.profile.clone());
                     connections.spawn(async move {
-                        if let Err(error) = connection::serve(stream, engine, terminals, attachments, log).await {
+                        if let Err(error) = connection::serve(stream, engine, terminals, attachments, profile).await {
                             log::warn!("a connection ended: {error}");
                         }
                     });

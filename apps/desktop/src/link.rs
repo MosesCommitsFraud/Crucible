@@ -8,7 +8,7 @@ use crucible_client::{Client, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Command, Content, Conversation, Failure, Files, Found, Kept,
-    Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Section, Span, TerminalData,
+    Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span, TerminalData,
     TerminalId, TerminalPlace, ThreadId,
 };
 use tokio::sync::mpsc;
@@ -59,6 +59,8 @@ pub enum News {
     FileChanged(ThreadId, Change, Result<(), Failure>),
     /// Where these words are.
     Found(ThreadId, String, Result<Found, Failure>),
+    /// Where these words were said.
+    Said(String, Result<Said, Failure>),
     /// What is in a file, or why that is not known.
     File(ThreadId, String, Result<Content, Failure>),
     /// The version of a file after it was written, or why it was not.
@@ -99,6 +101,7 @@ enum Wish {
     Attach(Option<ThreadId>, Given),
     Files(ThreadId),
     Search(ThreadId, String),
+    SearchThreads(String),
     ChangeFile(ThreadId, Change),
     File(ThreadId, String),
     SaveFile(ThreadId, Save),
@@ -252,6 +255,10 @@ impl Link {
         self.wish(Wish::Search(thread, words));
     }
 
+    pub fn search_threads(&self, words: String) {
+        self.wish(Wish::SearchThreads(words));
+    }
+
     pub fn save_file(&self, thread: ThreadId, save: Save) {
         self.wish(Wish::SaveFile(thread, save));
     }
@@ -403,6 +410,17 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                             Err(error) => Err(error.into()),
                         };
                         report(News::Found(thread, words, found));
+                    });
+                }
+                Some(Wish::SearchThreads(words)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let said = match client.call(Call::SearchThreads { words: words.clone() }).await {
+                            Ok(Reply::Said(said)) => Ok(said),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Said(words, said));
                     });
                 }
                 Some(Wish::File(thread, path)) => {

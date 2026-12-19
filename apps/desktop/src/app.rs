@@ -31,6 +31,7 @@ use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::reason::own;
 use crate::restore::GoingBack;
+use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::storage::Storage;
 use crate::tabs::Tab;
@@ -84,6 +85,7 @@ pub enum Notice {
 #[derive(Default)]
 pub struct Sidebar {
     pub search: TextEdit,
+    pub hits: Hits,
     pub grouping: Grouping,
     pub filter: MenuState,
     /// Projects that show only how many threads they have.
@@ -334,6 +336,12 @@ impl App {
         arrived || due || problem != self.problem.is_some()
     }
 
+    /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
+    pub fn hear_in(&mut self, news: News, tx: &mut Tx) {
+        self.hear(news);
+        self.chat.arrive(tx);
+    }
+
     pub fn hear(&mut self, news: News) {
         match news {
             News::Update(update) => self.update(*update),
@@ -365,6 +373,7 @@ impl App {
             News::Programs(programs) => self.programs = programs,
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
+            News::Said(words, result) => self.said_found(words, result),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
@@ -399,6 +408,7 @@ impl App {
                 self.look_at_changes();
                 self.listing = Listing::default();
                 self.files.contents_lost();
+                self.said_lost();
                 self.look_at_files();
                 self.look_at_project();
             }

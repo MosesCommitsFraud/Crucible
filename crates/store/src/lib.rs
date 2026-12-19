@@ -1,14 +1,14 @@
 //! Crucible's state in SQLite. One process writes; a decision's events, records, receipt and effects are
 //! stored in one transaction, so after a crash all of it is there or none of it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crucible_core::{Decision, Effect, State};
 use crucible_proto::{
-    Command, CommandId, Conversation, Event, Item, ItemKind, Overview, Thread, ThreadId, Time, Turn,
+    Command, CommandId, Conversation, Event, Item, ItemId, ItemKind, Overview, Thread, ThreadId, Time, Turn,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -223,6 +223,59 @@ impl Store {
     fn of_thread<T: DeserializeOwned>(&self, query: &str, thread: ThreadId) -> Result<Vec<T>> {
         read(self.db.prepare_cached(query)?.query_map([thread.to_string()], |row| row.get(0))?)
     }
+}
+
+/// A message or an answer in which something was found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub thread: ThreadId,
+    pub item: ItemId,
+    pub text: String,
+}
+
+/// The latest `most` messages and answers with all of the words, however they are capitalized, and whether
+/// there are more. At most `each` come from the same thread.
+///
+/// It only reads, with a connection of its own, so nobody has to wait for it.
+pub fn search(path: &Path, words: &[String], most: usize, each: usize) -> Result<(Vec<Hit>, bool)> {
+    let words: Vec<String> = words.iter().map(|it| it.to_lowercase()).collect();
+    if words.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    let mut query = db.prepare(
+        "SELECT thread, id, data ->> 'text' FROM items
+         WHERE data ->> 'kind' IN ('user', 'text') ORDER BY position DESC",
+    )?;
+    let mut rows = query.query([])?;
+    let (mut hits, mut cut) = (Vec::new(), false);
+    let mut of_thread: HashMap<String, usize> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let text: String = row.get(2)?;
+        let lower = text.to_lowercase();
+        if !words.iter().all(|it| lower.contains(it.as_str())) {
+            continue;
+        }
+        let thread: String = row.get(0)?;
+        let known = of_thread.entry(thread.clone()).or_default();
+        *known += 1;
+        if *known > each {
+            cut = true;
+            continue;
+        }
+        if hits.len() == most {
+            return Ok((hits, true));
+        }
+        let id: String = row.get(1)?;
+        hits.push(Hit { thread: parsed(&thread)?, item: parsed(&id)?, text });
+    }
+    Ok((hits, cut))
+}
+
+/// An id as it is in a column.
+fn parsed<T: DeserializeOwned>(id: &str) -> Result<T> {
+    Ok(serde_json::from_value(id.into())?)
 }
 
 fn check(db: &Connection) -> Result<()> {

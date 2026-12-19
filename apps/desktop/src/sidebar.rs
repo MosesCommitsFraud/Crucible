@@ -12,6 +12,7 @@ use rune_kit::TextInput;
 use crate::app::{App, Connection, Notice};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::reason::own;
+use crate::said;
 use crate::settings::{self, Page};
 
 mod menu;
@@ -127,6 +128,7 @@ fn find(app: &App, look: &Look) -> El {
         .placeholder(look.texts.search)
         .width(None)
         .on_edit(|app: &mut App| &mut app.list.search)
+        .on_change(|app: &mut App, _| app.search_said())
         .build(&theme.kit)
         .key("field");
     row()
@@ -140,15 +142,26 @@ fn find(app: &App, look: &Look) -> El {
         .fill(theme.frame_hover)
         .child(icon(&icons::SEARCH, 14.0).color(theme.frame_muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field))
-        .on_escape(|app: &mut App, _| app.list.search = TextEdit::new(""))
+        .on_escape(|app: &mut App, _| {
+            app.list.search = TextEdit::new("");
+            app.search_said();
+        })
 }
 
 fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
-    let found = overview::found(app, search);
-    if found.is_empty() {
+    let (found, said) = (overview::found(app, search), said::hits(app, look));
+    if found.is_empty() && said.is_empty() {
         return vec![hint(look.texts.nothing_found, look).key("nothing")];
     }
-    vec![section("found", found.into_iter().map(|it| thread(app, it, true, look)), None)]
+    let mut lists = Vec::new();
+    if !found.is_empty() {
+        lists.push(section("found", found.into_iter().map(|it| thread(app, it, true, look)), None));
+    }
+    if !said.is_empty() {
+        let heading = heading(look.texts.in_threads, said.len(), look);
+        lists.push(section("said", said.into_iter(), Some(heading)));
+    }
+    lists
 }
 
 fn overview(app: &App, look: &Look) -> Vec<El> {

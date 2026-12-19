@@ -36,6 +36,7 @@ texts! {
     palette: "Threads und Aktionen suchen", "Search threads and actions";
     threads: "Threads", "Threads";
     actions: "Aktionen", "Actions";
+    in_threads: "In Gesprächen", "In conversations";
     nothing_found: "Nichts gefunden", "Nothing found";
     group: "Gruppieren", "Group";
     by_project: "Nach Projekt", "By project";

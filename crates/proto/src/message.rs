@@ -6,7 +6,7 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Found, Kept, Measured,
-    Outgoing, Overview, Program, Repository, Section, Span, Terminal, TerminalPlace,
+    Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -140,6 +140,10 @@ pub enum Call {
         thread: ThreadId,
         words: String,
     },
+    /// Looks for messages and answers with all of these words, in every thread, however they are capitalized.
+    SearchThreads {
+        words: String,
+    },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
         thread: ThreadId,
@@ -256,6 +260,7 @@ pub enum Reply {
     },
     Files(Files),
     Found(Found),
+    Said(Said),
     File(Content),
     Saved {
         version: String,
@@ -427,6 +432,7 @@ mod tests {
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
+            Call::SearchThreads { words: "fn main".into() },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

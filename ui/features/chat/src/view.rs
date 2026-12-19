@@ -14,6 +14,8 @@ use crate::{Access, Chat};
 
 /// The most of a tool's output that is laid out. The rest is still in the daemon.
 const SHOWN_OUTPUT: usize = 20_000;
+/// The key of what scrolls the conversation.
+pub(crate) const TRANSCRIPT: &str = "transcript";
 /// How high the images of a message are.
 const PICTURE: f32 = 140.0;
 
@@ -32,7 +34,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
             .child(col().w_full().max_w(look.chat).shrink().gap(6.0).children(after))
     });
     col()
-        .key("transcript")
+        .key(TRANSCRIPT)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -44,7 +46,10 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
             move |state: &S, index| {
                 let chat = read(state);
                 let Some(shown) = chat.rows.get(index) else { return col() };
-                let content = Rows { chat, look: &look, now, access }.row(state, shown);
+                let mut content = Rows { chat, look: &look, now, access }.row(state, shown);
+                if matches!(shown, Row::User(it) | Row::Answer(it) if chat.sought.is_some_and(|sought| sought.1 == *it)) {
+                    content = content.fill(look.theme.kit.find_highlight_colors().bg).radius(size::MESSAGE_RADIUS);
+                }
                 let space = match shown {
                     Row::User(_) => (if index == 0 { 24.0 } else { 20.0 }, 12.0),
                     Row::Answer(_) | Row::Change(_) => (6.0, 6.0),

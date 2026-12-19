@@ -15,6 +15,7 @@ use rune_kit::diff::{self, DiffState};
 pub use progress::{Agent, Mark, Todo};
 pub use request::request;
 use rows::Row;
+use view::TRANSCRIPT;
 pub use view::transcript;
 
 /// The open conversation and what the user opened and closed in it.
@@ -30,12 +31,16 @@ pub struct Chat {
     nothing: DiffState,
     /// The chosen labels for each question of an open request.
     chosen: HashMap<RequestId, Vec<Vec<String>>>,
+    /// What the user looked for and where, and whether it was already scrolled to.
+    sought: Option<(ThreadId, ItemId, bool)>,
 }
 
 impl Chat {
     pub fn show(&mut self, thread: ThreadId, conversation: Conversation) {
         if self.thread() != Some(thread) {
+            let sought = self.sought.take().filter(|it| it.0 == thread);
             self.clear();
+            self.sought = sought;
         }
         self.conversation = Some((thread, conversation));
         self.refresh(None);
@@ -43,6 +48,23 @@ impl Chat {
 
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Goes to a message or an answer as soon as its conversation is there, and marks it.
+    pub fn seek(&mut self, thread: ThreadId, item: ItemId) {
+        self.sought = Some((thread, item, false));
+    }
+
+    /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
+    pub fn arrive(&mut self, tx: &mut Tx) {
+        let here = self.thread();
+        if let Some((thread, item, there)) = &mut self.sought
+            && !*there
+            && here == Some(*thread)
+        {
+            *there = true;
+            tx.scroll_center_in_instant(TRANSCRIPT, item.to_string());
+        }
     }
 
     pub fn thread(&self) -> Option<ThreadId> {
@@ -53,7 +75,11 @@ impl Chat {
     pub fn apply(&mut self, seq: u64, event: &Event) -> bool {
         let Some((thread, conversation)) = &mut self.conversation else { return false };
         let item = match event {
-            Event::Turn(turn) if turn.thread == *thread => None,
+            Event::Turn(turn) if turn.thread == *thread => {
+                // The conversation goes on, so what was found is no longer what matters.
+                self.sought = None;
+                None
+            }
             Event::Item(item) if item.thread == *thread => Some(item.id),
             Event::Append { thread: of, item, .. } if of == thread => Some(*item),
             _ => return false,

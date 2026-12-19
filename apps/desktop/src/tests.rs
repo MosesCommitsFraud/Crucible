@@ -52,7 +52,7 @@ impl Window {
     fn connected(profile: &Profile) -> Self {
         let app = window();
         let handle = app.handle();
-        let news = move |it| handle.update(move |app: &mut App, _| app.hear(it));
+        let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
         rt.state.link = Some(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
         let mut window = Self { rt, now: 0.0 };
@@ -1580,6 +1580,51 @@ fn a_search_over_all_files_leads_to_a_line() {
         window.click("/find-file/contents");
         window.settle();
         assert!(!window.shows("a Needle"));
+    });
+}
+
+#[test]
+fn what_was_said_is_found_and_shown_where_it_was() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let say = |window: &mut Window, text: &str| {
+            let last = |app: &App| {
+                app.state.turns.get(&app.open?).filter(|it| !it.state.is_active()).map(|it| it.id)
+            };
+            let before = last(&window.rt.state);
+            window.send(text);
+            window.until(|app| last(app).is_some() && last(app) != before);
+        };
+        say(&mut window, "say the Needle is here");
+        let first = window.rt.state.open.unwrap();
+        for _ in 0..3 {
+            say(&mut window, &format!("say {}", "a long answer\n\n".repeat(30)));
+        }
+        let shown = |it: &ElementInfo| {
+            it.path.contains("/transcript/")
+                && it.text.as_deref().is_some_and(|it| it.contains("the Needle is here"))
+                && (0.0..SIZE.1).contains(&it.rect[1])
+        };
+        assert!(!window.rt.elements().iter().any(shown));
+        window.rt.state.new_thread(None);
+        say(&mut window, "say something else");
+        assert_ne!(window.rt.state.open, Some(first));
+
+        window.click("/search/text/field");
+        window.press(Key::Text("needle".into()));
+        let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");
+        window.wait("what was said", |window| window.rt.elements().iter().any(hit));
+        let [x, y, width, height] = window.rect("hit", hit);
+        window.press_at(x + width / 2.0, y + height / 2.0);
+        window.until(|app| app.open == Some(first) && app.chat.thread() == Some(first));
+        window.wait("message", |window| window.rt.elements().iter().any(shown));
+
+        // Without words, the list is as before.
+        window.click("/search/text/field");
+        window.press(Key::Escape);
+        window.settle();
+        assert!(!window.rt.elements().iter().any(|it| !it.exiting && hit(it)));
     });
 }
 

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_client::{Client, Profile, Update};
-use crucible_diff::Comment;
+use crucible_diff::{Comment, Source};
 use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
@@ -666,7 +666,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/changes");
-        assert!(window.shows("Änderungen") || window.shows("Changes"));
+        assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
         assert!(window.shows("notes") && window.shows("three"));
 
         // What changes while nobody works is seen the next time the changes are opened.
@@ -676,6 +676,12 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.until(|app| app.review.totals() == Some((3, 0)));
         window.click("/bar/split");
         assert!(window.rt.state.review.is_split());
+
+        // The agent changed nothing itself during its turn.
+        window.rt.state.choose_changes(Source::LastTurn);
+        window.until(|app| app.review.totals() == Some((0, 0)));
+        window.rt.state.choose_changes(Source::Thread);
+        window.until(|app| app.review.totals().is_some_and(|it| it.0 > 0));
 
         // Comments stay with their thread and go to the agent together.
         let thread = window.rt.state.open.unwrap();

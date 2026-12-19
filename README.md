@@ -2,7 +2,7 @@
 
 Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex und OpenCode. Anmeldung, Einstellungen und Limits bleiben dort.
 
-**Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch kein Installationspaket und keine stabile Version. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
+**Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch keine veröffentlichte Version. Ein Paket für dein System kannst du selbst bauen. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
 
 ## Was schon geht
 
@@ -37,6 +37,8 @@ cargo build
 | `./target/debug/crucible logs` | zeigt das Ende seines Protokolls |
 | `./target/debug/crucible stop` | beendet ihn, laufende Agenten werden unterbrochen |
 
+Zum Installieren baut `cargo xtask pakete` ein Paket für das System, auf dem du es aufrufst: ein Setup für Windows, AppImage und `.deb` für Linux oder eine App für macOS. Die Pakete sind nicht signiert. Auf anderen Rechnern kann das System deshalb beim ersten Start warnen.
+
 Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordner, zum Beispiel zum Ausprobieren.
 
 **Plattformen** · Ziel sind Windows und Linux. Die CI baut und testet auf Windows, Linux und macOS.
@@ -57,6 +59,7 @@ Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordn
 | [Plan](docs/plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
 | [Entscheidungen](docs/entscheidungen/) | Schriften, Farben und Aufbau der Ansichten |
 | [Befunde](docs/befunde.md) | was vor dem Bau geprüft wurde und was noch offen ist |
+| [Messungen](docs/messungen.md) | wie schnell das Fenster ist und was der Daemon im Leerlauf braucht |
 | [Übernahmeliste](docs/uebernahme.md) | welche Teile aus anderen Projekten infrage kommen |
 | [Markenassets](design/final/) | Logo, Schriftzug und Icons |
 

@@ -10,7 +10,7 @@ use crucible_proto::{
 use serde_json::{Map, Value, json};
 
 use crate::items::{self, text};
-use crate::protocol::{self, FIRST_ID, INITIALIZE, MODELS, THREAD};
+use crate::protocol::{self, FIRST_ID, INITIALIZE, MODELS, SKILLS, THREAD};
 
 /// A question to the user, and what Codex wants to hear.
 struct Ask {
@@ -114,6 +114,11 @@ impl Translator {
             INITIALIZE => step.fatal = error.map(str::to_owned),
             MODELS => {
                 step.models = Some(protocol::models(&line["result"])).filter(|models| !models.is_empty());
+            }
+            // Older versions do not know the request.
+            SKILLS => {
+                let skills = protocol::skills(&line["result"]);
+                step.events.extend((!skills.is_empty()).then_some(ProviderEvent::Skills(skills)));
             }
             THREAD => match (error, line["result"]["thread"]["id"].as_str()) {
                 (None, Some(native)) => {
@@ -365,6 +370,7 @@ impl Dialect for Translator {
 
     fn start(&mut self) -> Vec<String> {
         let mut lines = protocol::greeting();
+        lines.push(protocol::list_skills(&self.spec));
         lines.push(protocol::thread(&self.spec));
         lines
     }

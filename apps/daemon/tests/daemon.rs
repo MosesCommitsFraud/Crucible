@@ -1525,3 +1525,25 @@ async fn a_database_of_a_newer_version_is_left_alone() {
     daemon.stop().await;
     assert_eq!(std::fs::read(profile.database()).unwrap()[60..64], 99_u32.to_be_bytes());
 }
+
+#[tokio::test]
+async fn what_an_agent_can_do_is_kept_for_its_project() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let skills = async |app: &App, account: &str, project| match soon(
+        app.client.call(Call::Skills { account: account.into(), project }),
+    )
+    .await
+    {
+        Ok(Reply::Skills { skills }) => skills.into_iter().map(|it| it.text).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert!(skills(&app, "scripted", None).await.is_empty());
+    app.send("skill notes").await;
+    app.turn(TurnState::Finished).await;
+    assert_eq!(skills(&app, "scripted", None).await, ["/notes"]);
+    assert!(skills(&app, "scripted", Some(ProjectId::new())).await.is_empty());
+    assert!(skills(&app, "another", None).await.is_empty());
+    drop(daemon);
+}

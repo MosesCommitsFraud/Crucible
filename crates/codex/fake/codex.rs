@@ -45,6 +45,7 @@ fn main() {
                 let hidden = json!({ "id": "old", "displayName": "Old", "hidden": true });
                 answer(json!({ "data": [best, hidden] }));
             }
+            Some("skills/list") => answer(json!({ "data": [] })),
             Some("account/read") => answer(json!({ "account": null, "requiresOpenaiAuth": true })),
             Some("thread/start") => answer(json!({ "thread": { "id": "t" } })),
             Some("thread/resume") => say(json!({ "id": id, "error": { "message": "no such thread" } })),

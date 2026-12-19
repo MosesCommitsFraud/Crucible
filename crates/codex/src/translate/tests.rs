@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use crucible_proto::{Mode, Tool, ToolState};
+use crucible_proto::{Mode, Skill, Tool, ToolState};
 
 use super::*;
 
@@ -60,7 +60,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 #[test]
 fn a_message_waits_for_the_thread() {
     let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
-    assert_eq!(codex.start().len(), 4);
+    assert_eq!(codex.start().len(), 5);
     assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
@@ -298,4 +298,19 @@ fn the_conversation_is_summed_up_on_request() {
     assert!(read(&mut codex, json!({ "id": FIRST_ID + 1, "result": {} })).events.is_empty());
     assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
     assert_eq!(how(&complete(&mut codex, "u1", "completed")), Some(&Ended::Finished));
+}
+
+#[test]
+fn skills_are_reported_unless_they_are_switched_off() {
+    let mut codex = Translator::new(spec());
+    assert!(codex.start().iter().any(|it| asked(it).0 == "skills/list"));
+    let skill =
+        |name: &str, enabled: bool| json!({ "name": name, "description": "Long", "enabled": enabled });
+    let mut pdf = skill("pdf:pdf", true);
+    pdf["interface"] = json!({ "shortDescription": "Short" });
+    let data = json!([{ "cwd": "/work", "errors": [], "skills": [pdf, skill("off", false)] }]);
+    let step = read(&mut codex, json!({ "id": SKILLS, "result": { "data": data } }));
+    let skill = Skill { name: "pdf:pdf".into(), detail: "Short".into(), text: "$pdf:pdf".into() };
+    assert_eq!(step.events, [ProviderEvent::Skills(vec![skill])]);
+    assert!(read(&mut codex, json!({ "id": SKILLS, "error": { "message": "?" } })).events.is_empty());
 }

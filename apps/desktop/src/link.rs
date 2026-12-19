@@ -8,7 +8,7 @@ use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span,
+    Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Skill, Span,
     TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
@@ -29,6 +29,7 @@ pub enum News {
     MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
+    Skills((String, Option<ProjectId>), Vec<Skill>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
@@ -98,6 +99,7 @@ enum Wish {
     Accounts(Call),
     Repository(ProjectId),
     Setup(ProjectId),
+    Skills(String, Option<ProjectId>),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
     /// Makes the thread's worktree usable as it is, and then runs this.
@@ -191,6 +193,11 @@ impl Link {
     /// Answered with [`News::Setup`].
     pub fn setup(&self, project: ProjectId) {
         self.wish(Wish::Setup(project));
+    }
+
+    /// Answered with [`News::Skills`].
+    pub fn skills(&self, account: String, project: Option<ProjectId>) {
+        self.wish(Wish::Skills(account, project));
     }
 
     pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
@@ -591,6 +598,13 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 }
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
+                }
+                Some(Wish::Skills(account, project)) => {
+                    let call = Call::Skills { account: account.clone(), project };
+                    ask(&client, call, &report, move |reply| match reply {
+                        Reply::Skills { skills } => Some(News::Skills((account, project), skills)),
+                        _ => None,
+                    });
                 }
                 Some(Wish::SaveSetup(project, wanted)) => {
                     let (client, report) = (client.clone(), report.clone());

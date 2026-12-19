@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Kept, Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal,
-    TerminalPlace, WorktreeSetup,
+    FoundSetup, Kept, Measured, Outgoing, Overview, Program, Repository, Said, Section, Skill, Span,
+    Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +115,12 @@ pub enum Call {
     SaveWorktreeSetup {
         project: ProjectId,
         setup: WorktreeSetup,
+    },
+    /// The skills this account's agent last reported for the project, or for threads without one.
+    Skills {
+        account: String,
+        #[serde(default)]
+        project: Option<ProjectId>,
     },
     /// After the setup of a thread's worktree failed, the next message starts without it.
     SkipSetup {
@@ -332,6 +338,9 @@ pub enum Reply {
         /// Looked for as long as there is none.
         #[serde(default)]
         found: Option<FoundSetup>,
+    },
+    Skills {
+        skills: Vec<Skill>,
     },
     Storage(Measured),
     Cleaned {

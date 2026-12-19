@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use crucible_proto::{
-    Answer, Context, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Tool, ToolClass, ToolState, Usage,
+    Answer, COMPACT, Context, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Skill, Tool, ToolClass,
+    ToolState, Usage,
 };
 use serde_json::{Value, json};
 
@@ -279,6 +280,10 @@ impl Translator {
             }
             return;
         }
+        if update["sessionUpdate"] == "available_commands_update" {
+            step.events.push(ProviderEvent::Skills(skills(update)));
+            return;
+        }
         // Also what `session/load` repeats.
         if self.prompt.is_none() {
             return;
@@ -436,6 +441,16 @@ impl Dialect for Translator {
         }
         step
     }
+}
+
+fn skills(update: &Value) -> Vec<Skill> {
+    let commands = update["availableCommands"].as_array().into_iter().flatten();
+    let commands = commands.filter_map(|it| {
+        let (name, detail) = (it["name"].as_str()?, text(&it["description"]));
+        Some(Skill { name: name.into(), detail: detail.into(), text: format!("/{name}") })
+    });
+    // The user finds that one under its own name.
+    commands.filter(|it| it.text != COMPACT).collect()
 }
 
 /// The option that counts for this one call.

@@ -244,6 +244,7 @@ async fn read(
             Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
+            Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
             Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login } => {

@@ -13,7 +13,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span,
+    Kept, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Skill, Span,
     TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
@@ -145,6 +145,10 @@ enum Message {
         thread: ThreadId,
         instance: u64,
         event: ProviderEvent,
+    },
+    Skills {
+        of: (String, Option<ProjectId>),
+        reply: oneshot::Sender<Answered>,
     },
     StopTimedOut {
         thread: ThreadId,
@@ -521,6 +525,10 @@ impl Engine {
         setup::write(&root, &setup).map(|()| Reply::Done).map_err(refused)
     }
 
+    pub async fn skills(&self, account: String, project: Option<ProjectId>) -> Answered {
+        self.ask(|reply| Message::Skills { of: (account, project), reply }).await
+    }
+
     pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         setup::finish(&worktree.folder);
@@ -603,6 +611,8 @@ struct Worker {
     preparing: HashMap<ThreadId, (TurnId, Arc<Notify>)>,
     /// Held while a thread's checkpoint is made, so that its next turn changes nothing before that.
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
+    /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
+    skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// What the build folders took last.
@@ -654,6 +664,7 @@ pub fn start(
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
+        skills: HashMap::new(),
         tidied: None,
         measured: Measured::default(),
         worked: false,
@@ -777,7 +788,16 @@ impl Worker {
             Message::Status { reply } => {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
+            Message::Provider { thread, event: ProviderEvent::Skills(skills), .. } => {
+                if let Some(it) = self.state.threads.get(&thread) {
+                    self.skills.insert((it.account.clone(), it.project), skills);
+                }
+            }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
+            Message::Skills { of, reply } => {
+                let skills = self.skills.get(&of).cloned().unwrap_or_default();
+                let _ = reply.send(Ok(Reply::Skills { skills }));
+            }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);
                 self.measured = Measured { tidied, ..measured };

@@ -296,6 +296,17 @@ pub const SCENES: &[Scene] = &[
     }),
     ("slash", |app| {
         conversation(app, TurnState::Finished);
+        let project = app.thread().and_then(|it| it.project);
+        let skill = |name: &str, detail: &str| Skill {
+            name: name.into(),
+            detail: detail.into(),
+            text: format!("/{name}"),
+        };
+        let skills = vec![
+            skill("release-notes", "Writes the notes of a release from its commits\nand more"),
+            skill("code-review", "Looks through the changes of a branch"),
+        ];
+        app.skills.insert(("claude".into(), project), skills);
         *app.draft_mut() = TextEdit::new("/");
     }),
     ("modes", |app| {

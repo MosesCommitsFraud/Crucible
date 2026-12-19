@@ -381,3 +381,18 @@ fn images_come_before_the_words() {
     prompt.text.clear();
     assert_eq!(content(&prompt), json!([shown]));
 }
+
+#[test]
+fn skills_are_told_from_commands_for_the_terminal() {
+    let mut run = Run::new();
+    let commands =
+        json!([{ "name": "notes", "description": "Writes", "argumentHint": "" }, { "name": "clear" }]);
+    let response =
+        json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "commands": commands } });
+    run.read(json!({ "type": "control_response", "response": response }));
+    let init = json!({ "type": "system", "subtype": "init", "skills": ["notes", "hidden"] });
+    let skill = Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into() };
+    assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(vec![skill])]);
+    // It comes with every turn.
+    assert_eq!(run.read(init).events, []);
+}

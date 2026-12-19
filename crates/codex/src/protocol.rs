@@ -2,7 +2,7 @@
 //! add kinds and fields.
 
 use crucible_agent::{Prompt, SessionSpec};
-use crucible_proto::{Mode, Model};
+use crucible_proto::{Mode, Model, Skill};
 use serde_json::{Value, json};
 
 /// Ids of the requests every session starts with. Later ones count up from [`FIRST_ID`].
@@ -10,6 +10,7 @@ pub const INITIALIZE: u64 = 0;
 pub const MODELS: u64 = 1;
 pub const ACCOUNT: u64 = 2;
 pub const THREAD: u64 = 3;
+pub const SKILLS: u64 = 4;
 pub const FIRST_ID: u64 = 10;
 
 pub fn request(id: u64, method: &str, params: &Value) -> String {
@@ -35,6 +36,22 @@ pub fn greeting() -> Vec<String> {
         format!("{}\n", json!({ "method": "initialized" })),
         request(MODELS, "model/list", &json!({})),
     ]
+}
+
+pub fn list_skills(spec: &SessionSpec) -> String {
+    request(SKILLS, "skills/list", &json!({ "cwds": [spec.workdir] }))
+}
+
+/// The ones that are switched on.
+pub fn skills(result: &Value) -> Vec<Skill> {
+    let skills = listed(result).filter_map(|it| it["skills"].as_array()).flatten();
+    let skills = skills.filter(|it| it["enabled"] != false).filter_map(|it| {
+        let name = it["name"].as_str()?;
+        let detail = it["interface"]["shortDescription"].as_str().or(it["description"].as_str());
+        let detail = detail.unwrap_or_default().to_owned();
+        Some(Skill { name: name.into(), detail, text: format!("${name}") })
+    });
+    skills.collect()
 }
 
 /// Starts or continues the thread. What needs the user's consent depends on the mode.

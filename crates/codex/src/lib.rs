@@ -60,6 +60,7 @@ impl Codex {
             let found = install::inspect(&program, &environment);
             let mut account = account.lock();
             account.signs_in = true;
+            account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
             if !found.models.is_empty() {
@@ -87,6 +88,15 @@ impl Provider for Codex {
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
+    fn projects(&self) -> Vec<PathBuf> {
+        let folder = self.login.as_ref().map(|it| it.folder.clone());
+        let folder = folder
+            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".codex")));
+        let read = folder.and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
+        read.map(|it| install::projects(&it)).unwrap_or_default()
+    }
+
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
         let codex = Self::new(self.program.clone(), Some(login));
         codex.check_later();
@@ -110,6 +120,7 @@ fn undetected(installed: bool) -> Account {
         provider: "codex".into(),
         own: false,
         signs_in: installed,
+        missing: !installed,
         unchecked: None,
         problem: (!installed).then(|| "Codex is not installed".into()),
         capabilities: Capabilities {

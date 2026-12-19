@@ -8,8 +8,8 @@ use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Kept, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Skill,
-    Span, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said,
+    Section, Skill, Span, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -31,6 +31,7 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>),
     Listening(ThreadId, Vec<Listening>),
+    KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
@@ -102,6 +103,7 @@ enum Wish {
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
     Listening(ThreadId),
+    KnownProjects,
     EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
@@ -205,6 +207,11 @@ impl Link {
 
     pub fn end_program(&self, thread: ThreadId, program: &Listening) {
         self.wish(Wish::EndProgram(thread, program.pid, program.since));
+    }
+
+    /// Answered with [`News::KnownProjects`].
+    pub fn known_projects(&self) {
+        self.wish(Wish::KnownProjects);
     }
 
     /// Answered with [`News::Skills`].
@@ -611,6 +618,10 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
                 }
+                Some(Wish::KnownProjects) => ask(&client, Call::KnownProjects, &report, |reply| match reply {
+                    Reply::KnownProjects { projects } => Some(News::KnownProjects(projects)),
+                    _ => None,
+                }),
                 Some(Wish::Listening(thread)) => {
                     ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
                 }

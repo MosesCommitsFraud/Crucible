@@ -60,7 +60,9 @@ impl Provider for OpenCode {
 /// Nothing here opens a project.
 fn inspect(program: &Path, account: &SharedAccount) {
     let Some(version) = ask(program, &["--version"], &None) else {
-        account.lock().problem = Some("OpenCode does not start".into());
+        let mut account = account.lock();
+        account.missing = false;
+        account.problem = Some("OpenCode does not start".into());
         return;
     };
     let models: Vec<Model> = ask(program, &["models"], &None)
@@ -71,6 +73,7 @@ fn inspect(program: &Path, account: &SharedAccount) {
         .map(|it| Model::new(it, it))
         .collect();
     let mut account = account.lock();
+    account.missing = false;
     account.version = version.split_whitespace().last().map(str::to_owned);
     account.problem = models.is_empty().then(|| "OpenCode has no model to use".into());
     // A session that was faster knows better names.
@@ -87,6 +90,7 @@ fn undetected(installed: bool) -> Account {
         provider: "opencode".into(),
         own: false,
         signs_in: false,
+        missing: !installed,
         unchecked: None,
         problem: (!installed).then(|| "OpenCode is not installed".into()),
         capabilities: Capabilities {

@@ -34,6 +34,8 @@ pub struct Kept {
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
     pub narrow: bool,
+    /// The page for the first start was left.
+    pub started: bool,
     /// The changes beside the chat: whether they are shown, how wide and in how many columns.
     pub reviewing: bool,
     pub workspace: Option<f32>,

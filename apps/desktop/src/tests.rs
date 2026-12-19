@@ -2848,3 +2848,47 @@ fn tab_takes_the_suggested_step_over() {
     app.settings.suggests = false;
     assert_eq!(app.next_step(texts), None);
 }
+
+#[test]
+fn the_first_start_offers_what_the_agents_know_and_can_be_skipped() {
+    let folder = tempfile::tempdir().unwrap();
+    let remembering = || {
+        Window::new(|app| {
+            *app = scene("start");
+            app.remember(folder.path()).unwrap();
+        })
+    };
+    let mut window = remembering();
+    assert!(window.shows("notizen") && window.shows("Codex is not signed in"));
+    window.click("/agents/opencode/install");
+    window.click("/buttons/skip");
+    assert!(!window.shows("notizen"));
+    window.rt.state.save();
+    assert!(!remembering().shows("notizen"), "it only comes once");
+}
+
+#[test]
+fn projects_the_agents_know_are_added_as_chosen() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let roots = ["a", "b", "c"].map(|it| folder.path().join(it));
+        roots.iter().for_each(|it| std::fs::create_dir(it).unwrap());
+        let mut window = Window::linked(profile);
+        window.rt.state.start.wanted = true;
+        // The scripted agent has not worked anywhere.
+        window.until(|app| app.start.known.as_ref().is_some_and(Vec::is_empty));
+        let known = |it: &PathBuf| KnownProject { root: it.to_string_lossy().into(), agents: Vec::new() };
+        window.rt.state.start.known = Some(roots.iter().map(known).collect());
+        // Set from outside, which draws nothing by itself.
+        window.press(Key::Escape);
+        window.click("/every/check");
+        window.until(|app| app.start.chosen.len() == 3);
+        window.rt.state.start.chosen.pop_first();
+        window.click("/buttons/add");
+        window.until(|app| app.state.projects.len() == 2);
+        let name = |app: &App| app.state.projects.get(&app.project().unwrap()).unwrap().name.clone();
+        assert_eq!(name(&window.rt.state), "b");
+        assert_eq!(window.rt.state.problem, None);
+        assert!(!window.rt.state.start.wanted);
+    });
+}

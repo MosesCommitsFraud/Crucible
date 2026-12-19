@@ -21,6 +21,13 @@ pub fn find() -> Option<PathBuf> {
     process::find("codex")
 }
 
+/// The folders it was asked about trust for. The rest of the file is nobody's business here.
+pub fn projects(settings: &str) -> Vec<PathBuf> {
+    let settings: toml::Table = settings.parse().unwrap_or_default();
+    let projects = settings.get("projects").and_then(|it| it.as_table());
+    projects.into_iter().flat_map(|it| it.keys()).map(PathBuf::from).collect()
+}
+
 #[derive(Default)]
 pub struct Found {
     pub version: Option<String>,
@@ -77,4 +84,18 @@ fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMa
     child.kill()?;
     child.wait()?;
     Ok(answers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_folders_are_taken_from_the_settings() {
+        let settings =
+            "model = 'x'\n[projects.\"/code/a\"]\ntrust_level = \"trusted\"\n[projects.\"/code/b\"]\n";
+        assert_eq!(projects(settings), ["/code/a", "/code/b"].map(PathBuf::from));
+        assert!(projects("not = TOML").is_empty());
+        assert!(projects("").is_empty());
+    }
 }

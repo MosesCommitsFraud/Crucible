@@ -500,6 +500,28 @@ pub const SCENES: &[Scene] = &[
         app.settings.theme = themes::Choice::Named(Named::Iris);
         app.weak_theme();
     }),
+    ("start", |app| {
+        overview(app);
+        let accounts = std::mem::take(&mut app.accounts);
+        *app = App::new();
+        app.connection = Connection::Connected;
+        app.accounts = accounts;
+        app.accounts[0].version = Some("3.0.4".into());
+        app.accounts[1].problem = Some("Codex is not signed in".into());
+        app.accounts[2].problem = Some("OpenCode is not installed".into());
+        app.accounts[2].missing = true;
+        app.start.wanted = true;
+        let known = |root: &str, agents: &[&str]| KnownProject {
+            root: root.into(),
+            agents: agents.iter().map(|it| it.to_string()).collect(),
+        };
+        app.start.known = Some(vec![
+            known("/code/crucible", &["Claude Code", "Codex"]),
+            known("/code/notizen", &["Codex"]),
+            known("/code/website", &["Claude Code"]),
+        ]);
+        app.start.chosen.insert("/code/crucible".into());
+    }),
     ("shortcuts", |app| {
         overview(app);
         app.page = Some(Page::Shortcuts);
@@ -819,6 +841,7 @@ fn overview(app: &mut App) {
         provider: id.into(),
         own: false,
         signs_in: id != "opencode",
+        missing: false,
         unchecked: None,
         problem: None,
         capabilities: Capabilities {

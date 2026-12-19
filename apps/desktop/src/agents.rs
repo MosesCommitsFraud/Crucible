@@ -26,6 +26,16 @@ const SIGN_IN: Access<App> = Access {
     ..TERMINAL
 };
 
+/// The agent's own instructions. Installing is up to the user.
+fn guide(provider: &str) -> Option<&'static str> {
+    match provider {
+        "claude" => Some("https://code.claude.com/docs/en/setup"),
+        "codex" => Some("https://developers.openai.com/codex/cli"),
+        "opencode" => Some("https://opencode.ai/docs/"),
+        _ => None,
+    }
+}
+
 /// What the user does with the accounts at the moment.
 #[derive(Default)]
 pub struct Agents {
@@ -131,7 +141,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
 }
 
 /// An agent's program as the daemon found it, with one of its logins.
-fn agent(app: &App, account: &Account, look: &Look) -> El {
+pub fn agent(app: &App, account: &Account, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let state = match (&account.problem, &account.version) {
         (Some(_), _) => None,
@@ -159,6 +169,11 @@ fn agent(app: &App, account: &Account, look: &Look) -> El {
         })
         .key("sign-in")
     });
+    let install = guide(&account.provider).filter(|_| account.missing).map(|guide| {
+        button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(guide)))
+            .key("install")
+            .help(guide)
+    });
     let more = (account.signs_in && !account.own).then(|| {
         let provider = account.provider.clone();
         icon_button(look, &icons::PLUS, texts.add_account).key("more").on_press(
@@ -177,6 +192,7 @@ fn agent(app: &App, account: &Account, look: &Look) -> El {
         .key(account.id.clone())
         .children(state.map(|it| text(it.to_owned()).key("version").font(font::SMALL).color(theme.muted)))
         .children(problem)
+        .children(install)
         .children(sign_in)
         .children(more)
         .children(remove)

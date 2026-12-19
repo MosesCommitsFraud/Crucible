@@ -10,6 +10,12 @@ pub fn find() -> Option<PathBuf> {
     process::find("claude")
 }
 
+/// The folders it keeps notes about. The rest of the file is nobody's business here.
+pub fn projects(settings: &str) -> Vec<PathBuf> {
+    let settings: Value = serde_json::from_str(settings).unwrap_or_default();
+    settings["projects"].as_object().into_iter().flat_map(|it| it.keys()).map(PathBuf::from).collect()
+}
+
 pub struct Found {
     pub version: Option<String>,
     pub problem: Option<String>,
@@ -27,5 +33,18 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     Found {
         version: version.split_whitespace().next().map(str::to_owned),
         problem: signed_out.then(|| "Claude Code is not signed in".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_folders_are_taken_from_the_settings() {
+        let settings = r#"{"projects": {"/code/a": {"lastCost": 1}, "/code/b": {}}, "userID": "x"}"#;
+        assert_eq!(projects(settings), ["/code/a", "/code/b"].map(PathBuf::from));
+        assert!(projects("not JSON").is_empty());
+        assert!(projects("{}").is_empty());
     }
 }

@@ -178,6 +178,9 @@ pub enum Call {
     /// Looks for messages and answers with all of these words, in every thread, however they are capitalized.
     SearchThreads {
         words: String,
+        /// Only in these, if any are named.
+        #[serde(default)]
+        among: Option<Vec<ThreadId>>,
     },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
@@ -484,7 +487,7 @@ mod tests {
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
-            Call::SearchThreads { words: "fn main".into() },
+            Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

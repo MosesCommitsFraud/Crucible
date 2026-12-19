@@ -16,7 +16,7 @@ use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
 use crate::making::Kind;
-use crate::overview::{self, Grouping};
+use crate::overview::{self, Grouping, Only};
 use crate::restore::GoingBack;
 use crate::settings::Page;
 use crate::sorting::Row;
@@ -117,7 +117,7 @@ pub const SCENES: &[Scene] = &[
             line(0, "Schau bitte ins Log, warum der Build abbricht."),
             line(2, "…en sich im Logger zwei Schreiber um dieselbe Datei."),
         ];
-        app.hear(News::Said("log".into(), Ok(Said { lines, cut: false })));
+        app.hear(News::Said("log".into(), Only::default(), Ok(Said { lines, cut: false })));
     }),
     ("marked", |app| {
         overview(app);
@@ -125,6 +125,11 @@ pub const SCENES: &[Scene] = &[
         for thread in &threads[..3] {
             app.press_thread(*thread, rune::Mods::CMD);
         }
+    }),
+    ("limited", |app| {
+        overview(app);
+        let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.limit(Only { project: website, account: Some("claude".into()) });
     }),
     ("picker", |app| {
         overview(app);

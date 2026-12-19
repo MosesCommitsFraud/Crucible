@@ -237,7 +237,14 @@ pub struct Hit {
 /// there are more. At most `each` come from the same thread.
 ///
 /// It only reads, with a connection of its own, so nobody has to wait for it.
-pub fn search(path: &Path, words: &[String], most: usize, each: usize) -> Result<(Vec<Hit>, bool)> {
+pub fn search(
+    path: &Path,
+    words: &[String],
+    among: Option<&[ThreadId]>,
+    most: usize,
+    each: usize,
+) -> Result<(Vec<Hit>, bool)> {
+    let among: Option<HashSet<String>> = among.map(|it| it.iter().map(ToString::to_string).collect());
     let words: Vec<String> = words.iter().map(|it| it.to_lowercase()).collect();
     if words.is_empty() {
         return Ok((Vec::new(), false));
@@ -252,12 +259,15 @@ pub fn search(path: &Path, words: &[String], most: usize, each: usize) -> Result
     let (mut hits, mut cut) = (Vec::new(), false);
     let mut of_thread: HashMap<String, usize> = HashMap::new();
     while let Some(row) = rows.next()? {
+        let thread: String = row.get(0)?;
+        if among.as_ref().is_some_and(|it| !it.contains(&thread)) {
+            continue;
+        }
         let text: String = row.get(2)?;
         let lower = text.to_lowercase();
         if !words.iter().all(|it| lower.contains(it.as_str())) {
             continue;
         }
-        let thread: String = row.get(0)?;
         let known = of_thread.entry(thread.clone()).or_default();
         *known += 1;
         if *known > each {

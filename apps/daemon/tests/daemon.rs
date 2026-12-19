@@ -1103,14 +1103,18 @@ async fn what_was_said_is_found_in_all_threads() {
     let mut app = App::open(&profile).await;
     app.send("say The Needle is in here\nsay and nothing else").await;
     app.turn(TurnState::Finished).await;
-    let search = |words: &str| app.client.call(Call::SearchThreads { words: words.into() });
-    let Reply::Said(Said { lines, cut: false }) = soon(search("in needle")).await.unwrap() else {
+    let search = |words: &str, among| app.client.call(Call::SearchThreads { words: words.into(), among });
+    let Reply::Said(Said { lines, cut: false }) = soon(search("in needle", None)).await.unwrap() else {
         panic!("another answer");
     };
     // The message and the answer, the latest first.
     assert_eq!(lines.len(), 2);
     assert!(lines.iter().all(|it| it.thread == app.thread && it.text.ends_with("The Needle is in here")));
-    assert_eq!(soon(search("haystack")).await.unwrap(), Reply::Said(Said::default()));
+    let here = soon(search("needle", Some(vec![app.thread]))).await.unwrap();
+    assert!(matches!(here, Reply::Said(it) if it.lines.len() == 2));
+    let elsewhere = soon(search("needle", Some(vec![ThreadId::new()]))).await.unwrap();
+    assert_eq!(elsewhere, Reply::Said(Said::default()));
+    assert_eq!(soon(search("haystack", None)).await.unwrap(), Reply::Said(Said::default()));
     daemon.stop().await;
 }
 

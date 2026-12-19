@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crucible_proto::{Failure, Reply, Said, SaidLine};
+use crucible_proto::{Failure, Reply, Said, SaidLine, ThreadId};
 use crucible_store::Hit;
 
 use crate::files::{Part, around, blocking, internal};
@@ -12,12 +12,12 @@ const MOST: (usize, usize) = (100, 3);
 /// The sidebar is narrow, so the words have to be near the beginning.
 const SHOWN: Part = Part { most: 160, front: 24, before: 12 };
 
-pub async fn search(database: PathBuf, words: &str) -> Result<Reply, Failure> {
+pub async fn search(database: PathBuf, words: &str, among: Option<Vec<ThreadId>>) -> Result<Reply, Failure> {
     let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
     blocking(move || {
         let (most, each) = MOST;
-        let (hits, cut) =
-            crucible_store::search(&database, &words, most, each).map_err(|error| internal(&error.into()))?;
+        let (hits, cut) = crucible_store::search(&database, &words, among.as_deref(), most, each)
+            .map_err(|error| internal(&error.into()))?;
         let lines = hits.into_iter().map(|it| line(it, &words)).collect();
         Ok(Reply::Said(Said { lines, cut }))
     })
@@ -36,7 +36,7 @@ fn line(hit: Hit, words: &[String]) -> SaidLine {
 
 #[cfg(test)]
 mod tests {
-    use crucible_proto::{ItemId, ThreadId};
+    use crucible_proto::ItemId;
 
     use super::*;
 

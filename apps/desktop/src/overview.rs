@@ -33,6 +33,24 @@ pub enum Grouping {
     Status,
 }
 
+/// What the list is limited to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Only {
+    pub project: Option<ProjectId>,
+    pub account: Option<String>,
+}
+
+impl Only {
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+
+    pub fn has(&self, thread: &Thread) -> bool {
+        self.project.is_none_or(|it| thread.project == Some(it))
+            && self.account.as_ref().is_none_or(|it| thread.account == *it)
+    }
+}
+
 /// Where a thread is listed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Shelf {
@@ -76,9 +94,10 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
     }
 }
 
-/// Pinned ones first, as the user put them, then by their last work.
+/// Pinned ones first, as the user put them, then by their last work. What waits for the user is always there.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
-    let all = app.state.threads.values();
+    let wanted = |it: &&Thread| app.list.only.has(it) || status(app, it).waits();
+    let all = app.state.threads.values().filter(wanted);
     sorted(app, all.filter(|it| shelf(app, it) == shelf_).collect())
 }
 
@@ -150,6 +169,21 @@ pub fn projects(app: &App) -> Vec<&Project> {
     projects
 }
 
+/// Those the list is limited to, and any others where something waits for the user.
+pub fn shown_projects(app: &App) -> Vec<&Project> {
+    let only = &app.list.only;
+    let mut projects = projects(app);
+    projects.retain(|it| !only.any() || only.project == Some(it.id) || !of_project(app, it.id).is_empty());
+    projects
+}
+
+/// What is [`found`] within the limits of the list.
+pub fn matching<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
+    let mut threads = found(app, search);
+    threads.retain(|it| app.list.only.has(it));
+    threads
+}
+
 /// All pinned threads, as they are shown.
 pub fn pinned(app: &App) -> Vec<&Thread> {
     sorted(app, app.state.threads.values().filter(|it| it.pinned).collect())
@@ -159,12 +193,12 @@ pub fn pinned(app: &App) -> Vec<&Thread> {
 pub fn listed(app: &App) -> Vec<&Thread> {
     let search = app.list.search.text.trim();
     if !search.is_empty() {
-        return found(app, search);
+        return matching(app, search);
     }
     let mut list = match app.list.grouping {
         Grouping::Status => by_status(app).concat(),
         Grouping::Project => {
-            let open = projects(app).into_iter().filter(|it| !app.list.closed.contains(&it.id));
+            let open = shown_projects(app).into_iter().filter(|it| !app.list.closed.contains(&it.id));
             open.flat_map(|it| of_project(app, it.id)).chain(without_project(app)).collect()
         }
     };

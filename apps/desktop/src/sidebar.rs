@@ -91,6 +91,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                         .on_press(|app: &mut App| app.new_thread(None)),
                 ),
         )
+        .children(menu::limits(app, look))
         .child(
             col()
                 .key("projects")
@@ -151,7 +152,7 @@ fn find(app: &App, look: &Look) -> El {
 }
 
 fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
-    let (found, said) = (overview::found(app, search), said::hits(app, look));
+    let (found, said) = (overview::matching(app, search), said::hits(app, look));
     if found.is_empty() && said.is_empty() {
         return vec![hint(look.texts.nothing_found, look).key("nothing")];
     }
@@ -193,7 +194,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
                 let rows = waiting.into_iter().map(|(request, thread)| asks(request, thread, look));
                 list.push(section("needs-you", rows, Some(heading)));
             }
-            list.extend(overview::projects(app).into_iter().map(|it| project(app, it, look)));
+            list.extend(overview::shown_projects(app).into_iter().map(|it| project(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
                 let heading = heading(texts.without_project, free.len(), look);

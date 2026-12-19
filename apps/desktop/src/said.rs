@@ -8,37 +8,39 @@ use rune::{Cursor, El, Tx, col, text};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
 
 use crate::app::App;
+use crate::overview::Only;
 
 #[derive(Default)]
 pub struct Hits {
     /// Whether an answer is on its way.
     asked: bool,
-    /// For which words, and where they are.
-    found: Option<(String, Said)>,
+    /// For which words, within which limits, and where they are.
+    found: Option<(String, Only, Said)>,
 }
 
 impl App {
     /// Asks for what the user looks for, unless an answer is still on its way.
     pub fn search_said(&mut self) {
-        let words = self.list.search.text.trim();
+        let (words, only) = (self.list.search.text.trim(), &self.list.only);
         let hits = &mut self.list.hits;
         if words.is_empty() {
             hits.found = None;
         } else if let Some(link) = &self.link
             && !hits.asked
-            && hits.found.as_ref().is_none_or(|it| it.0 != words)
+            && hits.found.as_ref().is_none_or(|it| it.0 != words || it.1 != *only)
         {
             hits.asked = true;
-            link.search_threads(words.to_owned());
+            let threads = self.state.threads.values().filter(|it| only.has(it)).map(|it| it.id);
+            link.search_threads(words.to_owned(), only.clone(), only.any().then(|| threads.collect()));
         }
     }
 
-    pub fn said_found(&mut self, words: String, result: Result<Said, Failure>) {
+    pub fn said_found(&mut self, words: String, only: Only, result: Result<Said, Failure>) {
         let said = result.unwrap_or_else(|problem| {
             self.problem = Some(problem);
             Said::default()
         });
-        self.list.hits = Hits { asked: false, found: Some((words, said)) };
+        self.list.hits = Hits { asked: false, found: Some((words, only, said)) };
         // The user may have typed on.
         self.search_said();
     }
@@ -58,7 +60,7 @@ impl App {
 }
 
 pub fn hits(app: &App, look: &Look) -> Vec<El> {
-    let Some((words, said)) = &app.list.hits.found else { return Vec::new() };
+    let Some((words, _, said)) = &app.list.hits.found else { return Vec::new() };
     let words: Vec<_> = words.split_whitespace().map(|it| FoldSearcher::new(Fold::default(), it)).collect();
     said.lines.iter().filter_map(|it| line(app, it, &words, look)).collect()
 }

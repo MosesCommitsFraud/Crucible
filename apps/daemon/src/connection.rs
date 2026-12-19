@@ -164,9 +164,9 @@ async fn read(
                 });
                 continue;
             }
-            Call::SearchThreads { words } => {
+            Call::SearchThreads { words, among } => {
                 let database = profile.database();
-                later(message.id, &outgoing, async move { said::search(database, &words).await });
+                later(message.id, &outgoing, async move { said::search(database, &words, among).await });
                 continue;
             }
             Call::File { thread, path } => {

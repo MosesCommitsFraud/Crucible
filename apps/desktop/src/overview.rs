@@ -76,10 +76,10 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
     }
 }
 
-/// Pinned ones first, then by their last work.
+/// Pinned ones first, as the user put them, then by their last work.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let all = app.state.threads.values();
-    sorted(all.filter(|it| shelf(app, it) == shelf_).collect())
+    sorted(app, all.filter(|it| shelf(app, it) == shelf_).collect())
 }
 
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
@@ -118,7 +118,7 @@ pub fn found<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
         let text = text.to_lowercase();
         words.iter().all(|word| text.contains(word))
     };
-    sorted(app.state.threads.values().filter(matches).collect())
+    sorted(app, app.state.threads.values().filter(matches).collect())
 }
 
 pub fn project<'a>(app: &'a App, thread: &Thread) -> Option<&'a Project> {
@@ -134,9 +134,25 @@ pub fn working(app: &App) -> impl Iterator<Item = ThreadId> {
     app.state.threads.keys().copied().filter(|it| app.state.active_turn(*it).is_some())
 }
 
-fn sorted(mut threads: Vec<&Thread>) -> Vec<&Thread> {
-    threads.sort_by_key(|it| (!it.pinned, std::cmp::Reverse(it.updated)));
+fn sorted<'a>(app: &App, mut threads: Vec<&'a Thread>) -> Vec<&'a Thread> {
+    let place = |it: &Thread| app.list.pins.iter().position(|id| *id == it.id).unwrap_or(usize::MAX);
+    threads.sort_by_cached_key(|it| {
+        (!it.pinned, if it.pinned { place(it) } else { 0 }, std::cmp::Reverse(it.updated))
+    });
     threads
+}
+
+/// As the user put them, then those that were added since.
+pub fn projects(app: &App) -> Vec<&Project> {
+    let mut projects: Vec<_> = app.state.projects.values().collect();
+    let place = |it: &Project| app.list.projects.iter().position(|id| *id == it.id).unwrap_or(usize::MAX);
+    projects.sort_by_key(|it| place(it));
+    projects
+}
+
+/// All pinned threads, as they are shown.
+pub fn pinned(app: &App) -> Vec<&Thread> {
+    sorted(app, app.state.threads.values().filter(|it| it.pinned).collect())
 }
 
 /// A span of time in its largest unit, or nothing while it is too short to matter.

@@ -29,6 +29,9 @@ pub struct Kept {
     pub attached_to: BTreeMap<ThreadId, Vec<Attachment>>,
     pub grouping: Grouping,
     pub closed: BTreeSet<ProjectId>,
+    /// In the order the user dragged them to.
+    pub projects: Vec<ProjectId>,
+    pub pins: Vec<ThreadId>,
     pub narrow: bool,
     /// The changes beside the chat: whether they are shown, how wide and in how many columns.
     pub reviewing: bool,

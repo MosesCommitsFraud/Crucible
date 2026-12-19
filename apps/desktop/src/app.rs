@@ -35,6 +35,7 @@ use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
+use crate::sorting::Place;
 use crate::storage::Storage;
 use crate::tabs::Tab;
 use crate::themes::{Own, Themes};
@@ -92,6 +93,11 @@ pub struct Sidebar {
     pub filter: MenuState,
     /// Projects that show only how many threads they have.
     pub closed: HashSet<ProjectId>,
+    /// In the order the user wants. Others come after them.
+    pub projects: Vec<ProjectId>,
+    pub pins: Vec<ThreadId>,
+    /// Where a dragged row would go now.
+    pub over: Option<Place>,
     pub snoozed: bool,
     pub settled: bool,
     pub archived: bool,
@@ -278,6 +284,8 @@ impl App {
         }
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
+        self.list.projects = kept.projects;
+        self.list.pins = kept.pins;
         self.sidebar = !kept.narrow;
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
@@ -301,6 +309,8 @@ impl App {
             attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
+            projects: self.list.projects.clone(),
+            pins: self.list.pins.clone(),
             narrow: !self.sidebar,
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),

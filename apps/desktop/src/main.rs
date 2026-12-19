@@ -23,6 +23,7 @@ mod restore;
 mod said;
 mod settings;
 mod sidebar;
+mod sorting;
 mod storage;
 mod tabs;
 mod terminals;

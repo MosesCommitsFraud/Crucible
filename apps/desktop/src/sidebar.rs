@@ -15,6 +15,7 @@ use crate::overview::{self, Grouping, Shelf, Status};
 use crate::reason::own;
 use crate::said;
 use crate::settings::{self, Page};
+use crate::sorting::{Row, sortable};
 
 mod menu;
 
@@ -190,7 +191,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
                 let rows = waiting.into_iter().map(|(request, thread)| asks(request, thread, look));
                 list.push(section("needs-you", rows, Some(heading)));
             }
-            list.extend(app.state.projects.values().map(|it| project(app, it, look)));
+            list.extend(overview::projects(app).into_iter().map(|it| project(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
                 let heading = heading(texts.without_project, free.len(), look);
@@ -259,7 +260,7 @@ fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let action =
         |glyph, label, key: &str| button(glyph, label, look, size::RAIL_BUTTON, size::RAIL_ICON).key(key);
     let working = overview::working(app).count();
-    let projects = app.state.projects.values().map(|project| {
+    let projects = overview::projects(app).into_iter().map(|project| {
         let id = project.id;
         let waits = overview::waiting(app).any(|(_, thread)| thread.project == Some(id));
         let label =
@@ -396,8 +397,16 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
             }
         })
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
-    let threads = threads.into_iter().filter(|_| open).map(|it| thread(app, it, false, look));
-    col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads)
+    let heading = sortable(app, Row::Top(id), heading, look);
+    let threads = threads.into_iter().filter(|_| open).map(|it| {
+        let row = thread(app, it, false, look);
+        if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == it.id) {
+            return row;
+        }
+        sortable(app, Row::Thread(it.id), row, look)
+    });
+    let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads);
+    sortable(app, Row::Project(id), group, look)
 }
 
 /// `placed` adds the project, where the list does not say it.

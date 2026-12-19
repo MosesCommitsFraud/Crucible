@@ -15,9 +15,10 @@ use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
 use crate::making::Kind;
-use crate::overview::Grouping;
+use crate::overview::{self, Grouping};
 use crate::restore::GoingBack;
 use crate::settings::Page;
+use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes;
 use crate::worktree::Unsaved;
@@ -134,6 +135,11 @@ pub const SCENES: &[Scene] = &[
     ("actions", |app| {
         conversation(app, TurnState::Finished);
         app.edit_own_actions(&mut Tx::default());
+    }),
+    ("sorting", |app| {
+        overview(app);
+        let second = overview::projects(app).get(1).map(|it| it.id);
+        app.list.over = second.map(|it| (Row::Project(it), true));
     }),
     ("clone", |app| {
         overview(app);

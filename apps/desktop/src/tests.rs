@@ -130,6 +130,22 @@ impl Window {
         self.press_at(x + width / 2.0, y + height / 2.0);
     }
 
+    /// Takes the middle of one to the given part of the other one's height.
+    fn drag(&mut self, from: &str, to: &str, part: f32) {
+        self.settle();
+        let [x, y, width, height] = self.rect(from, |it| it.path.ends_with(from));
+        let [left, top, wide, high] = self.rect(to, |it| it.path.ends_with(to));
+        self.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+        self.rt.pointer_down(x + width / 2.0, y + height / 2.0);
+        self.frame();
+        self.rt.pointer_move(x + width / 2.0 + 12.0, y + height / 2.0);
+        self.frame();
+        self.rt.pointer_move(left + wide / 2.0, top + high * part);
+        self.frame();
+        self.rt.pointer_up(left + wide / 2.0, top + high * part);
+        self.settle();
+    }
+
     /// Until nothing moves any more.
     fn settle(&mut self) {
         for _ in 0..60 {
@@ -431,6 +447,54 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.click(&more.replace("more", "settle"));
         window.until(|app| app.state.threads[&id].state == ThreadState::Active);
         assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn projects_and_threads_are_sorted_by_dragging() {
+    let names = |app: &App| overview::projects(app).iter().map(|it| it.name.clone()).collect::<Vec<_>>();
+    let mut window = Window::new(|app| *app = scene("new"));
+    let before = names(&window.rt.state);
+    let [first, second] = [0, 1].map(|it| overview::projects(&window.rt.state)[it].id);
+    window.drag(&format!("/{first}/heading"), &format!("/{second}"), 0.9);
+    assert_eq!(names(&window.rt.state), [before[1].as_str(), before[0].as_str()]);
+    assert_eq!(window.rt.state.list.over, None);
+    window.drag(&format!("/{first}/heading"), &format!("/{second}"), 0.1);
+    assert_eq!(names(&window.rt.state), before);
+
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let mut threads = Vec::new();
+        for said in ["say one", "say two", "say three"] {
+            window.rt.state.new_thread(None);
+            window.settle();
+            window.send(said);
+            window.until(|app| {
+                app.open.is_some_and(|it| app.state.turns.contains_key(&it)) && !app.chat.working()
+            });
+            threads.push(window.rt.state.open.unwrap());
+        }
+        let [one, two, three] = threads[..] else { panic!("{threads:?}") };
+        let project = window.rt.state.thread().unwrap().project.unwrap();
+        let order =
+            move |app: &App| overview::of_project(app, project).iter().map(|it| it.id).collect::<Vec<_>>();
+        window.until(|app| order(app) == [three, two, one]);
+        // By their last work, there is nothing to sort.
+        window.drag(&format!("/{one}"), &format!("/{three}"), 0.2);
+        assert_eq!(order(&window.rt.state), [three, two, one]);
+
+        window.drag(&format!("/{one}"), &format!("/{project}/heading"), 0.5);
+        window.until(|app| app.state.threads[&one].pinned);
+        assert_eq!(order(&window.rt.state), [one, three, two]);
+        window.drag(&format!("/{two}"), &format!("/{one}"), 0.8);
+        window.until(|app| app.state.threads[&two].pinned);
+        assert_eq!(order(&window.rt.state), [one, two, three]);
+        window.drag(&format!("/{one}"), &format!("/{two}"), 0.8);
+        assert_eq!(order(&window.rt.state), [two, one, three]);
+        window.drag(&format!("/{two}"), &format!("/{three}"), 0.8);
+        window.until(|app| !app.state.threads[&two].pinned);
+        assert_eq!(order(&window.rt.state), [one, three, two]);
     });
 }
 

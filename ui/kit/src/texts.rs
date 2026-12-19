@@ -105,6 +105,9 @@ texts! {
     reject_plan: "Weiter planen", "Keep planning";
     answer: "Antworten", "Answer";
 
+    workplace: "Arbeitsort", "Where it works";
+    project_folder: "Projektordner", "Project folder";
+    own_worktree: "Eigener Worktree", "Own worktree";
     mode: "Rechte", "Permissions";
     model: "Modell", "Model";
     search_models: "Modell suchen", "Search models";

@@ -16,6 +16,7 @@ use crucible_proto::{
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
+use tokio::time::Instant;
 
 use crate::Providers;
 
@@ -25,6 +26,10 @@ const STOP_TIME: Duration = Duration::from_secs(10);
 const COLLECT: Duration = Duration::from_millis(30);
 /// The most of a patch that is sent. Nobody reads more, and drawing it would take long.
 const LONGEST_PATCH: usize = 2 * 1024 * 1024;
+/// How long a session may rest before its process is ended. The next message continues it.
+const REST: Duration = Duration::from_secs(30 * 60);
+/// How often resting sessions are looked for.
+const ROUND: Duration = Duration::from_secs(60);
 const LIVE_EVENTS: usize = 4096;
 
 type Answered = Result<Reply, Failure>;
@@ -77,6 +82,8 @@ enum Message {
         text: String,
         result: Result<()>,
     },
+    /// Time to look for sessions nobody needs at the moment.
+    Round,
     ShutDown,
 }
 
@@ -172,6 +179,8 @@ struct Open {
     instance: u64,
     spec: SessionSpec,
     session: Box<dyn Session>,
+    /// When it last did or was told something.
+    used: Instant,
 }
 
 struct Worker {
@@ -229,6 +238,15 @@ pub fn start(
         log::warn!("{} effects of the last run were not confirmed and are not repeated", unclear.len());
     }
     worker.step(None, Input::Recover).map_err(anyhow::Error::from).context("could not recover")?;
+    let rounds = sender.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(ROUND).await;
+            if rounds.send(Message::Round).await.is_err() {
+                return;
+            }
+        }
+    });
     let (done, stopped) = oneshot::channel();
     tokio::spawn(async move {
         while let Some(message) = receiver.recv().await {
@@ -291,6 +309,7 @@ impl Worker {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
             Message::Placed { thread, turn, text, result } => self.placed(thread, turn, &text, result),
+            Message::Round => self.rest(),
             Message::ShutDown => {}
         }
     }
@@ -378,9 +397,10 @@ impl Worker {
 
     fn provider(&mut self, thread: ThreadId, instance: u64, event: ProviderEvent) {
         // A session that was replaced or closed has nothing more to say.
-        if self.sessions.get(&thread).is_none_or(|open| open.instance != instance) {
+        let Some(open) = self.sessions.get_mut(&thread).filter(|open| open.instance == instance) else {
             return;
-        }
+        };
+        open.used = Instant::now();
         if matches!(event, ProviderEvent::Exited { .. }) {
             self.sessions.remove(&thread);
         }
@@ -513,6 +533,27 @@ impl Worker {
         call(open.session.as_mut())
     }
 
+    /// Ends sessions that only take up memory.
+    fn rest(&mut self) {
+        let state = &self.state;
+        let providers = &self.providers;
+        self.sessions.retain(|id, open| {
+            let Some(thread) = state.threads.get(id) else { return true };
+            let resumes = providers.get(&thread.account).is_some_and(|it| it.account().capabilities.resume);
+            let needed = state.active_turn(*id).is_some()
+                || state.requests_of(*id).next().is_some()
+                || open.session.busy()
+                || open.used.elapsed() < REST;
+            // Without the provider's id, the conversation could not go on.
+            if needed || !resumes || thread.native.is_none() {
+                return true;
+            }
+            log::info!("thread {id}: ending the resting session");
+            open.session.kill();
+            false
+        });
+    }
+
     /// The thread's session, opened or continued if necessary.
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
@@ -536,9 +577,10 @@ impl Worker {
             let (events, reports) = mpsc::channel(256);
             let session = provider.open(&spec, events)?;
             tokio::spawn(collect(id, instance, reports, self.inbox.clone()));
-            self.sessions.insert(id, Open { instance, spec, session });
+            self.sessions.insert(id, Open { instance, spec, session, used: Instant::now() });
         }
         let open = self.sessions.get_mut(&id).context("the session did not open")?;
+        open.used = Instant::now();
         Ok(open.session.as_mut())
     }
 }
@@ -573,7 +615,7 @@ async fn collect(
     inbox: mpsc::Sender<Message>,
 ) {
     let mut held: Option<(ItemId, String)> = None;
-    let mut since = tokio::time::Instant::now();
+    let mut since = Instant::now();
     loop {
         let next = match &held {
             Some(_) => tokio::time::timeout_at(since + COLLECT, reports.recv()).await,
@@ -595,7 +637,7 @@ async fn collect(
         match next {
             Ok(Some(ProviderEvent::Append { id, text })) => {
                 held = Some((id, text));
-                since = tokio::time::Instant::now();
+                since = Instant::now();
             }
             Ok(Some(event)) => {
                 if inbox.send(Message::Provider { thread, instance, event }).await.is_err() {
@@ -607,3 +649,6 @@ async fn collect(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

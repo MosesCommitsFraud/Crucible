@@ -172,6 +172,7 @@ pub fn own(profile: &Profile) -> OwnData {
     let database = ["", "-wal", "-shm"].map(|it| file(besides(profile.database(), it)));
     OwnData {
         database: database.into_iter().sum(),
+        backups: crucible_disk::size(&profile.backups()).bytes,
         attachments: crucible_disk::size(&profile.attachments()).bytes,
         folders: crucible_disk::size(&profile.folders()).bytes,
         logs: file(profile.log()) + file(profile.log().with_extension("old.log")),

@@ -23,6 +23,7 @@ use tokio::time::Instant;
 
 use crate::Providers;
 use crate::attachments::Attachments;
+use crate::backups;
 use crate::expiry::{PREFIX, Tidying};
 use crate::logins::Logins;
 use crate::storage::{Owners, own, refused, remember};
@@ -520,7 +521,7 @@ struct Worker {
     measured: Measured,
 }
 
-fn now() -> Time {
+pub fn now() -> Time {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as Time)
 }
 
@@ -1067,7 +1068,9 @@ impl Worker {
             Ok(count) => log::info!("removed {count} old images"),
             Err(error) => log::warn!("old images stay: {error:#}"),
         }
+        let profile = self.profile.clone();
         tokio::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || backups::daily(&profile, now())).await;
             tidying.await;
             engine.clean_unused().await;
             let _ = engine.storage().await;

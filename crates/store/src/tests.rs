@@ -1,7 +1,7 @@
 use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
-use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, search};
+use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, outdated, search};
 
 struct World {
     store: Store,
@@ -152,7 +152,7 @@ fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
     let mut world = World::new(Store::open(&dir.path().join("state.db")).unwrap());
     (0..200).for_each(|_| world.send("a message long enough to fill a few pages of the database"));
     let copy = dir.path().join("copy.db");
-    world.store.backup(&copy).unwrap();
+    back_up(&dir.path().join("state.db"), &copy).unwrap();
     assert_eq!(Store::open(&copy).unwrap().load().unwrap(), world.state);
 
     let mut bytes = std::fs::read(&copy).unwrap();
@@ -161,6 +161,10 @@ fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
     let damaged = dir.path().join("damaged.db");
     std::fs::write(&damaged, bytes).unwrap();
     assert!(Store::open(&damaged).is_err());
+    // A copy of it would be of no use.
+    let next = dir.path().join("next.db");
+    assert!(back_up(&damaged, &next).is_err());
+    assert!(!next.exists() && !next.with_extension("part").exists());
 }
 
 #[test]
@@ -171,7 +175,10 @@ fn an_older_database_is_brought_up_to_date() {
     old.execute_batch(MIGRATIONS[0]).unwrap();
     old.pragma_update(None, "user_version", 1).unwrap();
     drop(old);
+    assert_eq!(outdated(&path).unwrap(), Some(1));
     assert_eq!(Store::open(&path).unwrap().load().unwrap(), State::default());
+    assert_eq!(outdated(&path).unwrap(), None);
+    assert_eq!(outdated(&dir.path().join("none.db")).unwrap(), None);
 }
 
 #[test]

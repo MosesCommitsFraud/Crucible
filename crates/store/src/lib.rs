@@ -28,6 +28,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("the database was written by a newer version (schema {found}, this version knows {known})")]
     Newer { found: usize, known: usize },
+    #[error("file: {0}")]
+    File(#[from] std::io::Error),
     #[error("the database is damaged: {0}")]
     Damaged(String),
     #[error("this command id was already used for something else")]
@@ -205,17 +207,6 @@ impl Store {
         self.of_thread("SELECT data FROM items WHERE thread = ?1 ORDER BY position", thread)
     }
 
-    /// Writes a consistent, checked copy to a new file, also while this store is in use.
-    pub fn backup(&self, path: &Path) -> Result<()> {
-        let mut copy = Connection::open(path)?;
-        rusqlite::backup::Backup::new(&self.db, &mut copy)?.run_to_completion(
-            1000,
-            std::time::Duration::ZERO,
-            None,
-        )?;
-        check(&copy)
-    }
-
     fn all<T: DeserializeOwned>(&self, query: &str) -> Result<Vec<T>> {
         read(self.db.prepare(query)?.query_map([], |row| row.get(0))?)
     }
@@ -223,6 +214,43 @@ impl Store {
     fn of_thread<T: DeserializeOwned>(&self, query: &str, thread: ThreadId) -> Result<Vec<T>> {
         read(self.db.prepare_cached(query)?.query_map([thread.to_string()], |row| row.get(0))?)
     }
+}
+
+/// The schema of the database, if opening it would change that.
+pub fn outdated(path: &Path) -> Result<Option<usize>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let found: usize = reading(path)?.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    Ok((1..MIGRATIONS.len()).contains(&found).then_some(found))
+}
+
+/// Writes a consistent, checked copy to a new file, also while the store is in use. Nobody has to wait for it, and
+/// until it is whole, it has another name.
+pub fn back_up(path: &Path, copy: &Path) -> Result<()> {
+    let part = copy.with_extension("part");
+    let _ = std::fs::remove_file(&part);
+    let written = write_copy(path, &part).and_then(|()| Ok(std::fs::rename(&part, copy)?));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
+fn write_copy(path: &Path, part: &Path) -> Result<()> {
+    let mut copy = Connection::open(part)?;
+    let source = reading(path)?;
+    let pause = std::time::Duration::from_millis(1);
+    rusqlite::backup::Backup::new(&source, &mut copy)?.run_to_completion(1000, pause, None)?;
+    // It is a single file then, which can be moved.
+    copy.pragma_update(None, "journal_mode", "DELETE")?;
+    check(&copy)
+}
+
+fn reading(path: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(db)
 }
 
 /// A message or an answer in which something was found.
@@ -249,8 +277,7 @@ pub fn search(
     if words.is_empty() {
         return Ok((Vec::new(), false));
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    let db = reading(path)?;
     let mut query = db.prepare(
         "SELECT thread, id, data ->> 'text' FROM items
          WHERE data ->> 'kind' IN ('user', 'text') ORDER BY position DESC",

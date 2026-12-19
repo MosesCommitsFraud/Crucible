@@ -180,6 +180,7 @@ texts! {
     worktrees_detail: "Mit ihren Build-Ordnern. Beim Entfernen bleibt der Branch.", "With their build folders. Removing one keeps its branch.";
     own_data: "Daten von Crucible", "Crucible's own data";
     own_database: "Threads und Verlauf", "Threads and their history";
+    own_backups: "Sicherungen davon", "Backups of these";
     own_attachments: "Bilder in Nachrichten", "Images in messages";
     own_folders: "Ordner der Threads ohne Projekt", "Folders of threads without a project";
     own_logs: "Protokolle", "Logs";

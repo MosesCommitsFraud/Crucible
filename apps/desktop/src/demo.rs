@@ -491,7 +491,7 @@ fn build_folders(app: &mut App) {
     });
     let worktrees = worktrees.collect();
     let (database, attachments) = (182_000_000, 24_000_000);
-    let own = OwnData { database, attachments, folders: 3_000_000, logs: 1_200_000 };
+    let own = OwnData { database, backups: 540_000_000, attachments, folders: 3_000_000, logs: 1_200_000 };
     let (at, free) = (Some((app.clock)()), Some(212_000_000_000));
     let measured = Measured { at, folders, worktrees, own, free, tidied, states };
     app.hear(News::Storage(Ok(measured)));

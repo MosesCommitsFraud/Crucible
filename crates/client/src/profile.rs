@@ -33,6 +33,11 @@ impl Profile {
         self.data.join("state.db")
     }
 
+    /// Copies of the database.
+    pub fn backups(&self) -> PathBuf {
+        self.data.join("backups")
+    }
+
     /// Worktrees the daemon made for threads.
     pub fn worktrees(&self) -> PathBuf {
         self.data.join("worktrees")

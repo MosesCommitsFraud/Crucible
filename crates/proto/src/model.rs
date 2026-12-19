@@ -782,6 +782,8 @@ pub struct Worktree {
 #[serde(default)]
 pub struct OwnData {
     pub database: u64,
+    /// Copies of the database.
+    pub backups: u64,
     pub attachments: u64,
     /// The folders of threads without a project.
     pub folders: u64,

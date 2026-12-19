@@ -1,6 +1,7 @@
 //! The Crucible daemon. One engine owns the state; connections and providers only send it messages.
 
 mod attachments;
+mod backups;
 mod clones;
 mod connection;
 mod engine;
@@ -70,6 +71,7 @@ impl Home {
 
 /// Serves clients until one asks for a shutdown or the system does.
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
+    backups::before_upgrade(&home.profile).context("could not back up the database before changing it")?;
     let store = Store::open(&home.profile.database())?;
     let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
     let attachments = Attachments::new(home.profile.attachments());

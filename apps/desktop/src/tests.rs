@@ -222,6 +222,42 @@ fn with_daemon(test: impl FnOnce(&Profile)) {
 }
 
 #[test]
+fn a_new_daemon_takes_over_once_nobody_works() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("wait");
+        window.until(|app| app.thread().is_some() && app.chat.working());
+        assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/outdated")), "it is as new");
+
+        window.rt.state.daemon.version = Some("0.0.0".into());
+        window
+            .wait("the hint", |window| window.rt.elements().iter().any(|it| it.path.ends_with("/outdated")));
+        window.click("/outdated");
+        assert!(window.rt.state.daemon.leaving, "an agent works");
+        assert!(window.rt.state.connection == Connection::Connected);
+        window.click("/actions/stop");
+        window.until(|app| app.connection == Connection::Lost);
+
+        let next = profile.clone();
+        // Ended together with the test, like the first.
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let home = loop {
+                match Home::claim(next.clone()) {
+                    Ok(home) => break home,
+                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
+                }
+            };
+            runtime.block_on(serve(home, Providers::default())).unwrap();
+        });
+        window.until(|app| app.connection == Connection::Connected);
+        assert!(window.rt.state.daemon.version.as_deref() == Some(env!("CARGO_PKG_VERSION")));
+        assert!(window.rt.state.thread().is_some());
+    });
+}
+
+#[test]
 fn a_message_starts_a_thread_and_shows_its_answer() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

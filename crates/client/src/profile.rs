@@ -53,6 +53,11 @@ impl Profile {
         self.data.join("attachments")
     }
 
+    /// The daemon itself, where it can not run from where it was installed.
+    pub fn programs(&self) -> PathBuf {
+        self.data.join("programs")
+    }
+
     pub fn log(&self) -> PathBuf {
         self.data.join("crucibled.log")
     }
@@ -92,7 +97,7 @@ fn local_data(variable: impl Fn(&str) -> Option<PathBuf>, home: Option<PathBuf>)
 }
 
 /// FNV-1a: the same in every build, which the standard library's hasher does not promise.
-fn fingerprint(bytes: &[u8]) -> u64 {
+pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
     bytes
         .iter()
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))

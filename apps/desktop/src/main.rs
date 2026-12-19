@@ -11,6 +11,7 @@ mod branch;
 mod commit;
 mod composer;
 mod confirm;
+mod daemon;
 #[cfg(debug_assertions)]
 mod demo;
 mod files;

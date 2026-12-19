@@ -6,13 +6,22 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result};
 
 use crate::Profile;
+use crate::profile::fingerprint;
 
 /// Starts the daemon that came with this program, on its own: it outlives the program that started it. A second
 /// one for the same profile ends by itself.
 pub fn launch(profile: &Profile) -> Result<()> {
-    let program = program()?;
+    let mut program = program()?;
+    let mounted = std::env::var_os("APPDIR").and_then(|it| PathBuf::from(it).canonicalize().ok());
+    if mounted.is_some_and(|it| program.starts_with(it)) {
+        program = kept(&profile.programs(), &program)?;
+    }
     let (variable, data) = profile.variable();
     let mut command = Command::new(&program);
+    // What the agents start is not part of the AppImage.
+    for name in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
+        command.env_remove(name);
+    }
     command.env(variable, data).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut command);
     let mut child = command.spawn().with_context(|| format!("could not start {}", program.display()))?;
@@ -35,6 +44,26 @@ fn beside(own: &Path, name: &str) -> PathBuf {
     let shared =
         ["share/crucible-desktop", "Resources"].map(|it| around.map(|around| around.join(it).join(name)));
     std::iter::once(near.clone()).chain(shared.into_iter().flatten()).find(|it| it.is_file()).unwrap_or(near)
+}
+
+/// An AppImage is only there as long as its window, and the daemon outlives that. So it runs from a copy, and the
+/// copies of other versions go: one that still runs does not need its file.
+fn kept(folder: &Path, program: &Path) -> Result<PathBuf> {
+    let what = || format!("could not copy {} to {}", program.display(), folder.display());
+    let name = format!("crucibled-{:016x}", fingerprint(&std::fs::read(program).with_context(what)?));
+    let copy = folder.join(&name);
+    std::fs::create_dir_all(folder).with_context(what)?;
+    if !copy.is_file() {
+        // Another window may do the same right now.
+        let part = folder.join(format!("{name}.{}", std::process::id()));
+        std::fs::copy(program, &part).and_then(|_| std::fs::rename(&part, &copy)).with_context(what)?;
+    }
+    for other in std::fs::read_dir(folder).with_context(what)?.flatten() {
+        if !other.file_name().to_string_lossy().starts_with(&name) {
+            let _ = std::fs::remove_file(other.path());
+        }
+    }
+    Ok(copy)
 }
 
 #[cfg(unix)]
@@ -69,5 +98,19 @@ mod tests {
             std::fs::write(&daemon, "").unwrap();
             assert_eq!(beside(&own, "crucibled"), daemon);
         }
+    }
+
+    #[test]
+    fn a_daemon_that_goes_with_its_window_is_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mounted, folder) = (dir.path().join("crucibled"), dir.path().join("programs"));
+        std::fs::write(&mounted, "one").unwrap();
+        let first = kept(&folder, &mounted).unwrap();
+        assert_eq!(kept(&folder, &mounted).unwrap(), first);
+        std::fs::write(&mounted, "two").unwrap();
+        let second = kept(&folder, &mounted).unwrap();
+        std::fs::remove_file(&mounted).unwrap();
+        assert_eq!(std::fs::read_to_string(&second).unwrap(), "two");
+        assert!(!first.exists());
     }
 }

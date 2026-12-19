@@ -185,6 +185,9 @@ texts! {
     trust_yes: "Ordner vertrauen", "Trust this folder";
     no_agent: "Es ist kein Agent bereit.", "No agent is ready.";
 
+    start_new: "Neue Version starten", "Start the new version";
+    starts_new: "Startet neu, sobald kein Agent arbeitet", "Restarts once no agent is working";
+    start_new_why: "Im Hintergrund läuft noch die alte Version. Offene Terminals werden beim Neustart beendet.", "The old version still runs in the background. Open terminals end with the restart.";
     connecting: "Verbindung zum Daemon wird hergestellt", "Connecting to the daemon";
     disconnected: "Verbindung getrennt, neuer Versuch läuft", "Connection lost, trying again";
 

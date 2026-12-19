@@ -104,6 +104,8 @@ enum Wish {
     Programs,
     Clones,
     StopClone(ProjectId),
+    /// Ends the daemon. The one that came with this window takes over.
+    Replace,
     /// With an address, as a copy of what is there.
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
@@ -238,6 +240,10 @@ impl Link {
         self.wish(Wish::MakeProject(project, None, folder));
     }
 
+    pub fn replace_daemon(&self) {
+        self.wish(Wish::Replace);
+    }
+
     pub fn stop_clone(&self, project: ProjectId) {
         self.wish(Wish::StopClone(project));
     }
@@ -310,13 +316,16 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
     let (commands, queue) = mpsc::unbounded_channel();
     tokio::spawn(run_in_order(client.clone(), queue, report.clone()));
     let mut connected = false;
+    // The old one may take a while to leave.
+    let mut replacing = false;
     loop {
         tokio::select! {
             update = updates.recv() => {
                 let Some(update) = update else { return };
                 let lost = matches!(update, Update::Disconnected { .. });
+                replacing &= lost;
                 report(update.into());
-                if lost && connected {
+                if lost && (connected || replacing) {
                     start_daemon(&profile, launch, &report);
                 }
                 connected = !lost;
@@ -392,6 +401,10 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Clones { clones } => Some(News::Clones(clones)),
                     _ => None,
                 }),
+                Some(Wish::Replace) => {
+                    replacing = true;
+                    ask(&client, Call::Shutdown, &report, |_| None);
+                }
                 Some(Wish::StopClone(project)) => {
                     ask(&client, Call::StopClone { project }, &report, |_| None);
                 }

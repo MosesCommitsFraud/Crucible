@@ -21,8 +21,8 @@ impl Profile {
         if let Some(data) = std::env::var_os(DATA).filter(|it| !it.is_empty()) {
             return Ok(Self::new(std::path::absolute(data)?));
         }
-        let base = dirs::data_local_dir().context("this system has no folder for application data")?;
-        Ok(Self::new(base.join("Crucible")))
+        let base = local_data(|name| std::env::var_os(name).map(PathBuf::from), std::env::home_dir());
+        Ok(Self::new(base.context("this system has no folder for application data")?.join("Crucible")))
     }
 
     pub fn data(&self) -> &Path {
@@ -57,9 +57,44 @@ impl Profile {
     }
 }
 
+/// The user's folder for data that stays on this computer.
+fn local_data(variable: impl Fn(&str) -> Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    // A relative path would depend on where the program was started.
+    let set = |name| variable(name).filter(|path| path.is_absolute());
+    let home = home.filter(|path| path.is_absolute());
+    if cfg!(windows) {
+        set("LOCALAPPDATA").or_else(|| Some(home?.join("AppData").join("Local")))
+    } else if cfg!(target_os = "macos") {
+        Some(home?.join("Library").join("Application Support"))
+    } else {
+        set("XDG_DATA_HOME").or_else(|| Some(home?.join(".local").join("share")))
+    }
+}
+
 /// FNV-1a: the same in every build, which the standard library's hasher does not promise.
 fn fingerprint(bytes: &[u8]) -> u64 {
     bytes
         .iter()
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_data_folder_is_absolute_or_missing() {
+        let home = std::env::temp_dir();
+        assert!(local_data(|_| None, Some(home.clone())).unwrap().starts_with(&home));
+        assert!(local_data(|_| Some("relative".into()), Some(home.clone())).unwrap().starts_with(&home));
+        assert_eq!(local_data(|_| None, Some("relative".into())), None);
+        assert_eq!(local_data(|_| None, None), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_pipe_name_ignores_case_as_windows_paths_do() {
+        assert_eq!(Profile::new("C:\\Data").endpoint(), Profile::new("c:\\data").endpoint());
+        assert_ne!(Profile::new("C:\\Data").endpoint(), Profile::new("C:\\Other").endpoint());
+    }
 }

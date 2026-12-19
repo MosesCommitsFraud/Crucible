@@ -17,7 +17,6 @@ crucible-client = { path = "crates/client" }
 crucible-core = { path = "crates/core" }
 crucible-proto = { path = "crates/proto" }
 crucible-store = { path = "crates/store" }
-dirs = "7"
 log = { version = "0.4", features = ["std"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }

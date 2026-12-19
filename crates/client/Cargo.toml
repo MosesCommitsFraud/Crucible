@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 crucible-proto.workspace = true
-dirs.workspace = true
 log.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

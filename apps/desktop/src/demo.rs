@@ -63,6 +63,10 @@ pub const SCENES: &[Scene] = &[
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });
         app.pick(&mut Tx::default());
     }),
+    ("worktree", |app| {
+        overview(app);
+        app.apart = true;
+    }),
     ("palette", |app| {
         overview(app);
         app.toggle_palette(&mut Tx::default());
@@ -156,6 +160,7 @@ fn overview(app: &mut App) {
         turn(threads[4].id, TurnState::Failed),
     ];
     app.project = Some(projects[0].id);
+    app.repositories.insert(projects[0].id, Some(Repository { branch: Some("main".into()) }));
     app.hear(News::from(Update::Snapshot {
         seq: 0,
         overview: Overview { projects, threads, turns, requests: Vec::new() },

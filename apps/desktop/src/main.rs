@@ -1,6 +1,7 @@
 //! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
 
 mod app;
+mod branch;
 mod composer;
 #[cfg(debug_assertions)]
 mod demo;

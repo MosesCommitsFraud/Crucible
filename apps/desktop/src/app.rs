@@ -8,12 +8,13 @@ use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
 use crucible_proto::{
-    Account, Answer, Command, Conversation, Delivery, Event, Mode, Project, ProjectId, RequestId, Thread,
-    ThreadId, ThreadState, Time, TurnId,
+    Account, Answer, Command, Conversation, Delivery, Event, Mode, Project, ProjectId, Repository, RequestId,
+    Thread, ThreadId, ThreadState, Time, TurnId,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{MenuState, SelectState};
 
+use crate::branch;
 use crate::link::{Link, News};
 use crate::memory::{Kept, Memory};
 use crate::overview::{self, Grouping};
@@ -78,6 +79,11 @@ pub struct App {
     /// Where a new thread will work.
     pub project: Option<ProjectId>,
     pub account: Option<String>,
+    /// Whether it gets a worktree and a branch of its own.
+    pub apart: bool,
+    pub spots: SelectState,
+    /// What is known about the projects' folders. A folder without Git is `None`.
+    pub repositories: HashMap<ProjectId, Option<Repository>>,
     /// What a new thread starts with.
     pub setup: Setup,
     pub modes: MenuState,
@@ -106,6 +112,9 @@ impl App {
             blank: TextEdit::new(""),
             project: None,
             account: None,
+            apart: false,
+            spots: SelectState::default(),
+            repositories: HashMap::new(),
             setup: Setup::default(),
             modes: MenuState::new(),
             places: SelectState::default(),
@@ -172,6 +181,9 @@ impl App {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             News::Accounts(accounts) => self.accounts = accounts,
+            News::Repository(project, repository) => {
+                self.repositories.insert(project, repository);
+            }
             News::Problem(problem) => self.problem = Some(problem),
         }
     }
@@ -189,11 +201,15 @@ impl App {
                 }
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
+                self.look_at_project();
             }
             Update::Resumed => self.connection = Connection::Connected,
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
                 self.state.apply(&event);
+                if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
+                    self.look_at_project();
+                }
                 if let Some(loading) = &mut self.loading {
                     loading.missed.push((seq, event));
                 } else {
@@ -247,6 +263,24 @@ impl App {
         self.open = None;
         self.loading = None;
         self.chat.clear();
+        self.look_at_project();
+    }
+
+    pub fn choose_project(&mut self, project: ProjectId) {
+        self.project = Some(project);
+        self.look_at_project();
+    }
+
+    /// Asks again each time, because branches change outside of Crucible.
+    fn look_at_project(&self) {
+        if let (None, Some(project), Some(link)) = (self.open, self.project(), &self.link) {
+            link.repository(project);
+        }
+    }
+
+    /// The repository a new thread can branch off from.
+    pub fn repository(&self) -> Option<&Repository> {
+        self.repositories.get(&self.project()?)?.as_ref()
     }
 
     pub fn draft(&self) -> &TextEdit {
@@ -310,7 +344,7 @@ impl App {
         let text = self.draft().text.trim().to_owned();
         let thread = match self.open {
             Some(thread) => thread,
-            None => match self.create() {
+            None => match self.create(&text) {
                 Some(thread) => thread,
                 None => return,
             },
@@ -326,7 +360,7 @@ impl App {
         }
     }
 
-    fn create(&self) -> Option<ThreadId> {
+    fn create(&self, text: &str) -> Option<ThreadId> {
         let project = self.project()?;
         let id = ThreadId::new();
         self.run(Command::CreateThread {
@@ -337,7 +371,7 @@ impl App {
             model: self.setup.model.clone(),
             effort: self.setup.effort.clone(),
             mode: self.setup.mode,
-            branch: None,
+            branch: (self.apart && self.repository().is_some()).then(|| branch::name(text, id)),
         });
         Some(id)
     }

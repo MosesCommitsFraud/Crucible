@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
-use crucible_proto::{Account, Call, Command, Conversation, Reply, ThreadId};
+use crucible_proto::{Account, Call, Command, Conversation, ProjectId, Reply, Repository, ThreadId};
 use tokio::sync::mpsc;
 
 /// What the window hears from the daemon.
@@ -12,6 +12,7 @@ pub enum News {
     Update(Box<Update>),
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
+    Repository(ProjectId, Option<Repository>),
     /// Something the user asked for did not work.
     Problem(String),
 }
@@ -26,6 +27,7 @@ enum Wish {
     Run(Command),
     Open(ThreadId),
     Accounts,
+    Repository(ProjectId),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -60,6 +62,10 @@ impl Link {
 
     pub fn accounts(&self) {
         self.wish(Wish::Accounts);
+    }
+
+    pub fn repository(&self, project: ProjectId) {
+        self.wish(Wish::Repository(project));
     }
 
     fn wish(&self, wish: Wish) {
@@ -98,6 +104,15 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
                     _ => None,
                 }),
+                Some(Wish::Repository(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without an answer, for example because Git is missing, the project is only a folder.
+                        if let Ok(Reply::Repository { repository }) = client.call(Call::Repository { project }).await {
+                            report(News::Repository(project, repository));
+                        }
+                    });
+                }
             },
         }
     }

@@ -564,3 +564,59 @@ fn the_palette_opens_threads_and_runs_actions() {
     window.press(Key::Escape);
     assert!(window.rt.state.palette.is_none());
 }
+
+#[test]
+fn branches_are_named_after_the_message() {
+    let name = |message: &str| {
+        let id = ThreadId::new();
+        let name = crate::branch::name(message, id);
+        let (name, end) = name.rsplit_once(['-', '/']).map(|it| (it.0.to_owned(), it.1.to_owned())).unwrap();
+        assert!(id.to_string().ends_with(&end) && end.len() == 6, "{end}");
+        name
+    };
+    assert_eq!(name("Prüfe die Größe!\nBitte bald"), "crucible/pruefe-die-groesse");
+    assert_eq!(name("  ../.. --force ~^: @{x}  "), "crucible/force-x");
+    assert_eq!(name("直して"), "crucible");
+    assert_eq!(
+        name("one two three four five six seven eight nine ten"),
+        "crucible/one-two-three-four-five-six-seven-eight"
+    );
+    assert_eq!(name(&"x".repeat(90)).len(), "crucible/".len() + 40);
+}
+
+fn git(folder: &Path, arguments: &[&str]) -> String {
+    let identity =
+        ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(identity)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_new_thread_can_work_in_a_worktree_of_its_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some_and(|it| it.branch.as_deref() == Some("main")));
+        window.rt.state.apart = true;
+        window.send("say done");
+        window.until(|app| {
+            app.open.is_some() && app.thread().is_some_and(|it| it.unread || !it.title.is_empty())
+        });
+        window.until(|app| !app.chat.working());
+        let thread = window.rt.state.thread().unwrap().clone();
+        let branch = thread.branch.unwrap();
+        assert!(branch.starts_with("crucible/say-done-"), "{branch}");
+        assert_eq!(git(Path::new(&thread.workdir), &["branch", "--show-current"]), branch);
+        assert_eq!(git(folder.path(), &["branch", "--show-current"]), "main");
+        assert_eq!(window.rt.state.problem, None);
+    });
+}

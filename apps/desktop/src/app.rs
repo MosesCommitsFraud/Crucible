@@ -218,6 +218,8 @@ pub struct App {
     pub repositories: HashMap<ProjectId, Option<Repository>>,
     /// What a new thread starts with.
     pub setup: Setup,
+    /// What the window's own buttons take at the right, where a still imitates another system.
+    pub buttons: Option<f32>,
     pub modes: MenuState,
     pub efforts: MenuState,
     pub places: ComboboxState,
@@ -315,6 +317,7 @@ impl App {
             bases: ComboboxState::default(),
             repositories: HashMap::new(),
             setup: Setup::default(),
+            buttons: None,
             modes: MenuState::new(),
             efforts: MenuState::new(),
             places: ComboboxState::default(),

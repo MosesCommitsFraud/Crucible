@@ -176,7 +176,13 @@ impl<'a> Scratch<'a> {
         let dir = tempfile::tempdir().context("could not make a temporary folder")?;
         let index = dir.path().join("index");
         if original.exists() {
-            std::fs::copy(&original, &index).context("could not copy Git's index")?;
+            let copied = || {
+                let modified = std::fs::metadata(&original)?.modified()?;
+                std::fs::copy(&original, &index)?;
+                // Git only looks into a file that changed in the same second if the index is not newer than that.
+                std::fs::File::options().write(true).open(&index)?.set_modified(modified)
+            };
+            copied().context("could not copy Git's index")?;
         }
         Ok(Self { folder, index, objects: None, _dir: dir })
     }

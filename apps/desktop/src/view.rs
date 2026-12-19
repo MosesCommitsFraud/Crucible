@@ -36,7 +36,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(look.theme.frame)
         .motion(Spring::new(0.22, 0.0))
-        .child(sidebar::sidebar(app, &look, lights))
+        .child(sidebar::sidebar(app, &look, lights, &mut layer))
         .child(
             row()
                 .key("inset")

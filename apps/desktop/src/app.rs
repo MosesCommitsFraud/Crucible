@@ -1,19 +1,21 @@
 //! What the window knows and what the user can do in it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
 use crucible_proto::{
     Account, Answer, Command, Conversation, Delivery, Event, Mode, Project, ProjectId, RequestId, Thread,
-    ThreadId, TurnId,
+    ThreadId, ThreadState, Time, TurnId,
 };
-use rune::{TextEdit, Tx};
-use rune_kit::SelectState;
+use rune::{PointerPress, TextEdit, Tx};
+use rune_kit::{MenuState, SelectState};
 
 use crate::link::{Link, News};
+use crate::overview::{self, Grouping};
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -28,7 +30,28 @@ struct Loading {
     missed: Vec<(u64, Event)>,
 }
 
+/// What the sidebar looks like, apart from what the daemon knows.
+#[derive(Default)]
+pub struct Sidebar {
+    pub search: TextEdit,
+    pub grouping: Grouping,
+    pub filter: MenuState,
+    /// Projects that show only how many threads they have.
+    pub closed: HashSet<ProjectId>,
+    pub snoozed: bool,
+    pub settled: bool,
+    /// The thread whose menu is open, and where.
+    pub menu: Option<(ThreadId, PointerPress)>,
+    pub renaming: Option<(ThreadId, TextEdit)>,
+    /// The thread that was archived last, and what it was before.
+    pub archived: Option<(ThreadId, ThreadState)>,
+}
+
 pub struct App {
+    /// When the window was last brought up to date.
+    pub now: Time,
+    pub clock: fn() -> Time,
+    pub list: Sidebar,
     pub link: Option<Link>,
     pub connection: Connection,
     pub state: State,
@@ -54,6 +77,9 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         Self {
+            now: clock(),
+            clock,
+            list: Sidebar::default(),
             link: None,
             connection: Connection::Connecting,
             state: State::default(),
@@ -72,6 +98,18 @@ impl App {
             sidebar: true,
             problem: None,
         }
+    }
+
+    /// Keeps the times in the sidebar right, and says whether one changed.
+    pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
+        let now = (self.clock)();
+        let pace = if overview::working(self).next().is_some() { 1000 } else { 60_000 };
+        let due = now / pace != self.now / pace;
+        if due {
+            self.now = now;
+        }
+        tx.wake_after(Duration::from_millis(pace - now % pace));
+        due
     }
 
     pub fn hear(&mut self, news: News) {
@@ -294,9 +332,53 @@ impl App {
         self.project = Some(id);
     }
 
+    pub fn pin(&mut self, thread: ThreadId) {
+        if let Some(pinned) = self.state.threads.get(&thread).map(|it| it.pinned) {
+            self.run(Command::Pin { thread, pinned: !pinned });
+        }
+    }
+
+    /// Out of sight for a while, or back if there is no time.
+    pub fn snooze(&mut self, thread: ThreadId, time: Option<Duration>) {
+        let until = time.map(|it| (self.clock)() + it.as_millis() as Time);
+        self.run(Command::Snooze { thread, until });
+    }
+
+    pub fn settle(&mut self, thread: ThreadId, settled: bool) {
+        let state = if settled { ThreadState::Settled } else { ThreadState::Active };
+        self.run(Command::SetState { thread, state });
+    }
+
+    pub fn archive(&mut self, thread: ThreadId) {
+        let Some(before) = self.state.threads.get(&thread).map(|it| it.state) else { return };
+        self.run(Command::SetState { thread, state: ThreadState::Archived });
+        self.list.archived = Some((thread, before));
+        if self.open == Some(thread) {
+            self.new_thread(None);
+        }
+    }
+
+    pub fn unarchive(&mut self) {
+        if let Some((thread, state)) = self.list.archived.take() {
+            self.run(Command::SetState { thread, state });
+        }
+    }
+
+    pub fn rename(&mut self) {
+        if let Some((thread, title)) = self.list.renaming.take()
+            && !title.text.trim().is_empty()
+        {
+            self.run(Command::Rename { thread, title: title.text.trim().to_owned() });
+        }
+    }
+
     fn run(&self, command: Command) {
         if let Some(link) = &self.link {
             link.run(command);
         }
     }
+}
+
+fn clock() -> Time {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |it| it.as_millis() as Time)
 }

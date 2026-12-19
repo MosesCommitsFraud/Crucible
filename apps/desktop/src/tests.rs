@@ -15,6 +15,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
 use crate::app::{App, Connection};
 use crate::link::{Link, News};
+use crate::overview::{self, Grouping, Shelf, Status};
 use crate::{demo, window};
 
 const SIZE: (f32, f32) = (1280.0, 820.0);
@@ -102,13 +103,24 @@ impl Window {
     }
 
     fn send(&mut self, text: &str) {
-        self.click("/input");
+        self.click("/composer/box/input");
         self.rt.key(KeyEvent::from(Key::Text(text.into())));
         self.frame();
         assert_eq!(self.rt.state.draft().text, text);
         self.rt.key(KeyEvent::from(Key::Enter));
         self.frame();
     }
+}
+
+/// The state of a scene, without a window.
+fn scene(name: &str) -> App {
+    let mut app = App::new();
+    demo::SCENES.iter().find(|it| it.0 == name).unwrap().1(&mut app);
+    app
+}
+
+fn titled<'a>(app: &'a App, title: &str) -> &'a Thread {
+    app.state.threads.values().find(|it| it.title.starts_with(title)).unwrap()
 }
 
 /// Runs a daemon while `test` does its work, and ends it afterwards.
@@ -227,8 +239,7 @@ fn the_sidebar_collapses_to_icons() {
 
 #[test]
 fn drafts_stay_with_their_thread() {
-    let mut app = App::new();
-    demo::SCENES.iter().find(|it| it.0 == "new").unwrap().1(&mut app);
+    let mut app = scene("new");
     let threads: Vec<_> = app.state.threads.keys().copied().take(2).collect();
     *app.draft_mut() = TextEdit::new("for a new thread");
     app.open(threads[0]);
@@ -244,8 +255,7 @@ fn drafts_stay_with_their_thread() {
 
 #[test]
 fn events_that_arrive_while_a_conversation_loads_are_kept() {
-    let mut app = App::new();
-    demo::SCENES.iter().find(|it| it.0 == "new").unwrap().1(&mut app);
+    let mut app = scene("new");
     let thread = *app.state.threads.keys().next().unwrap();
     let turn =
         |state| Turn { id: TurnId::new(), thread, state, started: 0, ended: None, usage: None, error: None };
@@ -257,4 +267,111 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
     assert!(!app.chat.working());
     app.hear(News::Conversation(thread, Conversation { seq: 6, turns: vec![old], items: Vec::new() }));
     assert!(app.chat.working());
+}
+
+#[test]
+fn a_thread_has_one_state() {
+    let app = scene("by-status");
+    let status = |title| overview::status(&app, titled(&app, title));
+    assert_eq!(status("Pufferung"), Status::Permission);
+    assert_eq!(status("Kontaktformular"), Status::Failed);
+    assert!(matches!(status("Startseite"), Status::Working(_)));
+    assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
+    let titles = overview::by_status(&app)
+        .map(|it| it.iter().map(|it| it.title.split(' ').next().unwrap()).collect::<Vec<_>>());
+    assert_eq!(titles[0], ["Pufferung", "Kontaktformular"]);
+    assert_eq!(titles[1], ["Startseite"]);
+    assert_eq!(titles[2], ["Seitenleiste", "Abhängigkeiten"]);
+}
+
+#[test]
+fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
+    let mut app = scene("new");
+    let id = titled(&app, "Schriften").id;
+    let shelf = |app: &App| overview::shelf(app, &app.state.threads[&id]);
+    assert!(shelf(&app) == Shelf::Snoozed);
+    let now = app.now;
+    app.now += 600 * 60_000;
+    assert!(shelf(&app) == Shelf::Active);
+    app.now = now;
+    let turn = Turn {
+        id: TurnId::new(),
+        thread: id,
+        state: TurnState::Running,
+        started: now,
+        ended: None,
+        usage: None,
+        error: None,
+    };
+    app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));
+    assert!(shelf(&app) == Shelf::Active);
+}
+
+#[test]
+fn search_looks_at_title_project_and_branch() {
+    let app = scene("new");
+    let count = |search| overview::found(&app, search).len();
+    assert_eq!(count("WEBSITE"), 3);
+    assert_eq!(count("crucible logger"), 1);
+    assert_eq!(count("flush"), 1);
+    assert_eq!(count("nothing like this"), 0);
+}
+
+#[test]
+fn times_are_shown_in_their_largest_unit() {
+    let span = |seconds: u64| overview::span(1000, 1000 + seconds * 1000);
+    assert_eq!(span(59), None);
+    assert_eq!(span(60).unwrap(), "1 min");
+    assert_eq!(span(7300).unwrap(), "2 h");
+    assert_eq!(span(200_000).unwrap(), "2 d");
+    assert_eq!(overview::span(5000, 0), None);
+}
+
+#[test]
+fn a_thread_is_renamed_put_away_and_brought_back() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say Hello");
+        window.until(|app| {
+            app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
+        });
+        let id = window.rt.state.open.unwrap();
+        let more = format!("/{id}/text/top/state/actions/more");
+
+        window.click(&more);
+        window.rt.settle_all();
+        window.click("/rename");
+        window.rt.settle_all();
+        window.frame();
+        window.rt.key(KeyEvent::from(Key::Text(" again".into())));
+        window.frame();
+        window.rt.key(KeyEvent::from(Key::Enter));
+        window.until(|app| app.state.threads[&id].title == "say Hello again");
+
+        window.click(&more.replace("more", "settle"));
+        window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
+        assert!(!window.rt.state.list.settled);
+        window.click("/settled/heading");
+        window.click(&more);
+        window.rt.settle_all();
+        window.click("/archive");
+        window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
+        assert_eq!(window.rt.state.open, None);
+        window.click("/archived/undo");
+        window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn the_filter_changes_the_groups() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/needs-you/heading")));
+    window.click("/filter-trigger");
+    window.rt.settle_all();
+    window.click("/by-status");
+    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+    window.frame();
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/works/heading")));
 }

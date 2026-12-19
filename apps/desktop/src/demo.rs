@@ -2,10 +2,11 @@
 
 use crucible_client::Update;
 use crucible_proto::*;
-use rune::TextEdit;
+use rune::{PointerPress, TextEdit};
 
 use crate::app::{App, Connection};
 use crate::link::News;
+use crate::overview::Grouping;
 
 type Scene = (&'static str, fn(&mut App));
 
@@ -14,15 +15,7 @@ pub const SCENES: &[Scene] = &[
     ("working", |app| conversation(app, TurnState::Running)),
     ("permission", |app| {
         conversation(app, TurnState::Waiting);
-        request(
-            app,
-            RequestKind::Permission {
-                tool: "Bash".into(),
-                class: ToolClass::Command,
-                title: "cargo test --workspace --locked".into(),
-                input: Default::default(),
-            },
-        );
+        approval(app);
     }),
     ("question", |app| {
         conversation(app, TurnState::Waiting);
@@ -54,9 +47,41 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("new", overview),
+    ("by-status", |app| {
+        conversation(app, TurnState::Waiting);
+        approval(app);
+        app.list.grouping = Grouping::Status;
+        app.list.snoozed = true;
+        app.list.settled = true;
+    }),
+    ("search", |app| {
+        conversation(app, TurnState::Finished);
+        app.list.search = TextEdit::new("web");
+    }),
+    ("thread-menu", |app| {
+        conversation(app, TurnState::Finished);
+        app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
+    }),
 ];
 
+const NOW: Time = 1_800_000_000_000;
+const MINUTE: Time = 60_000;
+
+fn approval(app: &mut App) {
+    request(
+        app,
+        RequestKind::Permission {
+            tool: "Bash".into(),
+            class: ToolClass::Command,
+            title: "cargo test --workspace --locked".into(),
+            input: Default::default(),
+        },
+    );
+}
+
 fn overview(app: &mut App) {
+    app.clock = || NOW;
+    app.now = NOW;
     app.connection = Connection::Connected;
     let project = |name: &str| Project {
         id: ProjectId::new(),
@@ -65,7 +90,7 @@ fn overview(app: &mut App) {
         trusted: true,
     };
     let projects = vec![project("crucible"), project("website")];
-    let thread = |project: &Project, title: &str, unread| Thread {
+    let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {
         id: ThreadId::new(),
         project: Some(project.id),
         title: title.into(),
@@ -74,25 +99,37 @@ fn overview(app: &mut App) {
         effort: None,
         mode: Mode::Supervised,
         workdir: project.root.clone(),
-        branch: None,
+        branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
         state: ThreadState::Active,
         pinned: false,
         snoozed_until: None,
-        unread,
+        unread: false,
         queue: Vec::new(),
         native: None,
         generation: 1,
         created: 0,
-        updated: 0,
+        updated: NOW - minutes * MINUTE,
     };
+    let (crucible, website) = (&projects[0], &projects[1]);
     let threads = vec![
-        thread(&projects[0], "Pufferung im Logger prüfen", false),
-        thread(&projects[0], "Seitenleiste lässt sich nicht verschieben", true),
-        thread(&projects[0], "Abhängigkeiten aktualisieren", false),
-        thread(&projects[1], "Startseite für Mobilgeräte anpassen", false),
-        thread(&projects[1], "Kontaktformular", false),
+        Thread { pinned: true, ..thread(crucible, "Pufferung im Logger prüfen", "fix/logger-flush", 4) },
+        Thread {
+            unread: true,
+            ..thread(crucible, "Seitenleiste lässt sich nicht verschieben", "ui/sidebar", 38)
+        },
+        thread(crucible, "Abhängigkeiten aktualisieren", "", 190),
+        thread(website, "Startseite für Mobilgeräte anpassen", "mobile", 3),
+        thread(website, "Kontaktformular", "", 2_900),
+        Thread {
+            snoozed_until: Some(NOW + 600 * MINUTE),
+            ..thread(website, "Schriften selbst ausliefern", "", 1_500)
+        },
+        Thread { state: ThreadState::Settled, ..thread(crucible, "Lizenzprüfung in der CI", "", 4_400) },
     ];
-    let turns = vec![turn(threads[3].id, TurnState::Running)];
+    let turns = vec![
+        Turn { started: NOW - 3 * MINUTE, ..turn(threads[3].id, TurnState::Running) },
+        turn(threads[4].id, TurnState::Failed),
+    ];
     app.project = Some(projects[0].id);
     app.hear(News::from(Update::Snapshot {
         seq: 0,
@@ -114,7 +151,7 @@ fn overview(app: &mut App) {
 }
 
 fn turn(thread: ThreadId, state: TurnState) -> Turn {
-    Turn { id: TurnId::new(), thread, state, started: 0, ended: None, usage: None, error: None }
+    Turn { id: TurnId::new(), thread, state, started: NOW - MINUTE, ended: None, usage: None, error: None }
 }
 
 fn conversation(app: &mut App, state: TurnState) {

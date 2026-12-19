@@ -18,7 +18,7 @@ use crucible_proto::{
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
-use rune_kit::{ComboboxState, MenuState, SelectState};
+use rune_kit::{ComboboxState, MenuState};
 
 use crate::actions::Editing;
 use crate::agents::Agents;
@@ -214,12 +214,12 @@ pub struct App {
     /// The branch that one starts at, if not at what the project is on.
     pub base: Option<String>,
     pub bases: ComboboxState,
-    pub spots: SelectState,
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
     /// What a new thread starts with.
     pub setup: Setup,
     pub modes: MenuState,
+    pub efforts: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
     pub listed: Listed,
@@ -313,10 +313,10 @@ impl App {
             base: None,
             origin: None,
             bases: ComboboxState::default(),
-            spots: SelectState::default(),
             repositories: HashMap::new(),
             setup: Setup::default(),
             modes: MenuState::new(),
+            efforts: MenuState::new(),
             places: ComboboxState::default(),
             listed: Listed::default(),
             picker: None,

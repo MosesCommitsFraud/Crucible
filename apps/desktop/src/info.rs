@@ -2,7 +2,7 @@
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
 use crucible_chat::{Agent, Mark, Todo, duration};
-use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, panel, working};
+use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, working};
 use crucible_proto::{Background, Context, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -22,8 +22,8 @@ pub fn column(app: &App, look: &Look) -> El {
         .key("info")
         .w(size::INFO)
         .h_full()
-        .px(14.0)
-        .pt(14.0)
+        .px(10.0)
+        .pt(8.0)
         .pb(24.0)
         .scroll(ScrollSpec::default())
         .role("complementary")
@@ -77,10 +77,10 @@ fn sections(app: &App, look: &Look) -> El {
         }),
         files(app, look).map(|it| it.key("changed")),
     ];
-    col().key("sections").w_full().gap(18.0).children(parts.into_iter().flatten())
+    col().key("sections").w_full().gap(20.0).children(parts.into_iter().flatten())
 }
 
-/// Lines on a surface of their own, below what they are about.
+/// Lines below what they are about.
 fn group(name: &str, count: &str, lines: Vec<El>, look: &Look) -> El {
     let word = |it: &str, font| text(it.to_owned()).font(font).color(look.theme.muted);
     let heading = row()
@@ -92,7 +92,7 @@ fn group(name: &str, count: &str, lines: Vec<El>, look: &Look) -> El {
         .child(word(name, font::SMALL_MEDIUM).key("name"))
         .child(spacer())
         .child(word(count, font::SMALL).key("count"));
-    col().w_full().gap(6.0).child(heading).child(panel(look, lines).key("lines").padding(4.0))
+    col().w_full().gap(4.0).child(heading).child(col().key("lines").w_full().children(lines))
 }
 
 /// Who works here, with which model, and how full its memory of the conversation is.

@@ -142,26 +142,23 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
     let place = app.thread().and_then(|it| app.state.projects.get(&it.project?));
     // It leads to the page of the project.
-    let place = place.filter(|_| width >= size::CHAT_TIGHT).map(|it| {
+    let place = place.map(|it| {
         let id = it.id;
         row()
             .key("place")
-            .h(24.0)
-            .px(4.0)
-            .ml(-4.0)
-            .center_y()
+            .size(26.0, 26.0)
+            .ml(-5.0)
+            .center()
             .radius(6.0)
             .hover_fill(theme.raised)
             .cursor(Cursor::Pointer)
             .role("button")
             .label(it.name.clone())
+            .help(it.name.clone())
             .focusable(true)
-            .gap(8.0)
-            .child(emblem(app, it, look, 18.0))
-            .child(text(it.name.clone()).font(font::UI).color(theme.muted).truncate().max_w(200.0))
+            .child(emblem(app, it, look, 16.0))
             .on_press(move |app: &mut App| app.new_thread(Some(id)))
     });
-    let way = place.is_some().then(|| icon(&icons::CHEVRON_RIGHT, 14.0).color(theme.muted).a11y_hidden());
     // The window's own buttons reach over the collapsed sidebar into the card.
     let start = (lights - size::RAIL).max(0.0) + 16.0;
     row()
@@ -170,11 +167,10 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
         .h(size::HEADER)
         .pl(start)
         .pr(16.0)
-        .gap(8.0)
+        .gap(5.0)
         .center_y()
         .window_drag()
         .children(place)
-        .children(way)
         .child(
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )

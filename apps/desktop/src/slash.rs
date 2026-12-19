@@ -23,6 +23,7 @@ pub struct Slash {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Offer {
     Model,
+    Effort,
     Mode,
     Worktree,
     Compact,
@@ -31,13 +32,14 @@ pub enum Offer {
 }
 
 impl Offer {
-    const ALL: [Self; 4] = [Self::Model, Self::Mode, Self::Worktree, Self::Compact];
+    const ALL: [Self; 5] = [Self::Model, Self::Effort, Self::Mode, Self::Worktree, Self::Compact];
 
     /// Works in every language.
     fn english(self) -> &'static str {
         match self {
             Self::Skill(_) => "",
             Self::Model => "model",
+            Self::Effort => "effort",
             Self::Mode => "permissions",
             Self::Worktree => "worktree",
             Self::Compact => "compact",
@@ -50,6 +52,7 @@ impl Offer {
                 return app.known_skills().get(index).map_or_else(String::new, |it| it.text.clone());
             }
             Self::Model => texts.slash_model,
+            Self::Effort => texts.slash_effort,
             Self::Mode => texts.slash_mode,
             Self::Worktree => texts.slash_worktree,
             Self::Compact => texts.slash_compact,
@@ -61,6 +64,7 @@ impl Offer {
         let detail = match self {
             Self::Skill(index) => app.known_skills().get(index).map_or("", |it| it.detail.trim()),
             Self::Model => texts.slash_model_detail,
+            Self::Effort => texts.slash_effort_detail,
             Self::Mode => texts.slash_mode_detail,
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
@@ -109,6 +113,7 @@ impl App {
     fn has(&self, offer: Offer) -> bool {
         match offer {
             Offer::Model => self.account().is_some_and(|it| !it.models.is_empty()),
+            Offer::Effort => self.account().is_some_and(|it| !it.capabilities.efforts.is_empty()),
             Offer::Mode => self.account().is_some(),
             Offer::Worktree => self.open.is_some_and(|it| self.can_move_thread(it)),
             Offer::Skill(index) => index < self.known_skills().len(),
@@ -157,6 +162,7 @@ impl App {
         self.slash = Slash::default();
         match (offer, self.open) {
             (Offer::Model, _) => self.pick(tx),
+            (Offer::Effort, _) => self.efforts.open(),
             (Offer::Mode, _) => self.modes.open(),
             (Offer::Worktree, Some(thread)) => self.ask_to_move(thread),
             (Offer::Compact, Some(thread)) => {

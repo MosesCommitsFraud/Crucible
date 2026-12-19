@@ -4,8 +4,8 @@ use crucible_kit::Look;
 use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Cursor, El, FileDialogOptions, Icon, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer,
-    text,
+    Color, Cursor, El, FileDialogOptions, Icon, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row,
+    spacer, text,
 };
 use rune_kit::TextInput;
 
@@ -90,6 +90,7 @@ pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let search = app.list.search.text.trim();
     let list = if search.is_empty() { overview(app, look, layer) } else { results(app, search, look) };
+    let foot = foot(app, look, layer);
     layer.extend(menu::thread_menu(app, look));
     layer.extend(menu::project_menu(app, look));
     col()
@@ -122,11 +123,11 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
-        .child(foot(app, look))
+        .child(foot)
 }
 
 /// The way to the settings, and how many agents are at work right now.
-fn foot(app: &App, look: &Look) -> El {
+fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let working = overview::working(app).count();
     let working = (working > 0).then(|| {
@@ -147,6 +148,7 @@ fn foot(app: &App, look: &Look) -> El {
         .center_y()
         .child(settings.key("settings").min_w(0.0).shrink().on_press(App::toggle_settings))
         .children(working)
+        .child(menu::filter(app, look, layer))
 }
 
 /// What the list shows, how it is sorted, and what adds to it.
@@ -167,7 +169,6 @@ fn shown(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .center_y()
         .child(text(name).font(font::SMALL_MEDIUM).color(look.theme.frame_muted).truncate().shrink())
         .child(spacer())
-        .child(menu::filter(app, look, layer))
         .child(making::menu(app, add, look, layer))
 }
 
@@ -273,6 +274,8 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         ("settled", texts.settled, Shelf::Settled, app.list.settled),
         ("archived", texts.archived, Shelf::Archived, app.list.archived),
     ];
+    // They rest at the bottom, as long as there is room above them.
+    list.push(spacer().key("rest"));
     for (key, name, shelf, open) in away {
         let threads = overview::threads(app, shelf);
         if threads.is_empty() {
@@ -418,7 +421,23 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .label(project.name.clone())
         .expanded(open)
         .focusable(true)
-        .child(emblem(app, project, look, 18.0))
+        // It shows what a press there does as soon as the pointer is on the row.
+        .child(
+            el().key("mark")
+                .size(18.0, 18.0)
+                .child(row().key("emblem").group_opacity(1.0, 0.0).child(emblem(app, project, look, 18.0)))
+                .child(
+                    button(chevron, look.texts.threads, look, 24.0, 14.0)
+                        .key("fold")
+                        .absolute(-3.0, -3.0)
+                        .group_opacity(0.0, 1.0)
+                        .on_press(move |app: &mut App| {
+                            if !app.list.closed.remove(&id) {
+                                app.list.closed.insert(id);
+                            }
+                        }),
+                ),
+        )
         .child(
             text(project.name.clone())
                 .key("name")
@@ -427,20 +446,9 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .truncate()
                 .shrink(),
         )
-        .child(
-            button(chevron, look.texts.threads, look, 24.0, 14.0)
-                .key("fold")
-                .ml(-6.0)
-                .group_opacity(if open { 0.0 } else { 0.7 }, 1.0)
-                .on_press(move |app: &mut App| {
-                    if !app.list.closed.remove(&id) {
-                        app.list.closed.insert(id);
-                    }
-                }),
-        )
+        .children(count)
         .child(spacer())
         .children(state.map(|it| row().key("state").center_y().child(it)))
-        .children(count)
         .child(
             button(&icons::DOTS, look.texts.more, look, 24.0, 14.0)
                 .key("more")
@@ -756,7 +764,12 @@ fn notice(notice: &Notice, look: &Look) -> El {
 }
 
 pub fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {
-    let glyph = icon(glyph, size::ICON).color(look.theme.frame_text).a11y_hidden();
+    signed(glyph, look.theme.frame_text, label, selected, look)
+}
+
+/// The same with the sign in a colour of its own.
+pub fn signed(glyph: &'static Icon, color: Color, label: &str, selected: bool, look: &Look) -> El {
+    let glyph = icon(glyph, size::ICON).color(color).a11y_hidden();
     surface(selected, look).role("button").label(label).child(glyph).child(name(label, look))
 }
 

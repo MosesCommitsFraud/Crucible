@@ -4,7 +4,7 @@ use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{Project, ProjectId, Thread};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
-use rune_kit::{Combobox, ComboboxOption, Select, SelectOption};
+use rune_kit::{Checkbox, Combobox, ComboboxOption};
 
 use crate::app::{App, Connection};
 use crate::emblem::emblem;
@@ -13,6 +13,8 @@ use crate::sidebar::{describe, symbol};
 
 /// Instead of the id of a project.
 const FREE: &str = "free";
+/// Over the question, so that the field is where the eye rests.
+const ABOVE: f32 = 112.0;
 
 /// What is listed below the composer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,21 +27,32 @@ pub enum Listed {
 /// `dock` is where the first message is written.
 pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
     let project = app.project().and_then(|it| app.state.projects.get(&it));
+    let question =
+        text(look.texts.question).key("question").font(font::QUESTION).color(look.theme.text).wrap();
     let head = col()
         .key("head")
         .w_full()
         .gap(4.0)
-        .child(row().w_full().child(name(app, project, look, layer)))
+        .child(row().w_full().justify_center().pb(20.0).child(question))
         .children(missing(app, look).map(|it| {
             text(it.to_owned()).key("missing").font(font::UI).color(look.theme.muted).wrap().px(8.0)
         }))
-        .children(place(app, look, layer));
+        .child(
+            row()
+                .key("where")
+                .w_full()
+                .min_h(size::ROW)
+                .gap(4.0)
+                .center_y()
+                .child(name(app, project, look, layer))
+                .children(place(app, look, layer)),
+        );
     let body = col()
         .key("project")
         .w_full()
         .max_w(look.chat)
         .shrink()
-        .gap(12.0)
+        .gap(6.0)
         .child(head)
         .child(dock)
         .children((project.is_some() || app.free).then(|| lists(app, project, look)));
@@ -49,7 +62,7 @@ pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(row().w_full().px(24.0).pt(24.0).pb(24.0).justify_center().child(body))
+        .child(row().w_full().px(24.0).pt(ABOVE).pb(24.0).justify_center().child(body))
 }
 
 fn missing<'a>(app: &'a App, look: &Look) -> Option<&'a str> {
@@ -81,16 +94,17 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         None => texts.project,
     };
     let trigger = row()
-        .h(40.0)
+        .h(size::ROW)
         .px(8.0)
-        .gap(10.0)
+        .gap(7.0)
+        .min_w(0.0)
+        .shrink()
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
-        .children(project.map(|it| emblem(app, it, look, 24.0)))
-        .child(text(name.to_owned()).key("name").font(font::TITLE).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+        .children(project.map(|it| emblem(app, it, look, 16.0)))
+        .child(text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(theme.text).truncate().shrink());
     Combobox::new("place", &app.places, &options, |app: &mut App| &mut app.places)
         .label(texts.projects)
         .current(chosen.as_deref())
@@ -107,43 +121,50 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         .build(&theme.kit, layer)
 }
 
-/// Where a new thread works. An open one says it in its infos.
+/// Where a new thread works: the project's own folder as it is, or a worktree for this thread alone. Without Git
+/// there is only the folder.
 fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     app.project()?;
-    let glyph = icon(&icons::GIT_BRANCH, 14.0).color(look.theme.muted).a11y_hidden();
-    let line = row().key("where").w_full().min_h(size::ROW).pl(8.0).center_y();
+    let (theme, texts) = (&look.theme, look.texts);
+    let line = row().key("place").min_w(0.0).shrink().gap(4.0).center_y();
     if app.origin.is_some() {
-        let said = text(look.texts.earlier_files).font(font::UI_MEDIUM).color(look.theme.text);
-        let not = icon_button(look, &icons::X, look.texts.current_files)
+        let said = text(texts.earlier_files).font(font::UI_MEDIUM).color(theme.text);
+        let not = icon_button(look, &icons::X, texts.current_files)
             .key("no-origin")
             .on_press(|app: &mut App| app.origin = None);
-        return Some(line.gap(6.0).child(glyph).child(said.truncate().shrink()).child(not));
+        return Some(line.child(sign(look)).child(said.truncate().shrink()).child(not));
     }
     if app.lacks_git() {
-        let said = text(look.texts.without_git).font(font::SMALL).color(look.theme.muted);
+        let said = text(texts.without_git).font(font::SMALL).color(theme.muted);
         return Some(line.child(said.key("without-git").truncate().shrink()));
     }
-    // Its place is there before anything is known, so that nothing below it moves.
-    let Some(spot) = spot(app, look, layer) else { return Some(line) };
-    Some(line.child(glyph).child(spot).children(base(app, look, layer)))
+    let found = app.repository()?;
+    let branch = base(app, look, layer).or_else(|| {
+        let name = text(found.branch.clone()?).key("name").font(font::UI).color(theme.muted);
+        let branch = row().key("branch").h(size::ROW).px(8.0).gap(6.0).center_y().min_w(0.0).shrink();
+        Some(branch.child(sign(look)).child(name.truncate().shrink()))
+    });
+    let said =
+        text(texts.own_worktree).font(font::UI).color(if app.apart { theme.text } else { theme.muted });
+    let apart = Checkbox::new(app.apart)
+        .label(texts.own_worktree)
+        .label_with(|_, _| said)
+        .gap(7.0)
+        .on_toggle(|app: &mut App| app.apart = !app.apart)
+        .build(&theme.kit);
+    let apart = row()
+        .key("apart")
+        .h(size::ROW)
+        .px(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .child(apart);
+    Some(line.children(branch).child(apart))
 }
 
-/// The project's own folder, or a worktree for this thread alone. Without Git there is only the folder.
-fn spot(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    const APART: &str = "apart";
-    let texts = look.texts;
-    let here = match &app.repository()?.branch {
-        Some(branch) => format!("{} ({branch})", texts.project_folder),
-        None => texts.project_folder.into(),
-    };
-    let options = vec![SelectOption::new("here", here), SelectOption::new(APART, texts.own_worktree)];
-    let select = Select::options("spot", options)
-        .label(texts.workplace)
-        .current(Some(if app.apart { APART } else { "here" }))
-        .open_state(&app.spots, |app: &mut App| &mut app.spots)
-        .on_choose(|app: &mut App, id, _| app.apart = id == APART)
-        .build(&look.theme.kit, layer);
-    Some(select)
+fn sign(look: &Look) -> El {
+    icon(&icons::GIT_BRANCH, 14.0).color(look.theme.muted).a11y_hidden()
 }
 
 /// The branch that a worktree of its own starts at, and is compared with later.
@@ -157,13 +178,13 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let trigger = row()
         .h(size::ROW)
         .px(8.0)
-        .gap(4.0)
+        .gap(6.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
-        .child(text(name).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+        .child(sign(look))
+        .child(text(name).font(font::UI).color(theme.text).truncate().shrink());
     let choice = Combobox::new("base", &app.bases, &options, |app: &mut App| &mut app.bases)
         .label(texts.base_branch)
         .current(chosen.map(String::as_str))

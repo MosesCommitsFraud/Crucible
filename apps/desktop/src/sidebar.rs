@@ -11,6 +11,7 @@ use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
 use crate::daemon;
+use crate::emblem::emblem;
 use crate::making;
 use crate::marks;
 use crate::overview::{self, Below, Grouping, Shelf, Status};
@@ -285,7 +286,7 @@ fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                     .label(label.clone())
                     .help(label)
                     .focusable(true)
-                    .child(initial(&project.name, look))
+                    .child(emblem(app, project, look, 20.0))
                     .on_press(move |app: &mut App| app.new_thread(Some(id))),
             )
             .children(waits.then(|| {
@@ -332,19 +333,6 @@ fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(action(&icons::SETTINGS, look.texts.settings, "settings").on_press(App::toggle_settings))
 }
 
-/// The first letter of a project, to find it again at a glance.
-fn initial(name: &str, look: &Look) -> El {
-    let letter = name.chars().find(|it| it.is_alphanumeric()).map(|it| it.to_uppercase().to_string());
-    row()
-        .key("initial")
-        .size(20.0, 20.0)
-        .center()
-        .radius(5.0)
-        .fill(look.theme.frame_selected)
-        .child(text(letter.unwrap_or_default()).font(font::SMALL).color(look.theme.frame_text))
-        .a11y_hidden()
-}
-
 fn project(app: &App, project: &Project, look: &Look) -> El {
     let theme = &look.theme;
     let id = project.id;
@@ -369,7 +357,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .label(project.name.clone())
         .expanded(open)
         .focusable(true)
-        .child(initial(&project.name, look))
+        .child(emblem(app, project, look, 20.0))
         .child(
             text(project.name.clone())
                 .key("name")

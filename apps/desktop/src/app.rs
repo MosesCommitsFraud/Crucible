@@ -27,6 +27,7 @@ use crate::branch;
 use crate::broken::Breakage;
 use crate::commit::Leaving;
 use crate::daemon::Daemon;
+use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
 use crate::making::Making;
@@ -192,6 +193,7 @@ pub struct App {
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
+    pub emblems: Emblems,
     /// The image that is shown in full size.
     pub enlarged: Option<Attachment>,
     /// Whether files are held over the chat.
@@ -299,6 +301,7 @@ impl App {
             attached: HashMap::new(),
             enlarged: None,
             pictures: Pictures::default(),
+            emblems: Emblems::default(),
             dropping: false,
             project: None,
             free: false,
@@ -452,7 +455,7 @@ impl App {
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
-        let arrived = self.pictures.arrived();
+        let arrived = self.pictures.arrived() | self.emblems.arrived();
         arrived || due || problem != self.problem.is_some()
     }
 

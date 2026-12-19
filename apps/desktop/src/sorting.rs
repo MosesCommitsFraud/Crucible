@@ -1,0 +1,121 @@
+//! Projects and threads are put in order by dragging them in the sidebar.
+//!
+//! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
+//! dragging it out of them lets go of it.
+
+use crucible_kit::Look;
+use crucible_proto::{ProjectId, Thread, ThreadId};
+use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, col, el};
+
+use crate::app::App;
+use crate::overview::{self, Shelf, shelf};
+
+/// What is being dragged, or where it would go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Project(ProjectId),
+    /// Above all threads of it.
+    Top(ProjectId),
+    Thread(ThreadId),
+}
+
+/// The row under the pointer, and whether the dragged one would go below it.
+pub type Place = (Row, bool);
+
+/// Puts `moved` next to `target`. `all` is the order as it is shown.
+fn put<T: Copy + PartialEq>(all: &[T], moved: T, target: Option<T>, below: bool) -> Vec<T> {
+    let mut order: Vec<T> = all.iter().copied().filter(|it| *it != moved).collect();
+    let at = target.and_then(|target| order.iter().position(|it| *it == target));
+    order.insert(at.map_or(0, |it| it + usize::from(below)), moved);
+    order
+}
+
+impl App {
+    fn can_move(&self, moved: Row, target: Row) -> bool {
+        let thread = |id: ThreadId| self.state.threads.get(&id).filter(|it| shelf(self, it) == Shelf::Active);
+        let pinned = |it: &&Thread| it.pinned;
+        match (moved, target) {
+            (Row::Project(moved), Row::Project(target)) => moved != target,
+            (Row::Thread(moved), Row::Top(project)) => {
+                thread(moved).is_some_and(|it| it.project == Some(project))
+            }
+            (Row::Thread(moved), Row::Thread(target)) if moved != target => {
+                let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
+                moved.project == target.project && [moved, target].iter().any(pinned)
+            }
+            _ => false,
+        }
+    }
+
+    fn move_row(&mut self, moved: Row, (target, below): Place) {
+        if !self.can_move(moved, target) {
+            return;
+        }
+        match (moved, target) {
+            (Row::Project(moved), Row::Project(target)) => {
+                let all: Vec<_> = overview::projects(self).iter().map(|it| it.id).collect();
+                self.list.projects = put(&all, moved, Some(target), below);
+            }
+            (Row::Thread(moved), _) => {
+                let target = if let Row::Thread(it) = target { Some(it) } else { None };
+                let on = target.is_none_or(|it| self.state.threads.get(&it).is_some_and(|it| it.pinned));
+                if on {
+                    let all: Vec<_> = overview::pinned(self).iter().map(|it| it.id).collect();
+                    self.list.pins = put(&all, moved, target, below);
+                }
+                if self.state.threads.get(&moved).is_some_and(|it| it.pinned != on) {
+                    self.pin(moved);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Lets a row of the sidebar be dragged and take others, and shows where one would go.
+pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
+    let below = move |point: PointerEvent| !matches!(row, Row::Top(_)) && point.y > point.h / 2.0;
+    let wants = move |app: &App, payload: &DragPayload| {
+        payload.downcast_ref::<Row>().is_some_and(|it| app.can_move(*it, row))
+    };
+    let line = app.list.over.filter(|it| it.0 == row).map(|(_, below)| {
+        let below = below || matches!(row, Row::Top(_));
+        let line = el().key("goes-here").h(2.0).radius(1.0).fill(look.theme.frame_text).a11y_hidden();
+        let place = col().key("between").absolute(0.0, 0.0).w_full().h_full();
+        let place = if below { place.justify_end() } else { place };
+        place.child(line.w_full())
+    });
+    let element = element
+        .accepts_payload(wants)
+        .on_payload_hover(move |app: &mut App, hover: &PayloadHover, _| match hover.point() {
+            Some(point) if hover.over() => app.list.over = Some((row, below(point))),
+            _ => _ = app.list.over.take_if(|it| it.0 == row),
+        })
+        .on_payload_drop(move |app: &mut App, payload: &DragPayload, point: PointerEvent, _: &mut Tx| {
+            app.list.over = None;
+            if let Some(moved) = payload.downcast_ref::<Row>() {
+                app.move_row(*moved, (row, below(point)));
+            }
+        })
+        .children(line);
+    match row {
+        // The heading takes the press, so it is what the whole project is dragged by.
+        Row::Top(project) => element.drag_payload(Row::Project(project)),
+        Row::Project(_) => element,
+        Row::Thread(_) => element.drag_payload(row),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::put;
+
+    #[test]
+    fn a_row_goes_next_to_another_one() {
+        let all = [1, 2, 3];
+        assert_eq!(put(&all, 3, Some(1), false), [3, 1, 2]);
+        assert_eq!(put(&all, 1, Some(2), true), [2, 1, 3]);
+        assert_eq!(put(&all, 9, Some(2), false), [1, 9, 2, 3]);
+        assert_eq!(put(&all, 2, None, false), [2, 1, 3]);
+    }
+}

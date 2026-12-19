@@ -8,6 +8,7 @@ use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, Sele
 
 use crate::app::{App, Connection, Setup};
 use crate::attach::{attached, blind, shown};
+use crate::overview;
 use crate::picker::picker;
 
 pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -68,7 +69,7 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     if app.open.is_some() || app.connection != Connection::Connected {
         return None;
     }
-    let projects = app.state.projects.values();
+    let projects = overview::projects(app).into_iter();
     let mut options: Vec<_> =
         projects.map(|it| SelectOption::new(it.id.to_string(), it.name.clone())).collect();
     options.push(SelectOption::new(FREE, look.texts.without_project));

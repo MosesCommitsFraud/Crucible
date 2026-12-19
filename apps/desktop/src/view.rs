@@ -34,7 +34,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
     let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     cx.zoom(app.settings.zoom());
-    let theme = Theme::monochrome(app.settings.dark(cx.system_dark()), glass);
+    let dark = app.settings.dark(cx.system_dark());
+    let theme = Theme::new(app.settings.theme.colors(dark), dark, glass);
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();

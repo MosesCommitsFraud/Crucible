@@ -3,6 +3,7 @@
 use crucible_client::Update;
 use crucible_diff::{Comment, touched};
 use crucible_proto::*;
+use crucible_theme::Named;
 use rune::{PointerPress, TextEdit, Tx};
 
 use crate::app::{App, Connection, Setup};
@@ -161,6 +162,14 @@ pub const SCENES: &[Scene] = &[
     ("settings", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
+    }),
+    ("theme-grove", |app| {
+        conversation(app, TurnState::Finished);
+        app.settings.theme = Named::Grove;
+    }),
+    ("theme-ember", |app| {
+        conversation(app, TurnState::Finished);
+        app.settings.theme = Named::Ember;
     }),
     ("agents", |app| {
         overview(app);

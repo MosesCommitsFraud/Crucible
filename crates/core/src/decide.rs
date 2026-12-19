@@ -30,6 +30,10 @@ pub enum Input {
     },
     /// The daemon started and finds what the last one left behind.
     Recover,
+    /// The files of a thread at rest went back to an earlier state.
+    Restored {
+        thread: ThreadId,
+    },
     /// The provider did not confirm a stop in time.
     StopTimedOut {
         thread: ThreadId,
@@ -110,6 +114,11 @@ impl State {
                 }
                 Ok(decision)
             }
+            // An agent without a session has seen no files yet.
+            Input::Restored { thread } => match self.thread(thread)? {
+                it if it.native.is_some() && !it.restored => self.change(thread, |it| it.restored = true),
+                _ => Ok(Decision::default()),
+            },
             Input::StopTimedOut { thread, turn } => {
                 let stuck = self
                     .turns
@@ -181,6 +190,7 @@ impl State {
                     snoozed_until: None,
                     revived: None,
                     settled: None,
+                    restored: false,
                     unread: false,
                     queue: Vec::new(),
                     native: None,
@@ -333,6 +343,14 @@ impl State {
             return decision;
         };
         let turn = self.active_turn(id);
+        // It works, so it has read the message that told it.
+        let works = matches!(event, ProviderEvent::Working | ProviderEvent::Item { .. })
+            || matches!(event, ProviderEvent::TurnEnded { how: Ended::Finished, .. });
+        let told = Thread { restored: thread.restored && !(works && turn.is_some()), ..thread.clone() };
+        if told != *thread {
+            decision.events.push(Event::Thread(told.clone()));
+        }
+        let thread = &told;
         match event {
             ProviderEvent::Session { native } => {
                 if thread.native.as_ref() != Some(&native) {

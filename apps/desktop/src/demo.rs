@@ -226,6 +226,7 @@ fn overview(app: &mut App) {
         snoozed_until: None,
         revived: None,
         settled: None,
+        restored: false,
         unread: false,
         queue: Vec::new(),
         native: None,

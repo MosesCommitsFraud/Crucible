@@ -171,6 +171,7 @@ mod tests {
             snoozed_until: None,
             revived: None,
             settled: Some(1),
+            restored: false,
             unread: false,
             queue: Vec::new(),
             native: None,

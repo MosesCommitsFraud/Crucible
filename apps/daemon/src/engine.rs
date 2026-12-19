@@ -38,6 +38,11 @@ const LIVE_EVENTS: usize = 4096;
 
 type Answered = Result<Reply, Failure>;
 
+/// What the agent reads below the first message after its files went back. The user sees only their own words.
+const RESTORED: &str = "(Note from the app: since your last turn, the user has set the files in this folder \
+back to an earlier state. Your later changes may be gone. Read a file again before you rely on what you \
+remember of it.)";
+
 enum Message {
     Run {
         id: CommandId,
@@ -63,6 +68,11 @@ enum Message {
         thread: ThreadId,
         turn: Option<TurnId>,
         reply: oneshot::Sender<Result<Place, Failure>>,
+    },
+    /// The files went back to an earlier state.
+    Restored {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<(), Failure>>,
     },
     /// Where build folders may be.
     Owners {
@@ -174,6 +184,8 @@ impl Engine {
         }
         let before = Kept::Restored { at };
         crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(conflict)?;
+        // Before the next message can reach the agent, which still waits for this.
+        self.ask(|reply| Message::Restored { thread, reply }).await?;
         Ok(Reply::Restored { before })
     }
 
@@ -442,6 +454,9 @@ impl Worker {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
+            Message::Restored { thread, reply } => {
+                let _ = reply.send(self.step(None, Input::Restored { thread }).map(drop));
+            }
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
@@ -646,7 +661,10 @@ impl Worker {
     }
 
     fn deliver(&mut self, thread: ThreadId, text: &str) {
-        let result = self.session(thread).and_then(|session| session.send(text));
+        let restored = self.state.threads.get(&thread).is_some_and(|it| it.restored);
+        // At the end, since a message may begin with a command of the provider.
+        let text = if restored { format!("{text}\n\n{RESTORED}") } else { text.to_owned() };
+        let result = self.session(thread).and_then(|session| session.send(&text));
         self.check(thread, result);
     }
 

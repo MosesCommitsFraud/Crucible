@@ -1,0 +1,247 @@
+use std::sync::atomic::Ordering;
+
+use crucible_kit::{Look, button, icon_button};
+use crucible_term::{Button, Held, Press, Select, Shape};
+use crucible_theme::{font, icons, size};
+use rune::{
+    Cursor, Drag, El, KeyEvent, Mods, Phase, TextStyle, Tx, WheelEvent, col, el, grid, row, spacer, text,
+};
+
+use crate::Pane;
+use crate::keys::{Wish, wish};
+
+const FONT: TextStyle = TextStyle { line_height: 17.0, ..font::CODE };
+const MAC: bool = cfg!(target_os = "macos");
+/// Around the screen. At the sides, text starts where that of the tabs does.
+const EDGES: (f32, f32) = (18.0, 10.0);
+
+/// How the view finds its state within the window's.
+pub struct Access<S> {
+    pub read: fn(&S) -> Option<&Pane>,
+    pub write: fn(&mut S) -> Option<&mut Pane>,
+    /// The selected text should go into the message to the agent.
+    pub quote: fn(&mut S, String, &mut Tx),
+}
+
+impl<S> Clone for Access<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Access<S> {}
+
+/// `ended` says that its program could not run, and with which code.
+pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Option<Option<u32>>) -> El {
+    let Access { read, write, quote } = access;
+    let theme = &look.theme;
+    let body = col().key("terminal").w_full().grow(1.0).min_h(0.0).px(EDGES.0).py(EDGES.1);
+    let Some(pane) = read(state) else { return body };
+    // What arrives from here on is news again.
+    pane.shared.told.store(false, Ordering::Release);
+    let (width, height) = cell();
+    let (ink, back) = (theme.terminal.text, theme.terminal.back);
+    let shown = pane.shared.with(|screen| {
+        let rows = (0..screen.rows()).map(|it| (screen.row(it), screen.selected_in(it))).collect();
+        let rows = pane.drawn.borrow_mut().rows(theme, FONT, (width, height), rows);
+        let cursor = screen.cursor();
+        let mut shown = grid(screen.columns(), width, height, rows).key("grid").font(FONT).color(theme.text);
+        if let Some(cursor) = cursor {
+            shown = shown.grid_caret(cursor.column, cursor.row);
+        }
+        (shown, cursor, screen.scrolled() > 0)
+    });
+    let (shown, cursor, scrolled) = shown.map_or((None, None, false), |it| (Some(it.0), it.1, it.2));
+    let caret = cursor.map(|cursor| {
+        let (left, top) = (f32::from(cursor.column) * width, f32::from(cursor.row) * height);
+        let place = el().key("caret").absolute(left, top).size(width, height);
+        if !pane.focused {
+            return place.border(1.0, theme.muted);
+        }
+        let place = place.ime_cursor();
+        if !pane.composing.is_empty() {
+            let words = text(pane.composing.clone()).font(FONT).color(theme.card).nowrap();
+            return place.w(FONT_ROOM).child(row().fill(theme.text).child(words));
+        }
+        match cursor.shape {
+            Shape::Block => place.fill(theme.text.alpha(0.5)),
+            Shape::Underline => {
+                place.child(el().absolute(0.0, height - 2.0).size(width, 2.0).fill(theme.text))
+            }
+            Shape::Beam => place.child(el().absolute(0.0, 0.0).size(2.0, height).fill(theme.text)),
+        }
+    });
+    let screen = el()
+        .key("screen")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .clip_corners([0.0; 4])
+        .cursor(Cursor::Text)
+        .label(look.texts.terminal)
+        .focusable(true)
+        .no_focus_ring()
+        .on_layout(move |state: &mut S, [_, _, w, h]| {
+            if let Some(pane) = write(state) {
+                pane.paint(ink, back);
+                pane.fit((w / width).floor().max(1.0) as u16, (h / height).floor().max(1.0) as u16);
+            }
+        })
+        .on_focus_change(move |state: &mut S, focused, _| {
+            if let Some(pane) = write(state) {
+                pane.focus(focused);
+            }
+        })
+        .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| key(state, write, event, tx))
+        .on_wheel(move |state: &mut S, event: WheelEvent, _| {
+            write(state).is_some_and(|it| {
+                it.wheel(&event, at(event.x, event.y));
+                true
+            })
+        })
+        .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
+            if let Some(pane) = write(state) {
+                pane.drag(drag, tx.mods());
+            }
+        })
+        .children(shown)
+        .children(caret);
+    let selected = pane.selected();
+    let foot = (selected.is_some() || scrolled || ended.is_some()).then(|| {
+        row()
+            .key("foot")
+            .w_full()
+            .pt(8.0)
+            .gap(8.0)
+            .center_y()
+            .children(ended.map(|code| {
+                let code = code.map_or(String::new(), |it| format!(" ({it})"));
+                text(format!("{}{code}", look.texts.terminal_ended)).font(font::SMALL).color(theme.muted)
+            }))
+            .child(spacer())
+            .children(selected.map(|words| {
+                button(look, look.texts.to_the_agent, false, true, move |state: &mut S, tx: &mut Tx| {
+                    quote(state, words.clone(), tx);
+                })
+                .key("quote")
+                .border(1.0, theme.line)
+            }))
+            .children(scrolled.then(|| {
+                icon_button(look, &icons::CHEVRON_DOWN, look.texts.to_the_end).key("end").on_press(
+                    move |state: &mut S| {
+                        if let Some(pane) = write(state) {
+                            pane.shared.with(|it| it.scroll_to_end());
+                        }
+                    },
+                )
+            }))
+            .min_h(size::ROW)
+    });
+    body.child(screen).children(foot)
+}
+
+/// Words that are being put together may be longer than the rest of the row.
+const FONT_ROOM: f32 = 400.0;
+
+/// How wide and high one character is.
+fn cell() -> (f32, f32) {
+    const MANY: usize = 64;
+    let (width, _) = rune::text::measure(&"0".repeat(MANY), &[], FONT, None);
+    (width / MANY as f32, FONT.line_height)
+}
+
+/// Where a point is: column, row and whether on the right half of the column.
+fn at(x: f32, y: f32) -> (u16, u16, bool) {
+    let (width, height) = cell();
+    let column = x.max(0.0) / width;
+    (column as u16, (y.max(0.0) / height) as u16, column.fract() >= 0.5)
+}
+
+fn held(mods: Mods) -> Held {
+    Held { shift: mods.shift, alt: mods.alt, control: mods.ctrl }
+}
+
+fn key<S: 'static>(
+    state: &mut S,
+    write: fn(&mut S) -> Option<&mut Pane>,
+    event: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    let Some(pane) = write(state) else { return false };
+    match wish(event, tx.key_base(), MAC) {
+        Some(Wish::Key(key, held)) => pane.key(key, held),
+        Some(Wish::Write(words)) => pane.write(&words),
+        Some(Wish::Copy) => {
+            if let Some(words) = pane.selected() {
+                tx.copy(words);
+            }
+        }
+        Some(Wish::Paste) => tx.read_clipboard(move |state: &mut S, found, _| {
+            if let Some(pane) = write(state).filter(|_| !found.text().is_empty()) {
+                pane.paste(found.text());
+            }
+        }),
+        None => return false,
+    }
+    true
+}
+
+impl Pane {
+    fn wheel(&mut self, event: &WheelEvent, (column, row, _): (u16, u16, bool)) {
+        self.wheel += event.dy / FONT.line_height;
+        let lines = self.wheel.trunc();
+        self.wheel -= lines;
+        if lines == 0.0 {
+            return;
+        }
+        let lines = lines as i32;
+        let sent = self.shared.with(|it| {
+            let sent = it.wheel(lines, column, row, held(event.mods));
+            if sent.is_none() {
+                it.scroll(lines);
+            }
+            sent
+        });
+        if let Some(bytes) = sent.flatten() {
+            self.pass(crucible_proto::TerminalData::Bytes(bytes));
+        }
+    }
+
+    /// Selects, or goes to a program that wants the mouse. With Shift it always selects.
+    fn drag(&mut self, drag: &Drag, mods: Mods) {
+        let (column, row, right) = at(drag.x, drag.y);
+        let begins = matches!(drag.phase, Phase::Down);
+        if begins {
+            self.pressed = !mods.shift && self.shared.with(|it| it.wants_mouse()) == Some(true);
+        }
+        if self.pressed {
+            let press = match drag.phase {
+                Phase::Down => Press::Down,
+                Phase::Move => Press::Drag,
+                Phase::Up => Press::Up,
+            };
+            let bytes = self.shared.with(|it| it.mouse(Button::Left, press, column, row, held(mods)));
+            if let Some(bytes) = bytes.flatten() {
+                self.pass(crucible_proto::TerminalData::Bytes(bytes));
+            }
+            return;
+        }
+        self.shared.with(|it| {
+            if begins {
+                let kind = match drag.clicks {
+                    0 | 1 => Select::Letters,
+                    2 => Select::Words,
+                    _ => Select::Lines,
+                };
+                return it.select(kind, column, row, right);
+            }
+            // Beyond the edges, there may be more to select.
+            if drag.y < 0.0 {
+                it.scroll(1);
+            } else if drag.y > drag.h {
+                it.scroll(-1);
+            }
+            it.select_to(column, row, right);
+        });
+    }
+}

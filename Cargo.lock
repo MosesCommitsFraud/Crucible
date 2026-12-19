@@ -232,6 +232,7 @@ dependencies = [
  "crucible-diff",
  "crucible-kit",
  "crucible-proto",
+ "crucible-terminal",
  "crucible-theme",
  "crucibled",
  "rune",
@@ -320,6 +321,17 @@ name = "crucible-term"
 version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
+]
+
+[[package]]
+name = "crucible-terminal"
+version = "0.0.1"
+dependencies = [
+ "crucible-kit",
+ "crucible-proto",
+ "crucible-term",
+ "crucible-theme",
+ "rune",
 ]
 
 [[package]]

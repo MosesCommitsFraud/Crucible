@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crucible_agent::Environment;
 use crucible_agent::process::{self, ask};
 use crucible_proto::Model;
 use serde_json::{Value, json};
@@ -28,11 +29,11 @@ pub struct Found {
     pub efforts: Vec<String>,
 }
 
-pub fn inspect(program: &Path) -> Found {
-    let Some(version) = ask(program, &["--version"]) else {
+pub fn inspect(program: &Path, environment: &Environment) -> Found {
+    let Some(version) = ask(program, &["--version"], environment) else {
         return Found { problem: Some("Codex does not start".into()), ..Found::default() };
     };
-    let answers = question(program).unwrap_or_default();
+    let answers = question(program, environment).unwrap_or_default();
     let none = Value::Null;
     let models = answers.get(&MODELS).unwrap_or(&none);
     // The answer also names the account, which is nobody's business here.
@@ -47,9 +48,9 @@ pub fn inspect(program: &Path) -> Found {
 }
 
 /// Asks a short-lived server for the login and the models.
-fn question(program: &Path) -> std::io::Result<HashMap<u64, Value>> {
+fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMap<u64, Value>> {
     let mut command = Command::new(program);
-    command.arg("app-server").current_dir(std::env::temp_dir());
+    command.arg("app-server").current_dir(std::env::temp_dir()).envs(environment.clone());
     process::quiet(&mut command);
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());

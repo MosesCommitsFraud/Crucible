@@ -43,6 +43,11 @@ impl Profile {
         self.data.join("folders")
     }
 
+    /// What the providers' programs keep for accounts that were added in Crucible.
+    pub fn accounts(&self) -> PathBuf {
+        self.data.join("accounts")
+    }
+
     /// Images that messages have.
     pub fn attachments(&self) -> PathBuf {
         self.data.join("attachments")

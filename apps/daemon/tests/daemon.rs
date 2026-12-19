@@ -870,6 +870,7 @@ async fn a_terminal_goes_on_without_a_window() {
         colors: None,
         program: None,
         action: None,
+        login: None,
     };
     for _ in 0..2 {
         assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
@@ -917,6 +918,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         colors: None,
         program: Some(program.into()),
         action: None,
+        login: None,
     };
     let failure = soon(app.client.call(other("/bin/ls"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoProgram));
@@ -939,6 +941,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         colors: None,
         program: None,
         action: None,
+        login: None,
     };
     let id = TerminalId::new();
     soon(app.client.call(open(id, place))).await.unwrap();
@@ -990,6 +993,7 @@ async fn a_slow_window_starts_again_from_the_screen() {
         colors: None,
         program: None,
         action: None,
+        login: None,
     }))
     .await
     .unwrap();
@@ -1129,6 +1133,7 @@ async fn a_projects_action_is_typed_into_a_shell() {
         colors: None,
         program: None,
         action: Some(action.into()),
+        login: None,
     };
     let failure = soon(app.client.call(open("Other"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoAction));
@@ -1137,5 +1142,57 @@ async fn a_projects_action_is_typed_into_a_shell() {
     soon(app.client.call(call)).await.unwrap();
     let (shown, _watching) = Shown::watch(&app.client, terminal);
     shown.until("the answer", |it| it.text().contains("one_42")).await;
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let accounts = async |call| match soon(app.client.call(call)).await {
+        Ok(Reply::Accounts { accounts }) => Ok(accounts),
+        Err(error) => Err(crucible_proto::Failure::from(error).reason),
+        other => panic!("{other:?}"),
+    };
+    let add = Call::AddAccount { provider: "scripted".into(), name: "Work".into() };
+    let found = accounts(add).await.unwrap();
+    let account = found.iter().find(|it| it.own).unwrap().id.clone();
+    assert_eq!(accounts(Call::CheckAccounts).await.unwrap(), found);
+
+    let terminal = TerminalId::new();
+    let call = Call::OpenTerminal {
+        terminal,
+        place: TerminalPlace::Machine,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+        action: None,
+        login: Some(account.clone()),
+    };
+    soon(app.client.call(call)).await.unwrap();
+    let (shown, _watching) = Shown::watch(&app.client, terminal);
+    shown.until("the login", |it| it.text().contains(&format!("signed in to {account}"))).await;
+
+    let id = ThreadId::new();
+    let create = Command::CreateThread {
+        id,
+        project: None,
+        account: account.clone(),
+        workdir: dir.path().to_string_lossy().into_owned(),
+        branch: None,
+        base: None,
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+    };
+    soon(app.client.run(create)).await.unwrap();
+    let remove = || Call::RemoveAccount { account: account.clone() };
+    assert_eq!(accounts(remove()).await, Err(Some(Reason::AccountUsed)));
+    let archive = Command::SetState { thread: id, state: ThreadState::Archived };
+    soon(app.client.run(archive)).await.unwrap();
+    assert_eq!(accounts(remove()).await.unwrap().len(), 1);
+    assert_eq!(accounts(remove()).await, Err(Some(Reason::NoAccount)));
     daemon.stop().await;
 }

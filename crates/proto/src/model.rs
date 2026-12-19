@@ -173,8 +173,14 @@ pub struct Program {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "in", rename_all = "snake_case")]
 pub enum TerminalPlace {
-    Thread { thread: ThreadId },
-    Project { project: ProjectId },
+    Thread {
+        thread: ThreadId,
+    },
+    Project {
+        project: ProjectId,
+    },
+    /// The user's own folder, outside of any project.
+    Machine,
 }
 
 /// A command or an agent in the background.
@@ -655,6 +661,15 @@ pub struct Account {
     pub name: String,
     #[serde(default)]
     pub version: Option<String>,
+    /// Which agent it belongs to. Several accounts may share one.
+    #[serde(default)]
+    pub provider: String,
+    /// Crucible keeps its login in a folder of its own, and the user can remove it.
+    #[serde(default)]
+    pub own: bool,
+    /// Can be signed in from here, and there can be more of its kind.
+    #[serde(default)]
+    pub signs_in: bool,
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,

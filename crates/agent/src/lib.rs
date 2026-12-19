@@ -6,6 +6,7 @@ pub mod prompt;
 pub mod scripted;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
@@ -36,9 +37,41 @@ impl SessionSpec {
     }
 }
 
+/// One of several logins of the same provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Login {
+    pub id: String,
+    pub name: String,
+    /// Where the provider's own program keeps it.
+    pub folder: PathBuf,
+}
+
+/// Where a provider's program finds its login, as a variable. `None` is its own default.
+pub type Environment = Option<(&'static str, PathBuf)>;
+
+/// How the provider's own program signs the user in. It runs in a terminal, and Crucible never reads what is typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignIn {
+    pub program: PathBuf,
+    pub arguments: Vec<String>,
+    pub environment: Environment,
+}
+
 pub trait Provider: Send + Sync {
     /// The account as it was last detected. Never starts a project, a hook or a login.
     fn account(&self) -> Account;
+
+    /// Looks for the version and the login again, which can take a while.
+    fn check(&self) {}
+
+    fn sign_in(&self) -> Option<SignIn> {
+        None
+    }
+
+    /// The same program with another login, if it can have more than one.
+    fn another(&self, _login: Login) -> Option<Arc<dyn Provider>> {
+        None
+    }
 
     /// Opens or continues a session. Everything it reports goes to `events`, ending with
     /// [`ProviderEvent::Exited`].

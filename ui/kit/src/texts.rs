@@ -130,6 +130,7 @@ texts! {
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
     because_stopped: "Abgebrochen.", "It was stopped.";
     because_no_parent: "Den Ordner, in dem es liegen soll, gibt es nicht.", "The folder it should be in does not exist.";
+    because_account_used: "Archiviere zuerst die Threads dieses Kontos.", "Archive the threads of this account first.";
     because_no_action: "Diese Aktion gibt es im Projekt nicht mehr.", "The project does not have this action any more.";
     because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";
     because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";

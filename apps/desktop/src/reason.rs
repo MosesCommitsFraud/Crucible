@@ -26,6 +26,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoServer) => texts.because_no_server,
         Some(Reason::NoBranch) => texts.because_no_branch,
         Some(Reason::NoFile) => texts.because_no_file,
+        Some(Reason::AccountUsed) => texts.because_account_used,
         Some(Reason::NoAction) => texts.because_no_action,
         Some(Reason::FileExists) => texts.because_file_exists,
         Some(Reason::FolderTaken) => texts.because_folder_taken,

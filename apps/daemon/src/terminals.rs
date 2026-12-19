@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use crucible_agent::SignIn;
 use crucible_proto::{
     Failure, FailureKind, ProjectAction, Reason, Terminal, TerminalData, TerminalId, TerminalPlace,
 };
@@ -28,6 +29,8 @@ pub enum Starts {
     Shell,
     Program(Found),
     Action(ProjectAction),
+    /// The program of the account with this name.
+    SignIn(String, SignIn),
 }
 
 #[derive(Clone)]
@@ -111,19 +114,31 @@ impl Terminals {
             holder: None,
             next: 0,
         };
-        let (name, program, typed) = match starts {
-            Starts::Shell => (String::new(), None, None),
-            Starts::Program(found) => (found.program.name.clone(), Some(found), None),
-            Starts::Action(action) => (action.name, None, Some(action.command)),
+        let mut spec = Spec { program: None, arguments: Vec::new(), environment: Vec::new(), folder, size };
+        let mut typed = None;
+        let name = match starts {
+            Starts::Shell => String::new(),
+            Starts::Program(found) => {
+                spec.program = Some(found.path);
+                spec.arguments = found.arguments.iter().map(|it| (*it).to_owned()).collect();
+                found.program.name
+            }
+            Starts::Action(action) => {
+                typed = Some(action.command);
+                action.name
+            }
+            Starts::SignIn(name, how) => {
+                spec.program = Some(how.program);
+                spec.arguments = how.arguments;
+                spec.environment = how.environment.into_iter().collect();
+                name
+            }
         };
         let terminal = Arc::new(Open { place, name, started: Instant::now(), state: Mutex::new(state) });
         // Held until the program is in place, because its first output may already be a question.
         let mut state = locked(&terminal.state);
         let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(&terminal));
         let report = move |event| took(&shared, &reported, id, event);
-        let (program, arguments) = program.map(|it| (it.path, it.arguments)).unzip();
-        let arguments = arguments.into_iter().flatten().map(|it| (*it).to_owned()).collect();
-        let spec = Spec { program, arguments, folder, size };
         let program = crucible_pty::Terminal::open(&spec, report);
         let failed = |error| Failure::new(FailureKind::Internal, format!("{error:#}"));
         let program = program.map_err(failed)?;

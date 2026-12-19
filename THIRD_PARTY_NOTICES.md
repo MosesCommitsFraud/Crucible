@@ -96,3 +96,10 @@ Both fonts are included as published, under the SIL Open Font License 1.1.
 |---|---|---|---|
 | IBM Plex Sans | 2.0.0 | © 2017 IBM Corp. with Reserved Font Name "Plex" | [OFL 1.1](ui/theme/assets/fonts/IBMPlexSans-OFL.txt) |
 | OpenMono | 1.001 | © 2015-2026 Renzhi Li, © 2025 Ahmed Hatem, © 2026 Anomaly | [OFL 1.1](ui/theme/assets/fonts/OpenMono-OFL.txt) |
+
+Rune brings two more as a fallback, under the same license:
+
+| Font | Copyright |
+|---|---|
+| IBM Plex Mono | © 2017 IBM Corp. with Reserved Font Name "Plex" |
+| Inter | © 2016 The Inter Project Authors (https://github.com/rsms/inter) |

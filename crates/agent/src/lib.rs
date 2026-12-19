@@ -71,6 +71,11 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// The folders it has worked in, as it notes them itself.
+    fn projects(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     /// The same program with another login, if it can have more than one.
     fn another(&self, _login: Login) -> Option<Arc<dyn Provider>> {
         None

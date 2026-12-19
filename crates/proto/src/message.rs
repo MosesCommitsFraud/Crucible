@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Kept, Listening, Measured, Outgoing, Overview, Program, Repository, Said, Section, Skill,
-    Span, Terminal, TerminalPlace, WorktreeSetup,
+    FoundSetup, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository, Said,
+    Section, Skill, Span, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -126,6 +126,8 @@ pub enum Call {
         pid: u32,
         since: Time,
     },
+    /// Folders the installed agents have worked in. Nothing is read from the conversations.
+    KnownProjects,
     /// The skills this account's agent last reported for the project, or for threads without one.
     Skills {
         account: String,
@@ -354,6 +356,9 @@ pub enum Reply {
     },
     Listening {
         programs: Vec<Listening>,
+    },
+    KnownProjects {
+        projects: Vec<KnownProject>,
     },
     Storage(Measured),
     Cleaned {

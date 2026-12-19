@@ -45,6 +45,7 @@ use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
 use crate::slash::Slash;
 use crate::sorting::Place;
+use crate::start::Start;
 use crate::storage::Storage;
 use crate::tabs::Tab;
 use crate::themes::{Own, Themes};
@@ -220,6 +221,7 @@ pub struct App {
     pub listed: Listed,
     pub picker: Option<Picker>,
     pub slash: Slash,
+    pub start: Start,
     /// What the open thread's agent has started and listens for connections.
     pub servers: Vec<Listening>,
     /// What agents can do, by account and project.
@@ -314,6 +316,7 @@ impl App {
             listed: Listed::default(),
             picker: None,
             slash: Slash::default(),
+            start: Start::default(),
             servers: Vec::new(),
             palette: None,
             making: None,
@@ -366,6 +369,7 @@ impl App {
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
         self.edits.extend(kept.edits);
+        self.start.wanted = !kept.started;
         self.memory = Some(memory);
         Ok(())
     }
@@ -383,6 +387,7 @@ impl App {
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
             narrow: !self.sidebar,
+            started: !self.start.wanted,
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
@@ -472,6 +477,7 @@ impl App {
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::KnownProjects(projects) => self.start.known = Some(projects),
             News::Listening(thread, programs) => {
                 if self.open == Some(thread) {
                     self.servers = programs;
@@ -542,6 +548,7 @@ impl App {
                     self.new_thread(None);
                 }
                 self.look_up();
+                self.look_at_start();
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
                 self.look_at_changes();
@@ -1108,6 +1115,7 @@ impl App {
             let known = known.id;
             return self.new_thread(Some(known));
         }
+        self.start.wanted = false;
         let id = ProjectId::new();
         let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
         self.run(Command::AddProject { id, name, root });

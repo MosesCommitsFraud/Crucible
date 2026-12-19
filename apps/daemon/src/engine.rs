@@ -26,6 +26,7 @@ use crate::Providers;
 use crate::attachments::Attachments;
 use crate::backups;
 use crate::expiry::{PREFIX, Tidying};
+use crate::known;
 use crate::logins::Logins;
 use crate::setup;
 use crate::storage::{Owners, own, refused, remember};
@@ -273,6 +274,19 @@ impl Engine {
         }
         checks.join_all().await;
         self.accounts().await
+    }
+
+    pub async fn known_projects(&self) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let look = move || {
+            // An account that Crucible keeps has only worked in its projects.
+            let others = providers.into_values().map(|it| (it.account(), it)).filter(|it| !it.0.own);
+            let found = others.map(|(account, it)| (account.name, it.projects())).collect();
+            known::projects(found, std::env::home_dir().as_deref(), &known::temporary())
+        };
+        let projects = tokio::task::spawn_blocking(look).await;
+        let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        Ok(Reply::KnownProjects { projects })
     }
 
     pub async fn sign_in(&self, account: String) -> Result<Starts, Failure> {

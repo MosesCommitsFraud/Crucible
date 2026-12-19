@@ -61,6 +61,7 @@ impl Claude {
             let found = install::inspect(&program, &environment);
             let mut account = account.lock();
             account.signs_in = true;
+            account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
         }
@@ -80,6 +81,14 @@ impl Provider for Claude {
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = ["auth", "login"].map(str::to_owned).to_vec();
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
+    }
+
+    fn projects(&self) -> Vec<PathBuf> {
+        let folder = self.login.as_ref().map(|it| it.folder.clone());
+        let folder =
+            folder.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from)).or_else(std::env::home_dir);
+        let read = folder.and_then(|it| std::fs::read_to_string(it.join(".claude.json")).ok());
+        read.map(|it| install::projects(&it)).unwrap_or_default()
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
@@ -105,6 +114,7 @@ fn undetected(installed: bool) -> Account {
         provider: "claude".into(),
         own: false,
         signs_in: installed,
+        missing: !installed,
         unchecked: None,
         problem: (!installed).then(|| "Claude Code is not installed".into()),
         capabilities: Capabilities {

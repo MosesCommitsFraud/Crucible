@@ -246,6 +246,7 @@ async fn read(
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
             Call::Listening { thread } => engine::listening(thread).await,
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
+            Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,

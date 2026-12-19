@@ -371,6 +371,15 @@ texts! {
     version_older: "Älter als die Version, mit der Crucible geprüft ist", "Older than the version Crucible was checked with";
     agents_detail: "Die installierten Agenten und ihre Konten. Anmeldung und Modelle kommen von ihren eigenen Programmen.", "The installed agents and their accounts. Logins and models come from their own programs.";
     check_again: "Neu prüfen", "Check again";
+    install: "Installieren", "Install";
+    set_up: "Crucible einrichten", "Set up Crucible";
+    set_up_detail: "Crucible arbeitet mit den Agenten, die hier installiert sind, und mit ihrer Anmeldung.", "Crucible works with the agents installed here and with their logins.";
+    known_projects: "Bekannte Projekte", "Known projects";
+    known_detail: "In diesen Ordnern haben Agenten schon gearbeitet. Hinzufügen verschiebt und ändert dort nichts.", "Agents have worked in these folders before. Adding them moves and changes nothing there.";
+    no_known: "Keine gefunden. Über „Projekt hinzufügen“ wählst du selbst einen Ordner.", "None found. “Add project” lets you choose a folder yourself.";
+    choose_all: "Alle auswählen", "Select all";
+    skip: "Überspringen", "Skip";
+    add_chosen: "Hinzufügen", "Add";
     sign_in: "Anmelden", "Sign in";
     sign_in_detail: "Das Programm des Agenten macht die Anmeldung selbst. Crucible liest hier nicht mit.", "The agent's own program signs you in. Crucible does not read along here.";
     add_account: "Konto hinzufügen", "Add account";

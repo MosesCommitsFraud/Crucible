@@ -8,6 +8,7 @@ mod connection;
 mod engine;
 mod expiry;
 mod files;
+mod known;
 pub mod logfile;
 mod logins;
 mod programs;

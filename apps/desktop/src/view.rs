@@ -13,7 +13,7 @@ use crate::attach;
 use crate::reason::said;
 use crate::{
     actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
-    settings, sidebar, storage, tabs, themes, worktree,
+    settings, sidebar, start, storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -220,6 +220,9 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
 }
 
 fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+    if start::shown(app) {
+        return start::page(app, look);
+    }
     let open = app.open.is_some();
     let waiting = app.open.map_or(0, |thread| app.state.requests_of(thread).count());
     let asks = app.asked().map(|it| request(&app.chat, it, look, CHAT, App::answer, waiting));

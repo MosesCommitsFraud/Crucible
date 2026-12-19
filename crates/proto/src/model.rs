@@ -62,6 +62,14 @@ pub struct FoundSetup {
     pub setup: WorktreeSetup,
 }
 
+/// A folder that agents have worked in before Crucible.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownProject {
+    pub root: String,
+    /// The names of the agents that know it.
+    pub agents: Vec<String>,
+}
+
 /// Instructions that an agent has ready for a kind of task.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skill {
@@ -767,6 +775,9 @@ pub struct Account {
     /// Set if Crucible was not checked with the installed version.
     #[serde(default)]
     pub unchecked: Option<Unchecked>,
+    /// The agent's program is not installed.
+    #[serde(default)]
+    pub missing: bool,
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,

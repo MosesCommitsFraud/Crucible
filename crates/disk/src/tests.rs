@@ -32,7 +32,7 @@ fn a_folder_merely_named_target_is_kept() {
     let (dir, target) = project();
     fs::write(target.join("notes.txt"), "mine").unwrap();
     assert!(build_folders(dir.path()).is_empty());
-    assert_eq!(reason(dir.path(), &target), "not made by Cargo");
+    assert_eq!(reason(dir.path(), &target), "not made by Cargo or a package manager");
 }
 
 #[test]
@@ -113,4 +113,39 @@ fn a_file_with_several_names_counts_once() {
     let expected = if cfg!(unix) { once.bytes } else { 2 * once.bytes };
     assert_eq!(size(&target).bytes, expected);
     assert_eq!(size(&target.join("none")), Size::default());
+}
+
+#[test]
+fn installed_packages_are_known_by_what_installed_them() {
+    let (dir, _) = project();
+    let root = dir.path();
+    let packages = root.join("app/node_modules");
+    fs::create_dir_all(packages.join("some/node_modules")).unwrap();
+    fs::write(packages.join("some/index.js"), "").unwrap();
+    let found = || build_folders(root);
+    assert!(found().is_empty());
+    fs::write(packages.join(".package-lock.json"), "{}").unwrap();
+    fs::write(root.join("app/package.json"), "{}").unwrap();
+    // Without the project's own lock file, nobody knows whether the same would come back.
+    assert!(found().is_empty());
+    assert_eq!(reason(root, &packages), "not made by Cargo or a package manager");
+    fs::write(root.join("app/pnpm-lock.yaml"), "").unwrap();
+    assert!(found().is_empty());
+    fs::write(root.join("app/package-lock.json"), "{}").unwrap();
+    assert_eq!(found(), [packages.as_path()]);
+
+    // What was written after the installation is somebody's work, unless it is a cache.
+    let later = SystemTime::now() + std::time::Duration::from_secs(60);
+    let write = |path: &str| {
+        fs::create_dir_all(packages.join(path).parent().unwrap()).unwrap();
+        let file = File::create(packages.join(path)).unwrap();
+        file.set_modified(later).unwrap();
+    };
+    assert!(!changed(&packages));
+    write(".cache/tool/data");
+    assert!(!changed(&packages));
+    write("some/index.js");
+    assert!(changed(&packages));
+    delete(root, &packages).unwrap();
+    assert!(!packages.exists() && root.join("app/package.json").exists());
 }

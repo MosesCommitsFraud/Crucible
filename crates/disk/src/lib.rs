@@ -1,8 +1,8 @@
-//! Build folders: finding them, how large they are, and deleting them.
+//! Build folders and installed packages: finding them, how large they are, and deleting them.
 //!
-//! Finding one does not mean that it may be deleted. That needs [`check`]: Cargo made it, it is a real folder
-//! within the one it belongs to, all of it is on the same drive, Git tracks nothing in it and no build holds
-//! its lock. The name alone never counts.
+//! Finding one does not mean that it may be deleted. That needs [`check`]: Cargo or a package manager made it, it
+//! is a real folder within the one it belongs to, all of it is on the same drive, Git tracks nothing in it and no
+//! build holds its lock. The name alone never counts.
 
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata, TryLockError};
@@ -14,6 +14,15 @@ use anyhow::{Context, Result, ensure};
 
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
+/// What a package manager leaves in `node_modules` once it is done, and the files that let it install the same
+/// again.
+const INSTALLERS: [(&str, &[&str]); 4] = [
+    (".package-lock.json", &["package-lock.json", "npm-shrinkwrap.json"]),
+    (".modules.yaml", &["pnpm-lock.yaml"]),
+    (".yarn-integrity", &["yarn.lock"]),
+    (".yarn-state.yml", &["yarn.lock"]),
+];
+
 /// What a folder takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Size {
@@ -24,19 +33,21 @@ pub struct Size {
     pub mounts: bool,
 }
 
-/// Every folder at or below `root` that Cargo made for its builds. Links and other drives are not followed.
+/// Every folder at or below `root` that Cargo made for its builds or a package manager for what it installed. Links
+/// and other drives are not followed.
 pub fn build_folders(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut left = vec![root.to_owned()];
     let drive = fs::symlink_metadata(root).ok().and_then(|it| drive(&it));
     while let Some(folder) = left.pop() {
-        if made_by_cargo(&folder) {
+        if made_by_cargo(&folder) || installed(&folder).is_some() {
             found.push(folder);
             continue;
         }
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             // Neither holds a build folder of the project, and both can be very large.
-            let skipped = entry.file_name() == ".git" || entry.file_name() == "node_modules";
+            let skipped = entry.file_name() == ".git"
+                || entry.file_name() == "node_modules" && installed(&entry.path()).is_none();
             let Some(meta) = (!skipped).then(|| entry.metadata().ok()).flatten() else { continue };
             if meta.is_dir() && self::drive(&meta) == drive {
                 left.push(entry.path());
@@ -115,7 +126,7 @@ fn locked(owner: &Path, target: &Path) -> Result<Vec<File>> {
     let inside = inside.context("outside its worktree")?;
     // A link anywhere on the way there would lead elsewhere.
     ensure!(target.canonicalize()? == owner.canonicalize()?.join(inside), "outside its worktree");
-    ensure!(made_by_cargo(target), "not made by Cargo");
+    ensure!(made_by_cargo(target) || installed(target).is_some(), "not made by Cargo or a package manager");
     ensure!(!tracked(owner, inside)?, Refusal::Tracked);
     let mut places = folders(target)?;
     // With `--target`, there is one more folder in between.
@@ -148,6 +159,44 @@ fn folders(folder: &Path) -> Result<Vec<PathBuf>> {
 fn made_by_cargo(folder: &Path) -> bool {
     folder.join(".rustc_info.json").is_file()
         && fs::read_to_string(folder.join("CACHEDIR.TAG")).is_ok_and(|it| it.starts_with(CACHE_TAG))
+}
+
+/// When a package manager last finished its work in this folder, if it can install the same again.
+fn installed(folder: &Path) -> Option<SystemTime> {
+    let parent = folder.parent().filter(|_| folder.file_name().is_some_and(|it| it == "node_modules"))?;
+    let (mark, _) = INSTALLERS.iter().find(|(mark, locks)| {
+        folder.join(mark).is_file() && locks.iter().any(|it| parent.join(it).is_file())
+    })?;
+    parent.join("package.json").is_file().then(|| fs::metadata(folder.join(mark)).ok()?.modified().ok())?
+}
+
+/// Whether somebody may have changed the packages in this folder since they were installed, so that installing them
+/// again would not bring back the same. A build folder of Cargo never counts as changed.
+pub fn changed(folder: &Path) -> bool {
+    if made_by_cargo(folder) {
+        return false;
+    }
+    let Some(installed) = installed(folder) else { return true };
+    let mut left = vec![folder.to_owned()];
+    while let Some(place) = left.pop() {
+        let Ok(entries) = fs::read_dir(&place) else { return true };
+        for entry in entries {
+            let Ok((entry, meta)) = entry.and_then(|it| it.metadata().map(|meta| (it, meta))) else {
+                return true;
+            };
+            if meta.is_dir() {
+                // Tools keep their caches in hidden folders at the top. pnpm has the packages in one.
+                let name = entry.file_name();
+                let hidden = place == folder && name.to_string_lossy().starts_with('.');
+                if !hidden || name == ".pnpm" {
+                    left.push(entry.path());
+                }
+            } else if meta.is_file() && meta.modified().map_or(true, |it| it > installed) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Outside of a repository nothing is.

@@ -536,7 +536,8 @@ pub struct Changes {
     pub cut: bool,
 }
 
-/// A folder that Cargo made for its builds. Without it, the next build only takes longer.
+/// A folder that Cargo made for its builds, or a package manager for what it installed. Without it, the next build
+/// only takes longer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildFolder {
     pub path: String,
@@ -552,6 +553,9 @@ pub struct BuildFolder {
     /// When something in it was last written.
     #[serde(default)]
     pub used: Option<Time>,
+    /// Somebody may have worked on the packages in it, which nobody could install again like that.
+    #[serde(default)]
+    pub changed: bool,
     /// Why it cannot be deleted right now.
     #[serde(default)]
     pub kept: Option<Failure>,

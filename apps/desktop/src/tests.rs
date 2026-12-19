@@ -531,7 +531,10 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.click(&more.replace("more", "settle"));
         window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
         assert!(!window.rt.state.list.settled);
+        // How far the list has moved by now depends on how fast the daemon answered.
+        window.settle();
         window.click("/settled/heading");
+        window.settle();
         window.click(&more);
         window.rt.settle_all();
         window.click("/archive");
@@ -543,8 +546,10 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         // It can also be found and brought back much later.
         window.rt.state.archive(id);
         window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
+        window.settle();
         assert!(!window.shows("say Hello again"));
         window.click("/archived/heading");
+        window.settle();
         assert!(window.shows("say Hello again"));
         window.click(&more.replace("more", "settle"));
         window.until(|app| app.state.threads[&id].state == ThreadState::Active);
@@ -651,14 +656,17 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     window.frame();
     window.press(Key::Down);
     window.press(Key::Enter);
-    // It stays open and goes on to the effort.
-    assert!(window.rt.state.picker.is_some());
-    assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
-    window.press(Key::Right);
-    window.press(Key::Right);
-    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
-    window.press(Key::Enter);
     assert!(window.rt.state.picker.is_none());
+    assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
+
+    // The effort has a menu of its own.
+    window.settle();
+    window.click("/efforts-trigger");
+    window.settle();
+    window.click("/effort-medium");
+    window.settle();
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
+    assert!(!window.rt.state.efforts.is_open());
 
     window.rt.settle_all();
     window.frame();
@@ -671,8 +679,9 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     assert_eq!(app.account().unwrap().id, "opencode");
     // This agent has no efforts, so the one chosen before is gone.
     assert_eq!(app.setup().effort, None);
-    window.press(Key::Escape);
-    assert!(window.rt.state.picker.is_none());
+    assert!(app.picker.is_none());
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/efforts-trigger")));
 }
 
 #[test]
@@ -1254,7 +1263,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/changes");
-        assert!(window.shows("Letzter Turn") || window.shows("Last turn"));
+        assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
         assert!(window.shows("notes") && window.shows("three"));
 
         // Words are looked for while they are typed.
@@ -1359,11 +1368,11 @@ fn a_narrow_chat_drops_words_before_buttons() {
         assert!(button[0] + button[2] <= x, "{width}: nothing overlaps");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
-        (has("/header/place"), has("/modes-trigger/#0/word"), has("/effort"))
+        (has("/header/place"), has("/modes-trigger/#0/word"), has("/efforts-trigger/#0/word"))
     };
     assert_eq!(shown(1000.0), (true, false, true));
-    assert_eq!(shown(760.0), (false, false, true));
-    assert_eq!(shown(680.0), (false, false, false));
+    assert_eq!(shown(760.0), (true, false, true));
+    assert_eq!(shown(680.0), (true, false, false));
 }
 
 #[test]
@@ -1503,7 +1512,7 @@ fn a_project_has_a_page_with_its_threads_and_actions() {
     assert_eq!(window.rt.state.open, Some(thread.id));
 
     // A click on another project opens its page, the arrow only folds it.
-    window.click(&format!("/{other}/heading/fold"));
+    window.click(&format!("/{other}/heading/mark/fold"));
     assert!(window.rt.state.list.closed.contains(&other) && window.rt.state.open.is_some());
     window.click(&format!("/{other}/heading"));
     window.settle();
@@ -1724,7 +1733,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
     let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
-    assert_eq!(column[2], 300.0);
+    assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
     assert!(wide.shows("123k") && wide.shows("200k"));
     assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
@@ -2158,11 +2167,13 @@ fn a_large_file_is_still_fast() {
     let [x, y, ..] =
         window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("value_0")));
     window.press_at(x + 1.0, y + 4.0);
-    let start = Instant::now();
-    for _ in 0..20 {
+    // A busy machine delays some of them, a slow editor all of them.
+    let press = |_| {
+        let start = Instant::now();
         window.press(Key::Text("x".into()));
-    }
-    let each = start.elapsed() / 20;
+        start.elapsed()
+    };
+    let each = (0..20).map(press).min().unwrap();
     let edits = window.rt.state.files.edits();
     assert!(edits["src/log/writer.rs"].text.contains(&"x".repeat(20)), "nothing was typed");
     println!("each key: {each:?}");

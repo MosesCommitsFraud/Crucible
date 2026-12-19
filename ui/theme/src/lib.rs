@@ -49,12 +49,12 @@ pub mod size {
     /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
     pub const PANE_MIN: f32 = 400.0;
     /// What there is to know about a thread, beside its chat.
-    pub const INFO: f32 = 300.0;
+    pub const INFO: f32 = 280.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 980.0;
-    /// On a narrower chat the project and the word of the permission mode give way,
+    /// On a narrower chat the word of the permission mode gives way,
     pub const CHAT_TIGHT: f32 = 520.0;
-    /// and here the effort too.
+    /// and here that of the effort too.
     pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
     /// How round the corners of a project's icon are, by its side.
@@ -70,9 +70,10 @@ pub mod font {
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
-    pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.0);
-    /// The question on an empty page.
+    pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
+    /// The question on the page of a project.
+    pub const QUESTION: TextStyle = TextStyle::new(28.0, 600.0).lh(36.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
     /// The same with ligatures. Rune always turns them off for its monospaced family, but not for a font that is
     /// asked for by name.
@@ -186,6 +187,10 @@ impl Theme {
         kit.c.text_muted = p.muted.color();
         kit.c.text_weak = p.muted.color();
         kit.c.icon_muted = p.muted.color();
+        // What opens lies on the field as often as on the card, so it must not be darker than that.
+        if dark {
+            (kit.c.surface_raised, kit.c.layer_01) = (on_card(0.10), on_card(0.10));
+        }
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
@@ -223,7 +228,7 @@ impl Theme {
             code: surface,
             raised: on_card(if dark { 0.09 } else { 0.06 }),
             panel: on_card(if dark { 0.045 } else { 0.025 }),
-            field: if dark { on_card(0.07) } else { on_card(0.0) },
+            field: on_card(if dark { 0.115 } else { 0.035 }),
             primary: p.primary.color(),
             on_primary: p.on_primary.color(),
             accent: accent.color(),
@@ -244,7 +249,11 @@ impl Theme {
     /// A colour that stays with a name.
     pub fn named(&self, name: &str) -> Color {
         let hash = name.bytes().fold(5381_u32, |hash, it| hash.wrapping_mul(33) ^ u32::from(it));
-        let hue = HUES[hash as usize % HUES.len()];
+        self.hue(HUES[hash as usize % HUES.len()])
+    }
+
+    /// A sign in this hue, as strong as every other.
+    pub fn hue(&self, hue: f32) -> Color {
         if self.dark { oklch(0.76, 0.13, hue) } else { oklch(0.54, 0.15, hue) }
     }
 

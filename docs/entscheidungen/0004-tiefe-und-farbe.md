@@ -22,10 +22,10 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 
 **Abgeleitet:**
 
-- Neues Standard-Theme „Crucible“ mit Blau als Akzent und leicht violettem Rahmen. „Monochrom“ bleibt wählbar.
+- Neues Standard-Theme „Crucible“ mit Blau als Akzent, neutralem Grund und etwas kühlerem Rahmen. „Monochrom“ bleibt wählbar.
 - Die Akzentfarbe steht für Arbeit, Neues, Auswahl und Fortschritt. Bernstein heißt: wartet auf dich. Rot heißt: fehlgeschlagen.
 - Jeder Zustand hat weiterhin eine eigene Form, die Farbe ist nie das einzige Merkmal.
-- Flächen kommen in Stufen: Grund, Gruppe, Nachricht, Eingabefeld. Jede ist einfarbig und höchstens von einer Linie umgeben.
+- Flächen kommen in Stufen: Grund, Gruppe, Nachricht, Eingabefeld. Jede ist einfarbig und höchstens von einer Linie umgeben. Das Eingabefeld ist die hellste, Menüs sind so hell wie das Eingabefeld.
 - Geänderte Zeilen sind kräftiger getönt.
 
 ## Schrift
@@ -39,7 +39,7 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 **Abgeleitet:**
 
 - Ohne Icon bekommt ein Projekt ein Linienzeichen für seine Art (Web, Paket, App, Ordner) in einer Farbe, die zum Namen gehört.
-- Die Einstellungen haben dieselben Linienzeichen wie der Rest.
+- Die Einstellungen haben dieselben Linienzeichen wie der Rest, in der Navigation jedes in einer eigenen Farbe.
 - Laufende Arbeit zeigt ein Feld aus neun Funken, die nacheinander aufleuchten. Bei „Bewegung reduzieren“ stehen sie still.
 
 ## Ansichten
@@ -48,10 +48,12 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 
 **Abgeleitet:**
 
-- **Seitenleiste:** 284 px. Die Suche öffnet sich über ihr Icon in der Titelzeile. Threads stehen unter dem Namen ihres Projekts und sagen rechts, wann zuletzt etwas geschah. Ein eingeklapptes Projekt zeigt den wichtigsten Zustand seiner Threads. Unten steht, wie viele Agenten gerade arbeiten.
-- **Eingabefeld:** Im Chat eine Zeile, solange nichts geschrieben ist. Danach und auf der Projektseite steht der Text über Anhängen, Rechten, Modell und Senden. Voller Zugriff erscheint in Bernstein.
-- **Modellauswahl:** eine Liste nach Agenten, darunter der Aufwand als Stufen, die sich füllen. Hoch und runter wählt das Modell, links und rechts den Aufwand.
-- **Infos:** Gruppen für Umgebung, Agent mit Kontext, Laufendes, Aufgaben mit Fortschritt, Subagenten und geänderte Dateien. Eine Datei führt zu ihren Änderungen.
-- **Änderungen:** Umfang als Umschalter, einzelne Commits im Menü. Darunter die Dateien und wie viele davon angesehen sind. Jede Datei trägt einen Buchstaben für das, was mit ihr geschah.
+- **Seitenleiste:** 284 px. Die Suche öffnet sich über ihr Icon in der Titelzeile. Threads stehen unter dem Namen ihres Projekts und sagen rechts, wann zuletzt etwas geschah. Ein eingeklapptes Projekt zeigt den wichtigsten Zustand seiner Threads. Unten steht, wie viele Agenten gerade arbeiten, daneben der Filter. Das Icon eines Projekts wird beim Zeigen zum Pfeil, der es auf- und zuklappt. Zurückgestelltes und Erledigtes ruht am unteren Rand.
+- **Titel des Chats:** das Icon des Projekts und der Name des Threads, sonst nichts.
+- **Projektseite:** Eine Frage als Überschrift. Projekt, Branch und „Eigener Worktree“ stehen in einer Zeile über dem Eingabefeld, darunter Threads und Aktionen.
+- **Eingabefeld:** Im Chat eine Zeile, solange nichts geschrieben ist. Danach und auf der Projektseite steht der Text über Anhängen, Rechten, Modell und Senden. Voller Zugriff erscheint in Bernstein. Rechte, Modell und Aufwand sind Worte ohne Pfeil.
+- **Modellauswahl:** eine schmale Liste nach Agenten, das Logo in jeder Zeile, die Suche unten. Eine Wahl schließt sie. Der Aufwand hat ein eigenes Menü und `/aufwand`, seine Stufen zeigen Balken.
+- **Infos:** schlichte Listen ohne Karten für Umgebung, Agent mit Kontext, Laufendes, Aufgaben mit Fortschritt, Subagenten und geänderte Dateien. Eine Datei führt zu ihren Änderungen.
+- **Änderungen:** eine einzige Leiste mit Umfang, Dateien und wie viele davon angesehen sind. Einzelne Commits stehen im Menü des Umfangs. Jede Datei trägt einen Buchstaben für das, was mit ihr geschah.
 - **Schritte im Chat:** Ein Schritt ist ein ruhiger Satz ohne Zeichen. Nur was läuft oder fehlschlug, hat eines. Die Dauer erscheint beim Zeigen. Was ein älterer Turn tat, liegt hinter einer Zeile mit Linie.
-- **Einstellungen:** Gruppen auf eigenen Flächen. An und Aus ist ein Schalter.
+- **Einstellungen:** Der Name der Seite steht in der Titelzeile. Gruppen auf eigenen Flächen. An und Aus ist ein Schalter.

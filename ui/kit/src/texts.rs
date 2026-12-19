@@ -238,7 +238,8 @@ texts! {
     own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
-    start: "Was steht an?", "What is next?";
+    start: "Aufgabe beschreiben", "Describe the task";
+    question: "Woran arbeiten wir?", "What are we working on?";
 
     without_project: "Ohne Projekt", "No project";
     project: "Projekt", "Project";
@@ -303,7 +304,6 @@ texts! {
 
     changes: "Änderungen", "Changes";
     changes_all: "Alle Änderungen", "All changes";
-    changes_thread: "Alle", "All";
     changes_turn: "Letzter Turn", "Last turn";
     changes_uncommitted: "Nicht committet", "Not committed";
     commits: "Commits", "Commits";
@@ -513,7 +513,9 @@ texts! {
     next_push: "Commits pushen", "Push the commits";
     next_push_and_open: "Pushen und Pull Request öffnen", "Push and open a pull request";
     slash_model: "modell", "model";
-    slash_model_detail: "Modell und Aufwand wechseln", "Change the model and the effort";
+    slash_model_detail: "Modell wechseln", "Change the model";
+    slash_effort: "aufwand", "effort";
+    slash_effort_detail: "Festlegen, wie gründlich das Modell nachdenkt", "Choose how hard the model thinks";
     slash_mode: "freigabe", "permissions";
     slash_mode_detail: "Festlegen, wann der Agent fragt", "Choose when the agent asks";
     slash_worktree: "worktree", "worktree";

@@ -137,6 +137,18 @@ impl Page {
         }
     }
 
+    /// Of its sign, so that it is found without reading.
+    fn hue(self) -> f32 {
+        match self {
+            Self::Appearance => 300.0,
+            Self::Agents => 50.0,
+            Self::Projects => 235.0,
+            Self::Notices => 25.0,
+            Self::Shortcuts => 185.0,
+            Self::Storage => 150.0,
+        }
+    }
+
     fn sign(self) -> &'static Icon {
         match self {
             Self::Appearance => &icons::PALETTE,
@@ -167,7 +179,7 @@ impl App {
 pub fn navigation(page: Page, look: &Look) -> El {
     let back = crate::sidebar::line(&icons::ARROW_LEFT, look.texts.back, false, look);
     let pages = Page::ALL.into_iter().map(|it| {
-        crate::sidebar::line(it.sign(), it.name(look.texts), it == page, look)
+        crate::sidebar::signed(it.sign(), look.theme.hue(it.hue()), it.name(look.texts), it == page, look)
             .key(format!("{it:?}"))
             .on_press(move |app: &mut App| app.show_page(it))
     });
@@ -186,23 +198,32 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         Page::Shortcuts => shortcuts::page(app, look),
         Page::Storage => storage::page(app, look, layer),
     };
-    let content = col()
-        .key("content")
-        .w_full()
-        .max_w(WIDTH)
-        .shrink()
-        .child(text(name).key("name").font(font::TITLE).color(look.theme.text).pb(16.0))
-        .children(rows);
+    let title = text(name).key("name").font(font::UI_MEDIUM).color(look.theme.text);
+    let content = col().key("content").w_full().max_w(WIDTH).shrink().children(rows);
     col()
         .key("settings")
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(row().key("bar").w_full().h(size::HEADER).window_drag())
         .child(
-            col().key("page").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(
-                row().key("place").w_full().px(24.0).pt(16.0).pb(48.0).justify_center().child(content),
-            ),
+            row()
+                .key("bar")
+                .w_full()
+                .h(size::HEADER)
+                .px(24.0)
+                .justify_center()
+                .center_y()
+                .window_drag()
+                .child(row().key("place").w_full().max_w(WIDTH).px(14.0).child(title)),
+        )
+        .child(
+            col()
+                .key("page")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(row().key("place").w_full().px(24.0).pt(8.0).pb(48.0).justify_center().child(content)),
         )
 }
 
@@ -334,7 +355,7 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
         parts.push(it);
     }
     let title =
-        title.map(|it| text(it.to_owned()).key("title").font(font::SMALL_MEDIUM).color(theme.muted).px(14.0));
+        title.map(|it| text(it.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).px(14.0));
     col().key(key.to_owned()).w_full().pb(24.0).gap(8.0).children(title).child(panel(look, parts).key("rows"))
 }
 

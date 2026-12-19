@@ -338,7 +338,15 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
             Reply::Changes { changes: Some(changes) } => assert!(changes.patch.contains("+found")),
             other => panic!("{other:?}"),
         }
-        std::fs::remove_dir_all(&tree).unwrap();
+        // How the turn left the files is still being kept. Windows removes no folder that Git works in.
+        let turn = app.conversation().await.turns.last().unwrap().id;
+        let name = format!("refs/crucible/{}/{turn}/end", app.thread);
+        soon(async {
+            while git(&root, &["for-each-ref", &name]).is_empty() || std::fs::remove_dir_all(&tree).is_err() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
     }
     let nothing = Reply::Changes { changes: None };
     assert_eq!(

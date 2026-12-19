@@ -65,6 +65,7 @@ pub enum Notice {
     WorktreeRemoved,
     /// The files went back, and how they were before that.
     Restored(ThreadId, Kept),
+    Discarded(ThreadId, Vec<String>, Kept),
     /// The files before a turn were not kept.
     NotKept,
 }
@@ -262,6 +263,7 @@ impl App {
             News::Outgoing(thread, found) => self.outgoing(thread, found),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
+            News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
             News::Problem(problem) => self.problem = Some(problem),
         }
     }
@@ -676,6 +678,11 @@ impl App {
             Some(Notice::Restored(thread, before)) => {
                 if let Some(link) = &self.link {
                     link.restore(thread, before);
+                }
+            }
+            Some(Notice::Discarded(thread, paths, before)) => {
+                if let Some(link) = &self.link {
+                    link.discard(thread, Some(before), paths);
                 }
             }
             Some(Notice::WorktreeRemoved | Notice::NotKept) | None => {}

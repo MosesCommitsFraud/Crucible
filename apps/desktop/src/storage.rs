@@ -499,6 +499,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .key(folder.path.clone())
         .w_full()
         .min_h(56.0)
+        .px(14.0)
         .py(10.0)
         .gap(12.0)
         .center_y()

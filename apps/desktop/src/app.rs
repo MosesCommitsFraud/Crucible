@@ -170,6 +170,8 @@ pub struct App {
     pub account: Option<String>,
     /// Whether it gets a worktree and a branch of its own.
     pub apart: bool,
+    /// Accounts and models that get the same task, each in a thread and a worktree of its own.
+    pub also: Vec<(String, String)>,
     /// The branch that one starts at, if not at what the project is on.
     pub base: Option<String>,
     pub bases: ComboboxState,
@@ -245,6 +247,7 @@ impl App {
             free: false,
             account: None,
             apart: false,
+            also: Vec::new(),
             base: None,
             bases: ComboboxState::default(),
             spots: SelectState::default(),
@@ -753,16 +756,26 @@ impl App {
             return;
         }
         let text = self.draft().text.trim().to_owned();
+        let mut others = Vec::new();
         let thread = match self.open {
             Some(thread) => thread,
-            // Without words, the thread is named after what came with it.
-            None => match self.create(if text.is_empty() { &self.attached()[0].name } else { &text }) {
-                Some(thread) => thread,
-                None => return,
-            },
+            None => {
+                // Without words, the thread is named after what came with it.
+                let name = if text.is_empty() { &self.attached()[0].name } else { &text };
+                let Some(account) = self.account() else { return };
+                let Some(thread) = self.create(name, account, &self.setup) else { return };
+                let also = self.others();
+                others.extend(also.iter().filter_map(|(account, setup)| self.create(name, account, setup)));
+                thread
+            }
         };
         self.problem = None;
+        self.also.clear();
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
+        for thread in others {
+            let (text, attachments) = (text.clone(), attachments.clone());
+            self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
+        }
         self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         self.drafts.remove(&self.open);
         self.save();
@@ -785,7 +798,7 @@ impl App {
         self.save();
     }
 
-    fn create(&self, text: &str) -> Option<ThreadId> {
+    fn create(&self, text: &str, account: &Account, setup: &Setup) -> Option<ThreadId> {
         let project = self.project();
         let workdir = match project {
             Some(project) => self.state.projects.get(&project)?.root.clone(),
@@ -795,11 +808,11 @@ impl App {
         self.run(Command::CreateThread {
             id,
             project,
-            account: self.account()?.id.clone(),
+            account: account.id.clone(),
             workdir,
-            model: self.setup.model.clone(),
-            effort: self.setup.effort.clone(),
-            mode: self.setup.mode,
+            model: setup.model.clone(),
+            effort: setup.effort.clone(),
+            mode: setup.mode,
             branch: (self.apart && self.repository().is_some()).then(|| branch::name(text, id)),
             base: self.base().filter(|_| self.apart).cloned(),
         });

@@ -4,6 +4,7 @@ mod attachments;
 mod connection;
 mod engine;
 mod expiry;
+mod files;
 pub mod logfile;
 mod storage;
 mod terminals;

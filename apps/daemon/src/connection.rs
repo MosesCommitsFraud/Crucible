@@ -19,8 +19,8 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::attachments::Attachments;
 use crate::engine::{Engine, Subscription};
-use crate::logfile;
 use crate::terminals::{Terminals, View};
+use crate::{files, logfile};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -143,6 +143,29 @@ async fn read(
             Call::Attach { name, data } => {
                 let attachments = attachments.clone();
                 later(message.id, &outgoing, async move { attachments.keep(name, data.0).await });
+                continue;
+            }
+            Call::Files { thread } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { files::list(engine.folder_of(thread).await?).await },
+                );
+                continue;
+            }
+            Call::File { thread, path } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::read(engine.folder_of(thread).await?, path).await
+                });
+                continue;
+            }
+            Call::SaveFile { thread, path, text, version } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::save(engine.folder_of(thread).await?, path, text, version).await
+                });
                 continue;
             }
             Call::Storage => {

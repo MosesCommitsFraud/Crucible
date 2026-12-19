@@ -108,6 +108,7 @@ texts! {
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
+    because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";
     because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";
     because_working: "Dort arbeitet gerade ein Agent.", "An agent is working there.";
     because_building: "Dort läuft gerade ein Build.", "A build is running.";

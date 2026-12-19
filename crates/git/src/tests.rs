@@ -572,3 +572,21 @@ async fn a_worktree_that_was_interrupted_is_made_again() {
     say(&root, &["worktree", "lock", "--reason", "on a stick", &tree.to_string_lossy()]).await;
     assert!(!half_made(&tree));
 }
+
+#[tokio::test]
+async fn files_are_listed_without_ignored_and_deleted_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path();
+    assert_eq!(files(folder).await.unwrap(), None);
+    repository_in(folder).await;
+    std::fs::create_dir(folder.join("src")).unwrap();
+    for (path, text) in [(".gitignore", "*.log"), ("a.log", ""), ("src/für dich", "")] {
+        std::fs::write(folder.join(path), text).unwrap();
+    }
+    let paths = |it: &[&str]| Some(it.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>());
+    assert_eq!(files(folder).await.unwrap(), paths(&[".gitignore", "file", "src/für dich"]));
+    std::fs::remove_file(folder.join("file")).unwrap();
+    assert_eq!(files(folder).await.unwrap(), paths(&[".gitignore", "src/für dich"]));
+    // From a folder inside it, only what is in there.
+    assert_eq!(files(&folder.join("src")).await.unwrap(), paths(&["für dich"]));
+}

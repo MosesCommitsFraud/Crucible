@@ -982,3 +982,45 @@ async fn agents_see_the_images_of_a_message() {
     assert!(error.starts_with("the image dot.png is gone"), "{error}");
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn files_of_a_thread_are_listed_read_and_saved() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("a.txt"), "one").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let worktree = on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    let refused = |result: Result<Reply, ClientError>| match result {
+        Err(ClientError::Refused(failure)) => failure.reason,
+        other => panic!("{other:?}"),
+    };
+    // Its worktree is only made with the first message.
+    assert_eq!(refused(soon(app.client.call(Call::Files { thread })).await), Some(Reason::NoFolder));
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+
+    let listed = soon(app.client.call(Call::Files { thread })).await.unwrap();
+    assert_eq!(listed, Reply::Files(Files { paths: vec!["a.txt".into()], cut: false }));
+    let read = Call::File { thread, path: "a.txt".into() };
+    let Reply::File(Content::Text { text, version }) = soon(app.client.call(read)).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(text, "one");
+    let save = |text: &str| Call::SaveFile {
+        thread,
+        path: "a.txt".into(),
+        text: text.into(),
+        version: version.clone(),
+    };
+    assert!(matches!(soon(app.client.call(save("two"))).await, Ok(Reply::Saved { .. })));
+    assert_eq!(std::fs::read_to_string(worktree.join("a.txt")).unwrap(), "two");
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "one");
+    assert_eq!(refused(soon(app.client.call(save("three"))).await), Some(Reason::Moved));
+    daemon.stop().await;
+}

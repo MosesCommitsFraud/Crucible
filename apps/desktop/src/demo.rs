@@ -144,6 +144,7 @@ fn overview(app: &mut App) {
         state: ThreadState::Active,
         pinned: false,
         snoozed_until: None,
+        revived: None,
         unread: false,
         queue: Vec::new(),
         native: None,

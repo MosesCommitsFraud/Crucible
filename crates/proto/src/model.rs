@@ -72,6 +72,9 @@ pub struct Thread {
     pub pinned: bool,
     #[serde(default)]
     pub snoozed_until: Option<Time>,
+    /// When the user last brought it back from the settled or archived ones.
+    #[serde(default)]
+    pub revived: Option<Time>,
     /// Finished since the user last looked.
     #[serde(default)]
     pub unread: bool,

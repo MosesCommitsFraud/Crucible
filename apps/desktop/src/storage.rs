@@ -260,7 +260,7 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             app.set_terms(Terms { clean: CLEAN[choice.min(CLEAN.len() - 1)], ..app.state.terms });
         }),
     ];
-    let projects = app.state.projects.values().filter(|_| terms.clean > 0);
+    let projects = overview::projects(app).into_iter().filter(|_| terms.clean > 0);
     rows.extend(projects.map(|project| {
         let (id, cleans) = (project.id, !project.keep_builds);
         let switch = Switch::new(cleans)

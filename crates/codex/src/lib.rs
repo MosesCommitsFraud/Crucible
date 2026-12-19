@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{MARK, SharedAccount, start};
+use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
 use tokio::process::Command;
@@ -22,7 +22,7 @@ use translate::Translator;
 const FOLDER: &str = "CODEX_HOME";
 
 pub struct Codex {
-    program: Option<PathBuf>,
+    program: Program,
     login: Option<Login>,
     account: SharedAccount,
 }
@@ -30,13 +30,13 @@ pub struct Codex {
 impl Codex {
     /// Takes the installed program and looks at its version, login and models in the background.
     pub fn detect(program: Option<PathBuf>) -> Self {
-        let codex = Self::new(program, None);
+        let codex = Self::new(Program::new(program), None);
         codex.check_later();
         codex
     }
 
-    fn new(program: Option<PathBuf>, login: Option<Login>) -> Self {
-        let account = undetected(program.is_some());
+    fn new(program: Program, login: Option<Login>) -> Self {
+        let account = undetected(program.path().is_some());
         let account = SharedAccount::new(match &login {
             Some(login) => Account { id: login.id.clone(), name: login.name.clone(), own: true, ..account },
             None => account,
@@ -56,9 +56,10 @@ impl Codex {
         let (program, environment, account) =
             (self.program.clone(), self.environment(), self.account.clone());
         move || {
-            let Some(program) = program else { return };
+            let Some(program) = program.path() else { return };
             let found = install::inspect(&program, &environment);
             let mut account = account.lock();
+            account.signs_in = true;
             account.version = found.version;
             account.problem = found.problem;
             if !found.models.is_empty() {
@@ -77,12 +78,13 @@ impl Provider for Codex {
     }
 
     fn check(&self) {
+        self.program.look(find);
         self.look()();
     }
 
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = vec!["login".to_owned()];
-        Some(SignIn { program: self.program.clone()?, arguments, environment: self.environment() })
+        Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
@@ -92,7 +94,7 @@ impl Provider for Codex {
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.as_deref().context("Codex is not installed")?;
+        let program = self.program.path().context("Codex is not installed")?;
         let mut command = Command::new(program);
         command.arg("app-server").current_dir(&spec.workdir).envs(self.environment());
         command.env(MARK, &spec.thread);

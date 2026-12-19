@@ -29,6 +29,13 @@ pub enum News {
     Cleaned(String, Result<(), String>),
     /// The files of a thread went back, and how they were before that.
     Restored(ThreadId, Kept),
+    /// Only these files went back, or with a state that was kept for that, came back again.
+    Discarded {
+        thread: ThreadId,
+        paths: Vec<String>,
+        since: Option<Kept>,
+        before: Kept,
+    },
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
     RemovedWorktree(ThreadId, Vec<String>),
     /// Something the user asked for did not work.
@@ -49,6 +56,7 @@ enum Wish {
     Changes(ThreadId, Option<TurnId>),
     RemoveWorktree(ThreadId, bool),
     ChangesSince(ThreadId, Kept),
+    Discard(ThreadId, Option<Kept>, Vec<String>),
     Restore(ThreadId, Kept),
     Outgoing(ThreadId),
     /// Whether it is also pushed.
@@ -107,6 +115,10 @@ impl Link {
 
     pub fn restore(&self, thread: ThreadId, to: Kept) {
         self.wish(Wish::Restore(thread, to));
+    }
+
+    pub fn discard(&self, thread: ThreadId, since: Option<Kept>, paths: Vec<String>) {
+        self.wish(Wish::Discard(thread, since, paths));
     }
 
     pub fn outgoing(&self, thread: ThreadId) {
@@ -179,6 +191,13 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 Some(Wish::Restore(thread, to)) => {
                     ask(&client, Call::Restore { thread, to }, &report, move |reply| match reply {
                         Reply::Restored { before } => Some(News::Restored(thread, before)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::Discard(thread, since, paths)) => {
+                    let call = Call::Discard { thread, since, paths: paths.clone() };
+                    ask(&client, call, &report, move |reply| match reply {
+                        Reply::Restored { before } => Some(News::Discarded { thread, paths, since, before }),
                         _ => None,
                     });
                 }

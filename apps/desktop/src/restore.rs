@@ -1,6 +1,6 @@
-//! Bringing a thread's files back to how they were before a turn.
+//! Bringing a thread's files back to how they were before a turn, or single ones to before the changes shown.
 
-use crucible_diff::{Touched, touched};
+use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
 use crucible_proto::{Changes, Kept, ThreadId, TurnId};
 use rune::{El, row, spacer};
@@ -43,6 +43,26 @@ impl App {
     pub fn restore(&mut self) {
         if let (Some(it), Some(link)) = (self.going_back.take(), &self.link) {
             link.restore(it.thread, it.to);
+        }
+    }
+
+    /// Whether the agent rests. The daemon also knows about others in the same folder.
+    pub fn can_discard(&self) -> bool {
+        self.open.is_some_and(|it| self.state.active_turn(it).is_none())
+    }
+
+    /// Asks nothing first, since it can be undone.
+    pub fn discard(&mut self, paths: Vec<String>) {
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        let turn = self.state.turns.get(&thread).filter(|_| self.review.source() == Source::LastTurn);
+        link.discard(thread, turn.map(|it| Kept::Before { turn: it.id }), paths);
+    }
+
+    pub fn discarded(&mut self, thread: ThreadId, paths: Vec<String>, since: Option<Kept>, before: Kept) {
+        let undone = matches!(since, Some(Kept::Restored { .. }));
+        self.list.notice = (!undone).then_some(Notice::Discarded(thread, paths, before));
+        if self.open == Some(thread) {
+            self.look_at_changes();
         }
     }
 

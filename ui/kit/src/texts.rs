@@ -66,10 +66,12 @@ texts! {
     worktree_discard: "Trotzdem entfernen", "Remove anyway";
     cancel: "Abbrechen", "Cancel";
     restore: "Dateien auf den Stand vor dieser Nachricht zurücksetzen", "Bring the files back to before this message";
-    restore_detail: "Das hier hat sich seitdem geändert und wird zurückgenommen, auch was du selbst geändert hast. Commits bleiben. Der Agent erfährt davon nichts, sag es ihm mit der nächsten Nachricht.", "This has changed since then and will be undone, also what you changed yourself. Commits stay. The agent does not hear of it, so tell it with your next message.";
+    restore_detail: "Das hier hat sich seitdem geändert und wird zurückgenommen, auch was du selbst geändert hast. Commits bleiben. Der Agent erfährt es mit deiner nächsten Nachricht.", "This has changed since then and will be undone, also what you changed yourself. Commits stay. The agent hears of it with your next message.";
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
     restore_yes: "Zurücksetzen", "Bring back";
     restored: "Dateien zurückgesetzt", "Files brought back";
+    discard_file: "Änderungen an dieser Datei verwerfen", "Discard the changes to this file";
+    discarded: "Änderungen verworfen", "Changes discarded";
     commit: "Committen", "Commit";
     commit_and_push: "Committen und pushen", "Commit and push";
     commit_message: "Nachricht zum Commit", "Commit message";

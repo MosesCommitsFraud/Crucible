@@ -23,6 +23,8 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     write: |app| &mut app.review,
     choose: App::choose_changes,
     close: App::toggle_review,
+    can_discard: App::can_discard,
+    discard: App::discard,
     send: App::send_comments,
 };
 

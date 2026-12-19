@@ -725,7 +725,24 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.click("/notice/undo");
         window.until(|app| matches!(app.list.notice, Some(Notice::Restored(..))));
         assert_eq!(std::fs::read_to_string(tree.join("idea")).unwrap(), "one");
+
+        // A single file goes back from the diff, and comes back the same way.
+        std::fs::write(tree.join("other"), "one").unwrap();
+        window.rt.state.toggle_review();
+        window.until(|app| app.review.totals() == Some((1, 0)) || app.review.totals() == Some((2, 0)));
+        window.rt.state.look_at_changes();
+        window.until(|app| app.review.totals() == Some((2, 0)));
+        window.click("/discard");
+        window.until(|app| matches!(app.list.notice, Some(Notice::Discarded(..))));
+        assert!(!tree.join("idea").exists() && tree.join("other").exists());
+        window.until(|app| app.review.totals() == Some((1, 0)));
+        window.click("/notice/undo");
+        window.until(|app| app.review.totals() == Some((2, 0)));
+        assert_eq!(std::fs::read_to_string(tree.join("idea")).unwrap(), "one");
+        assert!(window.rt.state.list.notice.is_none());
+        std::fs::remove_file(tree.join("other")).unwrap();
         std::fs::remove_file(tree.join("idea")).unwrap();
+        window.rt.state.toggle_review();
 
         // What is not saved is shown before it is lost.
         std::fs::write(tree.join("draft"), "").unwrap();

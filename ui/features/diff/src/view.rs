@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crucible_kit::{Look, Texts, counts, file_name, icon_button};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, col, icon, row, spacer, text};
@@ -12,6 +14,10 @@ pub struct Access<S> {
     pub write: fn(&mut S) -> &mut Review,
     pub choose: fn(&mut S, Source),
     pub close: fn(&mut S),
+    /// Whether files may go back right now.
+    pub can_discard: fn(&S) -> bool,
+    /// The files at these paths should be as they were before the changes shown. A renamed file has two.
+    pub discard: fn(&mut S, Vec<String>),
     /// The collected comments should go to the agent.
     pub send: fn(&mut S, &'static Texts),
 }
@@ -98,6 +104,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         if new && row.kind == DiffRowKind::Line { el.fill(card) } else { el }
     })
     .file_header(move |state: &S, file, closed| {
+        let can_discard = (access.can_discard)(state);
         (access.read)(state).diff.files().get(file).map_or_else(row, |it| {
             row()
                 .w_full()
@@ -114,6 +121,13 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .children(file_name(&header, it.path()))
                 .child(spacer())
                 .children(counts(&header, it.additions(), it.deletions()))
+                .children(can_discard.then(|| {
+                    let paths: BTreeSet<String> = it.old_path.iter().chain(&it.new_path).cloned().collect();
+                    let paths: Vec<String> = paths.into_iter().collect();
+                    icon_button(&header, &icons::ARROW_BACK_UP, texts.discard_file)
+                        .key("discard")
+                        .on_press(move |state: &mut S| (access.discard)(state, paths.clone()))
+                }))
         })
     })
     .on_comment(move |state: &mut S, lines, tx| (access.write)(state).comment_on(lines, tx))

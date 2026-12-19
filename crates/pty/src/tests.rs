@@ -63,6 +63,20 @@ fn a_program_talks_and_ends_with_its_code() {
     assert!(window.said.contains("ready"), "{:?}", window.said);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_shell_listens_and_ends_when_its_terminal_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open("cmd.exe", &["/d"], dir.path());
+    window.until(">");
+    // What was typed is shown as well, but without the value.
+    window.terminal.as_ref().unwrap().write(b"echo got-%OS%\r");
+    window.until("got-Windows_NT");
+    window.terminal.as_ref().unwrap().resize(Size { columns: 100, rows: 30 }).unwrap();
+    drop(window.terminal.take());
+    window.end();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_has_a_real_terminal_in_its_folder() {

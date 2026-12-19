@@ -1,0 +1,38 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommitsDisabled"],
+  "timezone": "Europe/Berlin",
+  "schedule": ["before 8am on monday"],
+  "automerge": false,
+  "dependencyDashboard": true,
+  "vulnerabilityAlerts": { "schedule": ["at any time"] },
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 8am on the first day of the month"] },
+  "packageRules": [
+    {
+      "description": "Compatible library updates arrive as one weekly proposal",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "compatible crates"
+    },
+    {
+      "description": "Storage and protocol crates are reviewed alone",
+      "matchPackageNames": ["rusqlite", "serde", "serde_json", "tokio"],
+      "groupName": null
+    },
+    {
+      "description": "All Rune crates move together, every two weeks",
+      "matchSourceUrls": ["https://github.com/anomalyco/rune"],
+      "groupName": "Rune",
+      "schedule": ["* 0-7 1-7,15-21 * 1"]
+    },
+    {
+      "description": "The compiler gets its own proposal",
+      "matchPackageNames": ["rust", "rust-toolchain"],
+      "groupName": "Rust toolchain"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    }
+  ]
+}

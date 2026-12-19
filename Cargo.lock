@@ -227,6 +227,7 @@ dependencies = [
  "anyhow",
  "crucible-proto",
  "log",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "windows-sys 0.61.2",
@@ -272,6 +273,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-notify",
+ "rune-update",
  "serde",
  "serde_json",
  "tempfile",
@@ -1504,6 +1506,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-sha"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
+
+[[package]]
 name = "rune-shape"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
@@ -1685,6 +1692,18 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "rune-update"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
+dependencies = [
+ "rune-core",
+ "rune-deflate",
+ "rune-json",
+ "rune-sha",
+ "rune-win32",
 ]
 
 [[package]]

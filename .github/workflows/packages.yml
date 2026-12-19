@@ -1,0 +1,84 @@
+name: Packages
+
+# Builds and tries what people would install. Nothing is published: the files only stay with the run.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/packages.yml
+      - apps/desktop/Cargo.toml
+      - apps/desktop/build.rs
+      - apps/desktop/windows.manifest
+      - crates/client/src/launch.rs
+      - design/final/icons/**
+      - tools/versions.toml
+      - xtask/src/pakete.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CRUCIBLE_DATA: ${{ github.workspace }}/target/profile
+
+jobs:
+  build:
+    name: Packages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Linux here, since programs do not run with an older glibc than they were built with.
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo xtask pakete
+      - name: Hashes
+        shell: bash
+        working-directory: target/pakete
+        run: |
+          # Only macOS lacks the first one.
+          sum=$(command -v sha256sum || echo 'shasum -a 256')
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 $sum | tee SHA256SUMS
+
+      # Each installed window has to start the daemon that came with it.
+      - name: Try the .deb and the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -q -y xvfb ./target/pakete/*.deb
+          tools/probe.sh xvfb-run -a crucible-desktop
+          chmod +x target/pakete/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 tools/probe.sh xvfb-run -a ./target/pakete/*.AppImage
+          sudo apt-get remove -q -y crucible-desktop
+          test ! -e /usr/bin/crucible-desktop
+      - name: Try the app
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k target/pakete/*.app.zip target/installed
+          tools/probe.sh target/installed/Crucible.app/Contents/MacOS/crucible-desktop
+      - name: Try the setup
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          root="$(cygpath -w "$PWD/target/installed/Crucible")"
+          cmd //c start //wait "" "$(cygpath -w "$(ls "$PWD"/target/pakete/*-setup.exe)")" --quiet --no-launch --root "$root"
+          test -f target/installed/Crucible/crucibled.exe
+          tools/probe.sh target/installed/Crucible/crucible-desktop.exe
+          cmd //c start //wait "" "$root\\crucible-desktop.exe" --uninstall --quiet --root "$root"
+          for _ in $(seq 30); do test -e target/installed/Crucible/crucible-desktop.exe || exit 0; sleep 1; done
+          echo "still installed" && exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crucible-${{ runner.os }}
+          path: target/pakete/*
+          if-no-files-found: error
+          retention-days: 14

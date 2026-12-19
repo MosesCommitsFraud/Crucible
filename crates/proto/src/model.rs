@@ -75,6 +75,9 @@ pub struct Thread {
     /// When the user last brought it back from the settled or archived ones.
     #[serde(default)]
     pub revived: Option<Time>,
+    /// When it was settled or archived, unless that was undone.
+    #[serde(default)]
+    pub settled: Option<Time>,
     /// Finished since the user last looked.
     #[serde(default)]
     pub unread: bool,

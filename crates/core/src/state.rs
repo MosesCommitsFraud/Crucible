@@ -1,6 +1,6 @@
 //! The current state, changed only by events.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
     Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId,
@@ -21,7 +21,31 @@ pub struct State {
 /// After this long without work, a thread counts as done.
 pub const SETTLED_AFTER: Time = 7 * 24 * 60 * 60 * 1000;
 
+/// This long after its last thread was settled, a worktree's build folders are no longer needed.
+pub const CLEANED_AFTER: Time = 3 * 24 * 60 * 60 * 1000;
+
 impl State {
+    /// The threads' own worktrees that nobody has worked in for a while, because every thread in them is done.
+    pub fn unused_worktrees(&self, now: Time) -> BTreeSet<&str> {
+        let done = |it: &Thread| {
+            // Settled before this was remembered, its last work has to do.
+            let since = it.settled.unwrap_or(it.updated);
+            it.state != ThreadState::Active
+                && it.queue.is_empty()
+                && now.saturating_sub(since) >= CLEANED_AFTER
+                && self.active_turn(it.id).is_none()
+        };
+        let mut unused: BTreeSet<&str> = BTreeSet::new();
+        unused.extend(self.threads.values().filter(|it| it.branch.is_some()).map(|it| it.workdir.as_str()));
+        for thread in self.threads.values().filter(|it| !done(it)) {
+            unused.remove(thread.workdir.as_str());
+        }
+        for project in self.projects.values() {
+            unused.remove(project.root.as_str());
+        }
+        unused
+    }
+
     /// Threads that nobody needed for a long time. Never one that works, waits for the user or a message, or
     /// that the user pinned or put off until later.
     pub fn stale(&self, now: Time) -> Vec<ThreadId> {

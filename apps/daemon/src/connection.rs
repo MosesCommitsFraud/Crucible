@@ -10,7 +10,7 @@ use crucible_client::transport::Server;
 use crucible_proto::hello::TERMINALS;
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
-    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reply, ServerMessage, Terminal,
+    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reason, Reply, ServerMessage, Terminal,
     TerminalData, TerminalPlace,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -300,6 +300,7 @@ async fn read(
                 }
                 other => other,
             }),
+            Call::RestoreDatabase { .. } => Err(Failure::from(Reason::NotBroken)),
             Call::Logs { lines } => match logfile::tail(&profile.log(), lines as usize) {
                 Ok(lines) => Ok(Reply::Logs { lines }),
                 Err(error) => Err(Failure::new(FailureKind::Internal, error.to_string())),

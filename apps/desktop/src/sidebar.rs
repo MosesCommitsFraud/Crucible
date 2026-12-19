@@ -672,7 +672,8 @@ fn surface(selected: bool, look: &Look) -> El {
 
 fn connection(app: &App, look: &Look) -> Option<El> {
     let said = match app.connection {
-        Connection::Connected => return None,
+        // The other says it where the chat is.
+        Connection::Connected | Connection::Broken => return None,
         Connection::Connecting => look.texts.connecting,
         Connection::Lost => look.texts.disconnected,
     };

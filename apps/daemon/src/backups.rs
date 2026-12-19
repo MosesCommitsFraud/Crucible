@@ -38,6 +38,47 @@ pub fn all(profile: &Profile) -> Vec<Backup> {
     found
 }
 
+/// Those that can take the place of the database.
+pub fn usable(profile: &Profile) -> Vec<Time> {
+    let usable = all(profile).into_iter().filter(|it| crucible_store::is_usable(&it.path));
+    usable.map(|it| it.at).collect()
+}
+
+/// Puts a copy in the place of the database, or nothing. Whatever happens on the way, either the damaged one or the
+/// copy is there, and the damaged one stays next to the backups in any case.
+pub fn restore(profile: &Profile, backup: Option<Time>) -> Result<()> {
+    let (database, folder) = (profile.database(), profile.backups());
+    let fresh = database.with_extension("new");
+    match backup {
+        Some(at) => {
+            let backup =
+                all(profile).into_iter().find(|it| it.at == at).context("there is no such backup")?;
+            crucible_store::back_up(&backup.path, &fresh)?;
+        }
+        None => drop(crucible_store::Store::open(&fresh)?),
+    }
+    create(&folder)?;
+    let kept = folder.join(format!("damaged-{}.db", crate::engine::now()));
+    let beside = |path: &Path, ending: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    let logs = ["-wal", "-shm"].map(|it| (beside(&database, it), beside(&kept, it)));
+    std::fs::copy(&database, &kept).with_context(|| format!("could not keep {}", database.display()))?;
+    for (log, kept) in logs.iter().filter(|(log, _)| log.exists()) {
+        std::fs::copy(log, kept)?;
+    }
+    // They belong to the damaged one and would be applied to the copy.
+    for (log, _) in logs.iter().filter(|(log, _)| log.exists()) {
+        std::fs::remove_file(log)?;
+    }
+    std::fs::rename(&fresh, &database)
+        .with_context(|| format!("could not replace {}", database.display()))?;
+    log::warn!("the damaged database is kept as {}", kept.display());
+    Ok(())
+}
+
 /// A new version may change the database in a way that the old one does not understand. Without a copy, it does not.
 pub fn before_upgrade(profile: &Profile) -> Result<()> {
     if let Some(schema) = crucible_store::outdated(&profile.database())? {

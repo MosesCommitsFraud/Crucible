@@ -1,7 +1,7 @@
 use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
-use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, outdated, search};
+use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, is_usable, outdated, search};
 
 struct World {
     store: Store,
@@ -161,6 +161,8 @@ fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
     let damaged = dir.path().join("damaged.db");
     std::fs::write(&damaged, bytes).unwrap();
     assert!(Store::open(&damaged).is_err());
+    assert!(Store::open(&damaged).err().unwrap().is_damage());
+    assert!(is_usable(&copy) && !is_usable(&damaged));
     // A copy of it would be of no use.
     let next = dir.path().join("next.db");
     assert!(back_up(&damaged, &next).is_err());

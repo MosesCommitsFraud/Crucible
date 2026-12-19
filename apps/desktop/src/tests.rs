@@ -52,14 +52,18 @@ impl Window {
 
     /// Connected to a daemon that runs inside this test.
     fn connected(profile: &Profile) -> Self {
+        let mut window = Self::linked(profile);
+        window.until(|app| app.connection == Connection::Connected && !app.accounts.is_empty());
+        window
+    }
+
+    fn linked(profile: &Profile) -> Self {
         let app = window();
         let handle = app.handle();
         let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
         rt.state.link = Some(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
-        let mut window = Self { rt, now: 0.0 };
-        window.until(|app| app.connection == Connection::Connected && !app.accounts.is_empty());
-        window
+        Self { rt, now: 0.0 }
     }
 
     /// As after choosing a folder and trusting it.
@@ -202,7 +206,10 @@ fn titled<'a>(app: &'a App, title: &str) -> &'a Thread {
 /// Runs a daemon while `test` does its work, and ends it afterwards.
 fn with_daemon(test: impl FnOnce(&Profile)) {
     let dir = tempfile::tempdir().unwrap();
-    let profile = Profile::new(dir.path().join("data"));
+    with_daemon_of(Profile::new(dir.path().join("data")), test);
+}
+
+fn with_daemon_of(profile: Profile, test: impl FnOnce(&Profile)) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let scripted: Arc<dyn Provider> = Arc::new(Scripted);
     let providers = Providers::from([("scripted".to_owned(), scripted)]);
@@ -218,6 +225,23 @@ fn with_daemon(test: impl FnOnce(&Profile)) {
             daemon.await.unwrap().unwrap();
         };
         tokio::time::timeout(Duration::from_secs(20), stop).await.expect("the daemon did not stop");
+    });
+}
+
+#[test]
+fn a_backup_is_chosen_when_the_database_is_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    std::fs::create_dir_all(profile.backups()).unwrap();
+    with_daemon_of(profile.clone(), |_| {});
+    std::fs::rename(profile.database(), profile.backups().join("daily-5.db")).unwrap();
+    std::fs::write(profile.database(), "this is not a database".repeat(100)).unwrap();
+    with_daemon_of(profile, |profile| {
+        let mut window = Window::linked(profile);
+        window.until(|app| app.breakage.is_some() && app.connection == Connection::Broken);
+        window.click("/backup-5/restore");
+        window.until(|app| app.breakage.is_none() && app.connection == Connection::Connected);
+        assert!(window.rt.state.problem.is_none() && window.rt.state.state.threads.is_empty());
     });
 }
 

@@ -114,6 +114,17 @@ texts! {
     delete: "Löschen", "Delete";
     measure: "Neu messen", "Measure again";
     measuring: "Build-Ordner und Pakete werden gesucht und gemessen. Das kann einige Minuten dauern.", "Looking for build folders and packages and measuring them. This can take a few minutes.";
+    broken: "Crucible kann seine Daten nicht lesen", "Crucible cannot read its data";
+    broken_why: "Die Datenbank mit deinen Threads ist beschädigt. Du kannst eine Sicherung zurückspielen. Was danach kam, fehlt dann im Verlauf. An deinen Projekten und Worktrees ändert das nichts, und die beschädigte Datei bleibt erhalten.", "The database with your threads is damaged. You can restore a backup. What came after it is then missing from the history. Your projects and worktrees stay as they are, and the damaged file is kept.";
+    broken_newer: "Diese Daten sind von einer neueren Version", "This data is from a newer version";
+    broken_newer_why: "Eine neuere Version von Crucible hat sie zuletzt benutzt. Installiere diese Version, dann geht es weiter. An den Daten wurde nichts verändert.", "A newer version of Crucible used it last. Install that version to go on. Nothing was changed in the data.";
+    backup_age: "Sicherung, Alter:", "Backup, age:";
+    backup_fresh: "Gerade erst gesichert", "Backed up just now";
+    backup_restore: "Zurückspielen", "Restore";
+    backup_none: "Es gibt keine brauchbare Sicherung.", "There is no usable backup.";
+    start_empty: "Mit leeren Daten beginnen", "Start with empty data";
+    start_empty_act: "Beginnen", "Start";
+    start_empty_detail: "Projekte und Threads fehlen dann in Crucible. Ihre Ordner bleiben.", "Projects and threads are then missing from Crucible. Their folders stay.";
     just_measured: "Gerade gemessen", "Measured just now";
     measured_before: "Gemessen vor", "Measured before";
     no_builds: "Keine Build-Ordner oder Pakete gefunden", "No build folders or packages found";

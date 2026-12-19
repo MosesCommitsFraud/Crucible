@@ -9,7 +9,7 @@ use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
     Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span,
-    TerminalData, TerminalId, TerminalPlace, ThreadId,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
 };
 use tokio::sync::mpsc;
 
@@ -55,6 +55,8 @@ pub enum News {
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
     NotOpened(TerminalId, Failure),
+    /// It starts again with it, or could not put it there.
+    RestoredDatabase(Result<(), Failure>),
     /// What can run in a terminal.
     Programs(Vec<Program>),
     /// Projects that are being cloned.
@@ -85,6 +87,7 @@ impl From<Update> for News {
 }
 
 enum Wish {
+    RestoreDatabase(Option<Time>),
     Run(Command),
     Open(ThreadId),
     Accounts(Call),
@@ -240,6 +243,11 @@ impl Link {
 
     pub fn create_project(&self, project: ProjectId, folder: String) {
         self.wish(Wish::MakeProject(project, None, folder));
+    }
+
+    /// `None` starts with an empty one.
+    pub fn restore_database(&self, backup: Option<Time>) {
+        self.wish(Wish::RestoreDatabase(backup));
     }
 
     pub fn replace_daemon(&self) {
@@ -403,6 +411,13 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Clones { clones } => Some(News::Clones(clones)),
                     _ => None,
                 }),
+                Some(Wish::RestoreDatabase(backup)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let restored = client.call(Call::RestoreDatabase { backup }).await;
+                        report(News::RestoredDatabase(restored.map(drop).map_err(Failure::from)));
+                    });
+                }
                 Some(Wish::Replace) => {
                     replacing = true;
                     ask(&client, Call::Shutdown, &report, |_| None);

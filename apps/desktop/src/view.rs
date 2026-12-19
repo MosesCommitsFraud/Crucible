@@ -12,8 +12,8 @@ use crate::app::{App, Connection};
 use crate::attach;
 use crate::reason::said;
 use crate::{
-    actions, agents, commit, composer, info, making, palette, restore, settings, sidebar, storage, tabs,
-    themes, worktree,
+    actions, agents, broken, commit, composer, info, making, palette, restore, settings, sidebar, storage,
+    tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -79,6 +79,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.card)
         .child(match app.page {
             Some(page) => settings::page(app, page, &look, &mut layer),
+            None if app.breakage.is_some() => broken::page(app, &look),
             None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room, &mut layer),
             None => chat,
         });

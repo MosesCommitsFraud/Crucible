@@ -63,6 +63,12 @@ impl Session for Watch {
     }
 }
 
+/// With what is in it.
+fn opened(store: Store) -> (Store, State) {
+    let state = store.load().unwrap();
+    (store, state)
+}
+
 async fn send(engine: &Engine, thread: ThreadId, text: &str) {
     let command =
         Command::Send { thread, text: text.into(), attachments: Vec::new(), delivery: Delivery::Queue };
@@ -79,7 +85,8 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     let store = Store::in_memory().unwrap();
     let attachments = Attachments::new(dir.path().join("attachments"));
     let (engine, stopped) =
-        start(store, providers, &Profile::new(dir.path().to_owned()), attachments, Terminals::new()).unwrap();
+        start(opened(store), providers, &Profile::new(dir.path().to_owned()), attachments, Terminals::new())
+            .unwrap();
     let thread = ThreadId::new();
     let create = Command::CreateThread {
         id: thread,
@@ -178,7 +185,8 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     store.commit(1, None, &Decision { events, ..Decision::default() }).unwrap();
     let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
     let (attachments, terminals) = (Attachments::new(profile.attachments()), Terminals::new());
-    let (engine, stopped) = start(store, providers, &profile, attachments, terminals.clone()).unwrap();
+    let (engine, stopped) =
+        start(opened(store), providers, &profile, attachments, terminals.clone()).unwrap();
     let tidied = async || {
         engine.clean_unused().await;
         match engine.last_storage().await.unwrap() {

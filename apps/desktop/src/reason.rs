@@ -45,7 +45,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoTerminal) => texts.because_no_terminal,
         Some(Reason::TooManyTerminals) => texts.because_too_many_terminals,
         Some(Reason::NoProgram) => texts.because_no_program,
-        Some(Reason::Unknown) | None => return failure.message.clone(),
+        // They come with what SQLite said, which is more than a translation could.
+        Some(Reason::Broken | Reason::NotBroken | Reason::Unknown) | None => return failure.message.clone(),
     };
     known.to_owned()
 }

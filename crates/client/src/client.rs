@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use crucible_proto::message::Outcome;
 use crucible_proto::{
-    Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, Hello, Overview,
-    Reply, ServerMessage, Terminal, TerminalData, TerminalId,
+    Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, Hello,
+    Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -32,6 +32,8 @@ pub enum Update {
         seq: u64,
         overview: Overview,
     },
+    /// The daemon cannot use its database and only takes [`Call::RestoreDatabase`].
+    Broken(Broken),
     /// Connected again without having missed anything that does not follow now.
     Resumed,
     Event {
@@ -346,6 +348,11 @@ impl Task {
                     Outcome::Ok(Reply::Snapshot { seq, overview }) => {
                         self.seq = Some(seq);
                         Update::Snapshot { seq, overview }
+                    }
+                    Outcome::Ok(Reply::Broken(broken)) => {
+                        // Afterwards it counts from where the copy was made.
+                        self.seq = None;
+                        Update::Broken(broken)
                     }
                     Outcome::Ok(_) => Update::Resumed,
                     Outcome::Err(failure) => return Err(std::io::Error::other(failure).into()),

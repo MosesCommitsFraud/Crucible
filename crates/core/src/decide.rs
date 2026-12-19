@@ -5,6 +5,8 @@ use crucible_proto::{
     RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::provider::{Ended, ProviderEvent};
 use crate::state::{State, closed};
 
@@ -36,7 +38,8 @@ pub enum Input {
 }
 
 /// Something to do outside, after the events are stored.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "effect", rename_all = "snake_case")]
 pub enum Effect {
     /// Give the provider a message, opening or resuming the session first if needed.
     Deliver {

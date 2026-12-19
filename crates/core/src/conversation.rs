@@ -1,0 +1,40 @@
+//! Keeping an open conversation up to date.
+
+use std::collections::BTreeMap;
+
+use crucible_proto::{Conversation, Event, ThreadId};
+
+use crate::state::append;
+
+/// A conversation put together from its events, for clients that keep one open.
+pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: ThreadId) {
+    let mut items: BTreeMap<_, usize> =
+        conversation.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
+    for (seq, event) in events {
+        if *seq <= conversation.seq {
+            continue;
+        }
+        conversation.seq = *seq;
+        match event {
+            Event::Turn(turn) if turn.thread == thread => {
+                match conversation.turns.iter_mut().find(|it| it.id == turn.id) {
+                    Some(known) => *known = turn.clone(),
+                    None => conversation.turns.push(turn.clone()),
+                }
+            }
+            Event::Item(item) if item.thread == thread => match items.get(&item.id) {
+                Some(index) => conversation.items[*index] = item.clone(),
+                None => {
+                    items.insert(item.id, conversation.items.len());
+                    conversation.items.push(item.clone());
+                }
+            },
+            Event::Append { thread: of, item, text } if *of == thread => {
+                if let Some(index) = items.get(item) {
+                    append(&mut conversation.items[*index].kind, text);
+                }
+            }
+            _ => {}
+        }
+    }
+}

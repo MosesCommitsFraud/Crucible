@@ -1,0 +1,288 @@
+//! Crucible's state in SQLite. One process writes; a decision's events, records, receipt and effects are
+//! stored in one transaction, so after a crash all of it is there or none of it.
+
+use std::path::Path;
+
+use crucible_core::{Decision, Effect, State};
+use crucible_proto::{
+    Command, CommandId, Conversation, Event, Item, ItemKind, Overview, ThreadId, Time, Turn,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+/// Each entry brings the schema one version further. Released entries never change.
+const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+/// How many events a reconnecting client can catch up on.
+const EVENT_WINDOW: u64 = 20_000;
+/// How long a command can be repeated and still gets its first answer.
+const RECEIPT_TIME: Time = 7 * 24 * 60 * 60 * 1000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("unreadable record: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("the database was written by a newer version (schema {found}, this version knows {known})")]
+    Newer { found: usize, known: usize },
+    #[error("the database is damaged: {0}")]
+    Damaged(String),
+    #[error("this command id was already used for something else")]
+    DifferentCommand,
+}
+
+type Result<T, E = StoreError> = std::result::Result<T, E>;
+
+pub struct Store {
+    db: Connection,
+}
+
+/// An effect that was stored and may or may not have been carried out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub id: i64,
+    pub effect: Effect,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::prepare(Connection::open(path)?)
+    }
+
+    pub fn in_memory() -> Result<Self> {
+        Self::prepare(Connection::open_in_memory()?)
+    }
+
+    fn prepare(mut db: Connection) -> Result<Self> {
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        // A power cut can lose the last moments, but never leaves half a transaction.
+        db.pragma_update(None, "synchronous", "NORMAL")?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        check(&db)?;
+        let found: usize = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if found > MIGRATIONS.len() {
+            return Err(StoreError::Newer { found, known: MIGRATIONS.len() });
+        }
+        let tx = db.transaction()?;
+        for migration in &MIGRATIONS[found..] {
+            tx.execute_batch(migration)?;
+        }
+        tx.pragma_update(None, "user_version", MIGRATIONS.len())?;
+        tx.commit()?;
+        Ok(Self { db })
+    }
+
+    /// The state as the last commit left it.
+    pub fn load(&self) -> Result<State> {
+        let mut state = State::new(Overview {
+            projects: self.all("SELECT data FROM projects ORDER BY id")?,
+            threads: self.all("SELECT data FROM threads ORDER BY id")?,
+            turns: self.all(
+                "SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns GROUP BY thread)",
+            )?,
+            requests: self.all("SELECT data FROM requests ORDER BY id")?,
+        });
+        let active: Vec<ThreadId> =
+            state.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect();
+        for thread in active {
+            for item in self.items(thread)? {
+                state.apply(&Event::Item(item));
+            }
+        }
+        Ok(state)
+    }
+
+    /// The sequence number of the first command's result, if this command was already stored.
+    pub fn receipt(&self, id: CommandId, command: &Command) -> Result<Option<u64>> {
+        let found: Option<(String, u64)> = self
+            .db
+            .prepare_cached("SELECT body, seq FROM receipts WHERE command = ?1")?
+            .query_row([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        match found {
+            Some((body, _)) if body != serde_json::to_string(command)? => Err(StoreError::DifferentCommand),
+            found => Ok(found.map(|(_, seq)| seq)),
+        }
+    }
+
+    /// Stores a decision. Returns the number of its last event and the effects to carry out now.
+    pub fn commit(
+        &mut self,
+        now: Time,
+        command: Option<(CommandId, &Command)>,
+        decision: &Decision,
+    ) -> Result<(u64, Vec<Pending>)> {
+        let tx = self.db.transaction()?;
+        for event in &decision.events {
+            write(&tx, event)?;
+            tx.prepare_cached("INSERT INTO events (data) VALUES (?1)")?.execute([json(event)?])?;
+        }
+        let seq = last_seq(&tx)?;
+        tx.prepare_cached("DELETE FROM events WHERE seq <= ?1")?
+            .execute([seq.saturating_sub(EVENT_WINDOW)])?;
+        if let Some((id, command)) = command {
+            tx.prepare_cached("DELETE FROM receipts WHERE at < ?1")?
+                .execute([now.saturating_sub(RECEIPT_TIME)])?;
+            tx.prepare_cached("INSERT INTO receipts (command, body, seq, at) VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![id.to_string(), json(command)?, seq, now])?;
+        }
+        let mut pending = Vec::new();
+        for effect in &decision.effects {
+            tx.prepare_cached("INSERT INTO outbox (effect, state, at) VALUES (?1, 'pending', ?2)")?
+                .execute(params![json(effect)?, now])?;
+            pending.push(Pending { id: tx.last_insert_rowid(), effect: effect.clone() });
+        }
+        tx.commit()?;
+        Ok((seq, pending))
+    }
+
+    /// The effect was carried out; nothing has to be remembered about it.
+    pub fn done(&self, effect: i64) -> Result<()> {
+        self.db.prepare_cached("DELETE FROM outbox WHERE id = ?1")?.execute([effect])?;
+        Ok(())
+    }
+
+    /// Effects the last process stored but did not confirm. Nobody knows whether they happened, so they are
+    /// handed out once, to be shown or compared, and never repeated.
+    pub fn take_unclear(&mut self) -> Result<Vec<Pending>> {
+        let tx = self.db.transaction()?;
+        let rows: Vec<(i64, String)> = tx
+            .prepare("SELECT id, effect FROM outbox WHERE state = 'pending' ORDER BY id")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        tx.execute("UPDATE outbox SET state = 'unclear' WHERE state = 'pending'", [])?;
+        tx.commit()?;
+        rows.into_iter()
+            .map(|(id, effect)| Ok(Pending { id, effect: serde_json::from_str(&effect)? }))
+            .collect()
+    }
+
+    pub fn last_seq(&self) -> Result<u64> {
+        last_seq(&self.db)
+    }
+
+    /// The events after `after`, or `None` if some of them are gone and the client needs a snapshot.
+    pub fn events_after(&self, after: u64) -> Result<Option<Vec<(u64, Event)>>> {
+        let last = self.last_seq()?;
+        let first: Option<u64> = self.db.query_row("SELECT min(seq) FROM events", [], |row| row.get(0))?;
+        if after > last || first.is_some_and(|first| after + 1 < first) || (first.is_none() && after < last) {
+            return Ok(None);
+        }
+        let mut query = self.db.prepare_cached("SELECT seq, data FROM events WHERE seq > ?1 ORDER BY seq")?;
+        let rows = query.query_map([after], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+        let mut events = Vec::new();
+        for row in rows {
+            let (seq, data) = row?;
+            events.push((seq, serde_json::from_str(&data)?));
+        }
+        Ok(Some(events))
+    }
+
+    pub fn conversation(&self, thread: ThreadId) -> Result<Conversation> {
+        let turns: Vec<Turn> =
+            self.of_thread("SELECT data FROM turns WHERE thread = ?1 ORDER BY position", thread)?;
+        Ok(Conversation { seq: self.last_seq()?, turns, items: self.items(thread)? })
+    }
+
+    fn items(&self, thread: ThreadId) -> Result<Vec<Item>> {
+        self.of_thread("SELECT data FROM items WHERE thread = ?1 ORDER BY position", thread)
+    }
+
+    /// Writes a consistent, checked copy to a new file, also while this store is in use.
+    pub fn backup(&self, path: &Path) -> Result<()> {
+        let mut copy = Connection::open(path)?;
+        rusqlite::backup::Backup::new(&self.db, &mut copy)?.run_to_completion(
+            1000,
+            std::time::Duration::ZERO,
+            None,
+        )?;
+        check(&copy)
+    }
+
+    fn all<T: DeserializeOwned>(&self, query: &str) -> Result<Vec<T>> {
+        read(self.db.prepare(query)?.query_map([], |row| row.get(0))?)
+    }
+
+    fn of_thread<T: DeserializeOwned>(&self, query: &str, thread: ThreadId) -> Result<Vec<T>> {
+        read(self.db.prepare_cached(query)?.query_map([thread.to_string()], |row| row.get(0))?)
+    }
+}
+
+fn check(db: &Connection) -> Result<()> {
+    let verdict: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if verdict == "ok" { Ok(()) } else { Err(StoreError::Damaged(verdict)) }
+}
+
+fn read<T: DeserializeOwned>(rows: impl Iterator<Item = rusqlite::Result<String>>) -> Result<Vec<T>> {
+    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+}
+
+fn json(value: &impl Serialize) -> Result<String> {
+    Ok(serde_json::to_string(value)?)
+}
+
+/// The highest number ever given out, also when the events themselves are gone.
+fn last_seq(db: &Connection) -> Result<u64> {
+    let seq = db
+        .prepare_cached("SELECT seq FROM sqlite_sequence WHERE name = 'events'")?
+        .query_row([], |row| row.get(0))
+        .optional()?;
+    Ok(seq.unwrap_or(0))
+}
+
+fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
+    match event {
+        Event::Project(project) => upsert(tx, "projects", &project.id.to_string(), project),
+        Event::ProjectRemoved(project) => delete(tx, "projects", &project.to_string()),
+        Event::Thread(thread) => upsert(tx, "threads", &thread.id.to_string(), thread),
+        Event::Turn(turn) => upsert_in_thread(tx, "turns", &turn.id.to_string(), turn.thread, turn),
+        Event::Item(item) => upsert_in_thread(tx, "items", &item.id.to_string(), item.thread, item),
+        Event::Append { item, text, .. } => {
+            let data: Option<String> = tx
+                .prepare_cached("SELECT data FROM items WHERE id = ?1")?
+                .query_row([item.to_string()], |row| row.get(0))
+                .optional()?;
+            let Some(data) = data else { return Ok(()) };
+            let mut record: Item = serde_json::from_str(&data)?;
+            if record.kind != ItemKind::Unknown {
+                crucible_core::append(&mut record.kind, text);
+                tx.prepare_cached("UPDATE items SET data = ?2 WHERE id = ?1")?
+                    .execute(params![item.to_string(), json(&record)?])?;
+            }
+            Ok(())
+        }
+        Event::RequestOpened(request) => upsert(tx, "requests", &request.id.to_string(), request),
+        Event::RequestClosed { request, .. } => delete(tx, "requests", &request.to_string()),
+    }
+}
+
+fn upsert(tx: &Transaction<'_>, table: &str, id: &str, record: &impl Serialize) -> Result<()> {
+    let sql =
+        format!("INSERT INTO {table} (id, data) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET data = ?2");
+    tx.prepare_cached(&sql)?.execute(params![id, json(record)?])?;
+    Ok(())
+}
+
+/// Keeps the record's place in its thread.
+fn upsert_in_thread(
+    tx: &Transaction<'_>,
+    table: &str,
+    id: &str,
+    thread: ThreadId,
+    record: &impl Serialize,
+) -> Result<()> {
+    let sql = format!(
+        "INSERT INTO {table} (id, thread, data) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = ?3"
+    );
+    tx.prepare_cached(&sql)?.execute(params![id, thread.to_string(), json(record)?])?;
+    Ok(())
+}
+
+fn delete(tx: &Transaction<'_>, table: &str, id: &str) -> Result<()> {
+    tx.prepare_cached(&format!("DELETE FROM {table} WHERE id = ?1"))?.execute([id])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

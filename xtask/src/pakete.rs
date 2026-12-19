@@ -73,7 +73,19 @@ pub fn run(formats: Option<&str>) -> Result<()> {
     }
     let out = target.join("pakete");
     bundle.arg("--out-dir").arg(&out).current_dir(&root);
+    let _ = std::fs::remove_dir_all(&out);
     finish("rune bundle", &mut bundle)?;
+    let mut receipt = None;
+    for file in std::fs::read_dir(&out)? {
+        let file = file?.path();
+        match file.extension().and_then(|it| it.to_str()) {
+            Some("deb") => complete(&file)?,
+            Some("json") => receipt = Some(file),
+            _ => {}
+        }
+    }
+    // It has the hash the .deb had before. SHA256SUMS says what is true in the end.
+    receipt.map(std::fs::remove_file).transpose()?;
     println!("packages: {}", out.display());
     Ok(())
 }
@@ -98,6 +110,26 @@ fn fetch(versions: &Table, name: &str, folder: &Path) -> Result<PathBuf> {
         std::fs::rename(&part, &file)?;
     }
     Ok(file)
+}
+
+/// What the window loads once it runs, so that nothing in the program itself names it. glibc is the one of the system
+/// it is built on.
+const NEEDS: &str = "Depends: libc6 (>= 2.35), libfontconfig1, libfreetype6, libwayland-client0, libx11-6, libxcb1, \
+                     libxkbcommon-x11-0, libxkbcommon0\n\
+                     Recommends: git, libvulkan1, mesa-vulkan-drivers\n";
+
+/// Rune leaves out the folders themselves, and dpkg refuses files in a folder that neither it nor the system has.
+/// It does not say either which other packages are needed.
+fn complete(package: &Path) -> Result<()> {
+    let (package, folder) = (path(package)?, package.with_extension("folder"));
+    run_in(&root(), "dpkg-deb", &["--raw-extract", package, path(&folder)?])?;
+    let control = folder.join("DEBIAN/control");
+    let said = std::fs::read_to_string(&control)?;
+    let about = said.find("Description:").context("the package does not describe itself")?;
+    std::fs::write(&control, [&said[..about], NEEDS, &said[about..]].concat())?;
+    run_in(&root(), "dpkg-deb", &["--root-owner-group", "--build", path(&folder)?, package])?;
+    std::fs::remove_dir_all(&folder)?;
+    Ok(())
 }
 
 /// Where Rune comes from, and at which commit.

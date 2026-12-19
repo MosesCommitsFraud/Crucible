@@ -17,6 +17,8 @@ pub struct Access<S> {
     pub read: fn(&S) -> &Review,
     pub write: fn(&mut S) -> &mut Review,
     pub choose: fn(&mut S, Source),
+    /// Lines that differ only in spaces should be shown, or no longer.
+    pub ignore_space: fn(&mut S, bool),
     pub close: fn(&mut S),
     /// Whether files may go back right now.
     pub can_discard: fn(&S) -> bool,
@@ -235,6 +237,7 @@ fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &
     let trigger = trigger(look)
         .child(text(name(review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+    let ignore = review.ignore_space;
     let item = |source, key: &str| {
         MenuItem::new(name(source))
             .key(key)
@@ -247,5 +250,12 @@ fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &
         .open_state(&review.sources, move |state: &mut S| &mut (access.write)(state).sources)
         .item(item(Source::Thread, "thread"))
         .item(item(Source::LastTurn, "turn"))
+        .separator()
+        .item(
+            MenuItem::new(texts.hide_space)
+                .key("space")
+                .checked(ignore)
+                .on_select(move |state: &mut S| (access.ignore_space)(state, !ignore)),
+        )
         .build(&theme.kit, layer)
 }

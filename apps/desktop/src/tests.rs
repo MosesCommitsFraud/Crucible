@@ -870,6 +870,14 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.click("/bar/split");
         assert!(window.rt.state.review.is_split());
 
+        // A line that only moved to the right does not count if the user does not want to see that.
+        std::fs::write(folder.path().join("notes"), "  one\ntwo\nthree\n").unwrap();
+        window.rt.state.ignore_space(true);
+        window.until(|app| app.review.totals() == Some((3, 0)) && app.review.ignores_space());
+        window.rt.state.ignore_space(false);
+        window.until(|app| app.review.totals() == Some((4, 1)));
+        std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
+
         // The agent changed nothing itself during its turn.
         window.rt.state.choose_changes(Source::LastTurn);
         window.until(|app| app.review.totals() == Some((0, 0)));

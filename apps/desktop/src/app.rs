@@ -49,6 +49,7 @@ struct Looking {
     thread: ThreadId,
     /// Only this turn.
     turn: Option<TurnId>,
+    ignore_space: bool,
     again: bool,
 }
 
@@ -202,6 +203,7 @@ impl App {
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
+        self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
         self.comments.extend(kept.comments);
         self.memory = Some(memory);
@@ -219,6 +221,7 @@ impl App {
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
+            ignore_space: self.review.ignores_space(),
             settings: self.settings,
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));
@@ -364,8 +367,9 @@ impl App {
         match &mut self.looking {
             Some(looking) if looking.thread == thread => looking.again = true,
             _ => {
-                self.looking = Some(Looking { thread, turn, again: false });
-                link.changes(thread, turn);
+                let ignore_space = self.review.ignores_space();
+                self.looking = Some(Looking { thread, turn, ignore_space, again: false });
+                link.changes(thread, turn, ignore_space);
                 if self.reviewing {
                     link.outgoing(thread);
                 }
@@ -378,8 +382,9 @@ impl App {
         if self.open == Some(thread) {
             let asked = self.review.source() == Source::LastTurn;
             match changes {
-                // The user chose another source meanwhile.
+                // The user wants to see something else meanwhile.
                 Ok(_) if looking.turn.is_some() != asked => {}
+                Ok(_) if looking.ignore_space != self.review.ignores_space() => {}
                 Ok(changes) => self.review.show(changes),
                 Err(problem) => self.problem = Some(problem),
             }
@@ -397,6 +402,11 @@ impl App {
             self.review.set_source(Source::Thread);
         }
         // Files also change outside of Crucible.
+        self.look_at_changes();
+    }
+
+    pub fn ignore_space(&mut self, ignore: bool) {
+        self.review.ignore_space(ignore);
         self.look_at_changes();
     }
 

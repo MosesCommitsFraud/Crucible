@@ -120,7 +120,7 @@ async fn read(
             Call::Conversation { thread } => engine.conversation(thread).await,
             Call::Accounts => engine.accounts().await,
             Call::Repository { project } => engine.repository(project).await,
-            Call::Changes { thread, turn } => engine.changes(thread, turn).await,
+            Call::Changes { thread, turn, ignore_space } => engine.changes(thread, turn, ignore_space).await,
             Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
             Call::Restore { thread, to } => engine.restore(thread, to).await,
             Call::Discard { thread, since, paths, section } => {

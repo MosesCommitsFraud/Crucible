@@ -162,9 +162,9 @@ impl Engine {
         })
     }
 
-    pub async fn changes(&self, thread: ThreadId, turn: Option<TurnId>) -> Answered {
+    pub async fn changes(&self, thread: ThreadId, turn: Option<TurnId>, ignore_space: bool) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
-        let found = place.changes().await;
+        let found = place.changes(ignore_space).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
     }
@@ -950,10 +950,10 @@ impl Place {
         if !folder.exists() || !crucible_git::known(folder, name).await? {
             return Ok(None);
         }
-        crucible_git::changes(folder, name, LONGEST_PATCH).await.map(Some)
+        crucible_git::changes(folder, name, LONGEST_PATCH, false).await.map(Some)
     }
 
-    async fn changes(&self) -> Result<Option<crucible_git::Changes>> {
+    async fn changes(&self, ignore_space: bool) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
         if !folder.exists() || crucible_git::repository(folder).await?.is_none() {
             return Ok(None);
@@ -962,14 +962,14 @@ impl Place {
             return if !crucible_git::known(folder, start).await? {
                 Ok(None)
             } else if crucible_git::known(folder, end).await? {
-                crucible_git::changes_between(folder, start, end, LONGEST_PATCH).await.map(Some)
+                crucible_git::changes_between(folder, start, end, LONGEST_PATCH, ignore_space).await.map(Some)
             } else if *running {
-                crucible_git::changes(folder, start, LONGEST_PATCH).await.map(Some)
+                crucible_git::changes(folder, start, LONGEST_PATCH, ignore_space).await.map(Some)
             } else {
                 Ok(None)
             };
         }
-        crucible_git::changes(folder, &self.since().await?, LONGEST_PATCH).await.map(Some)
+        crucible_git::changes(folder, &self.since().await?, LONGEST_PATCH, ignore_space).await.map(Some)
     }
 
     /// The commit that the thread's changes are counted from.

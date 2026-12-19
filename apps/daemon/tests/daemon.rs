@@ -773,6 +773,9 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     assert!(matches!(clean(&app, &own).await, Ok(Reply::Cleaned { .. })));
     assert!(!own.exists() && tree.join(".git").exists() && theirs.exists() && !left.exists());
     assert_eq!(storage(&app).await.len(), 1);
+    // The turn that was stopped left its start and its end.
+    let states = last(&app).await.states;
+    assert!(states.count == 2 && states.oldest.is_some(), "{states:?}");
     app.send("say back").await;
     app.turn(TurnState::Finished).await;
     daemon.stop().await;

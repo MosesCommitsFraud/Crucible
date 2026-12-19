@@ -749,6 +749,16 @@ pub struct Measured {
     /// What Crucible did on its own since the daemon started, the latest first.
     #[serde(default)]
     pub tidied: Vec<Tidied>,
+    /// The states of the files that were saved for going back.
+    #[serde(default)]
+    pub states: SavedStates,
+}
+
+/// How many states of the files are kept in all repositories.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedStates {
+    pub count: usize,
+    pub oldest: Option<Time>,
 }
 
 /// A folder that nobody needed any more.

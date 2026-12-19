@@ -159,6 +159,7 @@ texts! {
     clean_detail: "Nur, wenn alle Threads darin erledigt sind. Veränderte Pakete und Projektordner bleiben.", "Only once all threads in it are settled. Changed packages and project folders stay.";
     forget_after: "Gesicherte Stände der Dateien löschen nach", "Delete saved states of the files after";
     forget_detail: "Danach führt kein Weg mehr zu ihnen zurück.", "There is no way back to them after that.";
+    oldest_state: "Alter des ältesten:", "age of the oldest:";
     clean_project: "Build-Ordner und Pakete von selbst löschen", "Delete build folders and packages automatically";
     stays: "Bleibt", "Stays";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
@@ -376,6 +377,7 @@ texts! {
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
+    states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");

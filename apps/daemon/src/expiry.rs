@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_core::State;
 use crucible_git::Checkpoint;
-use crucible_proto::{ThreadId, ThreadState};
+use crucible_proto::{SavedStates, ThreadId, ThreadState};
 use tokio::sync::Mutex;
 
 /// Where all checkpoints are, below that by thread.
@@ -69,6 +69,25 @@ impl Tidying {
                 Err(error) => log::warn!("old checkpoints stay: {error:#}"),
             }
         }
+    }
+
+    /// How many there are, also those of threads that are gone.
+    pub async fn count(self) -> SavedStates {
+        let mut states = SavedStates::default();
+        for folder in &self.folders {
+            if !folder.exists() || !crucible_git::in_repository(folder) {
+                continue;
+            }
+            match crucible_git::checkpoints(folder, PREFIX).await {
+                Ok(found) => {
+                    states.count += found.len();
+                    let oldest = found.first().map(|it| it.made * 1000);
+                    states.oldest = states.oldest.into_iter().chain(oldest).min();
+                }
+                Err(error) => log::warn!("cannot count the checkpoints: {error:#}"),
+            }
+        }
+        states
     }
 
     async fn tidy(&self, folder: &std::path::Path, now: u64) -> Result<usize> {

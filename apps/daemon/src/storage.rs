@@ -112,7 +112,7 @@ impl Owners {
         folders.sort_by_key(|it| std::cmp::Reverse(it.bytes));
         let places = owners.folders.keys().chain([&owners.worktrees]);
         let free = places.filter_map(|it| crucible_disk::free(it)).min();
-        Measured { at: None, folders, free, tidied: Vec::new() }
+        Measured { folders, free, ..Measured::default() }
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.

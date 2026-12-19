@@ -139,7 +139,7 @@ fn queued(waiting: &Queued, steer: bool, look: &Look) -> El {
         .child(action(texts.remove, "remove", |app, turn| app.unqueue(turn)));
     let bubble = col()
         .key("bubble")
-        .max_w(size::CHAT * 0.85)
+        .max_w(look.chat * 0.85)
         .shrink()
         .pl(14.0)
         .pr(6.0)

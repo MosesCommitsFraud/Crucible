@@ -7,6 +7,7 @@ use rune::{PointerPress, TextEdit, Tx};
 use crate::app::{App, Connection, Setup};
 use crate::link::News;
 use crate::overview::Grouping;
+use crate::settings::Page;
 
 type Scene = (&'static str, fn(&mut App));
 
@@ -97,6 +98,14 @@ pub const SCENES: &[Scene] = &[
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: true }));
         app.review.set_split(true);
         (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
+    }),
+    ("settings", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+    }),
+    ("agents", |app| {
+        overview(app);
+        app.page = Some(Page::Agents);
     }),
     ("thread-menu", |app| {
         conversation(app, TurnState::Finished);

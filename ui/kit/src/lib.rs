@@ -21,6 +21,8 @@ pub use texts::{ENGLISH, GERMAN, Texts};
 pub struct Look {
     pub theme: Rc<Theme>,
     pub texts: &'static Texts,
+    /// How wide the text of a conversation may get.
+    pub chat: f32,
 }
 
 const SHIMMER: f64 = 1.8;

@@ -123,6 +123,24 @@ texts! {
     file_deleted: "Gelöscht", "Deleted";
     file_renamed: "Umbenannt", "Renamed";
 
+    back: "Zurück", "Back";
+    appearance: "Darstellung", "Appearance";
+    agents: "Agenten", "Agents";
+    ready: "Bereit", "Ready";
+    brightness: "Hell oder dunkel", "Light or dark";
+    like_system: "System", "System";
+    light: "Hell", "Light";
+    dark: "Dunkel", "Dark";
+    size: "Größe", "Size";
+    chat_width: "Breite des Chats", "Width of the chat";
+    normal: "Normal", "Normal";
+    wide: "Breit", "Wide";
+    motion: "Bewegung", "Motion";
+    motion_detail: "Ist im System weniger Bewegung eingestellt, gilt das immer.", "If the system is set to reduce motion, that always applies.";
+    calm: "Ruhig", "Calm";
+    lively: "Lebendig", "Lively";
+    group_threads: "Threads gruppieren", "Group threads";
+
     workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     own_worktree: "Eigener Worktree", "Own worktree";

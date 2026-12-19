@@ -22,6 +22,7 @@ use crate::memory::{Kept, Memory};
 use crate::overview::{self, Grouping};
 use crate::palette::Palette;
 use crate::picker::Picker;
+use crate::settings::{Page, Settings};
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -104,6 +105,9 @@ pub struct App {
     pub picker: Option<Picker>,
     pub palette: Option<Palette>,
     pub sidebar: bool,
+    pub settings: Settings,
+    /// The page of the settings that is open.
+    pub page: Option<Page>,
     pub problem: Option<String>,
 }
 
@@ -138,6 +142,8 @@ impl App {
             picker: None,
             palette: None,
             sidebar: true,
+            settings: Settings::default(),
+            page: None,
             problem: None,
         }
     }
@@ -155,6 +161,7 @@ impl App {
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
+        self.settings = kept.settings;
         self.memory = Some(memory);
         Ok(())
     }
@@ -170,6 +177,7 @@ impl App {
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
+            settings: self.settings,
         }
     }
 
@@ -321,11 +329,17 @@ impl App {
         }
     }
 
+    /// Whether the sidebar has its full width. The settings need it for their navigation.
+    pub fn spread(&self) -> bool {
+        self.sidebar || self.page.is_some()
+    }
+
     pub fn thread(&self) -> Option<&Thread> {
         self.open.and_then(|it| self.state.threads.get(&it))
     }
 
     pub fn open(&mut self, thread: ThreadId) {
+        self.page = None;
         if self.open == Some(thread) {
             return;
         }
@@ -338,6 +352,7 @@ impl App {
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
+        self.page = None;
         self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
         self.open = None;
         self.loading = None;
@@ -518,6 +533,7 @@ impl App {
         let id = ProjectId::new();
         let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
         self.run(Command::AddProject { id, name, root });
+        self.page = None;
         self.open = None;
         self.chat.clear();
         self.review.clear();

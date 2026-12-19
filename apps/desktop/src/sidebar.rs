@@ -11,13 +11,17 @@ use rune_kit::TextInput;
 
 use crate::app::{App, Connection};
 use crate::overview::{self, Grouping, Shelf, Status};
+use crate::settings;
 
 mod menu;
 
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
-    let open = app.sidebar;
-    let width = if open { size::SIDEBAR } else { size::RAIL };
-    let body = if open { full(app, look, layer) } else { rail(app, look) };
+    let width = if app.spread() { size::SIDEBAR } else { size::RAIL };
+    let (key, body) = match app.page {
+        Some(page) => ("settings", settings::navigation(page, look)),
+        None if app.sidebar => ("full", full(app, look, layer)),
+        None => ("rail", rail(app, look)),
+    };
     col()
         .key("sidebar")
         .w(width)
@@ -25,16 +29,19 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         .padding(size::CARD_INSET)
         .clip_rounded(0.0)
         .child(top(app, look, lights))
-        .child(body.key(if open { "full" } else { "rail" }).w_full().grow(1.0).min_h(0.0))
+        .child(body.key(key).w_full().grow(1.0).min_h(0.0))
 }
 
 /// Room for the window's own buttons, and the button that collapses the sidebar.
 fn top(app: &App, look: &Look, lights: f32) -> El {
-    let bar = row().key("top").w_full().h(size::HEADER).center_y().window_drag().pl(if app.sidebar {
+    let bar = row().key("top").w_full().h(size::HEADER).center_y().window_drag().pl(if app.spread() {
         lights
     } else {
         0.0
     });
+    if app.page.is_some() {
+        return bar;
+    }
     if app.sidebar || lights == 0.0 { bar.child(spacer()).child(toggle(look)) } else { bar }
 }
 
@@ -96,6 +103,11 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             line(&icons::FOLDER_PLUS, look.texts.add_project, false, look)
                 .key("add")
                 .on_press(|_: &mut App, tx: &mut Tx| pick_project(tx)),
+        )
+        .child(
+            line(&icons::SETTINGS, look.texts.settings, false, look)
+                .key("settings")
+                .on_press(App::toggle_settings),
         )
 }
 
@@ -285,6 +297,8 @@ fn rail(app: &App, look: &Look) -> El {
             action(&icons::FOLDER_PLUS, look.texts.add_project, "add")
                 .on_press(|_: &mut App, tx: &mut Tx| pick_project(tx)),
         )
+        .child(spacer())
+        .child(action(&icons::SETTINGS, look.texts.settings, "settings").on_press(App::toggle_settings))
 }
 
 /// The first letter of a project, to find it again at a glance.
@@ -566,12 +580,18 @@ fn archived(look: &Look) -> El {
         )
 }
 
-fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {
-    surface(selected, look)
-        .role("button")
-        .label(label)
-        .child(icon(glyph, size::ICON).color(look.theme.frame_text).a11y_hidden())
-        .child(text(label.to_owned()).font(font::UI).color(look.theme.frame_text).truncate().shrink())
+pub fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {
+    let glyph = icon(glyph, size::ICON).color(look.theme.frame_text).a11y_hidden();
+    surface(selected, look).role("button").label(label).child(glyph).child(name(label, look))
+}
+
+/// A line whose word says enough without a picture.
+pub fn entry(label: &str, selected: bool, look: &Look) -> El {
+    surface(selected, look).role("button").label(label).child(name(label, look))
+}
+
+fn name(label: &str, look: &Look) -> El {
+    text(label.to_owned()).font(font::UI).color(look.theme.frame_text).truncate().shrink()
 }
 
 fn surface(selected: bool, look: &Look) -> El {

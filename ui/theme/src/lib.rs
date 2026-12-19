@@ -33,6 +33,10 @@ pub mod size {
     /// The header of a block, such as a change to a file.
     pub const BLOCK_HEADER: f32 = 32.0;
     pub const CHAT: f32 = 736.0;
+    /// The changes beside the chat, at first.
+    pub const WORKSPACE: f32 = 600.0;
+    /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
+    pub const PANE_MIN: f32 = 400.0;
     pub const ICON: f32 = 16.0;
     pub const RAIL_ICON: f32 = 18.0;
 }

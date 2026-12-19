@@ -1,14 +1,18 @@
 //! Texts and building blocks shared by the parts of the interface.
 
+mod file;
 mod step;
 mod texts;
 
 use std::rc::Rc;
 
 use crucible_theme::Theme;
-use rune::{Color, Cursor, Easing, El, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
+use rune::{
+    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
+};
 use rune_kit::Loader;
 
+pub use file::{counts, file_name, split_path};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 
@@ -89,6 +93,21 @@ pub fn button<M>(
     }
     let button = button.focusable(true).cursor(Cursor::Pointer).on_press(on_press);
     if main { button.hover(theme.on_primary.alpha(0.12)) } else { button.hover_fill(theme.raised) }
+}
+
+/// A button with only a picture on it, on the card.
+pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
+    row()
+        .size(crucible_theme::size::ROW, crucible_theme::size::ROW)
+        .center()
+        .radius(crucible_theme::size::CONTROL_RADIUS)
+        .hover_fill(look.theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        .child(icon(glyph, crucible_theme::size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
 /// A turning circle for work under way.

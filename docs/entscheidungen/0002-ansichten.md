@@ -1,5 +1,7 @@
 # 0002: Ansichten und Bedienung
 
+> Teilweise abgelöst durch [0004: Tiefe und Farbe](0004-tiefe-und-farbe.md): Fenster, Farbe, Schrift der Oberfläche und der Aufbau mehrerer Ansichten.
+
 Stand 19.12.2026. Baut auf [0001](0001-design.md) auf und verwendet dessen Schriften, Farben und Maße.
 
 **Auftrag:** T3 Code, OpenCode und DevBench genau durchsehen und daraus ein stimmiges Gesamtdesign zusammenfügen, sauber wie der Browser Ardia. Nutzung und Seitenleiste sollen sich an T3 Code orientieren, Diffs an OpenCode und T3 Code.

@@ -1,9 +1,9 @@
-use crucible_kit::{Look, counts, file_name, icon_button};
+use crucible_kit::{Look, Texts, counts, file_name, icon_button};
 use crucible_theme::{font, icons, size};
 use rune::{El, col, icon, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
 
-use crate::{Found, Review};
+use crate::{Found, Review, comments};
 
 /// How the view finds its state within the window's.
 pub struct Access<S> {
@@ -20,7 +20,14 @@ impl<S> Clone for Access<S> {
 impl<S> Copy for Access<S> {}
 
 /// All changes below a bar with what can be done about them.
-pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, close: fn(&mut S)) -> El {
+/// `send` is called when the collected comments should go to the agent.
+pub fn review<S: 'static>(
+    state: &S,
+    look: &Look,
+    access: Access<S>,
+    close: fn(&mut S),
+    send: fn(&mut S, &'static Texts),
+) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let review = (access.read)(state);
     let split = review.is_split();
@@ -60,14 +67,16 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, close: fn(&
             .padding(24.0)
             .child(text(words).font(font::UI).color(theme.muted).wrap())
     };
+    let comments = review.comments().len();
+    let comments = (comments > 0).then(|| comments::bar(comments, look, send));
     let pane = col().w_full().h_full().min_w(0.0).child(bar);
     let cut = match &review.found {
         Found::Nothing => return pane.child(note(texts.changes_loading)),
-        Found::NoRepository => return pane.child(note(texts.no_repository)),
-        Found::Changes(_) if files == 0 => return pane.child(note(texts.no_changes)),
+        Found::NoRepository => return pane.child(note(texts.no_repository)).children(comments),
+        Found::Changes(_) if files == 0 => return pane.child(note(texts.no_changes)).children(comments),
         Found::Changes(changes) => changes.cut,
     };
-    let (header, card) = (look.clone(), theme.card);
+    let (header, card, noted) = (look.clone(), theme.card, look.clone());
     let diff = DiffView::new(
         move |state: &S| &(access.read)(state).diff,
         move |state: &mut S| &mut (access.write)(state).diff,
@@ -102,8 +111,11 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, close: fn(&
                 .children(counts(&header, it.additions(), it.deletions()))
         })
     })
+    .on_comment(move |state: &mut S, lines, tx| (access.write)(state).comment_on(lines, tx))
+    .annotation(move |state: &S, it| comments::note((access.read)(state), &it.id, &noted, access))
     .labels(move |label| {
         Some(match label {
+            DiffLabel::CommentLine => texts.comment_lines.into(),
             DiffLabel::List => texts.changes.into(),
             DiffLabel::UnchangedLines(count) | DiffLabel::UnmodifiedLines(count) => {
                 (texts.unchanged_lines)(count as usize)
@@ -130,5 +142,5 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, close: fn(&
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
             .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
     });
-    pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more)
+    pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }

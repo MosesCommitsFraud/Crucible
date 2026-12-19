@@ -48,7 +48,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let mut layer = Vec::new();
     let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
     let column = info::fits(app, room);
-    let body = main(app, &look, &mut layer);
+    let width = width(app, room, column);
+    let body = main(app, &look, width, &mut layer);
 
     let chat = col()
         .key("chat")
@@ -58,7 +59,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, column, &mut layer))
+        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, (column, width), &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
@@ -129,12 +130,24 @@ fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> E
         .build(&look.theme.kit)
 }
 
+/// How wide the chat gets on a card this wide.
+fn width(app: &App, room: f32, column: bool) -> f32 {
+    if column {
+        room - size::INFO
+    } else if app.reviewing && app.open.is_some() && room >= 2.0 * size::PANE_MIN {
+        (room - app.workspace).clamp(size::PANE_MIN, room - size::PANE_MIN)
+    } else {
+        room
+    }
+}
+
 /// `known` says whether the infos about the thread are beside the chat already.
-fn header(app: &App, look: &Look, lights: f32, known: bool, layer: &mut Vec<El>) -> El {
+fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let title =
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
     let place = app.thread().and_then(|it| app.state.projects.get(&it.project?)).map(|it| it.name.clone());
+    let place = place.filter(|_| width >= size::CHAT_TIGHT);
     // The window's own buttons reach over the collapsed sidebar into the card.
     let start = (lights - size::RAIL).max(0.0) + 16.0;
     row()
@@ -177,7 +190,7 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
-fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let open = app.open.is_some();
     let requests = app.open.into_iter().flat_map(|thread| app.state.requests_of(thread));
     let dock = col()
@@ -188,7 +201,7 @@ fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(requests.take(1).map(|it| request(&app.chat, it, look, CHAT, App::answer)))
         .children(app.untrusted().map(|it| trust(it, look)))
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
-        .child(composer::composer(app, look, layer));
+        .child(composer::composer(app, look, width, layer));
     let body = col().key("main").w_full().grow(1.0).min_h(0.0);
     let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
     if open {

@@ -11,7 +11,8 @@ use crate::attach::{attached, blind, shown};
 use crate::overview;
 use crate::picker::picker;
 
-pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
+pub fn composer(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let working = app.open.is_some() && app.chat.working();
     let input = TextArea::new(app.draft())
@@ -41,8 +42,8 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .center_y()
         .child(clip)
         .child(spacer())
-        .children(picker(app, look, layer))
-        .child(modes(app, look, layer))
+        .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
+        .child(modes(app, look, width >= size::CHAT_TIGHT, layer))
         .children((working && !app.can_send()).then_some(stop))
         .children((!working || app.can_send()).then_some(send));
     let field = col()
@@ -228,7 +229,7 @@ fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
         )
 }
 
-fn modes(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let current = app.setup().mode;
     let offers = app.account().map(|it| &it.capabilities);
@@ -243,7 +244,11 @@ fn modes(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .role("button")
         .label(format!("{}: {}", texts.mode, mode(current, texts).0))
         .focusable(true)
-        .child(text(mode(current, texts).0).font(font::UI).color(theme.text))
+        .child(if worded {
+            text(mode(current, texts).0).key("word").font(font::UI).color(theme.text)
+        } else {
+            icon(sign(current), size::ICON).color(theme.text).a11y_hidden()
+        })
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
     let mut menu = Menu::new("modes")
         .label(texts.mode)
@@ -264,6 +269,17 @@ fn modes(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         );
     }
     menu.build(&theme.kit, layer)
+}
+
+/// Stands for the mode where its name has no room.
+fn sign(mode: Mode) -> &'static Icon {
+    match mode {
+        Mode::ReadOnly => &icons::EYE,
+        Mode::Supervised => &icons::SHIELD,
+        Mode::AcceptEdits => &icons::PENCIL,
+        Mode::Automatic => &icons::BOLT,
+        Mode::Full => &icons::ALERT_TRIANGLE,
+    }
 }
 
 /// What a mode is called and what it means.

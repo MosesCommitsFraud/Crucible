@@ -46,6 +46,10 @@ pub mod size {
     pub const INFO: f32 = 280.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 1040.0;
+    /// On a narrower chat the project and the word of the permission mode give way,
+    pub const CHAT_TIGHT: f32 = 520.0;
+    /// and here the effort too.
+    pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
     pub const RAIL_ICON: f32 = 18.0;
 }

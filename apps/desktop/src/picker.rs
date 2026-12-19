@@ -215,8 +215,8 @@ fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
     }
 }
 
-/// The button that opens the window, saying what is chosen.
-pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// The button that opens the window, saying what is chosen. `full` shows the effort next to the model.
+pub fn picker(app: &App, look: &Look, full: bool, layer: &mut Vec<El>) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let model = current(app)?;
     let effort = app.setup().effort.map(|it| effort_name(Some(&it), texts));
@@ -242,7 +242,7 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .child(
             text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
-        .children(effort.map(|it| text(it).key("effort").font(font::UI).color(theme.muted)))
+        .children(effort.filter(|_| full).map(|it| text(it).key("effort").font(font::UI).color(theme.muted)))
         .children(others.map(|it| text(it).key("others").font(font::UI).color(theme.muted)))
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden())
         .on_press(

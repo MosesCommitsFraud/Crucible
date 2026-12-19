@@ -1142,6 +1142,28 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
 }
 
 #[test]
+fn a_narrow_chat_drops_words_before_buttons() {
+    let shown = |width| {
+        let mut window = Window::sized((width, 700.0), |app| {
+            *app = scene("conversation");
+            let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).unwrap();
+            (thread.mode, thread.effort) = (Mode::Supervised, Some("high".to_owned()));
+        });
+        window.frame();
+        let [x, _, send, _] = window.rect("send", |it| it.path.ends_with("/actions/send"));
+        assert!(x + send <= width, "{width}: sending has its place");
+        let button = window.rect("mode", |it| it.path.ends_with("/modes-trigger"));
+        assert!(button[0] + button[2] <= x, "{width}: nothing overlaps");
+        let elements = window.rt.elements();
+        let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
+        (has("/header/place"), has("/modes-trigger/#0/word"), has("/effort"))
+    };
+    assert_eq!(shown(1000.0), (true, true, true));
+    assert_eq!(shown(760.0), (false, false, true));
+    assert_eq!(shown(680.0), (false, false, false));
+}
+
+#[test]
 fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
     let chat = |size| {
         let mut window = Window::sized(size, |app| *app = scene("changes"));

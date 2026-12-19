@@ -203,6 +203,22 @@ async fn a_checkpoint_keeps_the_files_and_touches_nothing() {
 }
 
 #[tokio::test]
+async fn a_change_right_after_a_commit_is_seen_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    // Many builds of Git do not look at the fractions of a second. This makes all of them do so.
+    say(root, &["config", "core.checkStat", "minimal"]).await;
+    std::fs::write(root.join("file"), "six").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "second"]).await;
+    // As long as before, and in the same second, so that only the time of the index gives it away.
+    std::fs::write(root.join("file"), "two").unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let found = changes(root, "HEAD", 10_000, false).await.unwrap();
+    assert!(found.patch.contains("+two"), "{}", found.patch);
+}
+
+#[tokio::test]
 async fn files_go_back_to_a_checkpoint_and_forth_again() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

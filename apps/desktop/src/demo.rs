@@ -515,7 +515,8 @@ fn build_folders(app: &mut App) {
         news("website-7c1e09aa/node_modules", 5, 0, Some(Reason::Changed)),
         news("crucible-41d2b7f0/target", 5, 12_300_000_000, None),
     ];
-    let states = SavedStates { count: 214, oldest: Some(NOW - MINUTE * 60 * 24 * 26), kept: 2 };
+    let states =
+        SavedStates { count: 214, oldest: Some(NOW - MINUTE * 60 * 24 * 26), kept: 2, bytes: 86_000_000 };
     let worktrees = folders.iter().filter(|it| it.owner.starts_with("/data")).map(|it| Worktree {
         path: it.owner.clone(),
         project: it.project,

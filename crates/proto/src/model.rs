@@ -875,6 +875,9 @@ pub struct SavedStates {
     /// Those that never expire, since the user wants to keep them.
     #[serde(default)]
     pub kept: usize,
+    /// About how much would be free without them, where Git can tell.
+    #[serde(default)]
+    pub bytes: u64,
 }
 
 /// A folder that nobody needed any more.

@@ -87,14 +87,23 @@ impl Tidying {
             if !folder.exists() || !crucible_git::in_repository(folder) {
                 continue;
             }
-            match crucible_git::checkpoints(folder, PREFIX).await {
+            let oldest = match crucible_git::checkpoints(folder, PREFIX).await {
                 Ok(found) => {
                     states.count += found.len();
                     states.kept += found.iter().filter(|it| self.is_kept(it)).count();
-                    let oldest = found.first().map(|it| it.made * 1000);
-                    states.oldest = states.oldest.into_iter().chain(oldest).min();
+                    let Some(first) = found.first() else { continue };
+                    let made = first.made * 1000;
+                    states.oldest = Some(states.oldest.map_or(made, |it| it.min(made)));
+                    first.made
                 }
-                Err(error) => log::warn!("cannot count the checkpoints: {error:#}"),
+                Err(error) => {
+                    log::warn!("cannot count the checkpoints: {error:#}");
+                    continue;
+                }
+            };
+            match crucible_git::checkpoints_size(folder, PREFIX, oldest).await {
+                Ok(bytes) => states.bytes += bytes,
+                Err(error) => log::warn!("cannot measure the checkpoints: {error:#}"),
             }
         }
         states

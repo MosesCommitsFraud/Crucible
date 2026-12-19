@@ -394,7 +394,10 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             } else {
                 String::new()
             };
-            let count = (texts.states)(states.count);
+            let mut count = (texts.states)(states.count);
+            if states.bytes > 0 {
+                count = format!("{count} ({} {})", texts.about, bytes(states.bytes, texts));
+            }
             format!("{} {count}, {} {age}.{kept}", texts.forget_detail, texts.oldest_state)
         }
         None => texts.forget_detail.to_owned(),

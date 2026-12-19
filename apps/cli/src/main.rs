@@ -201,6 +201,7 @@ mod tests {
             threads: Vec::new(),
             bytes,
             used: None,
+            changed: false,
             kept: kept.map(|it| Failure::new(FailureKind::Conflict, it)),
         };
         let folders =

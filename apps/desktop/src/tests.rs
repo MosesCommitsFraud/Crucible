@@ -642,6 +642,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         threads: Vec::new(),
         bytes: 60_000_000_000,
         used: None,
+        changed: false,
         kept: None,
     };
     app.state.projects.insert(project.id, project);

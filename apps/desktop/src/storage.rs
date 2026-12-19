@@ -86,7 +86,7 @@ impl App {
 
     fn show_storage(&mut self, found: Measured) {
         // Only what nobody works with any more is suggested.
-        let unused = found.folders.iter().filter(|it| it.kept.is_none() && self.is_done(it));
+        let unused = found.folders.iter().filter(|it| it.kept.is_none() && !it.changed && self.is_done(it));
         self.storage.chosen = unused.map(|it| it.path.clone()).collect();
         self.storage.folders = Some(found.folders);
         self.storage.measured = found.at;
@@ -288,6 +288,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .kept
         .as_ref()
         .map(|it| small(format!("{}: {}", texts.stays, said(it, texts))).key("kept").wrap());
+    let changed = folder.changed.then(|| small(texts.packages_changed.into()).key("changed").wrap());
     row()
         .key(folder.path.clone())
         .w_full()
@@ -313,6 +314,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
                         .children(state.map(|it| small(it.into()).key("state"))),
                 )
                 .child(small(folder.path.clone()).key("path").truncate())
+                .children(changed)
                 .children(kept),
         )
         .children(deleting.then(|| working(look, theme.muted)))

@@ -1,4 +1,4 @@
-//! Build folders in the projects and worktrees: how much they take, and deleting one that the user chose.
+//! Build folders and packages in the projects and worktrees: how much they take, and deleting one that the user chose.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -93,6 +93,7 @@ impl Owners {
             let size = crucible_disk::size(&path);
             let since = |it: std::time::SystemTime| it.duration_since(UNIX_EPOCH).ok();
             Some(BuildFolder {
+                changed: crucible_disk::changed(&path),
                 kept: kept(owner, about, &path, size.mounts),
                 owner: owner.to_string_lossy().into_owned(),
                 path: path.to_string_lossy().into_owned(),
@@ -118,6 +119,7 @@ impl Owners {
             return Err(Failure::from(Reason::Working).into());
         }
         anyhow::ensure!(!on_its_own || owners.unused.contains(owner), "its worktree is needed again");
+        anyhow::ensure!(!on_its_own || !crucible_disk::changed(path), "its packages may have been changed");
         let bytes = crucible_disk::size(path).bytes;
         crucible_disk::delete(owner, path)?;
         Ok(bytes)
@@ -226,6 +228,16 @@ mod tests {
         for other in [&theirs, &left] {
             assert!(owners(6 * DAY).clean(other, true).is_err() && other.exists());
         }
+        // Packages go as well, but not if somebody worked on them.
+        let packages = tree.join("node_modules");
+        std::fs::create_dir(&packages).unwrap();
+        for name in ["package.json", "yarn.lock", "node_modules/.yarn-integrity"] {
+            std::fs::write(tree.join(name), "").unwrap();
+        }
+        let changed = std::fs::File::create(packages.join("index.js")).unwrap();
+        changed.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+        assert!(owners(6 * DAY).clean(&packages, true).is_err() && packages.exists());
+        owners(6 * DAY).clean(&packages, false).unwrap();
         owners(6 * DAY).clean(&own, true).unwrap();
         assert!(!own.exists() && tree.exists());
         // The user may delete any of them.

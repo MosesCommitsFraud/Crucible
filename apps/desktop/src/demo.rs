@@ -224,16 +224,18 @@ fn build_folders(app: &mut App) {
             threads: vec![thread.id],
             bytes: 31_400_000_000 / (index as u64 + 1),
             used: Some(NOW - MINUTE * 700 * (index as Time + 1)),
+            changed: false,
             kept: (index == 1).then(|| Reason::Building.into()),
         });
     }
     folders.push(BuildFolder {
-        path: format!("{}/target", project.root),
+        path: format!("{}/node_modules", project.root),
         owner: project.root,
         project: Some(project.id),
         threads: Vec::new(),
         bytes: 6_200_000_000,
         used: Some(NOW - MINUTE * 5),
+        changed: true,
         kept: None,
     });
     folders.push(BuildFolder {
@@ -243,6 +245,7 @@ fn build_folders(app: &mut App) {
         threads: Vec::new(),
         bytes: 840_000_000,
         used: Some(NOW - MINUTE * 60 * 24 * 40),
+        changed: false,
         kept: None,
     });
     let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000) };

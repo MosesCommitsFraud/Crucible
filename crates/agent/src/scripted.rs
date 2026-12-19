@@ -4,6 +4,8 @@
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
 //! `fail <error>`, `crash`. Any other line is repeated as the answer.
 
+use std::sync::Arc;
+
 use anyhow::{Result, bail};
 use crucible_proto::{
     Account, Answer, Background, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool,
@@ -11,9 +13,35 @@ use crucible_proto::{
 };
 use tokio::sync::mpsc;
 
-use crate::{Ended, Events, Prompt, Provider, ProviderEvent, Session, SessionSpec};
+use crate::{Ended, Events, Login, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn};
 
 pub struct Scripted;
+
+/// With a login that does nothing.
+struct Another(Login);
+
+impl Provider for Another {
+    fn account(&self) -> Account {
+        Account { id: self.0.id.clone(), name: self.0.name.clone(), own: true, ..Scripted.account() }
+    }
+
+    fn sign_in(&self) -> Option<SignIn> {
+        let (program, arguments) = if cfg!(windows) {
+            ("cmd.exe", ["/C", "echo signed in to %CRUCIBLE_SCRIPTED%"])
+        } else {
+            ("/bin/sh", ["-c", "echo signed in to $CRUCIBLE_SCRIPTED"])
+        };
+        Some(SignIn {
+            program: program.into(),
+            arguments: arguments.map(str::to_owned).to_vec(),
+            environment: Some(("CRUCIBLE_SCRIPTED", self.0.id.clone().into())),
+        })
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+        Scripted.open(spec, events)
+    }
+}
 
 impl Provider for Scripted {
     fn account(&self) -> Account {
@@ -21,6 +49,9 @@ impl Provider for Scripted {
             id: "scripted".into(),
             name: "Scripted".into(),
             version: Some("1".into()),
+            provider: "scripted".into(),
+            own: false,
+            signs_in: true,
             problem: None,
             capabilities: Capabilities {
                 steer: false,
@@ -30,6 +61,10 @@ impl Provider for Scripted {
             },
             models: Vec::new(),
         }
+    }
+
+    fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
+        Some(Arc::new(Another(login)))
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {

@@ -7,6 +7,7 @@ mod engine;
 mod expiry;
 mod files;
 pub mod logfile;
+mod logins;
 mod programs;
 mod said;
 mod storage;

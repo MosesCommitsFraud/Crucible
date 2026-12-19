@@ -18,12 +18,15 @@ use crucible_proto::{
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::Providers;
 use crate::attachments::Attachments;
 use crate::expiry::{PREFIX, Tidying};
+use crate::logins::Logins;
 use crate::storage::{Owners, refused, remember};
+use crate::terminals::Starts;
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -59,6 +62,18 @@ enum Message {
     Conversation {
         thread: ThreadId,
         reply: oneshot::Sender<Answered>,
+    },
+    AddAccount {
+        provider: String,
+        name: String,
+        reply: oneshot::Sender<Answered>,
+    },
+    RemoveAccount {
+        account: String,
+        reply: oneshot::Sender<Answered>,
+    },
+    Providers {
+        reply: oneshot::Sender<Result<Providers, Failure>>,
     },
     Accounts {
         reply: oneshot::Sender<Answered>,
@@ -188,8 +203,35 @@ impl Engine {
                 self.ask(|reply| Message::Place { thread, turn: None, reply }).await?.folder
             }
             TerminalPlace::Project { project } => self.ask(|reply| Message::Root { project, reply }).await?,
+            TerminalPlace::Machine => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
         };
         if folder.is_dir() { Ok(folder) } else { Err(Failure::from(Reason::NoFolder)) }
+    }
+
+    pub async fn add_account(&self, provider: String, name: String) -> Answered {
+        self.ask(|reply| Message::AddAccount { provider, name, reply }).await
+    }
+
+    pub async fn remove_account(&self, account: String) -> Answered {
+        self.ask(|reply| Message::RemoveAccount { account, reply }).await
+    }
+
+    /// Asks all of their programs at the same time.
+    pub async fn check_accounts(&self) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let mut checks = JoinSet::new();
+        for provider in providers.into_values() {
+            checks.spawn_blocking(move || provider.check());
+        }
+        checks.join_all().await;
+        self.accounts().await
+    }
+
+    pub async fn sign_in(&self, account: String) -> Result<Starts, Failure> {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.get(&account).ok_or(Reason::NoAccount)?;
+        let how = provider.sign_in().ok_or(Reason::NoProgram)?;
+        Ok(Starts::SignIn(provider.account().name, how))
     }
 
     /// What the user keeps under this name for the project that a terminal belongs to.
@@ -408,6 +450,8 @@ struct Worker {
     store: Store,
     state: State,
     providers: Providers,
+    /// Those that were added in Crucible.
+    logins: Logins,
     sessions: HashMap<ThreadId, Open>,
     instances: u64,
     live: broadcast::Sender<(u64, Event)>,
@@ -447,17 +491,19 @@ fn internal(error: &StoreError) -> Failure {
 /// Recovers what the last daemon left behind and starts the engine. The receiver resolves when it stopped.
 pub fn start(
     store: Store,
-    providers: Providers,
+    mut providers: Providers,
     profile: &Profile,
     attachments: Attachments,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let state = store.load()?;
+    let logins = Logins::open(profile, &mut providers)?;
     let mut worker = Worker {
         store,
         state,
         providers,
+        logins,
         sessions: HashMap::new(),
         instances: 0,
         live,
@@ -521,8 +567,17 @@ impl Worker {
                 let _ = reply.send(found);
             }
             Message::Accounts { reply } => {
-                let accounts = self.providers.values().map(|provider| provider.account()).collect();
-                let _ = reply.send(Ok(Reply::Accounts { accounts }));
+                let _ = reply.send(Ok(self.accounts()));
+            }
+            Message::Providers { reply } => {
+                let _ = reply.send(Ok(self.providers.clone()));
+            }
+            Message::AddAccount { provider, name, reply } => {
+                let added = self.logins.add(&mut self.providers, &provider, &name);
+                let _ = reply.send(added.map(|()| self.accounts()));
+            }
+            Message::RemoveAccount { account, reply } => {
+                let _ = reply.send(self.remove_account(&account));
             }
             Message::Release { thread, reply } => {
                 let _ = reply.send(self.release(thread));
@@ -564,6 +619,7 @@ impl Worker {
                         self.state.threads.get(&thread).and_then(|it| it.project)
                     }
                     TerminalPlace::Project { project } => Some(project),
+                    TerminalPlace::Machine => None,
                 };
                 let project = project.and_then(|it| self.state.projects.get(&it));
                 let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
@@ -613,6 +669,23 @@ impl Worker {
             }
             Message::ShutDown => {}
         }
+    }
+
+    fn accounts(&self) -> Reply {
+        Reply::Accounts { accounts: self.providers.values().map(|provider| provider.account()).collect() }
+    }
+
+    fn remove_account(&mut self, account: &str) -> Answered {
+        let threads: Vec<_> = self.state.threads.values().filter(|it| it.account == account).collect();
+        if threads.iter().any(|it| it.state != ThreadState::Archived) {
+            return Err(Reason::AccountUsed.into());
+        }
+        // A resting one may still have its files open.
+        for thread in threads.into_iter().map(|it| it.id).collect::<Vec<_>>() {
+            self.close(thread);
+        }
+        self.logins.remove(&mut self.providers, account)?;
+        Ok(self.accounts())
     }
 
     fn run(&mut self, id: CommandId, command: Command) -> Answered {

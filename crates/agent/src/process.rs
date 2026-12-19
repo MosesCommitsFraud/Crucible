@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
-use crate::{Events, ProviderEvent, Session};
+use crate::{Environment, Events, ProviderEvent, Session};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -97,9 +97,10 @@ pub fn quiet(command: &mut std::process::Command) {
 }
 
 /// Runs a program outside any project and returns what it prints, whether it succeeds or not.
-pub fn ask(program: &Path, arguments: &[&str]) -> Option<String> {
+pub fn ask(program: &Path, arguments: &[&str], environment: &Environment) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.args(arguments).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stderr(Stdio::null());
+    command.envs(environment.clone());
     quiet(&mut command);
     let output = command.output().ok()?;
     let text = String::from_utf8(output.stdout).ok()?;

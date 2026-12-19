@@ -407,7 +407,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     _ => None,
                 }),
                 Some(Wish::OpenTerminal(terminal, place, (columns, rows), program, action)) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action };
+                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login: None };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

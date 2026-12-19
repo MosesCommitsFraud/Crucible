@@ -199,6 +199,16 @@ pub const SCENES: &[Scene] = &[
         let content = Content::Text { text: WRITER.into(), version: "2".into() };
         app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), Ok(content)));
     }),
+    ("file-image", |app| {
+        files(app, None);
+        let image = picture("Bildschirmfoto.png", (960, 600)).path;
+        app.pictures.start(Arc::new(|| {}));
+        let _ = app.pictures.large(Path::new(&image), "1").map(|it| it.wait().is_ok());
+        // Its full path, since the folder of the thread is made up.
+        app.open_file(&image, None, &mut Tx::default());
+        let content = Content::Binary { bytes: 1, version: "1".into() };
+        app.hear(News::File(app.open.expect("just opened"), image, Ok(content)));
+    }),
     ("file-quote", |app| {
         files(app, Some("src/log/writer.rs"));
         app.files.mark(21..=25);

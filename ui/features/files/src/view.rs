@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crucible_kit::{Look, button, file_name, icon_button, split_path};
 use crucible_theme::{font, icons, size};
-use rune::{El, ScrollSpec, TextHighlight, Tx, col, icon, row, spacer, text};
+use rune::{El, Image, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, spacer, text};
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
@@ -28,6 +28,8 @@ pub struct Access<S> {
     pub open_with: fn(&mut S, Option<usize>, &mut Tx),
     /// Shows the file in its folder.
     pub reveal: fn(&mut S, &mut Tx),
+    /// The file as an image, if it is one. With another version it has to be loaded again.
+    pub picture: fn(&S, &str, &str) -> Option<Image>,
     /// Puts a part of the file into the message that is being written.
     pub quote: fn(&mut S, Quote, &mut Tx),
     /// Says in the language of the app why a file cannot be read.
@@ -72,8 +74,10 @@ pub fn browser<S: 'static>(
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
         .child(match (page, &browser.other) {
             (Some(page), _) => code(path, page, browser.marks(look), look, access),
-            (None, Some(Other::Binary)) => note(look, look.texts.file_binary),
-            (None, Some(Other::Large)) => note(look, look.texts.file_large),
+            (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
+                .unwrap_or_else(|| note(look, look.texts.file_binary)),
+            (None, Some(Other::Large(version))) => picture(state, look, access, path, version)
+                .unwrap_or_else(|| note(look, look.texts.file_large)),
             (None, Some(Other::Failed(failure))) => note(look, &(access.said)(failure, look.texts)),
             (None, None) => note(look, look.texts.file_loading),
         });
@@ -234,6 +238,32 @@ fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
         .child(text(texts.because_moved).font(font::UI).color(theme.text).wrap().grow(1.0).shrink())
         .child(button(look, texts.take_theirs, false, true, choose(false)).key("theirs"))
         .child(button(look, texts.keep_mine, false, true, choose(true)).key("mine"))
+}
+
+/// An image as large as it is, or as there is room for it.
+fn picture<S: 'static>(state: &S, look: &Look, access: Access<S>, path: &str, version: &str) -> Option<El> {
+    let image = (access.picture)(state, path, version).filter(|it| it.error().is_none())?;
+    let [width, height] = image.intrinsic_size().unwrap_or_default();
+    let shown = el()
+        .key("picture")
+        .w_full()
+        .h_full()
+        .max_w(width)
+        .max_h(height)
+        .role("img")
+        .label(split_path(path).1)
+        .pixels_fit(image.pixels(), SurfaceFit::Fit);
+    Some(
+        col()
+            .key("image")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(24.0)
+            .center()
+            .fill(look.theme.code)
+            .child(shown),
+    )
 }
 
 fn code<S: 'static>(

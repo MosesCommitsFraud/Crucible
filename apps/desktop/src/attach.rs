@@ -19,6 +19,9 @@ const SMALL: f32 = 56.0;
 /// The longest side that is kept in memory, in points and for sharp screens.
 const KEPT: (f32, f32) = (340.0, 2.0);
 
+/// The same for an image that is looked at by itself.
+const LARGE: (f32, f32) = (1600.0, 2.0);
+
 /// What belongs to a draft, besides its text.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Attached {
@@ -33,6 +36,8 @@ pub struct Pictures {
     cache: Option<ImageCache>,
     /// Filled while drawing, since only then is known what is needed.
     shown: RefCell<HashMap<String, Image>>,
+    /// The one in the file view, with its version.
+    large: RefCell<Option<(PathBuf, String, Image)>>,
     /// How many of them had arrived when the window was last told.
     arrived: usize,
 }
@@ -49,19 +54,31 @@ impl Pictures {
         Some(shown.entry(path.to_owned()).or_insert_with(load).clone())
     }
 
+    pub fn large(&self, path: &Path, version: &str) -> Option<Image> {
+        let cache = self.cache.as_ref()?;
+        let mut large = self.large.borrow_mut();
+        // The cache only reads a file again once nobody has the old image any more.
+        large.take_if(|it| it.0 != path || it.1 != version);
+        let load = || (path.to_owned(), version.to_owned(), cache.file_scaled(path, LARGE.0, LARGE.1));
+        Some(large.get_or_insert_with(load).2.clone())
+    }
+
     /// Whether one has arrived since. Its size was not known before, so the window has to be laid out again.
     pub fn arrived(&mut self) -> bool {
-        let arrived = self.shown.get_mut().values().filter(|it| it.is_ready()).count();
+        let shown = self.shown.get_mut().values();
+        let large = self.large.get_mut().iter().map(|it| &it.2);
+        let arrived = shown.chain(large).filter(|it| it.is_ready()).count();
         std::mem::replace(&mut self.arrived, arrived) != arrived
     }
 
     pub fn forget(&mut self) {
         self.shown.get_mut().clear();
+        self.large.get_mut().take();
     }
 }
 
 /// Whether the daemon may take it as an image. Everything else is for the agent to read.
-fn is_image(path: &Path) -> bool {
+pub fn is_image(path: &Path) -> bool {
     let end = path.extension().and_then(|it| it.to_str()).map(str::to_lowercase);
     end.is_some_and(|it| ["png", "jpg", "jpeg", "gif", "webp"].contains(&it.as_str()))
 }

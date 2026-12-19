@@ -1500,6 +1500,33 @@ fn marked_code_goes_into_the_message_with_its_place() {
 }
 
 #[test]
+fn an_image_is_shown_and_read_again_once_it_is_another() {
+    let mut window = Window::new(|app| *app = scene("file-image"));
+    window.settle();
+    let shown = |window: &Window| window.rect("the image", |it| it.path.ends_with("/image/picture"));
+    let [.., width, height] = shown(&window);
+    assert!(width > 100.0 && width <= 960.0 && height > 100.0, "{width} x {height}");
+
+    // It is what the file says now, and no image stays text.
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("dot.png");
+    let write = |width, height| {
+        let pixels = vec![200; width as usize * height as usize * 4];
+        std::fs::write(&path, ClipboardImage::from_rgba(width, height, &pixels).unwrap().png()).unwrap();
+    };
+    let size = |window: &Window, version: &str| {
+        let image = window.rt.state.pictures.large(&path, version).unwrap();
+        assert!(image.wait().is_ok());
+        image.intrinsic_size()
+    };
+    write(4, 2);
+    assert_eq!(size(&window, "1"), Some([4.0, 2.0]));
+    write(6, 3);
+    assert_eq!(size(&window, "1"), Some([4.0, 2.0]));
+    assert_eq!(size(&window, "2"), Some([6.0, 3.0]));
+}
+
+#[test]
 fn a_search_leads_through_the_open_file() {
     let text: String = (0..40_000).map(|it| format!("value_{it}\n")).collect();
     let mut window = Window::new(|app| {

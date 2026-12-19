@@ -60,8 +60,9 @@ pub struct Browser {
 }
 
 enum Other {
-    Binary,
-    Large,
+    /// With its version, in case it is an image.
+    Binary(String),
+    Large(String),
     Failed(Failure),
 }
 
@@ -214,8 +215,8 @@ impl Browser {
                 }
                 return;
             }
-            Ok(Content::Binary { .. }) => Other::Binary,
-            Ok(Content::Large { .. }) => Other::Large,
+            Ok(Content::Binary { version, .. }) => Other::Binary(version),
+            Ok(Content::Large { version, .. }) => Other::Large(version),
             Err(failure) => Other::Failed(failure),
         };
         if known.is_some_and(|it| it.changed()) {
@@ -417,8 +418,8 @@ mod tests {
         let mut browser = opened("one");
         write(&mut browser, "mine");
         browser.open("b", None, &mut Tx::default());
-        browser.read("b", Ok(Content::Binary { bytes: 1 }));
-        assert!(matches!(browser.other, Some(Other::Binary)));
+        browser.read("b", Ok(Content::Binary { bytes: 1, version: "1".into() }));
+        assert!(matches!(browser.other, Some(Other::Binary(_))));
         let edits = browser.edits();
 
         for (version, newer) in [("1", false), ("2", true)] {

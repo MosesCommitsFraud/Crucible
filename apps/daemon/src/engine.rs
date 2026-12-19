@@ -12,9 +12,9 @@ use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept,
-    Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
+    Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
+    Kept, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span,
+    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -1155,8 +1155,12 @@ impl Worker {
         let known = self.state.threads.get(&thread);
         let restored = known.is_some_and(|it| it.restored);
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
+        let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
+            if compacts {
+                return it;
+            }
             if restored {
                 it.text = format!("{}\n\n{RESTORED}", it.text);
             }

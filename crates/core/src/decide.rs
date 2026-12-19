@@ -1,9 +1,9 @@
 //! Decides what an input changes. Nothing here reads a clock, a file or a process.
 
 use crucible_proto::{
-    Answer, Attachment, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project,
-    ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time,
-    Turn, TurnId, TurnState, Usage,
+    Answer, Attachment, COMPACT, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind,
+    Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState,
+    Time, Turn, TurnId, TurnState, Usage,
 };
 
 use serde::{Deserialize, Serialize};
@@ -494,7 +494,8 @@ impl State {
         // It works, so it has read the message that told it.
         let works = matches!(event, ProviderEvent::Working | ProviderEvent::Item { .. })
             || matches!(event, ProviderEvent::TurnEnded { how: Ended::Finished, .. });
-        let knows = works && turn.is_some();
+        // Nothing but the request to sum up is in that message.
+        let knows = works && turn.is_some_and(|it| !it.compacts);
         let told =
             Thread { restored: thread.restored && !knows, moved: thread.moved && !knows, ..thread.clone() };
         if told != *thread {
@@ -650,7 +651,8 @@ fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: Turn
     thread.snoozed_until = None;
     thread.updated = now;
     decision.events.push(Event::Thread(thread));
-    decision.events.push(Event::Turn(new_turn(id, turn, now)));
+    let compacts = message.0.trim() == COMPACT && message.1.is_empty();
+    decision.events.push(Event::Turn(Turn { compacts, ..new_turn(id, turn, now) }));
     decision.events.push(Event::Item(said(id, turn, message.clone())));
     let (text, attachments) = message;
     decision.effects.push(Effect::Deliver { thread: id, turn, text, attachments });
@@ -667,6 +669,7 @@ fn new_turn(thread: ThreadId, id: TurnId, now: Time) -> Turn {
         error: None,
         on_its_own: false,
         shared: false,
+        compacts: false,
     }
 }
 

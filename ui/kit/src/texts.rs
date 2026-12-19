@@ -486,6 +486,14 @@ texts! {
     full_access: "Voller Zugriff", "Full access";
     full_access_detail: "Fragt nie, auch nicht vor Befehlen", "Never asks, not even before commands";
     not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
+    slash: "Befehle", "Commands";
+    slash_model: "modell", "model";
+    slash_model_detail: "Modell und Aufwand wechseln", "Change the model and the effort";
+    slash_mode: "freigabe", "permissions";
+    slash_mode_detail: "Festlegen, wann der Agent fragt", "Choose when the agent asks";
+    slash_worktree: "worktree", "worktree";
+    slash_compact: "kürzen", "compact";
+    slash_compact_detail: "Verlauf zusammenfassen und Kontext freigeben", "Sum up the conversation and free context";
 
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");

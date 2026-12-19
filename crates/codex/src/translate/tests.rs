@@ -287,3 +287,15 @@ fn commands_and_agents_that_outlive_their_turn_are_background_work() {
     read(&mut codex, json!({ "method": "turn/completed", "params": params }));
     assert!(!codex.busy());
 }
+
+#[test]
+fn the_conversation_is_summed_up_on_request() {
+    let mut codex = Translator::new(spec());
+    thread(&mut codex);
+    let lines = codex.send(COMPACT.into());
+    assert_eq!(asked(&lines[0]), ("thread/compact/start".into(), json!({ "threadId": "t" })));
+    // The answer does not name the turn yet.
+    assert!(read(&mut codex, json!({ "id": FIRST_ID + 1, "result": {} })).events.is_empty());
+    assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
+    assert_eq!(how(&complete(&mut codex, "u1", "completed")), Some(&Ended::Finished));
+}

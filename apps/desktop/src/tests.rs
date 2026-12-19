@@ -433,6 +433,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
         error: None,
         on_its_own: false,
         shared: false,
+        compacts: false,
     };
     let event = |seq, turn: &Turn| News::from(Update::Event { seq, event: Event::Turn(turn.clone()) });
     app.open(thread);
@@ -479,6 +480,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
         error: None,
         on_its_own: false,
         shared: false,
+        compacts: false,
     };
     app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));
     assert!(shelf(&app) == Shelf::Active);
@@ -2741,4 +2743,52 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         assert_eq!(std::fs::read_to_string(&idea).unwrap(), "two");
         assert_eq!((window.rt.state.origin, &window.rt.state.problem), (None, &None));
     });
+}
+
+#[test]
+fn a_slash_offers_commands() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let written = |window: &Window| window.rt.state.draft().text.clone();
+    let lines = |window: &Window| {
+        let elements = window.rt.elements();
+        let is_line = |key: &str| key.rsplit('/').next().is_some_and(|it| it.starts_with("slash-"));
+        elements.iter().filter(|it| !it.exiting && is_line(&it.path)).count()
+    };
+    window.click("/line/text/input");
+    window.press(Key::Text("/".into()));
+    let all = lines(&window);
+    assert!(all >= 3);
+    // The English names work in every language.
+    window.press(Key::Text("permi".into()));
+    assert_eq!(lines(&window), 1);
+    window.press(Key::Tab);
+    assert!(window.rt.state.modes.is_open());
+    assert_eq!(written(&window), "");
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.rt.state.modes.is_open());
+
+    window.click("/line/text/input");
+    window.press(Key::Text("/".into()));
+    window.press(Key::Down);
+    window.press(Key::Up);
+    window.press(Key::Enter);
+    assert!(window.rt.state.picker.is_some());
+    window.press(Key::Escape);
+    window.settle();
+
+    // Closed, it stays closed while writing goes on, and what nothing fits is a message like any other.
+    window.click("/line/text/input");
+    window.press(Key::Text("/".into()));
+    window.press(Key::Escape);
+    window.press(Key::Text("model".into()));
+    assert_eq!(lines(&window), 0);
+    assert_eq!(written(&window), "/model");
+    for _ in 0..6 {
+        window.press(Key::Backspace);
+    }
+    window.press(Key::Text("/".into()));
+    assert_eq!(lines(&window), all);
+    window.press(Key::Text("home/notes".into()));
+    assert_eq!(lines(&window), 0);
 }

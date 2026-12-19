@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, Choice, Context, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage,
+    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -89,6 +89,9 @@ impl Translator {
     fn turn(&mut self, message: &Prompt) -> String {
         let id = self.id();
         self.starting = Some(id);
+        if message.text.trim() == COMPACT {
+            return protocol::request(id, "thread/compact/start", &json!({ "threadId": self.native }));
+        }
         let mut params = json!({
             "threadId": self.native,
             "input": protocol::input(message),

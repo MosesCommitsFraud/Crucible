@@ -810,6 +810,13 @@ impl App {
         self.drafts.entry(self.open).or_insert_with(|| TextEdit::new(""))
     }
 
+    /// What is written, which leaves an empty field. Whoever was writing goes on in the one of `next`.
+    fn take_draft(&mut self, next: Option<ThreadId>) -> String {
+        let Some(written) = self.drafts.remove(&self.open) else { return String::new() };
+        self.drafts.entry(next).or_insert_with(|| TextEdit::new("")).focused = written.focused;
+        written.text.trim().to_owned()
+    }
+
     /// The open thread's account. For a new one the chosen one, or the first that works.
     pub fn account(&self) -> Option<&Account> {
         let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
@@ -909,7 +916,7 @@ impl App {
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
         self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
-        self.drafts.remove(&self.open);
+        self.take_draft(Some(thread));
         self.save();
         if self.open.is_none() {
             self.open = Some(thread);
@@ -979,7 +986,7 @@ impl App {
     /// Words instead of a button: the answer to a question, or a refusal with what to do instead.
     fn answer_in_words(&mut self, request: Request) {
         let Some(thread) = self.open else { return };
-        let words = self.drafts.remove(&self.open).map(|it| it.text.trim().to_owned()).unwrap_or_default();
+        let words = self.take_draft(self.open);
         if matches!(request.kind, RequestKind::Question { .. }) {
             if !words.is_empty() {
                 self.chat.answer_in_words(&request, &words);

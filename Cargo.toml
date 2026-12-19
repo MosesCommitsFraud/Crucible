@@ -12,14 +12,19 @@ publish = false
 # The only place versions are named. Members inherit with `workspace = true`.
 [workspace.dependencies]
 anyhow = "1"
+crucible-agent = { path = "crates/agent" }
+crucible-client = { path = "crates/client" }
 crucible-core = { path = "crates/core" }
 crucible-proto = { path = "crates/proto" }
 crucible-store = { path = "crates/store" }
+dirs = "7"
+log = { version = "0.4", features = ["std"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1.54", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1"
 uuid = { version = "1", features = ["serde", "v7"] }
 

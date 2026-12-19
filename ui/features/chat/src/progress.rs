@@ -1,6 +1,6 @@
 //! What a conversation says about its state: what is still to do, and who else works on it.
 
-use crucible_proto::{ItemKind, Time, Tool, ToolClass, ToolState};
+use crucible_proto::{Context, ItemKind, Time, Tool, ToolClass, ToolState};
 
 use crate::Chat;
 use crate::view::duration;
@@ -44,6 +44,12 @@ impl Chat {
             .filter(|(turn, todos)| Some(*turn) == last || todos.iter().any(|it| it.mark != Mark::Done))
             .map(|it| it.1)
             .unwrap_or_default()
+    }
+
+    /// How full the model's memory was when that was last known. A running turn says it at its end.
+    pub fn context(&self) -> Option<Context> {
+        let turns = &self.conversation.as_ref()?.1.turns;
+        turns.iter().rev().find_map(|it| it.usage.as_ref()?.context)
     }
 
     /// Who worked for the agent in the last turn.

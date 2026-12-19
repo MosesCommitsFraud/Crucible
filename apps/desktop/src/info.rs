@@ -2,8 +2,8 @@
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
 use crucible_chat::{Agent, Mark, Todo};
-use crucible_kit::{Look, counts, icon_button, working};
-use crucible_proto::ToolState;
+use crucible_kit::{Look, Texts, counts, icon_button, working};
+use crucible_proto::{Context, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
@@ -61,6 +61,7 @@ fn sections(app: &App, look: &Look) -> El {
             let lines = agents.iter().map(|it| agent(it, look));
             section(look.texts.subagents, &count, look).key("agents").children(lines)
         }),
+        app.chat.context().map(|it| context(it, look).key("context")),
     ];
     col().key("sections").w_full().gap(20.0).children(parts.into_iter().flatten())
 }
@@ -77,6 +78,42 @@ fn section(name: &str, count: &str, look: &Look) -> El {
             .child(spacer())
             .child(word(count).key("count")),
     )
+}
+
+/// How full the model's memory of the conversation is.
+fn context(context: Context, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let used = tokens(context.used, texts);
+    let Some(size) = context.size.filter(|it| *it > 0) else {
+        return section(texts.context, &used, look);
+    };
+    let full = (context.used as f32 / size as f32).min(1.0);
+    let part = |share: f32| el().h(4.0).grow(share);
+    let bar = row()
+        .key("bar")
+        .w_full()
+        .h(4.0)
+        .radius(2.0)
+        .fill(theme.raised)
+        .child(part(full).key("used").radius(2.0).fill(theme.muted))
+        .child(part(1.0 - full).key("free"))
+        .a11y_hidden();
+    section(texts.context, &format!("{used} {} {}", texts.of, tokens(size, texts)), look).child(bar)
+}
+
+/// As short as it can be said: `950`, `123k` or `1.2M`.
+fn tokens(count: u64, texts: &Texts) -> String {
+    match count {
+        0..1_000 => count.to_string(),
+        1_000..999_500 => format!("{}k", (count + 500) / 1_000),
+        _ => {
+            let tenths = (count + 50_000) / 100_000;
+            match tenths % 10 {
+                0 => format!("{}M", tenths / 10),
+                rest => format!("{}{}{rest}M", tenths / 10, texts.decimal_point),
+            }
+        }
+    }
 }
 
 /// Where the thread works, and what is different there.
@@ -176,4 +213,18 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
                 .child(said)
                 .children(step.map(|it| muted(it).key("step").truncate())),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_said_in_short() {
+        let german = Texts::of(Some("de"));
+        let cases = [(950, "950"), (1_499, "1k"), (123_456, "123k"), (999_500, "1M"), (1_240_000, "1,2M")];
+        for (count, said) in cases {
+            assert_eq!(tokens(count, german), said);
+        }
+    }
 }

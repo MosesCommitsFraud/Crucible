@@ -334,14 +334,17 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         app.turn(TurnState::Finished).await;
         assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
         std::fs::write(tree.join("notes"), "found").unwrap();
-        match soon(app.client.call(Call::Changes { thread: app.thread })).await.unwrap() {
+        match soon(app.client.call(Call::Changes { thread: app.thread, turn: None })).await.unwrap() {
             Reply::Changes { changes: Some(changes) } => assert!(changes.patch.contains("+found")),
             other => panic!("{other:?}"),
         }
         std::fs::remove_dir_all(&tree).unwrap();
     }
     let nothing = Reply::Changes { changes: None };
-    assert_eq!(soon(app.client.call(Call::Changes { thread: app.thread })).await.unwrap(), nothing);
+    assert_eq!(
+        soon(app.client.call(Call::Changes { thread: app.thread, turn: None })).await.unwrap(),
+        nothing
+    );
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
     daemon.stop().await;
 }
@@ -396,5 +399,51 @@ async fn a_worktree_is_removed_only_at_rest_and_comes_back_with_the_next_message
     app.send("say back").await;
     app.turn(TurnState::Finished).await;
     assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_turn_knows_its_own_changes_also_after_others() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let patch = async |app: &App, turn| {
+        let call = Call::Changes { thread: app.thread, turn: Some(turn) };
+        match soon(app.client.call(call)).await.unwrap() {
+            Reply::Changes { changes } => changes.map(|it| it.patch),
+            other => panic!("{other:?}"),
+        }
+    };
+
+    app.send("say one").await;
+    app.turn(TurnState::Finished).await;
+    let first = app.conversation().await.turns[0].id;
+    // The next turn begins only after the end of this one was kept.
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let second = app.conversation().await.turns[1].id;
+    std::fs::write(tree.join("during"), "").unwrap();
+    assert!(patch(&app, second).await.unwrap().contains("b/during"));
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+    soon(async {
+        while patch(&app, second).await.is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    std::fs::write(tree.join("after"), "").unwrap();
+
+    let kept = patch(&app, second).await.unwrap();
+    assert!(kept.contains("b/during") && !kept.contains("b/after"), "{kept}");
+    assert_eq!(patch(&app, first).await.as_deref(), Some(""));
+    assert_eq!(patch(&app, TurnId::new()).await, None);
+    // The user's own history shows none of it.
+    assert_eq!(git(&tree, &["log", "--oneline", "--branches"]).lines().count(), 1);
     daemon.stop().await;
 }

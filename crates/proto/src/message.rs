@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CommandId, ProjectId, ThreadId};
+use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
 use crate::model::{Account, Changes, Command, Conversation, Event, Overview, Repository};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,9 +36,12 @@ pub enum Call {
         project: ProjectId,
     },
     /// What a thread changed: in its own worktree since it branched off, in the project's folder since the last
-    /// commit.
+    /// commit. With a turn, only what happened from its start to its end, or until now if it is still running.
+    /// Others who work in the same folder are in there too.
     Changes {
         thread: ThreadId,
+        #[serde(default)]
+        turn: Option<TurnId>,
     },
     /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
     RemoveWorktree {
@@ -99,7 +102,8 @@ pub enum Reply {
         #[serde(default)]
         repository: Option<Repository>,
     },
-    /// `None` without a Git repository, or while the thread's worktree does not exist.
+    /// `None` without a Git repository, while the thread's worktree does not exist, or if the turn's start or end
+    /// was not kept.
     Changes {
         #[serde(default)]
         changes: Option<Changes>,

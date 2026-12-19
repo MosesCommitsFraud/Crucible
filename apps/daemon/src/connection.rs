@@ -219,6 +219,13 @@ async fn read(
             Call::Run { command, body } => engine.run(command, body).await,
             Call::Conversation { thread } => engine.conversation(thread).await,
             Call::Accounts => engine.accounts().await,
+            Call::AddAccount { provider, name } => engine.add_account(provider, name).await,
+            Call::RemoveAccount { account } => engine.remove_account(account).await,
+            Call::CheckAccounts => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.check_accounts().await });
+                continue;
+            }
             Call::Repository { project } => engine.repository(project).await,
             Call::Changes { thread, span, ignore_space } => engine.changes(thread, span, ignore_space).await,
             Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
@@ -235,22 +242,24 @@ async fn read(
                 }
                 removed
             }
-            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action } => match engine
-                .folder(place)
-                .await
-            {
-                Ok(folder) => {
-                    let starts = match (action, program) {
-                        (Some(name), _) => engine.action(place, name).await.map(Starts::Action),
-                        (None, Some(program)) => programs::named(&program).map(Starts::Program),
-                        (None, None) => Ok(Starts::Shell),
-                    };
-                    starts
-                        .and_then(|it| terminals.open(terminal, place, folder, (columns, rows), colors, it))
-                        .map(|()| Reply::Done)
+            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login } => {
+                match engine.folder(place).await {
+                    Ok(folder) => {
+                        let starts = match (action, program) {
+                            _ if login.is_some() => engine.sign_in(login.unwrap_or_default()).await,
+                            (Some(name), _) => engine.action(place, name).await.map(Starts::Action),
+                            (None, Some(program)) => programs::named(&program).map(Starts::Program),
+                            (None, None) => Ok(Starts::Shell),
+                        };
+                        starts
+                            .and_then(|it| {
+                                terminals.open(terminal, place, folder, (columns, rows), colors, it)
+                            })
+                            .map(|()| Reply::Done)
+                    }
+                    Err(failure) => Err(failure),
                 }
-                Err(failure) => Err(failure),
-            },
+            }
             Call::CloneProject { project, address, folder } => {
                 let (engine, begun) = (engine.clone(), clones.begin(project, folder));
                 later(message.id, &outgoing, async move { begun?.run(engine, &address).await });

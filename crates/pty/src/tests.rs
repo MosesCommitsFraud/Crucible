@@ -27,6 +27,7 @@ impl Window {
         let spec = Spec {
             program: Some(program.into()),
             arguments: arguments.iter().map(|it| (*it).to_owned()).collect(),
+            environment: Vec::new(),
             folder: folder.to_owned(),
             size: Size { columns: 80, rows: 24 },
         };
@@ -151,6 +152,7 @@ fn a_program_that_does_not_exist_is_an_error() {
     let spec = Spec {
         program: Some("/nowhere/to/be/found".into()),
         arguments: Vec::new(),
+        environment: Vec::new(),
         folder: std::env::temp_dir(),
         size: Size { columns: 80, rows: 24 },
     };

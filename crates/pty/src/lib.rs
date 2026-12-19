@@ -31,6 +31,8 @@ pub struct Spec {
     /// The user's own shell if there is none.
     pub program: Option<PathBuf>,
     pub arguments: Vec<String>,
+    /// Variables the program gets in addition.
+    pub environment: Vec<(&'static str, PathBuf)>,
     pub folder: PathBuf,
     pub size: Size,
 }
@@ -69,6 +71,9 @@ impl Terminal {
         command.cwd(&spec.folder);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
+        for (name, value) in &spec.environment {
+            command.env(name, value);
+        }
         // Set if the daemon itself was started from another terminal.
         for variable in ["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLUMNS", "LINES"] {
             command.env_remove(variable);

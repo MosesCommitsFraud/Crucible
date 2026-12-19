@@ -41,6 +41,12 @@ impl Provider for OpenCode {
         self.account.lock().clone()
     }
 
+    fn check(&self) {
+        if let Some(program) = &self.program {
+            inspect(program, &self.account);
+        }
+    }
+
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.as_deref().context("OpenCode is not installed")?;
         let mut command = Command::new(program);
@@ -52,11 +58,11 @@ impl Provider for OpenCode {
 
 /// Nothing here opens a project.
 fn inspect(program: &Path, account: &SharedAccount) {
-    let Some(version) = ask(program, &["--version"]) else {
+    let Some(version) = ask(program, &["--version"], &None) else {
         account.lock().problem = Some("OpenCode does not start".into());
         return;
     };
-    let models: Vec<Model> = ask(program, &["models"])
+    let models: Vec<Model> = ask(program, &["models"], &None)
         .unwrap_or_default()
         .lines()
         .map(str::trim)
@@ -65,9 +71,7 @@ fn inspect(program: &Path, account: &SharedAccount) {
         .collect();
     let mut account = account.lock();
     account.version = version.split_whitespace().last().map(str::to_owned);
-    if models.is_empty() {
-        account.problem = Some("OpenCode has no model to use".into());
-    }
+    account.problem = models.is_empty().then(|| "OpenCode has no model to use".into());
     // A session that was faster knows better names.
     if account.models.is_empty() {
         account.models = models;
@@ -79,6 +83,9 @@ fn undetected(installed: bool) -> Account {
         id: "opencode".into(),
         name: "OpenCode".into(),
         version: None,
+        provider: "opencode".into(),
+        own: false,
+        signs_in: false,
         problem: (!installed).then(|| "OpenCode is not installed".into()),
         capabilities: Capabilities {
             steer: false,

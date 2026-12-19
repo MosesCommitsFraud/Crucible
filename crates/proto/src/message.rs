@@ -35,6 +35,17 @@ pub enum Call {
         thread: ThreadId,
     },
     Accounts,
+    /// Looks again for versions, logins and models, then answers like [`Call::Accounts`].
+    CheckAccounts,
+    /// Another account of the same provider. It still has to be signed in.
+    AddAccount {
+        provider: String,
+        name: String,
+    },
+    /// With its login and what the provider's program remembers. Refused while threads need it.
+    RemoveAccount {
+        account: String,
+    },
     /// Whether the project is in a Git repository, and on which branch.
     Repository {
         project: ProjectId,
@@ -119,6 +130,9 @@ pub enum Call {
         /// The name of one of the project's actions. It is typed into the user's own shell.
         #[serde(default)]
         action: Option<String>,
+        /// The account that the provider's own program signs in there.
+        #[serde(default)]
+        login: Option<String>,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -348,6 +362,7 @@ reasons! {
     NoThread NotFound "this thread does not exist",
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
+    AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
     ThreadsLeft Conflict "archive the project's threads first",
     Closed Conflict "this request is no longer open",
@@ -433,6 +448,9 @@ mod tests {
             Call::Run { command: CommandId::new(), body },
             Call::Subscribe { after: Some(3) },
             Call::Accounts,
+            Call::CheckAccounts,
+            Call::AddAccount { provider: "codex".into(), name: "Work".into() },
+            Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
             Call::Discard {
@@ -456,6 +474,7 @@ mod tests {
                 colors: Some(([255; 3], [0; 3])),
                 program: Some("zsh".into()),
                 action: Some("Test".into()),
+                login: Some("codex".into()),
             },
             Call::Programs,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },

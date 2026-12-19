@@ -601,6 +601,9 @@ fn overview(app: &mut App) {
         id: id.into(),
         name: name.into(),
         version: None,
+        provider: id.into(),
+        own: false,
+        signs_in: id != "opencode",
         problem: None,
         capabilities: Capabilities {
             steer: true,

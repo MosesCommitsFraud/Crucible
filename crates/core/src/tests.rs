@@ -584,6 +584,20 @@ fn an_agent_whose_files_went_back_is_told_until_it_has_worked() {
 }
 
 #[test]
+fn summing_up_the_conversation_tells_the_agent_nothing_else() {
+    let mut world = World::new();
+    world.report(ProviderEvent::Session { native: "one".into() });
+    world.input(Input::Restored { thread: world.thread }).unwrap();
+    world.send(COMPACT);
+    world.report(ProviderEvent::Working);
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    assert!(world.record().restored);
+    world.send("go on");
+    world.report(ProviderEvent::Working);
+    assert!(!world.record().restored);
+}
+
+#[test]
 fn attachments_stay_with_their_message() {
     let mut world = World::new();
     let image = |name: &str| Attachment { name: name.into(), path: format!("/{name}"), image: true };

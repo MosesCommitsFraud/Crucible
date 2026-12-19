@@ -62,6 +62,9 @@ pub struct FoundSetup {
     pub setup: WorktreeSetup,
 }
 
+/// The message that asks an agent to sum up the conversation so far, which frees most of its context.
+pub const COMPACT: &str = "/compact";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
@@ -395,6 +398,9 @@ pub struct Turn {
     /// Another agent worked in the same folder meanwhile, so its changes cannot be told apart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
+    /// Only sums up the conversation, see [`COMPACT`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacts: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -294,6 +294,10 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("slash", |app| {
+        conversation(app, TurnState::Finished);
+        *app.draft_mut() = TextEdit::new("/");
+    }),
     ("modes", |app| {
         overview(app);
         app.modes.open();
@@ -827,6 +831,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         error: None,
         on_its_own: false,
         shared: false,
+        compacts: false,
     }
 }
 

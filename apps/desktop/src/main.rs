@@ -34,6 +34,7 @@ mod said;
 mod settings;
 mod shortcuts;
 mod sidebar;
+mod slash;
 mod sorting;
 mod storage;
 mod tabs;

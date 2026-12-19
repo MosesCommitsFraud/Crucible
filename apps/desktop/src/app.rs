@@ -43,6 +43,7 @@ use crate::restore::GoingBack;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
+use crate::slash::Slash;
 use crate::sorting::Place;
 use crate::storage::Storage;
 use crate::tabs::Tab;
@@ -215,6 +216,7 @@ pub struct App {
     /// What the page of a project lists.
     pub listed: Listed,
     pub picker: Option<Picker>,
+    pub slash: Slash,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
@@ -304,6 +306,7 @@ impl App {
             places: ComboboxState::default(),
             listed: Listed::default(),
             picker: None,
+            slash: Slash::default(),
             palette: None,
             making: None,
             editing: None,

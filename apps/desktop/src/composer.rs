@@ -9,6 +9,7 @@ use rune_kit::{Menu, MenuItem, Placement, TextArea};
 use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
+use crate::slash;
 
 /// One line until something is written. `asks` is what the agent wants to know, in the same frame.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
@@ -32,7 +33,9 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .on_input_paste(|app: &mut App, content, _| app.paste(content))
         .build(&theme.kit)
         .key("input")
-        .on_key_preview(App::choose_by_key);
+        .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
+            app.slash_key(key, texts, tx) || app.choose_by_key(key)
+        });
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")
         .on_press(|app: &mut App| app.send());
@@ -76,13 +79,14 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .fill(theme.card)
         .border(1.0, if app.dropping { theme.text } else { theme.line })
         .children(asks)
+        .children(slash::list(app, look))
         .child(field);
     col().key("composer").w_full().child(field)
 }
 
 impl App {
     /// A number answers a question, unless something is being written.
-    fn choose_by_key(&mut self, key: &KeyEvent, _: &mut Tx) -> bool {
+    fn choose_by_key(&mut self, key: &KeyEvent) -> bool {
         let Key::Text(text) = &key.key else { return false };
         let Some(number) = ('1'..='9').position(|it| text.as_str().eq(it.encode_utf8(&mut [0; 4]))) else {
             return false;

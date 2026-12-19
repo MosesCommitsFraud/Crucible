@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason::own;
 
-const IN_A_ROW: usize = 5;
+const IN_A_ROW: usize = 6;
 /// The format of the files. A newer one may mean something else.
 const VERSION: u32 = 1;
 /// No theme is anywhere near as large, in bytes.
@@ -301,10 +301,8 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     col()
         .key("theme")
         .w_full()
-        .py(10.0)
-        .gap(10.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(text(texts.theme).font(font::UI).color(theme.text))
+        .padding(14.0)
+        .gap(12.0)
         .child(col().key("tiles").w_full().gap(10.0).role("radiogroup").label(texts.theme).children(rows))
         .children(editor)
         .children(unreadable)

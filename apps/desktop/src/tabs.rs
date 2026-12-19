@@ -72,10 +72,12 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (added, removed) = app.review.totals().unwrap_or_default();
     let changes = tab(look, "changes-tab", texts.changes, app.tab == Tab::Changes)
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Changes, tx))
+        .child(icon(&icons::CODE, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.changes).font(font::UI).color(theme.text))
         .children(counts(look, added, removed));
     let files = tab(look, "files-tab", texts.files_tab, app.tab == Tab::Files)
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
+        .child(icon(&icons::FOLDER, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.files_tab).font(font::UI).color(theme.text));
     let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
         let id = it.id;
@@ -112,7 +114,6 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .center_y()
         .window_drag()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(
             row()
                 .key("list")

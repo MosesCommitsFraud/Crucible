@@ -254,7 +254,6 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
         .h(size::HEADER)
         .pl(14.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(icon(&icons::SEARCH, size::ICON).color(theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Texts, counts, file_name, icon_button, said_counts, split_path};
+use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, said_counts, split_path};
 use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -60,9 +60,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         .gap(8.0)
         .center_y()
         .window_drag()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(sources(review, look, access, layer))
-        .children((files > 0).then(|| file_list(review, look, access, layer)))
+        .child(scopes(review, look, access))
         .child(spacer())
         .children((files > 0).then(|| {
             icon_button(look, &icons::SEARCH, texts.find_changes)
@@ -74,7 +72,9 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .key("split")
                 .a11y_selected(split)
                 .on_press(move |state: &mut S| (access.write)(state).set_split(!split)),
-        );
+        )
+        .child(sources(review, look, access, layer));
+    let about = (files > 0).then(|| about(review, look, access, layer));
     let note = |words: &'static str| {
         col()
             .key("note")
@@ -148,6 +148,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                         .color(header.theme.muted)
                         .a11y_hidden(),
                 )
+                .child(status(it.status, &header))
                 .children(file_name(&header, it.path()))
                 .child(spacer())
                 .children(counts(&header, it.additions(), it.deletions()))
@@ -208,7 +209,6 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .w_full()
             .px(16.0)
             .py(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
             .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
     });
     let shared = (access.shared)(state).then(|| {
@@ -217,26 +217,39 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .w_full()
             .px(16.0)
             .py(8.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
             .child(text(texts.changes_shared).font(font::SMALL).color(theme.muted).wrap())
     });
-    let pane = pane.children(find::bar(review, look, access)).children(shared);
+    let pane = pane.children(about).children(find::bar(review, look, access)).children(shared);
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }
 
-/// How many files there are, and the menu to go to one of them.
-fn file_list<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
-    let (theme, texts, files) = (&look.theme, look.texts, review.diff.files());
-    let said = match review.count_viewed() {
-        0 => (texts.files)(files.len()),
-        viewed => {
-            let (viewed, all) = (viewed.to_string(), files.len().to_string());
-            texts.viewed_of.replacen("{}", &viewed, 1).replacen("{}", &all, 1)
-        }
+/// What happened to a file, as a letter in a colour of its own.
+fn status(status: FileStatus, look: &Look) -> El {
+    let theme = &look.theme;
+    let (letter, color) = match status {
+        FileStatus::Added => ("A", theme.added),
+        FileStatus::Deleted => ("D", theme.removed),
+        FileStatus::Renamed => ("R", theme.accent),
+        _ => ("M", theme.attention),
     };
+    row()
+        .key("status")
+        .size(18.0, 18.0)
+        .center()
+        .radius(5.0)
+        .fill(color.alpha(0.16))
+        .a11y_hidden()
+        .child(text(letter).font(font::SMALL_MEDIUM).color(color))
+}
+
+/// How many files there are, with the menu to go to one of them, and how many the user has seen.
+fn about<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
+    let (theme, texts, files) = (&look.theme, look.texts, review.diff.files());
     let trigger = trigger(look)
-        .child(text(said).font(font::SMALL).color(theme.muted).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+        .child(
+            text((texts.files)(files.len())).font(font::SMALL_MEDIUM).color(theme.text).truncate().shrink(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
     let menu = Menu::new("file-list")
         .label(texts.go_to_file)
         .trigger(trigger)
@@ -252,7 +265,26 @@ fn file_list<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer:
             });
         menu.item(if folder.is_empty() { item } else { item.description(folder) })
     });
-    menu.build(&theme.kit, layer)
+    let viewed = review.count_viewed();
+    let said =
+        texts.viewed_of.replacen("{}", &viewed.to_string(), 1).replacen("{}", &files.len().to_string(), 1);
+    row()
+        .key("about")
+        .w_full()
+        .h(36.0)
+        .pl(8.0)
+        .pr(16.0)
+        .gap(10.0)
+        .center_y()
+        .child(menu.build(&theme.kit, layer))
+        .child(spacer())
+        .child(text(said).key("progress").font(font::SMALL).color(theme.muted).truncate().shrink())
+        .child(
+            row()
+                .key("seen")
+                .w(64.0)
+                .child(meter(look, viewed as f32 / files.len().max(1) as f32, theme.accent).key("bar")),
+        )
 }
 
 fn trigger(look: &Look) -> El {
@@ -266,7 +298,52 @@ fn trigger(look: &Look) -> El {
         .cursor(Cursor::Pointer)
 }
 
-/// Which changes these are, and the menu to see others.
+/// Which changes these are. Single commits are in the menu behind.
+fn scopes<S: 'static>(review: &Review, look: &Look, access: Access<S>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let scope = |name: &str, key: &str, source: Source| {
+        let chosen = review.source == source;
+        let scope = row()
+            .key(key.to_owned())
+            .h(24.0)
+            .px(10.0)
+            .center_y()
+            .min_w(0.0)
+            .shrink()
+            .radius(6.0)
+            .cursor(Cursor::Pointer)
+            .role("tab")
+            .label(name.to_owned())
+            .a11y_selected(chosen)
+            .focusable(true)
+            .child(
+                text(name.to_owned())
+                    .font(font::SMALL_MEDIUM)
+                    .color(if chosen { theme.text } else { theme.muted })
+                    .truncate(),
+            )
+            .on_press(move |state: &mut S| (access.choose)(state, source.clone()));
+        if chosen { scope.fill(theme.raised) } else { scope.hover(theme.raised) }
+    };
+    row()
+        .key("scopes")
+        .h(size::ROW)
+        .px(3.0)
+        .gap(2.0)
+        .center_y()
+        .min_w(0.0)
+        .shrink()
+        .radius(size::CONTROL_RADIUS)
+        .fill(theme.panel)
+        .border(1.0, theme.line)
+        .role("tablist")
+        .label(texts.changes_source)
+        .child(scope(texts.changes_thread, "thread", Source::Thread))
+        .child(scope(texts.changes_turn, "turn", Source::LastTurn))
+        .child(scope(texts.changes_uncommitted, "uncommitted", Source::Uncommitted))
+}
+
+/// The menu with single commits, and what is left out.
 fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let name = |source: &Source| match source {
@@ -275,9 +352,13 @@ fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &
         Source::Uncommitted => texts.changes_uncommitted.to_owned(),
         Source::Commit(commit) => commit.title.clone(),
     };
-    let trigger = trigger(look)
-        .child(text(name(&review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+    let trigger = match &review.source {
+        Source::Commit(commit) => trigger(look)
+            .max_w(160.0)
+            .child(text(commit.title.clone()).font(font::SMALL_MEDIUM).color(theme.text).truncate().shrink())
+            .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden()),
+        _ => icon_button(look, &icons::DOTS, texts.more),
+    };
     let ignore = review.ignore_space;
     let item = |source: Source, key: &str| {
         MenuItem::new(name(&source))

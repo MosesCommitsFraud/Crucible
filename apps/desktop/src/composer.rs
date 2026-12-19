@@ -11,7 +11,7 @@ use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
 use crate::slash;
 
-/// One line until something is written. `asks` is what the agent wants to know, in the same frame.
+/// One line until something is written, which then stands above everything that decides how it is worked on. `asks` is what the agent wants to know, in the same frame.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
 pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
@@ -46,29 +46,31 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
     let clip = icon_button(look, &icons::PLUS, texts.attach)
         .key("attach")
         .on_press(|app: &mut App, tx: &mut Tx| app.pick_files(tx));
-    let controls = row()
-        .key("controls")
-        .gap(4.0)
-        .center_y()
-        .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
-        .child(modes(app, look, width >= size::CHAT_TIGHT, layer))
-        .children((working && !app.can_send()).then_some(stop))
-        .children((!working || app.can_send()).then_some(send));
     // The text keeps its place in the tree, so that typing goes on while everything else moves below it.
-    let tall = app.written() || app.draft().text.contains('\n');
+    let narrow = width < size::CHAT_TIGHT;
+    let tall = app.open.is_none() || narrow || app.written() || app.draft().text.contains('\n');
     let input = row().key("text").grow(1.0).min_w(0.0).child(input);
+    let model = picker(app, look, width >= size::CHAT_TIGHTER, layer);
+    let modes = modes(app, look, tall && !narrow, layer);
+    let act = |it: El| {
+        it.key("controls")
+            .gap(4.0)
+            .center_y()
+            .children((working && !app.can_send()).then_some(stop))
+            .children((!working || app.can_send()).then_some(send))
+    };
     let (line, below) = if tall {
-        let below = row().key("actions").w_full().center_y().child(clip).child(spacer()).child(controls);
-        (row().child(input), Some(below))
+        let below =
+            row().w_full().gap(4.0).center_y().child(clip).child(modes).child(spacer()).children(model);
+        (row().px(6.0).child(input), Some(below.child(act(row())).key("actions")))
     } else {
-        (row().gap(4.0).child(clip).child(input).child(controls), None)
+        (row().gap(4.0).child(clip).child(input).children(model).child(modes).child(act(row())), None)
     };
     let field = col()
         .key("write")
         .w_full()
-        .px(6.0)
-        .py(6.0)
-        .gap(4.0)
+        .padding(8.0)
+        .gap(6.0)
         .children(attached(app, look))
         .children(blind(app, look))
         .child(line.key("line").w_full().center_y())
@@ -77,8 +79,8 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .key("box")
         .w_full()
         .radius(size::MESSAGE_RADIUS)
-        .fill(theme.card)
-        .border(1.0, if app.dropping { theme.text } else { theme.line })
+        .fill(theme.field)
+        .border(1.0, if app.dropping { theme.accent } else { theme.line })
         .children(asks)
         .children(slash::list(app, look))
         .child(field);
@@ -171,8 +173,8 @@ fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
     row()
         .size(size::ROW, size::ROW)
         .center()
-        .radius(size::CONTROL_RADIUS)
-        .fill(if enabled { theme.primary } else { theme.raised })
+        .radius(10.0)
+        .fill(if enabled { theme.primary } else { theme.text.alpha(0.08) })
         .role("button")
         .label(label)
         .help(label)
@@ -188,9 +190,11 @@ fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let current = app.setup().mode;
     let offers = app.account().map(|it| &it.capabilities);
+    // Nothing holds the agent back, so this is to be noticed.
+    let ink = if current == Mode::Full { theme.attention } else { theme.muted };
     let trigger = row()
         .h(size::ROW)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
@@ -199,16 +203,13 @@ fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
         .role("button")
         .label(format!("{}: {}", texts.mode, mode(current, texts).0))
         .focusable(true)
-        .child(if worded {
-            text(mode(current, texts).0).key("word").font(font::UI).color(theme.text)
-        } else {
-            icon(sign(current), size::ICON).color(theme.text).a11y_hidden()
-        })
+        .child(icon(sign(current), size::ICON).color(ink).a11y_hidden())
+        .children(worded.then(|| text(mode(current, texts).0).key("word").font(font::UI).color(ink)))
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
     let mut menu = Menu::new("modes")
         .label(texts.mode)
         .trigger(trigger)
-        .placement(Placement::TopEnd)
+        .placement(Placement::TopStart)
         .min_width(280.0)
         .open_state(&app.modes, |app: &mut App| &mut app.modes);
     for it in [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full] {

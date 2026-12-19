@@ -88,7 +88,7 @@ fn window() -> Window<App> {
     let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
     window.transparent(true).chrome(Chrome {
         full_size_content: true,
-        traffic_lights: Some((18.0, 30.0)),
+        traffic_lights: Some((18.0, 24.0)),
         drag_regions: true,
     })
 }

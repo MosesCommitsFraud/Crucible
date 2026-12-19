@@ -802,7 +802,7 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 Aufbau mit Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rechts. Die Seitenleiste lässt sich auf Symbole einklappen. Die Gestaltung ist nativ, ruhig und dicht.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md). Bei Widersprüchen gelten diese beiden Dokumente.
+Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
 ```text
 ┌──────────────┬───────────────────────────────┬──────────────────────────┐

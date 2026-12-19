@@ -2,13 +2,15 @@
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
 use crucible_chat::{Agent, Mark, Todo, duration};
-use crucible_kit::{Look, Texts, counts, icon_button, working};
+use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, panel, working};
 use crucible_proto::{Background, Context, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
 use crate::app::App;
+use crate::emblem::agent as sign;
+use crate::picker;
 
 /// Whether the column fits beside the chat on a card this wide.
 pub fn fits(app: &App, room: f32) -> bool {
@@ -20,8 +22,9 @@ pub fn column(app: &App, look: &Look) -> El {
         .key("info")
         .w(size::INFO)
         .h_full()
-        .px(16.0)
-        .py(16.0)
+        .px(14.0)
+        .pt(14.0)
+        .pb(24.0)
         .scroll(ScrollSpec::default())
         .role("complementary")
         .label(look.texts.info)
@@ -48,58 +51,140 @@ fn sections(app: &App, look: &Look) -> El {
     let todos = app.chat.todos();
     let agents = app.chat.agents(app.now);
     let parts = [
-        Some(place(app, look).key("place")),
+        Some(group(look.texts.environment, "", vec![place(app, look)], look).key("place")),
+        runner(app, look).map(|it| it.key("runner")),
         running(app, look),
         (!todos.is_empty()).then(|| {
             let done = todos.iter().filter(|it| it.mark == Mark::Done).count();
             let count = format!("{done}/{}", todos.len());
             let lines =
                 todos.iter().enumerate().map(|(index, it)| todo(app, it, look).key(index.to_string()));
-            section(look.texts.todo, &count, look).key("todos").children(lines)
+            let full = done as f32 / todos.len() as f32;
+            let progress = row()
+                .key("done")
+                .w_full()
+                .px(8.0)
+                .pt(6.0)
+                .pb(4.0)
+                .child(meter(look, full, look.theme.accent).key("bar"));
+            group(look.texts.todo, &count, std::iter::once(progress).chain(lines).collect(), look)
+                .key("todos")
         }),
         (!agents.is_empty()).then(|| {
             let count = agents.len().to_string();
-            let lines = agents.iter().map(|it| agent(it, look));
-            section(look.texts.subagents, &count, look).key("agents").children(lines)
+            let lines = agents.iter().map(|it| agent(it, look)).collect();
+            group(look.texts.subagents, &count, lines, look).key("agents")
         }),
-        app.chat.context().map(|it| context(it, look).key("context")),
+        files(app, look).map(|it| it.key("changed")),
     ];
-    col().key("sections").w_full().gap(20.0).children(parts.into_iter().flatten())
+    col().key("sections").w_full().gap(18.0).children(parts.into_iter().flatten())
 }
 
-fn section(name: &str, count: &str, look: &Look) -> El {
-    let word = |it: &str| text(it.to_owned()).font(font::SMALL).color(look.theme.muted);
-    col().w_full().gap(6.0).child(
-        row()
-            .key("heading")
-            .w_full()
-            .h(20.0)
-            .center_y()
-            .child(word(name).key("name"))
-            .child(spacer())
-            .child(word(count).key("count")),
-    )
+/// Lines on a surface of their own, below what they are about.
+fn group(name: &str, count: &str, lines: Vec<El>, look: &Look) -> El {
+    let word = |it: &str, font| text(it.to_owned()).font(font).color(look.theme.muted);
+    let heading = row()
+        .key("heading")
+        .w_full()
+        .h(20.0)
+        .px(8.0)
+        .center_y()
+        .child(word(name, font::SMALL_MEDIUM).key("name"))
+        .child(spacer())
+        .child(word(count, font::SMALL).key("count"));
+    col().w_full().gap(6.0).child(heading).child(panel(look, lines).key("lines").padding(4.0))
 }
 
-/// How full the model's memory of the conversation is.
+/// Who works here, with which model, and how full its memory of the conversation is.
+fn runner(app: &App, look: &Look) -> Option<El> {
+    let theme = &look.theme;
+    let account = app.account()?;
+    let word = |it: String| text(it).font(font::UI).color(theme.muted).truncate().shrink();
+    let model = picker::current(app).map(|it| it.name.clone());
+    let effort = app.setup().effort.map(|it| picker::effort_name(Some(&it), look.texts));
+    let works = model.into_iter().chain(effort).collect::<Vec<_>>().join(" · ");
+    let who = row()
+        .key("who")
+        .w_full()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(sign(&account.provider, look, 18.0))
+        .child(text(account.name.clone()).key("name").font(font::UI).color(theme.text).truncate().shrink())
+        .child(spacer())
+        .child(word(works).key("works"));
+    let context = app.chat.context().map(|it| context(it, look).key("context"));
+    Some(group(look.texts.agent, "", std::iter::once(who).chain(context).collect(), look))
+}
+
+/// How full the model's memory of the conversation is. It is a colour of its own once little is left.
 fn context(context: Context, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
+    let word = |it: String| text(it).font(font::SMALL).color(theme.muted);
     let used = tokens(context.used, texts);
-    let Some(size) = context.size.filter(|it| *it > 0) else {
-        return section(texts.context, &used, look);
-    };
-    let full = (context.used as f32 / size as f32).min(1.0);
-    let part = |share: f32| el().h(4.0).grow(share);
-    let bar = row()
-        .key("bar")
+    let size = context.size.filter(|it| *it > 0);
+    let said = size.map_or(used.clone(), |size| format!("{used} {} {}", texts.of, tokens(size, texts)));
+    let full = size.map(|size| (context.used as f32 / size as f32).min(1.0));
+    let color = |full: f32| if full > 0.8 { theme.attention } else { theme.accent };
+    col()
         .w_full()
-        .h(4.0)
-        .radius(2.0)
-        .fill(theme.raised)
-        .child(part(full).key("used").radius(2.0).fill(theme.muted))
-        .child(part(1.0 - full).key("free"))
-        .a11y_hidden();
-    section(texts.context, &format!("{used} {} {}", texts.of, tokens(size, texts)), look).child(bar)
+        .px(8.0)
+        .pt(2.0)
+        .pb(8.0)
+        .gap(6.0)
+        .child(
+            row()
+                .key("said")
+                .w_full()
+                .child(word(texts.context.to_owned()).key("name"))
+                .child(spacer())
+                .child(word(said).key("count")),
+        )
+        .children(full.map(|it| meter(look, it, color(it)).key("bar")))
+}
+
+/// The files that this thread changed, each of which leads to its changes.
+fn files(app: &App, look: &Look) -> Option<El> {
+    const MOST: usize = 8;
+    let files = app.review.files();
+    let count = files.len();
+    let mut lines: Vec<El> = files
+        .take(MOST)
+        .enumerate()
+        .map(|(index, (path, added, removed))| {
+            row()
+                .key(format!("file-{index}"))
+                .w_full()
+                .h(size::STEP)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(size::CONTROL_RADIUS)
+                .hover(look.theme.raised)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(format!("{path} +{added} −{removed}"))
+                .help(path.to_owned())
+                .focusable(true)
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    app.info = false;
+                    if !app.reviewing {
+                        app.toggle_review();
+                    }
+                    app.review.go_to(index, tx);
+                })
+                .children(file_name(look, path))
+                .child(spacer())
+                .children(counts(look, added, removed))
+        })
+        .collect();
+    if count > MOST {
+        let said = format!("{} {}", count - MOST, look.texts.more_files);
+        let more = text(said).key("more").font(font::SMALL).color(look.theme.muted).px(8.0).py(4.0);
+        lines.push(more);
+    }
+    (count > 0).then(|| group(look.texts.changes, &count.to_string(), lines, look))
 }
 
 /// As short as it can be said: `950`, `123k` or `1.2M`.
@@ -124,6 +209,7 @@ fn place(app: &App, look: &Look) -> El {
         row()
             .w_full()
             .h(size::STEP)
+            .px(8.0)
             .gap(8.0)
             .center_y()
             .child(icon(glyph, size::ICON).color(theme.muted).a11y_hidden())
@@ -172,6 +258,7 @@ fn place(app: &App, look: &Look) -> El {
             .children(counts(look, added, removed))
     });
     col()
+        .key("where")
         .w_full()
         .child(folder.key("folder"))
         .children(own.or(shared).map(|it| line(&icons::GIT_BRANCH, it).help(it.to_owned()).key("branch")))
@@ -183,7 +270,7 @@ fn todo(app: &App, todo: &Todo<'_>, look: &Look) -> El {
     let circle = || el().size(12.0, 12.0).radius(6.0).border(1.5, theme.muted);
     let (mark, state) = match todo.mark {
         Mark::Done => (icon(&icons::CHECK, size::ICON).color(theme.muted), texts.todo_done),
-        Mark::Current if app.chat.working() => (working(look, theme.text), texts.todo_current),
+        Mark::Current if app.chat.working() => (working(look, theme.accent), texts.todo_current),
         Mark::Current | Mark::Open => (circle(), texts.todo_open),
     };
     // Agents write Markdown here too, of which only the marks for code occur.
@@ -191,6 +278,8 @@ fn todo(app: &App, todo: &Todo<'_>, look: &Look) -> El {
     let color = if todo.mark == Mark::Done { theme.muted } else { theme.text };
     row()
         .w_full()
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .role("listitem")
         .label(format!("{state}: {said}"))
@@ -202,7 +291,7 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     let theme = &look.theme;
     let muted = |it: &str| text(it.to_owned()).font(font::SMALL).color(theme.muted);
     let mark = match agent.state {
-        ToolState::Running => working(look, theme.text),
+        ToolState::Running => working(look, theme.accent),
         ToolState::Failed => {
             icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).label(look.texts.failed)
         }
@@ -221,6 +310,8 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     row()
         .key(agent.call.to_owned())
         .w_full()
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .child(row().key("mark").size(size::ICON, 20.0).center().child(mark))
         .child(
@@ -251,8 +342,7 @@ fn running(app: &App, look: &Look) -> Option<El> {
     });
     let lines: Vec<El> = tasks.chain(others).collect();
     let count = lines.len().to_string();
-    (!lines.is_empty())
-        .then(|| section(look.texts.in_background, &count, look).key("background").children(lines))
+    (!lines.is_empty()).then(|| group(look.texts.in_background, &count, lines, look).key("background"))
 }
 
 /// The task that a program most likely belongs to: the one that began closest to it. Agents do not say it.
@@ -305,10 +395,12 @@ fn going_on(
     row()
         .key(key.to_owned())
         .w_full()
+        .h(size::STEP)
+        .px(8.0)
         .gap(8.0)
         .center_y()
         .role("listitem")
-        .child(row().key("mark").size(size::ICON, 20.0).center().child(working(look, theme.text)))
+        .child(row().key("mark").size(size::ICON, 20.0).center().child(working(look, theme.accent)))
         .child(
             text(name.to_owned()).key("title").font(font::UI).color(theme.text).truncate().grow(1.0).shrink(),
         )

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crucible_proto::{Changes, Commit, Section};
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
 
@@ -198,6 +198,16 @@ impl Review {
             let files = self.diff.files().iter();
             files.fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()))
         })
+    }
+
+    /// The files that changed, with the lines added and removed in each.
+    pub fn files(&self) -> impl ExactSizeIterator<Item = (&str, usize, usize)> {
+        self.diff.files().iter().map(|it| (it.path(), it.additions(), it.deletions()))
+    }
+
+    /// Scrolls to one of them.
+    pub fn go_to(&mut self, file: usize, tx: &mut Tx) {
+        self.diff.scroll_to_file(file, tx);
     }
 
     pub fn source(&self) -> &Source {

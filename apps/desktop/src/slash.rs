@@ -216,6 +216,6 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
         .label(texts.slash)
         .scroll(ScrollSpec::default())
         .children(lines);
-    let frame = col().key("slash").w_full().px(4.0).py(4.0).border_sides([0.0, 0.0, 1.0, 0.0], theme.line);
+    let frame = col().key("slash").w_full().px(4.0).py(4.0);
     Some(frame.child(lines))
 }

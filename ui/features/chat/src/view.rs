@@ -2,10 +2,11 @@ use std::collections::BTreeSet;
 
 use crucible_kit::{
     Link, Look, Place, Step, block, button, counts, file, file_name, icon_button, is_web, picture, shimmer,
+    working,
 };
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, GrowthSpec, Icon, ScrollFade, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Spring, Tx, col, icon, row, spacer, text};
 use rune_kit::Markdown;
 use rune_kit::diff::DiffView;
 
@@ -40,7 +41,6 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
         // The text does not break off hard above where the user writes.
-        .scroll_fade(ScrollFade::strength(24.0).end_only())
         .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
             chat.rows.len(),
             60.0,
@@ -418,7 +418,12 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     fn working(&self) -> El {
-        row().h(size::STEP).gap(8.0).center_y().child(shimmer(self.look, self.look.texts.thinking, font::UI))
+        row()
+            .h(size::STEP)
+            .gap(8.0)
+            .center_y()
+            .child(working(self.look, self.look.theme.accent).key("sign"))
+            .child(shimmer(self.look, self.look.texts.thinking, font::UI))
     }
 
     fn worked(&self, key: String, turn: TurnId) -> El {
@@ -428,16 +433,22 @@ impl<S: 'static> Rows<'_, S> {
             turns.filter(|it| it.id == turn).find_map(|it| duration(it.ended?.saturating_sub(it.started)));
         let title = took.map_or_else(|| texts.worked.to_owned(), |it| texts.worked_for.replace("{}", &it));
         let open = self.chat.is_open(&key, false);
-        let head = Step {
-            title: &title,
-            detail: "",
-            code: false,
-            running: false,
-            failed: false,
-            time: None,
-            open: Some(open),
-        };
-        self.opening(head, key, false, None)
+        let (theme, write) = (&self.look.theme, self.access.write);
+        let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+        row()
+            .w_full()
+            .h(size::STEP)
+            .gap(6.0)
+            .center_y()
+            .hover_group()
+            .role("button")
+            .label(title.clone())
+            .expanded(open)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .child(text(title).font(font::UI).color(theme.muted).group_color(theme.text))
+            .child(icon(chevron, 14.0).color(theme.muted).a11y_hidden())
+            .on_press(move |state: &mut S| write(state).toggle(&key, false))
     }
 
     fn ended(&self, id: TurnId) -> El {
@@ -496,19 +507,22 @@ impl<S: 'static> Rows<'_, S> {
 
     /// A step with what it shows when open, behind a line.
     fn opening(&self, head: Step<'_>, key: String, usually: bool, body: Option<El>) -> El {
-        let write = self.access.write;
+        let (write, opens) = (self.access.write, head.open.is_some());
         let head = head.build(self.look, move |state: &mut S| write(state).toggle(&key, usually)).key("head");
-        let line = self.look.theme.line;
-        col().child(head).children(body.map(|body| {
-            row().key("body").w_full().pt(2.0).pb(8.0).child(
-                col()
-                    .w_full()
-                    .shrink()
-                    .pl(12.0)
-                    .border_sides([0.0, 0.0, 0.0, 1.0], line)
-                    .child(body.w_full()),
-            )
-        }))
+        let open = body.is_some();
+        let body = body.map(|body| {
+            row()
+                .key("body")
+                .w_full()
+                .pt(2.0)
+                .pb(8.0)
+                .child(col().w_full().shrink().pl(14.0).child(body.w_full()))
+        });
+        // It is there while closed as well, so that it can grow.
+        let fold = opens.then(|| {
+            col().key("fold").w_full().animated_height_auto(open, Spring::new(0.25, 0.0)).children(body)
+        });
+        col().child(head).children(fold)
     }
 
     /// How long these took together.

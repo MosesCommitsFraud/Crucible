@@ -1,9 +1,9 @@
 //! What the user can set about the window, and the page for it. Its navigation takes the sidebar's place.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, panel};
 use crucible_theme::{font, icons, size};
-use rune::{ColorScheme, El, ScrollSpec, Spring, Tx, col, row, text};
-use rune_kit::SegmentedControl;
+use rune::{ColorScheme, El, Icon, ScrollSpec, Spring, Tx, col, el, row, text};
+use rune_kit::{SegmentedControl, Switch};
 use serde::{Deserialize, Serialize};
 
 use crate::agents;
@@ -136,6 +136,17 @@ impl Page {
             Self::Storage => texts.storage,
         }
     }
+
+    fn sign(self) -> &'static Icon {
+        match self {
+            Self::Appearance => &icons::PALETTE,
+            Self::Agents => &icons::ROBOT,
+            Self::Projects => &icons::FOLDER,
+            Self::Notices => &icons::BELL,
+            Self::Shortcuts => &icons::KEYBOARD,
+            Self::Storage => &icons::DATABASE,
+        }
+    }
 }
 
 impl App {
@@ -156,13 +167,13 @@ impl App {
 pub fn navigation(page: Page, look: &Look) -> El {
     let back = crate::sidebar::line(&icons::ARROW_LEFT, look.texts.back, false, look);
     let pages = Page::ALL.into_iter().map(|it| {
-        crate::sidebar::entry(it.name(look.texts), it == page, look)
+        crate::sidebar::line(it.sign(), it.name(look.texts), it == page, look)
             .key(format!("{it:?}"))
             .on_press(move |app: &mut App| app.show_page(it))
     });
     col()
         .child(back.key("back").on_press(|app: &mut App| app.page = None))
-        .child(col().key("pages").w_full().pt(12.0).gap(1.0).children(pages))
+        .child(col().key("pages").w_full().pt(12.0).gap(2.0).children(pages))
 }
 
 pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
@@ -180,7 +191,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         .w_full()
         .max_w(WIDTH)
         .shrink()
-        .child(text(name).key("name").font(font::TITLE).color(look.theme.text).pb(12.0))
+        .child(text(name).key("name").font(font::TITLE).color(look.theme.text).pb(16.0))
         .children(rows);
     col()
         .key("settings")
@@ -199,86 +210,132 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now) = (look.texts, app.settings);
     let sizes = SIZES.map(|it| format!("{it} %"));
     vec![
-        setting(
+        group(
             look,
-            "brightness",
-            texts.brightness,
-            None,
-            &[texts.like_system, texts.light, texts.dark],
-            Some(now.brightness as usize),
-            |app, choice, tx| {
-                app.settings.brightness =
-                    [Brightness::System, Brightness::Light, Brightness::Dark][choice.min(2)];
-                tx.set_color_scheme(app.settings.scheme());
-            },
+            "looks",
+            Some(texts.theme),
+            vec![
+                setting(
+                    look,
+                    "brightness",
+                    texts.brightness,
+                    None,
+                    &[texts.like_system, texts.light, texts.dark],
+                    Some(now.brightness as usize),
+                    |app, choice, tx| {
+                        app.settings.brightness =
+                            [Brightness::System, Brightness::Light, Brightness::Dark][choice.min(2)];
+                        tx.set_color_scheme(app.settings.scheme());
+                    },
+                ),
+                themes::section(app, look, layer),
+            ],
         ),
-        themes::section(app, look, layer),
-        setting(
+        group(
             look,
-            "size",
-            texts.size,
-            None,
-            &sizes.each_ref().map(String::as_str),
-            SIZES.iter().position(|it| *it == now.size),
-            |app, choice, _| app.settings.size = SIZES[choice.min(SIZES.len() - 1)],
+            "text",
+            Some(texts.writing_and_size),
+            vec![
+                setting(
+                    look,
+                    "size",
+                    texts.size,
+                    None,
+                    &sizes.each_ref().map(String::as_str),
+                    SIZES.iter().position(|it| *it == now.size),
+                    |app, choice, _| app.settings.size = SIZES[choice.min(SIZES.len() - 1)],
+                ),
+                setting(
+                    look,
+                    "chat-width",
+                    texts.chat_width,
+                    None,
+                    &[texts.normal, texts.wide],
+                    Some(now.wide.into()),
+                    |app, choice, _| app.settings.wide = choice == 1,
+                ),
+                setting(
+                    look,
+                    "ligatures",
+                    texts.ligatures,
+                    Some(texts.ligatures_detail),
+                    &[texts.off, texts.on],
+                    Some(now.ligatures.into()),
+                    |app, choice, _| app.settings.ligatures = choice == 1,
+                ),
+            ],
         ),
-        setting(
+        group(
             look,
-            "chat-width",
-            texts.chat_width,
-            None,
-            &[texts.normal, texts.wide],
-            Some(now.wide.into()),
-            |app, choice, _| app.settings.wide = choice == 1,
+            "behaviour",
+            Some(texts.behaviour),
+            vec![
+                setting(
+                    look,
+                    "motion",
+                    texts.motion,
+                    Some(texts.motion_detail),
+                    &[texts.calm, texts.lively],
+                    Some(now.lively.into()),
+                    |app, choice, _| app.settings.lively = choice == 1,
+                ),
+                setting(
+                    look,
+                    "suggests",
+                    texts.next_step,
+                    Some(texts.next_step_detail),
+                    &[texts.off, texts.on],
+                    Some(now.suggests.into()),
+                    |app, choice, _| app.settings.suggests = choice == 1,
+                ),
+            ],
         ),
-        setting(
+        group(
             look,
-            "motion",
-            texts.motion,
-            Some(texts.motion_detail),
-            &[texts.calm, texts.lively],
-            Some(now.lively.into()),
-            |app, choice, _| app.settings.lively = choice == 1,
-        ),
-        setting(
-            look,
-            "ligatures",
-            texts.ligatures,
-            Some(texts.ligatures_detail),
-            &[texts.off, texts.on],
-            Some(now.ligatures.into()),
-            |app, choice, _| app.settings.ligatures = choice == 1,
-        ),
-        setting(
-            look,
-            "suggests",
-            texts.next_step,
-            Some(texts.next_step_detail),
-            &[texts.off, texts.on],
-            Some(now.suggests.into()),
-            |app, choice, _| app.settings.suggests = choice == 1,
-        ),
-        setting(
-            look,
-            "grouping",
-            texts.group_threads,
-            None,
-            &[texts.by_project, texts.by_status],
-            Some((app.list.grouping == Grouping::Status).into()),
-            |app, choice, _| {
-                app.list.grouping = if choice == 1 { Grouping::Status } else { Grouping::Project };
-            },
-        ),
-        setting(
-            look,
-            "below",
-            texts.second_line,
-            None,
-            &[texts.nothing_below, texts.branch_below, texts.last_step],
-            BELOW.iter().position(|it| *it == now.below),
-            |app, choice, _| app.settings.below = BELOW[choice.min(BELOW.len() - 1)],
+            "list",
+            Some(texts.sidebar),
+            vec![
+                setting(
+                    look,
+                    "grouping",
+                    texts.group_threads,
+                    None,
+                    &[texts.by_project, texts.by_status],
+                    Some((app.list.grouping == Grouping::Status).into()),
+                    |app, choice, _| {
+                        app.list.grouping = if choice == 1 { Grouping::Status } else { Grouping::Project };
+                    },
+                ),
+                setting(
+                    look,
+                    "below",
+                    texts.second_line,
+                    None,
+                    &[texts.nothing_below, texts.branch_below, texts.last_step],
+                    BELOW.iter().position(|it| *it == now.below),
+                    |app, choice, _| app.settings.below = BELOW[choice.min(BELOW.len() - 1)],
+                ),
+            ],
         ),
     ]
+}
+
+/// Rows that belong together, below what they are about.
+pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
+    let theme = &look.theme;
+    let mut parts = Vec::with_capacity(rows.len() * 2);
+    for it in rows {
+        if !parts.is_empty() {
+            let place = format!("line-{}", parts.len());
+            parts.push(
+                row().key(place).w_full().px(14.0).child(el().key("line").grow(1.0).h(1.0).fill(theme.line)),
+            );
+        }
+        parts.push(it);
+    }
+    let title =
+        title.map(|it| text(it.to_owned()).key("title").font(font::SMALL_MEDIUM).color(theme.muted).px(14.0));
+    col().key(key.to_owned()).w_full().pb(24.0).gap(8.0).children(title).child(panel(look, parts).key("rows"))
 }
 
 pub fn setting(
@@ -290,6 +347,18 @@ pub fn setting(
     chosen: Option<usize>,
     choose: fn(&mut App, usize, &mut Tx),
 ) -> El {
+    // Nobody reads two words to see whether something is on.
+    if *choices == [look.texts.off, look.texts.on] {
+        let on = chosen == Some(1);
+        let switch = Switch::new(on)
+            .key("choice")
+            .label(name)
+            .hide_label()
+            .flat()
+            .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
+            .build(&look.theme.kit);
+        return line(look, name, detail).key(key.to_owned()).child(switch);
+    }
     let control = SegmentedControl::new(choices, chosen)
         .key("choice")
         .label(name)
@@ -299,25 +368,23 @@ pub fn setting(
     line(look, name, detail).key(key.to_owned()).child(control)
 }
 
+/// The same behind a picture.
+pub fn led(picture: El, line: El) -> El {
+    row().w_full().center_y().pl(16.0).child(picture).child(line.key("line").w(0.0).grow(1.0))
+}
+
 /// A name with something about it below, and room for a control at the end.
 pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     let theme = &look.theme;
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(font::SMALL).color(theme.muted).wrap().wrap_anywhere()
     });
-    row()
-        .w_full()
-        .min_h(52.0)
-        .py(10.0)
-        .gap(16.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(
-            col()
-                .key("about")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).wrap())
-                .children(detail),
-        )
+    row().w_full().min_h(48.0).px(14.0).py(10.0).gap(12.0).center_y().child(
+        col()
+            .key("about")
+            .grow(1.0)
+            .min_w(0.0)
+            .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).wrap())
+            .children(detail),
+    )
 }

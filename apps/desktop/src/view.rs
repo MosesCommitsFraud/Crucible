@@ -10,6 +10,7 @@ use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::attach;
+use crate::emblem::emblem;
 use crate::reason::said;
 use crate::{
     actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
@@ -52,7 +53,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();
-    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
+    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - 1.0;
     let column = info::fits(app, room);
     let width = width(app, room, column);
     let body = main(app, &look, width, &mut layer);
@@ -72,21 +73,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         } else {
             body
         });
-    let card = col()
-        .key("card")
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
-        .h_full()
-        .radius(size::CARD_RADIUS)
-        .clip_rounded(size::CARD_RADIUS)
-        .fill(look.theme.card)
-        .child(match app.page {
+    let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
+        match app.page {
             Some(page) => settings::page(app, page, &look, &mut layer),
             None if app.breakage.is_some() => broken::page(app, &look),
             None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room, &mut layer),
             None => chat,
-        });
+        },
+    );
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
@@ -106,17 +100,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.frame)
         .motion(app.settings.motion())
         .child(sidebar::sidebar(app, &look, lights, &mut layer))
-        .child(
-            row()
-                .key("inset")
-                .grow(1.0)
-                .min_w(0.0)
-                .h_full()
-                .pt(size::CARD_INSET)
-                .pr(size::CARD_INSET)
-                .pb(size::CARD_INSET)
-                .child(card),
-        );
+        .child(card);
     let window = if glass { window.system_material(SystemMaterial::Sidebar) } else { window };
     rune_kit::root(window, layer)
 }
@@ -172,6 +156,8 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
             .role("button")
             .label(it.name.clone())
             .focusable(true)
+            .gap(8.0)
+            .child(emblem(app, it, look, 18.0))
             .child(text(it.name.clone()).font(font::UI).color(theme.muted).truncate().max_w(200.0))
             .on_press(move |app: &mut App| app.new_thread(Some(id)))
     });
@@ -189,7 +175,6 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
         .window_drag()
         .children(place)
         .children(way)
-        .border_sides([0.0, 0.0, if app.open.is_some() { 1.0 } else { 0.0 }, 0.0], theme.line)
         .child(
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )

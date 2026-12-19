@@ -110,8 +110,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         return None;
     }
     let signed = found.commits.iter().find(|it| it.credits_agent);
-    let bar =
-        col().key("commit").w_full().px(16.0).py(8.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], theme.line);
+    let bar = col().key("commit").w_full().px(16.0).py(8.0).gap(8.0);
     let note = signed.filter(|_| unpushed > 0).map(|it| {
         text(format!("{} {}", texts.commit_signed, it.title))
             .key("signed")

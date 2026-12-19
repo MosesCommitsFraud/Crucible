@@ -8,6 +8,7 @@ use rune::{Color, El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea, TextInput};
 
 use crate::app::App;
+use crate::emblem::emblem;
 use crate::settings;
 
 /// What the project's folder says about it.
@@ -298,10 +299,11 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         let id = project.id;
         let edit_actions = move |app: &mut App, tx: &mut Tx| app.edit_actions(id, tx);
         let edit_setup = move |app: &mut App, tx: &mut Tx| app.edit_setup(id, tx);
-        settings::line(look, &project.name, Some(&project.root))
+        let about = settings::line(look, &project.name, Some(&project.root));
+        settings::led(emblem(app, project, look, 22.0), about)
             .key(id.to_string())
             .child(button(look, texts.actions, false, true, edit_actions).key("edit-actions"))
             .child(button(look, texts.worktree_setup, false, project.trusted, edit_setup).key("edit-setup"))
     });
-    rows.collect()
+    vec![settings::group(look, "all", None, rows.collect())]
 }

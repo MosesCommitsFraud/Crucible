@@ -11,6 +11,7 @@ use rune_kit::Checkbox;
 
 use crate::agents;
 use crate::app::{App, Connection};
+use crate::settings;
 
 #[derive(Default)]
 pub struct Start {
@@ -88,7 +89,12 @@ pub fn page(app: &App, look: &Look) -> El {
     let agents = col()
         .key("agents")
         .w_full()
-        .children(app.accounts.iter().map(|it| agents::agent(app, it, look)))
+        .child(settings::group(
+            look,
+            "accounts",
+            None,
+            app.accounts.iter().map(|it| agents::agent(app, it, look)).collect(),
+        ))
         .child(check);
     let body = col()
         .key("start")
@@ -127,16 +133,7 @@ pub fn page(app: &App, look: &Look) -> El {
                 .scroll(ScrollSpec::default())
                 .child(row().w_full().px(24.0).py(24.0).justify_center().child(body)),
         )
-        .child(
-            row()
-                .key("buttons-place")
-                .w_full()
-                .px(24.0)
-                .py(12.0)
-                .justify_center()
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
-                .child(buttons),
-        )
+        .child(row().key("buttons-place").w_full().px(24.0).py(12.0).justify_center().child(buttons))
 }
 
 fn projects(app: &App, look: &Look) -> Vec<El> {
@@ -192,7 +189,6 @@ fn project(project: &KnownProject, chosen: bool, home: Option<&Path>, look: &Loo
         .py(10.0)
         .gap(16.0)
         .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
         .child(row().key("choose").grow(1.0).w(0.0).child(check.build(&theme.kit).key("check")))
         .child(text(project.agents.join(", ")).key("agents").font(font::SMALL).color(theme.muted))
 }

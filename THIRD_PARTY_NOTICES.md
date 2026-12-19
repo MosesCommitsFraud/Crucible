@@ -118,16 +118,19 @@ SOFTWARE.
 
 ## Fonts
 
-Both fonts are included as published, under the SIL Open Font License 1.1.
+OpenMono is included as published, Inter in the files that Rune comes with. Both are under the SIL Open Font License 1.1.
 
 | Font | Version | Copyright | License |
 |---|---|---|---|
-| IBM Plex Sans | 2.0.0 | © 2017 IBM Corp. with Reserved Font Name "Plex" | [OFL 1.1](ui/theme/assets/fonts/IBMPlexSans-OFL.txt) |
+| Inter | 4.001 | © 2016 The Inter Project Authors (https://github.com/rsms/inter) | [OFL 1.1](ui/theme/assets/fonts/Inter-OFL.txt) |
 | OpenMono | 1.002 | © 2015-2026 Renzhi Li, © 2025 Ahmed Hatem, © 2026 Anomaly | [OFL 1.1](ui/theme/assets/fonts/OpenMono-OFL.txt) |
 
-Rune brings two more as a fallback, under the same license:
+Rune brings another as a fallback, under the same license:
 
 | Font | Copyright |
 |---|---|
 | IBM Plex Mono | © 2017 IBM Corp. with Reserved Font Name "Plex" |
-| Inter | © 2016 The Inter Project Authors (https://github.com/rsms/inter) |
+
+## Logos of the agents
+
+The logos of Claude, OpenAI and OpenCode in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode.

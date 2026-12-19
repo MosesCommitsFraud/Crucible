@@ -260,13 +260,15 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         page.push(sorting(app, look, layer));
     }
     let largest = shown.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
-    page.extend(shown.into_iter().map(|it| line(app, it, largest, look)));
+    if !shown.is_empty() {
+        let lines = shown.into_iter().map(|it| line(app, it, largest, look)).collect();
+        page.push(settings::group(look, "builds", None, lines));
+    }
     page.extend(worktrees(app, look));
-    page.push(text(texts.warnings).key("warnings").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
     let choices = choices.each_ref().map(String::as_str);
     let chosen = |limit: u64| LIMITS.iter().position(|it| *it == limit);
-    page.push(setting(
+    let least = setting(
         look,
         "least-free",
         texts.warn_free,
@@ -274,8 +276,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         &choices,
         chosen(app.settings.least_free),
         |app, choice, _| app.settings.least_free = LIMITS[choice.min(LIMITS.len() - 1)],
-    ));
-    page.push(setting(
+    );
+    let most = setting(
         look,
         "most-builds",
         texts.warn_builds,
@@ -283,23 +285,22 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         &choices,
         chosen(app.settings.most_builds),
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
-    ));
-    page.extend(tidying(app, look));
-    page.push(text(texts.own_data).key("own").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
-    let own = storage.own;
-    page.extend(
-        [
-            ("database", texts.own_database, own.database),
-            ("backups", texts.own_backups, own.backups),
-            ("attachments", texts.own_attachments, own.attachments),
-            ("folders", texts.own_folders, own.folders),
-            ("logs", texts.own_logs, own.logs),
-        ]
-        .map(|(key, name, count)| {
-            let size = text(bytes(count, texts)).font(font::UI).color(theme.text);
-            settings::line(look, name, None).key(format!("own-{key}")).child(size)
-        }),
     );
+    page.push(settings::group(look, "warnings", Some(texts.warnings), vec![least, most]));
+    page.extend(tidying(app, look));
+    let own = storage.own;
+    let own = [
+        ("database", texts.own_database, own.database),
+        ("backups", texts.own_backups, own.backups),
+        ("attachments", texts.own_attachments, own.attachments),
+        ("folders", texts.own_folders, own.folders),
+        ("logs", texts.own_logs, own.logs),
+    ]
+    .map(|(key, name, count)| {
+        let size = text(bytes(count, texts)).font(font::UI).color(theme.text);
+        settings::line(look, name, None).key(format!("own-{key}")).child(size)
+    });
+    page.push(settings::group(look, "own", Some(texts.own_data), own.into()));
     page
 }
 
@@ -339,10 +340,10 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
     let heading = col()
         .key("worktrees")
         .w_full()
-        .pt(28.0)
-        .pb(4.0)
+        .px(14.0)
+        .pb(8.0)
         .gap(2.0)
-        .child(text(texts.worktrees).font(font::UI_MEDIUM).color(theme.text))
+        .child(text(texts.worktrees).font(font::SMALL_MEDIUM).color(theme.muted))
         .child(text(texts.worktrees_detail).font(font::SMALL).color(theme.muted).wrap());
     let lines = trees.iter().map(|it| {
         let (name, state) = about(app, (it.project, &it.path, &it.threads), texts);
@@ -369,7 +370,7 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
             .child(row().key("used").w(56.0).child(spacer()).children(used))
             .child(row().key("action").size(size::ROW, size::ROW).center().children(action))
     });
-    std::iter::once(heading).chain(lines).collect()
+    vec![heading, settings::group(look, "trees", None, lines.collect())]
 }
 
 /// What the daemon does on its own. It knows the same for every window.
@@ -403,7 +404,6 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
         None => texts.forget_detail.to_owned(),
     };
     let mut rows = vec![
-        text(texts.tidying).key("tidying").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0),
         days("settle", texts.settle_after, texts.settle_detail, SETTLE, terms.settle, |app, choice, _| {
             app.set_terms(Terms { settle: SETTLE[choice.min(SETTLE.len() - 1)], ..app.state.terms });
         }),
@@ -437,10 +437,8 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .build(&theme.kit);
         settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)
     }));
-    if !app.storage.tidied.is_empty() {
-        rows.push(text(texts.tidied).key("tidied").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
-    }
-    rows.extend(app.storage.tidied.iter().enumerate().map(|(index, it)| {
+    let mut groups = vec![settings::group(look, "tidying", Some(texts.tidying), rows)];
+    let tidied: Vec<El> = (app.storage.tidied.iter().enumerate().map(|(index, it)| {
         let what = match &it.kept {
             Some(kept) => format!("{}: {}", texts.stays, said(kept, texts)),
             None => format!("{}: {}", texts.deleted, bytes(it.bytes, texts)),
@@ -449,8 +447,12 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
         settings::line(look, &it.path, Some(&what))
             .key(format!("tidied-{index}"))
             .child(text(when).key("when").font(font::SMALL).color(theme.muted))
-    }));
-    rows
+    }))
+    .collect();
+    if !tidied.is_empty() {
+        groups.push(settings::group(look, "tidied", Some(texts.tidied), tidied));
+    }
+    groups
 }
 
 fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
@@ -490,7 +492,6 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .py(10.0)
         .gap(12.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(check.key("choose"))
         .child(
             col()

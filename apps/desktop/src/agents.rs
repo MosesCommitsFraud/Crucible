@@ -9,7 +9,8 @@ use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
 use crate::confirm::Confirm;
-use crate::settings::line;
+use crate::emblem;
+use crate::settings::{group, led, line};
 use crate::terminals::TERMINAL;
 
 const FIELD: &str = "account-name";
@@ -170,7 +171,8 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         .child(
             button(look, texts.check_again, false, !app.agents.checking, App::check_accounts).key("check"),
         );
-    std::iter::once(head).chain(app.accounts.iter().map(|it| agent(app, it, look))).collect()
+    let rows = app.accounts.iter().map(|it| agent(app, it, look)).collect();
+    vec![head, group(look, "all", None, rows)]
 }
 
 /// An agent's program as the daemon found it, with one of its logins.
@@ -228,15 +230,15 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
             .key("remove")
             .on_press(move |app: &mut App| app.agents.removing = Some(id.clone()))
     });
-    line(look, &account.name, Some(about.as_str()).filter(|it| !it.is_empty()))
-        .key(account.id.clone())
+    let about = line(look, &account.name, Some(about.as_str()).filter(|it| !it.is_empty()))
         .children(state.map(|it| text(it.to_owned()).key("version").font(font::SMALL).color(theme.muted)))
         .children(problem)
         .children(install)
         .children(sign_in)
         .children(more)
         .children(rename)
-        .children(remove)
+        .children(remove);
+    led(emblem::agent(&account.provider, look, 22.0), about).key(account.id.clone())
 }
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {

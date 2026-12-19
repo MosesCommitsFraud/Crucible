@@ -1,5 +1,7 @@
 # 0001: Grundlegende Gestaltung
 
+> Teilweise abgelöst durch [0004: Tiefe und Farbe](0004-tiefe-und-farbe.md): Fenster, Farbe, Schrift der Oberfläche und der Aufbau mehrerer Ansichten.
+
 Stand 19.12.2026. Grundlage sind die Antworten aus der Designbefragung. Logo und Schriftzug standen schon vorher fest.
 
 - **Entschieden** heißt: so ausgewählt oder ausdrücklich gewünscht.

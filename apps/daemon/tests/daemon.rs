@@ -553,7 +553,22 @@ async fn work_is_committed_at_rest_and_pushed() {
     assert_eq!((found.branch.as_deref(), found.remote.as_deref()), (Some("crucible/work"), Some("origin")));
     let found = ask(&app, commit()).await.unwrap().unwrap();
     assert_eq!((found.uncommitted, found.commits[0].title.as_str()), (false, "Add a file"));
-    assert!(ask(&app, Call::Push { thread }).await.unwrap().unwrap().commits.is_empty());
+
+    // A hook or a server may take long. Everything else goes on meanwhile.
+    let (hook, go) = (root.join(".git/hooks/pre-push"), dir.path().join("go"));
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let path = go.to_string_lossy().replace('\\', "/");
+    std::fs::write(&hook, format!("#!/bin/sh\nwhile [ ! -e '{path}' ]; do sleep 0.05; done\n")).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(matches!(soon(app.client.call(Call::Status)).await, Ok(Reply::Status(_))));
+        assert_eq!(git(&server, &["branch", "--list", "crucible/work"]), "");
+        std::fs::write(&go, "").unwrap();
+    };
+    let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);
+    assert!(pushed.unwrap().unwrap().commits.is_empty());
     assert_eq!(git(&server, &["log", "-1", "--format=%an: %s", "crucible/work"]), "Test: Add a file");
     daemon.stop().await;
 }

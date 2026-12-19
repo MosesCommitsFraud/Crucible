@@ -1,5 +1,6 @@
 //! The files of a thread: all of them as a tree, and one to look at and change a little.
 
+mod contents;
 mod find;
 mod view;
 
@@ -46,6 +47,7 @@ pub struct Browser {
     menu: MenuState,
     /// What the user looks for in the open file.
     finding: Option<find::Finding>,
+    contents: contents::Contents,
 }
 
 enum Other {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crucible_files::{Access, browser};
 use crucible_kit::{Link, Look, Place};
-use crucible_proto::{Content, Failure, Files, Reason, ThreadId};
+use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
 
 use crate::app::App;
@@ -14,7 +14,8 @@ use crate::tabs::Tab;
 const FILES: Access<App> = Access {
     read: |app| &app.files,
     write: |app| &mut app.files,
-    open: |app, path, tx| app.open_file(path, None, tx),
+    open: App::open_file,
+    search: App::search_contents,
     save: App::save_file,
     open_with: App::open_with,
     reveal: |app, tx| {
@@ -35,10 +36,12 @@ pub struct Editor {
 impl App {
     /// Reads the tree and the open file again, if they are shown.
     pub fn look_at_files(&mut self) {
-        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         if !self.reviewing || self.tab != Tab::Files {
             return;
         }
+        self.files.contents_moved();
+        self.search_contents();
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         // Again after the answer, if it is already asked for.
         if !self.listing.ask(thread) {
             return;
@@ -47,6 +50,34 @@ impl App {
         if let Some(path) = self.files.opened() {
             link.file(thread, path.to_owned());
         }
+    }
+
+    /// Asks where the words are that the user looks for in all files, unless an answer is still on its way.
+    fn search_contents(&mut self) {
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        if let Some(words) = self.files.wanted() {
+            link.search(thread, words);
+        }
+    }
+
+    pub fn contents_found(&mut self, thread: ThreadId, words: String, result: Result<Found, Failure>) {
+        if self.open != Some(thread) {
+            return;
+        }
+        let found = result.unwrap_or_else(|problem| {
+            self.problem = Some(problem);
+            Found::default()
+        });
+        self.files.found(words, found);
+        // The user may have typed on.
+        self.search_contents();
+    }
+
+    /// Looks for words in all files of the open thread.
+    pub fn find_contents(&mut self, tx: &mut Tx) {
+        self.show_tab(Tab::Files, tx);
+        self.files.find_contents(self.workspace, tx);
+        self.search_contents();
     }
 
     pub fn files_listed(&mut self, thread: ThreadId, result: Result<Files, Failure>) {

@@ -154,6 +154,13 @@ async fn read(
                 );
                 continue;
             }
+            Call::Search { thread, words } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::search(engine.folder_of(thread).await?, &words).await
+                });
+                continue;
+            }
             Call::File { thread, path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

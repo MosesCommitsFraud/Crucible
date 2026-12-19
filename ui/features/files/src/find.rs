@@ -80,7 +80,7 @@ impl Browser {
     }
 
     /// Goes on in the file where the search has led.
-    fn found(&mut self, tx: &mut Tx) {
+    fn stay(&mut self, tx: &mut Tx) {
         let hit = self.finding.take().and_then(|it| it.hits.into_iter().nth(it.current));
         let Some(page) = self.page_mut() else { return };
         if let Some(hit) = hit {
@@ -125,7 +125,7 @@ pub(crate) fn bar<S: 'static>(browser: &Browser, look: &Look, access: Access<S>)
         .on_edit_opt(move |state: &mut S| write(state).finding.as_mut().map(|it| &mut it.field))
         .on_change(move |state: &mut S, tx: &mut Tx| write(state).typed(tx))
         .on_step(move |state: &mut S, forward, tx: &mut Tx| write(state).step(forward, tx))
-        .on_close(move |state: &mut S, tx: &mut Tx| write(state).found(tx))
+        .on_close(move |state: &mut S, tx: &mut Tx| write(state).stay(tx))
         .build(&look.theme.kit);
     Some(bar)
 }
@@ -161,7 +161,7 @@ mod tests {
         // The file was changed in the meantime.
         browser.read("a", content("log\n", "2"));
         assert_eq!(place(&browser), (0, 1));
-        browser.found(&mut tx);
+        browser.stay(&mut tx);
         assert_eq!(browser.page().unwrap().edit.selected(), "log");
         assert!(browser.finding.is_none());
     }

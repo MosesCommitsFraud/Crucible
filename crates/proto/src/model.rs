@@ -184,6 +184,25 @@ pub struct Files {
     pub cut: bool,
 }
 
+/// Lines of files with what was looked for, file by file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub lines: Vec<FoundLine>,
+    /// There are more.
+    #[serde(default)]
+    pub cut: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundLine {
+    /// As in [`Files`].
+    pub path: String,
+    /// Counted from 1.
+    pub line: usize,
+    /// Without the space around it. Of a long line only what is around the words.
+    pub text: String,
+}
+
 /// What is in a file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "content", rename_all = "snake_case")]

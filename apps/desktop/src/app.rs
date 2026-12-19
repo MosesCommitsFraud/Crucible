@@ -457,6 +457,17 @@ impl App {
         }
     }
 
+    /// Asks for what the daemon only says when it is asked.
+    fn look_up(&mut self) {
+        if let Some(link) = &self.link {
+            link.accounts(Call::Accounts);
+            link.programs();
+            link.clones();
+        }
+        self.storage.asked = None;
+        self.recall_storage();
+    }
+
     fn update(&mut self, update: Update) {
         match update {
             Update::Snapshot { overview, .. } => {
@@ -466,13 +477,7 @@ impl App {
                 if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
                     self.new_thread(None);
                 }
-                if let Some(link) = &self.link {
-                    link.accounts(Call::Accounts);
-                    link.programs();
-                    link.clones();
-                }
-                self.storage.asked = None;
-                self.recall_storage();
+                self.look_up();
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
                 self.look_at_changes();
@@ -487,7 +492,14 @@ impl App {
                 self.connection = Connection::Broken;
                 self.breakage = Some(Breakage { broken, restoring: None });
             }
-            Update::Resumed => self.connection = Connection::Connected,
+            Update::Resumed => {
+                self.connection = Connection::Connected;
+                // Answers that were on their way are lost.
+                self.look_up();
+                if self.loading.is_some() {
+                    self.load();
+                }
+            }
             Update::Terminals { terminals } => self.terminals_changed(terminals),
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {

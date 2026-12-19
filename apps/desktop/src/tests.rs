@@ -244,7 +244,8 @@ fn a_backup_is_chosen_when_the_database_is_damaged() {
         window.until(|app| app.breakage.is_some() && app.connection == Connection::Broken);
         window.click("/backup-5/restore");
         window.until(|app| app.breakage.is_none() && app.connection == Connection::Connected);
-        assert!(window.rt.state.problem.is_none() && window.rt.state.state.threads.is_empty());
+        assert_eq!(window.rt.state.problem, None);
+        assert!(window.rt.state.state.threads.is_empty());
     });
 }
 

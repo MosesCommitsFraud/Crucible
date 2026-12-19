@@ -203,6 +203,23 @@ pub struct FoundLine {
     pub text: String,
 }
 
+/// Messages and answers with what was looked for, the latest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub lines: Vec<SaidLine>,
+    /// There are more.
+    #[serde(default)]
+    pub cut: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaidLine {
+    pub thread: ThreadId,
+    pub item: ItemId,
+    /// The line with the first of the words, or of a long one what is around them.
+    pub text: String,
+}
+
 /// What is in a file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "content", rename_all = "snake_case")]

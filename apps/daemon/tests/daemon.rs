@@ -1077,3 +1077,21 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
     assert_eq!(refused(soon(app.client.call(save("three"))).await), Some(Reason::Moved));
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn what_was_said_is_found_in_all_threads() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("say The Needle is in here\nsay and nothing else").await;
+    app.turn(TurnState::Finished).await;
+    let search = |words: &str| app.client.call(Call::SearchThreads { words: words.into() });
+    let Reply::Said(Said { lines, cut: false }) = soon(search("in needle")).await.unwrap() else {
+        panic!("another answer");
+    };
+    // The message and the answer, the latest first.
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|it| it.thread == app.thread && it.text.ends_with("The Needle is in here")));
+    assert_eq!(soon(search("haystack")).await.unwrap(), Reply::Said(Said::default()));
+    daemon.stop().await;
+}

@@ -100,6 +100,22 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.list.search = TextEdit::new("web");
     }),
+    ("search-said", |app| {
+        conversation(app, TurnState::Finished);
+        app.list.search = TextEdit::new("log");
+        let threads: Vec<_> = app.state.threads.keys().copied().collect();
+        let line = |thread: usize, text: &str| SaidLine {
+            thread: threads[thread],
+            item: ItemId::new(),
+            text: text.into(),
+        };
+        let lines = vec![
+            line(0, "…im nächsten Log geleert."),
+            line(0, "Schau bitte ins Log, warum der Build abbricht."),
+            line(2, "…en sich im Logger zwei Schreiber um dieselbe Datei."),
+        ];
+        app.hear(News::Said("log".into(), Ok(Said { lines, cut: false })));
+    }),
     ("picker", |app| {
         overview(app);
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });

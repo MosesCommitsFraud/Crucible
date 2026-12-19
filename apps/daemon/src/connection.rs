@@ -1,10 +1,10 @@
 //! One client. Reading and writing take turns, so a slow reader never keeps its own commands waiting.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 
+use crucible_client::Profile;
 use crucible_client::connection::{ConnectionError, Reader, Writer, greet};
 use crucible_client::transport::Server;
 use crucible_proto::hello::TERMINALS;
@@ -20,7 +20,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::attachments::Attachments;
 use crate::engine::{Engine, Subscription};
 use crate::terminals::{Terminals, View};
-use crate::{files, logfile, programs};
+use crate::{files, logfile, programs, said};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -45,14 +45,14 @@ pub async fn serve(
     engine: Engine,
     terminals: Terminals,
     attachments: Attachments,
-    log: PathBuf,
+    profile: Profile,
 ) -> Result<(), ConnectionError> {
     let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
     let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
     let lists = agreed.capabilities.contains(TERMINALS);
-    let reading = read(reader, &engine, &terminals, lists, &attachments, &log, outgoing);
+    let reading = read(reader, &engine, &terminals, lists, &attachments, &profile, outgoing);
     let writing = write(writer, queue);
     tokio::pin!(writing);
     let end = tokio::select! {
@@ -84,7 +84,7 @@ async fn read(
     terminals: &Terminals,
     wants_terminals: bool,
     attachments: &Attachments,
-    log: &Path,
+    profile: &Profile,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
@@ -159,6 +159,11 @@ async fn read(
                 later(message.id, &outgoing, async move {
                     files::search(engine.folder_of(thread).await?, &words).await
                 });
+                continue;
+            }
+            Call::SearchThreads { words } => {
+                let database = profile.database();
+                later(message.id, &outgoing, async move { said::search(database, &words).await });
                 continue;
             }
             Call::File { thread, path } => {
@@ -266,7 +271,7 @@ async fn read(
                 }
                 other => other,
             }),
-            Call::Logs { lines } => match logfile::tail(log, lines as usize) {
+            Call::Logs { lines } => match logfile::tail(&profile.log(), lines as usize) {
                 Ok(lines) => Ok(Reply::Logs { lines }),
                 Err(error) => Err(Failure::new(FailureKind::Internal, error.to_string())),
             },

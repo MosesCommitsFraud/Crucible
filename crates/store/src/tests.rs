@@ -1,7 +1,7 @@
 use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
-use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError};
+use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, search};
 
 struct World {
     store: Store,
@@ -194,4 +194,27 @@ fn attachments_are_found_where_they_are_sent_or_waiting() {
         }));
     }
     assert_eq!(world.store.attachments().unwrap(), ["/sent", "/waiting"].map(String::from).into());
+}
+
+#[test]
+fn what_was_said_is_found_in_every_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    world.send("Öffne die Log-Datei");
+    let first = world.thread;
+    world.thread = ThreadId::new();
+    world.step(Input::Command(create(world.thread)));
+    world.send("Welche DATEI ist offen?\nDie log.txt?");
+    world.send("Danke");
+
+    let words = |words: &str| words.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let found = |looked: &str, most, each| search(&path, &words(looked), most, each).unwrap();
+    let (hits, cut) = found("datei LOG", 10, 10);
+    assert_eq!(hits.iter().map(|it| it.thread).collect::<Vec<_>>(), [world.thread, first]);
+    assert_eq!((hits[1].text.as_str(), cut), ("Öffne die Log-Datei", false));
+    assert_eq!(found("öffne", 10, 10).0.len(), 1);
+    assert_eq!(found("", 10, 10), (Vec::new(), false));
+    let (hits, cut) = found("datei", 1, 10);
+    assert_eq!((hits.len(), cut), (1, true));
 }

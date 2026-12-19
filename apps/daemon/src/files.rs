@@ -28,33 +28,39 @@ pub async fn list(folder: PathBuf) -> Result<Reply, Failure> {
 
 /// Nobody looks through more lines with the same words, and not through more of the same file.
 const MOST_FOUND: (usize, usize) = (500, 50);
-/// So much is shown of a line, in characters, and so much of it before the words.
-const SHOWN: (usize, usize) = (200, 40);
+const SHOWN: Part = Part { most: 200, front: 200, before: 40 };
 
 pub async fn search(folder: PathBuf, words: &str) -> Result<Reply, Failure> {
     let (most, each) = MOST_FOUND;
     let (lines, cut) =
         crucible_git::search(&folder, words, most, each).await.map_err(|error| internal(&error))?;
     let words = words.to_lowercase();
-    let line =
-        |it: crucible_git::Line| FoundLine { path: it.path, line: it.number, text: around(&it.text, &words) };
+    let line = |it: crucible_git::Line| {
+        let text = around(&it.text, &words, SHOWN);
+        FoundLine { path: it.path, line: it.number, text }
+    };
     Ok(Reply::Found(Found { lines: lines.into_iter().map(line).collect(), cut }))
 }
 
-/// A line as it is shown. What is left out of a long one is marked.
-fn around(line: &str, words: &str) -> String {
+/// What is shown of a line, in characters.
+#[derive(Clone, Copy)]
+pub(crate) struct Part {
+    pub most: usize,
+    /// The words are at least this far in front. Otherwise the line begins `before` characters ahead of them.
+    pub front: usize,
+    pub before: usize,
+}
+
+/// The part of a line with the words, which are in lower case. What is left out is marked.
+pub(crate) fn around(line: &str, words: &str, part: Part) -> String {
     let line = line.trim();
-    let (shown, before) = SHOWN;
-    if line.chars().count() <= shown {
-        return line.to_owned();
-    }
     let lower = line.to_lowercase();
     let at = lower.find(words).map_or(0, |at| lower[..at].chars().count());
-    let start = if at + words.chars().count() <= shown { 0 } else { at.saturating_sub(before) };
+    let start = if at + words.chars().count() <= part.front { 0 } else { at.saturating_sub(part.before) };
     let mut rest = line.chars().skip(start);
-    let part: String = rest.by_ref().take(shown).collect();
+    let shown: String = rest.by_ref().take(part.most).collect();
     let (first, last) = (if start > 0 { "…" } else { "" }, if rest.next().is_some() { "…" } else { "" });
-    format!("{first}{part}{last}")
+    format!("{first}{shown}{last}")
 }
 
 pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
@@ -130,13 +136,13 @@ fn taken(error: std::io::Error) -> Failure {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
     tokio::task::spawn_blocking(work).await.map_err(|error| internal(&error.into()))?
 }
 
-fn internal(error: &anyhow::Error) -> Failure {
+pub(crate) fn internal(error: &anyhow::Error) -> Failure {
     Failure::new(FailureKind::Internal, format!("{error:#}"))
 }
 
@@ -336,11 +342,11 @@ mod tests {
 
     #[test]
     fn a_long_line_is_shown_around_the_words() {
-        assert_eq!(around("  short \t", "short"), "short");
+        assert_eq!(around("  short \t", "short", SHOWN), "short");
         let long = format!("{}Wort{}", "ä".repeat(1000), "ö".repeat(1000));
-        assert_eq!(around(&long, "wort"), format!("…{}Wort{}…", "ä".repeat(40), "ö".repeat(156)));
+        assert_eq!(around(&long, "wort", SHOWN), format!("…{}Wort{}…", "ä".repeat(40), "ö".repeat(156)));
         let early = format!("Wort{}", "ö".repeat(1000));
-        assert_eq!(around(&early, "wort"), format!("Wort{}…", "ö".repeat(196)));
+        assert_eq!(around(&early, "wort", SHOWN), format!("Wort{}…", "ö".repeat(196)));
     }
 
     #[tokio::test]

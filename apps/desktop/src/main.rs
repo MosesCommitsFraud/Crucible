@@ -18,6 +18,7 @@ mod palette;
 mod picker;
 mod reason;
 mod restore;
+mod said;
 mod settings;
 mod sidebar;
 mod storage;
@@ -140,7 +141,7 @@ fn main() {
                         app.problem = Some(reason::own(&error));
                     }
                     tx.set_color_scheme(app.settings.scheme());
-                    Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
+                    Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
                 app.teller = Some(Box::new(tell));
                 app.editors = files::editors();

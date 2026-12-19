@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf8"><style>html,body{margin:0;background:transparent}canvas{display:block}</style><canvas id="c"></canvas><script>
+const N=__SIZE__,V=__VAR__;const cv=document.getElementById('c');cv.width=cv.height=N;cv.style.width=cv.style.height=N+'px';
+const gl=cv.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false,alpha:true});
+const fs=`#version 300 es
+precision highp float;out vec4 o;uniform vec2 R;
+#define V ${V}
+const float D=.0174532925;
+// Einheiten wie im SVG: Mitte 0, Aussenradius 108, Innenradius 40
+float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float T(float a){float t=clamp((a-80.)/(300.-80.),0.,1.);return t*t*(3.-2.*t);}
+vec3 pt(float a,float r){return vec3(cos(a*D)*r,-sin(a*D)*r,0.);}
+float strand(vec3 p,float a,int i,float e){
+ float b=a>e?(a-e<392.-a?e:32.):a; float t=T(b),g=16.*t,th=(68.-2.*g)/3.,rc=108.-float(i)*(th+g)-th*.5;
+ vec3 q=p-pt(b,rc);return length(q)-th*.5;}
+float map(vec3 p){
+ float r=length(p.xy);float a=mod(atan(-p.y,p.x)/D-32.+360.,360.)+32.;
+ float t=T(a>322.?(a<357.?322.:32.):a);float k=mix(26.,3.,smoothstep(0.,.5,t));
+ float d=strand(p,a,0,322.);d=smin(d,strand(p,a,1,299.),k);d=smin(d,strand(p,a,2,270.),k);
+ // verschmolzener Koerper: abgeflachter Wulst
+ float b=a>212.?32.:a;vec3 c=pt(b,74.);vec3 q=p-c;vec3 n=normalize(c);float rd=dot(q,n);float tg=length(q.xy-n.xy*rd);
+ float w=34.,h=20.;float el=(length(vec3(rd/w,tg/w,q.z/h))-1.)*h;
+ float f=1.-smoothstep(.0,.34,t);if(a>357.||a<=32.)f=1.;
+ return mix(d,el,f*step(a,357.)+step(357.,a));}
+vec3 nor(vec3 p){vec2 k=vec2(1,-1);float e=.35;return normalize(k.xyy*map(p+k.xyy*e)+k.yyx*map(p+k.yyx*e)+k.yxy*map(p+k.yxy*e)+k.xxx*map(p+k.xxx*e));}
+float sh(vec3 p,vec3 l,float s){float r=1.,t=1.5;for(int i=0;i<60;i++){float h=map(p+l*t);r=min(r,s*h/t);t+=clamp(h*.6,.8,6.);if(r<.005||t>160.)break;}r=clamp(r,0.,1.);return r*r*(3.-2.*r);}
+float ao(vec3 p,vec3 n){float s=0.,a=1.;for(int i=1;i<6;i++){float h=2.2*float(i);s+=(h-map(p+n*h))*a;a*=.7;}return clamp(1.-.055*s,0.,1.);}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+vec3 ramp(float u){ // u 0 = Schmelze, 1 = Spitzen
+#if V==0
+ return lin(mix(mix(vec3(.80,.13,.10),vec3(.95,.29,.16),smoothstep(0.,.5,u)),vec3(1.,.56,.32),smoothstep(.45,1.,u)));
+#elif V==1
+ return lin(mix(vec3(.93,.90,.87),vec3(1.,.985,.97),u));
+#else
+ return lin(mix(vec3(.11,.10,.10),vec3(.27,.25,.245),u));
+#endif
+}
+vec3 tile(vec2 uv){
+#if V==0
+ return lin(mix(vec3(.065,.055,.053),vec3(.145,.125,.12),smoothstep(-1.,1.,uv.y)));
+#elif V==1
+ return lin(mix(vec3(.78,.14,.09),vec3(.97,.36,.20),smoothstep(-1.,1.,uv.y+.25*-uv.x)));
+#else
+ return lin(mix(vec3(.87,.855,.84),vec3(.99,.985,.98),smoothstep(-1.,1.,uv.y)));
+#endif
+}
+vec3 shot(vec2 uv){
+ vec2 P=uv*172.+vec2(5.5,0.);vec3 ro=vec3(P,90.),rd=vec3(0,0,-1);float t=40.;bool hit=false;
+ for(int i=0;i<150;i++){float d=map(ro+rd*t);if(d<.03){hit=true;break;}t+=d*.6;if(t>125.)break;}
+ vec3 L=normalize(vec3(-.55,.85,.95));
+ if(!hit){vec3 p=vec3(P,-21.);float s=sh(p,L,5.);
+ #if V==0
+  float k=.62;
+ #elif V==1
+  float k=.50;
+ #else
+  float k=.34;
+ #endif
+  return tile(uv)*mix(1.-k,1.,s);}
+ vec3 p=ro+rd*t,n=nor(p);float a=mod(atan(-p.y,p.x)/D-32.+360.,360.)+32.;if(a>357.)a=32.;
+ vec3 al=ramp(clamp((a-50.)/250.,0.,1.));float s=sh(p+n*.8,L,7.),oc=ao(p,n);float df=max(dot(n,L),0.);
+ vec3 c=al*(df*(.25+.75*s)*1.02+ (.30+.16*n.y)*oc);
+ float ed=pow(1.-max(n.z,0.),3.);c+=al*ed*.22*max(n.y+.3,0.);
+ vec3 H=normalize(L+vec3(0,0,1));c+=vec3(1.)*(pow(max(dot(n,H),0.),26.)*.085+pow(max(dot(n,H),0.),120.)*.06)*s;
+ return c;}
+void main(){vec3 c=vec3(0);for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec2 uv=(2.*(gl_FragCoord.xy+(vec2(i,j)-1.5)/4.)-R)/R.y;c+=pow(clamp(shot(uv),0.,1.),vec3(1./2.2));}c/=16.;
+ vec2 q=abs(2.*gl_FragCoord.xy-R)/R.y;float sq=pow(pow(q.x,5.)+pow(q.y,5.),.2),w=2.5/R.y;
+ o=vec4(c,1.-smoothstep(.99-w,.99,sq));}`;
+const S=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))document.body.innerHTML='<pre style="background:#fff;font-size:18px">'+gl.getShaderInfoLog(x)+'</pre>';return x};
+const P=gl.createProgram();gl.attachShader(P,S(gl.VERTEX_SHADER,'#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0,1);}'));gl.attachShader(P,S(gl.FRAGMENT_SHADER,fs));gl.linkProgram(P);gl.useProgram(P);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+gl.viewport(0,0,N,N);gl.uniform2f(gl.getUniformLocation(P,'R'),N,N);gl.enable(gl.SCISSOR_TEST);const px=new Uint8Array(4);
+for(let y=0;y<N;y+=64)for(let x=0;x<N;x+=64){gl.scissor(x,y,64,64);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);}
+</script>

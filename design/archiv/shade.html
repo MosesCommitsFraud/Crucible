@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf8"><style>html,body{margin:0;background:transparent}canvas{display:block}</style><canvas id="c"></canvas><script>
+const N=__SIZE__,V=__VAR__;const cv=document.getElementById('c');cv.width=cv.height=N;cv.style.width=cv.style.height=N+'px';
+const gl=cv.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false,alpha:true});
+const fs=`#version 300 es
+precision highp float;out vec4 o;uniform vec2 R;
+#define V ${V}
+const float D=.0174532925;
+// Einheiten wie im SVG: Mitte 0, Aussenradius 108, Innenradius 40
+float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float T(float a){float t=clamp((a-80.)/(300.-80.),0.,1.);return t*t*(3.-2.*t);}
+vec3 pt(float a,float r){return vec3(cos(a*D)*r,-sin(a*D)*r,0.);}
+float strand(vec3 p,float a,int i,float e){
+ float b=a>e?(a-e<392.-a?e:32.):a; float t=T(b),g=16.*t,th=(68.-2.*g)/3.,rc=108.-float(i)*(th+g)-th*.5;
+ vec3 q=p-pt(b,rc);return length(q)-th*.5;}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+vec3 ramp(float u){ // u 0 = Schmelze, 1 = Spitzen
+#if V==0
+ return lin(mix(mix(vec3(.83,.11,.12),vec3(.97,.27,.17),smoothstep(0.,.5,u)),vec3(1.,.62,.38),smoothstep(.45,1.,u)));
+#elif V==1
+ return lin(mix(vec3(.93,.90,.87),vec3(1.,.985,.97),u));
+#else
+ return lin(mix(vec3(.10,.09,.09),vec3(.30,.275,.265),u));
+#endif
+}
+vec3 tile(vec2 uv){
+#if V==0
+ return lin(mix(vec3(.065,.055,.053),vec3(.145,.125,.12),smoothstep(-1.,1.,uv.y)));
+#elif V==1
+ return lin(mix(vec3(.78,.14,.09),vec3(.97,.36,.20),smoothstep(-1.,1.,uv.y+.25*-uv.x)));
+#else
+ return lin(mix(vec3(.87,.855,.84),vec3(.99,.985,.98),smoothstep(-1.,1.,uv.y)));
+#endif
+}
+float ang(vec2 p){return mod(atan(-p.y,p.x)/D-32.+360.,360.)+32.;}
+float mark(vec2 P){vec3 p=vec3(P,0.);float a=ang(P);
+ float d=min(strand(p,a,0,322.),min(strand(p,a,1,299.),strand(p,a,2,270.)));
+ d=min(d,length(p-pt(32.,74.))-34.);
+ if(a<110.){float r=length(P);d=min(d,abs(r-74.)-34.);} return d;}
+// weicher Schatten der ganzen Form auf der Kachel
+float soft(vec2 P,float w){float s=0.,n=0.;for(int i=0;i<28;i++){float f=float(i)+.5,r=sqrt(f/28.)*w,t=f*2.39996;s+=smoothstep(2.,-2.,mark(P+vec2(cos(t),sin(t))*r));n+=1.;}return s/n;}
+vec3 shot(vec2 uv){
+ vec2 P=uv*166.+vec2(5.5,0.);float d=mark(P);vec3 bg=tile(uv);
+#if V==0
+ float k=.55,fo=.66,hi=.16,ph=.20;
+#elif V==1
+ float k=.34,fo=.34,hi=.0,ph=.05;
+#else
+ float k=.20,fo=.75,hi=.30,ph=.5;
+#endif
+ bg*=1.-k*soft(P-vec2(4.,-9.),16.);
+ float aa=.28;if(d>aa)return bg;
+ float a=ang(P),r=length(P);if(a>357.)a=32.;
+ float t=T(a),g=16.*t,th=(68.-2.*g)/3.;float i=clamp(floor((108.-r+g*.5)/(th+g)),0.,2.);
+ float o=108.-i*(th+g)-r;                      // Abstand zur Aussenkante des eigenen Bandes
+ vec3 c=ramp(clamp((a-40.)/250.,0.,1.));
+ float seam=smoothstep(46.,160.,a)*(1.-.75*smoothstep(170.,262.,a));
+ float u=clamp(o/th,0.,1.);
+ if(i>.5)c*=1.-fo*seam*exp(-max(o,0.)/(th*.42));       // Schatten des aeusseren Bandes
+ c+=c*hi*seam*smoothstep(.45,1.,u);                     // Licht auf der Kante, die den Schatten wirft
+ vec2 n=P/max(r,1.);float lit=dot(n,normalize(vec2(-.55,.85)));
+ c*=1.+.07*lit*(1.-2.*u)*smoothstep(150.,260.,a);
+ float pool=1.-smoothstep(32.,120.,a);vec2 q=P-pt(38.,72.).xy;c*=1.+pool*(ph*exp(-dot(q-vec2(-8.,15.),q-vec2(-8.,15.))/620.)-.20*smoothstep(10.,44.,dot(q,normalize(vec2(.45,-1.)))));
+ return mix(c,bg,smoothstep(-aa,aa,d));}
+void main(){vec3 c=vec3(0);for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec2 uv=(2.*(gl_FragCoord.xy+(vec2(i,j)-1.5)/4.)-R)/R.y;c+=pow(clamp(shot(uv),0.,1.),vec3(1./2.2));}c/=16.;
+ vec2 q=abs(2.*gl_FragCoord.xy-R)/R.y;float sq=pow(pow(q.x,5.)+pow(q.y,5.),.2),w=2.5/R.y;
+ o=vec4(c,1.-smoothstep(.99-w,.99,sq));}`;
+const S=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))document.body.innerHTML='<pre style="background:#fff;font-size:18px">'+gl.getShaderInfoLog(x)+'</pre>';return x};
+const P=gl.createProgram();gl.attachShader(P,S(gl.VERTEX_SHADER,'#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0,1);}'));gl.attachShader(P,S(gl.FRAGMENT_SHADER,fs));gl.linkProgram(P);gl.useProgram(P);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+gl.viewport(0,0,N,N);gl.uniform2f(gl.getUniformLocation(P,'R'),N,N);gl.enable(gl.SCISSOR_TEST);const px=new Uint8Array(4);
+for(let y=0;y<N;y+=64)for(let x=0;x<N;x+=64){gl.scissor(x,y,64,64);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);}
+</script>

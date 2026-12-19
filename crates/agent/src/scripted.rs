@@ -26,10 +26,11 @@ impl Provider for Another {
     }
 
     fn sign_in(&self) -> Option<SignIn> {
+        // Waits for a key, because its terminal closes when it ends, maybe before anyone has looked.
         let (program, arguments) = if cfg!(windows) {
-            ("cmd.exe", ["/C", "echo signed in to %CRUCIBLE_SCRIPTED%"])
+            ("cmd.exe", ["/C", "echo signed in to %CRUCIBLE_SCRIPTED%& pause"])
         } else {
-            ("/bin/sh", ["-c", "echo signed in to $CRUCIBLE_SCRIPTED"])
+            ("/bin/sh", ["-c", "echo signed in to $CRUCIBLE_SCRIPTED; read -r _"])
         };
         Some(SignIn {
             program: program.into(),

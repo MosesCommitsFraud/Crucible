@@ -1,0 +1,158 @@
+//! Many threads at once, and how long the window takes for what it does all the time. The numbers are only
+//! printed, because they belong to the computer they were measured on:
+//!
+//! `cargo test -p crucible-desktop --config 'profile.dev.opt-level=3' -- --ignored measures --nocapture`
+
+use super::*;
+
+const THREADS: usize = 8;
+
+/// Starts one thread for each text.
+fn start(window: &mut Window, texts: impl Iterator<Item = String>) -> Vec<ThreadId> {
+    let begin = |text: String| {
+        let before = window.rt.state.state.threads.len();
+        window.rt.state.new_thread(None);
+        window.frame();
+        window.send(&text);
+        window.until(|app| app.state.threads.len() == before + 1 && app.thread().is_some());
+        window.rt.state.open.unwrap()
+    };
+    texts.map(begin).collect()
+}
+
+fn asking(step: &str) -> impl Iterator<Item = String> {
+    std::iter::repeat_n(format!("ask ls\n{step}"), THREADS)
+}
+
+fn allow_all(app: &App) {
+    for request in app.state.requests.values() {
+        app.run(Command::Answer { thread: request.thread, request: request.id, answer: Answer::Allow });
+    }
+}
+
+fn ended(app: &App, state: TurnState) -> usize {
+    app.state.turns.values().filter(|it| it.state == state).count()
+}
+
+#[test]
+fn eight_threads_work_at_once_and_one_stops_alone() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let words = "word ".repeat(200);
+        let threads = start(&mut window, asking(&format!("say {words}")));
+        window.until(|app| app.state.requests.len() == THREADS);
+        assert_eq!(window.rt.state.state.turns.values().filter(|it| it.state.is_active()).count(), THREADS);
+
+        window.rt.state.stop();
+        window.until(|app| ended(app, TurnState::Stopped) == 1);
+        assert_eq!(window.rt.state.state.requests.len(), THREADS - 1);
+        allow_all(&window.rt.state);
+        window.until(|app| ended(app, TurnState::Finished) == THREADS - 1);
+
+        // Each has its own answer, and all of it.
+        for thread in &threads[..THREADS - 1] {
+            window.rt.state.open(*thread);
+            window.wait("the whole answer", |window| {
+                window
+                    .rt
+                    .elements()
+                    .iter()
+                    .any(|it| it.text.as_deref().is_some_and(|it| it.trim() == words.trim()))
+            });
+        }
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+fn keys(window: &mut Window, what: &str) {
+    window.click("/composer/box/input");
+    window.settle();
+    let key = |_| {
+        let start = Instant::now();
+        window.rt.key(KeyEvent::from(Key::Text("a".into())));
+        window.frame();
+        start.elapsed()
+    };
+    print(what, (0..300).map(key).collect());
+}
+
+fn print(what: &str, mut times: Vec<Duration>) {
+    times.sort();
+    let part = |share: f64| times[((times.len() - 1) as f64 * share) as usize].as_secs_f64() * 1000.0;
+    println!(
+        "{what}: 50% {:.1} ms, 95% {:.1} ms, 99% {:.1} ms, {} times",
+        part(0.5),
+        part(0.95),
+        part(0.99),
+        times.len()
+    );
+}
+
+#[test]
+#[ignore = "takes its time and checks nothing, start it by hand"]
+fn measures_what_the_window_does_all_the_time() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let long =
+            (0..60).map(|it| format!("tool cargo test {it}\nsay part {it} of the answer with `code`\n"));
+        let long: String = long.collect();
+        let threads = start(&mut window, (0..10).map(|it| format!("{long}say the end of {it}")));
+        window.until(|app| ended(app, TurnState::Finished) == threads.len());
+        window.settle();
+
+        // From the press until the conversation is there, with the way to the daemon and back.
+        let mut switch = |index: usize| {
+            let index = index % threads.len();
+            let end = format!("the end of {index}");
+            let start = Instant::now();
+            window.rt.state.open(threads[index]);
+            while !window.rt.elements().iter().any(|it| it.text.as_deref() == Some(end.as_str())) {
+                window.frame();
+            }
+            start.elapsed()
+        };
+        print("another thread", (0..200).map(&mut switch).collect());
+
+        keys(&mut window, "a key");
+
+        let longer = start(&mut window, std::iter::once(format!("{}say the end", long.repeat(10)))).len();
+        let all = threads.len() + longer;
+        window.until(|app| ended(app, TurnState::Finished) == all);
+        window.until_shown("the end");
+        keys(&mut window, "a key in a conversation ten times as long");
+        window.rt.state.new_thread(None);
+        window.settle();
+
+        // The window shows one of them while all of them write.
+        let words = "word ".repeat(300);
+        start(&mut window, asking(&format!("slowly {words}")));
+        window.until(|app| app.state.requests.len() == THREADS);
+        allow_all(&window.rt.state);
+        let mut frames = Vec::new();
+        while ended(&window.rt.state, TurnState::Finished) < all + THREADS {
+            let start = Instant::now();
+            window.frame();
+            frames.push(start.elapsed());
+            // As often as a screen shows one.
+            std::thread::sleep(Duration::from_secs_f64(1.0 / 60.0).saturating_sub(start.elapsed()));
+        }
+        print("a frame while eight threads write", frames);
+    });
+
+    for (what, changes) in [("a small one", patch(1, 200)), ("one of 20,000 lines", patch(1, 20_000))] {
+        let mut window = Window::new(|app| *app = scene("changes"));
+        window.settle();
+        window.rt.state.review.show(Some(Changes { patch: changes, cut: false }));
+        window.command('b');
+        window.settle();
+        let mut scroll = |_| {
+            let start = Instant::now();
+            window.rt.wheel(900.0, 500.0, -240.0);
+            window.frame();
+            start.elapsed()
+        };
+        print(&format!("scrolling in changes, {what}"), (0..300).map(&mut scroll).collect());
+    }
+}

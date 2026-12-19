@@ -2,9 +2,10 @@
 //! without using up a plan. Each line of a message is a step:
 //!
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
-//! `fail <error>`, `crash`. Any other line is repeated as the answer.
+//! `slowly <text>` (100 words a second), `fail <error>`, `crash`. Any other line is repeated as the answer.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use crucible_proto::{
@@ -152,7 +153,11 @@ impl Actor {
                 Some(Call::Send(Prompt { text, images })) => {
                     self.emit(ProviderEvent::Working).await;
                     for image in images {
-                        self.say(&format!("sees {}, {} bytes", image.media, image.data.0.len())).await;
+                        self.say(
+                            &format!("sees {}, {} bytes", image.media, image.data.0.len()),
+                            Duration::ZERO,
+                        )
+                        .await;
                     }
                     let how = match self.turn(&text).await {
                         Ok(()) => Ended::Finished,
@@ -216,7 +221,8 @@ impl Actor {
                 "ignore" => self.ignores_stops = true,
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
                 "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),
-                _ => self.say(line.strip_prefix("say ").unwrap_or(line)).await,
+                "slowly" => self.say(rest, Duration::from_millis(10)).await,
+                _ => self.say(line.strip_prefix("say ").unwrap_or(line), Duration::ZERO).await,
             }
         }
         Ok(())
@@ -227,11 +233,14 @@ impl Actor {
         self.emit(ProviderEvent::Background(self.background.clone())).await;
     }
 
-    async fn say(&self, text: &str) {
+    async fn say(&self, text: &str, pause: Duration) {
         let id = ItemId::new();
         self.emit(ProviderEvent::Item { id, kind: ItemKind::Text { text: String::new() } }).await;
         for word in text.split_inclusive(' ') {
             self.emit(ProviderEvent::Append { id, text: word.into() }).await;
+            if !pause.is_zero() {
+                tokio::time::sleep(pause).await;
+            }
         }
     }
 

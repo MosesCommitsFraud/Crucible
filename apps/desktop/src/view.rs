@@ -5,11 +5,11 @@ use crucible_diff::review;
 use crucible_kit::{Look, Texts, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Cursor, Cx, El, Spring, SystemMaterial, col, icon, row, spacer, text};
+use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
-use crate::{composer, palette, sidebar};
+use crate::{composer, palette, settings, sidebar};
 
 const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
 
@@ -19,8 +19,9 @@ const REVIEW: crucible_diff::Access<App> =
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
     let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
-    let look =
-        Look { theme: Rc::new(Theme::monochrome(cx.system_dark(), glass)), texts: Texts::of(cx.locale()) };
+    cx.zoom(app.settings.zoom());
+    let theme = Theme::monochrome(app.settings.dark(cx.system_dark()), glass);
+    let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();
 
@@ -30,9 +31,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.sidebar { 0.0 } else { lights }))
+        .child(header(app, &look, if app.spread() { 0.0 } else { lights }))
         .child(main(app, &look, &mut layer));
-    let room = cx.window_size().0 - if app.sidebar { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
+    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
     let card = col()
         .key("card")
         .grow(1.0)
@@ -42,14 +43,18 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .radius(size::CARD_RADIUS)
         .clip_rounded(size::CARD_RADIUS)
         .fill(look.theme.card)
-        .child(if app.reviewing && app.open.is_some() { beside(app, &look, chat, room) } else { chat });
+        .child(match app.page {
+            Some(page) => settings::page(app, page, &look),
+            None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room),
+            None => chat,
+        });
     palette::palette(app, &look, &mut layer);
     let window = row()
         .key("window")
         .w_full()
         .h_full()
         .fill(look.theme.frame)
-        .motion(Spring::new(0.22, 0.0))
+        .motion(app.settings.motion())
         .child(sidebar::sidebar(app, &look, lights, &mut layer))
         .child(
             row()
@@ -133,7 +138,7 @@ fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let dock = col()
         .key("dock")
         .w_full()
-        .max_w(size::CHAT)
+        .max_w(look.chat)
         .gap(8.0)
         .children(requests.take(1).map(|it| request(&app.chat, it, look, CHAT, App::answer)))
         .children(app.untrusted().map(|it| trust(it, look)))

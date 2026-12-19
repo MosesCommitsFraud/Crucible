@@ -10,6 +10,7 @@ mod memory;
 mod overview;
 mod palette;
 mod picker;
+mod settings;
 mod sidebar;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,7 @@ mod view;
 
 use crucible_client::{Profile, launch};
 use crucible_theme::fonts;
-use rune::{App as Window, AppSpec, Chrome, KeyEvent, Tx};
+use rune::{App as Window, AppSpec, Chrome, Key, KeyEvent, Tx};
 
 use app::App;
 use link::Link;
@@ -49,6 +50,16 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.new_thread(None);
     } else if key.is_command('d') && app.open.is_some() {
         app.toggle_review();
+    } else if key.is_command(',') {
+        app.toggle_settings();
+    } else if key.is_command('+') || key.is_command('=') {
+        app.settings.resize(true);
+    } else if key.is_command('-') {
+        app.settings.resize(false);
+    } else if key.is_command('0') {
+        app.settings.size = 100;
+    } else if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
+        app.page = None;
     } else if key.is_command('k') {
         app.toggle_palette(tx);
     } else {
@@ -63,11 +74,12 @@ fn main() {
     window
         .on_ready(move |_| {
             let news = handle.clone();
-            handle.update(move |app, _| {
+            handle.update(move |app, tx| {
                 let link = Profile::from_environment().and_then(|profile| {
                     if let Err(error) = app.remember(profile.data()) {
                         app.problem = Some(format!("{error:#}"));
                     }
+                    tx.set_color_scheme(app.settings.scheme());
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
                 match link {

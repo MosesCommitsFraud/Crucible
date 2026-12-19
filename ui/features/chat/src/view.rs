@@ -25,7 +25,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
             .px(24.0)
             .pb(24.0)
             .justify_center()
-            .child(col().w_full().max_w(size::CHAT).shrink().gap(6.0).children(after))
+            .child(col().w_full().max_w(look.chat).shrink().gap(6.0).children(after))
     });
     col()
         .key("transcript")
@@ -53,7 +53,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
                     .pt(space.0)
                     .pb(space.1 + last)
                     .justify_center()
-                    .child(content.w_full().max_w(size::CHAT).shrink())
+                    .child(content.w_full().max_w(look.chat).shrink())
             },
         ))
         .children(after)
@@ -86,7 +86,7 @@ impl<S: 'static> Rows<'_, S> {
         let Some(Item { kind: ItemKind::User { text: said }, .. }) = self.chat.item(id) else { return col() };
         let theme = &self.look.theme;
         let bubble = col()
-            .max_w(size::CHAT * 0.85)
+            .max_w(self.look.chat * 0.85)
             .shrink()
             .px(14.0)
             .py(9.0)

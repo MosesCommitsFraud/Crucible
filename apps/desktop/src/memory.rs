@@ -10,6 +10,7 @@ use crucible_proto::{ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::overview::Grouping;
+use crate::settings::Settings;
 
 const FILE: &str = "window.json";
 /// How long something typed may stay unsaved.
@@ -28,6 +29,7 @@ pub struct Kept {
     pub reviewing: bool,
     pub workspace: Option<f32>,
     pub split: bool,
+    pub settings: Settings,
 }
 
 pub struct Memory {

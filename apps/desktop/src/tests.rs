@@ -16,6 +16,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use crate::app::{App, Connection, clock};
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
+use crate::settings::{Brightness, Settings};
 use crate::{demo, window};
 
 const SIZE: (f32, f32) = (1280.0, 820.0);
@@ -94,7 +95,17 @@ impl Window {
 
     fn click(&mut self, path: &str) {
         let [x, y, width, height] = self.rect(path, |it| it.path.ends_with(path));
-        let (x, y) = (x + width / 2.0, y + height / 2.0);
+        self.press_at(x + width / 2.0, y + height / 2.0);
+    }
+
+    /// Until nothing moves any more.
+    fn settle(&mut self) {
+        for _ in 0..60 {
+            self.frame();
+        }
+    }
+
+    fn press_at(&mut self, x: f32, y: f32) {
         self.rt.pointer_move(x, y);
         self.rt.pointer_down(x, y);
         self.rt.pointer_up(x, y);
@@ -668,4 +679,47 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
     assert!(!window.rt.state.reviewing);
     window.command('d');
     assert!(window.rt.state.reviewing);
+}
+
+#[test]
+fn settings_take_effect_at_once_and_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        app.remember(dir.path()).unwrap();
+    });
+    let dock = |window: &Window| window.rect("dock", |it| it.path.ends_with("/dock-place/dock"))[2];
+    assert_eq!(dock(&window), 736.0);
+    window.command(',');
+    assert!(window.shows("System"));
+    for (setting, choice) in [("brightness", 1), ("chat-width", 1), ("motion", 1), ("grouping", 1)] {
+        let [x, y, width, height] =
+            window.rect(setting, |it| it.path.ends_with(&format!("/{setting}/choice")));
+        let segments = if setting == "brightness" { 3.0 } else { 2.0 };
+        window.press_at(x + width / segments * (choice as f32 + 0.5), y + height / 2.0);
+    }
+    let settings = window.rt.state.settings;
+    assert_eq!(settings, Settings { brightness: Brightness::Light, size: 100, wide: true, lively: true });
+    assert!(!settings.dark(true));
+    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+
+    // What lies on top closes first.
+    window.command('k');
+    window.press(Key::Escape);
+    assert!(window.rt.state.palette.is_none() && window.rt.state.page.is_some());
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(window.rt.state.page, None);
+    assert!(dock(&window) > 736.0);
+    // Larger, until there is no larger size.
+    for _ in 0..5 {
+        window.command('+');
+    }
+    assert_eq!(window.rt.state.settings.size, 125);
+    window.rt.state.save();
+
+    let mut next = App::new();
+    next.remember(dir.path()).unwrap();
+    assert_eq!(next.settings, window.rt.state.settings);
+    assert_eq!(next.list.grouping, Grouping::Status);
 }

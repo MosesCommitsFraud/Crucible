@@ -1,0 +1,10 @@
+# External tools outside Cargo. Scripts, packaging and CI read their versions from here.
+#
+# [[tool]]
+# name = "example"
+# version = "1.2.3"
+# source = "https://…"
+#   [[tool.artifact]]
+#   platform = "x86_64-unknown-linux-gnu"
+#   url = "https://…"
+#   sha256 = "…"

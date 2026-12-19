@@ -1,0 +1,224 @@
+//! Rules for dependencies: versions live in one place, Git pins are complete and agree, downloads have
+//! hashes, actions are pinned, and nothing outside the interface reaches Rune.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use anyhow::Result;
+use serde::Deserialize;
+use toml::{Table, Value};
+
+use crate::{output, report, root};
+
+/// Only packages below these folders may depend on Rune.
+const INTERFACE: [&str; 2] = ["apps/desktop", "ui"];
+
+pub fn verify() -> Result<()> {
+    let root = root();
+    let mut problems = Vec::new();
+    let metadata: Metadata =
+        serde_json::from_str(&output(&root, "cargo", &["metadata", "--locked", "--format-version", "1"])?)?;
+
+    let manifest: Table = fs::read_to_string(root.join("Cargo.toml"))?.parse()?;
+    problems.extend(git_pins(&manifest));
+    for package in metadata.members() {
+        let manifest: Table = fs::read_to_string(&package.manifest_path)?.parse()?;
+        problems.extend(own_versions(&package.name, &manifest));
+    }
+    problems.extend(metadata.interface_leaks(&root));
+    problems.extend(tools(&fs::read_to_string(root.join("tools/versions.toml"))?.parse()?));
+    if let Ok(workflows) = fs::read_dir(root.join(".github/workflows")) {
+        for file in workflows.flatten() {
+            let text = fs::read_to_string(file.path())?;
+            problems.extend(actions(&file.file_name().to_string_lossy(), &text));
+        }
+    }
+    report("dependencies", &problems)
+}
+
+fn is_hex(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Every Git dependency names a full commit, and one repository is used at one commit.
+fn git_pins(manifest: &Table) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut revisions: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let workspace = manifest.get("workspace").and_then(|it| it.get("dependencies"));
+    let patches = manifest.get("patch").and_then(Value::as_table).into_iter().flat_map(Table::values);
+    for (name, dependency) in workspace.into_iter().chain(patches).filter_map(Value::as_table).flatten() {
+        let Some(url) = dependency.get("git").and_then(Value::as_str) else { continue };
+        match dependency.get("rev").and_then(Value::as_str) {
+            Some(rev) if is_hex(rev, 40) => {
+                revisions.entry(url).or_default().insert(rev);
+            }
+            _ => problems.push(format!("{name}: Git dependency without a full commit in `rev`")),
+        }
+    }
+    for (url, revisions) in revisions {
+        if revisions.len() > 1 {
+            problems.push(format!("{url}: used at {} different commits", revisions.len()));
+        }
+    }
+    problems
+}
+
+/// Members inherit every external version from the workspace.
+fn own_versions(package: &str, manifest: &Table) -> Vec<String> {
+    const KINDS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+    let targets = manifest.get("target").and_then(Value::as_table).into_iter().flat_map(Table::values);
+    let tables = targets.filter_map(Value::as_table).chain([manifest]);
+    tables
+        .flat_map(|table| KINDS.iter().filter_map(|kind| table.get(*kind)?.as_table()))
+        .flatten()
+        .filter(|(_, value)| value.get("workspace").and_then(Value::as_bool) != Some(true))
+        .map(|(name, _)| format!("{package}: `{name}` does not use `workspace = true`"))
+        .collect()
+}
+
+fn tools(versions: &Table) -> Vec<String> {
+    let mut problems = Vec::new();
+    for tool in versions.get("tool").and_then(Value::as_array).into_iter().flatten() {
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or("unnamed tool");
+        if tool.get("version").and_then(Value::as_str).is_none() {
+            problems.push(format!("{name}: no version"));
+        }
+        for artifact in tool.get("artifact").and_then(Value::as_array).into_iter().flatten() {
+            let hash = artifact.get("sha256").and_then(Value::as_str).unwrap_or_default();
+            if !is_hex(hash, 64) {
+                let platform = artifact.get("platform").and_then(Value::as_str).unwrap_or("unknown platform");
+                problems.push(format!("{name} for {platform}: no valid sha256"));
+            }
+        }
+    }
+    problems
+}
+
+/// Actions are pinned to a commit and name the release in a comment.
+fn actions(file: &str, workflow: &str) -> Vec<String> {
+    workflow
+        .lines()
+        .filter_map(|line| line.trim().trim_start_matches("- ").strip_prefix("uses:"))
+        .map(str::trim)
+        .filter(|action| !action.starts_with("./"))
+        .filter(|action| {
+            let (reference, release) = action.split_once(" #").unwrap_or((action, ""));
+            let pinned = reference.trim().rsplit_once('@').is_some_and(|(_, commit)| is_hex(commit, 40));
+            !pinned || release.trim().is_empty()
+        })
+        .map(|action| format!("{file}: `{action}` is not pinned to a commit with its release as a comment"))
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+    workspace_members: BTreeSet<String>,
+    resolve: Resolve,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    id: String,
+    name: String,
+    manifest_path: String,
+    source: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Resolve {
+    nodes: Vec<Node>,
+}
+
+#[derive(Deserialize)]
+struct Node {
+    id: String,
+    dependencies: Vec<String>,
+}
+
+impl Metadata {
+    fn members(&self) -> impl Iterator<Item = &Package> {
+        self.packages.iter().filter(|package| self.workspace_members.contains(&package.id))
+    }
+
+    /// Packages outside the interface whose dependencies reach the Rune repository.
+    fn interface_leaks(&self, root: &Path) -> Vec<String> {
+        let edges: BTreeMap<&str, &[String]> =
+            self.resolve.nodes.iter().map(|node| (node.id.as_str(), node.dependencies.as_slice())).collect();
+        let rune: BTreeSet<&str> = self
+            .packages
+            .iter()
+            .filter(|package| {
+                package.source.as_deref().is_some_and(|it| it.contains("github.com/anomalyco/rune"))
+            })
+            .map(|package| package.id.as_str())
+            .collect();
+        self.members()
+            .filter(|package| {
+                let path = Path::new(&package.manifest_path);
+                !INTERFACE.iter().any(|folder| path.starts_with(root.join(folder)))
+            })
+            .filter(|package| {
+                let mut seen = BTreeSet::new();
+                let mut open = vec![package.id.as_str()];
+                while let Some(id) = open.pop() {
+                    if rune.contains(id) {
+                        return true;
+                    }
+                    if seen.insert(id) {
+                        open.extend(edges.get(id).copied().unwrap_or_default().iter().map(String::as_str));
+                    }
+                }
+                false
+            })
+            .map(|package| format!("{}: depends on Rune outside the interface", package.name))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn git_pins_must_be_complete_and_agree() {
+        let manifest = |x: &str, y: &str| -> Table {
+            format!(
+                "[workspace.dependencies]\nx = {{ git = 'u', rev = '{x}' }}\n[patch.crates-io]\ny = {{ git = 'u', rev = '{y}' }}"
+            )
+            .parse()
+            .unwrap()
+        };
+        assert!(git_pins(&manifest(A, A)).is_empty());
+        assert_eq!(git_pins(&manifest(A, B)).len(), 1);
+        assert_eq!(git_pins(&manifest(A, "abc123")).len(), 1);
+    }
+
+    #[test]
+    fn members_may_not_name_versions() {
+        let manifest: Table =
+            "[dependencies]\na.workspace = true\nb = '1'\n[target.'cfg(unix)'.dependencies]\nc = '2'"
+                .parse()
+                .unwrap();
+        assert_eq!(own_versions("p", &manifest).len(), 2);
+    }
+
+    #[test]
+    fn actions_need_a_commit_and_its_release() {
+        let file = format!("- uses: a/b@{A} # v1.2.3\n- uses: ./local\n- uses: a/b@v1\n  uses: a/b@{A}\n");
+        assert_eq!(actions("ci.yml", &file).len(), 2);
+    }
+
+    #[test]
+    fn downloads_need_a_hash() {
+        let versions: Table =
+            "[[tool]]\nname = 'x'\nversion = '1'\n[[tool.artifact]]\nplatform = 'p'\nsha256 = 'nope'"
+                .parse()
+                .unwrap();
+        assert_eq!(tools(&versions).len(), 1);
+    }
+}

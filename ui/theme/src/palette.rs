@@ -143,6 +143,11 @@ const fn rgb(hex: u32) -> Rgb {
 }
 
 impl Rgb {
+    pub fn bytes(self) -> [u8; 3] {
+        let [_, r, g, b] = self.0.to_be_bytes();
+        [r, g, b]
+    }
+
     pub fn color(self) -> Color {
         Color::srgb(self.0)
     }
@@ -228,6 +233,46 @@ pub(crate) const SIGNALS: Both<Signals> = Both {
         frame_error: rgb(0x9e1f15),
         frame_attention: rgb(0x744c00),
     },
+};
+
+/// The 16 colours programs in a terminal ask for by number: eight, and then each of them brighter.
+pub(crate) const TERMINAL: Both<[Rgb; 16]> = Both {
+    dark: [
+        rgb(0x3a3a3a),
+        rgb(0xff6b78),
+        rgb(0x5ecc71),
+        rgb(0xe0b060),
+        rgb(0x6aa6ff),
+        rgb(0xd568ea),
+        rgb(0x68cdf2),
+        rgb(0xc8c8c8),
+        rgb(0x949494),
+        rgb(0xff8a94),
+        rgb(0x86dd94),
+        rgb(0xf0c67e),
+        rgb(0x93bfff),
+        rgb(0xe39af2),
+        rgb(0x97dff7),
+        rgb(0xffffff),
+    ],
+    light: [
+        rgb(0x1f1f1f),
+        rgb(0xb3261a),
+        rgb(0x106a2b),
+        rgb(0x865800),
+        rgb(0x1f4fb8),
+        rgb(0x912ba7),
+        rgb(0x0b5267),
+        rgb(0x6b6b6b),
+        rgb(0x5c5c5c),
+        rgb(0xc9372c),
+        rgb(0x187a38),
+        rgb(0x8f4e17),
+        rgb(0x3567d6),
+        rgb(0xa83bc0),
+        rgb(0x136a85),
+        rgb(0x6e6e6e),
+    ],
 };
 
 pub(crate) const MONOCHROME: Both<Colors> = Both {
@@ -434,6 +479,20 @@ mod tests {
                 for role in Role::ALL {
                     let contrast = theme.colors(dark).contrast(role);
                     assert!(contrast.is_none_or(|it| it >= LEGIBLE), "{theme:?} {role:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_in_a_terminal_can_be_read() {
+        for theme in Named::ALL {
+            for dark in [true, false] {
+                let (card, ink) =
+                    (theme.colors(dark).card, if dark { TERMINAL.dark } else { TERMINAL.light });
+                // Black on a dark screen is for what is behind text.
+                for (number, color) in ink.into_iter().enumerate().skip(usize::from(dark)) {
+                    assert!(color.contrast(card) >= LEGIBLE, "{theme:?} dark: {dark}, {number}");
                 }
             }
         }

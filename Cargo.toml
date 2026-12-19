@@ -29,6 +29,7 @@ crucibled = { path = "apps/daemon" }
 crucible-pty = { path = "crates/pty" }
 crucible-store = { path = "crates/store" }
 crucible-term = { path = "crates/term" }
+crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
 fs4 = "1.1"
 log = { version = "0.4", features = ["std"] }

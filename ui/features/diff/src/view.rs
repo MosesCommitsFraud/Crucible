@@ -23,7 +23,6 @@ pub struct Access<S> {
     pub choose: fn(&mut S, Source),
     /// Lines that differ only in spaces should be shown, or no longer.
     pub ignore_space: fn(&mut S, bool),
-    pub close: fn(&mut S),
     /// Whether files may go back right now.
     pub can_discard: fn(&S) -> bool,
     /// The files at these paths should be as they were before the changes shown, or only a section of the one
@@ -43,7 +42,7 @@ impl<S> Copy for Access<S> {}
 
 /// All changes below a bar with what can be done about them.
 pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
-    let Access { close, send, .. } = access;
+    let Access { send, .. } = access;
     let (theme, texts) = (&look.theme, look.texts);
     let review = (access.read)(state);
     let split = review.is_split();
@@ -71,11 +70,6 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .key("split")
                 .a11y_selected(split)
                 .on_press(move |state: &mut S| (access.write)(state).set_split(!split)),
-        )
-        .child(
-            icon_button(look, &icons::X, texts.close)
-                .key("close")
-                .on_press(move |state: &mut S| close(state)),
         );
     let note = |words: &'static str| {
         col()

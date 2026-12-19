@@ -10,7 +10,9 @@ use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
 use crate::reason::said;
-use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, themes, worktree};
+use crate::{
+    commit, composer, info, palette, restore, settings, sidebar, storage, terminals, themes, worktree,
+};
 
 const CHAT: Access<App> = Access {
     read: |app| &app.chat,
@@ -24,7 +26,6 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     write: |app| &mut app.review,
     choose: App::choose_changes,
     ignore_space: App::ignore_space,
-    close: App::toggle_review,
     can_discard: App::can_discard,
     discard: App::discard,
     send: App::send_comments,
@@ -99,14 +100,15 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
 /// The chat with the changes next to it, or over it if there is no room for both.
 fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> El {
-    let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
-    let changes =
-        col().w_full().h_full().fill(look.theme.card).child(changes).children(commit::bar(app, look));
+    let changes = terminals::beside(app, look, || {
+        let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
+        col().w_full().grow(1.0).min_h(0.0).child(changes).children(commit::bar(app, look))
+    });
     SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)
         .overlay_below(2.0 * size::PANE_MIN)
-        .on_overlay_dismiss(App::toggle_review)
+        .on_overlay_dismiss(App::close_beside)
         .divider_color(look.theme.line)
         .label(look.texts.resize)
         .on_change(move |app: &mut App, ratio| app.workspace = (1.0 - ratio) * room)
@@ -157,7 +159,7 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
         .label(format!("{} +{added} −{removed}", look.texts.changes))
         .help(look.texts.toggle_changes)
         .focusable(true)
-        .on_press(App::toggle_review)
+        .on_press(App::toggle_changes)
         .children(counts(look, added, removed).filter(|_| counted))
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }

@@ -195,6 +195,12 @@ texts! {
     next_hit: "Nächster Treffer", "Next match";
     changes_source: "Welche Änderungen", "Which changes";
     turn_not_kept: "Zu diesem Turn ist kein Anfangsstand gesichert.", "The state before this turn was not kept.";
+    terminal: "Terminal", "Terminal";
+    new_terminal: "Neues Terminal", "New terminal";
+    toggle_terminal: "Terminal ein- oder ausblenden", "Show or hide the terminal";
+    terminal_ended: "Das Programm hat sich gleich wieder beendet", "The program ended right away";
+    to_the_agent: "In die Nachricht", "Add to the message";
+    to_the_end: "Zum Ende", "To the end";
     toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";
     changes_loading: "Änderungen werden gelesen", "Reading the changes";
     no_changes: "Keine Änderungen", "No changes";

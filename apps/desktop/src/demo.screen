@@ -1,0 +1,31 @@
+\e[1;32m➜\e[0m \e[36mpufferung\e[0m git:(\e[31mfix/logger-flush\e[0m) cargo test
+\e[1;32m   Compiling\e[0m logger v0.3.1
+\e[1;33mwarning\e[0m\e[1m: unused variable: `rest`\e[0m
+  \e[1;34m-->\e[0m src/log/writer.rs:41:13
+   \e[1;34m|\e[0m
+\e[1;34m41\e[0m \e[1;34m|\e[0m         let rest = self.buffer.len();
+   \e[1;34m|\e[0m             \e[1;33m^^^^\e[0m \e[33mhelp: prefix it with an underscore\e[0m
+
+\e[1;32m    Finished\e[0m `test` profile in 2.14s
+\e[1;32m     Running\e[0m unittests src/lib.rs
+
+running 4 tests
+test log::tests::keeps_the_last_line ... \e[32mok\e[0m
+test log::tests::writes_umlauts_äöü_日本 ... \e[32mok\e[0m
+test log::tests::flushes_on_exit ... \e[31mFAILED\e[0m
+test log::tests::rotates ... \e[32mok\e[0m
+
+\e[4mfailures:\e[0m
+    log::tests::flushes_on_exit
+
+┌──────────────┬────────┐
+│ \e[1mTest\e[0m         │ \e[1mZeit\e[0m   │
+├──────────────┼────────┤
+│ keeps        │ \e[2m0.01 s\e[0m │
+│ flushes      │ \e[2m0.34 s\e[0m │
+└──────────────┴────────┘
+╭──────╮ ┏━━━┳━━┓ ╔══╗
+│ rund │ ┃   ┃  ┃ ║  ║
+╰──────╯ ┗━━━┻━━┛ ╚══╝
+\e[41m \e[42m \e[43m \e[44m \e[45m \e[46m \e[47m \e[0m \e[7m 3 passed, 1 failed \e[0m \e[38;5;208m▇▆▅▃\e[0m \e[38;2;120;160;255m████\e[0m
+\e[1;32m➜\e[0m \e[36mpufferung\e[0m git:(\e[31mfix/logger-flush\e[0m) 

@@ -160,6 +160,8 @@ pub const SCENES: &[Scene] = &[
         app.review.set_split(true);
         (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
     }),
+    ("terminal", |app| terminal(app, false)),
+    ("terminal-ended", |app| terminal(app, true)),
     ("settings", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
@@ -292,6 +294,7 @@ fn outgoing(signed: bool) -> Outgoing {
 }
 
 const CHANGES: &str = include_str!("demo.patch");
+const SCREEN: &str = include_str!("demo.screen");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
 
@@ -458,6 +461,25 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         error: None,
         on_its_own: false,
     }
+}
+
+fn terminal(app: &mut App, ended: bool) {
+    conversation(app, TurnState::Finished);
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+    let place = TerminalPlace::Thread { thread: app.open.expect("just opened") };
+    let one = |title: &str, ended: bool| Terminal {
+        id: TerminalId::new(),
+        place,
+        title: title.into(),
+        ended,
+        code: ended.then_some(127),
+    };
+    app.terminals = vec![one("cargo test", ended), one("", false)];
+    let pane = crucible_terminal::Pane::default();
+    let output = SCREEN.replace("\\e", "\x1b").replace('\n', "\r\n").trim_end().to_owned();
+    pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output: output.into_bytes() });
+    let shown = app.terminals[0].id;
+    (app.reviewing, app.tab, app.pane) = (true, Some(shown), Some((shown, pane)));
 }
 
 fn conversation(app: &mut App, state: TurnState) {

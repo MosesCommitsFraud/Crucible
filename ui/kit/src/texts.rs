@@ -262,6 +262,7 @@ texts! {
     discard: "Verwerfen", "Discard";
 
     info: "Infos zum Thread", "About this thread";
+    in_background: "Im Hintergrund", "In the background";
     subagents: "Subagenten", "Subagents";
     context: "Kontext", "Context";
     of: "von", "of";

@@ -404,6 +404,27 @@ fn an_agent_that_goes_on_by_itself_has_a_turn_of_its_own() {
 }
 
 #[test]
+fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
+    let mut world = World::new();
+    let tasks = vec![Background { id: "b1".into(), title: "npm run dev".into() }];
+    world.report(ProviderEvent::Background(tasks.clone()));
+    assert_eq!(world.record().background, tasks);
+    assert_eq!(world.report(ProviderEvent::Background(tasks.clone())), Decision::default());
+
+    let (thread, id) = (world.thread, String::from("b1"));
+    let stop = world.run(Command::StopBackground { thread, id: id.clone() });
+    assert_eq!(stop.effects, [Effect::StopBackground { thread, id }]);
+    let unknown = Command::StopBackground { thread, id: "b2".into() };
+    assert_eq!(world.input(Input::Command(unknown)).unwrap_err().reason, Some(Reason::NothingRuns));
+
+    world.report(ProviderEvent::Exited { error: None });
+    assert!(world.record().background.is_empty());
+    world.report(ProviderEvent::Background(tasks));
+    world.input(Input::Recover).unwrap();
+    assert!(world.record().background.is_empty());
+}
+
+#[test]
 fn the_user_decides_when_crucible_tidies_up() {
     let mut world = World::new();
     let thread = world.thread;

@@ -51,6 +51,10 @@ pub trait Session: Send {
     /// Answers the request with the provider's id `native`.
     fn answer(&mut self, native: &str, answer: &Answer) -> Result<()>;
     fn interrupt(&mut self) -> Result<()>;
+    /// Ends something in the background, by the id it was reported with.
+    fn stop_background(&mut self, _id: &str) -> Result<()> {
+        Ok(())
+    }
     /// Whether something the agent started goes on without a turn, such as a command in the background. It would
     /// end together with the session.
     fn busy(&self) -> bool {

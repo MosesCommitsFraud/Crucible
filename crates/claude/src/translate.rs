@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, ProviderEvent};
 use crucible_proto::{
-    Answer, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass,
-    ToolState, TurnId, Usage,
+    Answer, Background, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool,
+    ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -162,9 +162,17 @@ impl Translator {
             }
             // Always the whole list of what is under way.
             "background_tasks_changed" => {
-                let mut tasks = line["tasks"].as_array().into_iter().flatten();
+                let tasks = line["tasks"].as_array().into_iter().flatten();
                 // Ambient ones never end, and those on another computer do not need this process.
-                self.background = tasks.any(|it| it["ambient"] != true && it["off_host"] != true);
+                let tasks = tasks.filter(|it| it["ambient"] != true && it["off_host"] != true);
+                let tasks: Vec<Background> = tasks
+                    .map(|it| Background {
+                        id: text(&it["task_id"]).into(),
+                        title: text(&it["description"]).lines().next().unwrap_or_default().into(),
+                    })
+                    .collect();
+                self.background = !tasks.is_empty();
+                step.events.push(ProviderEvent::Background(tasks));
             }
             "compact_boundary" => step.events.push(notice("The conversation was compacted.")),
             _ => {}

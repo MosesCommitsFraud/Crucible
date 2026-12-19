@@ -92,6 +92,10 @@ impl Dialect for Translator {
         vec![Translator::interrupt(self, &id())]
     }
 
+    fn stop_background(&mut self, task: &str) -> Vec<String> {
+        vec![protocol::stop_task(&id(), task)]
+    }
+
     fn read(&mut self, line: &str) -> Step {
         Translator::read(self, line)
     }

@@ -112,6 +112,9 @@ pub struct Thread {
     /// Messages waiting for the running turn to end.
     #[serde(default)]
     pub queue: Vec<Queued>,
+    /// What the agent started and goes on without a turn. It ends with the session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background: Vec<Background>,
     /// The provider's own session, to resume it.
     #[serde(default)]
     pub native: Option<String>,
@@ -120,6 +123,14 @@ pub struct Thread {
     pub generation: u64,
     pub created: Time,
     pub updated: Time,
+}
+
+/// A command or an agent in the background.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Background {
+    /// The provider's name for it.
+    pub id: String,
+    pub title: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -416,6 +427,11 @@ pub enum Command {
     },
     Stop {
         thread: ThreadId,
+    },
+    /// Ends one thing in the background. The turn goes on.
+    StopBackground {
+        thread: ThreadId,
+        id: String,
     },
     Rename {
         thread: ThreadId,

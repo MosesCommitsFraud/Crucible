@@ -716,12 +716,10 @@ impl Worker {
                     }),
                 )
             }
-            Effect::Close { thread } => {
-                if let Some(mut open) = self.sessions.remove(&thread) {
-                    open.session.kill();
-                }
-                return;
+            Effect::StopBackground { thread, id } => {
+                (thread, self.existing(thread, |session| session.stop_background(&id)))
             }
+            Effect::Close { thread } => return self.close(thread),
         };
         self.check(thread, result);
     }
@@ -769,6 +767,14 @@ impl Worker {
         self.check(thread, result);
     }
 
+    /// Ends a session on purpose, and with it what it had started.
+    fn close(&mut self, thread: ThreadId) {
+        if let Some(mut open) = self.sessions.remove(&thread) {
+            open.session.kill();
+            self.report(thread, ProviderEvent::Background(Vec::new()));
+        }
+    }
+
     /// Ends the session and its turn if something could not be handed over.
     fn check(&mut self, thread: ThreadId, result: Result<()>) {
         let Err(error) = result else { return };
@@ -807,9 +813,7 @@ impl Worker {
         let held = self.placing.clone().try_lock_owned();
         let held = held.map_err(|_| Failure::from(Reason::Placing))?;
         for user in &users {
-            if let Some(mut open) = self.sessions.remove(user) {
-                open.session.kill();
-            }
+            self.close(*user);
         }
         let keeping = users.iter().filter_map(|it| self.keeping.get(it).cloned()).collect();
         Ok((worktree, held, keeping))
@@ -897,14 +901,12 @@ impl Worker {
             effort: thread.effort.clone(),
             mode: thread.mode,
         };
-        if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec))
-            && let Some(mut open) = self.sessions.remove(&id)
-        {
-            open.session.kill();
+        let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
+        if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
+            self.close(id);
         }
         if !self.sessions.contains_key(&id) {
-            let provider: Arc<dyn Provider> =
-                self.providers.get(&thread.account).cloned().context("this account is not available")?;
+            let provider = provider.context("this account is not available")?;
             self.instances += 1;
             let instance = self.instances;
             let (events, reports) = mpsc::channel(256);

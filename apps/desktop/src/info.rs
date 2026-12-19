@@ -3,7 +3,7 @@
 
 use crucible_chat::{Agent, Mark, Todo};
 use crucible_kit::{Look, Texts, counts, icon_button, working};
-use crucible_proto::{Context, ToolState};
+use crucible_proto::{Background, Context, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
@@ -47,6 +47,7 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 fn sections(app: &App, look: &Look) -> El {
     let todos = app.chat.todos();
     let agents = app.chat.agents(app.now);
+    let background = app.thread().map_or(&[][..], |it| &it.background);
     let parts = [
         Some(place(app, look).key("place")),
         (!todos.is_empty()).then(|| {
@@ -60,6 +61,11 @@ fn sections(app: &App, look: &Look) -> El {
             let count = agents.len().to_string();
             let lines = agents.iter().map(|it| agent(it, look));
             section(look.texts.subagents, &count, look).key("agents").children(lines)
+        }),
+        (!background.is_empty()).then(|| {
+            let count = background.len().to_string();
+            let lines = background.iter().map(|it| going_on(it, look));
+            section(look.texts.in_background, &count, look).key("background").children(lines)
         }),
         app.chat.context().map(|it| context(it, look).key("context")),
     ];
@@ -213,6 +219,41 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
                 .child(said)
                 .children(step.map(|it| muted(it).key("step").truncate())),
         )
+}
+
+/// Something in the background, which can be ended on its own.
+fn going_on(task: &Background, look: &Look) -> El {
+    let theme = &look.theme;
+    let id = task.id.clone();
+    let stop = row()
+        .key("stop")
+        .size(20.0, 20.0)
+        .center()
+        .radius(4.0)
+        .hover(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {}", look.texts.stop, task.title))
+        .help(look.texts.stop)
+        .focusable(true)
+        .child(icon(&icons::X, 14.0).color(theme.muted).a11y_hidden())
+        .on_press(move |app: &mut App| app.stop_background(id.clone()));
+    row()
+        .key(task.id.clone())
+        .w_full()
+        .gap(8.0)
+        .role("listitem")
+        .child(row().key("mark").size(size::ICON, 20.0).center().child(working(look, theme.text)))
+        .child(
+            text(task.title.clone())
+                .key("title")
+                .font(font::UI)
+                .color(theme.text)
+                .truncate()
+                .grow(1.0)
+                .shrink(),
+        )
+        .child(stop)
 }
 
 #[cfg(test)]

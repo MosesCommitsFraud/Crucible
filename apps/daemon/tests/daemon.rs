@@ -492,6 +492,37 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
 }
 
 #[tokio::test]
+async fn what_goes_on_in_the_background_can_be_stopped_alone() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let thread = app.thread;
+    let background = async |app: &mut App, count| {
+        app.until(|update| match update {
+            Update::Event { event: Event::Thread(thread), .. } if thread.background.len() == count => {
+                Some(thread.background.clone())
+            }
+            _ => None,
+        })
+        .await
+    };
+    app.send("background npm run dev\nbackground tail log").await;
+    let [first, second] = &background(&mut app, 2).await[..] else { panic!() };
+    assert_eq!(first.title, "npm run dev");
+    app.turn(TurnState::Finished).await;
+    soon(app.client.run(Command::StopBackground { thread, id: first.id.clone() })).await.unwrap();
+    assert_eq!(background(&mut app, 1).await, std::slice::from_ref(second));
+
+    // Other permissions need a new session, and the old one takes along what it had started.
+    let configure = Command::Configure { thread, model: None, effort: None, mode: Mode::Full };
+    soon(app.client.run(configure)).await.unwrap();
+    app.send("say done").await;
+    background(&mut app, 0).await;
+    app.turn(TurnState::Finished).await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

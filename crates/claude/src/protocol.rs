@@ -27,6 +27,11 @@ pub fn control(id: &str, subtype: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }))
 }
 
+pub fn stop_task(id: &str, task: &str) -> String {
+    let request = json!({ "subtype": "stop_task", "task_id": task });
+    line(&json!({ "type": "control_request", "request_id": id, "request": request }))
+}
+
 pub fn allow(id: &str, input: &Value) -> String {
     answer(id, &json!({ "behavior": "allow", "updatedInput": input }))
 }

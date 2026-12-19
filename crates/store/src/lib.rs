@@ -12,7 +12,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// Each entry brings the schema one version further. Released entries never change.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("schema.sql"), "CREATE TABLE terms (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;"];
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
 /// How long a command can be repeated and still gets its first answer.
@@ -82,6 +83,7 @@ impl Store {
                 "SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns GROUP BY thread)",
             )?,
             requests: self.all("SELECT data FROM requests ORDER BY id")?,
+            terms: self.all("SELECT data FROM terms")?.pop().unwrap_or_default(),
         });
         let active: Vec<ThreadId> =
             state.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect();
@@ -235,6 +237,7 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
     match event {
         Event::Project(project) => upsert(tx, "projects", &project.id.to_string(), project),
         Event::ProjectRemoved(project) => delete(tx, "projects", &project.to_string()),
+        Event::Terms(terms) => upsert(tx, "terms", "all", terms),
         Event::Thread(thread) => upsert(tx, "threads", &thread.id.to_string(), thread),
         Event::Turn(turn) => upsert_in_thread(tx, "turns", &turn.id.to_string(), turn.thread, turn),
         Event::Item(item) => upsert_in_thread(tx, "items", &item.id.to_string(), item.thread, item),

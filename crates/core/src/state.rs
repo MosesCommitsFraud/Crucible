@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId,
+    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Terms, Thread, ThreadId,
     ThreadState, Time, ToolState, Turn, TurnState,
 };
 
@@ -16,13 +16,13 @@ pub struct State {
     pub requests: BTreeMap<RequestId, Request>,
     /// Items that still change: running tools and unfinished thoughts.
     pub open_items: BTreeMap<ItemId, Item>,
+    pub terms: Terms,
 }
 
-/// After this long without work, a thread counts as done.
-pub const SETTLED_AFTER: Time = 7 * 24 * 60 * 60 * 1000;
-
-/// This long after its last thread was settled, a worktree's build folders are no longer needed.
-pub const CLEANED_AFTER: Time = 3 * 24 * 60 * 60 * 1000;
+/// Whether so many days are over since then. With zero they never are.
+fn over(days: u32, since: Time, now: Time) -> bool {
+    days > 0 && now.saturating_sub(since) >= Time::from(days) * 24 * 60 * 60 * 1000
+}
 
 impl State {
     /// The threads' own worktrees that nobody has worked in for a while, because every thread in them is done.
@@ -32,11 +32,15 @@ impl State {
             let since = it.settled.unwrap_or(it.updated);
             it.state != ThreadState::Active
                 && it.queue.is_empty()
-                && now.saturating_sub(since) >= CLEANED_AFTER
+                && over(self.terms.clean, since, now)
                 && self.active_turn(it.id).is_none()
         };
+        let keeps = |it: &Thread| {
+            it.project.and_then(|it| self.projects.get(&it)).is_some_and(|project| project.keep_builds)
+        };
         let mut unused: BTreeSet<&str> = BTreeSet::new();
-        unused.extend(self.threads.values().filter(|it| it.branch.is_some()).map(|it| it.workdir.as_str()));
+        let own = self.threads.values().filter(|it| it.branch.is_some() && !keeps(it));
+        unused.extend(own.map(|it| it.workdir.as_str()));
         for thread in self.threads.values().filter(|it| !done(it)) {
             unused.remove(thread.workdir.as_str());
         }
@@ -54,7 +58,7 @@ impl State {
             it.state == ThreadState::Active
                 && !it.pinned
                 && it.queue.is_empty()
-                && used.is_some_and(|used| now.saturating_sub(used) >= SETTLED_AFTER)
+                && used.is_some_and(|used| over(self.terms.settle, used, now))
                 && self.active_turn(it.id).is_none()
                 && self.requests_of(it.id).next().is_none()
         });
@@ -68,6 +72,7 @@ impl State {
             turns: overview.turns.into_iter().map(|it| (it.thread, it)).collect(),
             requests: overview.requests.into_iter().map(|it| (it.id, it)).collect(),
             open_items: BTreeMap::new(),
+            terms: overview.terms,
         }
     }
 
@@ -77,6 +82,7 @@ impl State {
             threads: self.threads.values().cloned().collect(),
             turns: self.turns.values().cloned().collect(),
             requests: self.requests.values().cloned().collect(),
+            terms: self.terms,
         }
     }
 
@@ -97,6 +103,7 @@ impl State {
             Event::ProjectRemoved(project) => {
                 self.projects.remove(project);
             }
+            Event::Terms(terms) => self.terms = *terms,
             Event::Thread(thread) => {
                 self.threads.insert(thread.id, thread.clone());
             }

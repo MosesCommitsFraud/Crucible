@@ -244,7 +244,7 @@ pub fn setting(
 }
 
 /// A name with something about it below, and room for a control at the end.
-fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
+pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     let theme = &look.theme;
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(font::SMALL).color(theme.muted).wrap().wrap_anywhere()

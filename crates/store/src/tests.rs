@@ -1,7 +1,7 @@
 use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
-use crate::{EVENT_WINDOW, Store, StoreError};
+use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError};
 
 struct World {
     store: Store,
@@ -51,6 +51,7 @@ fn a_reopened_database_holds_the_same_state() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
+    world.step(Input::Command(Command::SetTerms { terms: Terms { settle: 0, clean: 9, forget: 1 } }));
     world.send("hello");
     let thought = ItemId::new();
     world.report(ProviderEvent::Item {
@@ -153,6 +154,17 @@ fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
     let damaged = dir.path().join("damaged.db");
     std::fs::write(&damaged, bytes).unwrap();
     assert!(Store::open(&damaged).is_err());
+}
+
+#[test]
+fn an_older_database_is_brought_up_to_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(MIGRATIONS[0]).unwrap();
+    old.pragma_update(None, "user_version", 1).unwrap();
+    drop(old);
+    assert_eq!(Store::open(&path).unwrap().load().unwrap(), State::default());
 }
 
 #[test]

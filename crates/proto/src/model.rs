@@ -20,6 +20,27 @@ pub struct Project {
     pub root: String,
     #[serde(default)]
     pub trusted: bool,
+    /// Its build folders only go when the user deletes them.
+    #[serde(default)]
+    pub keep_builds: bool,
+}
+
+/// After how many days Crucible tidies up on its own. Zero is never.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Terms {
+    /// Without work, a thread counts as done.
+    pub settle: u32,
+    /// Once every thread in a worktree is done, its build folders are no longer needed.
+    pub clean: u32,
+    /// How files once were is forgotten.
+    pub forget: u32,
+}
+
+impl Default for Terms {
+    fn default() -> Self {
+        Self { settle: 7, clean: 3, forget: 30 }
+    }
 }
 
 /// How much an agent may do without asking.
@@ -349,6 +370,13 @@ pub enum Command {
     RemoveProject {
         project: ProjectId,
     },
+    KeepBuilds {
+        project: ProjectId,
+        keep: bool,
+    },
+    SetTerms {
+        terms: Terms,
+    },
     CreateThread {
         id: ThreadId,
         #[serde(default)]
@@ -421,6 +449,7 @@ pub enum Command {
 pub enum Event {
     Project(Project),
     ProjectRemoved(ProjectId),
+    Terms(Terms),
     Thread(Thread),
     Turn(Turn),
     Item(Item),
@@ -445,6 +474,8 @@ pub struct Overview {
     /// The latest turn of each thread.
     pub turns: Vec<Turn>,
     pub requests: Vec<Request>,
+    #[serde(default)]
+    pub terms: Terms,
 }
 
 /// One conversation as of event `seq`.

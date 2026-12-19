@@ -161,10 +161,12 @@ fn kept(owner: &Path, about: &Owner, path: &Path, mounts: bool) -> Option<Failur
 
 #[cfg(test)]
 mod tests {
-    use crucible_core::{CLEANED_AFTER, State};
-    use crucible_proto::{Mode, Overview, Project, Thread, ThreadState};
+    use crucible_core::State;
+    use crucible_proto::{Mode, Overview, Project, Terms, Thread, ThreadState};
 
     use super::*;
+
+    const DAY: Time = 24 * 60 * 60 * 1000;
 
     #[test]
     fn on_its_own_only_unused_worktrees_are_cleaned() {
@@ -181,7 +183,13 @@ mod tests {
         };
         let (own, theirs, left) = (built(&tree), built(&root), built(&worktrees.join("left-over")));
         let path = |it: &Path| it.to_string_lossy().into_owned();
-        let project = Project { id: ProjectId::new(), name: "p".into(), root: path(&root), trusted: true };
+        let project = Project {
+            id: ProjectId::new(),
+            name: "p".into(),
+            root: path(&root),
+            trusted: true,
+            keep_builds: false,
+        };
         let thread = Thread {
             id: ThreadId::new(),
             project: Some(project.id),
@@ -211,13 +219,14 @@ mod tests {
             threads: vec![thread],
             turns: Vec::new(),
             requests: Vec::new(),
+            terms: Terms::default(),
         });
         let owners = |now| Owners::new(&state, &worktrees, Arc::default(), now, |_| Arc::default());
-        assert!(owners(CLEANED_AFTER).clean(&own, true).is_err() && own.exists());
+        assert!(owners(3 * DAY).clean(&own, true).is_err() && own.exists());
         for other in [&theirs, &left] {
-            assert!(owners(2 * CLEANED_AFTER).clean(other, true).is_err() && other.exists());
+            assert!(owners(6 * DAY).clean(other, true).is_err() && other.exists());
         }
-        owners(2 * CLEANED_AFTER).clean(&own, true).unwrap();
+        owners(6 * DAY).clean(&own, true).unwrap();
         assert!(!own.exists() && tree.exists());
         // The user may delete any of them.
         owners(0).clean(&theirs, false).unwrap();

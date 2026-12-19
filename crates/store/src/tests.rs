@@ -209,7 +209,7 @@ fn what_was_said_is_found_in_every_thread() {
     world.send("Danke");
 
     let words = |words: &str| words.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
-    let found = |looked: &str, most, each| search(&path, &words(looked), most, each).unwrap();
+    let found = |looked: &str, most, each| search(&path, &words(looked), None, most, each).unwrap();
     let (hits, cut) = found("datei LOG", 10, 10);
     assert_eq!(hits.iter().map(|it| it.thread).collect::<Vec<_>>(), [world.thread, first]);
     assert_eq!((hits[1].text.as_str(), cut), ("Öffne die Log-Datei", false));

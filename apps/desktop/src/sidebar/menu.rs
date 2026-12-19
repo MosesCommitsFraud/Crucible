@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use crucible_kit::Look;
-use crucible_proto::ThreadState;
-use crucible_theme::{icons, size};
-use rune::{El, TextEdit, el};
-use rune_kit::{Menu, MenuItem, context_menu};
+use crucible_proto::{ProjectId, ThreadState};
+use crucible_theme::{font, icons, size};
+use rune::{El, TextEdit, el, row, spacer, text};
+use rune_kit::{Menu, MenuEntry, MenuItem, context_menu};
 
 use super::button;
 use crate::app::App;
-use crate::overview::{Grouping, Shelf, shelf};
+use crate::overview::{self, Grouping, Only, Shelf, shelf};
 
 /// The field a thread is renamed in.
 pub const RENAME: &str = "rename-field";
@@ -25,13 +25,80 @@ pub fn filter(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .radio(app.list.grouping == grouping)
             .on_select(move |app: &mut App| app.list.grouping = grouping)
     };
+    let part = |name: &str, key: &'static str, entries: Vec<MenuItem>| {
+        MenuItem::new(name)
+            .key(key)
+            .submenu(entries.into_iter().map(MenuEntry::item).collect(), app.list.unfolded == Some(key))
+            .on_submenu(move |app: &mut App, open| {
+                if open {
+                    app.list.unfolded = Some(key);
+                } else if app.list.unfolded == Some(key) {
+                    app.list.unfolded = None;
+                }
+            })
+    };
+    let only = &app.list.only;
+    let of_project = |name: &str, key: String, project: Option<ProjectId>| {
+        MenuItem::new(name)
+            .key(key)
+            .radio(only.project == project)
+            .on_select(move |app: &mut App| app.limit(Only { project, ..app.list.only.clone() }))
+    };
+    let of_account = |name: &str, key: String, account: Option<String>| {
+        MenuItem::new(name).key(key).radio(only.account == account).on_select(move |app: &mut App| {
+            app.limit(Only { account: account.clone(), ..app.list.only.clone() });
+        })
+    };
+    let projects = overview::projects(app).into_iter();
+    let projects = projects.map(|it| of_project(&it.name, format!("only-{}", it.id), Some(it.id)));
+    let projects =
+        std::iter::once(of_project(texts.all_projects, "all-projects".into(), None)).chain(projects);
+    let accounts = app.accounts.iter();
+    let accounts = accounts.map(|it| of_account(&it.name, format!("only-{}", it.id), Some(it.id.clone())));
+    let accounts = std::iter::once(of_account(texts.all_agents, "all-agents".into(), None)).chain(accounts);
     Menu::new("filter")
-        .label(texts.group)
-        .trigger(button(&icons::FILTER, texts.group, look, size::ROW, size::ICON))
+        .label(texts.group_and_filter)
+        .trigger(button(&icons::FILTER, texts.group_and_filter, look, size::ROW, size::ICON))
         .open_state(&app.list.filter, |app: &mut App| &mut app.list.filter)
         .item(choice(texts.by_project, "by-project", Grouping::Project))
         .item(choice(texts.by_status, "by-status", Grouping::Status))
+        .separator()
+        .item(part(texts.project, "of-project", projects.collect()))
+        .item(part(texts.agent, "of-agent", accounts.collect()))
         .build(&look.theme.kit, layer)
+}
+
+impl App {
+    pub fn limit(&mut self, only: Only) {
+        self.list.only = only;
+        self.search_said();
+    }
+}
+
+/// What the list is limited to, and the way back to everything.
+pub fn limits(app: &App, look: &Look) -> Option<El> {
+    let (only, texts) = (&app.list.only, look.texts);
+    let project = only.project.and_then(|it| app.state.projects.get(&it)).map(|it| it.name.as_str());
+    let account =
+        app.accounts.iter().find(|it| Some(&it.id) == only.account.as_ref()).map(|it| it.name.as_str());
+    let names: Vec<_> = project.into_iter().chain(account).collect();
+    only.any().then(|| {
+        let said = format!("{} {}", texts.only, names.join(" · "));
+        row()
+            .key("limits")
+            .w_full()
+            .h(size::ROW)
+            .pl(10.0)
+            .pr(3.0)
+            .center_y()
+            .child(text(said).font(font::SMALL).color(look.theme.frame_text).truncate().shrink())
+            .child(spacer())
+            .child(
+                button(&icons::X, texts.show_all, look, 24.0, 14.0)
+                    .key("show-all")
+                    .on_press(|app: &mut App| app.limit(Only::default())),
+            )
+    })
 }
 
 /// The menu of the thread it was opened on.

@@ -519,6 +519,38 @@ fn the_filter_changes_the_groups() {
 }
 
 #[test]
+fn the_list_is_limited_to_a_project_and_an_agent() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    let all = overview::listed(&window.rt.state).len();
+    let website = overview::projects(&window.rt.state).iter().find(|it| it.name == "website").unwrap().id;
+    let choose = |window: &mut Window, part: &str, item: &str| {
+        window.click("/filter-trigger");
+        window.settle();
+        window.click(part);
+        window.settle();
+        window.click(item);
+        window.press(Key::Escape);
+        window.press(Key::Escape);
+        window.settle();
+    };
+    choose(&mut window, "/of-project", &format!("/only-{website}"));
+    let app = &window.rt.state;
+    let waits = |it: &&Thread| overview::status(app, it).waits();
+    let (listed, waiting) = (overview::listed(app), overview::waiting(app).count());
+    assert!(listed.len() < all && waiting > 0);
+    // What waits for the user stays, wherever it is.
+    assert!(listed.iter().all(|it| it.project == Some(website) || waits(it)));
+    assert_eq!(listed.iter().filter(|it| waits(it)).count(), waiting);
+    // A search finds only what is within the limits.
+    assert!(overview::matching(app, "").iter().all(|it| it.project == Some(website)));
+
+    choose(&mut window, "/of-agent", "/only-codex");
+    assert_eq!(window.rt.state.list.only.account.as_deref(), Some("codex"));
+    window.click("/limits/show-all");
+    assert_eq!(overview::listed(&window.rt.state).len(), all);
+}
+
+#[test]
 fn model_and_effort_are_chosen_with_the_keyboard() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.click("/picker-trigger");

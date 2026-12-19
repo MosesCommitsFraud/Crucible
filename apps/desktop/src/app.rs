@@ -30,7 +30,7 @@ use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
-use crate::overview::{self, Grouping};
+use crate::overview::{self, Grouping, Only};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::reason::own;
@@ -93,6 +93,9 @@ pub struct Sidebar {
     pub hits: Hits,
     pub grouping: Grouping,
     pub filter: MenuState,
+    /// Which part of that menu is unfolded.
+    pub unfolded: Option<&'static str>,
+    pub only: Only,
     /// Projects that show only how many threads they have.
     pub closed: HashSet<ProjectId>,
     /// In the order the user wants. Others come after them.
@@ -407,7 +410,7 @@ impl App {
             News::Programs(programs) => self.programs = programs,
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
-            News::Said(words, result) => self.said_found(words, result),
+            News::Said(words, only, result) => self.said_found(words, only, result),
             News::Clones(clones) => self.clones = clones,
             News::Made(project, result) => self.made(project, result),
             News::Files(thread, result) => self.files_listed(thread, result),

@@ -14,6 +14,7 @@ use crucible_proto::{
 use tokio::sync::mpsc;
 
 use crate::attach::plain;
+use crate::overview::Only;
 use crate::reason::own;
 
 /// What the window hears from the daemon.
@@ -64,7 +65,7 @@ pub enum News {
     /// Where these words are.
     Found(ThreadId, String, Result<Found, Failure>),
     /// Where these words were said.
-    Said(String, Result<Said, Failure>),
+    Said(String, Only, Result<Said, Failure>),
     /// What is in a file, or why that is not known.
     File(ThreadId, String, Result<Content, Failure>),
     /// The version of a file after it was written, or why it was not.
@@ -110,7 +111,8 @@ enum Wish {
     Attach(Option<ThreadId>, Given),
     Files(ThreadId),
     Search(ThreadId, String),
-    SearchThreads(String),
+    /// In these threads, if it is limited.
+    SearchThreads(String, Only, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
     File(ThreadId, String),
     SaveFile(ThreadId, Save),
@@ -283,8 +285,8 @@ impl Link {
         self.wish(Wish::Search(thread, words));
     }
 
-    pub fn search_threads(&self, words: String) {
-        self.wish(Wish::SearchThreads(words));
+    pub fn search_threads(&self, words: String, only: Only, among: Option<Vec<ThreadId>>) {
+        self.wish(Wish::SearchThreads(words, only, among));
     }
 
     pub fn save_file(&self, thread: ThreadId, save: Save) {
@@ -458,15 +460,16 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Found(thread, words, found));
                     });
                 }
-                Some(Wish::SearchThreads(words)) => {
+                Some(Wish::SearchThreads(words, only, among)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let said = match client.call(Call::SearchThreads { words: words.clone() }).await {
+                        let call = Call::SearchThreads { words: words.clone(), among };
+                        let said = match client.call(call).await {
                             Ok(Reply::Said(said)) => Ok(said),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Said(words, said));
+                        report(News::Said(words, only, said));
                     });
                 }
                 Some(Wish::File(thread, path)) => {

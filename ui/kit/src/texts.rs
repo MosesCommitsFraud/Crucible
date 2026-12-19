@@ -54,9 +54,14 @@ texts! {
     actions: "Aktionen", "Actions";
     in_threads: "In Gesprächen", "In conversations";
     nothing_found: "Nichts gefunden", "Nothing found";
-    group: "Gruppieren", "Group";
     by_project: "Nach Projekt", "By project";
     by_status: "Nach Zustand", "By state";
+    group_and_filter: "Gruppieren und filtern", "Group and filter";
+    agent: "Agent", "Agent";
+    all_projects: "Alle Projekte", "All projects";
+    all_agents: "Alle Agenten", "All agents";
+    only: "Nur", "Only";
+    show_all: "Alle anzeigen", "Show all";
     needs_you: "Wartet auf dich", "Needs you";
     works: "Arbeitet", "Working";
     rests: "Ruht", "Idle";

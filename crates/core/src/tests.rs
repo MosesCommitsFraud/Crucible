@@ -473,8 +473,9 @@ fn a_running_turn_says_how_full_the_context_is() {
 #[test]
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
-    let tasks = vec![Background { id: "b1".into(), title: "npm run dev".into() }];
+    let mut tasks = vec![Background { id: "b1".into(), title: "npm run dev".into(), since: 0 }];
     world.report(ProviderEvent::Background(tasks.clone()));
+    tasks[0].since = world.now;
     assert_eq!(world.record().background, tasks);
     assert_eq!(world.report(ProviderEvent::Background(tasks.clone())), Decision::default());
 

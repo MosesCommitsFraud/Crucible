@@ -18,6 +18,7 @@ pub use progress::{Agent, Mark, Todo};
 pub use request::request;
 use rows::Row;
 use view::TRANSCRIPT;
+pub use view::duration;
 pub use view::transcript;
 
 /// The open conversation and what the user opened and closed in it.

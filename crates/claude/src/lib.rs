@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{SharedAccount, start};
+use crucible_agent::process::{MARK, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 
@@ -90,7 +90,7 @@ impl Provider for Claude {
         let program = self.program.as_deref().context("Claude Code is not installed")?;
         let translator = Translator::new(spec.workdir.clone());
         let mut command = process::command(program, spec);
-        command.envs(self.environment());
+        command.envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())
     }
 }

@@ -251,6 +251,18 @@ pub struct Background {
     /// The provider's name for it.
     pub id: String,
     pub title: String,
+    /// When the daemon first heard of it.
+    #[serde(default)]
+    pub since: Time,
+}
+
+/// A program that an agent started and that listens for connections, such as a development server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listening {
+    pub pid: u32,
+    pub name: String,
+    pub ports: Vec<u16>,
+    pub since: Time,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

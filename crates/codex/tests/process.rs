@@ -18,6 +18,7 @@ struct Run {
 
 fn spec() -> SessionSpec {
     SessionSpec {
+        thread: "t".into(),
         workdir: std::env::temp_dir(),
         native: None,
         model: None,

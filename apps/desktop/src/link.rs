@@ -8,8 +8,8 @@ use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Skill, Span,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Kept, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Skill,
+    Span, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -30,6 +30,7 @@ pub enum News {
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>),
+    Listening(ThreadId, Vec<Listening>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
@@ -100,6 +101,8 @@ enum Wish {
     Repository(ProjectId),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
+    Listening(ThreadId),
+    EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
     /// Makes the thread's worktree usable as it is, and then runs this.
@@ -193,6 +196,15 @@ impl Link {
     /// Answered with [`News::Setup`].
     pub fn setup(&self, project: ProjectId) {
         self.wish(Wish::Setup(project));
+    }
+
+    /// Answered with [`News::Listening`].
+    pub fn listening(&self, thread: ThreadId) {
+        self.wish(Wish::Listening(thread));
+    }
+
+    pub fn end_program(&self, thread: ThreadId, program: &Listening) {
+        self.wish(Wish::EndProgram(thread, program.pid, program.since));
     }
 
     /// Answered with [`News::Skills`].
@@ -599,6 +611,18 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
                 }
+                Some(Wish::Listening(thread)) => {
+                    ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                }
+                Some(Wish::EndProgram(thread, pid, since)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::EndProgram { thread, pid, since }).await {
+                            report(News::Problem(error.into()));
+                        }
+                        ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
                 Some(Wish::Skills(account, project)) => {
                     let call = Call::Skills { account: account.clone(), project };
                     ask(&client, call, &report, move |reply| match reply {
@@ -701,6 +725,13 @@ async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure>
 fn asked_again(call: &Call) -> bool {
     use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown};
     matches!(call, Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown)
+}
+
+fn listening(thread: ThreadId, reply: Reply) -> Option<News> {
+    match reply {
+        Reply::Listening { programs } => Some(News::Listening(thread, programs)),
+        _ => None,
+    }
 }
 
 fn setup(project: ProjectId, reply: Reply) -> Option<News> {

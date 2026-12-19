@@ -19,7 +19,7 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::attachments::Attachments;
 use crate::clones::Clones;
-use crate::engine::{Engine, Subscription};
+use crate::engine::{self, Engine, Subscription};
 use crate::terminals::{Starts, Terminals, View};
 use crate::{clones, files, logfile, programs, said};
 
@@ -244,6 +244,8 @@ async fn read(
             Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
+            Call::Listening { thread } => engine::listening(thread).await,
+            Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,

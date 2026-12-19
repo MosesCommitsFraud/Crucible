@@ -582,7 +582,11 @@ impl State {
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
             ProviderEvent::Skills(_) => {}
-            ProviderEvent::Background(background) => {
+            ProviderEvent::Background(mut background) => {
+                for task in &mut background {
+                    let before = thread.background.iter().find(|it| it.id == task.id);
+                    task.since = before.map_or(context.now, |it| it.since);
+                }
                 if thread.background != background {
                     decision.events.push(Event::Thread(Thread { background, ..thread.clone() }));
                 }

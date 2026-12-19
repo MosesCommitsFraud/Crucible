@@ -12,9 +12,9 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    Item, ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason,
-    Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time,
-    ToolClass, ToolState, TurnId, WorktreeSetup,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued,
+    Reason, Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState,
+    Time, ToolClass, ToolState, TurnId, WorktreeSetup,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -51,6 +51,9 @@ use crate::themes::{Own, Themes};
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
 use crucible_terminal::Pane;
+
+/// How often the running programs are looked at while there may be any.
+const PROGRAMS: Time = 5_000;
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -217,6 +220,8 @@ pub struct App {
     pub listed: Listed,
     pub picker: Option<Picker>,
     pub slash: Slash,
+    /// What the open thread's agent has started and listens for connections.
+    pub servers: Vec<Listening>,
     /// What agents can do, by account and project.
     pub skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     pub palette: Option<Palette>,
@@ -309,6 +314,7 @@ impl App {
             listed: Listed::default(),
             picker: None,
             slash: Slash::default(),
+            servers: Vec::new(),
             palette: None,
             making: None,
             editing: None,
@@ -419,8 +425,20 @@ impl App {
             Some(None) => self.save(),
             None => {}
         }
-        let pace =
-            if overview::working(self).next().is_some() || !self.clones.is_empty() { 1000 } else { 60_000 };
+        // A server takes a while until it listens, and may end by itself.
+        let runs = !self.servers.is_empty()
+            || self.chat.working()
+            || self.thread().is_some_and(|it| !it.background.is_empty());
+        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() {
+            1000
+        } else if runs {
+            PROGRAMS
+        } else {
+            60_000
+        };
+        if runs && now / PROGRAMS != self.now / PROGRAMS {
+            self.look_at_programs();
+        }
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -454,6 +472,11 @@ impl App {
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::Listening(thread, programs) => {
+                if self.open == Some(thread) {
+                    self.servers = programs;
+                }
+            }
             News::Skills(of, skills) => _ = self.skills.insert(of, skills),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
@@ -553,6 +576,7 @@ impl App {
                     self.look_at_project();
                 }
                 if self.may_change_files(&event) {
+                    self.look_at_programs();
                     self.look_at_changes();
                     self.look_at_files();
                     if matches!(event, Event::Turn(_)) {
@@ -734,7 +758,20 @@ impl App {
         self.load();
         self.look_at_changes();
         self.look_at_project();
+        self.look_at_programs();
         self.read();
+    }
+
+    pub fn look_at_programs(&self) {
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.listening(thread);
+        }
+    }
+
+    pub fn end_program(&mut self, program: &Listening) {
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.end_program(thread, program);
+        }
     }
 
     /// Puts away what belongs to the open thread.
@@ -746,6 +783,7 @@ impl App {
         }
         self.loading = None;
         self.chat.clear();
+        self.servers.clear();
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;

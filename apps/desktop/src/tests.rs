@@ -1698,7 +1698,9 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
     assert!(wide.shows("123k") && wide.shows("200k"));
-    assert!(wide.shows("cargo watch -x test") && wide.shows("tail -f app.log"));
+    assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
+    // A server says where it listens. The other one was not started as a task.
+    assert!(wide.shows(":5173") && wide.shows("postgres") && wide.shows(":5432") && !wide.shows("node"));
     let [bar, used] =
         ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");

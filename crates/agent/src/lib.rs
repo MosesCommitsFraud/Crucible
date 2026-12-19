@@ -21,6 +21,8 @@ pub type Events = mpsc::Sender<ProviderEvent>;
 /// Everything a session is opened with. A thread whose settings change gets a new session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSpec {
+    /// Everything the session starts finds it as [`process::MARK`].
+    pub thread: String,
     pub workdir: PathBuf,
     /// The provider's session to continue.
     pub native: Option<String>,

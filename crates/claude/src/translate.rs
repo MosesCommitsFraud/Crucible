@@ -183,6 +183,7 @@ impl Translator {
                     .map(|it| Background {
                         id: text(&it["task_id"]).into(),
                         title: text(&it["description"]).lines().next().unwrap_or_default().into(),
+                        since: 0,
                     })
                     .collect();
                 self.background = !tasks.is_empty();

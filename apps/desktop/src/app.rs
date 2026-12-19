@@ -13,7 +13,8 @@ use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
     Item, ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason,
-    Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    Repository, Request, RequestId, RequestKind, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
+    ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -812,8 +813,19 @@ impl App {
             Some(_) => self.thread().is_some(),
             None => (self.free || self.project().is_some()) && self.account().is_some(),
         };
-        let written = !self.draft().text.trim().is_empty() || !self.attached().is_empty();
+        let written = match self.asked() {
+            // Files are no answer.
+            Some(it) if matches!(it.kind, RequestKind::Question { .. }) => {
+                !self.draft().text.trim().is_empty() || self.chat.answers(it).is_some()
+            }
+            _ => self.written(),
+        };
         ready && self.untrusted().is_none() && written && !self.attaching()
+    }
+
+    /// Whether there is anything where the user writes.
+    pub fn written(&self) -> bool {
+        !self.draft().text.trim().is_empty() || !self.attached().is_empty()
     }
 
     /// The project a new thread starts in: the chosen one, or the only one. `None` if it has none.
@@ -830,6 +842,9 @@ impl App {
     pub fn send(&mut self) {
         if !self.can_send() {
             return;
+        }
+        if let Some(request) = self.asked().cloned() {
+            return self.answer_in_words(request);
         }
         let text = self.draft().text.trim().to_owned();
         let mut others = Vec::new();
@@ -914,6 +929,37 @@ impl App {
         if let Some(thread) = self.open {
             self.run(Command::Unqueue { thread, turn });
         }
+    }
+
+    /// What the open thread waits for, one after the other.
+    pub fn asked(&self) -> Option<&Request> {
+        self.state.requests_of(self.open?).next()
+    }
+
+    /// Words instead of a button: the answer to a question, or a refusal with what to do instead.
+    fn answer_in_words(&mut self, request: Request) {
+        let Some(thread) = self.open else { return };
+        let words = self.drafts.remove(&self.open).map(|it| it.text.trim().to_owned()).unwrap_or_default();
+        if matches!(request.kind, RequestKind::Question { .. }) {
+            if !words.is_empty() {
+                self.chat.answer_in_words(&request, &words);
+            }
+            if let Some(answer) = self.chat.answers(&request) {
+                self.run(Command::Answer { thread, request: request.id, answer });
+            }
+            return self.save();
+        }
+        let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
+        let steer = self.account().is_some_and(|it| it.capabilities.steer);
+        // An agent that takes nothing while it works does not hear reasons either, so it is told afterwards.
+        let told = steer && attachments.is_empty();
+        let reason = if told { words.clone() } else { String::new() };
+        self.run(Command::Answer { thread, request: request.id, answer: Answer::Deny { reason } });
+        if !told {
+            let delivery = if steer { Delivery::Steer } else { Delivery::Queue };
+            self.run(Command::Send { thread, text: words, attachments, delivery });
+        }
+        self.save();
     }
 
     pub fn answer(&mut self, request: RequestId, answer: Answer, _: &mut Tx) {

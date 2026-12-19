@@ -66,7 +66,7 @@ fn eight_threads_work_at_once_and_one_stops_alone() {
 }
 
 fn keys(window: &mut Window, what: &str) {
-    window.click("/composer/box/input");
+    window.click("/line/text/input");
     window.settle();
     let key = |_| {
         let start = Instant::now();

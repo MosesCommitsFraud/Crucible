@@ -199,16 +199,16 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
 
 fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let open = app.open.is_some();
-    let requests = app.open.into_iter().flat_map(|thread| app.state.requests_of(thread));
+    let waiting = app.open.map_or(0, |thread| app.state.requests_of(thread).count());
+    let asks = app.asked().map(|it| request(&app.chat, it, look, CHAT, App::answer, waiting));
     let dock = col()
         .key("dock")
         .w_full()
         .max_w(look.chat)
         .gap(8.0)
-        .children(requests.take(1).map(|it| request(&app.chat, it, look, CHAT, App::answer)))
         .children(app.untrusted().map(|it| trust(it, look)))
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
-        .child(composer::composer(app, look, width, layer));
+        .child(composer::composer(app, look, width, asks, layer));
     let body = col().key("main").w_full().grow(1.0).min_h(0.0);
     let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
     if open {

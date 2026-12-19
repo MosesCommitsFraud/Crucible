@@ -1,9 +1,9 @@
 //! Where messages are written, with what the agent may do and which model it uses.
 
 use crucible_kit::{Look, Texts, icon_button};
-use crucible_proto::{Mode, Queued, TurnId};
+use crucible_proto::{Mode, Queued, RequestKind, TurnId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Key, KeyEvent, Tx, col, icon, row, spacer, text};
 use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, SelectOption, TextArea};
 
 use crate::app::{App, Connection, Setup};
@@ -11,56 +11,85 @@ use crate::attach::{attached, blind, shown};
 use crate::overview;
 use crate::picker::picker;
 
+/// One line until something is written. `asks` is what the agent wants to know, in the same frame.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
-pub fn composer(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let working = app.open.is_some() && app.chat.working();
+    let hint = match app.asked().map(|it| &it.kind) {
+        Some(RequestKind::Question { .. }) => texts.own_answer,
+        Some(_) => texts.instead,
+        None => texts.message,
+    };
     let input = TextArea::new(app.draft())
         .plain()
         .label(texts.message)
-        .placeholder(texts.message)
+        .placeholder(hint)
         .auto_grow(1, 10)
         .width(None)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
         .on_input_paste(|app: &mut App, content, _| app.paste(content))
         .build(&theme.kit)
-        .key("input");
+        .key("input")
+        .on_key_preview(App::choose_by_key);
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")
         .on_press(|app: &mut App| app.send());
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());
-    let clip = icon_button(look, &icons::PAPERCLIP, texts.attach)
+    let clip = icon_button(look, &icons::PLUS, texts.attach)
         .key("attach")
         .on_press(|app: &mut App, tx: &mut Tx| app.pick_files(tx));
-    let actions = row()
-        .key("actions")
-        .w_full()
+    let controls = row()
+        .key("controls")
         .gap(4.0)
         .center_y()
-        .child(clip)
-        .child(spacer())
         .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
         .child(modes(app, look, width >= size::CHAT_TIGHT, layer))
         .children((working && !app.can_send()).then_some(stop))
         .children((!working || app.can_send()).then_some(send));
+    // The text keeps its place in the tree, so that typing goes on while everything else moves below it.
+    let tall = app.written() || app.draft().text.contains('\n');
+    let input = row().key("text").grow(1.0).min_w(0.0).child(input);
+    let (line, below) = if tall {
+        let below = row().key("actions").w_full().center_y().child(clip).child(spacer()).child(controls);
+        (row().child(input), Some(below))
+    } else {
+        (row().gap(4.0).child(clip).child(input).child(controls), None)
+    };
+    let field = col()
+        .key("write")
+        .w_full()
+        .px(6.0)
+        .py(6.0)
+        .gap(4.0)
+        .children(attached(app, look))
+        .children(blind(app, look))
+        .child(line.key("line").w_full().center_y())
+        .children(below);
     let field = col()
         .key("box")
         .w_full()
-        .px(8.0)
-        .pt(6.0)
-        .pb(8.0)
-        .gap(4.0)
         .radius(size::MESSAGE_RADIUS)
         .fill(theme.card)
         .border(1.0, if app.dropping { theme.text } else { theme.line })
-        .children(attached(app, look))
-        .children(blind(app, look))
-        .child(input)
-        .child(actions);
+        .children(asks)
+        .child(field);
     col().key("composer").w_full().gap(6.0).child(field).children(place(app, look, layer))
+}
+
+impl App {
+    /// A number answers a question, unless something is being written.
+    fn choose_by_key(&mut self, key: &KeyEvent, _: &mut Tx) -> bool {
+        let Key::Text(text) = &key.key else { return false };
+        let Some(number) = ('1'..='9').position(|it| text.as_str().eq(it.encode_utf8(&mut [0; 4]))) else {
+            return false;
+        };
+        let Some(request) = self.asked().filter(|_| !self.written()).cloned() else { return false };
+        self.chat.choose_number(&request, number)
+    }
 }
 
 /// Where a new thread works. An open one says it in its header.
@@ -165,11 +194,16 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     Some(row().key("base-place").min_w(0.0).shrink().child(choice))
 }
 
-/// The messages that wait for the running turn, where they will end up.
+/// What the agent waits for, and the messages that wait for the running turn, where they will end up.
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
     let steer = app.account().is_some_and(|it| it.capabilities.steer);
     let queue = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
-    queue.iter().map(|it| queued(app, it, steer, look)).collect()
+    let waits = app.asked().map(|it| match it.kind {
+        RequestKind::Question { .. } => look.texts.awaits_answer,
+        _ => look.texts.awaits_permission,
+    });
+    let waits = waits.map(|it| text(it).key("waits").font(font::UI).color(look.theme.muted));
+    waits.into_iter().chain(queue.iter().map(|it| queued(app, it, steer, look))).collect()
 }
 
 fn queued(app: &App, waiting: &Queued, steer: bool, look: &Look) -> El {

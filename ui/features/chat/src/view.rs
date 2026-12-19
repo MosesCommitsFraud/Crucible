@@ -5,7 +5,7 @@ use crucible_kit::{
 };
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollFade, ScrollSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::Markdown;
 use rune_kit::diff::DiffView;
 
@@ -39,6 +39,8 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
+        // The text does not break off hard above where the user writes.
+        .scroll_fade(ScrollFade::strength(24.0).end_only())
         .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
             chat.rows.len(),
             60.0,

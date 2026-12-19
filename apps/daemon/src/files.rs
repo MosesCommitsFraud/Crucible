@@ -91,6 +91,45 @@ pub async fn save(folder: PathBuf, path: String, text: String, known: String) ->
     .await
 }
 
+pub async fn create(folder: PathBuf, path: String) -> Result<Reply, Failure> {
+    blocking(move || {
+        let path = place(&folder, &path)?;
+        make_room(&path)?;
+        fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(taken)?;
+        Ok(Reply::Done)
+    })
+    .await
+}
+
+pub async fn rename(folder: PathBuf, from: String, to: String) -> Result<Reply, Failure> {
+    blocking(move || {
+        let (from, to) = (place(&folder, &from)?, place(&folder, &to)?);
+        // A link is moved itself and not what it leads to.
+        fs::symlink_metadata(&from).map_err(gone)?;
+        // Some systems take names for the same that only differ in case.
+        let same = || from.canonicalize().is_ok_and(|from| to.canonicalize().is_ok_and(|to| from == to));
+        if fs::symlink_metadata(&to).is_ok() && !same() {
+            return Err(Reason::FileExists.into());
+        }
+        make_room(&to)?;
+        fs::rename(&from, &to).map_err(taken)?;
+        Ok(Reply::Done)
+    })
+    .await
+}
+
+fn make_room(path: &Path) -> Result<(), Failure> {
+    path.parent().map_or(Ok(()), fs::create_dir_all).map_err(taken)
+}
+
+fn taken(error: std::io::Error) -> Failure {
+    match error.kind() {
+        // The latter if a file is where a folder would have to be.
+        ErrorKind::AlreadyExists | ErrorKind::NotADirectory => Reason::FileExists.into(),
+        _ => internal(&error.into()),
+    }
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
@@ -117,6 +156,18 @@ fn inside(folder: &Path, path: &str) -> Result<PathBuf, Failure> {
     let folder = folder.canonicalize().map_err(|_| Failure::from(Reason::NoFolder))?;
     let found = folder.join(path).canonicalize().map_err(gone)?;
     if found.starts_with(&folder) && found.is_file() { Ok(found) } else { Err(Reason::NoFile.into()) }
+}
+
+/// Where a file would be, even if there is none. No link on the way there leads outside of the folder.
+fn place(folder: &Path, path: &str) -> Result<PathBuf, Failure> {
+    let own = |it: Component| matches!(it, Component::Normal(_));
+    if path.is_empty() || !Path::new(path).components().all(own) {
+        return Err(Reason::NoFile.into());
+    }
+    let folder = folder.canonicalize().map_err(|_| Failure::from(Reason::NoFolder))?;
+    let path = folder.join(path);
+    let real = path.ancestors().skip(1).find_map(|it| it.canonicalize().ok());
+    if real.is_some_and(|it| it.starts_with(&folder)) { Ok(path) } else { Err(Reason::NoFile.into()) }
 }
 
 /// Only this daemon compares them.
@@ -243,6 +294,44 @@ mod tests {
         for path in paths {
             assert_eq!(reason(read(folder.clone(), path.to_owned()).await), Some(Reason::NoFile), "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn files_are_made_and_moved_without_replacing_any() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let create = async |path: &str| create(folder.to_owned(), path.to_owned()).await;
+        let rename = async |from: &str, to: &str| rename(folder.to_owned(), from.into(), to.into()).await;
+        let reason = |it: Result<Reply, Failure>| it.err().and_then(|it| it.reason);
+        assert_eq!(create("a/b/one").await, Ok(Reply::Done));
+        fs::write(folder.join("a/b/one"), "1").unwrap();
+        assert_eq!(reason(create("a/b/one").await), Some(Reason::FileExists));
+        assert_eq!(reason(create("a/b/one/two").await), Some(Reason::FileExists));
+        assert_eq!(fs::read_to_string(folder.join("a/b/one")).unwrap(), "1");
+
+        assert_eq!(create("two").await, Ok(Reply::Done));
+        assert_eq!(reason(rename("a/b/one", "two").await), Some(Reason::FileExists));
+        assert_eq!(rename("a/b/one", "a/b/One").await, Ok(Reply::Done));
+        assert_eq!(rename("a/b", "c/d").await, Ok(Reply::Done));
+        assert_eq!(fs::read_to_string(folder.join("c/d/One")).unwrap(), "1");
+        assert_eq!(reason(rename("a/b", "e").await), Some(Reason::NoFile));
+        for path in ["", "../out", "/out", "a/../../out"] {
+            assert_eq!(reason(create(path).await), Some(Reason::NoFile), "{path}");
+            assert_eq!(reason(rename("two", path).await), Some(Reason::NoFile), "{path}");
+            assert_eq!(reason(rename(path, "three").await), Some(Reason::NoFile), "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn no_link_leads_outside_of_the_folder() {
+        let (folder, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::os::unix::fs::symlink(outside.path(), folder.path().join("link")).unwrap();
+        for path in ["link/new", "link/sub/new"] {
+            let refused = create(folder.path().to_owned(), path.to_owned()).await.unwrap_err();
+            assert_eq!(refused.reason, Some(Reason::NoFile), "{path}");
+        }
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
     #[test]

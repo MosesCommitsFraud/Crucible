@@ -354,6 +354,7 @@ impl App {
                 self.problem = Some(problem);
             }
             News::Programs(programs) => self.programs = programs,
+            News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),

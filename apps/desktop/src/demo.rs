@@ -199,6 +199,11 @@ pub const SCENES: &[Scene] = &[
         let content = Content::Text { text: WRITER.into(), version: "2".into() };
         app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), Ok(content)));
     }),
+    ("files-menu", |app| {
+        files(app, None);
+        app.files.close();
+        app.files.open_menu("src/main.rs", PointerPress { x: 820.0, y: 250.0 });
+    }),
     ("file-image", |app| {
         files(app, None);
         let image = picture("Bildschirmfoto.png", (960, 600)).path;

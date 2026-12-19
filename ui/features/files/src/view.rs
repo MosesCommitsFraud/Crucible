@@ -7,7 +7,7 @@ use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
 
-use crate::{Browser, CODE, Other, Quote, Text, contents, find};
+use crate::{Browser, CODE, Change, Other, Quote, Text, contents, find, manage};
 
 /// With this much room the tree stays beside the file.
 pub(crate) const BOTH_FROM: f32 = 640.0;
@@ -28,6 +28,9 @@ pub struct Access<S> {
     pub open_with: fn(&mut S, Option<usize>, &mut Tx),
     /// Shows the file in its folder.
     pub reveal: fn(&mut S, &mut Tx),
+    pub change: fn(&mut S, Change),
+    /// Puts a file or folder into the trash of the system.
+    pub trash: fn(&mut S, &str, &mut Tx),
     /// The file as an image, if it is one. With another version it has to be loaded again.
     pub picture: fn(&S, &str, &str) -> Option<Image>,
     /// Puts a part of the file into the message that is being written.
@@ -55,6 +58,7 @@ pub fn browser<S: 'static>(
 ) -> El {
     let browser = (access.read)(state);
     let both = room >= BOTH_FROM;
+    manage::menu(browser, look, access, layer);
     let body = row().key("files").w_full().grow(1.0).min_h(0.0);
     let Some(path) = browser.open.as_deref() else {
         return body.child(tree(state, look, access).w_full());
@@ -139,6 +143,16 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
             .style(style)
             .open_on_click(true)
             .on_open(move |state: &mut S, path, tx| (access.open)(state, path, None, tx))
+            .on_menu(move |state: &mut S, path, at, _| {
+                write(state).managing.0 = Some((Some(path.to_owned()), at))
+            })
+            .on_background_menu(move |state: &mut S, at, _| write(state).managing.0 = Some((None, at)))
+            .on_rename(move |state: &mut S, path, name, _| {
+                if let Some(change) = write(state).named_as(path, name) {
+                    (access.change)(state, change);
+                }
+            })
+            .on_rename_cancel(move |state: &mut S, _, _| write(state).plant())
             .build(state, &theme.kit)
             .grow(1.0)
             .min_h(0.0);

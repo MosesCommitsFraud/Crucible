@@ -2,6 +2,7 @@
 
 mod contents;
 mod find;
+mod manage;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,7 @@ use rune::{TextEdit, Tx};
 use rune_kit::{FileNode, FileTree, MenuState, TreeModel};
 use serde::{Deserialize, Serialize};
 
+pub use manage::Change;
 pub use view::{Access, browser};
 
 const CODE: &str = "file-text";
@@ -57,6 +59,7 @@ pub struct Browser {
     /// What the user looks for in the open file.
     finding: Option<find::Finding>,
     contents: contents::Contents,
+    managing: manage::Menu,
 }
 
 enum Other {
@@ -95,7 +98,10 @@ impl Browser {
     pub fn list(&mut self, files: Files) {
         if self.files.as_ref() != Some(&files) {
             self.files = Some(files);
-            self.plant();
+            // A name that is being written would be lost.
+            if self.tree.editing().is_none() {
+                self.plant();
+            }
         }
     }
 

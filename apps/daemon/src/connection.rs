@@ -99,6 +99,7 @@ async fn read(
             Call::Run { command, body } => engine.run(command, body).await,
             Call::Conversation { thread } => engine.conversation(thread).await,
             Call::Accounts => engine.accounts().await,
+            Call::Repository { project } => engine.repository(project).await,
             Call::Status => engine.status().await,
             Call::Logs { lines } => match logfile::tail(log, lines as usize) {
                 Ok(lines) => Ok(Reply::Logs { lines }),

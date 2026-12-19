@@ -267,3 +267,89 @@ async fn an_unknown_request_is_refused_without_ending_the_connection() {
     assert!(first.contains("\"invalid\"") && second.contains("\"status\""), "{first} {second}");
     daemon.stop().await;
 }
+
+fn git(folder: &std::path::Path, arguments: &[&str]) -> String {
+    let identity =
+        ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(identity)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// Adds `root` as a trusted project, and a thread in it that works on its own branch.
+async fn on_a_branch(app: &mut App, root: &std::path::Path) -> std::path::PathBuf {
+    let project = ProjectId::new();
+    app.thread = ThreadId::new();
+    let root = root.to_string_lossy().into_owned();
+    let Command::CreateThread { account, model, effort, mode, .. } = create(app.thread) else {
+        unreachable!()
+    };
+    for command in [
+        Command::AddProject { id: project, name: "p".into(), root: root.clone() },
+        Command::TrustProject { project, trusted: true },
+        Command::CreateThread {
+            id: app.thread,
+            project: Some(project),
+            account,
+            workdir: root,
+            branch: Some("crucible/work".into()),
+            model,
+            effort,
+            mode,
+        },
+    ] {
+        soon(app.client.run(command)).await.unwrap();
+    }
+    let wanted = app.thread;
+    let thread = app
+        .until(|update| match update {
+            Update::Event { event: Event::Thread(thread), .. } if thread.id == wanted => Some(thread.clone()),
+            _ => None,
+        })
+        .await;
+    thread.workdir.into()
+}
+
+#[tokio::test]
+async fn a_thread_works_in_a_worktree_of_its_own() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    assert!(tree.starts_with(profile.worktrees()));
+    // It is made with the first message, and again if someone deleted it.
+    for _ in 0..2 {
+        assert!(!tree.exists());
+        app.send("say done").await;
+        app.turn(TurnState::Finished).await;
+        assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_worktree_that_cannot_be_made_ends_the_turn_with_the_reason() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    app.send("say done").await;
+    app.turn(TurnState::Interrupted).await;
+    let error = app.conversation().await.turns[0].error.clone().unwrap();
+    assert!(error.contains("git"), "{error}");
+    daemon.stop().await;
+}

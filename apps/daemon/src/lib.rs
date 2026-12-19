@@ -42,7 +42,7 @@ impl Home {
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let store = Store::open(&home.profile.database())?;
     let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
-    let (engine, mut stopped) = engine::start(store, providers)?;
+    let (engine, mut stopped) = engine::start(store, providers, home.profile.worktrees())?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let log = home.profile.log();
     let mut connections = JoinSet::new();

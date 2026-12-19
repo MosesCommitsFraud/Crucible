@@ -389,6 +389,8 @@ reasons! {
     Mounted Conflict "another drive is mounted in it",
     Tracked Conflict "contains tracked files",
     Changed Conflict "its packages were changed",
+    Unsaved Conflict "not everything in it is saved",
+    Open Conflict "a terminal is open there",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",

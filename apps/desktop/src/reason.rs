@@ -38,6 +38,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Mounted) => texts.because_mounted,
         Some(Reason::Tracked) => texts.because_tracked,
         Some(Reason::Changed) => texts.packages_changed,
+        Some(Reason::Unsaved) => texts.because_unsaved,
+        Some(Reason::Open) => texts.because_open,
         Some(Reason::NoImage) => texts.because_no_image,
         Some(Reason::TooLarge) => texts.because_too_large,
         Some(Reason::NoTerminal) => texts.because_no_terminal,

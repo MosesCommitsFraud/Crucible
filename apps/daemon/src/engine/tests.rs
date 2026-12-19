@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crucible_agent::Events;
 use crucible_agent::scripted::Scripted;
-use crucible_proto::{Account, Answer, Delivery, Mode};
+use crucible_core::Decision;
+use crucible_proto::{Account, Answer, Delivery, Mode, Project, TerminalId, Terms, Thread};
 
 use super::*;
 
@@ -78,7 +79,7 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     let store = Store::in_memory().unwrap();
     let attachments = Attachments::new(dir.path().join("attachments"));
     let (engine, stopped) =
-        start(store, providers, &Profile::new(dir.path().to_owned()), attachments).unwrap();
+        start(store, providers, &Profile::new(dir.path().to_owned()), attachments, Terminals::new()).unwrap();
     let thread = ThreadId::new();
     let create = Command::CreateThread {
         id: thread,
@@ -113,6 +114,97 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     tokio::time::sleep(3 * REST).await;
     assert_eq!(ended(), 1);
 
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, profile) = (dir.path().join("project"), Profile::new(dir.path().join("data")));
+    let git = |folder: &Path, arguments: &[&str]| {
+        let identity =
+            ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
+        let mut command = std::process::Command::new("git");
+        let output = command.arg("-C").arg(folder).args(identity).args(arguments).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    let tree = profile.worktrees().join("one");
+    crucible_git::add_worktree(&root, &tree, "work", None).await.unwrap();
+
+    let project = Project {
+        id: ProjectId::new(),
+        name: "p".into(),
+        root: root.to_string_lossy().into_owned(),
+        trusted: true,
+        keep_builds: false,
+        actions: Vec::new(),
+    };
+    let thread = Thread {
+        id: ThreadId::new(),
+        project: Some(project.id),
+        title: "t".into(),
+        account: "scripted".into(),
+        model: None,
+        effort: None,
+        mode: Mode::default(),
+        workdir: tree.to_string_lossy().into_owned(),
+        branch: Some("work".into()),
+        base: None,
+        state: ThreadState::Settled,
+        pinned: false,
+        snoozed_until: None,
+        revived: None,
+        settled: Some(1),
+        restored: false,
+        kept: Vec::new(),
+        background: Vec::new(),
+        unread: false,
+        queue: Vec::new(),
+        native: None,
+        generation: 0,
+        created: 0,
+        updated: 0,
+    };
+    let place = TerminalPlace::Thread { thread: thread.id };
+    let mut store = Store::in_memory().unwrap();
+    let events = vec![Event::Project(project), Event::Thread(thread.clone())];
+    store.commit(1, None, &Decision { events, ..Decision::default() }).unwrap();
+    let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
+    let (attachments, terminals) = (Attachments::new(profile.attachments()), Terminals::new());
+    let (engine, stopped) = start(store, providers, &profile, attachments, terminals.clone()).unwrap();
+    let tidied = async || {
+        engine.clean_unused().await;
+        match engine.last_storage().await.unwrap() {
+            Reply::Storage(found) => found.tidied.first().map(|it| it.kept.as_ref().and_then(|it| it.reason)),
+            other => panic!("{other:?}"),
+        }
+    };
+
+    assert_eq!(tidied().await, None, "only if the user wants that");
+    let terms = Terms { worktrees: true, ..Terms::default() };
+    engine.run(CommandId::new(), Command::SetTerms { terms }).await.unwrap();
+    std::fs::write(tree.join(".env"), "secret").unwrap();
+    assert_eq!(tidied().await, Some(Some(Reason::Unsaved)));
+    std::fs::remove_file(tree.join(".env")).unwrap();
+    let open = TerminalId::new();
+    terminals.open(open, place, tree.clone(), (80, 24), None, Starts::Shell).unwrap();
+    assert_eq!(tidied().await, Some(Some(Reason::Open)));
+    terminals.close_in(place);
+    assert!(tree.join(".gitignore").exists());
+    assert_eq!(tidied().await, Some(None));
+    assert!(!tree.exists());
+    assert_eq!(git(&root, &["branch", "--list", "work"]).trim(), "work");
+
+    // The next message makes it again.
+    send(&engine, thread.id, "say back").await;
+    assert!(tree.join(".gitignore").exists());
     engine.shut_down().await;
     stopped.await.unwrap();
 }

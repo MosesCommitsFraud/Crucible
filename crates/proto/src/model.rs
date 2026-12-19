@@ -52,13 +52,15 @@ pub struct Terms {
     pub settle: u32,
     /// Once every thread in a worktree is done, its build folders are no longer needed.
     pub clean: u32,
+    /// And neither is the worktree itself, if nothing unsaved is in it.
+    pub worktrees: bool,
     /// How files once were is forgotten.
     pub forget: u32,
 }
 
 impl Default for Terms {
     fn default() -> Self {
-        Self { settle: 7, clean: 3, forget: 30 }
+        Self { settle: 7, clean: 3, worktrees: false, forget: 30 }
     }
 }
 

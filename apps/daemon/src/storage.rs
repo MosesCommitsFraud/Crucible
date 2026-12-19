@@ -32,6 +32,8 @@ pub struct Owners {
     worktrees: PathBuf,
     /// Worktrees whose threads have all been done for a while.
     pub unused: BTreeSet<PathBuf>,
+    /// Whether the user wants those to go as a whole.
+    pub leave: bool,
     /// Held while a worktree is made or removed.
     pub placing: Arc<Mutex<()>>,
     /// What the next turns of the threads wait for.
@@ -66,7 +68,12 @@ impl Owners {
         let unused = unused.filter(|it| it.starts_with(worktrees)).collect();
         let keeping =
             folders.values().flat_map(|it| it.threads.clone()).map(|it| (it, keeping(it))).collect();
-        Self { folders, worktrees: worktrees.to_owned(), placing, keeping, unused }
+        let leave = state.terms.worktrees;
+        Self { folders, worktrees: worktrees.to_owned(), placing, keeping, unused, leave }
+    }
+
+    pub fn threads(&self, folder: &Path) -> &[ThreadId] {
+        self.folders.get(folder).map_or(&[], |it| &it.threads)
     }
 
     /// The innermost one that `folder` is in.

@@ -56,7 +56,9 @@ fn a_reopened_database_holds_the_same_state() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
-    world.step(Input::Command(Command::SetTerms { terms: Terms { settle: 0, clean: 9, forget: 1 } }));
+    world.step(Input::Command(Command::SetTerms {
+        terms: Terms { settle: 0, clean: 9, worktrees: true, forget: 1 },
+    }));
     world.send("hello");
     let thought = ItemId::new();
     world.report(ProviderEvent::Item {

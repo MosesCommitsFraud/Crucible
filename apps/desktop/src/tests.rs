@@ -956,6 +956,8 @@ fn a_build_folder_is_deleted_only_after_asking() {
 
         // The daemon keeps when it does that on its own.
         let project = *window.rt.state.state.projects.keys().next().unwrap();
+        window.click("/leave-worktrees/switch");
+        window.until(|app| app.state.terms.worktrees);
         window.rt.state.keep_builds(project, true);
         window.rt.state.set_terms(Terms { clean: 0, ..Terms::default() });
         window.until(|app| app.state.terms.clean == 0 && app.state.projects[&project].keep_builds);

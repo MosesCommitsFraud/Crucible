@@ -26,7 +26,7 @@ use crate::attachments::Attachments;
 use crate::expiry::{PREFIX, Tidying};
 use crate::logins::Logins;
 use crate::storage::{Owners, refused, remember};
-use crate::terminals::Starts;
+use crate::terminals::{Starts, Terminals};
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -152,6 +152,7 @@ type Released = (Worktree, OwnedMutexGuard<()>, Vec<Arc<Mutex<()>>>);
 #[derive(Clone)]
 pub struct Engine {
     inbox: mpsc::Sender<Message>,
+    terminals: Terminals,
 }
 
 impl Engine {
@@ -355,11 +356,12 @@ impl Engine {
         self.ask(|reply| Message::LastStorage { reply }).await
     }
 
-    /// Deletes the build folders in worktrees that nobody has needed for a while.
+    /// Deletes the build folders in worktrees that nobody has needed for a while, or the whole worktrees.
     async fn clean_unused(&self) {
         let Ok(owners) = self.ask(|reply| Message::Owners { reply }).await else { return };
-        for worktree in owners.unused.into_iter().filter(|it| it.is_dir()) {
-            let found = tokio::task::spawn_blocking(move || crucible_disk::build_folders(&worktree)).await;
+        for worktree in owners.unused.iter().filter(|it| it.is_dir()) {
+            let folder = worktree.clone();
+            let found = tokio::task::spawn_blocking(move || crucible_disk::build_folders(&folder)).await;
             for path in found.unwrap_or_default() {
                 let name = path.to_string_lossy().into_owned();
                 let (bytes, kept) = match self.clean(path, true).await {
@@ -373,7 +375,36 @@ impl Engine {
                 let tidied = Tidied { at: now(), path: name, bytes, kept };
                 let _ = self.inbox.send(Message::Tidied(tidied)).await;
             }
+            if owners.leave {
+                let name = worktree.to_string_lossy().into_owned();
+                let (bytes, kept) = match self.leave(worktree, owners.threads(worktree)).await {
+                    Ok(bytes) => (bytes, None),
+                    Err(failure) => {
+                        log::info!("a worktree stays: {failure}");
+                        (0, Some(failure))
+                    }
+                };
+                let _ = self.inbox.send(Message::Tidied(Tidied { at: now(), path: name, bytes, kept })).await;
+            }
         }
+    }
+
+    /// Removes a worktree that nobody needs any more, unless something would be lost, and says how much it took.
+    async fn leave(&self, folder: &Path, threads: &[ThreadId]) -> Result<u64, Failure> {
+        let thread = *threads.first().ok_or(Failure::from(Reason::NoWorktree))?;
+        let measured = folder.to_owned();
+        let size = tokio::task::spawn_blocking(move || crucible_disk::size(&measured)).await;
+        let bytes = size.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?.bytes;
+        let (worktree, _held) = self.released(thread).await?;
+        // Somebody may have come back to it while this waited.
+        if !self.ask(|reply| Message::Owners { reply }).await?.unused.contains(folder) {
+            return Err(Failure::from(Reason::Working));
+        }
+        if threads.iter().any(|it| self.terminals.used(TerminalPlace::Thread { thread: *it })) {
+            return Err(Failure::from(Reason::Open));
+        }
+        let unsaved = crucible_git::remove_worktree(&worktree.repository, &worktree.folder, false).await;
+        if unsaved.map_err(refused)?.is_empty() { Ok(bytes) } else { Err(Failure::from(Reason::Unsaved)) }
     }
 
     pub async fn clean_storage(&self, path: PathBuf) -> Answered {
@@ -462,6 +493,7 @@ struct Worker {
     /// The one for threads without a project.
     folders: PathBuf,
     attachments: Attachments,
+    terminals: Terminals,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
@@ -494,6 +526,7 @@ pub fn start(
     mut providers: Providers,
     profile: &Profile,
     attachments: Attachments,
+    terminals: Terminals,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
@@ -512,6 +545,7 @@ pub fn start(
         worktrees: profile.worktrees(),
         folders: profile.folders(),
         attachments,
+        terminals: terminals.clone(),
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
@@ -546,7 +580,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender }, stopped))
+    Ok((Engine { inbox: sender, terminals }, stopped))
 }
 
 impl Worker {
@@ -1009,7 +1043,7 @@ impl Worker {
         }
         self.tidied = Some(Instant::now());
         let tidying = Tidying::new(&self.state).run(now() / 1000, self.placing.clone());
-        let engine = Engine { inbox: self.inbox.clone() };
+        let engine = Engine { inbox: self.inbox.clone(), terminals: self.terminals.clone() };
         let used = self.store.attachments().map_err(anyhow::Error::from);
         let attachments = used.and_then(|it| self.attachments.tidy(&it));
         match attachments {

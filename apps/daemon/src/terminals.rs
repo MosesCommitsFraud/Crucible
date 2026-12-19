@@ -163,6 +163,12 @@ impl Terminals {
         self.0.remove(|_, open| open.place == place);
     }
 
+    /// Whether one is open there. One that has ended only still shows something.
+    pub fn used(&self, place: TerminalPlace) -> bool {
+        let open = locked(&self.0.open);
+        open.values().any(|it| it.place == place && locked(&it.state).program.is_some())
+    }
+
     pub fn close_all(&self) {
         self.0.remove(|_, _| true);
     }

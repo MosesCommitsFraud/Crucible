@@ -27,6 +27,7 @@ use crate::commit::Leaving;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
 use crate::making::Making;
+use crate::marks::Marks;
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
 use crate::overview::{self, Grouping};
@@ -75,8 +76,8 @@ pub struct Setup {
 
 /// What was done last, at the foot of the list.
 pub enum Notice {
-    /// And what the thread was before.
-    Archived(ThreadId, ThreadState),
+    /// And what each thread was before.
+    Archived(Vec<(ThreadId, ThreadState)>),
     WorktreeRemoved,
     /// The files went back, and how they were before that.
     Restored(ThreadId, Kept),
@@ -106,6 +107,7 @@ pub struct Sidebar {
     pub menu: Option<(ThreadId, PointerPress)>,
     pub project_menu: Option<(ProjectId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,
+    pub marks: Marks,
     /// Whether the menu with the ways to a project is open.
     pub adding: MenuState,
     pub notice: Option<Notice>,
@@ -919,17 +921,29 @@ impl App {
     }
 
     pub fn archive(&mut self, thread: ThreadId) {
-        let Some(before) = self.state.threads.get(&thread).map(|it| it.state) else { return };
-        self.run(Command::SetState { thread, state: ThreadState::Archived });
-        self.list.notice = Some(Notice::Archived(thread, before));
-        if self.open == Some(thread) {
+        self.archive_all(vec![thread]);
+    }
+
+    /// They come back together, too.
+    pub fn archive_all(&mut self, threads: Vec<ThreadId>) {
+        let before = |it: ThreadId| Some((it, self.state.threads.get(&it)?.state));
+        let before: Vec<_> = threads.into_iter().filter_map(before).collect();
+        for (thread, _) in &before {
+            self.run(Command::SetState { thread: *thread, state: ThreadState::Archived });
+        }
+        if self.open.is_some_and(|open| before.iter().any(|it| it.0 == open)) {
             self.new_thread(None);
         }
+        self.list.notice = (!before.is_empty()).then_some(Notice::Archived(before));
     }
 
     pub fn undo(&mut self) {
         match self.list.notice.take() {
-            Some(Notice::Archived(thread, state)) => self.run(Command::SetState { thread, state }),
+            Some(Notice::Archived(threads)) => {
+                for (thread, state) in threads {
+                    self.run(Command::SetState { thread, state });
+                }
+            }
             Some(Notice::Restored(thread, before)) => {
                 if let Some(link) = &self.link {
                     link.restore(thread, before);

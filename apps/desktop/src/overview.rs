@@ -155,6 +155,31 @@ pub fn pinned(app: &App) -> Vec<&Thread> {
     sorted(app, app.state.threads.values().filter(|it| it.pinned).collect())
 }
 
+/// The threads the sidebar lists right now, from top to bottom.
+pub fn listed(app: &App) -> Vec<&Thread> {
+    let search = app.list.search.text.trim();
+    if !search.is_empty() {
+        return found(app, search);
+    }
+    let mut list = match app.list.grouping {
+        Grouping::Status => by_status(app).concat(),
+        Grouping::Project => {
+            let open = projects(app).into_iter().filter(|it| !app.list.closed.contains(&it.id));
+            open.flat_map(|it| of_project(app, it.id)).chain(without_project(app)).collect()
+        }
+    };
+    for (shelf, open) in [
+        (Shelf::Snoozed, app.list.snoozed),
+        (Shelf::Settled, app.list.settled),
+        (Shelf::Archived, app.list.archived),
+    ] {
+        if open {
+            list.extend(threads(app, shelf));
+        }
+    }
+    list
+}
+
 /// A span of time in its largest unit, or nothing while it is too short to matter.
 pub fn span(since: Time, now: Time) -> Option<String> {
     let seconds = now.saturating_sub(since) / 1000;

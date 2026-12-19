@@ -119,6 +119,13 @@ pub const SCENES: &[Scene] = &[
         ];
         app.hear(News::Said("log".into(), Ok(Said { lines, cut: false })));
     }),
+    ("marked", |app| {
+        overview(app);
+        let threads: Vec<_> = crate::overview::listed(app).iter().map(|it| it.id).collect();
+        for thread in &threads[..3] {
+            app.press_thread(*thread, rune::Mods::CMD);
+        }
+    }),
     ("picker", |app| {
         overview(app);
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });

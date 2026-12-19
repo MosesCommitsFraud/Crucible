@@ -15,7 +15,9 @@ use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
 use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
-use rune::{ClipboardContent, ClipboardImage, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{
+    ClipboardContent, ClipboardImage, ElementInfo, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime, TextEdit,
+};
 
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
@@ -158,6 +160,12 @@ impl Window {
         self.rt.pointer_down(x, y);
         self.rt.pointer_up(x, y);
         self.frame();
+    }
+
+    fn click_holding(&mut self, path: &str, mods: Mods) {
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        self.click(path);
+        self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
     }
 
     fn press(&mut self, key: Key) {
@@ -2098,5 +2106,45 @@ fn a_project_without_threads_leaves_the_list() {
         remove(&mut window);
         window.until(|app| app.state.projects.is_empty());
         assert!(folder.path().is_dir());
+    });
+}
+
+#[test]
+fn several_threads_are_put_away_and_come_back_together() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        for text in ["say one", "say two", "say three"] {
+            window.rt.state.new_thread(None);
+            window.frame();
+            window.send(text);
+            window.until(|app| {
+                app.thread().is_some_and(|it| {
+                    app.state.turns.contains_key(&it.id) && app.state.active_turn(it.id).is_none()
+                })
+            });
+        }
+        let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();
+        assert_eq!(listed.len(), 3);
+        let states = |app: &App| listed.iter().map(|it| app.state.threads[it].state).collect::<Vec<_>>();
+
+        // One by one, then from there up to another.
+        window.click_holding(&format!("/{}", listed[2]), Mods::CMD);
+        assert_eq!(window.rt.state.marked(), [listed[2]]);
+        window.click_holding(&format!("/{}", listed[1]), Mods::SHIFT);
+        assert_eq!(window.rt.state.marked(), listed[1..]);
+        window.settle();
+        window.click("/marks/to-archived");
+        window.until(|app| states(app)[1..] == [ThreadState::Archived; 2]);
+        assert!(window.rt.state.marked().is_empty() && states(&window.rt.state)[0] == ThreadState::Active);
+        window.settle();
+        window.click("/notice/undo");
+        window.until(|app| states(app) == [ThreadState::Active; 3]);
+
+        // Any other click opens a thread and marks nothing.
+        window.click_holding(&format!("/{}", listed[0]), Mods::CMD);
+        assert!(window.rt.state.list.marks.any());
+        window.click(&format!("/{}", listed[1]));
+        assert!(!window.rt.state.list.marks.any() && window.rt.state.open == Some(listed[1]));
     });
 }

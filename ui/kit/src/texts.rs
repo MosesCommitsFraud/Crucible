@@ -76,6 +76,8 @@ texts! {
     bring_back: "Zurückholen", "Bring back";
     settle: "Als erledigt ablegen", "Mark as done";
     archive: "Archivieren", "Archive";
+    marked: "markiert", "selected";
+    unmark: "Auswahl aufheben", "Clear the selection";
     archived: "Archiviert", "Archived";
     worktree_remove: "Worktree entfernen", "Remove worktree";
     worktree_removed: "Worktree entfernt, Branch behalten", "Worktree removed, branch kept";

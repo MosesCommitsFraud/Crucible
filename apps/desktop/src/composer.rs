@@ -95,7 +95,11 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
                 row().key("spot-place").pl(8.0).center_y().child(glyph(&icons::GIT_BRANCH)).child(it)
             }),
         )
-        .children(base(app, look, layer)),
+        .children(base(app, look, layer))
+        .children(app.lacks_git().then(|| {
+            let said = text(look.texts.without_git).font(font::SMALL).color(look.theme.muted);
+            said.key("without-git").pl(8.0).truncate().shrink()
+        })),
     )
 }
 

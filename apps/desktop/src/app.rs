@@ -621,6 +621,7 @@ impl App {
         if focused && !self.focused {
             // They may have changed something elsewhere.
             self.look_at_files();
+            self.look_at_project();
         }
         self.focused = focused;
     }
@@ -719,6 +720,12 @@ impl App {
     /// The repository a new thread can branch off from.
     pub fn repository(&self) -> Option<&Repository> {
         self.repositories.get(&self.project()?)?.as_ref()
+    }
+
+    /// Whether the chosen project is known to be in no repository, or in one without a commit.
+    pub fn lacks_git(&self) -> bool {
+        let known = self.project().and_then(|it| self.repositories.get(&it));
+        known.is_some_and(Option::is_none)
     }
 
     /// The chosen branch, unless it is gone by now.

@@ -131,6 +131,11 @@ pub const SCENES: &[Scene] = &[
         app.hear(Update::Met { version: "0.0.0".into() }.into());
         app.daemon.leaving = true;
     }),
+    ("no-git", |app| {
+        overview(app);
+        let project = app.project().expect("it is chosen");
+        app.repositories.insert(project, None);
+    }),
     ("broken", |app| {
         let now = (app.clock)();
         let backups = vec![now - 5 * 3_600_000, now - 29 * 3_600_000, now - 53 * 3_600_000];

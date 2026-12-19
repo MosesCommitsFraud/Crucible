@@ -300,6 +300,7 @@ texts! {
     keep_mine: "Meine behalten", "Keep mine";
     changes_loading: "Änderungen werden gelesen", "Reading the changes";
     no_changes: "Keine Änderungen", "No changes";
+    without_git: "Ohne einen Git-Commit lassen sich Änderungen weder zeigen noch zurücknehmen", "Without a Git commit, changes can neither be shown nor taken back";
     no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
     changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
     side_by_side: "Nebeneinander", "Side by side";

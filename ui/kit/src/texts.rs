@@ -31,7 +31,13 @@ texts! {
     toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";
     no_threads: "Noch keine Threads", "No threads yet";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
-    start_detail: "Wähle links einen Thread oder beginne einen neuen.", "Choose a thread on the left or start a new one.";
+
+    first_project: "Füge zuerst ein Projekt hinzu, in dem der Agent arbeiten darf.", "Add a project first, where the agent may work.";
+    choose_project: "Wähle links mit + ein Projekt für den neuen Thread.", "Choose a project for the new thread with + on the left.";
+    trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";
+    trust_detail: "Er liest und ändert Dateien in diesem Ordner und übernimmt Einstellungen, die darin liegen. Vertraue nur Ordnern, deren Herkunft du kennst.", "It reads and changes files in this folder and uses the settings it finds there. Only trust folders whose origin you know.";
+    trust_yes: "Ordner vertrauen", "Trust this folder";
+    no_agent: "Es ist kein Agent bereit.", "No agent is ready.";
 
     connecting: "Verbindung zum Daemon wird hergestellt", "Connecting to the daemon";
     disconnected: "Verbindung getrennt, neuer Versuch läuft", "Connection lost, trying again";
@@ -68,6 +74,8 @@ texts! {
     reject_plan: "Weiter planen", "Keep planning";
     answer: "Antworten", "Answer";
 
+    mode: "Rechte", "Permissions";
+    model: "Modell", "Model";
     ask: "Nachfragen", "Ask";
     accept_edits: "Änderungen erlauben", "Allow edits";
     read_only: "Nur lesen", "Read only";

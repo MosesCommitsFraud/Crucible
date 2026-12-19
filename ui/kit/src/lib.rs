@@ -6,7 +6,8 @@ mod texts;
 use std::rc::Rc;
 
 use crucible_theme::Theme;
-use rune::{Easing, El, LoopSpec, TextStyle, col, el, row, text};
+use rune::{Color, Cursor, Easing, El, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
+use rune_kit::Loader;
 
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
@@ -62,4 +63,35 @@ pub fn block(look: &Look, header: El, body: Option<El>) -> El {
         .border(1.0, theme.line)
         .child(header)
         .children(body.map(|body| body.key("body")))
+}
+
+/// A button with a word on it. `main` is for the one thing most people want here.
+pub fn button<M>(
+    look: &Look,
+    label: &str,
+    main: bool,
+    enabled: bool,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    let theme = &look.theme;
+    let (fill, ink) = if main { (theme.primary, theme.on_primary) } else { (theme.card, theme.text) };
+    let button = row()
+        .h(crucible_theme::size::ROW)
+        .px(14.0)
+        .center()
+        .radius(crucible_theme::size::CONTROL_RADIUS)
+        .fill(fill)
+        .role("button")
+        .label(label)
+        .child(text(label.to_owned()).font(crucible_theme::font::UI_MEDIUM).color(ink));
+    if !enabled {
+        return button.opacity(0.4).disabled(true);
+    }
+    let button = button.focusable(true).cursor(Cursor::Pointer).on_press(on_press);
+    if main { button.hover(theme.on_primary.alpha(0.12)) } else { button.hover_fill(theme.raised) }
+}
+
+/// A turning circle for work under way.
+pub fn working(look: &Look, color: Color) -> El {
+    Loader::new().size(14.0).color(color).build(&look.theme.kit).label(look.texts.thinking)
 }

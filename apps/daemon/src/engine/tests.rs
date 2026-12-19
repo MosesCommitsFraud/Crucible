@@ -216,3 +216,63 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     engine.shut_down().await;
     stopped.await.unwrap();
 }
+
+#[tokio::test]
+async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().to_owned());
+    let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let store = Store::open(&profile.database()).unwrap();
+    let (engine, _stopped) =
+        start(opened(store), providers, &profile, attachments, Terminals::new()).unwrap();
+    let at = async || match engine.last_storage().await.unwrap() {
+        Reply::Storage(found) => found.at,
+        other => panic!("{other:?}"),
+    };
+    let until = async |wanted: Option<Time>| {
+        let changed = async {
+            while at().await == wanted {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), changed).await.expect("nothing was measured");
+    };
+    // The daily one comes first.
+    engine.inbox.send(Message::Round).await.unwrap();
+    until(None).await;
+
+    let old = |at: Time| Message::Measured(Measured { at: Some(at), ..Measured::default() });
+    let thread = ThreadId::new();
+    let create = Command::CreateThread {
+        id: thread,
+        project: None,
+        account: "scripted".into(),
+        workdir: dir.path().to_string_lossy().into_owned(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        branch: None,
+        base: None,
+    };
+    engine.run(CommandId::new(), create).await.unwrap();
+    let mut live = engine.subscribe(None).await.unwrap().1;
+    let delivery = Delivery::Queue;
+    let go = Command::Send { thread, text: "say done".into(), attachments: Vec::new(), delivery };
+    engine.run(CommandId::new(), go).await.unwrap();
+    while !matches!(live.live.recv().await.unwrap().1, Event::Turn(turn) if turn.ended.is_some()) {}
+
+    let recent = now() - MEASURE / 2;
+    engine.inbox.send(old(recent)).await.unwrap();
+    engine.inbox.send(Message::Round).await.unwrap();
+    assert_eq!(at().await, Some(recent), "not again so soon");
+    engine.inbox.send(old(1)).await.unwrap();
+    engine.inbox.send(Message::Round).await.unwrap();
+    until(Some(1)).await;
+    // Nothing was built since.
+    engine.inbox.send(old(2)).await.unwrap();
+    engine.inbox.send(Message::Round).await.unwrap();
+    assert_eq!(at().await, Some(2));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(at().await, Some(2));
+}

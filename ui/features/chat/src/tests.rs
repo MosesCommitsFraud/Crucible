@@ -31,6 +31,7 @@ impl Talk {
             usage: None,
             error: None,
             on_its_own: false,
+            shared: false,
         });
         id
     }

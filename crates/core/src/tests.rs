@@ -633,3 +633,44 @@ fn a_thread_starts_at_another_one_only_on_a_branch_in_the_same_project() {
     world.run(command);
     assert_eq!(world.state.threads[&second].origin, origin);
 }
+
+#[test]
+fn turns_in_the_same_folder_at_the_same_time_share_their_changes() {
+    let mut world = World::new();
+    let first = world.thread;
+    let mut add = |workdir: &str| {
+        let id = ThreadId::new();
+        world.run(Command::CreateThread {
+            id,
+            project: None,
+            account: "test".into(),
+            workdir: workdir.into(),
+            branch: None,
+            base: None,
+            origin: None,
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+        });
+        id
+    };
+    let (second, elsewhere) = (add("/work"), add("/other"));
+    let shared = |world: &World, thread: ThreadId| world.state.turns[&thread].shared;
+    for thread in [first, elsewhere] {
+        world.thread = thread;
+        world.send("one");
+    }
+    assert!(!shared(&world, first) && !shared(&world, elsewhere));
+    world.thread = second;
+    world.send("two");
+    assert!(shared(&world, first) && shared(&world, second) && !shared(&world, elsewhere));
+
+    // It stays that way to the end, and the next one is alone again.
+    world.thread = first;
+    world.report(finished());
+    world.thread = second;
+    world.report(finished());
+    assert!(shared(&world, first) && shared(&world, second));
+    world.send("three");
+    assert!(!shared(&world, second) && shared(&world, first));
+}

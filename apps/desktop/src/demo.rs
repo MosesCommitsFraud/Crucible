@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crucible_client::Update;
-use crucible_diff::{Comment, touched};
+use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_proto::*;
 use crucible_theme::Named;
@@ -275,6 +275,14 @@ pub const SCENES: &[Scene] = &[
         app.reviewing = true;
         app.review.offer(&outgoing(false).commits);
         app.review.open_sources();
+    }),
+    ("changes-shared", |app| {
+        conversation(app, TurnState::Finished);
+        let thread = app.open.expect("it is shown");
+        app.state.turns.get_mut(&thread).expect("it has one").shared = true;
+        app.choose_changes(Source::LastTurn);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
     }),
     ("changes-split", |app| {
         conversation(app, TurnState::Finished);
@@ -717,6 +725,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         usage: None,
         error: None,
         on_its_own: false,
+        shared: false,
     }
 }
 

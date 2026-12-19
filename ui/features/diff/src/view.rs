@@ -23,6 +23,8 @@ pub struct Access<S> {
     pub choose: fn(&mut S, Source),
     /// Lines that differ only in spaces should be shown, or no longer.
     pub ignore_space: fn(&mut S, bool),
+    /// Whether some of what is shown may come from another agent.
+    pub shared: fn(&S) -> bool,
     /// Whether files may go back right now.
     pub can_discard: fn(&S) -> bool,
     /// The files at these paths should be as they were before the changes shown, or only a section of the one
@@ -197,7 +199,16 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
             .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
     });
-    let pane = pane.children(find::bar(review, look, access));
+    let shared = (access.shared)(state).then(|| {
+        row()
+            .key("shared")
+            .w_full()
+            .px(16.0)
+            .py(8.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+            .child(text(texts.changes_shared).font(font::SMALL).color(theme.muted).wrap())
+    });
+    let pane = pane.children(find::bar(review, look, access)).children(shared);
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }
 

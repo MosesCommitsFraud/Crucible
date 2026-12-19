@@ -406,6 +406,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
         usage: None,
         error: None,
         on_its_own: false,
+        shared: false,
     };
     let event = |seq, turn: &Turn| News::from(Update::Event { seq, event: Event::Turn(turn.clone()) });
     app.open(thread);
@@ -451,6 +452,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
         usage: None,
         error: None,
         on_its_own: false,
+        shared: false,
     };
     app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));
     assert!(shelf(&app) == Shelf::Active);

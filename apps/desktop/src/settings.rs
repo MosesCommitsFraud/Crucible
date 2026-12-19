@@ -154,7 +154,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look),
         Page::Notices => notices::page(app, look),
-        Page::Storage => storage::page(app, look),
+        Page::Storage => storage::page(app, look, layer),
     };
     let content = col()
         .key("content")

@@ -46,6 +46,7 @@ impl Chat {
         }
         self.conversation = Some((thread, conversation));
         self.refresh(None);
+        self.uncover();
     }
 
     pub fn clear(&mut self) {
@@ -55,6 +56,19 @@ impl Chat {
     /// Goes to a message or an answer as soon as its conversation is there, and marks it.
     pub fn seek(&mut self, thread: ThreadId, item: ItemId) {
         self.sought = Some((thread, item, false));
+        self.uncover();
+    }
+
+    /// Opens the older turn that hides what is sought.
+    fn uncover(&mut self) {
+        let Some((_, item, _)) = self.sought.filter(|it| self.thread() == Some(it.0)) else { return };
+        if self.rows.iter().any(|it| it.key() == item.to_string()) {
+            return;
+        }
+        if let Some(turn) = self.item(item).map(|it| it.turn) {
+            self.toggled.insert(rows::worked(turn), true);
+            self.arrange();
+        }
     }
 
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
@@ -120,7 +134,19 @@ impl Chat {
                 self.diffs.entry(item.id).or_default().set_files(diff::parse(patch));
             }
         }
-        self.rows = rows::rows(conversation);
+        self.arrange();
+    }
+
+    fn arrange(&mut self) {
+        let Some((_, conversation)) = &self.conversation else { return };
+        let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
+        let opened = |turn| self.is_open(&rows::worked(turn), false);
+        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened);
+    }
+
+    /// Whether nothing was said to the agent after this turn.
+    fn is_newest(&self, turn: TurnId) -> bool {
+        self.conversation.as_ref().and_then(|it| it.1.turns.last()).is_none_or(|it| it.id == turn)
     }
 
     pub fn items(&self) -> &[Item] {
@@ -138,6 +164,7 @@ impl Chat {
     fn toggle(&mut self, key: &str, usually: bool) {
         let open = self.is_open(key, usually);
         self.toggled.insert(key.to_owned(), !open);
+        self.arrange();
     }
 
     fn diff(&self, id: ItemId) -> &DiffState {

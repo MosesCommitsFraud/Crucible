@@ -86,7 +86,8 @@ impl<S: 'static> Rows<'_, S> {
             Row::Step(id) => self.step(*id),
             Row::Task(id, children) => self.task(*id, children),
             Row::Notice(id) => self.notice(*id),
-            Row::OnItsOwn(_) => self.line(&icons::INFO_CIRCLE, self.look.texts.on_its_own, false),
+            Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own, false),
+            Row::Worked(turn) => self.worked(shown.key(), *turn),
             Row::Working(_) => self.working(),
             Row::Ended(turn) => self.ended(*turn),
         }
@@ -198,7 +199,6 @@ impl<S: 'static> Rows<'_, S> {
         let readable = thoughts.iter().any(|it| !it.1.trim().is_empty());
         let open = readable && self.chat.is_open(&key, false);
         let head = Step {
-            icon: &icons::BRAIN,
             title: if running { texts.thinking } else { texts.thought },
             detail: heading,
             code: false,
@@ -232,8 +232,7 @@ impl<S: 'static> Rows<'_, S> {
         let running = tools.last().is_some_and(|it| it.state == ToolState::Running);
         let open = self.chat.is_open(&key, false);
         let head = Step {
-            icon: &icons::SEARCH,
-            title: if running { texts.exploring } else { texts.explored },
+            title: if running { texts.exploring } else { "" },
             detail: &parts.join(", "),
             code: false,
             running,
@@ -291,14 +290,14 @@ impl<S: 'static> Rows<'_, S> {
         let open = readable && self.chat.is_open(&key, failed);
         let title = match tool.class {
             _ if tool.state == ToolState::Cancelled => texts.cancelled,
-            ToolClass::Command => texts.command,
+            ToolClass::Command if done => "",
+            ToolClass::Command => texts.running,
             ToolClass::Todo => texts.todo,
             ToolClass::Web => texts.web,
             ToolClass::Edit => texts.changing,
             _ => &tool.name,
         };
         let head = Step {
-            icon: glyph(tool.class),
             title,
             detail: &tool.title,
             code: tool.class == ToolClass::Command,
@@ -338,7 +337,8 @@ impl<S: 'static> Rows<'_, S> {
         let Some(tool) = self.tool(id) else { return col() };
         let theme = &self.look.theme;
         let key = id.to_string();
-        let open = self.chat.is_open(&key, true);
+        let usually = self.chat.item(id).is_some_and(|it| self.chat.is_newest(it.turn));
+        let open = self.chat.is_open(&key, usually);
         let files = self.chat.diff(id).files();
         let (added, removed) =
             files.iter().fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()));
@@ -364,7 +364,7 @@ impl<S: 'static> Rows<'_, S> {
             .expanded(open)
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .on_press(move |state: &mut S| write(state).toggle(&key, true));
+            .on_press(move |state: &mut S| write(state).toggle(&key, usually));
         let body = open.then(|| {
             let read = self.access.read;
             DiffView::new(
@@ -391,7 +391,6 @@ impl<S: 'static> Rows<'_, S> {
             detail = format!("{detail} · {}", (self.look.texts.steps)(children.len()));
         }
         let head = Step {
-            icon: &icons::LIST_DETAILS,
             title: self.look.texts.task,
             detail: &detail,
             code: false,
@@ -413,16 +412,30 @@ impl<S: 'static> Rows<'_, S> {
 
     fn notice(&self, id: ItemId) -> El {
         let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
-        self.line(&icons::INFO_CIRCLE, text, false)
+        self.line(None, text, false)
     }
 
     fn working(&self) -> El {
-        row()
-            .h(size::STEP)
-            .gap(8.0)
-            .center_y()
-            .child(icon(&icons::BRAIN, size::ICON).color(self.look.theme.muted))
-            .child(shimmer(self.look, self.look.texts.thinking, font::UI_MEDIUM))
+        row().h(size::STEP).gap(8.0).center_y().child(shimmer(self.look, self.look.texts.thinking, font::UI))
+    }
+
+    fn worked(&self, key: String, turn: TurnId) -> El {
+        let texts = self.look.texts;
+        let turns = self.chat.conversation.iter().flat_map(|it| &it.1.turns);
+        let took =
+            turns.filter(|it| it.id == turn).find_map(|it| duration(it.ended?.saturating_sub(it.started)));
+        let title = took.map_or_else(|| texts.worked.to_owned(), |it| texts.worked_for.replace("{}", &it));
+        let open = self.chat.is_open(&key, false);
+        let head = Step {
+            title: &title,
+            detail: "",
+            code: false,
+            running: false,
+            failed: false,
+            time: None,
+            open: Some(open),
+        };
+        self.opening(head, key, false, None)
     }
 
     fn ended(&self, id: TurnId) -> El {
@@ -433,9 +446,9 @@ impl<S: 'static> Rows<'_, S> {
         };
         let texts = self.look.texts;
         let (glyph, title, failed) = match turn.state {
-            TurnState::Failed => (&icons::ALERT_TRIANGLE, texts.turn_failed, true),
-            TurnState::Interrupted => (&icons::ALERT_TRIANGLE, texts.turn_interrupted, false),
-            _ => (&icons::PLAYER_STOP_FILLED, texts.turn_stopped, false),
+            TurnState::Failed => (Some(&icons::ALERT_CIRCLE), texts.turn_failed, true),
+            TurnState::Interrupted => (Some(&icons::ALERT_CIRCLE), texts.turn_interrupted, false),
+            _ => (None, texts.turn_stopped, false),
         };
         match turn.error.as_deref() {
             Some(reason) if !reason.is_empty() => self.line(glyph, &format!("{title}: {reason}"), failed),
@@ -443,14 +456,14 @@ impl<S: 'static> Rows<'_, S> {
         }
     }
 
-    fn line(&self, glyph: &'static Icon, said: &str, failed: bool) -> El {
+    fn line(&self, glyph: Option<&'static Icon>, said: &str, failed: bool) -> El {
         let theme = &self.look.theme;
         let color = if failed { theme.error } else { theme.muted };
         row()
             .w_full()
             .py(4.0)
             .gap(8.0)
-            .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(color)))
+            .children(glyph.map(|it| row().h(20.0).center_y().child(icon(it, size::ICON).color(color))))
             .child(
                 text(said.to_owned())
                     .font(font::UI)
@@ -463,13 +476,13 @@ impl<S: 'static> Rows<'_, S> {
             )
     }
 
-    /// A step with what it shows when open: set in by 12 points behind a line.
+    /// A step with what it shows when open, behind a line.
     fn opening(&self, head: Step<'_>, key: String, usually: bool, body: Option<El>) -> El {
         let write = self.access.write;
         let head = head.build(self.look, move |state: &mut S| write(state).toggle(&key, usually)).key("head");
         let line = self.look.theme.line;
         col().child(head).children(body.map(|body| {
-            row().key("body").w_full().pl(7.5).pt(2.0).pb(8.0).child(
+            row().key("body").w_full().pt(2.0).pb(8.0).child(
                 col()
                     .w_full()
                     .shrink()

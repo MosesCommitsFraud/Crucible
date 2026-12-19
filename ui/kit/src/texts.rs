@@ -230,13 +230,14 @@ texts! {
     thinking: "Denkt nach", "Thinking";
     thought: "Gedacht", "Thought";
     exploring: "Erkundet", "Exploring";
-    explored: "Erkundet", "Explored";
-    command: "Befehl", "Command";
+    running: "Führt aus", "Running";
     task: "Subagent", "Subagent";
     todo: "Aufgabenliste", "To-do list";
     web: "Web", "Web";
     changing: "Ändert", "Editing";
     failed: "Fehlgeschlagen", "Failed";
+    worked: "Gearbeitet", "Worked";
+    worked_for: "{} gearbeitet", "Worked for {}";
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
     on_its_own: "Von selbst weitergearbeitet", "Went on by itself";

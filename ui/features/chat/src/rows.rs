@@ -1,6 +1,6 @@
 //! Which lines a conversation is shown as.
 
-use crucible_proto::{Conversation, ItemId, ItemKind, ToolClass, ToolState, TurnId, TurnState};
+use crucible_proto::{Conversation, ItemId, ItemKind, ToolClass, ToolState, Turn, TurnId, TurnState};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Row {
@@ -17,6 +17,8 @@ pub(crate) enum Row {
     Notice(ItemId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
+    /// What an older turn did on the way to its answer.
+    Worked(TurnId),
     /// The agent works, but nothing shown so far says so.
     Working(TurnId),
     /// A turn that did not simply finish.
@@ -37,6 +39,72 @@ impl Row {
             Self::Working(turn) => format!("working-{turn}"),
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
+            Self::Worked(turn) => worked(*turn),
+        }
+    }
+
+    fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
+        match self {
+            Self::User(id)
+            | Self::Answer(id)
+            | Self::Change(id)
+            | Self::Step(id)
+            | Self::Notice(id)
+            | Self::Task(id, _) => of(*id),
+            Self::Thoughts(ids) | Self::Explored(ids) => of(ids[0]),
+            Self::Working(turn) | Self::Ended(turn) | Self::OnItsOwn(turn) | Self::Worked(turn) => {
+                Some(*turn)
+            }
+        }
+    }
+}
+
+/// The key of the row that opens an older turn.
+pub(crate) fn worked(turn: TurnId) -> String {
+    format!("worked-{turn}")
+}
+
+/// Older turns show what was asked and answered. The way there is one line, unless it is `opened`.
+pub(crate) fn fold(
+    rows: Vec<Row>,
+    turns: &[Turn],
+    of: impl Fn(ItemId) -> Option<TurnId>,
+    opened: impl Fn(TurnId) -> bool,
+) -> Vec<Row> {
+    let older = turns.split_last().map_or(&[][..], |it| it.1);
+    let mut shown = Vec::with_capacity(rows.len());
+    let mut rows = rows.into_iter().peekable();
+    while let Some(first) = rows.next() {
+        let turn = first.turn(&of);
+        let mut group = vec![first];
+        while let Some(row) = rows.next_if(|it| it.turn(&of) == turn) {
+            group.push(row);
+        }
+        match turn.filter(|turn| older.iter().any(|it| it.id == *turn && !it.state.is_active())) {
+            Some(turn) => fold_turn(group, turn, opened(turn), &mut shown),
+            None => shown.extend(group),
+        }
+    }
+    shown
+}
+
+fn fold_turn(group: Vec<Row>, turn: TurnId, opened: bool, shown: &mut Vec<Row>) {
+    let is_answer = |it: &Row| matches!(it, Row::Answer(_));
+    let end = group.iter().rposition(is_answer).map_or(0, |it| it + 1);
+    let start = group[..end].iter().rposition(|it| !is_answer(it)).map_or(0, |it| it + 1);
+    let stays = |place: usize, row: &Row| {
+        (start..end).contains(&place) || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_))
+    };
+    let Some(first) = group.iter().enumerate().position(|(place, row)| !stays(place, row)) else {
+        shown.extend(group);
+        return;
+    };
+    for (place, row) in group.into_iter().enumerate() {
+        if place == first {
+            shown.push(Row::Worked(turn));
+        }
+        if opened || stays(place, &row) {
+            shown.push(row);
         }
     }
 }

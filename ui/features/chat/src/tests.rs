@@ -3,7 +3,7 @@ use crucible_proto::{
     Turn, TurnId, TurnState, Usage,
 };
 
-use crate::rows::{Row, rows};
+use crate::rows::{Row, fold, rows};
 use crate::view::{duration, end_of, heading};
 use crate::{Chat, Mark};
 
@@ -107,6 +107,45 @@ fn reads_searches_and_thoughts_are_grouped_only_when_adjacent() {
             Row::Answer(said_back),
         ]
     );
+}
+
+#[test]
+fn an_older_turn_shows_only_its_answer_until_it_is_opened() {
+    let mut talk = Talk::new();
+    let old = talk.turn(TurnState::Finished);
+    let asked = talk.add(user("one"));
+    let step = talk.add(ItemKind::Tool(tool("a", ToolClass::Command, ToolState::Done)));
+    let between = talk.add(answer("first I look"));
+    let steered = talk.add(user("look there too"));
+    let change = talk.add(ItemKind::Tool(tool("b", ToolClass::Command, ToolState::Done)));
+    let answered = talk.add(answer("done"));
+    let shown = |talk: &Talk, opened: bool| {
+        let items = &talk.conversation.items;
+        let of = |id| items.iter().find(|it| it.id == id).map(|it| it.turn);
+        fold(talk.rows(), &talk.conversation.turns, of, |_| opened)
+    };
+    // The newest one is shown as a whole.
+    assert_eq!(shown(&talk, false), talk.rows());
+
+    let quick = talk.turn(TurnState::Finished);
+    let thanks = talk.add(user("thanks"));
+    let welcome = talk.add(answer("gladly"));
+    talk.turn(TurnState::Running);
+    let next = talk.add(user("two"));
+    let rest = [Row::User(thanks), Row::Answer(welcome), Row::User(next)];
+    let folded = [Row::User(asked), Row::Worked(old), Row::User(steered), Row::Answer(answered)];
+    assert_eq!(shown(&talk, false)[..7], [&folded[..], &rest[..]].concat());
+    let opened = [
+        Row::User(asked),
+        Row::Worked(old),
+        Row::Step(step),
+        Row::Answer(between),
+        Row::User(steered),
+        Row::Step(change),
+        Row::Answer(answered),
+    ];
+    assert_eq!(shown(&talk, true)[..7], opened);
+    assert!(!shown(&talk, true).contains(&Row::Worked(quick)), "there is nothing to open");
 }
 
 #[test]

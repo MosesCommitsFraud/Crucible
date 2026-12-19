@@ -1,4 +1,4 @@
-//! The local socket: a Unix socket, or a named pipe on Windows. Only the user can send to it.
+//! The local socket: a Unix socket, or a named pipe on Windows. Only the user can open it.
 
 use std::io;
 use std::path::Path;
@@ -45,6 +45,7 @@ mod platform {
     use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions};
 
     use super::{Path, io};
+    use crate::owner;
 
     const ERROR_PIPE_BUSY: i32 = 231;
 
@@ -56,7 +57,11 @@ mod platform {
             match ClientOptions::new().open(endpoint) {
                 // Every instance is taken until the daemon offers the next one.
                 Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
-                result => return result,
+                result => {
+                    let client = result?;
+                    owner::check(&client)?;
+                    return Ok(client);
+                }
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -69,17 +74,16 @@ mod platform {
     }
 
     impl Listener {
-        /// Fails if another process already offers this pipe. With the default security descriptor other
-        /// users may not write to it, and the daemon says nothing before it was spoken to.
+        /// Fails if another process already offers this pipe.
         pub fn bind(endpoint: &Path) -> io::Result<Self> {
-            let next = ServerOptions::new().first_pipe_instance(true).create(endpoint)?;
+            let next = owner::create(ServerOptions::new().first_pipe_instance(true), endpoint.as_os_str())?;
             Ok(Self { endpoint: endpoint.into(), next })
         }
 
         pub async fn accept(&mut self) -> io::Result<Server> {
             let connected = self.next.connect().await;
             // Also after a failure, which would otherwise repeat itself forever.
-            let next = ServerOptions::new().create(&self.endpoint)?;
+            let next = owner::create(&ServerOptions::new(), self.endpoint.as_os_str())?;
             let stream = std::mem::replace(&mut self.next, next);
             connected.map(|()| stream)
         }

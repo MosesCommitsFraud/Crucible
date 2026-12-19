@@ -11,8 +11,7 @@ const THREADS: usize = 8;
 fn start(window: &mut Window, texts: impl Iterator<Item = String>) -> Vec<ThreadId> {
     let begin = |text: String| {
         let before = window.rt.state.state.threads.len();
-        window.rt.state.new_thread(None);
-        window.frame();
+        window.new_thread();
         window.send(&text);
         window.until(|app| app.state.threads.len() == before + 1 && app.thread().is_some());
         window.rt.state.open.unwrap()
@@ -122,8 +121,7 @@ fn measures_what_the_window_does_all_the_time() {
         window.until(|app| ended(app, TurnState::Finished) == all);
         window.until_shown("the end");
         keys(&mut window, "a key in a conversation ten times as long");
-        window.rt.state.new_thread(None);
-        window.settle();
+        window.new_thread();
 
         // The window shows one of them while all of them write.
         let words = "word ".repeat(300);

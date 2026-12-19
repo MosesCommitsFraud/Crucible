@@ -10,6 +10,7 @@ use rune::{
 use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
+use crate::daemon;
 use crate::making;
 use crate::marks;
 use crate::overview::{self, Grouping, Shelf, Status};
@@ -109,6 +110,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(connection(app, look))
         .children(marks::bar(app, look))
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
+        .children(daemon::outdated(app, look))
         .children(app.storage_warning(look.texts).map(|it| {
             line(&icons::ALERT_TRIANGLE, &it, false, look)
                 .key("storage-warning")

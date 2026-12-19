@@ -23,6 +23,10 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 #[expect(clippy::large_enum_variant, reason = "each one is handled at once, none are collected")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Update {
+    /// Reached a daemon of this version. The others follow.
+    Met {
+        version: String,
+    },
     /// The complete state. Replaces everything received before.
     Snapshot {
         seq: u64,
@@ -222,7 +226,8 @@ impl Task {
     /// Serves one connection. Returns `Ok` once nobody needs the client any more.
     async fn connected(&mut self) -> Result<(), ConnectionError> {
         let stream = transport::connect(&self.endpoint).await?;
-        let (mut reader, mut writer, ..) = greet(stream, &self.hello, true).await?;
+        let (mut reader, mut writer, theirs, _) = greet(stream, &self.hello, true).await?;
+        let _ = self.updates.send(Update::Met { version: theirs.version });
         self.subscribe(&mut writer).await?;
         for (id, ask) in &self.waiting {
             if let Sent::Ask(ask) = ask {

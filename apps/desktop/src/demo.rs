@@ -126,6 +126,11 @@ pub const SCENES: &[Scene] = &[
         ];
         app.hear(News::Said("log".into(), Only::default(), Ok(Said { lines, cut: false })));
     }),
+    ("outdated", |app| {
+        overview(app);
+        app.hear(Update::Met { version: "0.0.0".into() }.into());
+        app.daemon.leaving = true;
+    }),
     ("marked", |app| {
         overview(app);
         let threads: Vec<_> = crate::overview::listed(app).iter().map(|it| it.id).collect();

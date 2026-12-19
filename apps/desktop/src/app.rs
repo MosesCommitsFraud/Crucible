@@ -24,6 +24,7 @@ use crate::agents::Agents;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
+use crate::daemon::Daemon;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
 use crate::making::Making;
@@ -124,6 +125,7 @@ pub struct App {
     pub link: Option<Link>,
     memory: Option<Memory>,
     pub connection: Connection,
+    pub daemon: Daemon,
     pub state: State,
     pub accounts: Vec<Account>,
     pub agents: Agents,
@@ -222,6 +224,7 @@ impl App {
             link: None,
             memory: None,
             connection: Connection::Connecting,
+            daemon: Daemon::default(),
             state: State::default(),
             accounts: Vec::new(),
             agents: Agents::default(),
@@ -383,6 +386,11 @@ impl App {
     }
 
     pub fn hear(&mut self, news: News) {
+        self.learn(news);
+        self.replace_daemon();
+    }
+
+    fn learn(&mut self, news: News) {
         match news {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
@@ -456,6 +464,7 @@ impl App {
                 self.look_at_files();
                 self.look_at_project();
             }
+            Update::Met { version } => self.daemon = Daemon { version: Some(version), leaving: false },
             Update::Resumed => self.connection = Connection::Connected,
             Update::Terminals { terminals } => self.terminals_changed(terminals),
             Update::Disconnected { .. } => self.connection = Connection::Lost,

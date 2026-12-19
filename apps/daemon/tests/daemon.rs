@@ -163,6 +163,7 @@ async fn a_command_repeated_after_a_lost_connection_counts_once() {
     let error = soon(app.client.call(Call::Run { command: id, body: other })).await.unwrap_err();
     assert!(matches!(error, ClientError::Refused(Failure { kind: FailureKind::Conflict, .. })));
     let (_client, mut updates) = Client::start(&profile, "second");
+    assert!(matches!(soon(updates.recv()).await.unwrap(), Update::Met { .. }));
     match soon(updates.recv()).await.unwrap() {
         Update::Snapshot { overview, .. } => assert_eq!(overview.projects.len(), 1),
         other => panic!("{other:?}"),

@@ -12,7 +12,8 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, Section, Span, ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
+    ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
+    Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -161,6 +162,17 @@ impl Engine {
         Ok(Reply::Repository {
             repository: found.map(|it| Repository { branch: it.branch, branches: it.branches }),
         })
+    }
+
+    /// Where a terminal starts.
+    pub async fn folder(&self, place: TerminalPlace) -> Result<PathBuf, Failure> {
+        let folder = match place {
+            TerminalPlace::Thread { thread } => {
+                self.ask(|reply| Message::Place { thread, turn: None, reply }).await?.folder
+            }
+            TerminalPlace::Project { project } => self.ask(|reply| Message::Root { project, reply }).await?,
+        };
+        if folder.is_dir() { Ok(folder) } else { Err(Failure::from(Reason::NoFolder)) }
     }
 
     pub async fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) -> Answered {
@@ -636,6 +648,7 @@ impl Worker {
             threads: self.state.threads.len() as u32,
             active_turns: self.state.turns.values().filter(|turn| turn.state.is_active()).count() as u32,
             open_requests: self.state.requests.len() as u32,
+            terminals: 0,
         }
     }
 

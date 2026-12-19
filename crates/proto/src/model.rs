@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
+use crate::ids::{ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
 
 /// Milliseconds since the Unix epoch.
@@ -123,6 +123,29 @@ pub struct Thread {
     pub generation: u64,
     pub created: Time,
     pub updated: Time,
+}
+
+/// Runs in the daemon, also without a window, and ends with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Terminal {
+    pub id: TerminalId,
+    pub place: TerminalPlace,
+    /// As its program set it, or empty.
+    #[serde(default)]
+    pub title: String,
+    /// Its program could not really run. What it wrote can still be read.
+    #[serde(default)]
+    pub ended: bool,
+    #[serde(default)]
+    pub code: Option<u32>,
+}
+
+/// The folder a terminal starts in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "in", rename_all = "snake_case")]
+pub enum TerminalPlace {
+    Thread { thread: ThreadId },
+    Project { project: ProjectId },
 }
 
 /// A command or an agent in the background.

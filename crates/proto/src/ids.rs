@@ -42,6 +42,7 @@ ids! {
     ThreadId
     TurnId
     ItemId
+    TerminalId
     /// A permission or question waiting for the user.
     RequestId
 }

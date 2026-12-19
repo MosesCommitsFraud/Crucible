@@ -131,8 +131,13 @@ fn describe(status: &Status, now: u64) -> String {
         (days, hours, _) => format!("{days} d {hours} h"),
     };
     format!(
-        "crucibled {} (pid {}), running for {uptime}\nThreads:        {}\nActive turns:   {}\nOpen requests:  {}\n",
-        status.version, status.pid, status.threads, status.active_turns, status.open_requests
+        "crucibled {} (pid {}), running for {uptime}\nThreads:        {}\nActive turns:   {}\nOpen requests:  {}\nTerminals:      {}\n",
+        status.version,
+        status.pid,
+        status.threads,
+        status.active_turns,
+        status.open_requests,
+        status.terminals
     )
 }
 
@@ -183,6 +188,7 @@ mod tests {
             threads: 2,
             active_turns: 1,
             open_requests: 0,
+            terminals: 0,
         };
         for (minutes, text) in [(3, "for 3 min\n"), (125, "for 2 h 5 min\n"), (3000, "for 2 d 2 h\n")] {
             assert!(describe(&status, minutes * 60_000).contains(text), "{text}");

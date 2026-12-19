@@ -113,6 +113,8 @@ texts! {
     because_building: "Dort läuft gerade ein Build.", "A build is running.";
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";
     because_tracked: "Darin liegen Dateien, die Git verfolgt.", "It contains files that Git tracks.";
+    because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
+    because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
     packages_changed: "Nach der Installation wurde hier etwas verändert.", "Something in here was changed after the installation.";
     still_free: "frei", "left";
     of_builds: "Build-Daten", "of builds";

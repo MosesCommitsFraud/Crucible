@@ -1,0 +1,298 @@
+//! Terminals that go on without a window. They are not part of the stored state, because they end with the
+//! daemon.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use crucible_proto::{
+    Failure, FailureKind, Reason, Terminal, TerminalData, TerminalId, TerminalPlace, ThreadId,
+};
+use crucible_pty::{Event, Size, Spec};
+use crucible_term::{Colors, Screen};
+use tokio::sync::{broadcast, watch};
+
+/// More than anyone looks at, and few enough for the system.
+const MOST: usize = 64;
+/// Pieces of output a window may fall behind before it starts again from the screen.
+const BEHIND: usize = 256;
+/// A program that fails this soon never really ran. Its terminal stays, so that its message can be read.
+const SOON: Duration = Duration::from_secs(3);
+
+#[derive(Clone)]
+pub struct Terminals(Arc<Shared>);
+
+struct Shared {
+    open: Mutex<BTreeMap<TerminalId, Arc<Open>>>,
+    list: watch::Sender<Vec<Terminal>>,
+}
+
+struct Open {
+    place: TerminalPlace,
+    started: Instant,
+    state: Mutex<State>,
+}
+
+struct State {
+    screen: Screen,
+    /// Empty once it has ended.
+    program: Option<crucible_pty::Terminal>,
+    ended: Option<Option<u32>>,
+    /// What the windows get, as they get it.
+    live: Option<broadcast::Sender<Arc<[u8]>>>,
+    /// The size each window has room for.
+    rooms: BTreeMap<u64, (u16, u16)>,
+    /// The window whose size counts: the one that was typed in last.
+    holder: Option<u64>,
+    next: u64,
+}
+
+/// Frames as every window gets them.
+pub type Live = broadcast::Receiver<Arc<[u8]>>;
+
+/// One window's view of a terminal, until it is dropped.
+pub struct View {
+    number: u64,
+    open: Arc<Open>,
+}
+
+impl Terminals {
+    pub fn new() -> Self {
+        let list = watch::Sender::new(Vec::new());
+        Self(Arc::new(Shared { open: Mutex::default(), list }))
+    }
+
+    /// Every list there is from now on, beginning with this one.
+    pub fn list(&self) -> watch::Receiver<Vec<Terminal>> {
+        self.0.list.subscribe()
+    }
+
+    /// Asking again with the same id changes nothing.
+    pub fn open(
+        &self,
+        id: TerminalId,
+        place: TerminalPlace,
+        folder: PathBuf,
+        size: (u16, u16),
+        colors: Option<([u8; 3], [u8; 3])>,
+    ) -> Result<(), Failure> {
+        let mut open = locked(&self.0.open);
+        if open.contains_key(&id) {
+            return Ok(());
+        }
+        if open.len() >= MOST {
+            return Err(Failure::from(Reason::TooManyTerminals));
+        }
+        let mut screen = Screen::new(size.0, size.1);
+        if let Some((text, back)) = colors {
+            screen.set_colors(Colors { text: text.into(), back: back.into() });
+        }
+        let size = Size { columns: screen.columns(), rows: screen.rows() };
+        let state = State {
+            screen,
+            program: None,
+            ended: None,
+            live: Some(broadcast::Sender::new(BEHIND)),
+            rooms: BTreeMap::new(),
+            holder: None,
+            next: 0,
+        };
+        let terminal = Arc::new(Open { place, started: Instant::now(), state: Mutex::new(state) });
+        // Held until the program is in place, because its first output may already be a question.
+        let mut state = locked(&terminal.state);
+        let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(&terminal));
+        let report = move |event| took(&shared, &reported, id, event);
+        let spec = Spec { program: None, arguments: Vec::new(), folder, size };
+        let program = crucible_pty::Terminal::open(&spec, report);
+        let failed = |error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        state.program = Some(program.map_err(failed)?);
+        drop(state);
+        open.insert(id, terminal);
+        drop(open);
+        self.0.changed();
+        Ok(())
+    }
+
+    /// Ends what runs in it.
+    pub fn close(&self, id: TerminalId) {
+        self.0.remove(|it, _| it == id);
+    }
+
+    pub fn close_in(&self, thread: ThreadId) {
+        self.0.remove(|_, open| open.place == TerminalPlace::Thread { thread });
+    }
+
+    pub fn close_all(&self) {
+        self.0.remove(|_, _| true);
+    }
+
+    pub fn count(&self) -> usize {
+        locked(&self.0.open).len()
+    }
+
+    pub fn view(&self, id: TerminalId) -> Result<View, Failure> {
+        let open = locked(&self.0.open).get(&id).cloned().ok_or(Failure::from(Reason::NoTerminal))?;
+        let mut state = locked(&open.state);
+        state.next += 1;
+        let number = state.next;
+        drop(state);
+        Ok(View { number, open })
+    }
+}
+
+impl Shared {
+    fn remove(&self, gone: impl Fn(TerminalId, &Open) -> bool) {
+        let mut open = locked(&self.open);
+        let removed: Vec<_> = open.extract_if(.., |id, it| gone(*id, it)).collect();
+        drop(open);
+        for (_, terminal) in &removed {
+            let mut state = locked(&terminal.state);
+            // Nobody waits for more after this.
+            state.live = None;
+            let program = state.program.take();
+            drop(state);
+            drop(program);
+        }
+        if !removed.is_empty() {
+            self.changed();
+        }
+    }
+
+    fn changed(&self) {
+        let open = locked(&self.open);
+        let list: Vec<_> = open.iter().map(|(id, it)| it.describe(*id)).collect();
+        // Titles that did not change are no news.
+        self.list.send_if_modified(|now| {
+            let news = *now != list;
+            *now = list;
+            news
+        });
+    }
+}
+
+impl Open {
+    fn describe(&self, id: TerminalId) -> Terminal {
+        let state = locked(&self.state);
+        Terminal {
+            id,
+            place: self.place,
+            title: state.screen.title().into(),
+            ended: state.ended.is_some(),
+            code: state.ended.flatten(),
+        }
+    }
+}
+
+/// Called from the terminal's own thread. While this takes its time, the program waits with more.
+fn took(shared: &Weak<Shared>, open: &Weak<Open>, id: TerminalId, event: Event) {
+    let (Some(shared), Some(open)) = (shared.upgrade(), open.upgrade()) else { return };
+    let mut state = locked(&open.state);
+    match event {
+        Event::Output(output) => {
+            let title = state.screen.title().to_owned();
+            let answer = state.screen.feed(&output);
+            if let Some(program) = state.program.as_ref().filter(|_| !answer.is_empty()) {
+                program.write(&answer);
+            }
+            state.send(&TerminalData::Bytes(output));
+            if state.screen.title() != title {
+                drop(state);
+                shared.changed();
+            }
+        }
+        Event::Ended(code) => {
+            state.ended = Some(code);
+            let program = state.program.take();
+            drop(state);
+            drop(program);
+            if code != Some(0) && open.started.elapsed() < SOON {
+                shared.changed();
+            } else {
+                shared.remove(|it, _| it == id);
+            }
+        }
+    }
+}
+
+impl State {
+    fn send(&self, data: &TerminalData) {
+        if let Some(live) = &self.live {
+            // Nobody may be looking.
+            let _ = live.send(data.encode().into());
+        }
+    }
+
+    fn resize(&mut self, (columns, rows): (u16, u16)) {
+        let before = (self.screen.columns(), self.screen.rows());
+        self.screen.resize(columns, rows);
+        let (columns, rows) = (self.screen.columns(), self.screen.rows());
+        if (columns, rows) == before {
+            return;
+        }
+        if let Some(program) = &self.program
+            && let Err(error) = program.resize(Size { columns, rows })
+        {
+            log::warn!("a terminal keeps its size: {error:#}");
+        }
+        self.send(&TerminalData::Size { columns, rows });
+    }
+}
+
+impl View {
+    /// The screen as it is now, and everything after it. `None` once the terminal is closed.
+    pub fn start(&self) -> Option<(Vec<u8>, Live)> {
+        let mut state = locked(&self.open.state);
+        let live = state.live.as_ref()?.subscribe();
+        let (columns, rows) = (state.screen.columns(), state.screen.rows());
+        let output = state.screen.replay();
+        Some((TerminalData::Start { columns, rows, output }.encode(), live))
+    }
+
+    pub fn take(&self, data: TerminalData) {
+        let mut state = locked(&self.open.state);
+        match data {
+            TerminalData::Bytes(input) => {
+                if let Some(program) = &state.program {
+                    program.write(&input);
+                }
+                if state.holder != Some(self.number) {
+                    state.holder = Some(self.number);
+                    if let Some(room) = state.rooms.get(&self.number).copied() {
+                        state.resize(room);
+                    }
+                }
+            }
+            TerminalData::Size { columns, rows } => {
+                state.rooms.insert(self.number, (columns, rows));
+                if *state.holder.get_or_insert(self.number) == self.number {
+                    state.resize((columns, rows));
+                }
+            }
+            TerminalData::Colors { text, back } => {
+                state.screen.set_colors(Colors { text: text.into(), back: back.into() });
+            }
+            TerminalData::Start { .. } => {}
+        }
+    }
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        let mut state = locked(&self.open.state);
+        state.rooms.remove(&self.number);
+        if state.holder == Some(self.number) {
+            // Another window that still shows it goes back to its own size.
+            let next = state.rooms.iter().next_back().map(|(number, room)| (*number, *room));
+            state.holder = next.map(|it| it.0);
+            if let Some((_, room)) = next {
+                state.resize(room);
+            }
+        }
+    }
+}
+
+/// A panic elsewhere must not take every terminal with it.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

@@ -5,7 +5,8 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
-    Account, Call, Changes, Command, Conversation, Kept, ProjectId, Reply, Repository, ThreadId, TurnId,
+    Account, Call, Changes, Command, Conversation, Kept, Outgoing, ProjectId, Reply, Repository, ThreadId,
+    TurnId,
 };
 use tokio::sync::mpsc;
 
@@ -19,6 +20,10 @@ pub enum News {
     Changes(ThreadId, Result<Option<Changes>, String>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
+    /// What of a thread's work has not left its folder yet.
+    Outgoing(ThreadId, Option<Outgoing>),
+    /// A commit or a push ended, and what is left after it.
+    Left(ThreadId, Result<Option<Outgoing>, String>),
     /// The files of a thread went back, and how they were before that.
     Restored(ThreadId, Kept),
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
@@ -42,6 +47,10 @@ enum Wish {
     RemoveWorktree(ThreadId, bool),
     ChangesSince(ThreadId, Kept),
     Restore(ThreadId, Kept),
+    Outgoing(ThreadId),
+    /// Whether it is also pushed.
+    Commit(ThreadId, String, bool),
+    Push(ThreadId),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -93,6 +102,18 @@ impl Link {
 
     pub fn restore(&self, thread: ThreadId, to: Kept) {
         self.wish(Wish::Restore(thread, to));
+    }
+
+    pub fn outgoing(&self, thread: ThreadId) {
+        self.wish(Wish::Outgoing(thread));
+    }
+
+    pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
+        self.wish(Wish::Commit(thread, message, push));
+    }
+
+    pub fn push(&self, thread: ThreadId) {
+        self.wish(Wish::Push(thread));
     }
 
     /// `discard` also removes what is not saved.
@@ -148,6 +169,33 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         _ => None,
                     });
                 }
+                Some(Wish::Outgoing(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // The changes already say if Git does not answer.
+                        if let Ok(found) = leave(&client, Call::Outgoing { thread }).await {
+                            report(News::Outgoing(thread, found));
+                        }
+                    });
+                }
+                Some(Wish::Commit(thread, message, push)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let mut result = leave(&client, Call::Commit { thread, message }).await;
+                        if push && let Ok(found) = &result {
+                            // It stays committed, also if the server refuses it.
+                            report(News::Outgoing(thread, found.clone()));
+                            result = leave(&client, Call::Push { thread }).await;
+                        }
+                        report(News::Left(thread, result));
+                    });
+                }
+                Some(Wish::Push(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Left(thread, leave(&client, Call::Push { thread }).await));
+                    });
+                }
                 Some(Wish::RemoveWorktree(thread, discard)) => {
                     ask(&client, Call::RemoveWorktree { thread, discard }, &report, move |reply| match reply {
                         Reply::RemovedWorktree { unsaved } => Some(News::RemovedWorktree(thread, unsaved)),
@@ -191,6 +239,14 @@ async fn run_in_order(client: Client, mut commands: mpsc::UnboundedReceiver<Comm
         if let Err(error) = client.run(command).await {
             report(News::Problem(error.to_string()));
         }
+    }
+}
+
+async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, String> {
+    match client.call(call).await {
+        Ok(Reply::Outgoing { outgoing }) => Ok(outgoing),
+        Ok(_) => Ok(None),
+        Err(error) => Err(error.to_string()),
     }
 }
 

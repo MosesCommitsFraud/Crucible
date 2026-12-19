@@ -70,6 +70,12 @@ texts! {
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
     restore_yes: "Zurücksetzen", "Bring back";
     restored: "Dateien zurückgesetzt", "Files brought back";
+    commit: "Committen", "Commit";
+    commit_and_push: "Committen und pushen", "Commit and push";
+    commit_message: "Nachricht zum Commit", "Commit message";
+    commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
+    push: "Pushen", "Push";
+    uncommitted: "Nicht committet", "Not committed";
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
 
@@ -203,6 +209,7 @@ texts! {
 
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
+    unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");

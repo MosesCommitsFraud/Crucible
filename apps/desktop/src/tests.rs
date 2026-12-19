@@ -624,6 +624,50 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
 }
 
 #[test]
+fn work_is_committed_and_pushed_from_the_window() {
+    with_daemon(|profile| {
+        let (folder, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        git(server.path(), &["init", "--quiet", "--bare"]);
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        for (key, value) in
+            [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+        {
+            git(folder.path(), &["config", key, value]);
+        }
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(folder.path(), &["remote", "add", "origin", &server.path().to_string_lossy()]);
+        git(folder.path(), &["push", "--quiet", "--set-upstream", "origin", "main"]);
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
+        std::fs::write(folder.path().join("idea"), "one\n").unwrap();
+        window.rt.state.toggle_review();
+        window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.uncommitted));
+
+        // The title is only a suggestion.
+        let message = |window: &Window| {
+            window.rt.state.leaving.as_ref().unwrap().message.as_ref().unwrap().text.clone()
+        };
+        window.click("/commit/status/write");
+        assert_eq!(message(&window), "say done");
+        window.rt.settle_all();
+        window.frame();
+        window.rt.key(KeyEvent::from(Key::Text(" now".into())));
+        window.frame();
+        let wanted = message(&window);
+        assert!(wanted.contains(" now"), "{wanted}");
+        window.click("/commit/actions/both");
+        window.until(|app| {
+            let leaving = app.leaving.as_ref().unwrap();
+            !leaving.busy && !leaving.found.uncommitted && leaving.found.commits.is_empty()
+        });
+        let there = git(server.path(), &["log", "-1", "--format=%an: %s", "main"]);
+        assert_eq!(there.trim(), format!("Test: {wanted}"));
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
 fn a_new_thread_can_work_in_a_worktree_of_its_own() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

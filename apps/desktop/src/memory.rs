@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::overview::Grouping;
 use crate::settings::Settings;
+use crate::shortcuts::Shortcuts;
 use crate::themes::Written;
 
 const FILE: &str = "window.json";
@@ -39,6 +40,7 @@ pub struct Kept {
     pub split: bool,
     pub ignore_space: bool,
     pub settings: Settings,
+    pub shortcuts: Shortcuts,
     /// The user's own.
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.

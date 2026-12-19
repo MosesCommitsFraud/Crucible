@@ -10,6 +10,7 @@ use crate::agents;
 use crate::app::App;
 use crate::notices::{self, Wanted};
 use crate::overview::Grouping;
+use crate::shortcuts;
 use crate::storage;
 use crate::themes::{self, Choice};
 
@@ -106,17 +107,19 @@ pub enum Page {
     Appearance,
     Agents,
     Notices,
+    Shortcuts,
     Storage,
 }
 
 impl Page {
-    const ALL: [Self; 4] = [Self::Appearance, Self::Agents, Self::Notices, Self::Storage];
+    const ALL: [Self; 5] = [Self::Appearance, Self::Agents, Self::Notices, Self::Shortcuts, Self::Storage];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
             Self::Agents => texts.agents,
             Self::Notices => texts.notices,
+            Self::Shortcuts => texts.shortcuts,
             Self::Storage => texts.storage,
         }
     }
@@ -129,6 +132,7 @@ impl App {
 
     pub fn show_page(&mut self, page: Page) {
         self.page = Some(page);
+        self.waiting_shortcut = None;
         if page == Page::Storage {
             self.measure_storage();
         }
@@ -154,6 +158,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look),
         Page::Notices => notices::page(app, look),
+        Page::Shortcuts => shortcuts::page(app, look),
         Page::Storage => storage::page(app, look, layer),
     };
     let content = col()

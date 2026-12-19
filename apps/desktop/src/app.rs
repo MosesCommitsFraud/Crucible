@@ -39,6 +39,7 @@ use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
+use crate::shortcuts::{Shortcuts, Waiting};
 use crate::sorting::Place;
 use crate::storage::Storage;
 use crate::tabs::Tab;
@@ -211,6 +212,8 @@ pub struct App {
     pub storage: Storage,
     pub sidebar: bool,
     pub settings: Settings,
+    pub shortcuts: Shortcuts,
+    pub waiting_shortcut: Option<Waiting>,
     pub themes: Themes,
     /// The page of the settings that is open.
     pub page: Option<Page>,
@@ -286,6 +289,8 @@ impl App {
             storage: Storage::default(),
             sidebar: true,
             settings: Settings::default(),
+            shortcuts: Shortcuts::default(),
+            waiting_shortcut: None,
             themes: Themes::default(),
             page: None,
             problem: None,
@@ -315,6 +320,7 @@ impl App {
         self.review.set_split(kept.split);
         self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
+        self.shortcuts = kept.shortcuts;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.edits.extend(kept.edits);
@@ -340,6 +346,7 @@ impl App {
             split: self.review.is_split(),
             ignore_space: self.review.ignores_space(),
             settings: self.settings,
+            shortcuts: self.shortcuts.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));

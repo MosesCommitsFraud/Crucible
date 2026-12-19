@@ -375,6 +375,10 @@ pub const SCENES: &[Scene] = &[
         app.settings.theme = themes::Choice::Named(Named::Iris);
         app.weak_theme();
     }),
+    ("shortcuts", |app| {
+        overview(app);
+        app.page = Some(Page::Shortcuts);
+    }),
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);

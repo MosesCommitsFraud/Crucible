@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::making::Kind;
 use crate::overview;
 use crate::picker::title;
+use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
 
 const WIDTH: f32 = 560.0;
@@ -196,6 +197,19 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
     }
 }
 
+fn shortcut(action: Action) -> Option<Shortcut> {
+    Some(match action {
+        Action::NewThread => Shortcut::NewThread,
+        Action::ToggleSidebar => Shortcut::Sidebar,
+        Action::ToggleReview => Shortcut::Changes,
+        Action::ToggleTerminal => Shortcut::Terminal,
+        Action::ToggleFiles => Shortcut::Files,
+        Action::FindContents => Shortcut::FindContents,
+        Action::Settings => Shortcut::Settings,
+        _ => return None,
+    })
+}
+
 fn line_key(line: usize) -> String {
     format!("entry-{line}")
 }
@@ -281,7 +295,7 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         }
         Entry::Action(action) => {
             let (glyph, name) = describe(action, app, look.texts);
-            (glyph, name, None)
+            (glyph, name, shortcut(action).and_then(|it| app.shortcuts.label(it)))
         }
     };
     let line = row()

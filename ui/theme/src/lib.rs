@@ -12,32 +12,35 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use serde::{Deserialize, Serialize};
 
-use palette::{BLACK, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, TERMINAL, WHITE};
+use palette::{BLACK, CODE, CRUCIBLE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, TERMINAL, WHITE};
 pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 
 /// How much of the frame's own colour covers the glass behind it.
-const FRAME_COVER: f32 = 0.88;
+const FRAME_COVER: f32 = 0.80;
 
 /// The hues that projects without an icon get.
-const TILES: [f32; 8] = [25.0, 50.0, 150.0, 185.0, 235.0, 265.0, 300.0, 350.0];
+const HUES: [f32; 8] = [25.0, 50.0, 150.0, 185.0, 235.0, 265.0, 300.0, 350.0];
 
 /// Distances in points.
 pub mod size {
-    pub const CARD_INSET: f32 = 8.0;
-    pub const CARD_RADIUS: f32 = 10.0;
+    /// Between the edges of the sidebar and its rows.
+    pub const INSET: f32 = 8.0;
+    /// Windows, dialogs and groups.
+    pub const CARD_RADIUS: f32 = 12.0;
     pub const CONTROL_RADIUS: f32 = 8.0;
-    pub const MESSAGE_RADIUS: f32 = 10.0;
-    pub const SIDEBAR: f32 = 260.0;
+    pub const MESSAGE_RADIUS: f32 = 16.0;
+    pub const SIDEBAR: f32 = 284.0;
     pub const RAIL: f32 = 52.0;
     pub const RAIL_BUTTON: f32 = 36.0;
-    pub const HEADER: f32 = 44.0;
+    /// The row at the top of every column, next to the window's own buttons.
+    pub const HEADER: f32 = 48.0;
     pub const ROW: f32 = 30.0;
     /// A row of the sidebar with two lines of text.
     pub const THREAD: f32 = 50.0;
     /// A step of the conversation that opens and closes.
     pub const STEP: f32 = 28.0;
     /// The header of a block, such as a change to a file.
-    pub const BLOCK_HEADER: f32 = 32.0;
+    pub const BLOCK_HEADER: f32 = 36.0;
     pub const CHAT: f32 = 736.0;
     /// For those who like long lines.
     pub const CHAT_WIDE: f32 = 1000.0;
@@ -46,9 +49,9 @@ pub mod size {
     /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
     pub const PANE_MIN: f32 = 400.0;
     /// What there is to know about a thread, beside its chat.
-    pub const INFO: f32 = 280.0;
+    pub const INFO: f32 = 300.0;
     /// On a narrower card it is a menu.
-    pub const INFO_FROM: f32 = 1040.0;
+    pub const INFO_FROM: f32 = 980.0;
     /// On a narrower chat the project and the word of the permission mode give way,
     pub const CHAT_TIGHT: f32 = 520.0;
     /// and here the effort too.
@@ -66,15 +69,11 @@ pub mod font {
     pub const UI: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
+    pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.0);
     /// The question on an empty page.
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
-    /// The letter of a project without an icon, in a tile of this side.
-    pub fn tile(side: f32) -> TextStyle {
-        TextStyle::new((side * 0.58).round(), 600.0).lh((side * 0.9).round())
-    }
-
     /// The same with ligatures. Rune always turns them off for its monospaced family, but not for a font that is
     /// asked for by name.
     pub const CODE_LIGATURES: TextStyle = CODE.family(Family::Named(crate::fonts::FAMILIES.1));
@@ -85,6 +84,7 @@ pub mod font {
 #[serde(rename_all = "snake_case")]
 pub enum Named {
     #[default]
+    Crucible,
     Monochrome,
     Grove,
     Ocean,
@@ -93,10 +93,12 @@ pub enum Named {
 }
 
 impl Named {
-    pub const ALL: [Self; 5] = [Self::Monochrome, Self::Grove, Self::Ocean, Self::Ember, Self::Iris];
+    pub const ALL: [Self; 6] =
+        [Self::Crucible, Self::Monochrome, Self::Grove, Self::Ocean, Self::Ember, Self::Iris];
 
     pub fn colors(self, dark: bool) -> &'static Colors {
         let both: &'static Both<Colors> = match self {
+            Self::Crucible => &CRUCIBLE,
             Self::Monochrome => &MONOCHROME,
             Self::Grove => &GROVE,
             Self::Ocean => &OCEAN,
@@ -129,8 +131,15 @@ pub struct Theme {
     pub code: Color,
     /// Behind the user's messages and code within text.
     pub raised: Color,
+    /// Groups of rows, and what opens inside the conversation.
+    pub panel: Color,
+    /// Where something is written.
+    pub field: Color,
     pub primary: Color,
     pub on_primary: Color,
+    /// The colour of the theme as ink: work under way, news and links.
+    pub accent: Color,
+    pub frame_accent: Color,
     pub error: Color,
     /// Something waits for the user.
     pub attention: Color,
@@ -162,6 +171,7 @@ impl Theme {
         let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
         let (error, attention) =
             (signals.error.legible(&[p.card], p.text), signals.attention.legible(&[p.card], p.text));
+        let accent = p.primary.legible(&[p.card], p.text);
         let on_frame = |ink: Rgb| ink.legible(&p.frames(), p.text).color();
         let ink = if dark { WHITE } else { BLACK };
         let on_card = |share: f32| p.card.under(ink, share).color();
@@ -211,9 +221,13 @@ impl Theme {
             muted: p.muted.color(),
             line,
             code: surface,
-            raised: on_card(if dark { 0.08 } else { 0.06 }),
+            raised: on_card(if dark { 0.09 } else { 0.06 }),
+            panel: on_card(if dark { 0.045 } else { 0.025 }),
+            field: if dark { on_card(0.07) } else { on_card(0.0) },
             primary: p.primary.color(),
             on_primary: p.on_primary.color(),
+            accent: accent.color(),
+            frame_accent: on_frame(accent),
             error: error.color(),
             attention: attention.color(),
             frame_error: on_frame(signals.frame_error),
@@ -227,12 +241,11 @@ impl Theme {
         }
     }
 
-    /// A colour that stays with a name: the top and bottom of a tile, and the letter on it.
-    pub fn tile(&self, name: &str) -> (Color, Color, Color) {
+    /// A colour that stays with a name.
+    pub fn named(&self, name: &str) -> Color {
         let hash = name.bytes().fold(5381_u32, |hash, it| hash.wrapping_mul(33) ^ u32::from(it));
-        let hue = TILES[hash as usize % TILES.len()];
-        let (top, bottom) = if self.dark { (0.62, 0.50) } else { (0.66, 0.55) };
-        (oklch(top, 0.15, hue), oklch(bottom, 0.16, hue + 12.0), Color::WHITE)
+        let hue = HUES[hash as usize % HUES.len()];
+        if self.dark { oklch(0.76, 0.13, hue) } else { oklch(0.54, 0.15, hue) }
     }
 
     /// How an agent's answer looks.

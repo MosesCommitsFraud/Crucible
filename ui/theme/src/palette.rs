@@ -1,4 +1,4 @@
-//! The raw values from `docs/entscheidungen/0001-design.md`.
+//! The raw values from `docs/entscheidungen/0001-design.md` and `0004-tiefe-und-farbe.md`.
 
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
@@ -212,18 +212,21 @@ impl Colors {
         grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
     }
 
-    /// The frame with the worst a wallpaper can do behind the glass.
+    /// The frame with the worst a wallpaper can do behind the glass. The system's own material dims a bright
+    /// wallpaper in the dark and lifts a dark one in the light, so neither gets through as it is.
     pub(crate) fn frames(&self) -> [Rgb; 2] {
-        [WHITE, BLACK].map(|behind| behind.under(self.frame, crate::FRAME_COVER))
+        let dark = self.card.contrast(BLACK) < self.card.contrast(WHITE);
+        let behind = if dark { [rgb(0xa0a0a0), BLACK] } else { [WHITE, rgb(0x707070)] };
+        behind.map(|it| it.under(self.frame, crate::FRAME_COVER))
     }
 }
 
 pub(crate) const SIGNALS: Both<Signals> = Both {
     dark: Signals {
-        error: rgb(0xff8a8a),
-        attention: rgb(0xe0b060),
+        error: rgb(0xff8080),
+        attention: rgb(0xffa62b),
         frame_error: rgb(0xffb3b3),
-        frame_attention: rgb(0xf0c67e),
+        frame_attention: rgb(0xffb54d),
     },
     light: Signals {
         error: rgb(0xb3261a),
@@ -271,6 +274,29 @@ pub(crate) const TERMINAL: Both<[Rgb; 16]> = Both {
         rgb(0x136a85),
         rgb(0x6e6e6e),
     ],
+};
+
+pub(crate) const CRUCIBLE: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x1f1c24),
+        card: rgb(0x151517),
+        text: rgb(0xf3f2f6),
+        muted: rgb(0x9b99a3),
+        frame_muted: rgb(0xaba8b3),
+        line: rgb(0x2b2a2f),
+        primary: rgb(0x2e6fde),
+        on_primary: rgb(0xffffff),
+    },
+    light: Colors {
+        frame: rgb(0xebe9f0),
+        card: rgb(0xffffff),
+        text: rgb(0x1c1b20),
+        muted: rgb(0x6a6873),
+        frame_muted: rgb(0x56545f),
+        line: rgb(0xe3e1e8),
+        primary: rgb(0x2467d6),
+        on_primary: rgb(0xffffff),
+    },
 };
 
 pub(crate) const MONOCHROME: Both<Colors> = Both {
@@ -405,8 +431,8 @@ pub(crate) const CODE: Both<Code> = Both {
         removed_number: rgb(0xff2e3f),
         added: rgb(0x0dbe4e),
         removed: rgb(0xff2e3f),
-        tint: (0.10, 0.10),
-        word: (0.25, 0.28),
+        tint: (0.13, 0.16),
+        word: (0.32, 0.38),
     },
     light: Code {
         keyword: rgb(0xb12251),

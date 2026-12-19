@@ -53,6 +53,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-cli"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-client",
+ "crucible-proto",
+ "crucibled",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-client"
 version = "0.0.1"
 dependencies = [

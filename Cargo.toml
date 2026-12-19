@@ -16,6 +16,7 @@ crucible-agent = { path = "crates/agent" }
 crucible-client = { path = "crates/client" }
 crucible-core = { path = "crates/core" }
 crucible-proto = { path = "crates/proto" }
+crucibled = { path = "apps/daemon" }
 crucible-store = { path = "crates/store" }
 log = { version = "0.4", features = ["std"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }

@@ -66,7 +66,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, (column, width), &mut layer))
+        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, column, &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
@@ -136,7 +136,7 @@ fn width(app: &App, room: f32, column: bool) -> f32 {
 }
 
 /// `known` says whether the infos about the thread are beside the chat already.
-fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), layer: &mut Vec<El>) -> El {
+fn header(app: &App, look: &Look, lights: f32, known: bool, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let title =
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });

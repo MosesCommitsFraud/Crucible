@@ -180,6 +180,7 @@ impl State {
                     pinned: false,
                     snoozed_until: None,
                     revived: None,
+                    settled: None,
                     unread: false,
                     queue: Vec::new(),
                     native: None,
@@ -234,6 +235,11 @@ impl State {
                     if state == ThreadState::Active && it.state != state {
                         it.revived = Some(context.now);
                     }
+                    // Archiving a settled thread does not start over.
+                    it.settled = match state {
+                        ThreadState::Active => None,
+                        _ => it.settled.or(Some(context.now)),
+                    };
                     it.state = state;
                 })?;
                 if state != ThreadState::Active {

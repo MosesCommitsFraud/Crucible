@@ -370,3 +370,36 @@ fn a_thread_that_was_brought_back_stays_for_a_while() {
     assert_eq!(world.record().updated, updated);
     assert_eq!(world.state.stale(world.now + crate::SETTLED_AFTER), [thread]);
 }
+
+#[test]
+fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
+    let mut world = World::new();
+    let thread = world.thread;
+    let record = |world: &mut World, change: &dyn Fn(&mut Thread)| {
+        change(world.state.threads.get_mut(&thread).unwrap())
+    };
+    let unused = |world: &World, later: Time| world.state.unused_worktrees(world.now + later).len();
+    world.run(Command::SetState { thread, state: ThreadState::Settled });
+    // The folder is the user's unless the thread has a branch of its own.
+    assert_eq!(unused(&world, crate::CLEANED_AFTER), 0);
+    record(&mut world, &|it| it.branch = Some("work".into()));
+    assert_eq!(unused(&world, crate::CLEANED_AFTER), 1);
+    assert_eq!(unused(&world, crate::CLEANED_AFTER - 10), 0);
+
+    // Archiving goes on counting, and bringing it back starts over.
+    let settled = world.state.threads[&thread].settled;
+    world.now += 1000;
+    world.run(Command::SetState { thread, state: ThreadState::Archived });
+    assert_eq!(world.state.threads[&thread].settled, settled);
+    world.run(Command::SetState { thread, state: ThreadState::Active });
+    assert_eq!(unused(&world, crate::CLEANED_AFTER), 0);
+    world.now += 1000;
+    world.run(Command::SetState { thread, state: ThreadState::Settled });
+    assert!(world.state.threads[&thread].settled > settled);
+
+    // Everyone in it has to be done.
+    let other =
+        Thread { id: ThreadId::new(), state: ThreadState::Active, ..world.state.threads[&thread].clone() };
+    world.state.threads.insert(other.id, other);
+    assert_eq!(unused(&world, 2 * crate::CLEANED_AFTER), 0);
+}

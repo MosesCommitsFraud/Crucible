@@ -210,7 +210,24 @@ impl Engine {
         Ok(Reply::Storage { folders })
     }
 
+    /// Deletes the build folders in worktrees that nobody has needed for a while.
+    async fn clean_unused(&self) {
+        let Ok(owners) = self.ask(|reply| Message::Owners { reply }).await else { return };
+        for worktree in owners.unused.into_iter().filter(|it| it.is_dir()) {
+            let found = tokio::task::spawn_blocking(move || crucible_disk::build_folders(&worktree)).await;
+            for path in found.unwrap_or_default() {
+                if let Err(failure) = self.clean(path, true).await {
+                    log::info!("a build folder stays: {failure}");
+                }
+            }
+        }
+    }
+
     pub async fn clean_storage(&self, path: PathBuf) -> Answered {
+        self.clean(path, false).await
+    }
+
+    async fn clean(&self, path: PathBuf, on_its_own: bool) -> Answered {
         let owners = self.ask(|reply| Message::Owners { reply }).await?;
         // Until these are dropped, no turn begins in there.
         let _placing = owners.placing.clone().lock_owned().await;
@@ -223,7 +240,7 @@ impl Engine {
         let owners = self.ask(|reply| Message::Owners { reply }).await?;
         let cleaned = tokio::task::spawn_blocking(move || {
             let _held = held;
-            owners.clean(&path)
+            owners.clean(&path, on_its_own)
         });
         let cleaned =
             cleaned.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
@@ -414,7 +431,7 @@ impl Worker {
             Message::Owners { reply } => {
                 let keeping = |it| self.keeping.entry(it).or_default().clone();
                 let placing = self.placing.clone();
-                let _ = reply.send(Ok(Owners::new(&self.state, &self.worktrees, placing, keeping)));
+                let _ = reply.send(Ok(Owners::new(&self.state, &self.worktrees, placing, now(), keeping)));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
@@ -715,13 +732,18 @@ impl Worker {
         }
     }
 
-    /// Removes old checkpoints once a day, in the background.
+    /// Removes old checkpoints and build folders once a day, in the background.
     fn tidy(&mut self) {
         if self.tidied.is_some_and(|it| it.elapsed() < TIDY) {
             return;
         }
         self.tidied = Some(Instant::now());
-        tokio::spawn(Tidying::new(&self.state).run(now() / 1000, self.placing.clone()));
+        let tidying = Tidying::new(&self.state).run(now() / 1000, self.placing.clone());
+        let engine = Engine { inbox: self.inbox.clone() };
+        tokio::spawn(async move {
+            tidying.await;
+            engine.clean_unused().await;
+        });
     }
 
     /// Ends sessions that only take up memory.

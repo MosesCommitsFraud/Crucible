@@ -18,6 +18,7 @@ const FIRST_PAUSE: Duration = Duration::from_millis(50);
 const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
 /// What happened to the connection and to the daemon's state.
+#[expect(clippy::large_enum_variant, reason = "each one is handled at once, none are collected")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Update {
     /// The complete state. Replaces everything received before.

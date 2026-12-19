@@ -1,6 +1,6 @@
 //! Build folders in the projects and worktrees: how much they take, and deleting one that the user chose.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -25,6 +25,8 @@ pub struct Owners {
     folders: BTreeMap<PathBuf, Owner>,
     /// Where the worktrees are. Some may be left over from threads that are gone.
     worktrees: PathBuf,
+    /// Worktrees whose threads have all been done for a while.
+    pub unused: BTreeSet<PathBuf>,
     /// Held while a worktree is made or removed.
     pub placing: Arc<Mutex<()>>,
     /// What the next turns of the threads wait for.
@@ -36,6 +38,7 @@ impl Owners {
         state: &State,
         worktrees: &Path,
         placing: Arc<Mutex<()>>,
+        now: Time,
         mut keeping: impl FnMut(ThreadId) -> Arc<Mutex<()>>,
     ) -> Self {
         let mut folders: BTreeMap<PathBuf, Owner> = BTreeMap::new();
@@ -54,9 +57,11 @@ impl Owners {
                 owner.busy |= used.starts_with(folder) || folder.starts_with(used);
             }
         }
+        let unused = state.unused_worktrees(now).into_iter().map(PathBuf::from);
+        let unused = unused.filter(|it| it.starts_with(worktrees)).collect();
         let keeping =
             folders.values().flat_map(|it| it.threads.clone()).map(|it| (it, keeping(it))).collect();
-        Self { folders, worktrees: worktrees.to_owned(), placing, keeping }
+        Self { folders, worktrees: worktrees.to_owned(), placing, keeping, unused }
     }
 
     /// The innermost one that `folder` is in.
@@ -103,10 +108,12 @@ impl Owners {
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.
-    pub fn clean(self, path: &Path) -> Result<u64> {
+    /// On its own, Crucible only deletes what is in an unused worktree.
+    pub fn clean(self, path: &Path, on_its_own: bool) -> Result<u64> {
         let owners = self.with_leftovers();
         let (owner, about) = owners.of(path).context("this folder belongs to no project")?;
         anyhow::ensure!(!about.busy, WORKING);
+        anyhow::ensure!(!on_its_own || owners.unused.contains(owner), "its worktree is needed again");
         let bytes = crucible_disk::size(path).bytes;
         crucible_disk::delete(owner, path)?;
         Ok(bytes)
@@ -124,4 +131,67 @@ fn kept(owner: &Path, about: &Owner, path: &Path, mounts: bool) -> Option<String
         return Some("another drive is mounted in it".into());
     }
     crucible_disk::check(owner, path).err().map(|error| format!("{error:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_core::{CLEANED_AFTER, State};
+    use crucible_proto::{Mode, Overview, Project, Thread, ThreadState};
+
+    use super::*;
+
+    #[test]
+    fn on_its_own_only_unused_worktrees_are_cleaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, worktrees) = (dir.path().join("project"), dir.path().join("worktrees"));
+        let tree = worktrees.join("one");
+        let built = |folder: &Path| {
+            let target = folder.join("target");
+            std::fs::create_dir_all(&target).unwrap();
+            let tag = "Signature: 8a477f597d28d172789f06886806bc55";
+            std::fs::write(target.join("CACHEDIR.TAG"), tag).unwrap();
+            std::fs::write(target.join(".rustc_info.json"), "{}").unwrap();
+            target
+        };
+        let (own, theirs, left) = (built(&tree), built(&root), built(&worktrees.join("left-over")));
+        let path = |it: &Path| it.to_string_lossy().into_owned();
+        let project = Project { id: ProjectId::new(), name: "p".into(), root: path(&root), trusted: true };
+        let thread = Thread {
+            id: ThreadId::new(),
+            project: Some(project.id),
+            title: String::new(),
+            account: String::new(),
+            model: None,
+            effort: None,
+            mode: Mode::default(),
+            workdir: path(&tree),
+            branch: Some("work".into()),
+            state: ThreadState::Settled,
+            pinned: false,
+            snoozed_until: None,
+            revived: None,
+            settled: Some(1),
+            unread: false,
+            queue: Vec::new(),
+            native: None,
+            generation: 0,
+            created: 0,
+            updated: 0,
+        };
+        let state = State::new(Overview {
+            projects: vec![project],
+            threads: vec![thread],
+            turns: Vec::new(),
+            requests: Vec::new(),
+        });
+        let owners = |now| Owners::new(&state, &worktrees, Arc::default(), now, |_| Arc::default());
+        assert!(owners(CLEANED_AFTER).clean(&own, true).is_err() && own.exists());
+        for other in [&theirs, &left] {
+            assert!(owners(2 * CLEANED_AFTER).clean(other, true).is_err() && other.exists());
+        }
+        owners(2 * CLEANED_AFTER).clean(&own, true).unwrap();
+        assert!(!own.exists() && tree.exists());
+        // The user may delete any of them.
+        owners(0).clean(&theirs, false).unwrap();
+    }
 }

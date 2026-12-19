@@ -335,3 +335,38 @@ fn what_takes_time_says_when_it_began_and_ended() {
     let end = world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
     assert_eq!(times(&end), (began.0, began.0.map(|it| it + 1)));
 }
+
+#[test]
+fn only_threads_that_nobody_needs_are_stale() {
+    let stale = |prepare: &dyn Fn(&mut World)| {
+        let mut world = World::new();
+        prepare(&mut world);
+        world.state.stale(world.now + crate::SETTLED_AFTER) == [world.thread]
+    };
+    assert!(stale(&|_| {}));
+    let world = World::new();
+    assert_eq!(world.state.stale(world.now + crate::SETTLED_AFTER - 10), []);
+
+    assert!(!stale(&|it| drop(it.send("go on"))));
+    assert!(!stale(&|it| drop(it.run(Command::Pin { thread: it.thread, pinned: true }))));
+    let later = Some(crate::SETTLED_AFTER);
+    assert!(!stale(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))));
+    for state in [ThreadState::Settled, ThreadState::Archived] {
+        assert!(!stale(&|it| drop(it.run(Command::SetState { thread: it.thread, state }))));
+    }
+}
+
+#[test]
+fn a_thread_that_was_brought_back_stays_for_a_while() {
+    let mut world = World::new();
+    let thread = world.thread;
+    world.now += crate::SETTLED_AFTER;
+    assert_eq!(world.state.stale(world.now), [thread]);
+    world.run(Command::SetState { thread, state: ThreadState::Settled });
+    let updated = world.record().updated;
+    world.run(Command::SetState { thread, state: ThreadState::Active });
+    assert_eq!(world.state.stale(world.now), []);
+    // Looking at it again is no work, so its place in the list stays.
+    assert_eq!(world.record().updated, updated);
+    assert_eq!(world.state.stale(world.now + crate::SETTLED_AFTER), [thread]);
+}

@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crucible_proto::{
-    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId, Time,
-    ToolState, Turn, TurnState,
+    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId,
+    ThreadState, Time, ToolState, Turn, TurnState,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,7 +18,25 @@ pub struct State {
     pub open_items: BTreeMap<ItemId, Item>,
 }
 
+/// After this long without work, a thread counts as done.
+pub const SETTLED_AFTER: Time = 7 * 24 * 60 * 60 * 1000;
+
 impl State {
+    /// Threads that nobody needed for a long time. Never one that works, waits for the user or a message, or
+    /// that the user pinned or put off until later.
+    pub fn stale(&self, now: Time) -> Vec<ThreadId> {
+        let stale = self.threads.values().filter(|it| {
+            let used = [Some(it.updated), it.snoozed_until, it.revived].into_iter().flatten().max();
+            it.state == ThreadState::Active
+                && !it.pinned
+                && it.queue.is_empty()
+                && used.is_some_and(|used| now.saturating_sub(used) >= SETTLED_AFTER)
+                && self.active_turn(it.id).is_none()
+                && self.requests_of(it.id).next().is_none()
+        });
+        stale.map(|it| it.id).collect()
+    }
+
     pub fn new(overview: Overview) -> Self {
         Self {
             projects: overview.projects.into_iter().map(|it| (it.id, it)).collect(),

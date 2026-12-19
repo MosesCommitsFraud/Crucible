@@ -12,7 +12,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, Kept, ProjectId, Reply, Repository,
-    ThreadId, Time, Turn, TurnId,
+    ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -359,6 +359,7 @@ impl Worker {
             Message::Placed { thread, turn, text, result } => self.placed(thread, turn, &text, result),
             Message::Round => {
                 self.rest();
+                self.settle();
                 self.tidy();
             }
             Message::ShutDown => {}
@@ -625,6 +626,21 @@ impl Worker {
     ) -> Result<()> {
         let open = self.sessions.get_mut(&thread).context("the agent's session has ended")?;
         call(open.session.as_mut())
+    }
+
+    /// Puts threads away that nobody needed for a long time.
+    fn settle(&mut self) {
+        for thread in self.state.stale(now()) {
+            // The agent may have started something that goes on without a turn.
+            if self.sessions.get(&thread).is_some_and(|it| it.session.busy()) {
+                continue;
+            }
+            let settle = Command::SetState { thread, state: ThreadState::Settled };
+            match self.step(None, Input::Command(settle)) {
+                Ok(_) => log::info!("thread {thread}: settled after a long rest"),
+                Err(failure) => log::warn!("thread {thread}: {failure}"),
+            }
+        }
     }
 
     /// Removes old checkpoints once a day, in the background.

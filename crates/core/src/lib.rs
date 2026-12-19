@@ -11,7 +11,7 @@ mod state;
 pub use conversation::fold;
 pub use decide::{Context, Decision, Effect, Input};
 pub use provider::{Ended, ProviderEvent};
-pub use state::{State, append};
+pub use state::{SETTLED_AFTER, State, append};
 
 #[cfg(test)]
 mod tests;

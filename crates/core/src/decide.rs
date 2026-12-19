@@ -179,6 +179,7 @@ impl State {
                     state: ThreadState::Active,
                     pinned: false,
                     snoozed_until: None,
+                    revived: None,
                     unread: false,
                     queue: Vec::new(),
                     native: None,
@@ -229,7 +230,12 @@ impl State {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
                     return Err(conflict("stop the running turn first"));
                 }
-                let mut decision = self.change(thread, |it| it.state = state)?;
+                let mut decision = self.change(thread, |it| {
+                    if state == ThreadState::Active && it.state != state {
+                        it.revived = Some(context.now);
+                    }
+                    it.state = state;
+                })?;
                 if state != ThreadState::Active {
                     decision.effects.push(Effect::Close { thread });
                 }

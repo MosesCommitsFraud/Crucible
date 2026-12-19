@@ -45,6 +45,7 @@ enum Action {
     ToggleSidebar,
     ToggleReview,
     ToggleTerminal,
+    ToggleFiles,
     Settings,
     Stop,
     Pin,
@@ -94,6 +95,7 @@ impl App {
             (Entry::Action(Action::ToggleSidebar), _) => self.sidebar = !self.sidebar,
             (Entry::Action(Action::ToggleTerminal), _) => self.toggle_terminal(tx),
             (Entry::Action(Action::ToggleReview), _) => self.toggle_changes(),
+            (Entry::Action(Action::ToggleFiles), _) => self.toggle_files(),
             (Entry::Action(Action::Settings), _) => self.toggle_settings(),
             (Entry::Action(Action::Stop), _) => self.stop(),
             (Entry::Action(Action::Pin), Some(thread)) => self.pin(thread),
@@ -128,7 +130,7 @@ fn entries(app: &App, search: &str) -> Vec<Entry> {
 fn actions(app: &App) -> Vec<Action> {
     let mut actions = vec![Action::NewThread, Action::AddProject, Action::ToggleSidebar, Action::Settings];
     if let Some(thread) = app.thread() {
-        actions.extend([Action::ToggleReview, Action::ToggleTerminal]);
+        actions.extend([Action::ToggleReview, Action::ToggleFiles, Action::ToggleTerminal]);
         // A working thread can only be stopped, not put away.
         if app.state.active_turn(thread.id).is_some() {
             actions.extend([Action::Stop, Action::Pin]);
@@ -151,6 +153,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
         Action::ToggleTerminal => (&icons::TERMINAL_2, texts.toggle_terminal),
+        Action::ToggleFiles => (&icons::FILE_TEXT, texts.toggle_files),
         Action::ToggleReview => (&icons::LAYOUT_SIDEBAR_RIGHT, texts.toggle_changes),
         Action::ToggleSidebar => (&icons::LAYOUT_SIDEBAR, texts.toggle_sidebar),
         Action::Settings => (&icons::SETTINGS, texts.settings),

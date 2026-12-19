@@ -10,9 +10,7 @@ use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
 use crate::reason::said;
-use crate::{
-    commit, composer, info, palette, restore, settings, sidebar, storage, terminals, themes, worktree,
-};
+use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, tabs, themes, worktree};
 
 const CHAT: Access<App> = Access {
     read: |app| &app.chat,
@@ -20,6 +18,7 @@ const CHAT: Access<App> = Access {
     can_go_back: App::can_restore,
     go_back: App::go_back,
     picture: |app, path| app.pictures.get(path),
+    open_file: |app, path, tx| app.open_file(path, None, tx),
 };
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
@@ -29,6 +28,7 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     ignore_space: App::ignore_space,
     can_discard: App::can_discard,
     discard: App::discard,
+    open_file: App::open_file,
     send: App::send_comments,
 };
 
@@ -81,7 +81,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::dialog(app, &look, &mut layer);
     let window = row()
         .key("window")
-        .on_window_focus(|app: &mut App, focused, _| app.focused = focused)
+        .on_window_focus(|app: &mut App, focused, _| app.focus(focused))
         .w_full()
         .h_full()
         .fill(look.theme.frame)
@@ -104,11 +104,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
 /// The chat with the changes next to it, or over it if there is no room for both.
 fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> El {
-    let changes = terminals::beside(app, look, || {
+    let changes = |layer: &mut Vec<El>| {
         let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
         col().w_full().grow(1.0).min_h(0.0).child(changes).children(commit::bar(app, look))
-    });
-    SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
+    };
+    let beside = tabs::beside(app, look, changes, layer);
+    SplitPane::horizontal(1.0 - app.workspace / room, chat, beside)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)
         .overlay_below(2.0 * size::PANE_MIN)

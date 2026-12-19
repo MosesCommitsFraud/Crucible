@@ -206,21 +206,38 @@ impl<S: 'static> Rows<'_, S> {
     fn titles(&self, tools: &[&Tool]) -> El {
         let theme = &self.look.theme;
         col().children(tools.iter().map(|tool| {
+            let file = match tool.class {
+                ToolClass::Read | ToolClass::Edit => inside(&tool.title),
+                _ => None,
+            };
+            let title = text(tool.title.clone()).font(font::UI).color(theme.muted).truncate().shrink();
+            let title = match file {
+                Some(path) => self.opens(title, path),
+                None => title.selectable(true),
+            };
             row()
+                .key(tool.call.clone())
                 .w_full()
                 .h(24.0)
                 .gap(8.0)
                 .center_y()
                 .child(icon(glyph(tool.class), 14.0).color(theme.muted))
-                .child(
-                    text(tool.title.clone())
-                        .font(font::UI)
-                        .color(theme.muted)
-                        .truncate()
-                        .shrink()
-                        .selectable(true),
-                )
+                .child(title)
         }))
+    }
+
+    /// The name of a file that leads to it.
+    fn opens(&self, name: El, path: &str) -> El {
+        let (open, path) = (self.access.open_file, path.to_owned());
+        name.hover_group()
+            .group_color(self.look.theme.text)
+            .key("open-file")
+            .role("button")
+            .label(format!("{}: {path}", self.look.texts.open_file))
+            .help(self.look.texts.open_file)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .on_press(move |state: &mut S, tx: &mut Tx| open(state, &path, tx))
     }
 
     fn step(&self, id: ItemId) -> El {
@@ -290,6 +307,12 @@ impl<S: 'static> Rows<'_, S> {
             .children(file_name(self.look, &tool.title))
             .child(spacer())
             .children(counts(self.look, added, removed))
+            .children(inside(&tool.title).map(|path| {
+                let (open, path) = (self.access.open_file, path.to_owned());
+                icon_button(self.look, &icons::EXTERNAL_LINK, self.look.texts.open_file)
+                    .key("open-file")
+                    .on_press(move |state: &mut S, tx: &mut Tx| open(state, &path, tx))
+            }))
             .child(
                 icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, size::ICON)
                     .color(theme.muted)
@@ -480,4 +503,10 @@ pub(crate) fn end_of(text: &str, limit: usize) -> &str {
     }
     let end = &text[start..];
     end.split_once('\n').map_or(end, |it| it.1)
+}
+
+/// A path in the folder of the thread. Others are not shown here.
+fn inside(path: &str) -> Option<&str> {
+    let elsewhere = path.is_empty() || path.starts_with(['/', '\\', '~']) || path.get(1..2) == Some(":");
+    (!elsewhere).then_some(path)
 }

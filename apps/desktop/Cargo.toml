@@ -13,6 +13,7 @@ crucible-chat.workspace = true
 crucible-client.workspace = true
 crucible-core.workspace = true
 crucible-diff.workspace = true
+crucible-files.workspace = true
 crucible-kit.workspace = true
 crucible-proto.workspace = true
 crucible-terminal.workspace = true

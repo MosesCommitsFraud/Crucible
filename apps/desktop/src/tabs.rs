@@ -1,0 +1,164 @@
+//! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread.
+
+use crucible_kit::{Look, counts, icon_button};
+use crucible_proto::TerminalId;
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
+
+use crate::app::App;
+use crate::terminals::{SCREEN, terminal};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Changes,
+    Files,
+    Terminal(TerminalId),
+}
+
+impl App {
+    pub fn turn_to(&mut self, tab: Tab) {
+        self.tab = tab;
+        if self.reviewing {
+            // Nobody looked after these while something else was shown.
+            match tab {
+                Tab::Changes => self.look_at_changes(),
+                Tab::Files => self.look_at_files(),
+                Tab::Terminal(_) => {}
+            }
+        }
+        self.look_at_terminal();
+    }
+
+    pub fn show_tab(&mut self, tab: Tab, tx: &mut Tx) {
+        if !self.reviewing {
+            self.toggle_review();
+        }
+        self.turn_to(tab);
+        if matches!(tab, Tab::Terminal(_)) {
+            tx.focus_when_shown(SCREEN, false);
+        }
+    }
+
+    /// Only the chat stays. Terminals go on.
+    pub fn close_beside(&mut self) {
+        self.toggle_review();
+        self.look_at_terminal();
+    }
+
+    /// Shows the changes, or goes back to only the chat.
+    pub fn toggle_changes(&mut self) {
+        if !self.reviewing || self.tab == Tab::Changes {
+            self.toggle_review();
+        }
+        self.turn_to(Tab::Changes);
+    }
+
+    pub fn toggle_files(&mut self) {
+        if !self.reviewing || self.tab == Tab::Files {
+            self.toggle_review();
+        }
+        self.turn_to(Tab::Files);
+    }
+}
+
+/// What can be beside the chat.
+fn tabs(app: &App, look: &Look) -> El {
+    let (texts, theme) = (look.texts, &look.theme);
+    let (added, removed) = app.review.totals().unwrap_or_default();
+    let changes = tab(look, "changes-tab", texts.changes, app.tab == Tab::Changes)
+        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Changes, tx))
+        .child(text(texts.changes).font(font::UI).color(theme.text))
+        .children(counts(look, added, removed));
+    let files = tab(look, "files-tab", texts.files_tab, app.tab == Tab::Files)
+        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
+        .child(text(texts.files_tab).font(font::UI).color(theme.text));
+    let terminals = app.own_terminals().enumerate().map(|(at, it)| {
+        let id = it.id;
+        let name =
+            if it.title.is_empty() { format!("{} {}", texts.terminal, at + 1) } else { it.title.clone() };
+        let close = row()
+            .key("close")
+            .size(18.0, 18.0)
+            .center()
+            .radius(4.0)
+            .hover_fill(theme.line)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("{}: {name}", texts.close))
+            .help(texts.close)
+            .focusable(true)
+            .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
+            .on_press(move |app: &mut App| app.close_terminal(id));
+        tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id))
+            .pr(5.0)
+            .on_press(move |app: &mut App, tx: &mut Tx| app.show_tab(Tab::Terminal(id), tx))
+            .child(icon(&icons::TERMINAL_2, 14.0).color(theme.muted).a11y_hidden())
+            .child(text(name).font(font::UI).color(theme.text).truncate().max_w(160.0))
+            .child(close)
+    });
+    row()
+        .key("tabs")
+        .w_full()
+        .h(size::HEADER)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .window_drag()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .child(
+            row()
+                .key("list")
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .center_y()
+                .scroll_x()
+                .role("tablist")
+                .child(changes)
+                .child(files)
+                .children(terminals),
+        )
+        .child(
+            icon_button(look, &icons::PLUS, texts.new_terminal)
+                .key("new-terminal")
+                .on_press(App::open_terminal),
+        )
+        .child(spacer())
+        .child(icon_button(look, &icons::X, texts.close).key("close").on_press(App::close_beside))
+}
+
+fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
+    let tab = row()
+        .key(key.to_owned())
+        .h(size::ROW)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .role("tab")
+        .label(label.to_owned())
+        .a11y_selected(shown)
+        .focusable(true);
+    if !shown {
+        return tab.hover_fill(look.theme.raised);
+    }
+    let key = key.to_owned();
+    tab.fill(look.theme.raised).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
+        // Not whenever it moves, because the user may want to see the others.
+        if app.tab_seen.replace((app.tab, width)) != Some((app.tab, width)) {
+            tx.scroll_into_view(key.clone());
+        }
+    })
+}
+
+/// The tabs, and below them what the chosen one shows.
+pub fn beside(app: &App, look: &Look, changes: impl FnOnce(&mut Vec<El>) -> El, layer: &mut Vec<El>) -> El {
+    let shown = match app.tab {
+        Tab::Changes => changes(layer),
+        Tab::Files => crate::files::files(app, look, layer),
+        Tab::Terminal(_) => terminal(app, look),
+    };
+    col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs(app, look)).child(shown)
+}

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use crucible_diff::Comment;
+use crucible_files::Edit;
 use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +40,8 @@ pub struct Kept {
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.
     pub comments: BTreeMap<ThreadId, Vec<Comment>>,
+    /// What was typed into files and not saved.
+    pub edits: BTreeMap<ThreadId, BTreeMap<String, Edit>>,
 }
 
 pub struct Memory {

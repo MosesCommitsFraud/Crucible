@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Sink, Update, Watching};
+use crucible_files::Save;
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, Section, Span, TerminalData, TerminalId, TerminalPlace, ThreadId,
+    Account, Attachment, Blob, Call, Changes, Command, Content, Conversation, Failure, Files, Kept, Measured,
+    Outgoing, ProjectId, Reason, Reply, Repository, Section, Span, TerminalData, TerminalId, TerminalPlace,
+    ThreadId,
 };
 use tokio::sync::mpsc;
 
@@ -50,6 +52,11 @@ pub enum News {
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
     NotOpened(TerminalId, Failure),
+    Files(ThreadId, Result<Files, Failure>),
+    /// What is in a file, or why that is not known.
+    File(ThreadId, String, Result<Content, Failure>),
+    /// The version of a file after it was written, or why it was not.
+    SavedFile(ThreadId, String, Result<String, Failure>),
     /// The terminal that is shown has something new.
     Drawn,
     /// Something the user asked for did not work.
@@ -83,6 +90,9 @@ enum Wish {
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
     Attach(Option<ThreadId>, Given),
+    Files(ThreadId),
+    File(ThreadId, String),
+    SaveFile(ThreadId, Save),
 }
 
 /// An image that a message should have.
@@ -206,6 +216,18 @@ impl Link {
         self.wish(Wish::Attach(draft, given));
     }
 
+    pub fn files(&self, thread: ThreadId) {
+        self.wish(Wish::Files(thread));
+    }
+
+    pub fn file(&self, thread: ThreadId, path: String) {
+        self.wish(Wish::File(thread, path));
+    }
+
+    pub fn save_file(&self, thread: ThreadId, save: Save) {
+        self.wish(Wish::SaveFile(thread, save));
+    }
+
     /// For news that do not come from the daemon's answers.
     pub fn report(&self) -> Report {
         self.report.clone()
@@ -317,6 +339,39 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 Some(Wish::Attach(draft, given)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move { report(News::Attached(draft, attach(&client, given).await)) });
+                }
+                Some(Wish::Files(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Files(thread, match client.call(Call::Files { thread }).await {
+                            Ok(Reply::Files(files)) => Ok(files),
+                            Ok(_) => Ok(Files::default()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::File(thread, path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let content = match client.call(Call::File { thread, path: path.clone() }).await {
+                            Ok(Reply::File(content)) => Ok(content),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::File(thread, path, content));
+                    });
+                }
+                Some(Wish::SaveFile(thread, Save { path, text, version })) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::SaveFile { thread, path: path.clone(), text, version };
+                        let saved = match client.call(call).await {
+                            Ok(Reply::Saved { version }) => Ok(version),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::SavedFile(thread, path, saved));
+                    });
                 }
                 Some(Wish::CleanStorage(path)) => {
                     let (client, report) = (client.clone(), report.clone());

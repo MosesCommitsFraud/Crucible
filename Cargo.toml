@@ -30,6 +30,7 @@ crucibled = { path = "apps/daemon" }
 crucible-pty = { path = "crates/pty" }
 crucible-store = { path = "crates/store" }
 crucible-term = { path = "crates/term" }
+crucible-files = { path = "ui/features/files" }
 crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
 fs4 = "1.1"
@@ -37,7 +38,7 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 log = { version = "0.4", features = ["std"] }
 portable-pty = "0.9"
 rune = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", features = ["native-file-dialog", "woff2"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false, features = ["extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false, features = ["code-editor", "extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599" }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }

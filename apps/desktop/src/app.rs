@@ -1,6 +1,6 @@
 //! What the window knows and what the user can do in it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,6 +8,7 @@ use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
 use crucible_diff::{Comment, Review, Source, message};
+use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
@@ -21,6 +22,7 @@ use rune_kit::{ComboboxState, MenuState, SelectState};
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
+use crate::files::{Listing, Program};
 use crate::link::{Link, News};
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
@@ -31,6 +33,7 @@ use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::settings::{Page, Settings};
 use crate::storage::Storage;
+use crate::tabs::Tab;
 use crate::themes::{Own, Themes};
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
@@ -113,8 +116,16 @@ pub struct App {
     pub reviewing: bool,
     pub workspace: f32,
     pub terminals: Vec<Terminal>,
-    /// The terminal that is shown there instead of the changes.
-    pub tab: Option<TerminalId>,
+    /// What is shown there.
+    pub tab: Tab,
+    /// The tab that was last brought into view, and how wide it was.
+    pub tab_seen: Option<(Tab, f32)>,
+    pub files: Browser,
+    pub listing: Listing,
+    /// What was typed into files of threads that are not open.
+    edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
+    /// Other programs for files.
+    pub programs: Vec<Program>,
     /// One that the daemon was asked for and does not list yet.
     pub opening: Option<TerminalId>,
     pub pane: Option<(TerminalId, Pane)>,
@@ -181,7 +192,12 @@ impl App {
             reviewing: false,
             workspace: size::WORKSPACE,
             terminals: Vec::new(),
-            tab: None,
+            tab: Tab::default(),
+            tab_seen: None,
+            files: Browser::default(),
+            listing: Listing::default(),
+            edits: HashMap::new(),
+            programs: Vec::new(),
             opening: None,
             pane: None,
             info: false,
@@ -239,6 +255,7 @@ impl App {
         self.settings = kept.settings;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
+        self.edits.extend(kept.edits);
         self.memory = Some(memory);
         Ok(())
     }
@@ -263,6 +280,11 @@ impl App {
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));
                 let others = self.comments.iter().map(|(thread, it)| (*thread, it.clone()));
+                others.chain(open).filter(|it| !it.1.is_empty()).collect()
+            },
+            edits: {
+                let open = self.open.map(|it| (it, self.files.edits()));
+                let others = self.edits.iter().map(|(thread, it)| (*thread, it.clone()));
                 others.chain(open).filter(|it| !it.1.is_empty()).collect()
             },
         }
@@ -325,6 +347,9 @@ impl App {
                 self.terminal_failed(id);
                 self.problem = Some(problem);
             }
+            News::Files(thread, result) => self.files_listed(thread, result),
+            News::File(thread, path, content) => self.file_read(thread, &path, content),
+            News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             // Being here is enough: the window is drawn again.
             News::Drawn => {}
             News::Problem(problem) => {
@@ -353,6 +378,8 @@ impl App {
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
                 self.look_at_changes();
+                self.listing = Listing::default();
+                self.look_at_files();
                 self.look_at_project();
             }
             Update::Resumed => self.connection = Connection::Connected,
@@ -366,6 +393,7 @@ impl App {
                 }
                 if self.may_change_files(&event) {
                     self.look_at_changes();
+                    self.look_at_files();
                     if matches!(event, Event::Turn(_)) {
                         self.look_at_project();
                     }
@@ -457,6 +485,7 @@ impl App {
     /// Opens or closes the changes beside the chat.
     pub fn toggle_review(&mut self) {
         self.reviewing = !self.reviewing;
+        self.tab_seen = None;
         if !self.reviewing {
             // Elsewhere, the numbers are about everything.
             self.review.set_source(Source::Thread);
@@ -473,7 +502,7 @@ impl App {
     /// Whether the changes are there to look for something.
     pub fn finds_changes(&self) -> bool {
         self.reviewing
-            && self.tab.is_none()
+            && self.tab == Tab::Changes
             && self.open.is_some()
             && self.page.is_none()
             && self.palette.is_none()
@@ -482,6 +511,15 @@ impl App {
     pub fn choose_changes(&mut self, source: Source) {
         self.review.set_source(source);
         self.look_at_changes();
+    }
+
+    /// The user came back to the window, or left it.
+    pub fn focus(&mut self, focused: bool) {
+        if focused && !self.focused {
+            // They may have changed something elsewhere.
+            self.look_at_files();
+        }
+        self.focused = focused;
     }
 
     pub fn toggle_info(&mut self) {
@@ -521,6 +559,7 @@ impl App {
         self.open = Some(thread);
         self.info = false;
         self.review.set_comments(self.comments.remove(&thread).unwrap_or_default());
+        self.files.set_edits(self.edits.remove(&thread).unwrap_or_default());
         self.load();
         self.look_at_changes();
         self.look_at_project();
@@ -531,13 +570,15 @@ impl App {
     fn leave(&mut self) {
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
+            self.edits.insert(thread, self.files.edits());
         }
         self.loading = None;
         self.chat.clear();
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;
-        self.tab = None;
+        self.tab = Tab::Changes;
+        self.files.clear();
         self.pane = None;
     }
 

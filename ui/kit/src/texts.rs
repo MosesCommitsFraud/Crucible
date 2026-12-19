@@ -205,6 +205,7 @@ texts! {
     changes_source: "Welche Änderungen", "Which changes";
     turn_not_kept: "Zu diesem Turn ist kein Anfangsstand gesichert.", "The state before this turn was not kept.";
     terminal: "Terminal", "Terminal";
+    project_terminal: "Terminal für das ganze Projekt", "Terminal for the whole project";
     new_terminal: "Neues Terminal", "New terminal";
     toggle_terminal: "Terminal ein- oder ausblenden", "Show or hide the terminal";
     terminal_ended: "Das Programm hat sich gleich wieder beendet", "The program ended right away";

@@ -1,7 +1,8 @@
-//! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread.
+//! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread and
+//! its project.
 
 use crucible_kit::{Look, counts, icon_button};
-use crucible_proto::TerminalId;
+use crucible_proto::{TerminalId, TerminalPlace};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 
@@ -79,6 +80,8 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let id = it.id;
         let name =
             if it.title.is_empty() { format!("{} {}", texts.terminal, at + 1) } else { it.title.clone() };
+        let shared = matches!(it.place, TerminalPlace::Project { .. });
+        let mark = if shared { &icons::FOLDER } else { &icons::TERMINAL_2 };
         let close = row()
             .key("close")
             .size(18.0, 18.0)
@@ -92,10 +95,11 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .focusable(true)
             .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
             .on_press(move |app: &mut App| app.close_terminal(id));
-        tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id))
-            .pr(5.0)
+        let tab = tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id));
+        let tab = if shared { tab.help(texts.project_terminal) } else { tab };
+        tab.pr(5.0)
             .on_press(move |app: &mut App, tx: &mut Tx| app.show_tab(Tab::Terminal(id), tx))
-            .child(icon(&icons::TERMINAL_2, 14.0).color(theme.muted).a11y_hidden())
+            .child(icon(mark, 14.0).color(theme.muted).a11y_hidden())
             .child(text(name).font(font::UI).color(theme.text).truncate().max_w(160.0))
             .child(close)
     });
@@ -144,6 +148,13 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .trigger(icon_button(look, &icons::PLUS, look.texts.new_terminal))
         .open_state(&app.adding, |app: &mut App| &mut app.adding)
         .item(entry(look.texts.terminal, "own", None));
+    let menu = app.project_place().into_iter().fold(menu, |menu, place| {
+        menu.item(
+            MenuItem::new(look.texts.project_terminal)
+                .key("project")
+                .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_terminal_in(place, None, tx)),
+        )
+    });
     let menu = if app.programs.iter().any(|it| !it.agent) { menu.separator() } else { menu };
     let menu = entries(menu, false);
     let menu = if app.programs.iter().any(|it| it.agent) { menu.separator() } else { menu };

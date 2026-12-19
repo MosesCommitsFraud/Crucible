@@ -1,4 +1,4 @@
-//! The terminals of the open thread.
+//! The terminals of the open thread and of its project.
 
 use crucible_kit::Look;
 use crucible_proto::{Terminal, TerminalId, TerminalPlace};
@@ -21,10 +21,17 @@ const TERMINAL: crucible_terminal::Access<App> = crucible_terminal::Access {
 };
 
 impl App {
-    /// Those of the open thread, in the order they were opened.
+    /// Where a terminal for all threads of the open one's project is.
+    pub fn project_place(&self) -> Option<TerminalPlace> {
+        let project = self.thread()?.project.filter(|it| self.state.projects.contains_key(it))?;
+        Some(TerminalPlace::Project { project })
+    }
+
+    /// Those of the project and then those of the open thread, in the order they were opened.
     pub fn own_terminals(&self) -> impl DoubleEndedIterator<Item = &Terminal> {
-        let place = self.open.map(|thread| TerminalPlace::Thread { thread });
-        self.terminals.iter().filter(move |it| Some(it.place) == place)
+        let within =
+            |place: Option<TerminalPlace>| self.terminals.iter().filter(move |it| Some(it.place) == place);
+        within(self.project_place()).chain(within(self.open.map(|thread| TerminalPlace::Thread { thread })))
     }
 
     pub fn shown_terminal(&self) -> Option<&Terminal> {
@@ -71,12 +78,18 @@ impl App {
         });
     }
 
-    /// Runs the program with this id, or the user's own shell.
+    /// Runs the program with this id in the thread's folder, or the user's own shell.
     pub fn open_terminal(&mut self, program: Option<String>, tx: &mut Tx) {
-        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        if let Some(thread) = self.open {
+            self.open_terminal_in(TerminalPlace::Thread { thread }, program, tx);
+        }
+    }
+
+    pub fn open_terminal_in(&mut self, place: TerminalPlace, program: Option<String>, tx: &mut Tx) {
+        let Some(link) = &self.link else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, TerminalPlace::Thread { thread }, room, program);
+        link.open_terminal(id, place, room, program);
         self.opening = Some(id);
         self.show_tab(Tab::Terminal(id), tx);
     }

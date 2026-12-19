@@ -1217,6 +1217,35 @@ fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
 }
 
 #[test]
+fn a_terminal_of_the_project_is_there_in_all_of_its_threads() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say one");
+        window.until(|app| app.thread().is_some());
+        window.command('j');
+        window.until(|app| app.terminals.len() == 1);
+        let own = window.rt.state.tab;
+        window.settle();
+        window.click("/new-terminal-trigger");
+        window.settle();
+        window.click("/project");
+        window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
+        let shared = window.rt.state.tab;
+        assert!(shared != own);
+
+        let first = window.rt.state.open;
+        window.command('n');
+        window.settle();
+        window.send("say two");
+        window.until(|app| app.thread().is_some() && app.open != first);
+        let Tab::Terminal(id) = shared else { panic!("no terminal of the project") };
+        let own: Vec<_> = window.rt.state.own_terminals().map(|it| it.id).collect();
+        assert_eq!(own, [id]);
+    });
+}
+
+#[test]
 fn selected_text_of_a_terminal_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("terminal"));
     let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/terminal/screen"));

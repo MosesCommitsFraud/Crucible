@@ -572,7 +572,7 @@ fn terminal(app: &mut App, ended: bool) {
     let place = TerminalPlace::Thread { thread: app.open.expect("just opened") };
     let one = |title: &str, ended: bool| Terminal {
         id: TerminalId::new(),
-        place,
+        place: if title.is_empty() { app.project_place().unwrap_or(place) } else { place },
         title: title.into(),
         ended,
         code: ended.then_some(127),

@@ -104,6 +104,17 @@ fn build_folders_are_found_wherever_they_are() {
 }
 
 #[test]
+fn what_was_measured_already_does_not_count_again() {
+    let (_dir, owner) = project();
+    let target = owner.join("sub/target");
+    fs::create_dir_all(&target).unwrap();
+    cargo_made(&target);
+    let (all, inside) = (size(&owner).bytes, size(&target).bytes);
+    assert!(inside > 0);
+    assert_eq!(size_without(&owner, &[target]).bytes, all - inside);
+}
+
+#[test]
 fn a_file_with_several_names_counts_once() {
     let (_dir, target) = project();
     fs::write(target.join("program"), vec![1; 100_000]).unwrap();

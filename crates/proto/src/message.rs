@@ -105,6 +105,12 @@ pub enum Call {
         #[serde(default)]
         discard: bool,
     },
+    /// The same for a worktree whose threads are gone.
+    RemoveLeftover {
+        path: String,
+        #[serde(default)]
+        discard: bool,
+    },
     /// The build folders of all projects and worktrees. Measuring them can take minutes.
     Storage,
     /// What was measured last, by a client or once a day. Answered at once.
@@ -471,6 +477,7 @@ mod tests {
             Call::Storage,
             Call::LastStorage,
             Call::CleanStorage { path: "/project/target".into() },
+            Call::RemoveLeftover { path: "/worktrees/one".into(), discard: true },
             Call::OpenTerminal {
                 terminal: TerminalId::new(),
                 place: TerminalPlace::Thread { thread },

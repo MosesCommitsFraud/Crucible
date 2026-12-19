@@ -626,3 +626,26 @@ async fn words_are_found_in_all_files_that_are_not_ignored() {
         assert_eq!(find(words, 10, 10).await, (Vec::new(), false), "{words}");
     }
 }
+
+#[tokio::test]
+async fn a_worktree_that_was_left_over_goes_once_that_is_wanted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    std::fs::write(tree.join("idea"), "").unwrap();
+    assert_eq!(remove_leftover(&tree, false).await.unwrap(), ["idea"]);
+    std::fs::remove_file(tree.join("idea")).unwrap();
+    assert!(remove_leftover(&tree, false).await.unwrap().is_empty());
+    assert!(!tree.exists());
+
+    // Without its repository, nobody knows what is saved.
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    std::fs::rename(&root, dir.path().join("elsewhere")).unwrap();
+    let lost = remove_leftover(&tree, false).await.unwrap();
+    assert!(!lost.is_empty() && lost.iter().all(|it| it != ".git"), "{lost:?}");
+    assert!(tree.exists());
+    assert!(remove_leftover(&tree, true).await.unwrap().is_empty());
+    assert!(!tree.exists());
+}

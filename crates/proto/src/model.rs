@@ -761,7 +761,34 @@ pub struct Section {
     pub added: Vec<String>,
 }
 
-/// What build folders took at some time.
+/// A worktree that Crucible made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worktree {
+    pub path: String,
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// Who works in it. Nobody if it is left over from threads that are gone.
+    #[serde(default)]
+    pub threads: Vec<ThreadId>,
+    /// With its build folders. What Git keeps in the project itself is not in it.
+    pub bytes: u64,
+    /// When something in it was last written.
+    #[serde(default)]
+    pub used: Option<Time>,
+}
+
+/// What Crucible itself takes, apart from the worktrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnData {
+    pub database: u64,
+    pub attachments: u64,
+    /// The folders of threads without a project.
+    pub folders: u64,
+    pub logs: u64,
+}
+
+/// What build folders and worktrees took at some time.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Measured {
     /// `None` if nothing was measured since the daemon started.
@@ -769,6 +796,11 @@ pub struct Measured {
     pub at: Option<Time>,
     /// The largest first.
     pub folders: Vec<BuildFolder>,
+    /// The largest first.
+    #[serde(default)]
+    pub worktrees: Vec<Worktree>,
+    #[serde(default)]
+    pub own: OwnData,
     /// How many bytes were free where the projects and worktrees are. With several drives, on the fullest.
     #[serde(default)]
     pub free: Option<u64>,

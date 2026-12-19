@@ -60,6 +60,11 @@ pub fn build_folders(root: &Path) -> Vec<PathBuf> {
 
 /// Measures without following links. What cannot be read counts as nothing.
 pub fn size(folder: &Path) -> Size {
+    size_without(folder, &[])
+}
+
+/// What these folders within it take does not count.
+pub fn size_without(folder: &Path, others: &[PathBuf]) -> Size {
     let mut size = Size::default();
     let Ok(meta) = fs::symlink_metadata(folder) else { return size };
     if !meta.is_dir() {
@@ -73,7 +78,7 @@ pub fn size(folder: &Path) -> Size {
             let Ok(meta) = entry.metadata() else { continue };
             if meta.is_dir() {
                 if self::drive(&meta) == drive {
-                    left.push(entry.path());
+                    left.extend(Some(entry.path()).filter(|it| !others.contains(it)));
                 } else {
                     size.mounts = true;
                 }

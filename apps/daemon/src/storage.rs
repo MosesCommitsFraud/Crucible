@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
+use crucible_client::Profile;
 use crucible_core::State;
 use crucible_proto::{
-    BuildFolder, Failure, FailureKind, Measured, ProjectId, Reason, ThreadId, Tidied, Time,
+    BuildFolder, Failure, FailureKind, Measured, OwnData, ProjectId, Reason, ThreadId, Tidied, Time, Worktree,
 };
 use tokio::sync::Mutex;
 
@@ -100,26 +101,48 @@ impl Owners {
         let mut found: Vec<PathBuf> = found.collect();
         found.sort();
         found.dedup();
-        let measured = found.into_iter().filter_map(|path| {
-            let (owner, about) = owners.of(&path)?;
-            let size = crucible_disk::size(&path);
-            let since = |it: std::time::SystemTime| it.duration_since(UNIX_EPOCH).ok();
+        let since = |it: Option<std::time::SystemTime>| {
+            Some(it?.duration_since(UNIX_EPOCH).ok()?.as_millis() as Time)
+        };
+        let measured = found.iter().filter_map(|path| {
+            let (owner, about) = owners.of(path)?;
+            let size = crucible_disk::size(path);
             Some(BuildFolder {
-                changed: crucible_disk::changed(&path),
-                kept: kept(owner, about, &path, size.mounts),
+                changed: crucible_disk::changed(path),
+                kept: kept(owner, about, path, size.mounts),
                 owner: owner.to_string_lossy().into_owned(),
                 path: path.to_string_lossy().into_owned(),
                 project: about.project,
                 threads: about.threads.clone(),
                 bytes: size.bytes,
-                used: size.used.and_then(since).map(|it| it.as_millis() as Time),
+                used: since(size.used),
             })
         });
         let mut folders: Vec<BuildFolder> = measured.collect();
         folders.sort_by_key(|it| std::cmp::Reverse(it.bytes));
+        let trees = owners.folders.iter().filter(|(it, _)| it.starts_with(&owners.worktrees) && it.is_dir());
+        let mut worktrees: Vec<Worktree> = trees
+            .map(|(folder, about)| {
+                let rest = crucible_disk::size_without(folder, &found);
+                let inside = folders.iter().filter(|it| Path::new(&it.owner) == folder);
+                let (bytes, used) = inside.fold((rest.bytes, since(rest.used)), |(bytes, used), it| {
+                    (bytes + it.bytes, used.max(it.used))
+                });
+                let path = folder.to_string_lossy().into_owned();
+                Worktree { path, project: about.project, threads: about.threads.clone(), bytes, used }
+            })
+            .collect();
+        worktrees.sort_by_key(|it| std::cmp::Reverse(it.bytes));
         let places = owners.folders.keys().chain([&owners.worktrees]);
         let free = places.filter_map(|it| crucible_disk::free(it)).min();
-        Measured { folders, free, ..Measured::default() }
+        Measured { folders, worktrees, free, ..Measured::default() }
+    }
+
+    /// Whether it is a worktree that no thread knows.
+    pub fn is_left_over(&self, folder: &Path) -> bool {
+        let known = self.folders.keys().any(|it| it.starts_with(folder));
+        let plain = || std::fs::symlink_metadata(folder).is_ok_and(|it| it.is_dir());
+        folder.parent() == Some(&self.worktrees) && folder.file_name().is_some() && !known && plain()
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.
@@ -135,6 +158,23 @@ impl Owners {
         let bytes = crucible_disk::size(path).bytes;
         crucible_disk::delete(owner, path)?;
         Ok(bytes)
+    }
+}
+
+/// What the daemon itself keeps.
+pub fn own(profile: &Profile) -> OwnData {
+    let file = |path: PathBuf| std::fs::metadata(path).map_or(0, |it| it.len());
+    let besides = |path: PathBuf, ending: &str| {
+        let mut name = path.into_os_string();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    let database = ["", "-wal", "-shm"].map(|it| file(besides(profile.database(), it)));
+    OwnData {
+        database: database.into_iter().sum(),
+        attachments: crucible_disk::size(&profile.attachments()).bytes,
+        folders: crucible_disk::size(&profile.folders()).bytes,
+        logs: file(profile.log()) + file(profile.log().with_extension("old.log")),
     }
 }
 

@@ -77,12 +77,19 @@ pub fn find(name: &str) -> Option<PathBuf> {
     folders.iter().flat_map(|folder| names.iter().map(|name| folder.join(name))).find(|it| it.is_file())
 }
 
+/// Keeps Windows from opening a console for a program that has none.
+pub fn quiet(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 /// Runs a program outside any project and returns what it prints, whether it succeeds or not.
 pub fn ask(program: &Path, arguments: &[&str]) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.args(arguments).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    quiet(&mut command);
     let output = command.output().ok()?;
     let text = String::from_utf8(output.stdout).ok()?;
     (!text.trim().is_empty()).then_some(text)

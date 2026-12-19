@@ -77,7 +77,8 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
     let store = Store::in_memory().unwrap();
     let attachments = Attachments::new(dir.path().join("attachments"));
-    let (engine, stopped) = start(store, providers, dir.path().join("trees"), attachments).unwrap();
+    let (engine, stopped) =
+        start(store, providers, &Profile::new(dir.path().to_owned()), attachments).unwrap();
     let thread = ThreadId::new();
     let create = Command::CreateThread {
         id: thread,

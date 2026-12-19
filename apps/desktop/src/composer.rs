@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, SelectOption, TextArea};
 
-use crate::app::{App, Setup};
+use crate::app::{App, Connection, Setup};
 use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
 
@@ -63,21 +63,24 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 
 /// Where a new thread works. An open one says it in its header.
 fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    if app.open.is_some() || app.state.projects.is_empty() {
+    /// Instead of the id of a project.
+    const FREE: &str = "free";
+    if app.open.is_some() || app.connection != Connection::Connected {
         return None;
     }
     let projects = app.state.projects.values();
-    let options =
-        projects.map(|it| SelectOption::new(it.id.to_string(), it.name.clone())).collect::<Vec<_>>();
-    let chosen = app.project().map(|it| it.to_string());
+    let mut options: Vec<_> =
+        projects.map(|it| SelectOption::new(it.id.to_string(), it.name.clone())).collect();
+    options.push(SelectOption::new(FREE, look.texts.without_project));
+    let chosen = if app.free { Some(FREE.to_owned()) } else { app.project().map(|it| it.to_string()) };
     let select = Select::options("place", options)
         .label(look.texts.projects)
-        .placeholder(look.texts.choose_project)
+        .placeholder(look.texts.project)
         .current(chosen.as_deref())
         .open_state(&app.places, |app: &mut App| &mut app.places)
         .on_choose(|app: &mut App, id, _| {
             let chosen = app.state.projects.keys().copied().find(|it| it.to_string() == id);
-            if let Some(chosen) = chosen {
+            if chosen.is_some() || id == FREE {
                 app.choose_project(chosen);
             }
         })

@@ -158,6 +158,8 @@ pub struct App {
     pub dropping: bool,
     /// Where a new thread will work.
     pub project: Option<ProjectId>,
+    /// Whether it gets an empty folder instead of a project.
+    pub free: bool,
     pub account: Option<String>,
     /// Whether it gets a worktree and a branch of its own.
     pub apart: bool,
@@ -231,6 +233,7 @@ impl App {
             pictures: Pictures::default(),
             dropping: false,
             project: None,
+            free: false,
             account: None,
             apart: false,
             base: None,
@@ -634,17 +637,20 @@ impl App {
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
         self.page = None;
+        self.free &= project.is_none();
         self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
         self.leave();
         self.open = None;
         self.look_at_project();
     }
 
-    pub fn choose_project(&mut self, project: ProjectId) {
-        if self.project() != Some(project) {
+    /// `None` for an empty folder of its own.
+    pub fn choose_project(&mut self, project: Option<ProjectId>) {
+        if self.project() != project {
             self.base = None;
         }
-        self.project = Some(project);
+        self.free = project.is_none();
+        self.project = project;
         self.look_at_project();
     }
 
@@ -711,14 +717,17 @@ impl App {
     pub fn can_send(&self) -> bool {
         let ready = match self.open {
             Some(_) => self.thread().is_some(),
-            None => self.project().is_some() && self.account().is_some(),
+            None => (self.free || self.project().is_some()) && self.account().is_some(),
         };
         let written = !self.draft().text.trim().is_empty() || !self.attached().is_empty();
         ready && self.untrusted().is_none() && written && !self.attaching()
     }
 
-    /// The project a new thread starts in: the chosen one, or the only one.
+    /// The project a new thread starts in: the chosen one, or the only one. `None` if it has none.
     pub fn project(&self) -> Option<ProjectId> {
+        if self.free {
+            return None;
+        }
         self.project.filter(|it| self.state.projects.contains_key(it)).or_else(|| {
             let mut projects = self.state.projects.keys();
             projects.next().copied().filter(|_| projects.next().is_none())
@@ -763,13 +772,17 @@ impl App {
     }
 
     fn create(&self, text: &str) -> Option<ThreadId> {
-        let project = self.project()?;
+        let project = self.project();
+        let workdir = match project {
+            Some(project) => self.state.projects.get(&project)?.root.clone(),
+            None => String::new(),
+        };
         let id = ThreadId::new();
         self.run(Command::CreateThread {
             id,
-            project: Some(project),
+            project,
             account: self.account()?.id.clone(),
-            workdir: self.state.projects.get(&project)?.root.clone(),
+            workdir,
             model: self.setup.model.clone(),
             effort: self.setup.effort.clone(),
             mode: self.setup.mode,
@@ -853,6 +866,7 @@ impl App {
         self.page = None;
         self.leave();
         self.open = None;
+        self.free = false;
         self.project = Some(id);
     }
 

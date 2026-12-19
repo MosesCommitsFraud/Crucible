@@ -165,7 +165,7 @@ fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
 
 fn overview(app: &App, look: &Look) -> Vec<El> {
     let texts = look.texts;
-    if app.state.projects.is_empty() {
+    if app.state.projects.is_empty() && app.state.threads.is_empty() {
         let connected = app.connection == Connection::Connected;
         return connected.then(|| hint(texts.no_threads, look).key("empty")).into_iter().collect();
     }
@@ -191,6 +191,15 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
                 list.push(section("needs-you", rows, Some(heading)));
             }
             list.extend(app.state.projects.values().map(|it| project(app, it, look)));
+            let free = overview::without_project(app);
+            if !free.is_empty() {
+                let heading = heading(texts.without_project, free.len(), look);
+                list.push(section(
+                    "free",
+                    free.into_iter().map(|it| thread(app, it, false, look)),
+                    Some(heading),
+                ));
+            }
         }
     }
     let away = [

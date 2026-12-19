@@ -512,6 +512,7 @@ pub enum Command {
         #[serde(default)]
         project: Option<ProjectId>,
         account: String,
+        /// May be empty without a project. The daemon then makes a folder for this thread.
         workdir: String,
         /// Gives the thread a worktree of its own on this branch. The daemon then chooses the folder.
         #[serde(default)]

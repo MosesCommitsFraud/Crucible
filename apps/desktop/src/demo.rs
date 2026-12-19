@@ -139,6 +139,12 @@ pub const SCENES: &[Scene] = &[
         app.reviewing = true;
         app.review.look_for("log");
     }),
+    ("changes-files", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        app.review.open_files();
+    }),
     ("changes-source", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));

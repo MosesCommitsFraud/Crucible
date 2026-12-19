@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Texts, counts, file_name, icon_button};
+use crucible_kit::{Look, Texts, counts, file_name, icon_button, said_counts, split_path};
 use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -53,9 +53,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         .window_drag()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(sources(review, look, access, layer))
-        .children((files > 0).then(|| {
-            text((texts.files)(files)).key("files").font(font::SMALL).color(theme.muted).truncate().shrink()
-        }))
+        .children((files > 0).then(|| file_list(review, look, access, layer)))
         .child(spacer())
         .children((files > 0).then(|| {
             icon_button(look, &icons::SEARCH, texts.find_changes)
@@ -192,6 +190,41 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }
 
+/// How many files there are, and the menu to go to one of them.
+fn file_list<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
+    let (theme, texts, files) = (&look.theme, look.texts, review.diff.files());
+    let trigger = trigger(look)
+        .child(text((texts.files)(files.len())).font(font::SMALL).color(theme.muted).truncate().shrink())
+        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+    let menu = Menu::new("file-list")
+        .label(texts.go_to_file)
+        .trigger(trigger)
+        .open_state(&review.files, move |state: &mut S| &mut (access.write)(state).files);
+    let menu = files.iter().enumerate().fold(menu, |menu, (file, it)| {
+        let (folder, name) = split_path(it.path());
+        let item = MenuItem::new(name)
+            .key(format!("file-{file}"))
+            .badge(said_counts(it.additions(), it.deletions()))
+            .selected(file == review.diff.visible_file())
+            .on_select_tx(move |state: &mut S, tx: &mut Tx| {
+                (access.write)(state).diff.scroll_to_file(file, tx);
+            });
+        menu.item(if folder.is_empty() { item } else { item.description(folder) })
+    });
+    menu.build(&theme.kit, layer)
+}
+
+fn trigger(look: &Look) -> El {
+    row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(look.theme.raised)
+        .cursor(Cursor::Pointer)
+}
+
 /// Which changes these are, and the menu to see others.
 fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
@@ -199,14 +232,7 @@ fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &
         Source::Thread => texts.changes_all,
         Source::LastTurn => texts.changes_turn,
     };
-    let trigger = row()
-        .h(size::ROW)
-        .px(8.0)
-        .gap(4.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
-        .cursor(Cursor::Pointer)
+    let trigger = trigger(look)
         .child(text(name(review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
     let item = |source, key: &str| {

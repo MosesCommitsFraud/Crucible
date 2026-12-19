@@ -1,0 +1,91 @@
+//! OpenCode as a provider, over the [Agent Client Protocol](https://agentclientprotocol.com). Each session
+//! is one `opencode acp` process; it keeps its own logins and settings.
+
+mod rights;
+mod tools;
+mod translate;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use crucible_agent::process::{self, SharedAccount, ask, start};
+use crucible_agent::{Events, Provider, Session, SessionSpec};
+use crucible_proto::{Account, Capabilities, Mode, Model};
+use tokio::process::Command;
+
+use translate::Translator;
+
+pub struct OpenCode {
+    program: Option<PathBuf>,
+    account: SharedAccount,
+}
+
+pub fn find() -> Option<PathBuf> {
+    process::find("opencode")
+}
+
+impl OpenCode {
+    /// Takes the installed program and looks at its version and models in the background.
+    pub fn detect(program: Option<PathBuf>) -> Self {
+        let account = SharedAccount::new(undetected(program.is_some()));
+        if let Some(program) = program.clone() {
+            let account = account.clone();
+            std::thread::spawn(move || inspect(&program, &account));
+        }
+        Self { program, account }
+    }
+}
+
+impl Provider for OpenCode {
+    fn account(&self) -> Account {
+        self.account.lock().clone()
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+        let program = self.program.as_deref().context("OpenCode is not installed")?;
+        let mut command = Command::new(program);
+        command.arg("acp").arg("--cwd").arg(&spec.workdir).current_dir(&spec.workdir);
+        command.envs(rights::environment(spec.mode));
+        start(command, "OpenCode", Translator::new(spec.clone()), events, self.account.clone())
+    }
+}
+
+/// Nothing here opens a project.
+fn inspect(program: &Path, account: &SharedAccount) {
+    let Some(version) = ask(program, &["--version"]) else {
+        account.lock().problem = Some("OpenCode does not start".into());
+        return;
+    };
+    let models: Vec<Model> = ask(program, &["models"])
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|it| it.contains('/') && !it.contains(' '))
+        .map(|it| Model { id: it.into(), name: it.into() })
+        .collect();
+    let mut account = account.lock();
+    account.version = version.split_whitespace().last().map(str::to_owned);
+    if models.is_empty() {
+        account.problem = Some("OpenCode has no model to use".into());
+    }
+    // A session that was faster knows better names.
+    if account.models.is_empty() {
+        account.models = models;
+    }
+}
+
+fn undetected(installed: bool) -> Account {
+    Account {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        version: None,
+        problem: (!installed).then(|| "OpenCode is not installed".into()),
+        capabilities: Capabilities {
+            steer: false,
+            resume: true,
+            modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Full],
+            efforts: Vec::new(),
+        },
+        models: Vec::new(),
+    }
+}

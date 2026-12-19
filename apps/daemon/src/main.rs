@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Result;
+use crucible_acp::OpenCode;
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_claude::Claude;
@@ -41,6 +42,7 @@ fn providers() -> Providers {
     let mut providers: Vec<Arc<dyn Provider>> = vec![
         Arc::new(Claude::detect(crucible_claude::find())),
         Arc::new(Codex::detect(crucible_codex::find())),
+        Arc::new(OpenCode::detect(crucible_acp::find())),
     ];
     if std::env::var_os("CRUCIBLE_SCRIPTED").is_some() {
         providers.push(Arc::new(Scripted));

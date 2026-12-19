@@ -133,7 +133,15 @@ impl<S: 'static> Rows<'_, S> {
                 .group_opacity(0.0, 1.0)
                 .on_press(move |state: &mut S| go_back(state, turn))
         });
-        let pin = (can_go_back || kept).then(|| {
+        let can_branch_off = (self.access.can_branch_off)(state);
+        let branch_off = self.access.branch_off;
+        let off = can_branch_off.then(|| {
+            icon_button(self.look, &icons::GIT_BRANCH, self.look.texts.branch_off)
+                .key("branch-off")
+                .group_opacity(0.0, 1.0)
+                .on_press(move |state: &mut S| branch_off(state, turn))
+        });
+        let pin = (can_go_back || can_branch_off || kept).then(|| {
             let texts = self.look.texts;
             let name = if kept { texts.forget_files } else { texts.keep_files };
             icon_button(self.look, &icons::PIN, name)
@@ -141,7 +149,15 @@ impl<S: 'static> Rows<'_, S> {
                 .group_opacity(if kept { 1.0 } else { 0.0 }, 1.0)
                 .on_press(move |state: &mut S| keep(state, turn))
         });
-        row().hover_group().justify_end().center_y().gap(4.0).children(pin).children(back).child(bubble)
+        row()
+            .hover_group()
+            .justify_end()
+            .center_y()
+            .gap(4.0)
+            .children(pin)
+            .children(back)
+            .children(off)
+            .child(bubble)
     }
 
     fn answer(&self, id: ItemId) -> El {

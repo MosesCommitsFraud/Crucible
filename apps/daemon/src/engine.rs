@@ -1011,6 +1011,7 @@ impl Worker {
             folder: PathBuf::from(&thread.workdir),
             branch: thread.branch.clone()?,
             base: thread.base.clone(),
+            origin: thread.origin.map(|it| checkpoint(it.thread, it.turn, "start")),
         })
     }
 
@@ -1278,6 +1279,8 @@ struct Worktree {
     folder: PathBuf,
     branch: String,
     base: Option<String>,
+    /// The checkpoint it starts with instead.
+    origin: Option<String>,
 }
 
 impl Worktree {
@@ -1289,7 +1292,11 @@ impl Worktree {
         if self.made() {
             return Ok(());
         }
-        crucible_git::add_worktree(&self.repository, &self.folder, &self.branch, self.base.as_deref()).await
+        let Self { repository, folder, branch, base, origin } = self;
+        match origin {
+            Some(origin) => crucible_git::add_worktree_from(repository, folder, branch, origin).await,
+            None => crucible_git::add_worktree(repository, folder, branch, base.as_deref()).await,
+        }
     }
 }
 

@@ -240,7 +240,7 @@ pub enum ServerMessage {
         result: Outcome,
     },
     /// Sent to subscribers in order and without gaps.
-    Event { seq: u64, event: Event },
+    Event { seq: u64, event: Box<Event> },
     /// The client fell behind and has to subscribe again.
     Lagged,
     /// All terminals there are now. Sent to subscribers that named [`TERMINALS`](crate::hello::TERMINALS).

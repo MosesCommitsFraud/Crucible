@@ -109,6 +109,7 @@ fn create(id: ThreadId) -> Command {
         workdir: "/work".into(),
         branch: None,
         base: None,
+        origin: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,
@@ -309,6 +310,7 @@ async fn on_a_branch(app: &mut App, root: &std::path::Path) -> std::path::PathBu
             workdir: root,
             branch: Some("crucible/work".into()),
             base: None,
+            origin: None,
             model,
             effort,
             mode,
@@ -989,8 +991,18 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         panic!()
     };
     let workdir = dir.path().to_str().unwrap().to_owned();
-    let command =
-        Command::CreateThread { id: thread, project, account, workdir, branch, base, model, effort, mode };
+    let command = Command::CreateThread {
+        id: thread,
+        project,
+        account,
+        workdir,
+        branch,
+        base,
+        origin: None,
+        model,
+        effort,
+        mode,
+    };
     soon(app.client.run(command)).await.unwrap();
     soon(app.client.call(open(id, TerminalPlace::Thread { thread }))).await.unwrap();
     terminals(&mut app, |it| it.len() == 1).await;
@@ -1209,6 +1221,7 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
         workdir: dir.path().to_string_lossy().into_owned(),
         branch: None,
         base: None,
+        origin: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

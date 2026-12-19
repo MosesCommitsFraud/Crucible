@@ -649,3 +649,51 @@ async fn a_worktree_that_was_left_over_goes_once_that_is_wanted() {
     assert!(remove_leftover(&tree, true).await.unwrap().is_empty());
     assert!(!tree.exists());
 }
+
+#[tokio::test]
+async fn a_worktree_starts_with_the_files_of_a_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    let first = say(&root, &["rev-parse", "HEAD"]).await;
+    std::fs::write(root.join("file"), "staged").unwrap();
+    say(&root, &["add", "file"]).await;
+    std::fs::write(root.join("file"), "two").unwrap();
+    std::fs::write(root.join("new"), "new").unwrap();
+    checkpoint(&root, "refs/crucible/a").await.unwrap();
+    std::fs::write(root.join("file"), "three").unwrap();
+    std::fs::remove_file(root.join("new")).unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "second"]).await;
+
+    let read = |folder: &Path, name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let make = || add_worktree_from(&root, &tree, "work", "refs/crucible/a");
+    make().await.unwrap();
+    for again in [false, true] {
+        assert_eq!(read(&tree, "file").as_deref(), Some("two"), "{again}");
+        assert_eq!(read(&tree, "new").as_deref(), Some("new"), "{again}");
+        assert_eq!(say(&tree, &["show", ":file"]).await, "staged");
+        assert_eq!(say(&tree, &["rev-parse", "HEAD"]).await, first);
+        assert!(!half_made(&tree));
+        // Interrupted before the files were there.
+        say(&tree, &["reset", "--quiet", "--hard"]).await;
+        std::fs::remove_file(tree.join("new")).unwrap();
+        say(&root, &["worktree", "lock", "--reason", UNFINISHED, &tree.to_string_lossy()]).await;
+        assert!(half_made(&tree));
+        make().await.unwrap();
+    }
+    assert_eq!(read(&root, "file").as_deref(), Some("three"));
+    assert_eq!(say(&root, &["status", "--porcelain"]).await, "");
+
+    // Made again later, it has what was committed in it.
+    say(&tree, &["add", "--all"]).await;
+    say(&tree, &["rm", "--quiet", "--cached", "new"]).await;
+    say(&tree, &["commit", "--quiet", "--message", "third"]).await;
+    assert!(remove_worktree(&root, &tree, true).await.unwrap().is_empty());
+    make().await.unwrap();
+    assert_eq!((read(&tree, "file").as_deref(), read(&tree, "new")), (Some("two"), None));
+
+    let other = dir.path().join("other");
+    let error = add_worktree_from(&root, &other, "other", "refs/crucible/gone").await.unwrap_err();
+    assert!(error.to_string().contains("no longer kept") && !other.exists(), "{error}");
+}

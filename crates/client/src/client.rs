@@ -75,7 +75,7 @@ struct Ask {
 }
 
 enum Order {
-    Ask(Ask),
+    Ask(Box<Ask>),
     Watch { channel: u32, id: TerminalId, sink: Sink },
     Send { channel: u32, data: TerminalData },
     Unwatch { channel: u32 },
@@ -136,7 +136,7 @@ impl Client {
 
     pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
         let (reply, answer) = oneshot::channel();
-        self.orders.send(Order::Ask(Ask { call, reply })).map_err(|_| ClientError::Disconnected)?;
+        self.orders.send(Order::Ask(Box::new(Ask { call, reply }))).map_err(|_| ClientError::Disconnected)?;
         answer.await.map_err(|_| ClientError::Disconnected)?
     }
 
@@ -153,9 +153,8 @@ fn unexpected() -> ClientError {
     Failure::new(FailureKind::Internal, "the daemon gave an unexpected answer").into()
 }
 
-#[expect(clippy::large_enum_variant, reason = "only a few wait at any time")]
 enum Sent {
-    Ask(Ask),
+    Ask(Box<Ask>),
     Subscription,
     /// Its answer changes nothing: a terminal that is gone just has no output.
     Own,
@@ -198,7 +197,8 @@ impl Task {
                 Ok(()) => return,
                 Err(error) => error.to_string(),
             };
-            self.waiting.retain(|_, ask| matches!(ask, Sent::Ask(Ask { call: Call::Run { .. }, .. })));
+            self.waiting
+                .retain(|_, ask| matches!(ask, Sent::Ask(ask) if matches!(ask.call, Call::Run { .. })));
             if self.updates.send(Update::Disconnected { reason }).is_err() {
                 return;
             }
@@ -388,7 +388,7 @@ impl Task {
                     return Ok(());
                 }
                 self.seq = Some(seq);
-                Update::Event { seq, event }
+                Update::Event { seq, event: *event }
             }
             ServerMessage::Terminals { terminals } => Update::Terminals { terminals },
             ServerMessage::Lagged => return self.subscribe(writer).await,

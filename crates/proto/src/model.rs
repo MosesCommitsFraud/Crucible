@@ -112,6 +112,9 @@ pub struct Thread {
     /// The branch that one starts at and is compared with. Without it, what the project is on.
     #[serde(default)]
     pub base: Option<String>,
+    /// Whose files it started with, instead of those of a branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     #[serde(default)]
     pub state: ThreadState,
     #[serde(default)]
@@ -555,6 +558,9 @@ pub enum Command {
         /// Where that branch starts, one of [`Repository::branches`]. Without it, at what the project is on.
         #[serde(default)]
         base: Option<String>,
+        /// Starts that branch, with all files, where another thread was. Instead of `base`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Origin>,
         #[serde(default)]
         model: Option<String>,
         #[serde(default)]
@@ -713,6 +719,13 @@ pub struct Capabilities {
     pub modes: Vec<Mode>,
     #[serde(default)]
     pub efforts: Vec<String>,
+}
+
+/// The files of a thread from before one of its turns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub thread: ThreadId,
+    pub turn: TurnId,
 }
 
 /// A state of a thread's files that the daemon kept.

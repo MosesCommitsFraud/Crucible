@@ -89,6 +89,20 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .build(&look.theme.kit, layer);
     let glyph = |it| icon(it, 14.0).color(look.theme.muted).a11y_hidden();
     let line = row().key("where").w_full().pl(10.0).center_y().child(glyph(&icons::FOLDER)).child(select);
+    if app.origin.is_some() {
+        let said = text(look.texts.earlier_files).font(font::UI_MEDIUM).color(look.theme.text);
+        let not = icon_button(look, &icons::X, look.texts.current_files)
+            .key("no-origin")
+            .on_press(|app: &mut App| app.origin = None);
+        let branch = glyph(&icons::GIT_BRANCH);
+        return Some(line.child(
+            row().key("origin").pl(8.0).gap(6.0).min_w(0.0).shrink().center_y().children([
+                branch,
+                said.truncate().shrink(),
+                not,
+            ]),
+        ));
+    }
     Some(
         line.children(
             spot(app, look, layer).map(|it| {

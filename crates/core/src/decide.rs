@@ -199,7 +199,18 @@ impl State {
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),
-            Command::CreateThread { id, project, account, workdir, branch, base, model, effort, mode } => {
+            Command::CreateThread {
+                id,
+                project,
+                account,
+                workdir,
+                branch,
+                base,
+                origin,
+                model,
+                effort,
+                mode,
+            } => {
                 if self.threads.contains_key(&id) {
                     return Err(conflict("this thread already exists"));
                 }
@@ -212,6 +223,12 @@ impl State {
                 if let Some(project) = project {
                     self.project(project)?;
                 }
+                if let Some(origin) = origin {
+                    let theirs = self.thread(origin.thread)?.project;
+                    if branch.is_none() || base.is_some() || theirs.is_none() || theirs != project {
+                        return Err(invalid("only a branch in the same project can start at another thread"));
+                    }
+                }
                 Ok(Decision::event(Event::Thread(Thread {
                     id,
                     project,
@@ -223,6 +240,7 @@ impl State {
                     workdir,
                     branch,
                     base,
+                    origin,
                     state: ThreadState::Active,
                     pinned: false,
                     snoozed_until: None,

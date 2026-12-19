@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CommandId, ThreadId};
-use crate::model::{Account, Command, Conversation, Event, Overview};
+use crate::ids::{CommandId, ProjectId, ThreadId};
+use crate::model::{Account, Command, Conversation, Event, Overview, Repository};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -31,6 +31,10 @@ pub enum Call {
         thread: ThreadId,
     },
     Accounts,
+    /// Whether the project is in a Git repository, and on which branch.
+    Repository {
+        project: ProjectId,
+    },
     Status,
     Logs {
         lines: u32,
@@ -78,6 +82,10 @@ pub enum Reply {
     Conversation(Conversation),
     Accounts {
         accounts: Vec<Account>,
+    },
+    Repository {
+        #[serde(default)]
+        repository: Option<Repository>,
     },
     Status(Status),
     Logs {

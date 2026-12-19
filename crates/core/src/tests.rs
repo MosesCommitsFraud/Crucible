@@ -140,6 +140,10 @@ fn steering_needs_a_provider_that_can() {
     let steer = Command::Send { thread: world.thread, text: "more".into(), delivery: Delivery::Steer };
     assert!(world.run(steer.clone()).effects.is_empty());
     world.steer = true;
+    // Nobody has heard of the turn yet, so the message waits for its end.
+    assert!(world.run(steer.clone()).effects.is_empty());
+    assert_eq!(world.record().queue.len(), 2);
+    world.report(ProviderEvent::Working);
     assert!(matches!(world.run(steer).effects.as_slice(), [Effect::Steer { .. }]));
 }
 

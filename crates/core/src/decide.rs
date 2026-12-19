@@ -263,7 +263,9 @@ impl State {
             start_turn(&mut decision, context.now, thread.clone(), TurnId::new(), text);
             return Ok(decision);
         };
-        if delivery == Delivery::Steer && context.steer && turn.state != TurnState::Stopping {
+        // A turn that starts has no agent yet who could be told something.
+        let listens = matches!(turn.state, TurnState::Running | TurnState::Waiting);
+        if delivery == Delivery::Steer && context.steer && listens {
             let item = said(id, turn.id, text.clone());
             return Ok(Decision {
                 events: vec![Event::Item(item)],

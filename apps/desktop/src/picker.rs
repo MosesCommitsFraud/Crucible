@@ -50,13 +50,48 @@ impl App {
         if self.open.is_none() {
             self.account = Some(account.to_owned());
         }
-        let mut setup = Setup { model: Some(model.to_owned()), ..self.setup() };
-        let offers = self.account().map(|it| &it.capabilities);
-        setup.effort = setup.effort.filter(|it| offers.is_some_and(|offers| offers.efforts.contains(it)));
-        if !offers.is_some_and(|offers| offers.modes.contains(&setup.mode)) {
-            setup.mode = Default::default();
+        self.also.retain(|it| it.0 != account || it.1 != model);
+        if let Some(account) = self.account() {
+            self.configure(with_model(self.setup(), account, model));
         }
-        self.configure(setup);
+    }
+
+    /// Whether other models can get the same task. They would be in each other's way in one folder.
+    fn takes_others(&self) -> bool {
+        self.open.is_none() && self.repository().is_some()
+    }
+
+    /// Who else gets the task of a new thread, and how they work in it.
+    pub fn others(&self) -> Vec<(&Account, Setup)> {
+        if !self.takes_others() || !self.apart {
+            return Vec::new();
+        }
+        let offered = offered(self, "").into_iter().filter(|it| self.gets_too(it.0, it.1));
+        let others = offered.filter(|it| !is_chosen(self, it.0, it.1));
+        others.map(|(account, model)| (account, with_model(self.setup(), account, &model.id))).collect()
+    }
+
+    fn gets_too(&self, account: &Account, model: &Model) -> bool {
+        self.apart && self.also.iter().any(|it| it.0 == account.id && it.1 == model.id)
+    }
+
+    /// Gives the task to the model in this line too, or not any more.
+    fn toggle_other(&mut self, line: usize) {
+        let search = self.picker.as_ref().map(|it| it.search.text.clone()).unwrap_or_default();
+        let Some((account, model)) = offered(self, &search).get(line).copied() else { return };
+        if !self.takes_others() || is_chosen(self, account, model) {
+            return;
+        }
+        let other = (account.id.clone(), model.id.clone());
+        if !self.apart {
+            self.also.clear();
+            self.apart = true;
+        }
+        match self.also.iter().position(|it| *it == other) {
+            Some(at) => _ = self.also.remove(at),
+            None => self.also.push(other),
+        }
+        self.point(line, false);
     }
 
     fn choose_effort(&mut self, effort: Option<String>) {
@@ -84,6 +119,7 @@ impl App {
                 let chosen = offered(self, "").iter().position(|it| is_chosen(self, it.0, it.1));
                 self.point(chosen.unwrap_or(0), false);
             }
+            Key::Enter if key.mods.shift && !in_efforts => self.toggle_other(line),
             Key::Enter => self.take(line, in_efforts),
             _ => return false,
         }
@@ -113,6 +149,17 @@ impl App {
             self.point_at_effort();
         }
     }
+}
+
+/// The same way to work with another model, as far as its agent can do that.
+fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
+    let offers = &account.capabilities;
+    setup.model = Some(model.to_owned());
+    setup.effort = setup.effort.filter(|it| offers.efforts.contains(it));
+    if !offers.modes.contains(&setup.mode) {
+        setup.mode = Default::default();
+    }
+    setup
 }
 
 /// The models that can be chosen, with who runs them. A thread stays with its agent.
@@ -174,6 +221,10 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let model = current(app)?;
     let effort = app.setup().effort.map(|it| effort_name(Some(&it), texts));
     let open = app.picker.is_some();
+    let others = match app.others().len() {
+        0 => None,
+        count => Some(format!("+{count}")),
+    };
     let trigger = row()
         .h(size::ROW)
         .px(10.0)
@@ -192,6 +243,7 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
         .children(effort.map(|it| text(it).key("effort").font(font::UI).color(theme.muted)))
+        .children(others.map(|it| text(it).key("others").font(font::UI).color(theme.muted)))
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden())
         .on_press(
             |app: &mut App, tx: &mut Tx| if app.picker.is_some() { app.picker = None } else { app.pick(tx) },
@@ -244,9 +296,40 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
             lines.push(title(&account.name, look).key(format!("agent-{}", account.id)));
         }
         let pointed = !in_efforts && line_at == line;
+        let chosen = is_chosen(app, account, model);
+        let other = (app.takes_others() && !chosen).then(|| {
+            let gets = app.gets_too(account, model);
+            let (glyph, label) = if gets {
+                (&icons::CHECK, texts.not_this_model)
+            } else {
+                (&icons::PLUS, texts.also_this_model)
+            };
+            let button = row()
+                .key("also")
+                .size(24.0, 24.0)
+                .center()
+                .radius(6.0)
+                .hover_fill(theme.line)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(format!("{label}: {}", model.name))
+                .help(label)
+                .checked(gets)
+                .child(icon(glyph, 14.0).color(theme.muted).a11y_hidden())
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    app.toggle_other(line);
+                    // The keys go on in the search.
+                    tx.focus_when_shown(SEARCH, false);
+                });
+            if gets || pointed { button } else { button.group_opacity(0.0, 1.0) }
+        });
         lines.push(
-            choice(&model.name, is_chosen(app, account, model), pointed, look)
+            choice(&model.name, chosen, pointed, look)
                 .key(line_key(line, false))
+                .hover_group()
+                // The marks of all lines are below each other.
+                .pr(if chosen { 9.0 } else { 4.0 })
+                .children(other)
                 .on_press(move |app: &mut App| app.take(line, false)),
         );
     }
@@ -264,8 +347,20 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
             .scroll(ScrollSpec::default())
             .children(lines)
     };
-    let left =
-        col().key("models").grow(1.0).min_w(0.0).h_full().child(search).child(list("model-list", lines));
+    let note =
+        (!app.others().is_empty()).then(|| {
+            row().key("note").w_full().px(14.0).py(8.0).border_sides([1.0, 0.0, 0.0, 0.0], theme.line).child(
+                text(texts.each_model_apart).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0),
+            )
+        });
+    let left = col()
+        .key("models")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(search)
+        .child(list("model-list", lines))
+        .children(note);
     let chosen = app.setup().effort;
     let efforts = efforts_of(app);
     let right = (!efforts.is_empty()).then(|| {

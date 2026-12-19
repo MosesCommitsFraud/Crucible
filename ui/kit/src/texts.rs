@@ -353,6 +353,9 @@ texts! {
     no_branch: "ab dem aktuellen Commit", "from the current commit";
     mode: "Rechte", "Permissions";
     model: "Modell", "Model";
+    also_this_model: "Auch an dieses Modell geben", "Give it to this model too";
+    not_this_model: "Nicht an dieses Modell geben", "Do not give it to this model";
+    each_model_apart: "Jedes Modell bekommt einen eigenen Thread mit Worktree, alle vom selben Stand aus.", "Each model gets a thread and a worktree of its own. All start from the same state.";
     search_models: "Modell suchen", "Search models";
     effort: "Aufwand", "Effort";
     effort_default: "Standard", "Default";

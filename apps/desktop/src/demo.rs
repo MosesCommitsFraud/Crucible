@@ -123,6 +123,12 @@ pub const SCENES: &[Scene] = &[
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });
         app.pick(&mut Tx::default());
     }),
+    ("several-models", |app| {
+        overview(app);
+        app.apart = true;
+        app.also = vec![(app.accounts[0].id.clone(), app.accounts[0].models[1].id.clone())];
+        app.pick(&mut Tx::default());
+    }),
     ("worktree", |app| {
         overview(app);
         app.apart = true;

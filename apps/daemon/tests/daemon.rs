@@ -333,8 +333,15 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         app.send("say done").await;
         app.turn(TurnState::Finished).await;
         assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
+        std::fs::write(tree.join("notes"), "found").unwrap();
+        match soon(app.client.call(Call::Changes { thread: app.thread })).await.unwrap() {
+            Reply::Changes { changes: Some(changes) } => assert!(changes.patch.contains("+found")),
+            other => panic!("{other:?}"),
+        }
         std::fs::remove_dir_all(&tree).unwrap();
     }
+    let nothing = Reply::Changes { changes: None };
+    assert_eq!(soon(app.client.call(Call::Changes { thread: app.thread })).await.unwrap(), nothing);
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
     daemon.stop().await;
 }

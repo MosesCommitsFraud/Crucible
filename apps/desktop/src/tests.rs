@@ -381,6 +381,15 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         assert_eq!(window.rt.state.open, None);
         window.click("/notice/undo");
         window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
+
+        // It can also be found and brought back much later.
+        window.rt.state.archive(id);
+        window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
+        assert!(!window.shows("say Hello again"));
+        window.click("/archived/heading");
+        assert!(window.shows("say Hello again"));
+        window.click(&more.replace("more", "settle"));
+        window.until(|app| app.state.threads[&id].state == ThreadState::Active);
         assert_eq!(window.rt.state.problem, None);
     });
 }

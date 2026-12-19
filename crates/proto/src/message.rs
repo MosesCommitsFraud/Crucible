@@ -18,7 +18,7 @@ pub struct ClientMessage {
 pub enum Call {
     /// Changes something. Safe to repeat with the same id and content.
     Run {
-        id: CommandId,
+        command: CommandId,
         body: Command,
     },
     /// Starts the event stream: with a snapshot, or with the events after `after` if the daemon still has
@@ -136,6 +136,20 @@ mod tests {
         let json = serde_json::to_value(&message).unwrap();
         assert_eq!(json, serde_json::json!({ "id": 4, "call": "conversation", "thread": thread }));
         assert_eq!(serde_json::from_value::<ClientMessage>(json).unwrap(), message);
+
+        let body = Command::Stop { thread };
+        for call in [
+            Call::Run { command: CommandId::new(), body },
+            Call::Subscribe { after: Some(3) },
+            Call::Accounts,
+            Call::Status,
+            Call::Logs { lines: 5 },
+            Call::Shutdown,
+        ] {
+            let message = ClientMessage { id: 4, call };
+            let json = serde_json::to_string(&message).unwrap();
+            assert_eq!(serde_json::from_str::<ClientMessage>(&json).unwrap(), message);
+        }
 
         let response = ServerMessage::Response { id: 4, result: Outcome::Ok(Reply::Accepted { seq: 9 }) };
         let json = serde_json::to_string(&response).unwrap();

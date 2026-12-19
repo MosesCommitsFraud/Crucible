@@ -9,7 +9,9 @@ Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mi
 - Projekte hinzufügen und mehrere Threads nebeneinander laufen lassen
 - Verlauf mit Antworten, Gedanken, Befehlen, Suchen, Bildern und Diffs
 - Freigaben und Fragen des Agenten beantworten, Rechte und Modell je Thread wählen, mehrere Konten je Anbieter
-- Eigene Arbeitsordner je Thread, mit Dateistand vor jeder Runde und Wiederherstellen
+- Eigene Arbeitsordner je Thread, auf Wunsch fertig eingerichtet, mit Dateistand vor jeder Runde und Wiederherstellen. Threads lassen sich zwischen Projektordner und eigenem Arbeitsordner verschieben
+- Befehle und Skills mit `/`, dazu ein Vorschlag für den nächsten Schritt
+- Sehen, welche Server und Aufgaben ein Agent gestartet hat, und sie beenden
 - Änderungen prüfen und kommentieren, committen und pushen
 - Dateien und Terminals neben dem Chat
 - Eine Aufgabe an mehrere Modelle geben und die Ergebnisse vergleichen
@@ -28,6 +30,8 @@ cd Crucible
 cargo build
 ./target/debug/crucible-desktop
 ```
+
+Beim ersten Start zeigt die App die gefundenen Agenten und die Projekte, die Claude Code und Codex schon kennen.
 
 `cargo build` baut App, Daemon und Kommandozeile zusammen. Die App startet den Daemon, der im selben Ordner liegt. Der erste Build dauert mehrere Minuten.
 

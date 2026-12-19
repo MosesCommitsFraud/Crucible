@@ -90,7 +90,9 @@ fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let body = col().key("main").w_full().grow(1.0).min_h(0.0);
     let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
     if open {
-        return body.child(transcript(&app.chat, look, CHAT, composer::queue(app, look))).child(dock);
+        return body
+            .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
+            .child(dock);
     }
     let texts = look.texts;
     let missing = if app.connection != Connection::Connected {

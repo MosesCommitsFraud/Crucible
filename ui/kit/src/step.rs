@@ -12,6 +12,8 @@ pub struct Step<'a> {
     pub code: bool,
     pub running: bool,
     pub failed: bool,
+    /// How long it took, or has taken so far.
+    pub time: Option<String>,
     /// Whether it is open; `None` if there is nothing to open.
     pub open: Option<bool>,
 }
@@ -46,8 +48,10 @@ impl Step<'_> {
                     .truncate()
                     .shrink(),
             )
-            .child(spacer());
-        let Some(open) = self.open else { return line };
+            .child(spacer())
+            .children(self.time.map(|it| text(it).key("time").font(font::SMALL).color(theme.muted)));
+        // Times stand below one another, whether or not a step opens.
+        let Some(open) = self.open else { return line.pr(size::ICON + 8.0) };
         line.hover_group()
             .child(
                 icon(chevron, size::ICON)

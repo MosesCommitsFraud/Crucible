@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{Look, Step, block, shimmer};
-use crucible_proto::{Item, ItemId, ItemKind, Tool, ToolClass, ToolState, TurnId, TurnState};
+use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::Markdown;
@@ -14,8 +14,8 @@ use crate::{Access, Chat};
 const SHOWN_OUTPUT: usize = 20_000;
 
 /// The whole conversation, following its end while the user is there.
-/// `after` comes below the last line and moves along with it.
-pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, after: Vec<El>) -> El {
+/// What still runs is timed up to `now`. `after` comes below the last line and moves along with it.
+pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Access<S>, after: Vec<El>) -> El {
     let look = look.clone();
     let read = access.read;
     let after = (!after.is_empty()).then(|| {
@@ -40,7 +40,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, after
             move |state: &S, index| {
                 let chat = read(state);
                 let Some(shown) = chat.rows.get(index) else { return col() };
-                let content = Rows { chat, look: &look, access }.row(state, shown);
+                let content = Rows { chat, look: &look, now, access }.row(state, shown);
                 let space = match shown {
                     Row::User(_) => (if index == 0 { 24.0 } else { 20.0 }, 12.0),
                     Row::Answer(_) | Row::Change(_) => (6.0, 6.0),
@@ -62,6 +62,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, after
 struct Rows<'a, S> {
     chat: &'a Chat,
     look: &'a Look,
+    now: Time,
     access: Access<S>,
 }
 
@@ -137,6 +138,7 @@ impl<S: 'static> Rows<'_, S> {
             code: false,
             running,
             failed: false,
+            time: self.time(ids),
             open: readable.then_some(open),
         };
         let body = open.then(|| {
@@ -170,6 +172,7 @@ impl<S: 'static> Rows<'_, S> {
             code: false,
             running,
             failed: false,
+            time: None,
             open: Some(open),
         };
         self.opening(head, key, false, open.then(|| self.titles(&tools)))
@@ -218,6 +221,7 @@ impl<S: 'static> Rows<'_, S> {
             code: tool.class == ToolClass::Command,
             running: !done,
             failed,
+            time: self.time(&[id]),
             open: readable.then_some(open),
         };
         self.opening(head, key, failed, open.then(|| self.output(id, tool)))
@@ -318,6 +322,7 @@ impl<S: 'static> Rows<'_, S> {
             code: false,
             running: tool.state == ToolState::Running,
             failed: tool.state == ToolState::Failed,
+            time: self.time(&[id]),
             open: readable.then_some(open),
         };
         let body = open.then(|| {
@@ -400,11 +405,34 @@ impl<S: 'static> Rows<'_, S> {
         }))
     }
 
+    /// How long these took together.
+    fn time(&self, ids: &[ItemId]) -> Option<String> {
+        let items = ids.iter().filter_map(|id| self.chat.item(*id));
+        let spent = items.filter_map(|it| Some(it.ended.unwrap_or(self.now).saturating_sub(it.started?)));
+        duration(spent.sum())
+    }
+
     fn tool(&self, id: ItemId) -> Option<&Tool> {
         match &self.chat.item(id)?.kind {
             ItemKind::Tool(tool) => Some(tool),
             _ => None,
         }
+    }
+}
+
+/// Two units at most, and nothing for less than a second.
+pub(crate) fn duration(time: Time) -> Option<String> {
+    let seconds = time / 1000;
+    let (minutes, hours) = (seconds / 60, seconds / 3600);
+    let pair = |whole: u64, unit: &str, rest: u64, smaller: &str| match rest {
+        0 => format!("{whole} {unit}"),
+        _ => format!("{whole} {unit} {rest} {smaller}"),
+    };
+    match seconds {
+        0 => None,
+        1..60 => Some(format!("{seconds} s")),
+        60..3600 => Some(pair(minutes, "min", seconds % 60, "s")),
+        _ => Some(pair(hours, "h", minutes % 60, "min")),
     }
 }
 

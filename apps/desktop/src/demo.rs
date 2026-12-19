@@ -212,6 +212,10 @@ fn conversation(app: &mut App, state: TurnState) {
         item(ItemKind::Tool(tool(ToolClass::Command, "cargo test log", "test log::keeps_last_lines ... ok"))),
         item(ItemKind::Tool(Tool { state: ToolState::Failed, ..tool(ToolClass::Command, "cargo clippy", "error: unused import: `std::io::Write`\n --> src/log/writer.rs:3:5") })),
     ];
+    for (item, seconds) in [(1, 8), (7, 42), (8, 75)] {
+        items[item].started = Some(NOW - MINUTE);
+        items[item].ended = Some(NOW - MINUTE + seconds * 1000);
+    }
     if state == TurnState::Finished {
         items.push(item(ItemKind::Text { text: "Behoben. Der Logger schreibt jetzt auch die letzten Zeilen:\n\n- `main` gibt einen `ExitCode` zurück, dadurch läuft `Drop` und leert den Puffer.\n- Ein Test prüft, dass die letzte Zeile in der Datei steht.".into() }));
     }

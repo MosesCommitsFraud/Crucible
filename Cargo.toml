@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "ui/theme", "crates/*", "xtask"]
+members = ["apps/*", "ui/kit", "ui/theme", "crates/*", "xtask"]
 
 [workspace.package]
 version = "0.0.1"
@@ -16,6 +16,7 @@ crucible-agent = { path = "crates/agent" }
 crucible-claude = { path = "crates/claude" }
 crucible-client = { path = "crates/client" }
 crucible-core = { path = "crates/core" }
+crucible-kit = { path = "ui/kit" }
 crucible-proto = { path = "crates/proto" }
 crucibled = { path = "apps/daemon" }
 crucible-store = { path = "crates/store" }

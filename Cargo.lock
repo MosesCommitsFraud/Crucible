@@ -105,6 +105,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-kit"
+version = "0.0.1"
+dependencies = [
+ "crucible-theme",
+ "rune",
+ "rune-kit",
+]
+
+[[package]]
 name = "crucible-proto"
 version = "0.0.1"
 dependencies = [

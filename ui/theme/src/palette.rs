@@ -12,15 +12,23 @@ pub(crate) struct Both<T> {
     pub light: T,
 }
 
-pub(crate) struct Palette {
+/// What makes up a theme. Everything else follows from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
     pub frame: Rgb,
-    pub frame_text: Rgb,
-    pub frame_muted: Rgb,
     pub card: Rgb,
     pub text: Rgb,
     pub muted: Rgb,
+    /// The same on the frame, where the wallpaper may shine through.
+    pub frame_muted: Rgb,
+    pub line: Rgb,
+    /// The main action and the writing on it.
     pub primary: Rgb,
     pub on_primary: Rgb,
+}
+
+/// What says that something failed or waits for the user, on the card and on the frame.
+pub(crate) struct Signals {
     pub error: Rgb,
     pub attention: Rgb,
     pub frame_error: Rgb,
@@ -47,8 +55,11 @@ pub(crate) struct Code {
 }
 
 /// An opaque colour as it is written down. [`Color`] holds linear light instead.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Rgb(u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rgb(u32);
+
+/// The contrast that text needs, after WCAG 2.2 at level AA.
+pub const LEGIBLE: f32 = 4.5;
 
 pub(crate) const WHITE: Rgb = rgb(0xffffff);
 pub(crate) const BLACK: Rgb = rgb(0x000000);
@@ -58,7 +69,7 @@ const fn rgb(hex: u32) -> Rgb {
 }
 
 impl Rgb {
-    pub(crate) fn color(self) -> Color {
+    pub fn color(self) -> Color {
         Color::srgb(self.0)
     }
 
@@ -70,36 +81,160 @@ impl Rgb {
         };
         Rgb(mix(16) | mix(8) | mix(0))
     }
+
+    pub(crate) fn grey(self) -> Rgb {
+        let sum = (self.0 >> 16) + ((self.0 >> 8) & 0xff) + (self.0 & 0xff);
+        Rgb(sum / 3 * 0x010101)
+    }
+
+    pub(crate) fn contrast(self, other: Rgb) -> f32 {
+        let (a, b) = (self.color().luminance(), other.color().luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// As much closer to `text` as it takes to be read on every one of `grounds`.
+    pub(crate) fn legible(self, grounds: &[Rgb], text: Rgb) -> Rgb {
+        let closer = (0..20).map(|step| self.under(text, step as f32 / 20.0));
+        closer.into_iter().find(|it| grounds.iter().all(|on| it.contrast(*on) >= LEGIBLE)).unwrap_or(text)
+    }
 }
 
-pub(crate) const MONOCHROME: Both<Palette> = Both {
-    dark: Palette {
-        frame: rgb(0x222222),
-        frame_text: rgb(0xebebeb),
-        frame_muted: rgb(0xb0b0b0),
-        card: rgb(0x161616),
-        text: rgb(0xebebeb),
-        muted: rgb(0x9c9c9c),
-        primary: rgb(0xebebeb),
-        on_primary: rgb(0x161616),
+impl Colors {
+    /// The frame with the worst a wallpaper can do behind the glass.
+    pub(crate) fn frames(&self) -> [Rgb; 2] {
+        [WHITE, BLACK].map(|behind| behind.under(self.frame, crate::FRAME_COVER))
+    }
+}
+
+pub(crate) const SIGNALS: Both<Signals> = Both {
+    dark: Signals {
         error: rgb(0xff8a8a),
         attention: rgb(0xe0b060),
         frame_error: rgb(0xffb3b3),
         frame_attention: rgb(0xf0c67e),
     },
-    light: Palette {
-        frame: rgb(0xececec),
-        frame_text: rgb(0x1f1f1f),
-        frame_muted: rgb(0x555555),
-        card: rgb(0xffffff),
-        text: rgb(0x1f1f1f),
-        muted: rgb(0x6b6b6b),
-        primary: rgb(0x1f1f1f),
-        on_primary: rgb(0xffffff),
+    light: Signals {
         error: rgb(0xb3261a),
         attention: rgb(0x865800),
         frame_error: rgb(0x9e1f15),
         frame_attention: rgb(0x744c00),
+    },
+};
+
+pub(crate) const MONOCHROME: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x222222),
+        card: rgb(0x161616),
+        text: rgb(0xebebeb),
+        muted: rgb(0x9c9c9c),
+        frame_muted: rgb(0xb0b0b0),
+        line: rgb(0x2d2d2d),
+        primary: rgb(0xebebeb),
+        on_primary: rgb(0x161616),
+    },
+    light: Colors {
+        frame: rgb(0xececec),
+        card: rgb(0xffffff),
+        text: rgb(0x1f1f1f),
+        muted: rgb(0x6b6b6b),
+        frame_muted: rgb(0x555555),
+        line: rgb(0xe0e0e0),
+        primary: rgb(0x1f1f1f),
+        on_primary: rgb(0xffffff),
+    },
+};
+
+// From T3 Code, see THIRD_PARTY_NOTICES.md.
+
+pub(crate) const GROVE: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x21362b),
+        card: rgb(0x1b2821),
+        text: rgb(0xfffaff),
+        muted: rgb(0x919595),
+        frame_muted: rgb(0xbdbdbf),
+        line: rgb(0x415f4f),
+        primary: rgb(0x69d69a),
+        on_primary: rgb(0x241523),
+    },
+    light: Colors {
+        frame: rgb(0xe2ede7),
+        card: rgb(0xf3f7f4),
+        text: rgb(0x241523),
+        muted: rgb(0x746c73),
+        frame_muted: rgb(0x5c525b),
+        line: rgb(0xcbd5d1),
+        primary: rgb(0x1b7d50),
+        on_primary: rgb(0xfffaff),
+    },
+};
+
+pub(crate) const OCEAN: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x1e2d3b),
+        card: rgb(0x17212b),
+        text: rgb(0xfffaff),
+        muted: rgb(0x8d8f97),
+        frame_muted: rgb(0xb6b6bc),
+        line: rgb(0x405567),
+        primary: rgb(0x70b9ee),
+        on_primary: rgb(0x241523),
+    },
+    light: Colors {
+        frame: rgb(0xe4ecf2),
+        card: rgb(0xf5f7f8),
+        text: rgb(0x241523),
+        muted: rgb(0x746c75),
+        frame_muted: rgb(0x5d535d),
+        line: rgb(0xcdd4dc),
+        primary: rgb(0x2672af),
+        on_primary: rgb(0xfffaff),
+    },
+};
+
+pub(crate) const EMBER: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x39281f),
+        card: rgb(0x291e1a),
+        text: rgb(0xfffaff),
+        muted: rgb(0x968e8f),
+        frame_muted: rgb(0xbbb4b6),
+        line: rgb(0x664c3f),
+        primary: rgb(0xf09a64),
+        on_primary: rgb(0x241523),
+    },
+    light: Colors {
+        frame: rgb(0xf3eae5),
+        card: rgb(0xf9f7f5),
+        text: rgb(0x241523),
+        muted: rgb(0x766c74),
+        frame_muted: rgb(0x5e535d),
+        line: rgb(0xddd2ce),
+        primary: rgb(0xae552a),
+        on_primary: rgb(0xfffaff),
+    },
+};
+
+pub(crate) const IRIS: Both<Colors> = Both {
+    dark: Colors {
+        frame: rgb(0x272139),
+        card: rgb(0x1d1929),
+        text: rgb(0xfffaff),
+        muted: rgb(0x8e8a95),
+        frame_muted: rgb(0xb0acb5),
+        line: rgb(0x4d4366),
+        primary: rgb(0x9d7df2),
+        on_primary: rgb(0x241523),
+    },
+    light: Colors {
+        frame: rgb(0xedeaf4),
+        card: rgb(0xf8f7f9),
+        text: rgb(0x241523),
+        muted: rgb(0x766c76),
+        frame_muted: rgb(0x5e535e),
+        line: rgb(0xd6d1de),
+        primary: rgb(0x7253b9),
+        on_primary: rgb(0xfffaff),
     },
 };
 
@@ -140,20 +275,21 @@ pub(crate) const CODE: Both<Code> = Both {
 };
 
 impl Code {
-    pub(crate) fn syntax(&self, kit: &Kit) -> SyntaxTheme {
+    pub(crate) fn syntax(&self, kit: &Kit, on: &Colors) -> SyntaxTheme {
+        let ink = |of: Rgb| of.legible(&[on.card], on.text).color();
         SyntaxTheme::from_kit(kit)
-            .with(Syntax::Keyword, self.keyword.color())
-            .with(Syntax::String, self.string.color())
-            .with(Syntax::Function, self.function.color())
-            .with(Syntax::Type, self.kind.color())
-            .with(Syntax::Number, self.number.color())
-            .with(Syntax::Property, self.variable.color())
-            .with(Syntax::Variable, self.variable.color())
-            .with(Syntax::Parameter, self.variable.color())
-            .with(Syntax::Comment, self.comment.color())
-            .with(Syntax::Punctuation, self.punctuation.color())
-            .with(Syntax::Inserted, self.added_number.color())
-            .with(Syntax::Deleted, self.removed_number.color())
+            .with(Syntax::Keyword, ink(self.keyword))
+            .with(Syntax::String, ink(self.string))
+            .with(Syntax::Function, ink(self.function))
+            .with(Syntax::Type, ink(self.kind))
+            .with(Syntax::Number, ink(self.number))
+            .with(Syntax::Property, ink(self.variable))
+            .with(Syntax::Variable, ink(self.variable))
+            .with(Syntax::Parameter, ink(self.variable))
+            .with(Syntax::Comment, ink(self.comment))
+            .with(Syntax::Punctuation, ink(self.punctuation))
+            .with(Syntax::Inserted, ink(self.added_number))
+            .with(Syntax::Deleted, ink(self.removed_number))
     }
 
     pub(crate) fn diff(&self, kit: &Kit, card: Rgb, line: Color, header: Color) -> DiffLook {
@@ -180,20 +316,30 @@ impl Code {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn contrast(a: Rgb, b: Rgb) -> f32 {
-        let (a, b) = (a.color().luminance(), b.color().luminance());
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
+    use crate::Named;
 
     #[test]
     fn all_text_can_be_read() {
-        for (palette, code) in [(&MONOCHROME.dark, &CODE.dark), (&MONOCHROME.light, &CODE.light)] {
-            for ink in [palette.text, palette.muted, palette.error, palette.attention] {
-                assert!(contrast(ink, palette.card) >= 4.5);
+        for theme in Named::ALL {
+            for dark in [true, false] {
+                let it = theme.colors(dark);
+                for (ink, ground) in [(it.text, it.card), (it.muted, it.card), (it.on_primary, it.primary)] {
+                    assert!(ink.contrast(ground) >= LEGIBLE, "{theme:?} {ink:?}");
+                }
+                for frame in it.frames() {
+                    assert!(it.text.contrast(frame) >= LEGIBLE && it.frame_muted.contrast(frame) >= LEGIBLE);
+                }
             }
-            assert!(contrast(palette.on_primary, palette.primary) >= 4.5);
-            for ink in [
+        }
+    }
+
+    #[test]
+    fn a_colour_changes_only_as_far_as_it_has_to() {
+        let card = MONOCHROME.dark.card;
+        for (signals, code, on) in
+            [(&SIGNALS.dark, &CODE.dark, &MONOCHROME.dark), (&SIGNALS.light, &CODE.light, &MONOCHROME.light)]
+        {
+            let code = [
                 code.keyword,
                 code.string,
                 code.function,
@@ -202,18 +348,16 @@ mod tests {
                 code.variable,
                 code.comment,
                 code.punctuation,
-            ] {
-                assert!(contrast(ink, palette.card) >= 4.5, "{ink:?}");
+            ];
+            for ink in code.into_iter().chain([signals.error, signals.attention]) {
+                assert_eq!(ink.legible(&[on.card], on.text), ink);
             }
-            // The worst a wallpaper can do behind the glass.
-            for behind in [WHITE, BLACK] {
-                let frame = behind.under(palette.frame, crate::FRAME_COVER);
-                for ink in
-                    [palette.frame_text, palette.frame_muted, palette.frame_error, palette.frame_attention]
-                {
-                    assert!(contrast(ink, frame) >= 4.5, "{ink:?}");
-                }
+            for ink in [signals.frame_error, signals.frame_attention] {
+                assert_eq!(ink.legible(&on.frames(), on.text), ink);
             }
         }
+        let weak = rgb(0x444444).legible(&[card], WHITE);
+        assert!(weak.contrast(card) >= LEGIBLE && weak.contrast(card) < 5.5);
+        assert_eq!(card.legible(&[card], card), card);
     }
 }

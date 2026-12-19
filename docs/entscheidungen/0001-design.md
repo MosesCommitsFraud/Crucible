@@ -215,7 +215,16 @@ Damit gibt es fünf Themes: Monochrom (Standard), Grove, Ocean, Ember und Iris. 
 
 Quelle: [T3 Code](https://github.com/pingdotgg/t3code), `packages/shared/src/themePalettes.ts`, Commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, MIT, `Copyright (c) 2026 T3 Tools Inc.` Die Werte sind von OKLCH nach sRGB umgerechnet. Die übrigen Rollen stehen in derselben Datei. Der Lizenzhinweis kommt in `THIRD_PARTY_NOTICES.md`.
 
-Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte mindestens 4,5:1. Auf Glas braucht jedes Theme wie Monochrom einen eigenen Nebentext. Diese Werte fehlen noch.
+Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte mindestens 4,5:1. Auf Glas braucht jedes Theme wie Monochrom einen eigenen Nebentext (abgeleitet):
+
+| Theme | Dunkel | Hell |
+|---|---|---|
+| Grove | `#BDBDBF` | `#5C525B` |
+| Ocean | `#B6B6BC` | `#5D535D` |
+| Ember | `#BBB4B6` | `#5E535D` |
+| Iris | `#B0ACB5` | `#5E535E` |
+
+Das ist jeweils der Nebentext der Karte, so weit zur Textfarbe verschoben, dass er auch vor rein weißem und rein schwarzem Hintergrund mindestens 4,5:1 erreicht. Codefarben, Fehler und Hinweise sind in allen Themes gleich und werden nur dort genauso verschoben, wo sie auf einer Karte schlechter lesbar wären.
 
 Der Editor prüft den Kontrast und warnt unter 4,5:1 (abgeleitet). Alle Farben im Code laufen über benannte Rollen, nie über feste Werte.
 
@@ -290,7 +299,7 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 1. **Standardstufe der Bewegung.** Vorschlag: „Ruhig“.
 2. **Systemmaterial je Plattform.** Auf macOS stehen in Rune mehrere Materialien zur Wahl, auf Windows Mica, Mica Alt und Acrylic. Vorschlag für Windows: Acrylic, weil Mica nur das Hintergrundbild einfärbt. Am echten Gerät vergleichen.
 3. **Wirkung der 88 %.** Der Wert stammt aus einem gezeichneten Entwurf. Weil macOS und Windows selbst tönen, kann die Deckkraft dort angepasst werden müssen.
-4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris.
+4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris. Entschieden, siehe Abschnitt 4.
 5. **Fensterknöpfe.** Auf macOS brauchen sie in Originalgröße mehr als die 52 px der eingeklappten Leiste. Mögliche Lösungen: Knöpfe über den Anfang der Karte legen oder die Leiste dort breiter machen. Auf Windows und Linux ist die Lage im Rahmen oder in der Karte offen.
 6. **Umfang des Theme-Editors:** welche Rollen einstellbar sind, Dateiformat, Import und Export.
 7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorläufige Werte in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).

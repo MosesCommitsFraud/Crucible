@@ -10,7 +10,10 @@ use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
-use palette::{BLACK, Code, MONOCHROME, Palette, WHITE};
+use serde::{Deserialize, Serialize};
+
+use palette::{BLACK, Both, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, WHITE};
+pub use palette::{Colors, LEGIBLE, Rgb};
 
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.88;
@@ -60,6 +63,33 @@ pub mod font {
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
 }
 
+/// The themes that come with Crucible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Named {
+    #[default]
+    Monochrome,
+    Grove,
+    Ocean,
+    Ember,
+    Iris,
+}
+
+impl Named {
+    pub const ALL: [Self; 5] = [Self::Monochrome, Self::Grove, Self::Ocean, Self::Ember, Self::Iris];
+
+    pub fn colors(self, dark: bool) -> &'static Colors {
+        let both: &'static Both<Colors> = match self {
+            Self::Monochrome => &MONOCHROME,
+            Self::Grove => &GROVE,
+            Self::Ocean => &OCEAN,
+            Self::Ember => &EMBER,
+            Self::Iris => &IRIS,
+        };
+        if dark { &both.dark } else { &both.light }
+    }
+}
+
 /// One theme in its light or dark version.
 #[derive(Clone)]
 pub struct Theme {
@@ -97,23 +127,20 @@ pub struct Theme {
 
 impl Theme {
     /// `glass` says whether the system draws a backdrop behind the window.
-    pub fn monochrome(dark: bool, glass: bool) -> Self {
-        let (colors, code) = if dark {
-            (&MONOCHROME.dark, &palette::CODE.dark)
-        } else {
-            (&MONOCHROME.light, &palette::CODE.light)
-        };
-        Self::build(colors, code, dark, glass)
-    }
-
-    fn build(p: &Palette, code: &Code, dark: bool, glass: bool) -> Self {
+    pub fn new(p: &Colors, dark: bool, glass: bool) -> Self {
+        let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
+        let (error, attention) =
+            (signals.error.legible(&[p.card], p.text), signals.attention.legible(&[p.card], p.text));
+        let on_frame = |ink: Rgb| ink.legible(&p.frames(), p.text).color();
         let ink = if dark { WHITE } else { BLACK };
         let on_card = |share: f32| p.card.under(ink, share).color();
+        // The kit tints its surfaces like the text or the card, whichever has more colour. It has to be the card.
         let mut kit = Kit::from_palette_focus(
-            PaletteSeed { bg: p.card.color(), fg: p.text.color(), accent: p.primary.color() },
+            PaletteSeed { bg: p.card.color(), fg: p.text.grey().color(), accent: p.primary.color() },
             PaletteFocus::Ink,
         );
-        let line = on_card(if dark { 0.10 } else { 0.12 });
+        kit.c.text_base = p.text.color();
+        let line = p.line.color();
         let surface = on_card(if dark { 0.04 } else { 0.03 });
         kit.c.text_muted = p.muted.color();
         kit.c.text_weak = p.muted.color();
@@ -121,8 +148,8 @@ impl Theme {
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
-        kit.c.danger.fg = p.error.color();
-        kit.c.danger.icon = p.error.color();
+        kit.c.danger.fg = error.color();
+        kit.c.danger.icon = error.color();
         kit.ty.ui = font::UI;
         kit.ty.ui_medium = font::UI_MEDIUM;
         kit.ty.small = font::SMALL;
@@ -134,12 +161,12 @@ impl Theme {
         kit.radius.lg = size::CONTROL_RADIUS;
         kit.radius.xl = size::CARD_RADIUS;
 
-        let syntax = code.syntax(&kit);
+        let syntax = code.syntax(&kit, p);
         let diff = code.diff(&kit, p.card, line, surface);
         Self {
             dark,
             frame: if glass { p.frame.color().alpha(FRAME_COVER) } else { p.frame.color() },
-            frame_text: p.frame_text.color(),
+            frame_text: p.text.color(),
             frame_muted: p.frame_muted.color(),
             frame_selected: Color::WHITE.alpha(if dark { 0.11 } else { 0.69 }),
             frame_hover: if dark { Color::WHITE.alpha(0.06) } else { Color::WHITE.alpha(0.40) },
@@ -151,10 +178,10 @@ impl Theme {
             raised: on_card(if dark { 0.08 } else { 0.06 }),
             primary: p.primary.color(),
             on_primary: p.on_primary.color(),
-            error: p.error.color(),
-            attention: p.attention.color(),
-            frame_error: p.frame_error.color(),
-            frame_attention: p.frame_attention.color(),
+            error: error.color(),
+            attention: attention.color(),
+            frame_error: on_frame(signals.frame_error),
+            frame_attention: on_frame(signals.frame_attention),
             added: code.added_number.color(),
             removed: code.removed_number.color(),
             syntax,

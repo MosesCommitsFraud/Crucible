@@ -218,6 +218,8 @@ texts! {
     like_system: "System", "System";
     light: "Hell", "Light";
     dark: "Dunkel", "Dark";
+    theme: "Theme", "Theme";
+    monochrome: "Monochrom", "Monochrome";
     size: "Größe", "Size";
     chat_width: "Breite des Chats", "Width of the chat";
     normal: "Normal", "Normal";

@@ -20,6 +20,7 @@ use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
 use crate::{demo, window};
+use crucible_theme::Named;
 
 const SIZE: (f32, f32) = (1280.0, 820.0);
 
@@ -981,10 +982,17 @@ fn settings_take_effect_at_once_and_are_kept() {
         let segments = if setting == "brightness" { 3.0 } else { 2.0 };
         window.press_at(x + width / segments * (choice as f32 + 0.5), y + height / 2.0);
     }
+    window.click("/theme/tiles/Ocean");
     let settings = window.rt.state.settings;
     assert_eq!(
         settings,
-        Settings { brightness: Brightness::Light, wide: true, lively: true, ..Settings::default() }
+        Settings {
+            brightness: Brightness::Light,
+            theme: Named::Ocean,
+            wide: true,
+            lively: true,
+            ..Settings::default()
+        }
     );
     assert!(!settings.dark(true));
     assert_eq!(window.rt.state.list.grouping, Grouping::Status);

@@ -26,6 +26,7 @@ use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::restore::GoingBack;
 use crate::settings::{Page, Settings};
+use crate::storage::Storage;
 use crate::worktree::Unsaved;
 
 #[derive(Debug, PartialEq)]
@@ -129,6 +130,7 @@ pub struct App {
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
     pub leaving: Option<Leaving>,
+    pub storage: Storage,
     pub sidebar: bool,
     pub settings: Settings,
     /// The page of the settings that is open.
@@ -171,6 +173,7 @@ impl App {
             unsaved: None,
             going_back: None,
             leaving: None,
+            storage: Storage::default(),
             sidebar: true,
             settings: Settings::default(),
             page: None,
@@ -254,6 +257,8 @@ impl App {
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
+            News::Storage(result) => self.storage_measured(result),
+            News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),

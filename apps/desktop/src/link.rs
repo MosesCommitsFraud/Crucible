@@ -5,8 +5,8 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
-    Account, Call, Changes, Command, Conversation, Kept, Outgoing, ProjectId, Reply, Repository, ThreadId,
-    TurnId,
+    Account, BuildFolder, Call, Changes, Command, Conversation, Kept, Outgoing, ProjectId, Reply, Repository,
+    ThreadId, TurnId,
 };
 use tokio::sync::mpsc;
 
@@ -24,6 +24,9 @@ pub enum News {
     Outgoing(ThreadId, Option<Outgoing>),
     /// A commit or a push ended, and what is left after it.
     Left(ThreadId, Result<Option<Outgoing>, String>),
+    Storage(Result<Vec<BuildFolder>, String>),
+    /// A build folder is gone, or why it is not.
+    Cleaned(String, Result<(), String>),
     /// The files of a thread went back, and how they were before that.
     Restored(ThreadId, Kept),
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
@@ -51,6 +54,8 @@ enum Wish {
     /// Whether it is also pushed.
     Commit(ThreadId, String, bool),
     Push(ThreadId),
+    Storage,
+    CleanStorage(String),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -110,6 +115,14 @@ impl Link {
 
     pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
         self.wish(Wish::Commit(thread, message, push));
+    }
+
+    pub fn storage(&self) {
+        self.wish(Wish::Storage);
+    }
+
+    pub fn clean_storage(&self, path: String) {
+        self.wish(Wish::CleanStorage(path));
     }
 
     pub fn push(&self, thread: ThreadId) {
@@ -188,6 +201,23 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                             result = leave(&client, Call::Push { thread }).await;
                         }
                         report(News::Left(thread, result));
+                    });
+                }
+                Some(Wish::Storage) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Storage(match client.call(Call::Storage).await {
+                            Ok(Reply::Storage { folders }) => Ok(folders),
+                            Ok(_) => Ok(Vec::new()),
+                            Err(error) => Err(error.to_string()),
+                        }));
+                    });
+                }
+                Some(Wish::CleanStorage(path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let cleaned = client.call(Call::CleanStorage { path: path.clone() }).await;
+                        report(News::Cleaned(path, cleaned.map(drop).map_err(|error| error.to_string())));
                     });
                 }
                 Some(Wish::Push(thread)) => {

@@ -76,6 +76,18 @@ texts! {
     commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
     push: "Pushen", "Push";
     uncommitted: "Nicht committet", "Not committed";
+    storage: "Speicher", "Storage";
+    builds_detail: "Build-Ordner von Cargo in deinen Projekten und Worktrees. Ohne sie dauert der nächste Build einmal länger, sonst ändert sich nichts.", "Build folders that Cargo made in your projects and worktrees. Without them, the next build takes longer once, and nothing else changes.";
+    builds_lost: "Der Code bleibt. Der nächste Build in diesen Ordnern dauert einmal länger.", "The code stays. The next build in these folders takes longer once.";
+    delete_builds: "Build-Ordner löschen", "Delete build folders";
+    delete: "Löschen", "Delete";
+    measure: "Neu messen", "Measure again";
+    measuring: "Build-Ordner werden gesucht und gemessen. Das kann einige Minuten dauern.", "Looking for build folders and measuring them. This can take a few minutes.";
+    just_measured: "Gerade gemessen", "Measured just now";
+    measured_before: "Gemessen vor", "Measured before";
+    no_builds: "Keine Build-Ordner gefunden", "No build folders found";
+    stays: "Bleibt", "Stays";
+    left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
 

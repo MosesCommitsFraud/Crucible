@@ -1,15 +1,20 @@
 use std::rc::Rc;
 
 use crucible_chat::{Access, request, transcript};
-use crucible_kit::{Look, Texts, button};
+use crucible_diff::review;
+use crucible_kit::{Look, Texts, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Cx, El, Spring, SystemMaterial, col, icon, row, text};
+use rune::{Cursor, Cx, El, Spring, SystemMaterial, col, icon, row, spacer, text};
+use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
 use crate::{composer, palette, sidebar};
 
 const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
+
+const REVIEW: crucible_diff::Access<App> =
+    crucible_diff::Access { read: |app| &app.review, write: |app| &mut app.review };
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
@@ -19,6 +24,15 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();
 
+    let chat = col()
+        .key("chat")
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(header(app, &look, if app.sidebar { 0.0 } else { lights }))
+        .child(main(app, &look, &mut layer));
+    let room = cx.window_size().0 - if app.sidebar { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
     let card = col()
         .key("card")
         .grow(1.0)
@@ -28,8 +42,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .radius(size::CARD_RADIUS)
         .clip_rounded(size::CARD_RADIUS)
         .fill(look.theme.card)
-        .child(header(app, &look, if app.sidebar { 0.0 } else { lights }))
-        .child(main(app, &look, &mut layer));
+        .child(if app.reviewing && app.open.is_some() { beside(app, &look, chat, room) } else { chat });
     palette::palette(app, &look, &mut layer);
     let window = row()
         .key("window")
@@ -53,6 +66,21 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     rune_kit::root(window, layer)
 }
 
+/// The chat with the changes next to it, or over it if there is no room for both.
+fn beside(app: &App, look: &Look, chat: El, room: f32) -> El {
+    let changes = review(app, look, REVIEW, App::toggle_review).fill(look.theme.card);
+    SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
+        .key("workspace")
+        .min_sizes(size::PANE_MIN, size::PANE_MIN)
+        .overlay_below(2.0 * size::PANE_MIN)
+        .on_overlay_dismiss(App::toggle_review)
+        .divider_color(look.theme.line)
+        .label(look.texts.resize)
+        .on_change(move |app: &mut App, ratio| app.workspace = (1.0 - ratio) * room)
+        .on_double_press(|app: &mut App| app.workspace = size::WORKSPACE)
+        .build(&look.theme.kit)
+}
+
 fn header(app: &App, look: &Look, lights: f32) -> El {
     let theme = &look.theme;
     let title =
@@ -74,6 +102,29 @@ fn header(app: &App, look: &Look, lights: f32) -> El {
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
         .children(place.map(|it| text(it).key("place").font(font::SMALL).color(theme.muted)))
+        .child(spacer())
+        .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look)))
+}
+
+/// Opens the changes and says how many there are.
+fn changes(app: &App, look: &Look) -> El {
+    let (added, removed) = app.review.totals().unwrap_or_default();
+    row()
+        .key("changes")
+        .h(size::ROW)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(look.theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{} +{added} −{removed}", look.texts.changes))
+        .help(look.texts.toggle_changes)
+        .focusable(true)
+        .on_press(App::toggle_review)
+        .children(counts(look, added, removed))
+        .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
 fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

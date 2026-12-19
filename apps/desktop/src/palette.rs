@@ -43,6 +43,7 @@ enum Action {
     NewThread,
     AddProject,
     ToggleSidebar,
+    ToggleReview,
     Stop,
     Pin,
     Settle,
@@ -88,6 +89,7 @@ impl App {
             (Entry::Action(Action::NewThread), _) => self.new_thread(None),
             (Entry::Action(Action::AddProject), _) => pick_project(tx),
             (Entry::Action(Action::ToggleSidebar), _) => self.sidebar = !self.sidebar,
+            (Entry::Action(Action::ToggleReview), _) => self.toggle_review(),
             (Entry::Action(Action::Stop), _) => self.stop(),
             (Entry::Action(Action::Pin), Some(thread)) => self.pin(thread),
             (Entry::Action(Action::Settle), Some(thread)) => self.settle(thread, true),
@@ -120,6 +122,7 @@ fn entries(app: &App, search: &str) -> Vec<Entry> {
 fn actions(app: &App) -> Vec<Action> {
     let mut actions = vec![Action::NewThread, Action::AddProject, Action::ToggleSidebar];
     if let Some(thread) = app.thread() {
+        actions.push(Action::ToggleReview);
         // A working thread can only be stopped, not put away.
         if app.state.active_turn(thread.id).is_some() {
             actions.extend([Action::Stop, Action::Pin]);
@@ -138,6 +141,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
+        Action::ToggleReview => (&icons::LAYOUT_SIDEBAR_RIGHT, texts.toggle_changes),
         Action::ToggleSidebar => (&icons::LAYOUT_SIDEBAR, texts.toggle_sidebar),
         Action::Stop => (&icons::PLAYER_STOP_FILLED, texts.stop),
         Action::Pin if app.thread().is_some_and(|it| it.pinned) => (&icons::PIN, texts.unpin),

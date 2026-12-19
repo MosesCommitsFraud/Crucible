@@ -7,10 +7,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
+use crucible_diff::Review;
 use crucible_proto::{
-    Account, Answer, Command, Conversation, Delivery, Event, Mode, Project, ProjectId, Repository, RequestId,
-    Thread, ThreadId, ThreadState, Time, TurnId,
+    Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Mode, Project, ProjectId,
+    Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
+use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{MenuState, SelectState};
 
@@ -32,6 +34,12 @@ pub enum Connection {
 struct Loading {
     thread: ThreadId,
     missed: Vec<(u64, Event)>,
+}
+
+/// The changes of a thread were asked for. If something changes before they arrive, they are old already.
+struct Looking {
+    thread: ThreadId,
+    again: bool,
 }
 
 /// How an agent works in a thread.
@@ -70,6 +78,11 @@ pub struct App {
     pub state: State,
     pub accounts: Vec<Account>,
     pub chat: Chat,
+    pub review: Review,
+    looking: Option<Looking>,
+    /// Whether the changes are beside the chat, and how wide.
+    pub reviewing: bool,
+    pub workspace: f32,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
@@ -106,6 +119,10 @@ impl App {
             state: State::default(),
             accounts: Vec::new(),
             chat: Chat::default(),
+            review: Review::default(),
+            looking: None,
+            reviewing: false,
+            workspace: size::WORKSPACE,
             open: None,
             loading: None,
             drafts: HashMap::new(),
@@ -135,6 +152,9 @@ impl App {
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
         self.sidebar = !kept.narrow;
+        self.reviewing = kept.reviewing;
+        self.workspace = kept.workspace.unwrap_or(self.workspace);
+        self.review.set_split(kept.split);
         self.memory = Some(memory);
         Ok(())
     }
@@ -147,6 +167,9 @@ impl App {
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
             narrow: !self.sidebar,
+            reviewing: self.reviewing,
+            workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
+            split: self.review.is_split(),
         }
     }
 
@@ -184,6 +207,7 @@ impl App {
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
+            News::Changes(thread, changes) => self.changed(thread, changes),
             News::Problem(problem) => self.problem = Some(problem),
         }
     }
@@ -201,6 +225,7 @@ impl App {
                 }
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
+                self.look_at_changes();
                 self.look_at_project();
             }
             Update::Resumed => self.connection = Connection::Connected,
@@ -209,6 +234,9 @@ impl App {
                 self.state.apply(&event);
                 if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
                     self.look_at_project();
+                }
+                if self.may_change_files(&event) {
+                    self.look_at_changes();
                 }
                 if let Some(loading) = &mut self.loading {
                     loading.missed.push((seq, event));
@@ -227,6 +255,55 @@ impl App {
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
         }
+    }
+
+    /// Whether the open thread's files may differ after this.
+    fn may_change_files(&self, event: &Event) -> bool {
+        match event {
+            Event::Turn(turn) => Some(turn.thread) == self.open && !turn.state.is_active(),
+            Event::Item(item) if Some(item.thread) == self.open => match &item.kind {
+                ItemKind::Tool(tool) => {
+                    let writes = matches!(
+                        tool.class,
+                        ToolClass::Edit | ToolClass::Command | ToolClass::Task | ToolClass::Other
+                    );
+                    writes && tool.state != ToolState::Running
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn look_at_changes(&mut self) {
+        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        match &mut self.looking {
+            Some(looking) if looking.thread == thread => looking.again = true,
+            _ => {
+                self.looking = Some(Looking { thread, again: false });
+                link.changes(thread);
+            }
+        }
+    }
+
+    fn changed(&mut self, thread: ThreadId, changes: Result<Option<Changes>, String>) {
+        let Some(looking) = self.looking.take_if(|it| it.thread == thread) else { return };
+        if self.open == Some(thread) {
+            match changes {
+                Ok(changes) => self.review.show(changes),
+                Err(problem) => self.problem = Some(problem),
+            }
+            if looking.again {
+                self.look_at_changes();
+            }
+        }
+    }
+
+    /// Opens or closes the changes beside the chat.
+    pub fn toggle_review(&mut self) {
+        self.reviewing = !self.reviewing;
+        // Files also change outside of Crucible.
+        self.look_at_changes();
     }
 
     fn load(&mut self) {
@@ -254,7 +331,9 @@ impl App {
         }
         self.open = Some(thread);
         self.chat.clear();
+        self.review.clear();
         self.load();
+        self.look_at_changes();
         self.read();
     }
 
@@ -263,6 +342,7 @@ impl App {
         self.open = None;
         self.loading = None;
         self.chat.clear();
+        self.review.clear();
         self.look_at_project();
     }
 
@@ -440,6 +520,7 @@ impl App {
         self.run(Command::AddProject { id, name, root });
         self.open = None;
         self.chat.clear();
+        self.review.clear();
         self.project = Some(id);
     }
 

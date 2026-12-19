@@ -47,6 +47,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.sidebar = !app.sidebar;
     } else if key.is_command('n') {
         app.new_thread(None);
+    } else if key.is_command('d') && app.open.is_some() {
+        app.toggle_review();
     } else if key.is_command('k') {
         app.toggle_palette(tx);
     } else {

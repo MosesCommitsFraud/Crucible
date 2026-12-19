@@ -27,7 +27,11 @@ struct Window {
 
 impl Window {
     fn new(prepare: impl FnOnce(&mut App)) -> Self {
-        let mut rt = window().headless_runtime(SIZE, Env::new(true, 1.0));
+        Self::sized(SIZE, prepare)
+    }
+
+    fn sized(size: (f32, f32), prepare: impl FnOnce(&mut App)) -> Self {
+        let mut rt = window().headless_runtime(size, Env::new(true, 1.0));
         prepare(&mut rt.state);
         let mut window = Self { rt, now: 0.0 };
         window.frame();
@@ -619,4 +623,49 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         assert_eq!(git(folder.path(), &["branch", "--show-current"]), "main");
         assert_eq!(window.rt.state.problem, None);
     });
+}
+
+#[test]
+fn the_changes_of_a_thread_stand_beside_its_chat() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet"]);
+        std::fs::write(folder.path().join("notes"), "one\n").unwrap();
+        git(folder.path(), &["add", "."]);
+        git(folder.path(), &["commit", "--quiet", "--message", "first"]);
+        std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
+
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.review.totals() == Some((2, 0)));
+        window.click("/header/changes");
+        assert!(window.shows("Änderungen") || window.shows("Changes"));
+        assert!(window.shows("notes") && window.shows("three"));
+
+        // What changes while nobody works is seen the next time the changes are opened.
+        std::fs::write(folder.path().join("new"), "file\n").unwrap();
+        window.click("/bar/close");
+        window.command('d');
+        window.until(|app| app.review.totals() == Some((3, 0)));
+        window.click("/bar/split");
+        assert!(window.rt.state.review.is_split());
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
+    let chat = |size| {
+        let mut window = Window::sized(size, |app| *app = scene("changes"));
+        window.frame();
+        (window.rect("chat", |it| it.path.ends_with("/chat"))[2], window)
+    };
+    let (beside, _) = chat((1280.0, 820.0));
+    assert!((400.0..500.0).contains(&beside), "{beside}");
+    let (covered, mut window) = chat((1000.0, 700.0));
+    assert!(covered > 700.0, "{covered}");
+    window.click("/bar/close");
+    assert!(!window.rt.state.reviewing);
+    window.command('d');
+    assert!(window.rt.state.reviewing);
 }

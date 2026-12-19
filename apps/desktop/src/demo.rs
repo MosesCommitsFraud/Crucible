@@ -87,12 +87,24 @@ pub const SCENES: &[Scene] = &[
             ];
         }
     }),
+    ("changes", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+    }),
+    ("changes-split", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: true }));
+        app.review.set_split(true);
+        (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
+    }),
     ("thread-menu", |app| {
         conversation(app, TurnState::Finished);
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
 
+const CHANGES: &str = include_str!("demo.patch");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
 

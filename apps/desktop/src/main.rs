@@ -14,6 +14,7 @@ mod files;
 mod info;
 mod link;
 mod making;
+mod marks;
 mod memory;
 mod notices;
 mod overview;
@@ -101,6 +102,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.settings.size = 100;
     } else if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
         app.page = None;
+    } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
+        app.list.marks.clear();
     } else if key.is_command('k') {
         app.toggle_palette(tx);
     } else {

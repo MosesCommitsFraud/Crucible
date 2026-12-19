@@ -40,6 +40,24 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
     let mut layer = Vec::new();
     let Some((id, at)) = app.list.menu else { return layer };
     let Some(thread) = app.state.threads.get(&id) else { return layer };
+    if app.list.marks.has(id) && app.marked().len() > 1 {
+        let mut menu = context_menu("thread-menu", el(), Some(at))
+            .label(texts.more)
+            .on_close(|app: &mut App| app.list.menu = None);
+        for (name, key, to) in [
+            (texts.bring_back, "back", ThreadState::Active),
+            (texts.settle, "settle", ThreadState::Settled),
+            (texts.archive, "archive", ThreadState::Archived),
+        ] {
+            let item = MenuItem::new(name).key(key).aria_disabled(!app.can_move_marked(to));
+            menu = menu.item(item.on_select(move |app: &mut App| {
+                app.list.menu = None;
+                app.move_marked(to);
+            }));
+        }
+        menu.build_overlay(&look.theme.kit, &mut layer);
+        return layer;
+    }
     let item = |name: &str, key: &str, act: fn(&mut App, crucible_proto::ThreadId)| {
         MenuItem::new(name).key(key).on_select(move |app: &mut App| {
             app.list.menu = None;

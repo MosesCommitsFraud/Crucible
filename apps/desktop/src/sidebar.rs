@@ -11,6 +11,7 @@ use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
 use crate::making;
+use crate::marks;
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::reason::own;
 use crate::said;
@@ -55,7 +56,7 @@ fn toggle(look: &Look) -> El {
         .on_press(|app: &mut App| app.sidebar = !app.sidebar)
 }
 
-fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: f32) -> El {
+pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: f32) -> El {
     row()
         .size(side, side)
         .center()
@@ -105,6 +106,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .children(making::clones(app, look).filter(|_| search.is_empty())),
         )
         .children(connection(app, look))
+        .children(marks::bar(app, look))
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
         .children(app.storage_warning(look.texts).map(|it| {
             line(&icons::ALERT_TRIANGLE, &it, false, look)
@@ -409,12 +411,12 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
     sortable(app, Row::Project(id), group, look)
 }
 
-/// `placed` adds the project, where the list does not say it.
 /// Where a menu opens. A key has no place, so it is next to the sidebar then.
 fn pressed(tx: &Tx) -> PointerPress {
     tx.press_point().map_or(PointerPress { x: size::SIDEBAR, y: size::HEADER }, |it| it.window())
 }
 
+/// `placed` adds the project, where the list does not say it.
 fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let theme = &look.theme;
     let id = thread.id;
@@ -468,7 +470,9 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
             row().key("word").gap(6.0).center_y().group_opacity(1.0, 0.0).child(word(status, app.now, look)),
         )
         .child(actions);
-    surface(selected, look)
+    let marked = app.list.marks.has(id);
+    let check = marked.then(|| icon(&icons::CHECK, 12.0).key("marked").color(theme.frame_text).a11y_hidden());
+    surface(if app.list.marks.any() { marked } else { selected }, look)
         .key(id.to_string())
         .h(size::THREAD)
         .hover_group()
@@ -485,7 +489,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                         .w_full()
                         .gap(6.0)
                         .center_y()
-                        .children(pinned)
+                        .children(check.or(pinned))
                         .child(
                             text(title.to_owned())
                                 .key("title")
@@ -505,7 +509,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                         .truncate(),
                 ),
         )
-        .on_press(move |app: &mut App| app.open(id))
+        .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)))
 }
 

@@ -5,6 +5,7 @@
 mod input;
 mod replay;
 mod row;
+mod search;
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +22,7 @@ use alacritty_terminal::{Grid, Term};
 
 pub use input::{Button, Held, Key, Press};
 pub use row::{Color, Row, Run, Style, Underline};
+pub use search::Hits;
 
 /// How many lines above the screen are kept.
 pub const HISTORY: usize = 5_000;

@@ -219,6 +219,7 @@ texts! {
     found_cut: "Es gibt noch mehr Treffer. Genauere Wörter helfen.", "There are more hits. More precise words help.";
     new_file: "Neue Datei", "New file";
     to_trash: "In den Papierkorb", "Move to trash";
+    find_in_terminal: "Im Terminal suchen", "Search in the terminal";
     find_in_file: "In der Datei suchen", "Search in the file";
     find_file: "Datei suchen", "Find a file";
     all_files: "Alle Dateien", "All files";

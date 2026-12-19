@@ -13,6 +13,7 @@ crucible-proto.workspace = true
 crucible-term.workspace = true
 crucible-theme.workspace = true
 rune.workspace = true
+rune-kit.workspace = true
 
 [lints]
 workspace = true

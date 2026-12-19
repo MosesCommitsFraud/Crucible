@@ -253,6 +253,12 @@ pub const SCENES: &[Scene] = &[
         ];
         app.adding.open();
     }),
+    ("terminal-find", |app| {
+        terminal(app, false);
+        if let Some((_, pane)) = &mut app.pane {
+            pane.look_for("log");
+        }
+    }),
     ("terminal-ended", |app| terminal(app, true)),
     ("settings", |app| {
         overview(app);

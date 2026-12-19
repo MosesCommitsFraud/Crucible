@@ -1,6 +1,7 @@
 //! A terminal in the window. Its program runs in the daemon; this shows its screen and passes on what is typed.
 
 mod draw;
+mod find;
 mod keys;
 mod lines;
 mod view;
@@ -13,6 +14,7 @@ use crucible_kit::{Link, link_at};
 use crucible_proto::TerminalData;
 use crucible_term::{Held, Key, Part, Row, Screen};
 
+use rune::TextEdit;
 pub use view::{Access, terminal};
 
 type Send = Box<dyn Fn(TerminalData)>;
@@ -40,6 +42,8 @@ pub struct Pane {
     linking: bool,
     /// The button that is held down followed a link.
     followed: bool,
+    /// What the user looks for.
+    finding: Option<TextEdit>,
     drawn: RefCell<draw::Drawn>,
 }
 

@@ -8,6 +8,7 @@ pub enum Wish {
     Write(String),
     Copy,
     Paste,
+    Find,
 }
 
 /// `None` leaves the key to the window. `base` is what the key writes without others held.
@@ -39,6 +40,7 @@ pub fn wish(event: &KeyEvent, base: Option<char>, mac: bool) -> Option<Wish> {
         return match letter.to_ascii_lowercase() {
             'c' => Some(Wish::Copy),
             'v' => Some(Wish::Paste),
+            'f' => Some(Wish::Find),
             _ => None,
         };
     }
@@ -94,6 +96,8 @@ mod tests {
             (text("["), Mods { alt: true, ..both }, Some('8'), false, Some(Wish::Write("[".into()))),
             (Pressed::Command('c'), both, None, false, control('c')),
             (Pressed::Command('c'), Mods { shift: true, ..both }, None, false, Some(Wish::Copy)),
+            (Pressed::Command('f'), both, None, false, control('f')),
+            (Pressed::Command('f'), Mods { shift: true, ..both }, None, false, Some(Wish::Find)),
             (Pressed::Command('j'), Mods { shift: true, ..both }, None, false, None),
             (Pressed::Insert, Mods { shift: true, ..none }, None, false, Some(Wish::Paste)),
             (Pressed::Tab, none, None, false, Some(Wish::Key(Key::Tab, Held::default()))),

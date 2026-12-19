@@ -8,7 +8,7 @@ mod translate;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{self, MARK, SharedAccount, ask, start};
+use crucible_agent::process::{self, MARK, Program, SharedAccount, ask, start};
 use crucible_agent::{Events, Provider, Session, SessionSpec};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use tokio::process::Command;
@@ -16,7 +16,7 @@ use tokio::process::Command;
 use translate::Translator;
 
 pub struct OpenCode {
-    program: Option<PathBuf>,
+    program: Program,
     account: SharedAccount,
 }
 
@@ -32,7 +32,7 @@ impl OpenCode {
             let account = account.clone();
             std::thread::spawn(move || inspect(&program, &account));
         }
-        Self { program, account }
+        Self { program: Program::new(program), account }
     }
 }
 
@@ -42,13 +42,14 @@ impl Provider for OpenCode {
     }
 
     fn check(&self) {
-        if let Some(program) = &self.program {
-            inspect(program, &self.account);
+        self.program.look(find);
+        if let Some(program) = self.program.path() {
+            inspect(&program, &self.account);
         }
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.as_deref().context("OpenCode is not installed")?;
+        let program = self.program.path().context("OpenCode is not installed")?;
         let mut command = Command::new(program);
         command.arg("acp").arg("--cwd").arg(&spec.workdir).current_dir(&spec.workdir);
         command.envs(rights::environment(spec.mode)).env(MARK, &spec.thread);

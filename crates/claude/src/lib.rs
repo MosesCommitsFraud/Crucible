@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{MARK, SharedAccount, start};
+use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 
@@ -23,7 +23,7 @@ use translate::Translator;
 const FOLDER: &str = "CLAUDE_CONFIG_DIR";
 
 pub struct Claude {
-    program: Option<PathBuf>,
+    program: Program,
     login: Option<Login>,
     account: SharedAccount,
 }
@@ -31,13 +31,13 @@ pub struct Claude {
 impl Claude {
     /// Takes the installed program and looks at its version and login in the background.
     pub fn detect(program: Option<PathBuf>) -> Self {
-        let claude = Self::new(program, None);
+        let claude = Self::new(Program::new(program), None);
         claude.check_later();
         claude
     }
 
-    fn new(program: Option<PathBuf>, login: Option<Login>) -> Self {
-        let account = undetected(program.is_some());
+    fn new(program: Program, login: Option<Login>) -> Self {
+        let account = undetected(program.path().is_some());
         let account = SharedAccount::new(match &login {
             Some(login) => Account { id: login.id.clone(), name: login.name.clone(), own: true, ..account },
             None => account,
@@ -57,9 +57,10 @@ impl Claude {
         let (program, environment, account) =
             (self.program.clone(), self.environment(), self.account.clone());
         move || {
-            let Some(program) = program else { return };
+            let Some(program) = program.path() else { return };
             let found = install::inspect(&program, &environment);
             let mut account = account.lock();
+            account.signs_in = true;
             account.version = found.version;
             account.problem = found.problem;
         }
@@ -72,12 +73,13 @@ impl Provider for Claude {
     }
 
     fn check(&self) {
+        self.program.look(find);
         self.look()();
     }
 
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = ["auth", "login"].map(str::to_owned).to_vec();
-        Some(SignIn { program: self.program.clone()?, arguments, environment: self.environment() })
+        Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
@@ -87,9 +89,9 @@ impl Provider for Claude {
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.as_deref().context("Claude Code is not installed")?;
+        let program = self.program.path().context("Claude Code is not installed")?;
         let translator = Translator::new(spec.workdir.clone());
-        let mut command = process::command(program, spec);
+        let mut command = process::command(&program, spec);
         command.envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())
     }

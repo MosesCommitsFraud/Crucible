@@ -38,6 +38,27 @@ impl SharedAccount {
     }
 }
 
+/// Where a provider's program is. Its accounts share it, because it may be installed at any time.
+#[derive(Clone)]
+pub struct Program(Arc<Mutex<Option<PathBuf>>>);
+
+impl Program {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        Self(Arc::new(Mutex::new(path)))
+    }
+
+    pub fn path(&self) -> Option<PathBuf> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Looks for it again unless it is still where it was.
+    pub fn look(&self, find: impl Fn() -> Option<PathBuf>) {
+        if self.path().is_none_or(|it| !it.is_file()) {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = find();
+        }
+    }
+}
+
 /// What a line leads to.
 #[derive(Debug, Default, PartialEq)]
 pub struct Step {
@@ -414,4 +435,27 @@ async fn tail(mut output: impl AsyncRead + Unpin) -> String {
         kept.drain(..extra);
     }
     String::from_utf8_lossy(&kept).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_can_be_installed_later_and_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let [first, second] = ["first", "second"].map(|it| folder.path().join(it));
+        let program = Program::new(None);
+        let shared = program.clone();
+        program.look(|| None);
+        assert_eq!(shared.path(), None);
+        std::fs::write(&first, "").unwrap();
+        program.look(|| Some(first.clone()));
+        assert_eq!(shared.path(), Some(first.clone()));
+        program.look(|| Some(second.clone()));
+        assert_eq!(shared.path(), Some(first.clone()), "it is still there");
+        std::fs::remove_file(&first).unwrap();
+        program.look(|| Some(second.clone()));
+        assert_eq!(shared.path(), Some(second.clone()));
+    }
 }

@@ -77,9 +77,11 @@ mod platform {
         }
 
         pub async fn accept(&mut self) -> io::Result<Server> {
-            self.next.connect().await?;
+            let connected = self.next.connect().await;
+            // Also after a failure, which would otherwise repeat itself forever.
             let next = ServerOptions::new().create(&self.endpoint)?;
-            Ok(std::mem::replace(&mut self.next, next))
+            let stream = std::mem::replace(&mut self.next, next);
+            connected.map(|()| stream)
         }
     }
 }

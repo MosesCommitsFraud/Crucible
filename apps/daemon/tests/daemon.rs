@@ -62,7 +62,7 @@ impl App {
 
     async fn send(&self, text: &str) {
         let command = Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue };
-        self.client.run(command).await.unwrap();
+        soon(self.client.run(command)).await.unwrap();
     }
 
     /// Reads updates until `wanted` finds what it looks for.
@@ -87,7 +87,7 @@ impl App {
     }
 
     async fn conversation(&self) -> Conversation {
-        match self.client.call(Call::Conversation { thread: self.thread }).await.unwrap() {
+        match soon(self.client.call(Call::Conversation { thread: self.thread })).await.unwrap() {
             Reply::Conversation(conversation) => conversation,
             other => panic!("{other:?}"),
         }
@@ -144,7 +144,7 @@ async fn a_command_repeated_after_a_lost_connection_counts_once() {
         let (mut reader, mut writer, ..) = greet(stream, &hello, true).await.unwrap();
         writer.send(&message(body.clone())).await.unwrap();
         if read_answer {
-            answers.push(reader.next().await.unwrap().unwrap().payload);
+            answers.push(soon(reader.next()).await.unwrap().unwrap().payload);
         }
         // Otherwise the connection ends without anyone knowing whether the command arrived.
     }
@@ -152,10 +152,10 @@ async fn a_command_repeated_after_a_lost_connection_counts_once() {
     assert!(String::from_utf8_lossy(&answers[0]).contains("accepted"));
 
     let other = Command::AddProject { id: ProjectId::new(), name: "q".into(), root: "/q".into() };
-    let error = app.client.call(Call::Run { command: id, body: other }).await.unwrap_err();
+    let error = soon(app.client.call(Call::Run { command: id, body: other })).await.unwrap_err();
     assert!(matches!(error, ClientError::Refused(Failure { kind: FailureKind::Conflict, .. })));
     let (_client, mut updates) = Client::start(&profile, "second");
-    match updates.recv().await.unwrap() {
+    match soon(updates.recv()).await.unwrap() {
         Update::Snapshot { overview, .. } => assert_eq!(overview.projects.len(), 1),
         other => panic!("{other:?}"),
     }
@@ -176,7 +176,7 @@ async fn a_restarted_daemon_shows_the_turn_as_interrupted_and_continues_on_reque
     let rename =
         tokio::spawn(async move { client.run(Command::Rename { thread, title: "Renamed".into() }).await });
     let daemon = Daemon::start(&profile);
-    rename.await.unwrap().unwrap();
+    soon(rename).await.unwrap().unwrap();
     let conversation = app.conversation().await;
     assert_eq!(conversation.turns.len(), 1);
     assert_eq!(conversation.turns[0].state, TurnState::Interrupted);
@@ -207,8 +207,8 @@ async fn closing_the_app_leaves_the_turn_running() {
         .await;
     assert_eq!(request.len(), 1);
     let answer = Command::Answer { thread, request: request[0].id, answer: Answer::Allow };
-    app.client.run(answer.clone()).await.unwrap();
-    assert!(app.client.run(answer).await.is_err());
+    soon(app.client.run(answer.clone())).await.unwrap();
+    assert!(soon(app.client.run(answer)).await.is_err());
     app.turn(TurnState::Finished).await;
     let texts =
         app.conversation().await.items.iter().filter(|it| matches!(it.kind, ItemKind::Text { .. })).count();
@@ -226,7 +226,7 @@ async fn a_stop_and_a_crash_end_only_their_own_turn() {
     stopped.send("wait").await;
     working.send("ask ls").await;
     crashed.send("crash").await;
-    stopped.client.run(Command::Stop { thread: stopped.thread }).await.unwrap();
+    soon(stopped.client.run(Command::Stop { thread: stopped.thread })).await.unwrap();
     stopped.turn(TurnState::Stopped).await;
     crashed.turn(TurnState::Interrupted).await;
     let thread = working.thread;
@@ -262,8 +262,8 @@ async fn an_unknown_request_is_refused_without_ending_the_connection() {
         let frame = Frame { channel: Channel::CONTROL, payload: payload.into() };
         writer.send(&frame).await.unwrap();
     }
-    let first = String::from_utf8(reader.next().await.unwrap().unwrap().payload).unwrap();
-    let second = String::from_utf8(reader.next().await.unwrap().unwrap().payload).unwrap();
+    let first = String::from_utf8(soon(reader.next()).await.unwrap().unwrap().payload).unwrap();
+    let second = String::from_utf8(soon(reader.next()).await.unwrap().unwrap().payload).unwrap();
     assert!(first.contains("\"invalid\"") && second.contains("\"status\""), "{first} {second}");
     daemon.stop().await;
 }

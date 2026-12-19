@@ -45,7 +45,6 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let (engine, mut stopped) = engine::start(store, providers)?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let log = home.profile.log();
-    // Dropped, and with it every connection, when the engine has stopped.
     let mut connections = JoinSet::new();
     let terminated = terminated();
     tokio::pin!(terminated);
@@ -74,6 +73,8 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
             _ = &mut stopped => break,
         }
     }
+    // An open connection keeps the pipe's name on Windows, and the next daemon needs it.
+    connections.shutdown().await;
     #[cfg(unix)]
     let _ = fs::remove_file(home.profile.endpoint());
     log::info!("stopped");

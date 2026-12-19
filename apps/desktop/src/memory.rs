@@ -1,0 +1,82 @@
+//! What the window remembers from one start to the next: what was typed but not sent, and how the sidebar
+//! is arranged. It belongs to this window, so it is kept in a file of its own and not by the daemon.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use crucible_proto::{ProjectId, ThreadId, Time};
+use serde::{Deserialize, Serialize};
+
+use crate::overview::Grouping;
+
+const FILE: &str = "window.json";
+/// How long something typed may stay unsaved.
+const PACE: Time = 1000;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    /// For a new thread.
+    pub draft: String,
+    pub drafts: BTreeMap<ThreadId, String>,
+    pub grouping: Grouping,
+    pub closed: BTreeSet<ProjectId>,
+    pub narrow: bool,
+}
+
+pub struct Memory {
+    path: PathBuf,
+    saved: Kept,
+    looked: Time,
+}
+
+impl Memory {
+    /// Reads what the last window left in `folder`.
+    pub fn open(folder: &Path) -> Result<(Self, Kept)> {
+        let path = folder.join(FILE);
+        let kept: Kept = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).or_else(|_| {
+                // Someone may still want the drafts in it, so it is not written over.
+                std::fs::rename(&path, path.with_extension("json.unreadable")).map(|()| Kept::default())
+            }),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Kept::default()),
+            Err(error) => Err(error),
+        }
+        .with_context(|| format!("could not read {}", path.display()))?;
+        Ok((Self { path, saved: kept.clone(), looked: 0 }, kept))
+    }
+
+    /// How long until it is worth looking for changes again, or `None` if it is now.
+    pub fn pause(&mut self, now: Time) -> Option<Time> {
+        let passed = now.saturating_sub(self.looked);
+        if passed < PACE {
+            return Some(PACE - passed);
+        }
+        self.looked = now;
+        None
+    }
+
+    /// Writes `kept` if it changed. After a failure only the next change is tried.
+    pub fn save(&mut self, kept: Kept) -> Result<()> {
+        if kept == self.saved {
+            return Ok(());
+        }
+        let bytes = serde_json::to_vec(&kept)?;
+        self.saved = kept;
+        self.write(&bytes).with_context(|| format!("could not write {}", self.path.display()))
+    }
+
+    /// Replaces the file as a whole, so that a crash leaves the old or the new one.
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        if let Some(folder) = self.path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let new = self.path.with_extension("json.new");
+        std::fs::write(&new, bytes)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        std::fs::rename(&new, &self.path)
+    }
+}

@@ -3,6 +3,7 @@
 use crucible_proto::{
     Project, ProjectId, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnState,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 
@@ -24,7 +25,8 @@ impl Status {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Grouping {
     #[default]
     Project,

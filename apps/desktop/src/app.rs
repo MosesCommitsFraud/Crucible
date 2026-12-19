@@ -15,6 +15,7 @@ use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{MenuState, SelectState};
 
 use crate::link::{Link, News};
+use crate::memory::{Kept, Memory};
 use crate::overview::{self, Grouping};
 use crate::picker::Picker;
 
@@ -62,6 +63,7 @@ pub struct App {
     pub clock: fn() -> Time,
     pub list: Sidebar,
     pub link: Option<Link>,
+    memory: Option<Memory>,
     pub connection: Connection,
     pub state: State,
     pub accounts: Vec<Account>,
@@ -91,6 +93,7 @@ impl App {
             clock,
             list: Sidebar::default(),
             link: None,
+            memory: None,
             connection: Connection::Connecting,
             state: State::default(),
             accounts: Vec::new(),
@@ -110,16 +113,55 @@ impl App {
         }
     }
 
-    /// Keeps the times in the sidebar right, and says whether one changed.
+    /// Continues where the last window stopped, and writes down what changes from now on.
+    pub fn remember(&mut self, folder: &Path) -> anyhow::Result<()> {
+        let (memory, kept) = Memory::open(folder)?;
+        let drafts = kept.drafts.into_iter().map(|(thread, text)| (Some(thread), text));
+        for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
+            self.drafts.entry(thread).or_insert_with(|| TextEdit::new(text));
+        }
+        self.list.grouping = kept.grouping;
+        self.list.closed = kept.closed.into_iter().collect();
+        self.sidebar = !kept.narrow;
+        self.memory = Some(memory);
+        Ok(())
+    }
+
+    fn kept(&self) -> Kept {
+        let written = self.drafts.iter().filter(|it| !it.1.text.trim().is_empty());
+        Kept {
+            draft: self.drafts.get(&None).map(|it| it.text.clone()).unwrap_or_default(),
+            drafts: written.filter_map(|(thread, it)| Some(((*thread)?, it.text.clone()))).collect(),
+            grouping: self.list.grouping,
+            closed: self.list.closed.iter().copied().collect(),
+            narrow: !self.sidebar,
+        }
+    }
+
+    /// Writes down what the next window should know.
+    pub fn save(&mut self) {
+        let kept = self.kept();
+        if let Some(Err(error)) = self.memory.as_mut().map(|it| it.save(kept)) {
+            self.problem = Some(format!("{error:#}"));
+        }
+    }
+
+    /// Keeps the times right and what was typed safe. Says whether the window has to be drawn again.
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
         let now = (self.clock)();
+        let problem = self.problem.is_some();
+        match self.memory.as_mut().map(|it| it.pause(now)) {
+            Some(Some(pause)) => tx.wake_after(Duration::from_millis(pause)),
+            Some(None) => self.save(),
+            None => {}
+        }
         let pace = if overview::working(self).next().is_some() { 1000 } else { 60_000 };
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
-        due
+        due || problem != self.problem.is_some()
     }
 
     pub fn hear(&mut self, news: News) {
@@ -273,6 +315,7 @@ impl App {
         self.problem = None;
         self.run(Command::Send { thread, text, delivery: Delivery::Queue });
         self.drafts.remove(&self.open);
+        self.save();
         if self.open.is_none() {
             self.open = Some(thread);
             // Nothing to load: everything in it is still to come.
@@ -410,6 +453,6 @@ impl App {
     }
 }
 
-fn clock() -> Time {
+pub fn clock() -> Time {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |it| it.as_millis() as Time)
 }

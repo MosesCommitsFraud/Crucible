@@ -13,7 +13,7 @@ use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
-use crate::app::{App, Connection};
+use crate::app::{App, Connection, clock};
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::{demo, window};
@@ -454,4 +454,70 @@ fn a_waiting_message_can_be_changed_and_removed() {
         window.until(|app| !app.chat.working());
         assert_eq!(window.rt.state.problem, None);
     });
+}
+
+#[test]
+fn what_was_typed_is_there_again_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("window.json");
+    let remembering = || {
+        Window::new(|app| {
+            *app = scene("new");
+            app.clock = clock;
+            app.remember(folder.path()).unwrap();
+        })
+    };
+    let mut window = remembering();
+    let thread = *window.rt.state.state.threads.keys().next().unwrap();
+    let project = *window.rt.state.state.projects.keys().next().unwrap();
+    *window.rt.state.draft_mut() = TextEdit::new("for a new thread");
+    window.rt.state.open(thread);
+    *window.rt.state.draft_mut() = TextEdit::new("for this one");
+    window.rt.state.list.closed.insert(project);
+    window.rt.state.list.grouping = Grouping::Status;
+    window.rt.state.sidebar = false;
+    // Saved on its own, without closing the window.
+    let start = Instant::now();
+    while !std::fs::read_to_string(&file).is_ok_and(|it| it.contains("for this one")) {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        window.frame();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(window);
+
+    let mut window = remembering();
+    assert_eq!(window.rt.state.draft().text, "for a new thread");
+    assert!(window.rt.state.list.closed.contains(&project));
+    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+    assert!(!window.rt.state.sidebar);
+    window.rt.state.open(thread);
+    assert_eq!(window.rt.state.draft().text, "for this one");
+    assert_eq!(window.rt.state.problem, None);
+}
+
+#[test]
+fn a_sent_message_is_no_longer_a_draft() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.remember(profile.data()).unwrap();
+        let file = profile.data().join("window.json");
+        *window.rt.state.draft_mut() = TextEdit::new("say hello");
+        window.rt.state.save();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("say hello"));
+        window.rt.state.send();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("say hello"));
+        window.until(|app| !app.chat.working());
+    });
+}
+
+#[test]
+fn an_unreadable_memory_is_set_aside() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("window.json"), "{\"draft\": \"half").unwrap();
+    let mut app = App::new();
+    app.remember(folder.path()).unwrap();
+    assert_eq!(app.draft().text, "");
+    let aside = std::fs::read_to_string(folder.path().join("window.json.unreadable")).unwrap();
+    assert!(aside.contains("half"));
 }

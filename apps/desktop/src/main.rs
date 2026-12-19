@@ -5,6 +5,7 @@ mod composer;
 #[cfg(debug_assertions)]
 mod demo;
 mod link;
+mod memory;
 mod overview;
 mod picker;
 mod sidebar;
@@ -31,7 +32,8 @@ fn window() -> Window<App> {
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
-    Window::new(spec).transparent(true).chrome(Chrome {
+    let window = Window::new(spec).on_close(|app, _| app.save()).on_quit(|app, _| app.save());
+    window.transparent(true).chrome(Chrome {
         full_size_content: true,
         traffic_lights: Some((18.0, 30.0)),
         drag_regions: true,
@@ -57,6 +59,9 @@ fn main() {
             let news = handle.clone();
             handle.update(move |app, _| {
                 let link = Profile::from_environment().and_then(|profile| {
+                    if let Err(error) = app.remember(profile.data()) {
+                        app.problem = Some(format!("{error:#}"));
+                    }
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
                 match link {

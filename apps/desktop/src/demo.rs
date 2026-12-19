@@ -78,6 +78,11 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.apart = true;
     }),
+    ("base-branch", |app| {
+        overview(app);
+        app.apart = true;
+        app.bases.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+    }),
     ("palette", |app| {
         overview(app);
         app.toggle_palette(&mut Tx::default());
@@ -354,8 +359,15 @@ fn overview(app: &mut App) {
         turn(threads[4].id, TurnState::Failed),
     ];
     app.project = Some(projects[0].id);
-    app.repositories
-        .insert(projects[0].id, Some(Repository { branch: Some("main".into()), branches: Vec::new() }));
+    app.repositories.insert(
+        projects[0].id,
+        Some(Repository {
+            branch: Some("main".into()),
+            branches: ["main", "fix/logger-flush", "ui/sidebar", "origin/main", "origin/next"]
+                .map(str::to_owned)
+                .to_vec(),
+        }),
+    );
     app.hear(News::from(Update::Snapshot {
         seq: 0,
         overview: Overview { projects, threads, turns, requests: Vec::new() },

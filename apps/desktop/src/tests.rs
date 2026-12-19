@@ -699,9 +699,20 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         let folder = tempfile::tempdir().unwrap();
         git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
         git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(folder.path(), &["branch", "next"]);
         let mut window = Window::in_project(profile, folder.path());
         window.until(|app| app.repository().is_some_and(|it| it.branch.as_deref() == Some("main")));
         window.rt.state.apart = true;
+        // Found by a part of its name.
+        window.click("/composer/box/input");
+        window.settle();
+        window.click("/base-trigger");
+        window.settle();
+        window.press(Key::Text("nex".into()));
+        window.settle();
+        window.press(Key::Enter);
+        window.settle();
+        assert_eq!(window.rt.state.base().map(String::as_str), Some("next"));
         window.send("say done");
         window.until(|app| {
             app.open.is_some() && app.thread().is_some_and(|it| it.unread || !it.title.is_empty())
@@ -709,6 +720,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| !app.chat.working());
         let thread = window.rt.state.thread().unwrap().clone();
         let branch = thread.branch.unwrap();
+        assert_eq!(thread.base.as_deref(), Some("next"));
         assert!(branch.starts_with("crucible/say-done-"), "{branch}");
         assert_eq!(git(Path::new(&thread.workdir), &["branch", "--show-current"]), branch);
         assert_eq!(git(folder.path(), &["branch", "--show-current"]), "main");

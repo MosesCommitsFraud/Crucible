@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts};
 use crucible_proto::{Mode, Queued, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, col, icon, row, spacer, text};
-use rune_kit::{Menu, MenuItem, Placement, Select, SelectOption, TextArea};
+use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, SelectOption, TextArea};
 
 use crate::app::{App, Setup};
 use crate::picker::picker;
@@ -81,7 +81,8 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             spot(app, look, layer).map(|it| {
                 row().key("spot-place").pl(8.0).center_y().child(glyph(&icons::GIT_BRANCH)).child(it)
             }),
-        ),
+        )
+        .children(base(app, look, layer)),
     )
 }
 
@@ -101,6 +102,36 @@ fn spot(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .on_choose(|app: &mut App, id, _| app.apart = id == APART)
         .build(&look.theme.kit, layer);
     Some(select)
+}
+
+/// The branch that a worktree of its own starts at, and is compared with later.
+fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let found = app.repository().filter(|it| app.apart && !it.branches.is_empty())?;
+    let chosen = app.base().or(found.branch.as_ref());
+    let name = chosen.map_or_else(|| texts.no_branch.to_owned(), |it| format!("{} {it}", texts.from_branch));
+    let options: Vec<ComboboxOption> =
+        found.branches.iter().map(|it| ComboboxOption::new(it.clone(), it.clone())).collect();
+    let trigger = row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .child(text(name).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+    let choice = Combobox::new("base", &app.bases, &options, |app: &mut App| &mut app.bases)
+        .label(texts.base_branch)
+        .current(chosen.map(String::as_str))
+        .search_placeholder(texts.search_branch)
+        .empty_message(texts.nothing_found)
+        .width(320.0)
+        .trigger(trigger)
+        .on_choose(|app: &mut App, id, _| app.base = Some(id.to_owned()))
+        .build(&theme.kit, layer);
+    Some(row().key("base-place").min_w(0.0).shrink().child(choice))
 }
 
 /// The messages that wait for the running turn, where they will end up.

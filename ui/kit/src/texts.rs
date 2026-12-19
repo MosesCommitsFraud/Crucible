@@ -199,6 +199,10 @@ texts! {
     workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     own_worktree: "Eigener Worktree", "Own worktree";
+    base_branch: "Branch, von dem der Worktree abzweigt", "Branch the worktree starts at";
+    from_branch: "ab", "from";
+    search_branch: "Branch suchen", "Search branches";
+    no_branch: "ab dem aktuellen Commit", "from the current commit";
     mode: "Rechte", "Permissions";
     model: "Modell", "Model";
     search_models: "Modell suchen", "Search models";

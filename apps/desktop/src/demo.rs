@@ -1,13 +1,14 @@
 //! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
 
 use crucible_client::Update;
-use crucible_diff::Comment;
+use crucible_diff::{Comment, touched};
 use crucible_proto::*;
 use rune::{PointerPress, TextEdit, Tx};
 
 use crate::app::{App, Connection, Setup};
 use crate::link::News;
 use crate::overview::Grouping;
+use crate::restore::GoingBack;
 use crate::settings::Page;
 use crate::worktree::Unsaved;
 
@@ -145,6 +146,11 @@ pub const SCENES: &[Scene] = &[
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);
+    }),
+    ("going-back", |app| {
+        conversation(app, TurnState::Finished);
+        let to = Kept::Before { turn: TurnId::new() };
+        app.going_back = app.open.map(|thread| GoingBack { thread, to, files: touched(CHANGES) });
     }),
     ("unsaved", |app| {
         conversation(app, TurnState::Finished);

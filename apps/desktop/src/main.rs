@@ -3,6 +3,7 @@
 mod app;
 mod branch;
 mod composer;
+mod confirm;
 #[cfg(debug_assertions)]
 mod demo;
 mod info;
@@ -11,6 +12,7 @@ mod memory;
 mod overview;
 mod palette;
 mod picker;
+mod restore;
 mod settings;
 mod sidebar;
 #[cfg(test)]

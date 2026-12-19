@@ -25,6 +25,24 @@ enum Found {
     Changes(Changes),
 }
 
+/// A file in a patch, and how many lines differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Touched {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+}
+
+pub fn touched(patch: &str) -> Vec<Touched> {
+    let files = diff::parse_folded(patch, CONTEXT);
+    let touched = |it: &diff::FileDiff| Touched {
+        path: it.path().to_owned(),
+        added: it.additions(),
+        removed: it.deletions(),
+    };
+    files.iter().map(touched).collect()
+}
+
 /// Which changes are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {

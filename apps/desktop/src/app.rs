@@ -10,8 +10,8 @@ use crucible_core::State;
 use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Mode, Project, ProjectId,
-    Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Kept, Mode, Project,
+    ProjectId, Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -19,10 +19,11 @@ use rune_kit::{MenuState, SelectState};
 
 use crate::branch;
 use crate::link::{Link, News};
-use crate::memory::{Kept, Memory};
+use crate::memory::{self, Memory};
 use crate::overview::{self, Grouping};
 use crate::palette::Palette;
 use crate::picker::Picker;
+use crate::restore::GoingBack;
 use crate::settings::{Page, Settings};
 use crate::worktree::Unsaved;
 
@@ -60,6 +61,10 @@ pub enum Notice {
     /// And what the thread was before.
     Archived(ThreadId, ThreadState),
     WorktreeRemoved,
+    /// The files went back, and how they were before that.
+    Restored(ThreadId, Kept),
+    /// The files before a turn were not kept.
+    NotKept,
 }
 
 /// What the sidebar looks like, apart from what the daemon knows.
@@ -121,6 +126,7 @@ pub struct App {
     pub palette: Option<Palette>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
+    pub going_back: Option<GoingBack>,
     pub sidebar: bool,
     pub settings: Settings,
     /// The page of the settings that is open.
@@ -161,6 +167,7 @@ impl App {
             picker: None,
             palette: None,
             unsaved: None,
+            going_back: None,
             sidebar: true,
             settings: Settings::default(),
             page: None,
@@ -187,9 +194,9 @@ impl App {
         Ok(())
     }
 
-    fn kept(&self) -> Kept {
+    fn kept(&self) -> memory::Kept {
         let written = self.drafts.iter().filter(|it| !it.1.text.trim().is_empty());
-        Kept {
+        memory::Kept {
             draft: self.drafts.get(&None).map(|it| it.text.clone()).unwrap_or_default(),
             drafts: written.filter_map(|(thread, it)| Some(((*thread)?, it.text.clone()))).collect(),
             grouping: self.list.grouping,
@@ -243,6 +250,8 @@ impl App {
             }
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
+            News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
+            News::Restored(thread, before) => self.restored(thread, before),
             News::Problem(problem) => self.problem = Some(problem),
         }
     }
@@ -647,9 +656,15 @@ impl App {
         }
     }
 
-    pub fn unarchive(&mut self) {
-        if let Some(Notice::Archived(thread, state)) = self.list.notice.take() {
-            self.run(Command::SetState { thread, state });
+    pub fn undo(&mut self) {
+        match self.list.notice.take() {
+            Some(Notice::Archived(thread, state)) => self.run(Command::SetState { thread, state }),
+            Some(Notice::Restored(thread, before)) => {
+                if let Some(link) = &self.link {
+                    link.restore(thread, before);
+                }
+            }
+            Some(Notice::WorktreeRemoved | Notice::NotKept) | None => {}
         }
     }
 

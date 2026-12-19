@@ -1,0 +1,83 @@
+//! Bringing a thread's files back to how they were before a turn.
+
+use crucible_diff::{Touched, touched};
+use crucible_kit::{Look, counts, file_name};
+use crucible_proto::{Changes, Kept, ThreadId, TurnId};
+use rune::{El, row, spacer};
+
+use crate::app::{App, Notice};
+use crate::confirm::Confirm;
+
+/// What going back would undo, until the user decided.
+pub struct GoingBack {
+    pub thread: ThreadId,
+    pub to: Kept,
+    pub files: Vec<Touched>,
+}
+
+impl App {
+    /// Only in a worktree of its own, since nobody else works there, and only while its agent rests.
+    pub fn can_restore(&self) -> bool {
+        self.open.is_some_and(|it| self.can_remove_worktree(it))
+    }
+
+    /// Asks what has changed since the turn began. The answer opens the dialog.
+    pub fn go_back(&mut self, turn: TurnId) {
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.changes_since(thread, Kept::Before { turn });
+        }
+    }
+
+    pub fn may_go_back(&mut self, thread: ThreadId, to: Kept, changes: Option<Changes>) {
+        if self.open != Some(thread) {
+            return;
+        }
+        match changes {
+            Some(changes) => {
+                self.going_back = Some(GoingBack { thread, to, files: touched(&changes.patch) });
+            }
+            None => self.list.notice = Some(Notice::NotKept),
+        }
+    }
+
+    pub fn restore(&mut self) {
+        if let (Some(it), Some(link)) = (self.going_back.take(), &self.link) {
+            link.restore(it.thread, it.to);
+        }
+    }
+
+    pub fn restored(&mut self, thread: ThreadId, before: Kept) {
+        self.list.notice = Some(Notice::Restored(thread, before));
+        if self.open == Some(thread) {
+            self.look_at_changes();
+        }
+    }
+}
+
+pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let texts = look.texts;
+    let Some(back) = &app.going_back else { return };
+    let line = |it: &Touched| {
+        row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .children(file_name(look, &it.path))
+            .child(spacer())
+            .children(counts(look, it.added, it.removed))
+    };
+    let lines: Vec<El> =
+        back.files.iter().enumerate().map(|(index, it)| line(it).key(index.to_string())).collect();
+    let close = |app: &mut App| app.going_back = None;
+    let nothing = lines.is_empty();
+    Confirm {
+        key: "going-back",
+        title: texts.restore,
+        why: if nothing { texts.restore_nothing } else { texts.restore_detail },
+        lines,
+        cancel: (if nothing { texts.close } else { texts.cancel }, close),
+        act: (!nothing).then_some((texts.restore_yes, App::restore)),
+        harmless: true,
+    }
+    .show(look, layer);
+}

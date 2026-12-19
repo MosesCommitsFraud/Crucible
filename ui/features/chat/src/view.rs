@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Step, block, counts, file_name, shimmer};
+use crucible_kit::{Look, Step, block, counts, file_name, icon_button, shimmer};
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
@@ -69,7 +69,7 @@ struct Rows<'a, S> {
 impl<S: 'static> Rows<'_, S> {
     fn row(&self, state: &S, shown: &Row) -> El {
         match shown {
-            Row::User(id) => self.user(*id),
+            Row::User(id) => self.user(state, *id),
             Row::Answer(id) => self.answer(*id),
             Row::Thoughts(ids) => self.thoughts(shown.key(), ids),
             Row::Explored(ids) => self.explored(shown.key(), ids),
@@ -82,8 +82,10 @@ impl<S: 'static> Rows<'_, S> {
         }
     }
 
-    fn user(&self, id: ItemId) -> El {
-        let Some(Item { kind: ItemKind::User { text: said }, .. }) = self.chat.item(id) else { return col() };
+    fn user(&self, state: &S, id: ItemId) -> El {
+        let Some(Item { kind: ItemKind::User { text: said }, turn, .. }) = self.chat.item(id) else {
+            return col();
+        };
         let theme = &self.look.theme;
         let bubble = col()
             .max_w(self.look.chat * 0.85)
@@ -95,7 +97,14 @@ impl<S: 'static> Rows<'_, S> {
             .child(
                 text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true),
             );
-        row().justify_end().child(bubble)
+        let (turn, go_back) = (*turn, self.access.go_back);
+        let back = (self.access.can_go_back)(state).then(|| {
+            icon_button(self.look, &icons::ARROW_BACK_UP, self.look.texts.restore)
+                .key("go-back")
+                .group_opacity(0.0, 1.0)
+                .on_press(move |state: &mut S| go_back(state, turn))
+        });
+        row().hover_group().justify_end().center_y().gap(4.0).children(back).child(bubble)
     }
 
     fn answer(&self, id: ItemId) -> El {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
-    Account, Call, Changes, Command, Conversation, ProjectId, Reply, Repository, ThreadId, TurnId,
+    Account, Call, Changes, Command, Conversation, Kept, ProjectId, Reply, Repository, ThreadId, TurnId,
 };
 use tokio::sync::mpsc;
 
@@ -17,6 +17,10 @@ pub enum News {
     Repository(ProjectId, Option<Repository>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, String>),
+    /// What differs now from a state that was kept, or nothing if it was not.
+    ChangesSince(ThreadId, Kept, Option<Changes>),
+    /// The files of a thread went back, and how they were before that.
+    Restored(ThreadId, Kept),
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
     RemovedWorktree(ThreadId, Vec<String>),
     /// Something the user asked for did not work.
@@ -36,6 +40,8 @@ enum Wish {
     Repository(ProjectId),
     Changes(ThreadId, Option<TurnId>),
     RemoveWorktree(ThreadId, bool),
+    ChangesSince(ThreadId, Kept),
+    Restore(ThreadId, Kept),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -81,6 +87,14 @@ impl Link {
         self.wish(Wish::Changes(thread, turn));
     }
 
+    pub fn changes_since(&self, thread: ThreadId, since: Kept) {
+        self.wish(Wish::ChangesSince(thread, since));
+    }
+
+    pub fn restore(&self, thread: ThreadId, to: Kept) {
+        self.wish(Wish::Restore(thread, to));
+    }
+
     /// `discard` also removes what is not saved.
     pub fn remove_worktree(&self, thread: ThreadId, discard: bool) {
         self.wish(Wish::RemoveWorktree(thread, discard));
@@ -122,6 +136,18 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
                     _ => None,
                 }),
+                Some(Wish::ChangesSince(thread, since)) => {
+                    ask(&client, Call::ChangesSince { thread, since }, &report, move |reply| match reply {
+                        Reply::Changes { changes } => Some(News::ChangesSince(thread, since, changes)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::Restore(thread, to)) => {
+                    ask(&client, Call::Restore { thread, to }, &report, move |reply| match reply {
+                        Reply::Restored { before } => Some(News::Restored(thread, before)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::RemoveWorktree(thread, discard)) => {
                     ask(&client, Call::RemoveWorktree { thread, discard }, &report, move |reply| match reply {
                         Reply::RemovedWorktree { unsaved } => Some(News::RemovedWorktree(thread, unsaved)),

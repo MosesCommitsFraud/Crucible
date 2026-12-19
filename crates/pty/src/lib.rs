@@ -94,7 +94,7 @@ impl Terminal {
             let code = wait(child);
             drop(_alive);
             // ConPTY hands over the rest of the output only when it is closed.
-            drop(closing.lock().unwrap_or_else(PoisonError::into_inner).take());
+            close(&closing);
             let _ = ended.send(Message::Ended(code));
         })?;
         std::thread::Builder::new().name("terminal events".into()).spawn(move || forward(&events, report))?;
@@ -142,10 +142,25 @@ impl Drop for Terminal {
                 return;
             }
         }
-        // On Windows, closing the terminal ends everything that is attached to it.
-        drop(self.master.lock().unwrap_or_else(PoisonError::into_inner).take());
-        let _ = self.killer.kill();
+        // ConPTY begins with a question and waits for the answer, which nobody gives any more. Without its input, it
+        // gives up.
+        self.input = mpsc::channel().0;
+        let (master, mut killer) = (self.master.clone(), self.killer.clone_killer());
+        // On Windows, this ends everything that is attached to the terminal, and waits for that.
+        let end = move || {
+            close(&master);
+            let _ = killer.kill();
+        };
+        if std::thread::Builder::new().name("terminal close".into()).spawn(end).is_err() {
+            let _ = self.killer.kill();
+        }
     }
+}
+
+/// Nobody else has to wait meanwhile, because ConPTY first hands over the rest of the output.
+fn close(master: &Master) {
+    let master = master.lock().unwrap_or_else(PoisonError::into_inner).take();
+    drop(master);
 }
 
 #[cfg(unix)]

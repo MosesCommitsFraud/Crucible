@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
-use crate::model::{Account, Changes, Command, Conversation, Event, Kept, Overview, Repository};
+use crate::model::{Account, Changes, Command, Conversation, Event, Kept, Outgoing, Overview, Repository};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -53,6 +53,20 @@ pub enum Call {
     Restore {
         thread: ThreadId,
         to: Kept,
+    },
+    /// What of a thread's folder is not committed or not on the server yet. Asks no server.
+    Outgoing {
+        thread: ThreadId,
+    },
+    /// Commits everything in the thread's folder that is not ignored, with the user as the only author. Refused
+    /// while a thread works in there.
+    Commit {
+        thread: ThreadId,
+        message: String,
+    },
+    /// Pushes the branch of the thread's folder, never by force. Refused if a commit names an agent as an author.
+    Push {
+        thread: ThreadId,
     },
     /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
     RemoveWorktree {
@@ -122,6 +136,12 @@ pub enum Reply {
     /// The files are back. How they were until now was kept as this.
     Restored {
         before: Kept,
+    },
+    /// Also the answer to a commit and a push, as it is after them. `None` without a Git repository or while the
+    /// thread's worktree does not exist.
+    Outgoing {
+        #[serde(default)]
+        outgoing: Option<Outgoing>,
     },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
@@ -193,6 +213,9 @@ mod tests {
             Call::Accounts,
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
+            Call::Outgoing { thread },
+            Call::Commit { thread, message: "Add a file".into() },
+            Call::Push { thread },
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,

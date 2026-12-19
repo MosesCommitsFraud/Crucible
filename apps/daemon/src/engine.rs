@@ -11,8 +11,8 @@ use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, Kept, ProjectId, Reply, Repository,
-    ThreadId, ThreadState, Time, Turn, TurnId,
+    Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Outgoing, ProjectId,
+    Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -170,6 +170,32 @@ impl Engine {
         let before = Kept::Restored { at };
         crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(conflict)?;
         Ok(Reply::Restored { before })
+    }
+
+    pub async fn outgoing(&self, thread: ThreadId) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let found = place.outgoing().await;
+        let outgoing = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        Ok(Reply::Outgoing { outgoing })
+    }
+
+    pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        if place.busy {
+            return Err(Failure::new(FailureKind::Conflict, "stop the running turn first"));
+        }
+        let _held = place.allowed()?.lock_owned().await;
+        let done = crucible_git::commit_all(&place.folder, message).await;
+        done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        self.outgoing(thread).await
+    }
+
+    pub async fn push(&self, thread: ThreadId) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let _held = place.allowed()?.lock_owned().await;
+        let done = crucible_git::push(&place.folder).await;
+        done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        self.outgoing(thread).await
     }
 
     /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
@@ -336,8 +362,15 @@ impl Worker {
                     end: checkpoint(thread, id, "end"),
                     running: self.state.active_turn(thread).is_some_and(|it| it.id == id),
                 });
-                let found = self.state.threads.get(&thread).map(|it| Place {
+                let found = self.state.threads.get(&thread).cloned().map(|it| Place {
                     turn,
+                    busy: self.state.threads.values().any(|other| {
+                        other.workdir == it.workdir && self.state.active_turn(other.id).is_some()
+                    }),
+                    trusted: it
+                        .project
+                        .is_none_or(|it| self.state.projects.get(&it).is_some_and(|it| it.trusted)),
+                    keeping: self.keeping.entry(thread).or_default().clone(),
                     folder: PathBuf::from(&it.workdir),
                     repository: self.worktree(thread).map(|it| it.repository),
                 });
@@ -710,6 +743,11 @@ struct Place {
     /// What its own worktree branched off from.
     repository: Option<PathBuf>,
     turn: Option<AskedTurn>,
+    /// A thread works in the folder right now.
+    busy: bool,
+    trusted: bool,
+    /// Held while something in the folder changes or is kept, so that the thread's next turn waits for it.
+    keeping: Arc<Mutex<()>>,
 }
 
 struct AskedTurn {
@@ -719,6 +757,33 @@ struct AskedTurn {
 }
 
 impl Place {
+    /// What the next turn waits for, if Git may run the project's hooks.
+    fn allowed(&self) -> Result<Arc<Mutex<()>>, Failure> {
+        if !self.trusted {
+            return Err(Failure::new(FailureKind::NotAllowed, "trust this project first"));
+        }
+        if !self.folder.exists() {
+            return Err(Failure::new(FailureKind::NotFound, "this thread's folder does not exist"));
+        }
+        Ok(self.keeping.clone())
+    }
+
+    async fn outgoing(&self) -> Result<Option<Outgoing>> {
+        if !self.folder.exists() {
+            return Ok(None);
+        }
+        let Some(repository) = crucible_git::repository(&self.folder).await? else { return Ok(None) };
+        let found = crucible_git::outgoing(&self.folder).await?;
+        let commit =
+            |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
+        Ok(Some(Outgoing {
+            branch: repository.branch,
+            uncommitted: found.uncommitted,
+            commits: found.commits.into_iter().map(commit).collect(),
+            remote: found.remote,
+        }))
+    }
+
     async fn changes_since(&self, name: &str) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
         if !folder.exists() || !crucible_git::known(folder, name).await? {

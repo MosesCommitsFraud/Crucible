@@ -511,3 +511,49 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     app.turn(TurnState::Finished).await;
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn work_is_committed_at_rest_and_pushed() {
+    let (dir, profile) = profile();
+    let (root, server) = (dir.path().join("project"), dir.path().join("server"));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    git(&server, &["init", "--quiet", "--bare"]);
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    for (key, value) in
+        [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+    {
+        git(&root, &["config", key, value]);
+    }
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    git(&root, &["remote", "add", "origin", &server.to_string_lossy()]);
+    git(&root, &["push", "--quiet", "origin", "main"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    let ask = async |app: &App, call| match soon(app.client.call(call)).await {
+        Ok(Reply::Outgoing { outgoing }) => Ok(outgoing),
+        Ok(other) => panic!("{other:?}"),
+        Err(error) => Err(error),
+    };
+    assert_eq!(ask(&app, Call::Outgoing { thread }).await.unwrap(), None);
+
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    std::fs::write(tree.join("new"), "").unwrap();
+    let commit = || Call::Commit { thread, message: "Add a file".into() };
+    assert!(matches!(ask(&app, commit()).await, Err(ClientError::Refused(_))));
+    soon(app.client.run(Command::Stop { thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+
+    let found = ask(&app, Call::Outgoing { thread }).await.unwrap().unwrap();
+    assert_eq!((found.uncommitted, found.commits.len()), (true, 0));
+    assert_eq!((found.branch.as_deref(), found.remote.as_deref()), (Some("crucible/work"), Some("origin")));
+    let found = ask(&app, commit()).await.unwrap().unwrap();
+    assert_eq!((found.uncommitted, found.commits[0].title.as_str()), (false, "Add a file"));
+    assert!(ask(&app, Call::Push { thread }).await.unwrap().unwrap().commits.is_empty());
+    assert_eq!(git(&server, &["log", "-1", "--format=%an: %s", "crucible/work"]), "Test: Add a file");
+    daemon.stop().await;
+}

@@ -619,7 +619,7 @@ impl App {
                 let ignore_space = self.review.ignores_space();
                 self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
                 link.changes(thread, span, ignore_space);
-                if self.reviewing {
+                if self.reviewing || self.settings.suggests {
                     link.outgoing(thread);
                 }
             }

@@ -2819,3 +2819,28 @@ fn the_next_message_is_written_without_a_click() {
         assert_eq!(window.rt.state.draft().text, "three");
     });
 }
+
+#[test]
+fn tab_takes_the_suggested_step_over() {
+    let texts = Texts::of(None);
+    let mut window = Window::new(|app| *app = scene("next-step"));
+    assert_eq!(window.rt.state.next_step(texts), Some(texts.next_commit_and_open));
+    window.click("/line/text/input");
+    window.press(Key::Tab);
+    assert!(!window.rt.state.draft().text.is_empty());
+    assert_eq!(window.rt.state.next_step(texts), None, "something is written");
+    window.press(Key::Text("!".into()));
+    assert!(window.rt.state.draft().text.ends_with('!'));
+
+    let app = &mut window.rt.state;
+    app.draft_mut().replace_text("");
+    if let Some(leaving) = &mut app.leaving {
+        leaving.found.uncommitted = false;
+    }
+    assert_eq!(app.next_step(texts), Some(texts.next_push_and_open));
+    app.leaving = None;
+    assert_eq!(app.next_step(texts), None);
+    app.leaving = scene("next-step").leaving;
+    app.settings.suggests = false;
+    assert_eq!(app.next_step(texts), None);
+}

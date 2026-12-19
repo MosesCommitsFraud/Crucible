@@ -1,6 +1,6 @@
 //! What a conversation says about its state: what is still to do, and who else works on it.
 
-use crucible_proto::{Context, ItemKind, Time, Tool, ToolClass, ToolState};
+use crucible_proto::{Context, Item, ItemKind, Time, Tool, ToolClass, ToolState};
 
 use crate::Chat;
 use crate::view::duration;
@@ -31,6 +31,12 @@ pub struct Agent<'a> {
 
 impl Chat {
     /// The agent's list of things to do as it is now. Empty once everything was done in an earlier turn.
+    /// Whether the agent has changed a file itself in this conversation.
+    pub fn has_edited(&self) -> bool {
+        let edits = |it: &Item| matches!(&it.kind, ItemKind::Tool(tool) if tool.class == ToolClass::Edit && tool.state == ToolState::Done);
+        self.conversation.as_ref().is_some_and(|it| it.1.items.iter().any(edits))
+    }
+
     pub fn todos(&self) -> Vec<Todo<'_>> {
         let found = self.items().iter().rev().find_map(|item| match &item.kind {
             ItemKind::Tool(tool) if tool.class == ToolClass::Todo && tool.parent.is_none() => {

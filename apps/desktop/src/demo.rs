@@ -294,6 +294,10 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("next-step", |app| {
+        conversation(app, TurnState::Finished);
+        app.leaving = Some(Leaving { found: outgoing(true), ..Leaving::default() });
+    }),
     ("slash", |app| {
         conversation(app, TurnState::Finished);
         let project = app.thread().and_then(|it| it.project);

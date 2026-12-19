@@ -7,7 +7,7 @@ mod view;
 
 use std::collections::HashMap;
 
-use crucible_proto::{Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId};
+use crucible_proto::{Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId, TurnId};
 use rune_kit::diff::{self, DiffState};
 
 pub use progress::{Agent, Mark, Todo};
@@ -129,6 +129,9 @@ impl Chat {
 pub struct Access<S> {
     pub read: fn(&S) -> &Chat,
     pub write: fn(&mut S) -> &mut Chat,
+    /// Whether the files can be brought back to how they were before a turn.
+    pub can_go_back: fn(&S) -> bool,
+    pub go_back: fn(&mut S, TurnId),
 }
 
 impl<S> Clone for Access<S> {

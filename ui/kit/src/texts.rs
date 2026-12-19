@@ -64,6 +64,12 @@ texts! {
     worktree_lost: "Mit dem Worktree ginge das hier verloren. Der Branch bleibt mit allen Commits darauf erhalten.", "This would be lost with the worktree. The branch stays, with all commits on it.";
     worktree_keep: "Behalten", "Keep";
     worktree_discard: "Trotzdem entfernen", "Remove anyway";
+    cancel: "Abbrechen", "Cancel";
+    restore: "Dateien auf den Stand vor dieser Nachricht zurücksetzen", "Bring the files back to before this message";
+    restore_detail: "Das hier hat sich seitdem geändert und wird zurückgenommen, auch was du selbst geändert hast. Commits bleiben. Der Agent erfährt davon nichts, sag es ihm mit der nächsten Nachricht.", "This has changed since then and will be undone, also what you changed yourself. Commits stay. The agent does not hear of it, so tell it with your next message.";
+    restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
+    restore_yes: "Zurücksetzen", "Bring back";
+    restored: "Dateien zurückgesetzt", "Files brought back";
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
 

@@ -9,9 +9,14 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
-use crate::{composer, info, palette, settings, sidebar, worktree};
+use crate::{composer, info, palette, restore, settings, sidebar, worktree};
 
-const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
+const CHAT: Access<App> = Access {
+    read: |app| &app.chat,
+    write: |app| &mut app.chat,
+    can_go_back: App::can_restore,
+    go_back: App::go_back,
+};
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     read: |app| &app.review,
@@ -62,6 +67,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         });
     palette::palette(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
+    restore::dialog(app, &look, &mut layer);
     let window = row()
         .key("window")
         .w_full()

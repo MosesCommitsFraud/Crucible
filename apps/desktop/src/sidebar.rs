@@ -560,6 +560,8 @@ fn notice(notice: &Notice, look: &Look) -> El {
     let (said, undo) = match notice {
         Notice::Archived(..) => (texts.archived, true),
         Notice::WorktreeRemoved => (texts.worktree_removed, false),
+        Notice::Restored(..) => (texts.restored, true),
+        Notice::NotKept => (texts.turn_not_kept, false),
     };
     let undo = undo.then(|| {
         row()
@@ -574,7 +576,7 @@ fn notice(notice: &Notice, look: &Look) -> El {
             .label(texts.undo)
             .focusable(true)
             .child(text(texts.undo).font(font::SMALL).color(look.theme.frame_text))
-            .on_press(|app: &mut App| app.unarchive())
+            .on_press(|app: &mut App| app.undo())
     });
     row()
         .key("notice")

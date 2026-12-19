@@ -643,17 +643,30 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         assert_eq!(git(Path::new(&thread.workdir), &["branch", "--show-current"]), branch);
         assert_eq!(git(folder.path(), &["branch", "--show-current"]), "main");
 
-        // What is not saved is shown before it is lost.
+        // Going back shows what it undoes, and can itself be undone.
         let tree = Path::new(&thread.workdir);
+        std::fs::write(tree.join("idea"), "one").unwrap();
+        window.click("/go-back");
+        window.until(|app| app.going_back.is_some());
+        assert!(window.shows("idea") && tree.join("idea").exists());
+        window.click("/buttons/act");
+        window.until(|app| matches!(app.list.notice, Some(Notice::Restored(..))));
+        assert!(!tree.join("idea").exists());
+        window.click("/notice/undo");
+        window.until(|app| matches!(app.list.notice, Some(Notice::Restored(..))));
+        assert_eq!(std::fs::read_to_string(tree.join("idea")).unwrap(), "one");
+        std::fs::remove_file(tree.join("idea")).unwrap();
+
+        // What is not saved is shown before it is lost.
         std::fs::write(tree.join("draft"), "").unwrap();
         window.rt.state.remove_worktree(thread.id);
         window.until(|app| app.unsaved.is_some());
         assert!(window.shows("draft"));
-        window.click("/buttons/keep");
+        window.click("/buttons/cancel");
         assert!(window.rt.state.unsaved.is_none() && tree.join("draft").exists());
         window.rt.state.remove_worktree(thread.id);
         window.until(|app| app.unsaved.is_some());
-        window.click("/buttons/discard");
+        window.click("/buttons/act");
         window.until(|app| matches!(app.list.notice, Some(Notice::WorktreeRemoved)));
         assert!(!tree.exists());
         assert_eq!(git(folder.path(), &["branch", "--list", &branch]).trim(), branch);

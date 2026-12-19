@@ -396,7 +396,7 @@ fn the_sidebar_collapses_to_icons() {
     let width = |window: &Window| {
         window.rect("sidebar", |it| it.path.ends_with("/window/sidebar")).map(f32::round)[2]
     };
-    assert_eq!(width(&window), 260.0);
+    assert_eq!(width(&window), 284.0);
     window.command('b');
     window.rt.settle_all();
     window.frame();
@@ -654,11 +654,11 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     // It stays open and goes on to the effort.
     assert!(window.rt.state.picker.is_some());
     assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
-    window.press(Key::Down);
-    window.press(Key::Down);
+    window.press(Key::Right);
+    window.press(Key::Right);
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
     window.press(Key::Enter);
     assert!(window.rt.state.picker.is_none());
-    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
 
     window.rt.settle_all();
     window.frame();
@@ -684,7 +684,7 @@ fn another_account_is_added_signed_in_and_removed() {
         window.click("/Agents");
         window.settle();
         // Signing in starts right away, without asking for anything first.
-        window.click("/scripted/more");
+        window.click("/scripted/line/more");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
         assert!(window.shows("Scripted 2"));
@@ -693,7 +693,7 @@ fn another_account_is_added_signed_in_and_removed() {
         // It is signed in all the same, so it stays.
         assert_eq!(window.rt.state.accounts.len(), 2);
         window.settle();
-        window.click(&format!("/{account}/rename"));
+        window.click(&format!("/{account}/line/rename"));
         window.settle();
         window.command('a');
         window.press(Key::Text("Work".into()));
@@ -702,7 +702,7 @@ fn another_account_is_added_signed_in_and_removed() {
 
         // One that nobody signed in to goes again.
         window.settle();
-        window.click("/scripted/more");
+        window.click("/scripted/line/more");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         assert_eq!(window.rt.state.accounts.len(), 3);
         window.rt.state.end_signing();
@@ -722,7 +722,7 @@ fn another_account_is_added_signed_in_and_removed() {
         }
         window.click("/Agents");
         window.settle();
-        window.click(&format!("/{account}/sign-in"));
+        window.click(&format!("/{account}/line/sign-in"));
         assert!(window.rt.state.agents.signing.is_some());
         let said = format!("signed in to {account}");
         window.until(|app| {
@@ -739,7 +739,7 @@ fn another_account_is_added_signed_in_and_removed() {
         });
 
         window.settle();
-        window.click(&format!("/{account}/remove"));
+        window.click(&format!("/{account}/line/remove"));
         window.settle();
         window.click("/buttons/act");
         window.until(|app| app.accounts.len() == 1);
@@ -1254,7 +1254,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/changes");
-        assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
+        assert!(window.shows("Letzter Turn") || window.shows("Last turn"));
         assert!(window.shows("notes") && window.shows("three"));
 
         // Words are looked for while they are typed.
@@ -1361,7 +1361,7 @@ fn a_narrow_chat_drops_words_before_buttons() {
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
         (has("/header/place"), has("/modes-trigger/#0/word"), has("/effort"))
     };
-    assert_eq!(shown(1000.0), (true, true, true));
+    assert_eq!(shown(1000.0), (true, false, true));
     assert_eq!(shown(760.0), (false, false, true));
     assert_eq!(shown(680.0), (false, false, false));
 }
@@ -1386,7 +1386,7 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
 #[test]
 fn settings_take_effect_at_once_and_are_kept() {
     let dir = tempfile::tempdir().unwrap();
-    let mut window = Window::new(|app| {
+    let mut window = Window::sized((1440.0, 1500.0), |app| {
         *app = scene("conversation");
         app.remember(dir.path()).unwrap();
     });
@@ -1444,7 +1444,7 @@ fn the_composer_is_one_line_until_something_is_written() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer/box"));
     let [_, top, _, height] = box_of(&window);
-    assert!((43.0..=46.0).contains(&height), "{height}");
+    assert!((46.0..=52.0).contains(&height), "{height}");
     window.click("/line/text/input");
     for word in ["Und", " weiter"] {
         window.press(Key::Text(word.into()));
@@ -1550,7 +1550,7 @@ fn older_turns_open_to_show_what_was_done() {
     let mut window = Window::new(|app| *app = scene("older"));
     let turn = window.rt.state.chat.items()[0].turn;
     assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
-    window.click(&format!("/worked-{turn}/#0/head"));
+    window.click(&format!("/worked-{turn}/#0"));
     window.settle();
     assert!(window.shows("cargo clippy"));
 
@@ -1567,7 +1567,7 @@ fn older_turns_open_to_show_what_was_done() {
 
 #[test]
 fn threads_take_one_line_and_open_with_their_number() {
-    let mut window = Window::new(|app| *app = scene("permission"));
+    let mut window = Window::sized((1280.0, 1500.0), |app| *app = scene("permission"));
     let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();
     let height =
         |window: &Window, id: ThreadId| window.rect("thread", |it| it.path.ends_with(&format!("/{id}")))[3];
@@ -1664,13 +1664,14 @@ fn shortcuts_are_changed_and_do_one_thing_each() {
 #[test]
 fn a_theme_of_ones_own_is_made_shared_and_kept() {
     let folder = tempfile::tempdir().unwrap();
-    let mut window = Window::sized((1200.0, 1000.0), |app| {
+    let mut window = Window::sized((1200.0, 1200.0), |app| {
         *app = scene("settings");
         app.remember(folder.path()).unwrap();
         app.settings.theme = Choice::Named(Named::Grove);
         app.page = Some(Page::Appearance);
     });
     window.click("/theme/buttons/new");
+    window.settle();
     assert_eq!(window.rt.state.settings.theme, Choice::Own(1));
     assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
     window.click("/editor/name");
@@ -1723,7 +1724,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
     let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
-    assert_eq!(column[2], 280.0);
+    assert_eq!(column[2], 300.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
     assert!(wide.shows("123k") && wide.shows("200k"));
     assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
@@ -1733,11 +1734,11 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/place/changes");
+    wide.click("/lines/where/changes");
     wide.settle();
     assert!(wide.rt.state.reviewing && !wide.shows("2/4"));
 
-    let mut narrow = open((1280.0, 820.0));
+    let mut narrow = open((1180.0, 820.0));
     assert!(!narrow.shows("2/4"));
     narrow.click("/info-menu-trigger");
     narrow.settle();
@@ -2228,7 +2229,8 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         say(&mut window, "say something else");
         assert_ne!(window.rt.state.open, Some(first));
 
-        window.click("/search/text/field");
+        window.click("/top/find");
+        window.settle();
         window.press(Key::Text("needle".into()));
         let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");
         window.wait("what was said", |window| window.rt.elements().iter().any(hit));
@@ -2238,7 +2240,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         window.wait("message", |window| window.rt.elements().iter().any(shown));
 
         // Without words, the list is as before.
-        window.click("/search/text/field");
+        window.click("/search/text/sidebar-search");
         window.press(Key::Escape);
         window.settle();
         assert!(!window.rt.elements().iter().any(|it| !it.exiting && hit(it)));
@@ -2396,8 +2398,6 @@ fn a_thread_moves_to_a_worktree_of_its_own() {
         std::fs::write(root.join("idea"), "one").unwrap();
         window.settle();
         let id = window.rt.state.open.unwrap();
-        window.click("/info-menu-trigger");
-        window.settle();
         window.click("/folder/move");
         assert_eq!(window.rt.state.moving, Some(id));
         window.settle();
@@ -2888,7 +2888,7 @@ fn the_first_start_offers_what_the_agents_know_and_can_be_skipped() {
     };
     let mut window = remembering();
     assert!(window.shows("notizen") && window.shows("Codex is not signed in"));
-    window.click("/agents/opencode/install");
+    window.click("/opencode/line/install");
     window.click("/buttons/skip");
     assert!(!window.shows("notizen"));
     window.rt.state.save();
@@ -2908,7 +2908,7 @@ fn projects_the_agents_know_are_added_as_chosen() {
         let known = |it: &PathBuf| KnownProject { root: it.to_string_lossy().into(), agents: Vec::new() };
         window.rt.state.start.known = Some(roots.iter().map(known).collect());
         // Set from outside, which draws nothing by itself.
-        window.press(Key::Escape);
+        window.command('b');
         window.click("/every/check");
         window.until(|app| app.start.chosen.len() == 3);
         window.rt.state.start.chosen.pop_first();

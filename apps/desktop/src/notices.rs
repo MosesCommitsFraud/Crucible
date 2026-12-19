@@ -6,7 +6,7 @@ use rune::El;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::settings::setting;
+use crate::settings::{group, setting};
 
 /// What the user wants to hear about.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,7 +109,7 @@ impl App {
 pub fn page(app: &App, look: &Look) -> Vec<El> {
     let (texts, now) = (look.texts, app.settings.notices);
     let choices = [texts.off, texts.on];
-    vec![
+    let rows = vec![
         setting(look, "done", texts.notice_done, None, &choices, Some(now.done.into()), |app, choice, _| {
             app.settings.notices.done = choice == 1;
         }),
@@ -127,5 +127,6 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
                 app.settings.notices.failed = choice == 1;
             },
         ),
-    ]
+    ];
+    vec![group(look, "wanted", None, rows)]
 }

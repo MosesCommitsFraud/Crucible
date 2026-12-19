@@ -7,7 +7,7 @@ use crucible_client::Update;
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_proto::*;
-use crucible_theme::Named;
+use crucible_theme::{Named, icons};
 use rune::{ClipboardImage, PointerPress, TextEdit, Tx};
 
 use crate::agents::Signing;
@@ -782,6 +782,9 @@ fn overview(app: &mut App) {
         ],
     };
     let projects = vec![project("crucible"), project("website")];
+    let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.crucible/icon.svg");
+    app.emblems.show(&projects[0].root, Some(own.into()), &icons::PACKAGE);
+    app.emblems.show(&projects[1].root, None, &icons::WORLD);
     let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {
         id: ThreadId::new(),
         project: Some(project.id),

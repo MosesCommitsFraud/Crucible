@@ -7,6 +7,7 @@ use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::{Combobox, ComboboxOption, Select, SelectOption};
 
 use crate::app::{App, Connection};
+use crate::emblem::emblem;
 use crate::overview::{self, Shelf};
 use crate::sidebar::{describe, symbol};
 
@@ -80,13 +81,14 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         None => texts.project,
     };
     let trigger = row()
-        .h(36.0)
+        .h(40.0)
         .px(8.0)
-        .gap(6.0)
+        .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
+        .children(project.map(|it| emblem(app, it, look, 24.0)))
         .child(text(name.to_owned()).key("name").font(font::TITLE).color(theme.text).truncate().shrink())
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
     Combobox::new("place", &app.places, &options, |app: &mut App| &mut app.places)

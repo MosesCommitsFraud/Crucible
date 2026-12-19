@@ -4,15 +4,18 @@
 use crucible_kit::{Look, Texts};
 use crucible_proto::{Account, Model};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover, TextInput};
 
 use crate::app::{App, Setup};
+use crate::emblem::agent;
 
-const WIDTH: f32 = 500.0;
-const HEIGHT: f32 = 340.0;
-const EFFORTS: f32 = 190.0;
+const WIDTH: f32 = 400.0;
+/// Of the models. More of them scroll.
+const HEIGHT: f32 = 320.0;
 const SEARCH: &str = "model-search";
+/// Where the models of an agent start, next to its sign.
+const NESTED: f32 = 34.0;
 
 /// The open window.
 pub struct Picker {
@@ -99,8 +102,8 @@ impl App {
         self.configure(Setup { effort, ..self.setup() });
     }
 
-    /// Up and down change the line, left and right the column. While a search is written, the caret comes
-    /// first.
+    /// Up and down go through the models, left and right through the efforts below them. While a search is
+    /// written, the caret comes first.
     fn picker_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(picker) = &self.picker else { return false };
         let (line, in_efforts) = picker.at();
@@ -110,16 +113,24 @@ impl App {
         let last = if in_efforts { efforts } else { models }.saturating_sub(1);
         match key.key {
             Key::Escape => self.picker = None,
-            Key::Up | Key::Down => {
-                let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
-                self.point(line, in_efforts);
-                tx.scroll_into_view(line_key(line, in_efforts));
-            }
-            Key::Right if !in_efforts && !searching && efforts > 0 => self.point_at_effort(),
-            Key::Left if in_efforts => {
+            Key::Up if in_efforts => {
                 let chosen = offered(self, "").iter().position(|it| is_chosen(self, it.0, it.1));
                 self.point(chosen.unwrap_or(0), false);
             }
+            Key::Left | Key::Right if in_efforts => {
+                let line = if key.key == Key::Left { line.saturating_sub(1) } else { (line + 1).min(last) };
+                self.point(line, true);
+                // It shows at once what it does.
+                if let Some(effort) = efforts_of(self).get(line).cloned() {
+                    self.choose_effort(effort);
+                }
+            }
+            Key::Up | Key::Down if !in_efforts => {
+                let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
+                self.point(line, false);
+                tx.scroll_into_view(line_key(line, false));
+            }
+            Key::Left | Key::Right if !searching && efforts > 0 => self.point_at_effort(),
             Key::Enter if key.mods.shift && !in_efforts => self.toggle_other(line),
             Key::Enter => self.take(line, in_efforts),
             _ => return false,
@@ -204,7 +215,7 @@ fn line_key(line: usize, efforts: bool) -> String {
     format!("{}-{line}", if efforts { "effort" } else { "model" })
 }
 
-fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
+pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
     match effort {
         None => texts.effort_default.into(),
         Some("low") => texts.effort_low.into(),
@@ -226,9 +237,10 @@ pub fn picker(app: &App, look: &Look, full: bool, layer: &mut Vec<El>) -> Option
         0 => None,
         count => Some(format!("+{count}")),
     };
+    let provider = app.account().map(|it| it.provider.as_str()).unwrap_or_default();
     let trigger = row()
         .h(size::ROW)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .min_w(0.0)
@@ -240,6 +252,7 @@ pub fn picker(app: &App, look: &Look, full: bool, layer: &mut Vec<El>) -> Option
         .label(format!("{}: {} {}", texts.model, model.name, effort.as_deref().unwrap_or_default()))
         .expanded(open)
         .focusable(true)
+        .child(agent(provider, look, 16.0))
         .child(
             text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
@@ -284,17 +297,29 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
         .h(size::HEADER)
         .pl(12.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(icon(&icons::SEARCH, 14.0).color(theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
     let models = offered(app, &picker.search.text);
     let (line_at, in_efforts) = picker.at();
     let mut lines = Vec::new();
-    let mut agent = None;
+    let mut before = None;
     for (line, (account, model)) in models.iter().enumerate() {
-        if agent != Some(&account.id) {
-            agent = Some(&account.id);
-            lines.push(title(&account.name, look).key(format!("agent-{}", account.id)));
+        if before != Some(&account.id) {
+            let first = before.is_none();
+            before = Some(&account.id);
+            let name = text(account.name.clone()).font(font::SMALL_MEDIUM).color(theme.muted).truncate();
+            lines.push(
+                row()
+                    .key(format!("agent-{}", account.id))
+                    .w_full()
+                    .h(if first { 28.0 } else { 36.0 })
+                    .pt(if first { 0.0 } else { 8.0 })
+                    .px(8.0)
+                    .gap(8.0)
+                    .center_y()
+                    .child(agent(&account.provider, look, 18.0))
+                    .child(name.shrink()),
+            );
         }
         let pointed = !in_efforts && line_at == line;
         let chosen = is_chosen(app, account, model);
@@ -327,6 +352,7 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
         lines.push(
             choice(&model.name, chosen, pointed, look)
                 .key(line_key(line, false))
+                .pl(NESTED)
                 .hover_group()
                 // The marks of all lines are below each other.
                 .pr(if chosen { 9.0 } else { 4.0 })
@@ -337,49 +363,89 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
     if models.is_empty() {
         lines.push(title(texts.nothing_found, look).key("nothing"));
     }
-    let list = |key: &str, lines: Vec<El>| {
-        col()
-            .key(key.to_owned())
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(6.0)
-            .gap(1.0)
-            .scroll(ScrollSpec::default())
-            .children(lines)
-    };
+    let list = col()
+        .key("model-list")
+        .w_full()
+        .max_h(HEIGHT)
+        .padding(6.0)
+        .gap(1.0)
+        .scroll(ScrollSpec::default())
+        .children(lines);
     let note =
         (!app.others().is_empty()).then(|| {
-            row().key("note").w_full().px(14.0).py(8.0).border_sides([1.0, 0.0, 0.0, 0.0], theme.line).child(
+            row().key("note").w_full().px(14.0).py(8.0).child(
                 text(texts.each_model_apart).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0),
             )
         });
-    let left = col()
-        .key("models")
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .child(search)
-        .child(list("model-list", lines))
-        .children(note);
-    let chosen = app.setup().effort;
+    col().key("body").w_full().child(search).child(list).children(note).children(efforts(
+        app,
+        in_efforts.then_some(line_at),
+        look,
+    ))
+}
+
+/// How hard the model thinks, as steps that fill up. `pointed` is the one the arrow keys are on.
+fn efforts(app: &App, pointed: Option<usize>, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
     let efforts = efforts_of(app);
-    let right = (!efforts.is_empty()).then(|| {
-        let lines = efforts.iter().enumerate().map(|(line, effort)| {
-            let pointed = in_efforts && line_at == line;
-            choice(&effort_name(effort.as_deref(), texts), *effort == chosen, pointed, look)
-                .key(line_key(line, true))
-                .on_press(move |app: &mut App| app.take(line, true))
-        });
-        let lines = std::iter::once(title(texts.effort, look).key("title")).chain(lines).collect();
-        col()
-            .key("efforts")
-            .w(EFFORTS)
-            .h_full()
-            .border_sides([0.0, 0.0, 0.0, 1.0], theme.line)
-            .child(list("effort-list", lines))
+    let chosen = efforts.iter().position(|it| *it == app.setup().effort).unwrap_or(0);
+    let last = efforts.len().checked_sub(1)?;
+    let steps = efforts.iter().enumerate().map(|(line, effort)| {
+        let name = effort_name(effort.as_deref(), texts);
+        let (on, full) = (line == chosen, line <= chosen && chosen > 0);
+        // The first one leaves it to the agent, so it fills nothing.
+        let fill = match (full, on) {
+            (true, _) => theme.accent,
+            (false, true) => theme.muted,
+            _ => theme.raised,
+        };
+        let step = col()
+            .key(line_key(line, true))
+            .grow(1.0)
+            .w(0.0)
+            .h(40.0)
+            .gap(6.0)
+            .center()
+            .radius(6.0)
+            .hover(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .label(name.clone())
+            .checked(on)
+            .child(el().key("bar").w_full().px(2.0).h(4.0).radius(2.0).fill(fill))
+            .child(
+                text(name)
+                    .key("name")
+                    .font(if on { font::SMALL_MEDIUM } else { font::SMALL })
+                    .color(if on { theme.text } else { theme.muted })
+                    .truncate(),
+            )
+            .on_press(move |app: &mut App| app.take(line, true));
+        if pointed == Some(line) { step.fill(theme.raised) } else { step }
     });
-    row().key("body").w_full().h(HEIGHT).child(left).children(right)
+    let steps: Vec<El> = steps.collect();
+    let heading = row()
+        .key("title")
+        .w_full()
+        .px(4.0)
+        .child(text(texts.effort).font(font::SMALL_MEDIUM).color(theme.muted))
+        .child(spacer())
+        .child(text(effort_name(efforts[chosen].as_deref(), texts)).font(font::SMALL).color(if chosen > 0 {
+            theme.accent
+        } else {
+            theme.muted
+        }));
+    Some(
+        col().key("efforts").w_full().px(10.0).pt(10.0).pb(6.0).gap(4.0).child(heading).child(
+            row()
+                .key("steps")
+                .w_full()
+                .gap(if last > 4 { 2.0 } else { 4.0 })
+                .role("radiogroup")
+                .label(texts.effort)
+                .children(steps),
+        ),
+    )
 }
 
 /// A heading in a list of choices.
@@ -408,6 +474,6 @@ fn choice(name: &str, chosen: bool, pointed: bool, look: &Look) -> El {
         .a11y_selected(chosen)
         .child(text(name.to_owned()).font(font::UI).color(theme.text).truncate().shrink())
         .child(spacer())
-        .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.text).a11y_hidden()));
+        .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.accent).a11y_hidden()));
     if pointed { line.fill(theme.raised) } else { line }
 }

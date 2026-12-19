@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::action_keys;
 use crate::app::App;
-use crate::settings::{Page, line};
+use crate::settings::{Page, group, line};
 use crate::tabs::Tab;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -271,5 +271,5 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
             .key(format!("{of:?}"))
             .child(row().key("keys").gap(4.0).center_y().children(reset).child(choose))
     };
-    Shortcut::ALL.into_iter().map(row_of).collect()
+    vec![group(look, "all", None, Shortcut::ALL.into_iter().map(row_of).collect())]
 }

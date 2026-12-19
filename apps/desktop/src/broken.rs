@@ -77,7 +77,7 @@ pub fn page(app: &App, look: &Look) -> El {
             .child(text(why).key("why").font(font::UI).color(theme.muted).wrap())
             .child(text(broken.detail.clone()).key("detail").font(font::SMALL).color(theme.muted).wrap())
             .children(none)
-            .child(col().key("choices").w_full().pt(8.0).children(backups).children(empty))
+            .child(settings::group(look, "choices", None, backups.chain(empty).collect()).pt(8.0))
             .children(problem),
     )
 }

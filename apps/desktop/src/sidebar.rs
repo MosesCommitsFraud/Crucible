@@ -22,6 +22,10 @@ use crate::sorting::{Row, sortable};
 
 mod menu;
 
+const SEARCH: &str = "sidebar-search";
+/// Where the threads of a project start, next to its icon.
+const NESTED: f32 = 34.0;
+
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let width = if app.spread() { size::SIDEBAR } else { size::RAIL };
     let (key, body) = match app.page {
@@ -33,23 +37,34 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         .key("sidebar")
         .w(width)
         .h_full()
-        .padding(size::CARD_INSET)
         .clip_rounded(0.0)
         .child(top(app, look, lights))
-        .child(body.key(key).w_full().grow(1.0).min_h(0.0))
+        .child(body.key(key).w_full().grow(1.0).min_h(0.0).px(size::INSET).pb(size::INSET))
 }
 
-/// Room for the window's own buttons, and the button that collapses the sidebar.
+/// The window's own buttons, what collapses the sidebar, and what starts a thread, in one line.
 fn top(app: &App, look: &Look, lights: f32) -> El {
-    let bar = row().key("top").w_full().h(size::HEADER).center_y().window_drag().pl(if app.spread() {
-        lights
-    } else {
-        0.0
-    });
+    let bar = row().key("top").w_full().h(size::HEADER).px(size::INSET).center_y().window_drag();
     if app.page.is_some() {
         return bar;
     }
-    if app.sidebar || lights == 0.0 { bar.child(spacer()).child(toggle(look)) } else { bar }
+    if !app.sidebar {
+        return if lights == 0.0 { bar.justify_center().child(toggle(look)) } else { bar };
+    }
+    let find = button(&icons::SEARCH, look.texts.search, look, size::ROW, size::ICON);
+    let new = button(&icons::EDIT, look.texts.new_thread, look, size::ROW, size::ICON);
+    bar.pl(if lights > 0.0 { lights + 4.0 } else { size::INSET })
+        .child(toggle(look))
+        .child(spacer())
+        .child(find.key("find").expanded(searches(app)).on_press(|app: &mut App, tx: &mut Tx| {
+            if searches(app) {
+                app.stop_search();
+            } else {
+                app.list.searching = true;
+                tx.focus_when_shown(SEARCH, false);
+            }
+        }))
+        .child(new.key("new").on_press(|app: &mut App| app.new_thread(None)))
 }
 
 fn toggle(look: &Look) -> El {
@@ -74,24 +89,12 @@ pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: 
 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let search = app.list.search.text.trim();
-    let list = if search.is_empty() { overview(app, look) } else { results(app, search, look) };
+    let list = if search.is_empty() { overview(app, look, layer) } else { results(app, search, look) };
     layer.extend(menu::thread_menu(app, look));
     layer.extend(menu::project_menu(app, look));
-    let add = line(&icons::FOLDER_PLUS, look.texts.add_project, false, look).key("add");
     col()
-        .child(
-            row()
-                .key("tools")
-                .w_full()
-                .gap(4.0)
-                .center_y()
-                .child(find(app, look))
-                .child(menu::filter(app, look, layer))
-                .child(
-                    button(&icons::EDIT, look.texts.new_thread, look, size::ROW, size::ICON)
-                        .key("new")
-                        .on_press(|app: &mut App| app.new_thread(None)),
-                ),
+        .children(
+            searches(app).then(|| row().key("tools").w_full().center_y().pb(4.0).child(find(app, look))),
         )
         .children(menu::limits(app, look))
         .child(
@@ -100,8 +103,9 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .pt(12.0)
-                .gap(12.0)
+                .pt(4.0)
+                .pb(10.0)
+                .gap(8.0)
                 .scroll(ScrollSpec::default())
                 .role("tree")
                 .label(look.texts.projects)
@@ -118,12 +122,53 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
-        .child(making::menu(app, add, look, layer).w_full())
-        .child(
-            line(&icons::SETTINGS, look.texts.settings, false, look)
-                .key("settings")
-                .on_press(App::toggle_settings),
-        )
+        .child(foot(app, look))
+}
+
+/// The way to the settings, and how many agents are at work right now.
+fn foot(app: &App, look: &Look) -> El {
+    let theme = &look.theme;
+    let working = overview::working(app).count();
+    let working = (working > 0).then(|| {
+        row()
+            .key("working")
+            .px(10.0)
+            .gap(7.0)
+            .center_y()
+            .label(format!("{}: {working}", look.texts.works))
+            .child(crucible_kit::working(look, theme.frame_accent))
+            .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
+    });
+    let settings = line(&icons::SETTINGS, look.texts.settings, false, look);
+    row()
+        .key("foot")
+        .w_full()
+        .pt(size::INSET)
+        .center_y()
+        .child(settings.key("settings").min_w(0.0).shrink().on_press(App::toggle_settings))
+        .children(working)
+}
+
+/// What the list shows, how it is sorted, and what adds to it.
+fn shown(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let name = match app.list.grouping {
+        Grouping::Project => texts.projects,
+        Grouping::Status => texts.threads,
+    };
+    let add = button(&icons::PLUS, texts.add_project, look, 24.0, 15.0).key("add");
+    row()
+        .key("shown")
+        .w_full()
+        .h(24.0)
+        .pl(10.0)
+        .pr(3.0)
+        .gap(2.0)
+        .center_y()
+        .child(text(name).font(font::SMALL_MEDIUM).color(look.theme.frame_muted).truncate().shrink())
+        .child(spacer())
+        .child(menu::filter(app, look, layer))
+        .child(making::menu(app, add, look, layer))
 }
 
 fn find(app: &App, look: &Look) -> El {
@@ -136,7 +181,7 @@ fn find(app: &App, look: &Look) -> El {
         .on_edit(|app: &mut App| &mut app.list.search)
         .on_change(|app: &mut App, _| app.search_said())
         .build(&theme.kit)
-        .key("field");
+        .key(SEARCH);
     row()
         .key("search")
         .grow(1.0)
@@ -148,10 +193,19 @@ fn find(app: &App, look: &Look) -> El {
         .fill(theme.frame_hover)
         .child(icon(&icons::SEARCH, 14.0).color(theme.frame_muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field))
-        .on_escape(|app: &mut App, _| {
-            app.list.search = TextEdit::new("");
-            app.search_said();
-        })
+        .on_escape(|app: &mut App, _| app.stop_search())
+}
+
+fn searches(app: &App) -> bool {
+    app.list.searching || !app.list.search.text.is_empty()
+}
+
+impl App {
+    fn stop_search(&mut self) {
+        self.list.searching = false;
+        self.list.search = TextEdit::new("");
+        self.search_said();
+    }
 }
 
 fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
@@ -170,13 +224,24 @@ fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
     lists
 }
 
-fn overview(app: &App, look: &Look) -> Vec<El> {
+fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
+    let shown = shown(app, look, layer);
     if app.state.projects.is_empty() && app.state.threads.is_empty() {
         let connected = app.connection == Connection::Connected;
-        return connected.then(|| hint(texts.no_threads, look).key("empty")).into_iter().collect();
+        let empty = connected.then(|| hint(texts.no_threads, look).key("empty"));
+        return std::iter::once(shown).chain(empty).collect();
     }
     let mut list = Vec::new();
+    if app.list.grouping == Grouping::Project {
+        let waiting: Vec<_> = overview::waiting(app).collect();
+        if !waiting.is_empty() {
+            let heading = heading(texts.needs_you, waiting.len(), look);
+            let rows = waiting.into_iter().map(|(request, thread)| asks(app, request, thread, look));
+            list.push(section("needs-you", rows, Some(heading)));
+        }
+    }
+    list.push(shown);
     let mut group = |key: &str, name: &str, threads: Vec<&Thread>| {
         if !threads.is_empty() {
             let heading = heading(name, threads.len(), look);
@@ -191,12 +256,6 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             group("rests", texts.rests, resting);
         }
         Grouping::Project => {
-            let waiting: Vec<_> = overview::waiting(app).collect();
-            if !waiting.is_empty() {
-                let heading = heading(texts.needs_you, waiting.len(), look);
-                let rows = waiting.into_iter().map(|(request, thread)| asks(app, request, thread, look));
-                list.push(section("needs-you", rows, Some(heading)));
-            }
             list.extend(overview::shown_projects(app).into_iter().map(|it| project(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
@@ -243,7 +302,7 @@ fn heading(name: &str, count: usize, look: &Look) -> El {
         .px(10.0)
         .gap(6.0)
         .center_y()
-        .child(text(name.to_owned()).font(font::SMALL).color(muted).truncate().shrink())
+        .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(muted).truncate().shrink())
         .child(text(count.to_string()).key("count").font(font::SMALL).color(muted))
 }
 
@@ -339,8 +398,10 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
     let open = !app.list.closed.contains(&id);
     let threads = overview::of_project(app, id);
     let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-    let count = (!open)
+    let count = (!open && !threads.is_empty())
         .then(|| text(threads.len().to_string()).key("count").font(font::SMALL).color(theme.frame_muted));
+    let state = if open { None } else { strongest(app, &threads) };
+    let state = state.and_then(|(status, unread)| symbol(status, unread, true, look));
     let heading = row()
         .key("heading")
         .w_full()
@@ -357,7 +418,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .label(project.name.clone())
         .expanded(open)
         .focusable(true)
-        .child(emblem(app, project, look, 20.0))
+        .child(emblem(app, project, look, 18.0))
         .child(
             text(project.name.clone())
                 .key("name")
@@ -366,14 +427,19 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .truncate()
                 .shrink(),
         )
-        .child(button(chevron, look.texts.threads, look, 24.0, 14.0).key("fold").ml(-6.0).on_press(
-            move |app: &mut App| {
-                if !app.list.closed.remove(&id) {
-                    app.list.closed.insert(id);
-                }
-            },
-        ))
+        .child(
+            button(chevron, look.texts.threads, look, 24.0, 14.0)
+                .key("fold")
+                .ml(-6.0)
+                .group_opacity(if open { 0.0 } else { 0.7 }, 1.0)
+                .on_press(move |app: &mut App| {
+                    if !app.list.closed.remove(&id) {
+                        app.list.closed.insert(id);
+                    }
+                }),
+        )
         .child(spacer())
+        .children(state.map(|it| row().key("state").center_y().child(it)))
         .children(count)
         .child(
             button(&icons::DOTS, look.texts.more, look, 24.0, 14.0)
@@ -393,6 +459,21 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
     });
     let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads);
     sortable(app, Row::Project(id), group, look)
+}
+
+/// What a closed project says about its threads: the one that needs the user first, then who works, then news.
+fn strongest(app: &App, threads: &[&Thread]) -> Option<(Status, bool)> {
+    let states = threads.iter().map(|it| (overview::status(app, it), it.unread));
+    states.filter_map(|it| Some((weight(it)?, it))).max_by_key(|it| it.0).map(|it| it.1)
+}
+
+fn weight((status, unread): (Status, bool)) -> Option<u8> {
+    match status {
+        Status::Permission | Status::Question => Some(3),
+        Status::Failed => Some(2),
+        Status::Working(_) => Some(1),
+        Status::Idle(_) => unread.then_some(0),
+    }
 }
 
 /// Where a menu opens. A key has no place, so it is next to the sidebar then.
@@ -444,6 +525,11 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let number = app.list.numbered.iter().position(|it| *it == id).map(|it| {
         text((it + 1).to_string()).key("number").font(font::SMALL).color(theme.frame_muted).a11y_hidden()
     });
+    let quiet = match status {
+        Status::Idle(since) if !thread.unread => overview::span(since, app.now),
+        _ => None,
+    };
+    let quiet = quiet.map(|it| text(it).key("time").font(font::SMALL).color(theme.frame_muted).a11y_hidden());
     // The actions take its place without moving anything.
     let state = row()
         .key("state")
@@ -457,7 +543,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                 .pr(5.0)
                 .center_y()
                 .group_opacity(1.0, 0.0)
-                .children(number.or_else(|| symbol(status, thread.unread, true, look))),
+                .children(number.or_else(|| symbol(status, thread.unread, true, look)).or(quiet)),
         )
         .child(actions);
     let marked = app.list.marks.has(id);
@@ -468,6 +554,8 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     surface(if app.list.marks.any() { marked } else { selected }, look)
         .key(id.to_string())
         .h(if below.is_some() { size::THREAD } else { size::ROW })
+        // In line with the name of its project.
+        .pl(if placed { 10.0 } else { NESTED })
         .hover_group()
         .role("treeitem")
         .label(format!("{title}, {said}"))
@@ -524,22 +612,22 @@ fn second_line(said: String, look: &Look) -> El {
     text(said).key("below").font(font::SMALL).color(look.theme.frame_muted).truncate()
 }
 
-/// The one state of a thread. Each has a shape of its own, and only what needs the user has a colour.
+/// The one state of a thread. Each has a shape of its own, so that the colour is never needed to tell them apart.
 /// `framed` says whether it stands on the frame or on the card.
 pub fn symbol(status: Status, unread: bool, framed: bool, look: &Look) -> Option<El> {
     let theme = &look.theme;
-    let (plain, attention, error) = if framed {
-        (theme.frame_text, theme.frame_attention, theme.frame_error)
+    let (accent, attention, error) = if framed {
+        (theme.frame_accent, theme.frame_attention, theme.frame_error)
     } else {
-        (theme.text, theme.attention, theme.error)
+        (theme.accent, theme.attention, theme.error)
     };
     let (glyph, color) = match status {
         Status::Permission => (&icons::HAND_STOP, attention),
         Status::Question => (&icons::HELP_CIRCLE, attention),
         Status::Failed => (&icons::ALERT_CIRCLE, error),
-        Status::Working(_) => return Some(crucible_kit::working(look, plain).key("works")),
+        Status::Working(_) => return Some(crucible_kit::working(look, accent).key("works")),
         Status::Idle(_) if unread => {
-            let dot = el().key("dot").size(7.0, 7.0).radius(3.5).fill(plain);
+            let dot = el().key("dot").size(8.0, 8.0).radius(4.0).fill(accent);
             return Some(row().key("unread").size(size::ICON, size::ICON).center().child(dot).a11y_hidden());
         }
         Status::Idle(_) => return None,
@@ -670,11 +758,6 @@ fn notice(notice: &Notice, look: &Look) -> El {
 pub fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {
     let glyph = icon(glyph, size::ICON).color(look.theme.frame_text).a11y_hidden();
     surface(selected, look).role("button").label(label).child(glyph).child(name(label, look))
-}
-
-/// A line whose word says enough without a picture.
-pub fn entry(label: &str, selected: bool, look: &Look) -> El {
-    surface(selected, look).role("button").label(label).child(name(label, look))
 }
 
 fn name(label: &str, look: &Look) -> El {

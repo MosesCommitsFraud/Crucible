@@ -732,6 +732,22 @@ fn several_models_get_the_same_task() {
 }
 
 #[test]
+fn a_project_without_git_says_so_before_the_first_message() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let says = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/without-git"));
+        window.wait("the hint", says);
+        git(folder.path(), &["init", "--quiet"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        window.rt.state.focus(false);
+        window.rt.state.focus(true);
+        window.wait("the repository", |window| !says(window));
+        assert!(window.rt.state.repository().is_some());
+    });
+}
+
+#[test]
 fn another_agent_never_gets_a_mode_it_does_not_have() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.click("/modes-trigger");

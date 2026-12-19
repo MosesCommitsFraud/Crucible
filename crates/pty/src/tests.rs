@@ -13,6 +13,16 @@ struct Window {
 
 impl Window {
     fn open(program: &str, arguments: &[&str], folder: &std::path::Path) -> Self {
+        let window = Self::silent(program, arguments, folder);
+        // ConPTY waits for the answer to where the cursor is.
+        if cfg!(windows) {
+            window.terminal.as_ref().unwrap().write(b"\x1b[1;1R");
+        }
+        window
+    }
+
+    /// Nobody answers what the terminal asks.
+    fn silent(program: &str, arguments: &[&str], folder: &std::path::Path) -> Self {
         let (report, events) = mpsc::channel();
         let spec = Spec {
             program: Some(program.into()),
@@ -21,10 +31,6 @@ impl Window {
             size: Size { columns: 80, rows: 24 },
         };
         let terminal = Terminal::open(&spec, move |it| drop(report.send(it))).unwrap();
-        // ConPTY waits for the answer to where the cursor is.
-        if cfg!(windows) {
-            terminal.write(b"\x1b[1;1R");
-        }
         Self { terminal: Some(terminal), events, said: String::new() }
     }
 
@@ -124,6 +130,20 @@ fn something_left_running_does_not_hold_back_the_end() {
     let mut window = shell("trap '' HUP; sleep 5 & echo bye");
     assert_eq!(window.end(), Some(0));
     assert!(window.said.contains("bye") && start.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn a_terminal_can_be_closed_while_it_still_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    for wait in [0, 10, 300] {
+        let mut window = Window::silent(program, &[], dir.path());
+        std::thread::sleep(Duration::from_millis(wait));
+        let start = Instant::now();
+        drop(window.terminal.take());
+        assert!(start.elapsed() < Duration::from_secs(2), "closing holds up whoever asks for it");
+        window.end();
+    }
 }
 
 #[test]

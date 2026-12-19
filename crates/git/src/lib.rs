@@ -1,6 +1,8 @@
 //! Working copies of a repository. Everything goes through the installed Git, so the user's hooks, settings
 //! and sign-ins apply as they do in a terminal.
 
+mod outgoing;
+
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
@@ -8,6 +10,8 @@ use std::process::{Output, Stdio};
 use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 use tokio::process::Command;
+
+pub use outgoing::{Commit, Outgoing, commit_all, outgoing, push};
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,0 +1,126 @@
+//! Committing and pushing what was done in a folder, in the user's name only.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail, ensure};
+
+use crate::{done, run, text};
+
+/// Names that appear when an agent signs a commit as its author.
+const AGENTS: [&str; 8] =
+    ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
+
+/// What has not left the folder yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Outgoing {
+    /// Whether files differ from the last commit, new ones included.
+    pub uncommitted: bool,
+    /// Commits that are not on the server, the newest first.
+    pub commits: Vec<Commit>,
+    /// Where they would go. `None` without a branch or a server.
+    pub remote: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub id: String,
+    pub title: String,
+    /// Names an agent as its author or co-author, so it must not be pushed like this.
+    pub credits_agent: bool,
+}
+
+pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
+    let status = run(folder, ["status", "--porcelain=v1"]).await?;
+    let uncommitted = !status.stdout.is_empty();
+    done(status)?;
+    let Some(branch) = branch(folder).await? else {
+        return Ok(Outgoing { uncommitted, ..Outgoing::default() });
+    };
+    let format = "--format=%H%x1f%s%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e";
+    let log = match followed(folder).await? {
+        Some(upstream) => run(folder, ["log", format, &format!("{upstream}..HEAD")]).await?,
+        // Nothing of this branch is known to be on the server, only what other branches share with it.
+        None => run(folder, ["log", format, "HEAD", "--not", "--remotes"]).await?,
+    };
+    let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
+    done(log)?;
+    Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await? })
+}
+
+/// Commits everything that is not ignored. The user's hooks run, and Git names the user as the author.
+pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
+    let message = message.trim();
+    ensure!(!message.is_empty(), "a commit needs a message");
+    ensure!(!credits_agent(message), "the message names an agent as an author");
+    done(run(folder, ["add", "--all"]).await?)?;
+    done(run(folder, ["commit", "--quiet", "-m", message]).await?)
+}
+
+/// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
+pub async fn push(folder: &Path) -> Result<()> {
+    let branch = branch(folder).await?.context("no branch is checked out")?;
+    let outgoing = outgoing(folder).await?;
+    if let Some(commit) = outgoing.commits.iter().find(|it| it.credits_agent) {
+        bail!("the commit \"{}\" names an agent as an author", commit.title);
+    }
+    let remote = outgoing.remote.context("this repository has no server to push to")?;
+    if followed(folder).await?.is_some() {
+        return done(run(folder, ["push", "--quiet"]).await?);
+    }
+    let name = format!("refs/heads/{branch}:refs/heads/{branch}");
+    done(run(folder, ["push", "--quiet", "--set-upstream", &remote, &name]).await?)
+}
+
+async fn branch(folder: &Path) -> Result<Option<String>> {
+    let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
+    Ok(head.status.success().then(|| text(&head.stdout)))
+}
+
+/// The server's branch that this one follows, as far as it is known here.
+async fn followed(folder: &Path) -> Result<Option<String>> {
+    let found = run(folder, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)))
+}
+
+/// The same choice as Git's: what the user set, then `origin`, then the only one there is.
+async fn remote(folder: &Path, branch: &str) -> Result<Option<String>> {
+    for key in [
+        format!("branch.{branch}.pushRemote"),
+        "remote.pushDefault".into(),
+        format!("branch.{branch}.remote"),
+    ] {
+        let found = run(folder, ["config", "--get", &key]).await?;
+        if found.status.success() {
+            return Ok(Some(text(&found.stdout)));
+        }
+    }
+    let all = run(folder, ["remote"]).await?;
+    let all = text(&all.stdout);
+    let mut names = all.lines();
+    Ok(match (names.clone().find(|it| *it == "origin"), names.next(), names.next()) {
+        (Some(origin), ..) => Some(origin.into()),
+        (None, Some(only), None) => Some(only.into()),
+        _ => None,
+    })
+}
+
+fn commit(entry: &str) -> Option<Commit> {
+    let mut fields = entry.trim_start().splitn(5, '\x1f');
+    let (id, title) = (fields.next()?.to_owned(), fields.next()?.to_owned());
+    let people = [fields.next()?, fields.next()?];
+    let credits_agent = people.into_iter().any(names_agent) || credits_agent(fields.next()?);
+    Some(Commit { id, title, credits_agent })
+}
+
+fn names_agent(person: &str) -> bool {
+    let person = person.to_lowercase();
+    AGENTS.iter().any(|agent| person.contains(agent))
+}
+
+/// Whether a message ends with a line that names an agent as an author. Writing about one is fine.
+fn credits_agent(message: &str) -> bool {
+    message.lines().map(|line| line.trim().to_lowercase()).any(|line| {
+        line.strip_prefix("co-authored-by:").is_some_and(names_agent)
+            || (line.contains("generated with") && names_agent(&line))
+    })
+}

@@ -291,3 +291,40 @@ fn background_work_is_known_until_the_list_is_empty() {
     assert!(!tasks(json!([{ "task_id": "w", "ambient": true }, { "task_id": "r", "off_host": true }])));
     assert!(!tasks(json!([])));
 }
+
+#[test]
+fn a_turn_says_how_full_the_context_is() {
+    let mut run = Run::new();
+    let usage =
+        json!({ "input_tokens": 10, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 30 });
+    let message = json!({ "id": "a", "model": "opus", "usage": usage });
+    run.stream(json!({ "type": "message_start", "message": message }));
+    run.stream(json!({ "type": "message_delta", "usage": { "output_tokens": 5 } }));
+    let models = json!({ "haiku": { "contextWindow": 9 }, "opus[1m]": { "contextWindow": 1000 } });
+    let events = run.result(json!({ "modelUsage": models }));
+    assert_eq!(ended(&events).1.context, Some(Context { used: 245, size: Some(1000) }));
+}
+
+#[test]
+fn the_list_of_things_to_do_is_always_whole() {
+    let mut run = Run::new();
+    run.message("a");
+    let mut call = |name: &str, input: Value, said: &str| {
+        run.tool("c", name, &input);
+        run.tool_result("c", said.into(), false, Value::Null).output
+    };
+    let made = |id: u32| format!("Task #{id} created successfully: x");
+    call("TaskCreate", json!({ "subject": "Read" }), &made(1));
+    assert_eq!(call("TaskCreate", json!({ "subject": "Write" }), &made(2)), "- [ ] Read\n- [ ] Write");
+    let update = json!({ "taskId": "1", "status": "completed" });
+    assert_eq!(call("TaskUpdate", update, "Updated task #1 status"), "- [x] Read\n- [ ] Write");
+    let update = json!({ "taskId": "2", "status": "in_progress", "subject": "Write it" });
+    assert_eq!(call("TaskUpdate", update, "Updated task #2 status"), "- [x] Read\n- [~] Write it");
+    let update = json!({ "taskId": "1", "status": "deleted" });
+    assert_eq!(call("TaskUpdate", update, "Updated task #1 deleted"), "- [~] Write it");
+    // Made by an earlier process.
+    let update = json!({ "taskId": "9", "status": "completed" });
+    assert_eq!(call("TaskUpdate", update, "Updated task #9 status"), "Updated task #9 status");
+    let todos = json!({ "todos": [{ "content": "Test", "status": "pending", "activeForm": "Testing" }] });
+    assert_eq!(call("TodoWrite", todos, "ok"), "- [ ] Test");
+}

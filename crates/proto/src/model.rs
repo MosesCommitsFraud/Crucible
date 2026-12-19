@@ -129,6 +129,18 @@ pub struct Usage {
     /// What the API would charge, in US dollars. Unknown if the provider does not say.
     #[serde(default)]
     pub cost: Option<f64>,
+    /// How full the model's memory of the conversation was at the end.
+    #[serde(default)]
+    pub context: Option<Context>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Context {
+    /// In tokens.
+    pub used: u64,
+    /// How many fit, if the provider says so.
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 /// One message and everything the agent does about it.

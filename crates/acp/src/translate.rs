@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, ProviderEvent, SessionSpec};
 use crucible_proto::{
-    Answer, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Tool, ToolClass, ToolState, Usage,
+    Answer, Context, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Tool, ToolClass, ToolState, Usage,
 };
 use serde_json::{Value, json};
 
@@ -49,6 +49,7 @@ pub struct Translator {
     asks: HashMap<String, Ask>,
     /// What the session has cost, now and before this turn.
     cost: (f64, f64),
+    context: Option<Context>,
 }
 
 fn line(message: &Value) -> String {
@@ -75,6 +76,7 @@ impl Translator {
             plan: None,
             asks: HashMap::new(),
             cost: (0.0, 0.0),
+            context: None,
         }
     }
 
@@ -212,6 +214,7 @@ impl Translator {
             cache_read: used("cachedReadTokens"),
             cache_write: used("cachedWriteTokens"),
             cost: (cost > 0.0).then_some(cost),
+            context: self.context,
         };
         step.events.push(ProviderEvent::TurnEnded { how, usage: Some(usage) });
     }
@@ -247,6 +250,9 @@ impl Translator {
 
     fn update(&mut self, update: &Value, step: &mut Step) {
         if update["sessionUpdate"] == "usage_update" {
+            if let Some(used) = update["used"].as_u64() {
+                self.context = Some(Context { used, size: update["size"].as_u64().filter(|it| *it > 0) });
+            }
             if let Some(cost) =
                 update["cost"]["amount"].as_f64().filter(|_| update["cost"]["currency"] == "USD")
             {

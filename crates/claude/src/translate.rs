@@ -6,11 +6,12 @@ use std::path::PathBuf;
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, ProviderEvent};
 use crucible_proto::{
-    Answer, Choice, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass, ToolState,
-    Usage,
+    Answer, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass,
+    ToolState, Usage,
 };
 use serde_json::{Map, Value, json};
 
+use crate::todos::Todos;
 use crate::{protocol, tools};
 
 /// The id of the request every session starts with.
@@ -56,6 +57,10 @@ pub struct Translator {
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
     usage: Usage,
+    /// The model of the last answer, and how many tokens it read and wrote for it.
+    model: String,
+    context: u64,
+    todos: Todos,
     /// What the process has cost so far.
     cost: f64,
 }
@@ -171,9 +176,16 @@ impl Translator {
                     self.own_work = true;
                 }
                 self.blocks.clear();
-                self.streamed.insert(text(&event["message"]["id"]).to_owned());
+                let message = &event["message"];
+                self.streamed.insert(text(&message["id"]).to_owned());
+                let read = |key: &str| message["usage"][key].as_u64().unwrap_or(0);
+                self.context = read("input_tokens")
+                    + read("cache_read_input_tokens")
+                    + read("cache_creation_input_tokens");
+                self.model = text(&message["model"]).to_owned();
                 step.events.push(ProviderEvent::Working);
             }
+            "message_delta" => self.context += event["usage"]["output_tokens"].as_u64().unwrap_or(0),
             "content_block_start" => {
                 let content = &event["content_block"];
                 let block = match text(&content["type"]) {
@@ -298,6 +310,12 @@ impl Translator {
             let failed = block["is_error"] == true;
             tool.state = if failed { ToolState::Failed } else { ToolState::Done };
             tool.output = tools::output(&block["content"]);
+            if tool.class == ToolClass::Todo
+                && !failed
+                && let Some(list) = self.todos.after(&tool)
+            {
+                tool.output = list;
+            }
             // The structured result belongs to the line, so it is only clear whose it is if it is alone.
             if tool.class == ToolClass::Edit && !failed && blocks.len() == 1 {
                 tool.diff = tools::diff(&line["tool_use_result"], &tool.title);
@@ -344,6 +362,13 @@ impl Translator {
         self.usage.output += used("output_tokens");
         self.usage.cache_read += used("cache_read_input_tokens");
         self.usage.cache_write += used("cache_creation_input_tokens");
+        if self.context > 0 {
+            // A name may carry a variant, such as `[1m]`.
+            let of = |name: &str| name.split('[').next() == Some(self.model.as_str());
+            let mut models = line["modelUsage"].as_object().into_iter().flatten();
+            let size = models.find(|it| of(it.0)).and_then(|it| it.1["contextWindow"].as_u64());
+            self.usage.context = Some(Context { used: self.context, size: size.filter(|it| *it > 0) });
+        }
         // The reported cost adds up over the life of the process.
         if let Some(total) = line["total_cost_usd"].as_f64() {
             *self.usage.cost.get_or_insert(0.0) += (total - self.cost).max(0.0);

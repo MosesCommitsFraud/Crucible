@@ -318,6 +318,8 @@ texts! {
     back: "Zurück", "Back";
     appearance: "Darstellung", "Appearance";
     agents: "Agenten", "Agents";
+    version_newer: "Neuer als die Version, mit der Crucible geprüft ist", "Newer than the version Crucible was checked with";
+    version_older: "Älter als die Version, mit der Crucible geprüft ist", "Older than the version Crucible was checked with";
     agents_detail: "Die installierten Agenten und ihre Konten. Anmeldung und Modelle kommen von ihren eigenen Programmen.", "The installed agents and their accounts. Logins and models come from their own programs.";
     check_again: "Neu prüfen", "Check again";
     sign_in: "Anmelden", "Sign in";

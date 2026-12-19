@@ -672,6 +672,7 @@ fn overview(app: &mut App) {
         provider: id.into(),
         own: false,
         signs_in: id != "opencode",
+        unchecked: None,
         problem: None,
         capabilities: Capabilities {
             steer: true,
@@ -694,6 +695,7 @@ fn more_accounts(app: &mut App) {
     let first = app.accounts[1].clone();
     let problem = Some("Codex is not signed in".into());
     app.accounts[0].version = Some("3.0.14".into());
+    app.accounts[0].unchecked = Some(Unchecked { checked: "2.1.330".into(), newer: true });
     app.accounts
         .insert(2, Account { id: "codex-1".into(), name: "Arbeit".into(), own: true, problem, ..first });
 }

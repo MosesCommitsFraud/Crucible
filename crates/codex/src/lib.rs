@@ -107,6 +107,7 @@ fn undetected(installed: bool) -> Account {
         provider: "codex".into(),
         own: false,
         signs_in: installed,
+        unchecked: None,
         problem: (!installed).then(|| "Codex is not installed".into()),
         capabilities: Capabilities {
             steer: true,

@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured,
-    Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId,
-    ThreadState, Tidied, Time, Turn, TurnId,
+    Account, Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept,
+    Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace,
+    ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -721,7 +721,11 @@ impl Worker {
     }
 
     fn accounts(&self) -> Reply {
-        Reply::Accounts { accounts: self.providers.values().map(|provider| provider.account()).collect() }
+        let account = |it: &Arc<dyn Provider>| {
+            let account = it.account();
+            Account { unchecked: catalog::unchecked(&account), ..account }
+        };
+        Reply::Accounts { accounts: self.providers.values().map(account).collect() }
     }
 
     fn remove_account(&mut self, account: &str) -> Answered {

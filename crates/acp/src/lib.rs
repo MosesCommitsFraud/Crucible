@@ -86,6 +86,7 @@ fn undetected(installed: bool) -> Account {
         provider: "opencode".into(),
         own: false,
         signs_in: false,
+        unchecked: None,
         problem: (!installed).then(|| "OpenCode is not installed".into()),
         capabilities: Capabilities {
             steer: false,

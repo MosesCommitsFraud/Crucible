@@ -103,6 +103,7 @@ fn undetected(installed: bool) -> Account {
         provider: "claude".into(),
         own: false,
         signs_in: installed,
+        unchecked: None,
         problem: (!installed).then(|| "Claude Code is not installed".into()),
         capabilities: Capabilities {
             steer: true,

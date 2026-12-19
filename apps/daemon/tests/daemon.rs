@@ -924,6 +924,13 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
     watching.send(types("exit 0\r"));
     terminals(&mut app, <[_]>::is_empty).await;
 
+    // A removed project takes its own along.
+    soon(app.client.call(open(id, place))).await.unwrap();
+    terminals(&mut app, |it| it.len() == 1).await;
+    let TerminalPlace::Project { project } = place else { unreachable!() };
+    soon(app.client.run(Command::RemoveProject { project })).await.unwrap();
+    terminals(&mut app, <[_]>::is_empty).await;
+
     // The folder of this thread does not exist.
     let place = TerminalPlace::Thread { thread: app.thread };
     let refused = soon(app.client.call(open(id, place))).await.unwrap_err();

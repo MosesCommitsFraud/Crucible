@@ -70,6 +70,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let search = app.list.search.text.trim();
     let list = if search.is_empty() { overview(app, look) } else { results(app, search, look) };
     layer.extend(menu::thread_menu(app, look));
+    layer.extend(menu::project_menu(app, look));
     col()
         .child(
             row()
@@ -360,6 +361,12 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .child(spacer())
         .children(count)
         .child(
+            button(&icons::DOTS, look.texts.more, look, 24.0, 14.0)
+                .key("more")
+                .group_opacity(0.0, 1.0)
+                .on_press(move |app: &mut App, tx: &mut Tx| app.list.project_menu = Some((id, pressed(tx)))),
+        )
+        .child(
             button(&icons::PLUS, look.texts.new_thread, look, 24.0, 14.0)
                 .key("new")
                 .group_opacity(0.0, 1.0)
@@ -369,12 +376,18 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
             if !app.list.closed.remove(&id) {
                 app.list.closed.insert(id);
             }
-        });
+        })
+        .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     let threads = threads.into_iter().filter(|_| open).map(|it| thread(app, it, false, look));
     col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads)
 }
 
 /// `placed` adds the project, where the list does not say it.
+/// Where a menu opens. A key has no place, so it is next to the sidebar then.
+fn pressed(tx: &Tx) -> PointerPress {
+    tx.press_point().map_or(PointerPress { x: size::SIDEBAR, y: size::HEADER }, |it| it.window())
+}
+
 fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let theme = &look.theme;
     let id = thread.id;
@@ -415,10 +428,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     }
     actions = actions.child(act(&icons::DOTS, look.texts.more, "more").on_press(
         move |app: &mut App, tx: &mut Tx| {
-            // A key has no place, so the menu opens next to the sidebar.
-            let at =
-                tx.press_point().map_or(PointerPress { x: size::SIDEBAR, y: size::HEADER }, |it| it.window());
-            app.list.menu = Some((id, at));
+            app.list.menu = Some((id, pressed(tx)));
         },
     ));
     let state = row()

@@ -276,6 +276,11 @@ pub const SCENES: &[Scene] = &[
         let lost = [".env", "notes/entwurf.md", "src/log/rotate.rs"].map(str::to_owned).to_vec();
         app.unsaved = app.open.map(|thread| Unsaved { thread, lost });
     }),
+    ("project-menu", |app| {
+        overview(app);
+        let project = app.state.projects.keys().next().copied();
+        app.list.project_menu = project.map(|it| (it, PointerPress { x: 180.0, y: 112.0 }));
+    }),
     ("thread-menu", |app| {
         conversation(app, TurnState::Finished);
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));

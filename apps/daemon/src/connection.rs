@@ -11,7 +11,7 @@ use crucible_proto::hello::TERMINALS;
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
     Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reply, ServerMessage, Terminal,
-    TerminalData,
+    TerminalData, TerminalPlace,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
@@ -202,7 +202,7 @@ async fn read(
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {
                     // Their folder is gone.
-                    terminals.close_in(thread);
+                    terminals.close_in(TerminalPlace::Thread { thread });
                 }
                 removed
             }

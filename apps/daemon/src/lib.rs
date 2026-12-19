@@ -19,7 +19,7 @@ use anyhow::{Context, Result, bail};
 use crucible_agent::Provider;
 use crucible_client::Profile;
 use crucible_client::transport::Listener;
-use crucible_proto::{Event, ThreadState};
+use crucible_proto::{Event, TerminalPlace, ThreadState};
 use crucible_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
@@ -72,7 +72,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         engine::start(store, providers, home.profile.worktrees(), attachments.clone())?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let terminals = Terminals::new();
-    let closing = tokio::spawn(close_archived(engine.clone(), terminals.clone()));
+    let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
     let log = home.profile.log();
     let mut connections = JoinSet::new();
     let terminated = terminated();
@@ -113,14 +113,17 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     Ok(())
 }
 
-/// Nobody can reach the terminals of an archived thread any more.
-async fn close_archived(engine: Engine, terminals: Terminals) {
+/// Nobody can reach the terminals of an archived thread or of a removed project any more.
+async fn close_left(engine: Engine, terminals: Terminals) {
     loop {
         let Ok((_, mut stream)) = engine.subscribe(None).await else { return };
         loop {
             match stream.live.recv().await {
                 Ok((_, Event::Thread(thread))) if thread.state == ThreadState::Archived => {
-                    terminals.close_in(thread.id);
+                    terminals.close_in(TerminalPlace::Thread { thread: thread.id });
+                }
+                Ok((_, Event::ProjectRemoved(project))) => {
+                    terminals.close_in(TerminalPlace::Project { project });
                 }
                 Ok(_) => {}
                 Err(RecvError::Lagged(_)) => break,

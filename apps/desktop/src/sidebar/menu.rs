@@ -83,3 +83,30 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
     menu.build_overlay(&look.theme.kit, &mut layer);
     layer
 }
+
+/// The menu of the project it was opened on.
+pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    let mut layer = Vec::new();
+    let Some((id, at)) = app.list.project_menu else { return layer };
+    let Some(project) = app.state.projects.get(&id) else { return layer };
+    let root = project.root.clone();
+    context_menu("project-menu", el(), Some(at))
+        .label(texts.more)
+        .on_close(|app: &mut App| app.list.project_menu = None)
+        .item(MenuItem::new(texts.new_thread).key("new").on_select(move |app: &mut App| {
+            app.list.project_menu = None;
+            app.new_thread(Some(id));
+        }))
+        .item(MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {
+            app.list.project_menu = None;
+            let _ = tx.open_path(&root);
+        }))
+        .separator()
+        .item(MenuItem::new(texts.remove_project).key("remove").on_select(move |app: &mut App| {
+            app.list.project_menu = None;
+            app.remove_project(id);
+        }))
+        .build_overlay(&look.theme.kit, &mut layer);
+    layer
+}

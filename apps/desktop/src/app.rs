@@ -93,6 +93,7 @@ pub struct Sidebar {
     pub archived: bool,
     /// The thread whose menu is open, and where.
     pub menu: Option<(ThreadId, PointerPress)>,
+    pub project_menu: Option<(ProjectId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,
     pub notice: Option<Notice>,
 }
@@ -866,6 +867,11 @@ impl App {
 
     pub fn set_terms(&self, terms: Terms) {
         self.run(Command::SetTerms { terms });
+    }
+
+    /// Nothing in its folder changes. Only a project without threads can go.
+    pub fn remove_project(&self, project: ProjectId) {
+        self.run(Command::RemoveProject { project });
     }
 
     pub fn keep_builds(&self, project: ProjectId, keep: bool) {

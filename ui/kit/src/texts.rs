@@ -26,6 +26,8 @@ macro_rules! texts {
 texts! {
     new_thread: "Neuer Thread", "New thread";
     add_project: "Projekt hinzufügen", "Add project";
+    open_folder: "Ordner öffnen", "Open the folder";
+    remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";
     toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";

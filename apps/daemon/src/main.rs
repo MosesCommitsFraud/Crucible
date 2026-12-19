@@ -10,6 +10,7 @@ use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_claude::Claude;
 use crucible_client::Profile;
+use crucible_codex::Codex;
 use crucibled::{Home, Providers, logfile, serve};
 
 fn main() -> ExitCode {
@@ -37,7 +38,10 @@ async fn run() -> Result<()> {
 }
 
 fn providers() -> Providers {
-    let mut providers: Vec<Arc<dyn Provider>> = vec![Arc::new(Claude::detect(crucible_claude::find()))];
+    let mut providers: Vec<Arc<dyn Provider>> = vec![
+        Arc::new(Claude::detect(crucible_claude::find())),
+        Arc::new(Codex::detect(crucible_codex::find())),
+    ];
     if std::env::var_os("CRUCIBLE_SCRIPTED").is_some() {
         providers.push(Arc::new(Scripted));
     }

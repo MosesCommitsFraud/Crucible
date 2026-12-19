@@ -46,7 +46,7 @@ impl Chat {
             .unwrap_or_default()
     }
 
-    /// How full the model's memory was when that was last known. A running turn says it at its end.
+    /// How full the model's memory was when that was last known.
     pub fn context(&self) -> Option<Context> {
         let turns = &self.conversation.as_ref()?.1.turns;
         turns.iter().rev().find_map(|it| it.usage.as_ref()?.context)

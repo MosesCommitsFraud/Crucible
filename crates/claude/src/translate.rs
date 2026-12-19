@@ -62,6 +62,8 @@ pub struct Translator {
     /// The model of the last answer, and how many tokens it read and wrote for it.
     model: String,
     context: u64,
+    /// How much fits into which model, as the last result said.
+    size: Option<(String, u64)>,
     todos: Todos,
     /// What the process has cost so far.
     cost: f64,
@@ -199,7 +201,10 @@ impl Translator {
                 self.model = text(&message["model"]).to_owned();
                 step.events.push(ProviderEvent::Working);
             }
-            "message_delta" => self.context += event["usage"]["output_tokens"].as_u64().unwrap_or(0),
+            "message_delta" => {
+                self.context += event["usage"]["output_tokens"].as_u64().unwrap_or(0);
+                step.events.extend(self.full().map(ProviderEvent::Context));
+            }
             "content_block_start" => {
                 let content = &event["content_block"];
                 let block = match text(&content["type"]) {
@@ -373,6 +378,11 @@ impl Translator {
         });
     }
 
+    fn full(&self) -> Option<Context> {
+        let size = self.size.as_ref().filter(|it| it.0 == self.model).map(|it| it.1);
+        (self.context > 0).then_some(Context { used: self.context, size })
+    }
+
     fn count(&mut self, line: &Value) {
         let used = |key: &str| line["usage"][key].as_u64().unwrap_or(0);
         self.usage.input += used("input_tokens");
@@ -384,7 +394,8 @@ impl Translator {
             let of = |name: &str| name.split('[').next() == Some(self.model.as_str());
             let mut models = line["modelUsage"].as_object().into_iter().flatten();
             let size = models.find(|it| of(it.0)).and_then(|it| it.1["contextWindow"].as_u64());
-            self.usage.context = Some(Context { used: self.context, size: size.filter(|it| *it > 0) });
+            self.size = size.filter(|it| *it > 0).map(|it| (self.model.clone(), it));
+            self.usage.context = self.full();
         }
         // The reported cost adds up over the life of the process.
         if let Some(total) = line["total_cost_usd"].as_f64() {

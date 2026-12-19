@@ -332,6 +332,15 @@ fn a_turn_says_how_full_the_context_is() {
     let models = json!({ "haiku": { "contextWindow": 9 }, "opus[1m]": { "contextWindow": 1000 } });
     let events = run.result(json!({ "modelUsage": models }));
     assert_eq!(ended(&events).1.context, Some(Context { used: 245, size: Some(1000) }));
+
+    // From then on also while it runs, and with the size as long as the model is the same.
+    for (model, size) in [("opus", Some(1000)), ("haiku", None)] {
+        run.0.send("next", &"go on".into());
+        let message = json!({ "id": model, "model": model, "usage": { "input_tokens": 300 } });
+        run.stream(json!({ "type": "message_start", "message": message }));
+        let events = run.stream(json!({ "type": "message_delta", "usage": { "output_tokens": 7 } }));
+        assert_eq!(events, [ProviderEvent::Context(Context { used: 307, size })]);
+    }
 }
 
 #[test]

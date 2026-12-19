@@ -17,7 +17,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use crate::app::{App, Connection, Notice, clock};
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
-use crate::settings::{Brightness, Settings};
+use crate::settings::{Brightness, Page, Settings};
 use crate::{demo, window};
 
 const SIZE: (f32, f32) = (1280.0, 820.0);
@@ -621,6 +621,32 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_build_folder_is_deleted_only_after_asking() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().join("target");
+        std::fs::create_dir_all(target.join("debug")).unwrap();
+        std::fs::write(target.join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+        std::fs::write(target.join(".rustc_info.json"), "{}").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.show_page(Page::Storage);
+        window.until(|app| app.storage.folders.as_ref().is_some_and(|it| it.len() == 1));
+        // The user builds in the project's folder too, so it is not suggested.
+        assert!(window.rt.state.storage.chosen.is_empty());
+        window.click("/choose");
+        assert_eq!(window.rt.state.storage.chosen.len(), 1);
+        window.click("/head/delete");
+        window.rt.settle_all();
+        window.frame();
+        assert!(target.exists());
+        window.click("/buttons/act");
+        window.until(|app| app.storage.folders.as_ref().is_some_and(Vec::is_empty));
+        assert!(!target.exists() && folder.path().exists());
+        assert_eq!(window.rt.state.problem, None);
+    });
 }
 
 #[test]

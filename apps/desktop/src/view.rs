@@ -9,7 +9,7 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
-use crate::{commit, composer, info, palette, restore, settings, sidebar, worktree};
+use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, worktree};
 
 const CHAT: Access<App> = Access {
     read: |app| &app.chat,
@@ -68,6 +68,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     palette::palette(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
+    storage::dialog(app, &look, &mut layer);
     let window = row()
         .key("window")
         .w_full()

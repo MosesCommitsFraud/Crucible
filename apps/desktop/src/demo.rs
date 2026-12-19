@@ -148,6 +148,17 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Agents);
     }),
+    ("storage", |app| {
+        overview(app);
+        app.page = Some(Page::Storage);
+        build_folders(app);
+    }),
+    ("storage-delete", |app| {
+        overview(app);
+        app.page = Some(Page::Storage);
+        build_folders(app);
+        app.storage.asking = true;
+    }),
     ("commit", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
@@ -176,6 +187,44 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+fn build_folders(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").clone();
+    let threads = app.state.threads.values_mut().filter(|it| it.project == Some(project.id));
+    let mut folders = Vec::new();
+    for (index, thread) in threads.enumerate() {
+        thread.branch = Some(format!("crucible/{index}"));
+        let owner = format!("/data/worktrees/crucible-{index}");
+        folders.push(BuildFolder {
+            path: format!("{owner}/target"),
+            owner,
+            project: Some(project.id),
+            threads: vec![thread.id],
+            bytes: 31_400_000_000 / (index as u64 + 1),
+            used: Some(NOW - MINUTE * 700 * (index as Time + 1)),
+            kept: (index == 1).then(|| "a build is running".into()),
+        });
+    }
+    folders.push(BuildFolder {
+        path: format!("{}/target", project.root),
+        owner: project.root,
+        project: Some(project.id),
+        threads: Vec::new(),
+        bytes: 6_200_000_000,
+        used: Some(NOW - MINUTE * 5),
+        kept: None,
+    });
+    folders.push(BuildFolder {
+        path: "/data/worktrees/website-1f2e3d4c/target".into(),
+        owner: "/data/worktrees/website-1f2e3d4c".into(),
+        project: None,
+        threads: Vec::new(),
+        bytes: 840_000_000,
+        used: Some(NOW - MINUTE * 60 * 24 * 40),
+        kept: None,
+    });
+    app.hear(News::Storage(Ok(folders)));
+}
 
 fn outgoing(signed: bool) -> Outgoing {
     let commit = |title: &str, credits_agent| Commit { id: title.into(), title: title.into(), credits_agent };

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::overview::Grouping;
+use crate::storage;
 
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
@@ -88,15 +89,17 @@ pub enum Page {
     #[default]
     Appearance,
     Agents,
+    Storage,
 }
 
 impl Page {
-    const ALL: [Self; 2] = [Self::Appearance, Self::Agents];
+    const ALL: [Self; 3] = [Self::Appearance, Self::Agents, Self::Storage];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
             Self::Agents => texts.agents,
+            Self::Storage => texts.storage,
         }
     }
 }
@@ -104,6 +107,13 @@ impl Page {
 impl App {
     pub fn toggle_settings(&mut self) {
         self.page = if self.page.is_some() { None } else { Some(Page::default()) };
+    }
+
+    pub fn show_page(&mut self, page: Page) {
+        self.page = Some(page);
+        if page == Page::Storage {
+            self.measure_storage();
+        }
     }
 }
 
@@ -113,7 +123,7 @@ pub fn navigation(page: Page, look: &Look) -> El {
     let pages = Page::ALL.into_iter().map(|it| {
         crate::sidebar::entry(it.name(look.texts), it == page, look)
             .key(format!("{it:?}"))
-            .on_press(move |app: &mut App| app.page = Some(it))
+            .on_press(move |app: &mut App| app.show_page(it))
     });
     col()
         .child(back.key("back").on_press(|app: &mut App| app.page = None))
@@ -125,6 +135,7 @@ pub fn page(app: &App, page: Page, look: &Look) -> El {
     let rows = match page {
         Page::Appearance => appearance(app, look),
         Page::Agents => app.accounts.iter().map(|it| agent(it, look)).collect(),
+        Page::Storage => storage::page(app, look),
     };
     let content = col()
         .key("content")

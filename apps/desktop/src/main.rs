@@ -16,6 +16,7 @@ mod picker;
 mod restore;
 mod settings;
 mod sidebar;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod view;

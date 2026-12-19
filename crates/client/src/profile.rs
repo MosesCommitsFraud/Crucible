@@ -38,6 +38,11 @@ impl Profile {
         self.data.join("worktrees")
     }
 
+    /// Where threads without a project work.
+    pub fn folders(&self) -> PathBuf {
+        self.data.join("folders")
+    }
+
     /// Images that messages have.
     pub fn attachments(&self) -> PathBuf {
         self.data.join("attachments")

@@ -158,6 +158,8 @@ texts! {
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
 
+    without_project: "Ohne Projekt", "No project";
+    project: "Projekt", "Project";
     first_project: "Füge zuerst ein Projekt hinzu, in dem der Agent arbeiten darf.", "Add a project first, where the agent may work.";
     choose_project: "Wähle links mit + ein Projekt für den neuen Thread.", "Choose a project for the new thread with + on the left.";
     trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";

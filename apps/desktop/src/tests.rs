@@ -1629,6 +1629,29 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 }
 
 #[test]
+fn a_thread_without_a_project_gets_an_empty_folder() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.click("/place-trigger");
+        window.settle();
+        window.click("/place-option-free");
+        window.settle();
+        assert!(window.rt.state.free);
+        window.send("say done");
+        window.until(|app| {
+            app.state.turns.get(&app.open.unwrap()).is_some_and(|it| !it.state.is_active())
+                && app.thread().is_some()
+        });
+        let thread = window.rt.state.thread().unwrap();
+        let folder = PathBuf::from(&thread.workdir);
+        assert!(thread.project.is_none() && folder.starts_with(profile.folders()));
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+        let listed = |it: &ElementInfo| it.path.contains("/projects/free/");
+        assert!(window.rt.elements().iter().any(listed));
+    });
+}
+
+#[test]
 fn projects_are_cloned_and_made_from_the_window() {
     with_daemon(|profile| {
         let dir = tempfile::tempdir().unwrap();

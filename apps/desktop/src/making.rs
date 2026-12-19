@@ -86,7 +86,7 @@ impl App {
         self.clones.retain(|it| it.project != project);
         match result {
             // Whoever works in a thread by now stays there.
-            Ok(()) if self.open.is_none() => self.project = Some(project),
+            Ok(()) if self.open.is_none() => self.choose_project(Some(project)),
             Ok(()) => {}
             Err(problem) if problem.reason == Some(Reason::Stopped) => {}
             Err(problem) => self.problem = Some(problem),

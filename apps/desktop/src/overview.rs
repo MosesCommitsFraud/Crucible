@@ -88,6 +88,13 @@ pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
     threads
 }
 
+/// Also those whose project is not in the list any more.
+pub fn without_project(app: &App) -> Vec<&Thread> {
+    let mut threads = threads(app, Shelf::Active);
+    threads.retain(|it| project(app, it).is_none());
+    threads
+}
+
 /// What needs the user, what works and what rests.
 pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
     let mut groups = [Vec::new(), Vec::new(), Vec::new()];

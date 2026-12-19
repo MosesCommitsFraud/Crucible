@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
@@ -399,6 +400,8 @@ struct Worker {
     started: Time,
     /// The folder for the threads' own worktrees.
     worktrees: PathBuf,
+    /// The one for threads without a project.
+    folders: PathBuf,
     attachments: Attachments,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
@@ -430,7 +433,7 @@ fn internal(error: &StoreError) -> Failure {
 pub fn start(
     store: Store,
     providers: Providers,
-    worktrees: PathBuf,
+    profile: &Profile,
     attachments: Attachments,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
@@ -445,7 +448,8 @@ pub fn start(
         live,
         inbox: sender.clone(),
         started: now(),
-        worktrees,
+        worktrees: profile.worktrees(),
+        folders: profile.folders(),
         attachments,
         placing: Arc::default(),
         preparing: HashMap::new(),
@@ -596,7 +600,8 @@ impl Worker {
         Ok(Reply::Accepted { seq })
     }
 
-    /// Chooses the folder of a thread that gets its own worktree. It is made once there is work for it.
+    /// Chooses the folder of a thread that gets its own worktree, which is made once there is work for it, or
+    /// of one without a project.
     fn place(&self, mut command: Command) -> Result<Command, Failure> {
         if let Command::CreateThread { id, project, workdir, branch: Some(_), .. } = &mut command {
             let Some(project) = project.and_then(|it| self.state.projects.get(&it)) else {
@@ -606,6 +611,14 @@ impl Worker {
             // The end of an id is random, its start is the time.
             let id = id.to_string();
             let folder = self.worktrees.join(format!("{name}-{}", &id[id.len() - 8..]));
+            *workdir = folder.to_string_lossy().into_owned();
+        } else if let Command::CreateThread { id, project: None, workdir, .. } = &mut command
+            && workdir.is_empty()
+        {
+            let folder = self.folders.join(id.to_string());
+            std::fs::create_dir_all(&folder).map_err(|error| {
+                Failure::new(FailureKind::Internal, format!("could not make a folder: {error}"))
+            })?;
             *workdir = folder.to_string_lossy().into_owned();
         }
         Ok(command)

@@ -194,9 +194,9 @@ fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let missing = if app.connection != Connection::Connected {
         None
-    } else if app.state.projects.is_empty() {
+    } else if app.state.projects.is_empty() && !app.free {
         Some(texts.first_project)
-    } else if app.project().is_none() {
+    } else if app.project().is_none() && !app.free {
         Some(texts.choose_project)
     } else if app.account().is_none() {
         Some(app.accounts.iter().find_map(|it| it.problem.as_deref()).unwrap_or(texts.no_agent))

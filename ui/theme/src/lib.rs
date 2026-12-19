@@ -132,6 +132,8 @@ pub struct Theme {
     pub code: Color,
     /// Behind the user's messages and code within text.
     pub raised: Color,
+    /// The line of a menu or of a list on the field that the keyboard or the pointer is on.
+    pub pointed: Color,
     /// Groups of rows, and what opens inside the conversation.
     pub panel: Color,
     /// Where something is written.
@@ -227,6 +229,7 @@ impl Theme {
             line,
             code: surface,
             raised: on_card(if dark { 0.09 } else { 0.06 }),
+            pointed: on_card(if dark { 0.17 } else { 0.07 }),
             panel: on_card(if dark { 0.045 } else { 0.025 }),
             field: on_card(if dark { 0.115 } else { 0.035 }),
             primary: p.primary.color(),

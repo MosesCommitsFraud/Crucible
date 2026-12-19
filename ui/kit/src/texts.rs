@@ -68,7 +68,11 @@ texts! {
     toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";
     no_threads: "Noch keine Threads", "No threads yet";
     search: "Suchen", "Search";
-    palette: "Threads und Aktionen suchen", "Search threads and actions";
+    palette: "Threads, Projekte und Aktionen suchen", "Search threads, projects and actions";
+    everything: "Alle", "All";
+    change_effort: "Aufwand wechseln", "Change the effort";
+    key_ctrl: "Strg", "Ctrl";
+    key_shift: "Umschalt", "Shift";
     threads: "Threads", "Threads";
     actions: "Aktionen", "Actions";
     in_threads: "In Gesprächen", "In conversations";

@@ -163,6 +163,15 @@ impl Chat {
         self.arrange();
     }
 
+    /// What the agent said last, unless it is still at it.
+    pub fn answer(&self) -> Option<String> {
+        let said = |it: &Item| match &it.kind {
+            ItemKind::Text { text } => Some(text.clone()),
+            _ => None,
+        };
+        self.items().iter().rev().find_map(said).filter(|_| !self.working())
+    }
+
     /// Shows everything there is, for stills.
     pub fn open_all(&mut self) {
         let Some((_, conversation)) = &self.conversation else { return };

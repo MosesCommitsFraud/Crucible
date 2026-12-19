@@ -1,12 +1,13 @@
 //! One list for every thread and everything the window can do, searched by typing.
 
-use crucible_kit::{Look, Texts};
-use crucible_proto::{ThreadId, ThreadState};
+use crucible_kit::{Look, Texts, keycaps};
+use crucible_proto::{ProjectId, ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
-use rune::{El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune::{El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
+use crate::emblem::emblem;
 use crate::making::Kind;
 use crate::overview;
 use crate::picker::title;
@@ -23,6 +24,7 @@ const RECENT: usize = 6;
 #[derive(Default)]
 pub struct Palette {
     pub search: TextEdit,
+    pub tab: Tab,
     /// The line the arrow keys are on, and what was searched for then. Another search starts at the top.
     line: usize,
     searched: String,
@@ -34,16 +36,64 @@ impl Palette {
     }
 }
 
+/// What the list is limited to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Tab {
+    #[default]
+    All,
+    Threads,
+    Projects,
+    Actions,
+}
+
+impl Tab {
+    const ALL: [Self; 4] = [Self::All, Self::Threads, Self::Projects, Self::Actions];
+
+    fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::All => texts.everything,
+            Self::Threads => texts.threads,
+            Self::Projects => texts.projects,
+            Self::Actions => texts.actions,
+        }
+    }
+
+    /// The next one, or the one before, around the ends.
+    fn beside(self, back: bool) -> Self {
+        let at = Self::ALL.iter().position(|it| *it == self).unwrap_or(0);
+        Self::ALL[(at + if back { Self::ALL.len() - 1 } else { 1 }) % Self::ALL.len()]
+    }
+
+    fn has(self, entry: Entry) -> bool {
+        self == Self::All || self == entry.tab()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Entry {
     Thread(ThreadId),
+    Place(ProjectId),
     /// One of the project's, by its place.
     Project(usize),
     Action(Action),
 }
 
+impl Entry {
+    fn tab(self) -> Tab {
+        match self {
+            Self::Thread(_) => Tab::Threads,
+            Self::Place(_) => Tab::Projects,
+            Self::Project(_) | Self::Action(_) => Tab::Actions,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
+    CopyAnswer,
+    Rename,
+    Model,
+    Effort,
     NewThread,
     AddProject,
     CloneProject,
@@ -73,7 +123,7 @@ impl App {
 
     fn palette_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(palette) = &self.palette else { return false };
-        let (line, last) = (palette.at(), entries(self, &palette.search.text).len().saturating_sub(1));
+        let (line, last) = (palette.at(), entries(self, palette).len().saturating_sub(1));
         match key.key {
             Key::Escape => self.palette = None,
             Key::Up | Key::Down => {
@@ -85,20 +135,37 @@ impl App {
                 tx.scroll_into_view(line_key(line));
             }
             Key::Enter => self.follow(line, tx),
+            Key::Tab => self.limit_palette(palette.tab.beside(key.mods.shift)),
             _ => return false,
         }
         true
     }
 
+    fn limit_palette(&mut self, tab: Tab) {
+        if let Some(palette) = &mut self.palette {
+            palette.tab = tab;
+            palette.line = 0;
+        }
+    }
+
     fn follow(&mut self, line: usize, tx: &mut Tx) {
         let Some(palette) = self.palette.take() else { return };
-        let Some(entry) = entries(self, &palette.search.text).get(line).copied() else {
+        let Some(entry) = entries(self, &palette).get(line).copied() else {
             self.palette = Some(palette);
             return;
         };
         match (entry, self.open) {
             (Entry::Thread(thread), _) => self.open(thread),
+            (Entry::Place(project), _) => self.new_thread(Some(project)),
             (Entry::Project(index), _) => self.run_action(index, tx),
+            (Entry::Action(Action::CopyAnswer), _) => {
+                if let Some(answer) = self.chat.answer() {
+                    tx.copy(answer);
+                }
+            }
+            (Entry::Action(Action::Model), _) => self.pick(tx),
+            (Entry::Action(Action::Effort), _) => self.efforts.open(),
+            (Entry::Action(Action::Rename), Some(thread)) => self.rename_in_sidebar(thread, tx),
             (Entry::Action(Action::NewThread), _) => self.new_thread(None),
             (Entry::Action(Action::AddProject), _) => pick_project(tx),
             (Entry::Action(Action::CloneProject), _) => self.make_project(Kind::Clone, tx),
@@ -120,15 +187,18 @@ impl App {
     }
 }
 
-/// Threads first, then what can be done now.
-fn entries(app: &App, search: &str) -> Vec<Entry> {
+/// Threads first, then projects, then what can be done now.
+fn entries(app: &App, palette: &Palette) -> Vec<Entry> {
+    let (search, tab) = (palette.search.text.as_str(), palette.tab);
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
     let mut threads = overview::found(app, search);
     if words.is_empty() {
         // The open one needs no way to it.
         threads.retain(|it| it.state != ThreadState::Archived && Some(it.id) != app.open);
         threads.sort_by_key(|it| std::cmp::Reverse(it.updated));
-        threads.truncate(RECENT);
+        if tab == Tab::All {
+            threads.truncate(RECENT);
+        }
     }
     let actions = actions(app).into_iter().filter(|it| {
         // Found by its name in either language, whichever one the window speaks.
@@ -142,25 +212,22 @@ fn entries(app: &App, search: &str) -> Vec<Entry> {
         words.iter().all(|word| name.contains(word))
     });
     let own = own.map(|(index, _)| Entry::Project(index));
-    threads.iter().map(|it| Entry::Thread(it.id)).chain(own).chain(actions.map(Entry::Action)).collect()
+    let places = overview::projects(app).into_iter().filter(|it| {
+        let name = it.name.to_lowercase();
+        words.iter().all(|word| name.contains(word))
+    });
+    let places = places.map(|it| Entry::Place(it.id));
+    let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(own);
+    found.chain(actions.map(Entry::Action)).filter(|it| tab.has(*it)).collect()
 }
 
 fn actions(app: &App) -> Vec<Action> {
-    let mut actions = vec![
-        Action::NewThread,
-        Action::AddProject,
-        Action::CloneProject,
-        Action::CreateProject,
-        Action::ToggleSidebar,
-        Action::Settings,
-    ];
+    let mut actions = vec![Action::NewThread];
     if let Some(thread) = app.thread() {
-        actions.extend([
-            Action::ToggleReview,
-            Action::ToggleFiles,
-            Action::FindContents,
-            Action::ToggleTerminal,
-        ]);
+        if app.chat.answer().is_some() {
+            actions.push(Action::CopyAnswer);
+        }
+        actions.push(Action::Rename);
         // A working thread can only be stopped, not put away.
         if app.state.active_turn(thread.id).is_some() {
             actions.extend([Action::Stop, Action::Pin]);
@@ -177,13 +244,36 @@ fn actions(app: &App) -> Vec<Action> {
                 actions.push(Action::RemoveWorktree);
             }
         }
+        actions.extend([
+            Action::ToggleReview,
+            Action::ToggleFiles,
+            Action::FindContents,
+            Action::ToggleTerminal,
+        ]);
     }
+    if app.account().is_some_and(|it| !it.models.is_empty()) {
+        actions.push(Action::Model);
+    }
+    if app.account().is_some_and(|it| !it.capabilities.efforts.is_empty()) {
+        actions.push(Action::Effort);
+    }
+    actions.extend([
+        Action::AddProject,
+        Action::CloneProject,
+        Action::CreateProject,
+        Action::ToggleSidebar,
+        Action::Settings,
+    ]);
     actions
 }
 
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
+        Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
+        Action::Rename => (&icons::PENCIL, texts.rename),
+        Action::Model => (&icons::ROBOT, texts.slash_model_detail),
+        Action::Effort => (&icons::BRAIN, texts.change_effort),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
         Action::CloneProject => (&icons::GIT_BRANCH, texts.clone_project),
         Action::CreateProject => (&icons::FOLDER_PLUS, texts.create_project),
@@ -257,15 +347,35 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
         .child(icon(&icons::SEARCH, size::ICON).color(theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
 
-    let entries = entries(app, &palette.search.text);
+    let tabs =
+        row().key("tabs").w_full().px(10.0).pb(6.0).gap(4.0).role("tablist").children(Tab::ALL.map(|it| {
+            let (name, shown) = (it.name(texts), palette.tab == it);
+            let pill = row()
+                .key(format!("{it:?}"))
+                .h(26.0)
+                .px(10.0)
+                .center_y()
+                .radius(13.0)
+                .cursor(rune::Cursor::Pointer)
+                .role("tab")
+                .label(name)
+                .a11y_selected(shown)
+                .child(text(name).font(font::SMALL_MEDIUM).color(if shown {
+                    theme.text
+                } else {
+                    theme.muted
+                }))
+                .on_press(move |app: &mut App| app.limit_palette(it));
+            if shown { pill.fill(theme.pointed) } else { pill.hover_fill(theme.pointed) }
+        }));
+
+    let entries = entries(app, palette);
     let mut lines = Vec::new();
-    let mut in_actions = None;
+    let mut above = None;
     for (line, entry) in entries.iter().enumerate() {
-        let action = !matches!(entry, Entry::Thread(_));
-        if in_actions != Some(action) {
-            in_actions = Some(action);
-            let (name, key) = if action { (texts.actions, "actions") } else { (texts.threads, "threads") };
-            lines.push(title(name, look).key(key));
+        // A single kind needs no name above it.
+        if palette.tab == Tab::All && above.replace(entry.tab()) != Some(entry.tab()) {
+            lines.push(title(entry.tab().name(texts), look).key(format!("{:?}", entry.tab())));
         }
         lines.extend(self::line(app, *entry, palette.at() == line, look).map(|it| {
             it.key(line_key(line)).on_press(move |app: &mut App, tx: &mut Tx| app.follow(line, tx))
@@ -283,24 +393,33 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
         .gap(1.0)
         .scroll(ScrollSpec::default())
         .children(lines);
-    col().key("body").w_full().h(HEIGHT).child(search).child(list)
+    col().key("body").w_full().h(HEIGHT).child(search).child(tabs).child(list)
 }
 
 fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
     let theme = &look.theme;
-    let (glyph, name, detail) = match entry {
+    let sign = |glyph| icon(glyph, size::ICON).color(theme.muted).a11y_hidden();
+    let mut keys = None;
+    let (sign, name, detail) = match entry {
         Entry::Thread(thread) => {
             let thread = app.state.threads.get(&thread)?;
             let name = if thread.title.is_empty() { look.texts.new_thread } else { &thread.title };
-            (&icons::MESSAGE, name, overview::project(app, thread).map(|it| it.name.clone()))
+            let project = overview::project(app, thread);
+            let sign = project.map_or_else(|| sign(&icons::MESSAGE), |it| emblem(app, it, look, size::ICON));
+            (sign, name, project.map(|it| it.name.clone()))
+        }
+        Entry::Place(project) => {
+            let project = app.state.projects.get(&project)?;
+            (emblem(app, project, look, size::ICON), project.name.as_str(), None)
         }
         Entry::Project(index) => {
             let action = app.actions().get(index)?;
-            (&icons::TERMINAL_2, action.name.as_str(), Some(action.command.clone()))
+            (sign(&icons::TERMINAL_2), action.name.as_str(), Some(action.command.clone()))
         }
         Entry::Action(action) => {
             let (glyph, name) = describe(action, app, look.texts);
-            (glyph, name, shortcut(action).and_then(|it| app.shortcuts.label(it)))
+            keys = shortcut(action).and_then(|it| app.shortcuts.keycaps(it, look.texts));
+            (sign(glyph), name, None)
         }
     };
     let line = row()
@@ -310,15 +429,17 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         .gap(10.0)
         .center_y()
         .radius(6.0)
-        .hover(theme.raised)
+        .hover(theme.pointed)
         .cursor(rune::Cursor::Pointer)
         .role("option")
         .label(name)
         .a11y_selected(pointed)
-        .child(icon(glyph, size::ICON).color(theme.muted).a11y_hidden())
+        .child(sign)
         .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).truncate().shrink())
+        .child(spacer())
         .children(
             detail.map(|it| text(it).key("detail").font(font::SMALL).color(theme.muted).truncate().shrink()),
-        );
-    Some(if pointed { line.fill(theme.raised) } else { line })
+        )
+        .children(keys.map(|it| keycaps(look, &it).key("keys")));
+    Some(if pointed { line.fill(theme.pointed) } else { line })
 }

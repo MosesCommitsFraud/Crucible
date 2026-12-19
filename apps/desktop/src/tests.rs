@@ -978,6 +978,47 @@ fn the_palette_opens_threads_and_runs_actions() {
 }
 
 #[test]
+fn the_palette_is_limited_by_its_tabs() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.rt.use_clipboard(&clipboard);
+    let open = |window: &mut Window| {
+        window.command('k');
+        window.settle();
+    };
+    open(&mut window);
+    assert!(window.shows("Kontaktformular") && window.shows(texts().new_thread));
+
+    // Tab leads from everything to the threads and on to the projects.
+    window.press(Key::Tab);
+    window.settle();
+    assert!(window.shows("Kontaktformular") && !window.shows(texts().slash_model_detail));
+    window.press(Key::Tab);
+    window.press(Key::Text("website".into()));
+    window.press(Key::Enter);
+    let website = window.rt.state.project().unwrap();
+    assert_eq!(window.rt.state.state.projects[&website].name, "website");
+    assert!(window.rt.state.open.is_none() && window.rt.state.palette.is_none());
+
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.rt.use_clipboard(&clipboard);
+    for (name, done) in [("antwort kopieren", "copied"), ("umbenennen", "renaming"), ("modell", "picking")] {
+        open(&mut window);
+        window.click("/tabs/Actions");
+        window.press(Key::Text(name.into()));
+        window.press(Key::Enter);
+        window.settle();
+        let app = &window.rt.state;
+        let happened = match done {
+            "copied" => clipboard.text().is_some_and(|it| it.starts_with("Behoben.")),
+            "renaming" => app.list.renaming.as_ref().map(|it| it.0) == app.open,
+            _ => app.picker.is_some(),
+        };
+        assert!(happened, "{name}");
+    }
+}
+
+#[test]
 fn branches_are_named_after_the_message() {
     let name = |message: &str| {
         let id = ThreadId::new();

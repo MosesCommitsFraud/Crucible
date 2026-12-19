@@ -338,6 +338,13 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("palette-actions", |app| {
+        conversation(app, TurnState::Finished);
+        app.toggle_palette(&mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.tab = crate::palette::Tab::Actions;
+        }
+    }),
     ("next-step", |app| {
         conversation(app, TurnState::Finished);
         app.leaving = Some(Leaving { found: outgoing(true), ..Leaving::default() });

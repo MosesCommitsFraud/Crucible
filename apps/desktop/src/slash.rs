@@ -2,8 +2,8 @@
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::{COMPACT, Command, Delivery, ProjectId, Skill};
-use crucible_theme::{font, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, spacer, text};
 
 use crate::app::App;
 
@@ -58,6 +58,17 @@ impl Offer {
             Self::Compact => texts.slash_compact,
         };
         format!("/{name}")
+    }
+
+    fn sign(self) -> &'static Icon {
+        match self {
+            Self::Skill(_) => &icons::BOLT,
+            Self::Model => &icons::ROBOT,
+            Self::Effort => &icons::BRAIN,
+            Self::Mode => &icons::SHIELD,
+            Self::Worktree => &icons::ARROWS_EXCHANGE,
+            Self::Compact => &icons::LIST_DETAILS,
+        }
     }
 
     fn detail(self, app: &App, texts: &Texts) -> String {
@@ -197,12 +208,14 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .gap(10.0)
             .center_y()
             .radius(6.0)
-            .hover(theme.raised)
+            .hover(theme.pointed)
             .cursor(Cursor::Pointer)
             .role("option")
             .label(name.clone())
             .a11y_selected(index == pointed)
+            .child(icon(offer.sign(), size::ICON).key("sign").color(theme.muted).a11y_hidden())
             .child(text(name).key("name").font(font::UI).color(theme.text).truncate())
+            .child(spacer())
             .child(
                 text(offer.detail(app, texts))
                     .key("detail")
@@ -212,7 +225,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
                     .shrink(),
             )
             .on_press(move |app: &mut App, tx: &mut Tx| app.take_offer(offer, tx));
-        if index == pointed { line.fill(theme.raised) } else { line }
+        if index == pointed { line.fill(theme.pointed) } else { line }
     });
     let lines = col()
         .key("lines")

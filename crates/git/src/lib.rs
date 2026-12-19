@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 use tokio::process::Command;
 
@@ -224,6 +224,37 @@ pub async fn checkpoint(folder: &Path, name: &str) -> Result<()> {
     let parents: Vec<&str> = [Some(commit.as_str()), staged.as_deref()].into_iter().flatten().collect();
     let files = keep(scratch.run(&["write-tree"]).await?, &parents).await?;
     done(run(folder, ["update-ref", name, &files]).await?)
+}
+
+/// Makes the files in `folder`, which must be a whole worktree, what they were at the checkpoint `name`. How they
+/// look now is kept under `before` first. What is checked out stays, so commits made since then are not lost: the
+/// files just differ from them. Ignored files stay too, and repositories inside this one.
+///
+/// Git refuses, and changes nothing, if a file changes after it was kept.
+pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
+    checkpoint(folder, before).await?;
+    let staged = async |name: &str| {
+        let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
+        anyhow::Ok(found.status.success().then(|| text(&found.stdout)))
+    };
+    ensure!(staged(before).await?.is_some(), "finish or abort the merge in this folder first");
+    let scratch = Scratch::new(folder).await?;
+    scratch.add().await?;
+    // Git would replace ignored files without a word, and no checkpoint has them.
+    let added = ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", before, name, "--"];
+    let added = scratch.run(&added).await?;
+    let paths = String::from_utf8_lossy(&added.stdout).into_owned();
+    done(added)?;
+    for path in paths.split('\0').filter(|it| !it.is_empty()) {
+        ensure!(folder.join(path).symlink_metadata().is_err(), "{path} is ignored now and would be replaced");
+    }
+    done(scratch.run(&["read-tree", "-m", "-u", before, name]).await?)?;
+    if let Some(index) = staged(name).await? {
+        done(run(folder, ["read-tree", &index]).await?)?;
+        // Says which files differ, which is no failure.
+        run(folder, ["update-index", "-q", "--refresh"]).await?;
+    }
+    Ok(())
 }
 
 /// Whether a reference exists.

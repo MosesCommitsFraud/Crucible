@@ -198,3 +198,69 @@ async fn a_checkpoint_keeps_the_files_and_touches_nothing() {
     assert_eq!(say(root, &["count-objects"]).await, objects);
     assert!(known(root, "refs/crucible/b").await.unwrap() && !known(root, "refs/crucible/c").await.unwrap());
 }
+
+#[tokio::test]
+async fn files_go_back_to_a_checkpoint_and_forth_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+    let write = |name: &str, content: &str| std::fs::write(root.join(name), content).unwrap();
+    write(".gitignore", ".env\n");
+    write("file", "staged");
+    say(root, &["add", "file"]).await;
+    write("file", "two");
+    write("gone", "still here");
+    checkpoint(root, "refs/crucible/a").await.unwrap();
+
+    write("file", "three");
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "second"]).await;
+    let head = say(root, &["rev-parse", "HEAD"]).await;
+    std::fs::remove_file(root.join("gone")).unwrap();
+    std::fs::create_dir(root.join("folder")).unwrap();
+    write("folder/new", "new");
+    write(".env", "secret");
+    restore(root, "refs/crucible/a", "refs/crucible/b").await.unwrap();
+    assert_eq!(read("file").as_deref(), Some("two"));
+    assert_eq!(read("gone").as_deref(), Some("still here"));
+    assert_eq!(read(".env").as_deref(), Some("secret"));
+    assert!(!root.join("folder").exists());
+    assert_eq!(say(root, &["show", ":file"]).await, "staged");
+    assert_eq!(say(root, &["rev-parse", "HEAD"]).await, head);
+
+    restore(root, "refs/crucible/b", "refs/crucible/c").await.unwrap();
+    assert_eq!(read("file").as_deref(), Some("three"));
+    assert_eq!(read("folder/new").as_deref(), Some("new"));
+    assert_eq!(read("gone"), None);
+}
+
+#[tokio::test]
+async fn nothing_is_restored_over_what_no_checkpoint_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    std::fs::write(root.join("settings"), "old").unwrap();
+    checkpoint(root, "refs/crucible/a").await.unwrap();
+    std::fs::write(root.join(".gitignore"), "settings\n").unwrap();
+    std::fs::write(root.join("settings"), "secret").unwrap();
+    std::fs::write(root.join("file"), "two").unwrap();
+    let error = restore(root, "refs/crucible/a", "refs/crucible/b").await.unwrap_err();
+    assert!(error.to_string().contains("settings"), "{error}");
+    assert_eq!((read("settings"), read("file")), ("secret".into(), "two".into()));
+    assert!(restore(root, "refs/crucible/unknown", "refs/crucible/b").await.is_err());
+    assert_eq!(read("file"), "two");
+
+    // In the middle of a merge, there is no single state to come back to.
+    std::fs::remove_file(root.join("settings")).unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "ours"]).await;
+    say(root, &["checkout", "--quiet", "-b", "other", "HEAD^"]).await;
+    std::fs::write(root.join("file"), "theirs").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "theirs"]).await;
+    assert!(!run(root, ["merge", "main"]).await.unwrap().status.success());
+    let before = read("file");
+    let error = restore(root, "refs/crucible/a", "refs/crucible/c").await.unwrap_err();
+    assert!(error.to_string().contains("merge"), "{error}");
+    assert_eq!(read("file"), before);
+}

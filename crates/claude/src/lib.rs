@@ -8,31 +8,29 @@ mod tools;
 mod translate;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result};
+use crucible_agent::process::{SharedAccount, start};
 use crucible_agent::{Events, Provider, Session, SessionSpec};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 
 pub use install::find;
-
-/// Shared with the sessions: a running one reports the models of this login.
-type Shared = Arc<Mutex<Account>>;
+use translate::Translator;
 
 pub struct Claude {
     program: Option<PathBuf>,
-    account: Shared,
+    account: SharedAccount,
 }
 
 impl Claude {
     /// Takes the installed program and looks at its version and login in the background.
     pub fn detect(program: Option<PathBuf>) -> Self {
-        let account = Arc::new(Mutex::new(undetected(program.is_some())));
+        let account = SharedAccount::new(undetected(program.is_some()));
         if let Some(program) = program.clone() {
             let account = account.clone();
             std::thread::spawn(move || {
                 let found = install::inspect(&program);
-                let mut account = lock(&account);
+                let mut account = account.lock();
                 account.version = found.version;
                 account.problem = found.problem;
             });
@@ -43,17 +41,14 @@ impl Claude {
 
 impl Provider for Claude {
     fn account(&self) -> Account {
-        lock(&self.account).clone()
+        self.account.lock().clone()
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.as_deref().context("Claude Code is not installed")?;
-        Ok(Box::new(process::start(program, spec, events, self.account.clone())?))
+        let translator = Translator::new(spec.workdir.clone());
+        start(process::command(program, spec), "Claude Code", translator, events, self.account.clone())
     }
-}
-
-fn lock(account: &Shared) -> MutexGuard<'_, Account> {
-    account.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn undetected(installed: bool) -> Account {

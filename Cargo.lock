@@ -49,6 +49,7 @@ dependencies = [
  "anyhow",
  "crucible-core",
  "crucible-proto",
+ "log",
  "tokio",
 ]
 
@@ -59,7 +60,6 @@ dependencies = [
  "anyhow",
  "crucible-agent",
  "crucible-proto",
- "log",
  "serde_json",
  "tempfile",
  "tokio",

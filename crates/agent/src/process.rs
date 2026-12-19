@@ -1,0 +1,307 @@
+//! One process of a provider that talks in lines, and the task that looks after it. An adapter only adds
+//! the [`Dialect`].
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use anyhow::{Context, Result, anyhow};
+use crucible_proto::{Account, Answer, Model};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+
+use crate::{Events, ProviderEvent, Session};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A longer line is skipped, so that one runaway result cannot take the daemon's memory.
+const LONGEST_LINE: usize = 32 * 1024 * 1024;
+/// How much of the error output is kept to explain a crash.
+const ERROR_OUTPUT: usize = 4 * 1024;
+
+/// An account that running sessions know more about than its detection did.
+#[derive(Clone)]
+pub struct SharedAccount(Arc<Mutex<Account>>);
+
+impl SharedAccount {
+    pub fn new(account: Account) -> Self {
+        Self(Arc::new(Mutex::new(account)))
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, Account> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What a line leads to.
+#[derive(Debug, Default, PartialEq)]
+pub struct Step {
+    pub events: Vec<ProviderEvent>,
+    /// Lines for the provider.
+    pub replies: Vec<String>,
+    /// The models this login offers, if the line says so.
+    pub models: Option<Vec<Model>>,
+    /// Why the session cannot go on.
+    pub fatal: Option<String>,
+}
+
+/// Translates between a provider's lines and [`ProviderEvent`]s. Does no input or output, so recorded
+/// sessions can be replayed. The lines it returns are written in order and include their line end.
+pub trait Dialect: Send + 'static {
+    /// What to say first.
+    fn start(&mut self) -> Vec<String>;
+    fn send(&mut self, text: &str) -> Vec<String>;
+    fn steer(&mut self, text: &str) -> Vec<String>;
+    /// Nothing if the request was withdrawn.
+    fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String>;
+    fn interrupt(&mut self) -> Vec<String>;
+    fn read(&mut self, line: &str) -> Step;
+}
+
+/// A program on the search path, or where its installers put it: a daemon started by the desktop often has
+/// a shorter path than a terminal.
+pub fn find(name: &str) -> Option<PathBuf> {
+    let names =
+        if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd")] } else { vec![name.into()] };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut folders: Vec<PathBuf> = std::env::split_paths(&path).filter(|it| it.is_absolute()).collect();
+    if let Some(home) = std::env::home_dir() {
+        folders.push(home.join(".local").join("bin"));
+        folders.push(home.join(format!(".{name}")).join("bin"));
+    }
+    if cfg!(unix) {
+        folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    folders.iter().flat_map(|folder| names.iter().map(|name| folder.join(name))).find(|it| it.is_file())
+}
+
+/// Runs a program outside any project and returns what it prints, whether it succeeds or not.
+pub fn ask(program: &Path, arguments: &[&str]) -> Option<String> {
+    let mut command = std::process::Command::new(program);
+    command.args(arguments).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    let output = command.output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    (!text.trim().is_empty()).then_some(text)
+}
+
+enum Call {
+    Send(String),
+    Steer(String),
+    Answer(String, Answer),
+    Interrupt,
+    Kill,
+}
+
+struct Handle {
+    name: &'static str,
+    calls: mpsc::UnboundedSender<Call>,
+}
+
+impl Handle {
+    fn call(&self, call: Call) -> Result<()> {
+        self.calls.send(call).map_err(|_| anyhow!("{} has ended", self.name))
+    }
+}
+
+impl Session for Handle {
+    fn send(&mut self, text: &str) -> Result<()> {
+        self.call(Call::Send(text.into()))
+    }
+
+    fn steer(&mut self, text: &str) -> Result<()> {
+        self.call(Call::Steer(text.into()))
+    }
+
+    fn answer(&mut self, native: &str, answer: &Answer) -> Result<()> {
+        self.call(Call::Answer(native.into(), answer.clone()))
+    }
+
+    fn interrupt(&mut self) -> Result<()> {
+        self.call(Call::Interrupt)
+    }
+
+    fn kill(&mut self) {
+        let _ = self.calls.send(Call::Kill);
+    }
+}
+
+/// Starts `command` and speaks `dialect` with it until it ends. `name` is the provider's, for messages.
+pub fn start(
+    mut command: Command,
+    name: &'static str,
+    dialect: impl Dialect,
+    events: Events,
+    account: SharedAccount,
+) -> Result<Box<dyn Session>> {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    // Its own group, so that ending it reaches the commands it started.
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let child = command.spawn().with_context(|| match command.as_std().get_current_dir() {
+        Some(folder) if !folder.is_dir() => format!("the folder {} does not exist", folder.display()),
+        _ => format!("{name} does not start"),
+    })?;
+    let (calls, inbox) = mpsc::unbounded_channel();
+    tokio::spawn(run(child, name, dialect, inbox, events, account));
+    Ok(Box::new(Handle { name, calls }))
+}
+
+async fn run(
+    mut child: Child,
+    name: &'static str,
+    mut dialect: impl Dialect,
+    mut inbox: mpsc::UnboundedReceiver<Call>,
+    events: Events,
+    account: SharedAccount,
+) {
+    let pid = child.id();
+    let (Some(mut stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        return;
+    };
+    let (lines, mut output) = mpsc::channel(64);
+    tokio::spawn(read_lines(stdout, lines, name));
+    let errors = tokio::spawn(tail(stderr));
+    // Writing must not keep us from reading: it may wait for us to read before it reads on.
+    let (writes, mut queue) = mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(line) = queue.recv().await {
+            if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                return;
+            }
+        }
+    });
+    let write = |lines: Vec<String>| lines.into_iter().for_each(|line| drop(writes.send(line)));
+    write(dialect.start());
+    let mut killed = false;
+    let mut reason = None;
+    loop {
+        tokio::select! {
+            call = inbox.recv(), if !killed => {
+                match call {
+                    Some(Call::Send(text)) => write(dialect.send(&text)),
+                    Some(Call::Steer(text)) => write(dialect.steer(&text)),
+                    Some(Call::Answer(native, answer)) => write(dialect.answer(&native, &answer)),
+                    Some(Call::Interrupt) => write(dialect.interrupt()),
+                    Some(Call::Kill) | None => {
+                        killed = true;
+                        end(&mut child, pid);
+                    }
+                }
+            }
+            line = output.recv() => {
+                let Some(line) = line else { break };
+                let Step { events: news, replies, models, fatal } = dialect.read(&line);
+                if let Some(models) = models {
+                    account.lock().models = models;
+                }
+                write(replies);
+                for event in news {
+                    if events.send(event).await.is_err() && !killed {
+                        killed = true;
+                        end(&mut child, pid);
+                    }
+                }
+                if fatal.is_some() && !killed {
+                    reason = fatal;
+                    break;
+                }
+            }
+        }
+    }
+    if reason.is_some() {
+        end(&mut child, pid);
+    }
+    // The output is closed: the process has ended or is about to.
+    drop(writes);
+    let status = child.wait().await;
+    let error = if killed || reason.is_some() {
+        reason
+    } else {
+        // What it left running belongs to a session that is gone.
+        end(&mut child, pid);
+        let said = errors.await.unwrap_or_default();
+        Some(match (said.trim(), status) {
+            ("", Ok(status)) => format!("{name} ended unexpectedly ({status})"),
+            ("", Err(error)) => format!("{name} ended unexpectedly ({error})"),
+            (said, _) => said.to_owned(),
+        })
+    };
+    let _ = events.send(ProviderEvent::Exited { error }).await;
+}
+
+/// Ends the process and everything it started.
+fn end(child: &mut Child, pid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        // The group keeps its number while any of its processes lives, so this cannot hit another one.
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", "--", &format!("-{pid}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(windows)]
+    if let Some(pid) = pid.filter(|_| child.id().is_some()) {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.start_kill();
+}
+
+async fn read_lines(output: impl AsyncRead + Unpin, lines: mpsc::Sender<String>, name: &str) {
+    let mut output = BufReader::new(output);
+    let mut line = Vec::new();
+    let mut skipping = false;
+    loop {
+        let (used, complete) = match output.fill_buf().await {
+            Ok([]) | Err(_) => return,
+            Ok(bytes) => {
+                let end = bytes.iter().position(|byte| *byte == b'\n');
+                let part = &bytes[..end.unwrap_or(bytes.len())];
+                if line.len() + part.len() > LONGEST_LINE {
+                    skipping = true;
+                    line.clear();
+                }
+                if !skipping {
+                    line.extend_from_slice(part);
+                }
+                (end.map_or(bytes.len(), |end| end + 1), end.is_some())
+            }
+        };
+        output.consume(used);
+        if complete {
+            if skipping {
+                log::warn!("skipped a line of {name} that was too long");
+            } else if lines.send(String::from_utf8_lossy(&line).into_owned()).await.is_err() {
+                return;
+            }
+            line.clear();
+            skipping = false;
+        }
+    }
+}
+
+/// The end of the error output. Reads all of it, so that the process never waits for us.
+async fn tail(mut output: impl AsyncRead + Unpin) -> String {
+    let mut kept = Vec::new();
+    let mut bytes = [0; 1024];
+    while let Ok(read @ 1..) = output.read(&mut bytes).await {
+        kept.extend_from_slice(&bytes[..read]);
+        let extra = kept.len().saturating_sub(ERROR_OUTPUT);
+        kept.drain(..extra);
+    }
+    String::from_utf8_lossy(&kept).into_owned()
+}

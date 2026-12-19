@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use crucible_agent::process::Step;
 use crucible_agent::{Ended, ProviderEvent};
 use crucible_proto::{
     Answer, Choice, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass, ToolState,
@@ -14,16 +15,6 @@ use crate::{protocol, tools};
 
 /// The id of the request every session starts with.
 pub const INITIALIZE: &str = "initialize";
-
-/// What a line leads to.
-#[derive(Debug, Default, PartialEq)]
-pub struct Step {
-    pub events: Vec<ProviderEvent>,
-    /// Lines for Claude.
-    pub replies: Vec<String>,
-    /// The models this login offers, if the line says so.
-    pub models: Option<Vec<Model>>,
-}
 
 /// A part of the answer that is still being written.
 enum Block {

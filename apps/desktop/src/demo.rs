@@ -338,6 +338,15 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("finding", |app| {
+        conversation(app, TurnState::Finished);
+        app.chat.find(&mut Tx::default());
+    }),
+    ("models", |app| {
+        overview(app);
+        app.page = Some(Page::Agents);
+        app.agents.listed = app.accounts.first().map(|it| it.id.clone());
+    }),
     ("palette-actions", |app| {
         conversation(app, TurnState::Finished);
         app.toggle_palette(&mut Tx::default());

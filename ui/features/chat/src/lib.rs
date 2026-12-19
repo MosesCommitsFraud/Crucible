@@ -1,5 +1,6 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
+mod find;
 mod progress;
 mod request;
 mod rows;
@@ -14,6 +15,7 @@ use crucible_proto::{
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
+pub use find::find_bar;
 pub use progress::{Agent, Mark, Todo};
 pub use request::request;
 use rows::Row;
@@ -36,6 +38,7 @@ pub struct Chat {
     chosen: HashMap<RequestId, Vec<Vec<String>>>,
     /// What the user looked for and where, and whether it was already scrolled to.
     sought: Option<(ThreadId, ItemId, bool)>,
+    finding: Option<find::Finding>,
 }
 
 impl Chat {
@@ -136,6 +139,7 @@ impl Chat {
             }
         }
         self.arrange();
+        self.search();
     }
 
     fn arrange(&mut self) {

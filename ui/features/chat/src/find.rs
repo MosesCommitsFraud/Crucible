@@ -1,0 +1,103 @@
+//! Looks for words in what was said on both sides.
+
+use crucible_kit::Look;
+use crucible_proto::{ItemId, ItemKind};
+use rune::{El, TextEdit, Tx};
+use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
+use rune_kit::{FindBar, FindBarAppearance};
+
+use crate::{Access, Chat};
+
+const FIELD: &str = "chat-find-field";
+
+/// What the user looks for and which messages and answers have it.
+#[derive(Default)]
+pub(crate) struct Finding {
+    field: TextEdit,
+    hits: Vec<ItemId>,
+    current: usize,
+}
+
+impl Chat {
+    /// Shows the field to look for something, or goes back to it.
+    pub fn find(&mut self, tx: &mut Tx) {
+        self.finding.get_or_insert_default();
+        tx.focus_when_shown(FIELD, true);
+    }
+
+    /// Finds everything again after the words or the conversation are others.
+    pub(crate) fn search(&mut self) {
+        let Some(mut finding) = self.finding.take() else { return };
+        let words = FoldSearcher::new(Fold::default(), &finding.field.text);
+        let mut scratch = FoldScratch::default();
+        let said = self.items().iter().filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } | ItemKind::Text { text } => Some((it.id, text)),
+            _ => None,
+        });
+        let hits = said.filter(|it| !words.is_empty() && !words.find(it.1, &mut scratch).is_empty());
+        finding.hits = hits.map(|it| it.0).collect();
+        finding.current = finding.current.min(finding.hits.len().saturating_sub(1));
+        self.finding = Some(finding);
+    }
+
+    fn typed(&mut self, tx: &mut Tx) {
+        self.search();
+        // What was said last matters most.
+        if let Some(finding) = &mut self.finding {
+            finding.current = finding.hits.len().saturating_sub(1);
+        }
+        self.show_hit(tx);
+    }
+
+    fn step(&mut self, forward: bool, tx: &mut Tx) {
+        if let Some(finding) = self.finding.as_mut().filter(|it| !it.hits.is_empty()) {
+            let count = finding.hits.len();
+            finding.current = (finding.current + if forward { 1 } else { count - 1 }) % count;
+        }
+        self.show_hit(tx);
+    }
+
+    fn show_hit(&mut self, tx: &mut Tx) {
+        let hit = self.finding.as_ref().and_then(|it| it.hits.get(it.current)).copied();
+        match (self.thread(), hit) {
+            (Some(thread), Some(hit)) => {
+                self.seek(thread, hit);
+                self.arrive(tx);
+            }
+            _ => self.sought = None,
+        }
+    }
+
+    fn stop_finding(&mut self) {
+        self.finding = None;
+        self.sought = None;
+    }
+}
+
+/// The field with the number of hits and ways to the others.
+pub fn find_bar<S: 'static>(chat: &Chat, look: &Look, access: Access<S>) -> Option<El> {
+    let (texts, finding) = (look.texts, chat.finding.as_ref()?);
+    let (count, write) = (finding.hits.len(), access.write);
+    let place = match count {
+        _ if finding.field.text.is_empty() => String::new(),
+        0 => texts.nothing_found.to_owned(),
+        _ => format!("{} / {count}", finding.current + 1),
+    };
+    let bar = FindBar::new(&finding.field)
+        .appearance(FindBarAppearance::Inline)
+        .key("finding")
+        .input_key(FIELD)
+        .label(texts.find_in_thread)
+        .placeholder(texts.find_in_thread)
+        .previous_label(texts.previous_hit)
+        .next_label(texts.next_hit)
+        .close_label(texts.close)
+        .matches(Some(finding.current), count)
+        .status_text(place)
+        .on_edit_opt(move |state: &mut S| write(state).finding.as_mut().map(|it| &mut it.field))
+        .on_change(move |state: &mut S, tx: &mut Tx| write(state).typed(tx))
+        .on_step(move |state: &mut S, forward, tx: &mut Tx| write(state).step(forward, tx))
+        .on_close(move |state: &mut S, _: &mut Tx| write(state).stop_finding())
+        .build(&look.theme.kit);
+    Some(bar)
+}

@@ -92,7 +92,7 @@ impl Shortcut {
         match self {
             Self::Changes | Self::Files | Self::Terminal | Self::FindContents => app.open.is_some(),
             Self::SplitTerminal => app.can_split(),
-            Self::Find => app.looks_beside(),
+            Self::Find => app.looks_beside() || app.looks_at_chat(),
             Self::Save => app.tab == Tab::Files,
             _ => true,
         }
@@ -108,7 +108,8 @@ impl Shortcut {
             Self::Files => app.toggle_files(),
             Self::Terminal => app.toggle_terminal(tx),
             Self::SplitTerminal => app.split_terminal(tx),
-            Self::Find => app.find_beside(tx),
+            Self::Find if app.looks_beside() => app.find_beside(tx),
+            Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
             Self::Save => app.save_file(),
             Self::Larger => app.settings.resize(true),

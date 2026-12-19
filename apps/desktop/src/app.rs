@@ -716,6 +716,11 @@ impl App {
             && self.palette.is_none()
     }
 
+    /// Whether a conversation is in front of the user.
+    pub fn looks_at_chat(&self) -> bool {
+        self.open.is_some() && self.page.is_none() && self.palette.is_none()
+    }
+
     pub fn find_beside(&mut self, tx: &mut Tx) {
         match self.tab {
             Tab::Changes => self.review.find(tx),

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, request, transcript};
+use crucible_chat::{Access, find_bar, request, transcript};
 use crucible_diff::review;
 use crucible_kit::{Look, Texts, button, counts};
 use crucible_proto::Project;
@@ -230,6 +230,7 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
+            .children(find_bar(&app.chat, look, CHAT))
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
     }

@@ -73,9 +73,10 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let store = Store::open(&home.profile.database())?;
     let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
     let attachments = Attachments::new(home.profile.attachments());
-    let (engine, mut stopped) = engine::start(store, providers, &home.profile, attachments.clone())?;
-    log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let terminals = Terminals::new();
+    let (engine, mut stopped) =
+        engine::start(store, providers, &home.profile, attachments.clone(), terminals.clone())?;
+    log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
     let common =
         Common { engine, terminals, attachments, clones: Clones::default(), profile: home.profile.clone() };

@@ -266,6 +266,17 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             app.set_terms(Terms { clean: CLEAN[choice.min(CLEAN.len() - 1)], ..app.state.terms });
         }),
     ];
+    if terms.clean > 0 {
+        let switch = Switch::new(terms.worktrees)
+            .key("switch")
+            .label(texts.leave_worktrees)
+            .hide_label()
+            .flat()
+            .on_toggle(move |app: &mut App| app.set_terms(Terms { worktrees: !terms.worktrees, ..terms }))
+            .build(&theme.kit);
+        let line = settings::line(look, texts.leave_worktrees, Some(texts.leave_detail));
+        rows.push(line.key("leave-worktrees").child(switch));
+    }
     let projects = overview::projects(app).into_iter().filter(|_| terms.clean > 0);
     rows.extend(projects.map(|project| {
         let (id, cleans) = (project.id, !project.keep_builds);

@@ -459,9 +459,9 @@ fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
 fn the_user_decides_when_crucible_tidies_up() {
     let mut world = World::new();
     let thread = world.thread;
-    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0 } });
+    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0, ..Terms::default() } });
     assert_eq!(world.state.stale(world.now + DAY), [thread]);
-    world.run(Command::SetTerms { terms: Terms { settle: 0, clean: 1, forget: 0 } });
+    world.run(Command::SetTerms { terms: Terms { settle: 0, clean: 1, forget: 0, ..Terms::default() } });
     assert_eq!(world.state.stale(world.now + 1000 * DAY), []);
 
     let project = ProjectId::new();
@@ -481,7 +481,7 @@ fn the_user_decides_when_crucible_tidies_up() {
     for actions in [vec![action("Test", " ")], vec![action("a", "b"), action("a", "c")]] {
         assert_eq!(world.refused(Command::SetActions { project, actions }), FailureKind::Invalid);
     }
-    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0 } });
+    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0, ..Terms::default() } });
     assert_eq!(unused(&world), 0);
 }
 

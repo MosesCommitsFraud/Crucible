@@ -32,6 +32,7 @@ impl State {
             let since = it.settled.unwrap_or(it.updated);
             it.state != ThreadState::Active
                 && it.queue.is_empty()
+                && it.background.is_empty()
                 && over(self.terms.clean, since, now)
                 && self.active_turn(it.id).is_none()
         };

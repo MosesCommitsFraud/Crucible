@@ -153,6 +153,8 @@ texts! {
     because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
     because_no_program: "Dieses Programm ist hier nicht installiert.", "This program is not installed here.";
     because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
+    because_unsaved: "Darin liegt etwas, das nirgends gesichert ist.", "Something in it is not saved anywhere.";
+    because_open: "Dort ist noch ein Terminal offen.", "A terminal is still open there.";
     packages_changed: "Nach der Installation wurde hier etwas verändert.", "Something in here was changed after the installation.";
     still_free: "frei", "left";
     of_builds: "Build-Daten", "of builds";
@@ -170,6 +172,8 @@ texts! {
     forget_after: "Gesicherte Stände der Dateien löschen nach", "Delete saved states of the files after";
     forget_detail: "Danach führt kein Weg mehr zu ihnen zurück.", "There is no way back to them after that.";
     oldest_state: "Alter des ältesten:", "age of the oldest:";
+    leave_worktrees: "Auch den ganzen Worktree entfernen", "Also remove the whole worktree";
+    leave_detail: "Nur, wenn nichts Ungesichertes darin liegt, auch keine ignorierten Dateien wie .env. Der Branch bleibt, und mit der nächsten Nachricht entsteht der Worktree neu.", "Only if nothing unsaved is in it, not even ignored files such as .env. The branch stays, and the next message makes the worktree again.";
     clean_project: "Build-Ordner und Pakete von selbst löschen", "Delete build folders and packages automatically";
     stays: "Bleibt", "Stays";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";

@@ -241,7 +241,66 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
         let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
         anyhow::Ok(found.status.success().then(|| text(&found.stdout)))
     };
-    ensure!(staged(before).await?.is_some(), "finish or abort the merge in this folder first");
+    ensure!(staged(before).await?.is_some(), MERGING);
+    replace(folder, before, name).await?;
+    if let Some(index) = staged(name).await? {
+        done(run(folder, ["read-tree", &index]).await?)?;
+        // Says which files differ, which is no failure.
+        run(folder, ["update-index", "-q", "--refresh"]).await?;
+    }
+    Ok(())
+}
+
+/// Makes only the files at `paths`, counted from the top of the repository, what they were in the commit or
+/// checkpoint `since`. How everything looks now is kept under `before` first. Every path has to be one that
+/// [`changes`] since then lists.
+pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str) -> Result<()> {
+    checkpoint(folder, before).await?;
+    let merging = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{before}^2")]).await?;
+    ensure!(merging.status.success(), MERGING);
+    let target = Scratch::new(folder).await?;
+    done(target.run(&["read-tree", before]).await?)?;
+    let changed =
+        target.run(&["diff", "--name-only", "--no-renames", "-z", before, since, "--", "."]).await?;
+    let names = String::from_utf8_lossy(&changed.stdout).into_owned();
+    done(changed)?;
+    ensure!(!paths.is_empty(), "nothing was chosen");
+    for path in paths {
+        ensure!(names.split('\0').any(|it| it == path), "{path} has no changes to discard");
+        done(
+            target
+                .run(&["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", &at(path)])
+                .await?,
+        )?;
+        let entry = run(folder, ["ls-tree", "-z", "--full-tree", since, "--", path]).await?;
+        let line = String::from_utf8_lossy(&entry.stdout).into_owned();
+        done(entry)?;
+        // Mode, kind, object and, after a tab, the path. Nothing if the file is new.
+        if let Some((about, _)) = line.split_once('\t') {
+            let about: Vec<&str> = about.split(' ').collect();
+            let [mode, _, object] = about[..] else { bail!("could not read {path} as it was") };
+            let entry = format!("{mode},{object},{path}");
+            done(target.run(&["update-index", "--add", "--cacheinfo", &entry]).await?)?;
+        }
+    }
+    let tree = target.run(&["write-tree"]).await?;
+    let wanted = text(&tree.stdout);
+    done(tree)?;
+    replace(folder, before, &wanted).await?;
+    let mut unstage: Vec<String> = ["reset", "--quiet", "--"].map(String::from).into();
+    unstage.extend(paths.iter().map(|it| at(it)));
+    done(run(folder, &unstage).await?)
+}
+
+const MERGING: &str = "finish or abort the merge in this folder first";
+
+/// One path from the top of the repository, whatever characters it has.
+fn at(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
+/// Changes the files in `folder` from the tree `before`, which is how they are now, to the tree `name`.
+async fn replace(folder: &Path, before: &str, name: &str) -> Result<()> {
     let scratch = Scratch::new(folder).await?;
     scratch.add().await?;
     // Git would replace ignored files without a word, and no checkpoint has them.
@@ -252,13 +311,7 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
     for path in paths.split('\0').filter(|it| !it.is_empty()) {
         ensure!(folder.join(path).symlink_metadata().is_err(), "{path} is ignored now and would be replaced");
     }
-    done(scratch.run(&["read-tree", "-m", "-u", before, name]).await?)?;
-    if let Some(index) = staged(name).await? {
-        done(run(folder, ["read-tree", &index]).await?)?;
-        // Says which files differ, which is no failure.
-        run(folder, ["update-index", "-q", "--refresh"]).await?;
-    }
-    Ok(())
+    done(scratch.run(&["read-tree", "-m", "-u", before, name]).await?)
 }
 
 /// A state of the files that was kept, with the reference to it.

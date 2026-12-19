@@ -507,6 +507,17 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
     assert!(tree.join("new").exists());
 
+    // Only one file, and the same way back.
+    let discard = async |since| {
+        let call = Call::Discard { thread: app.thread, since, paths: vec!["mine".into()] };
+        soon(app.client.call(call)).await
+    };
+    let Reply::Restored { before } = discard(None).await.unwrap() else { panic!() };
+    assert!(!tree.join("mine").exists() && tree.join("new").exists());
+    assert!(matches!(discard(None).await, Err(ClientError::Refused(_))));
+    discard(Some(before)).await.unwrap();
+    assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
+
     // The agent is told once, and the user's message stays as they wrote it.
     for (message, told) in [("say back", true), ("say again", false)] {
         app.send(message).await;

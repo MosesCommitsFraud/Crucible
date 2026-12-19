@@ -236,6 +236,50 @@ async fn files_go_back_to_a_checkpoint_and_forth_again() {
 }
 
 #[tokio::test]
+async fn only_the_chosen_files_go_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+    let write = |name: &str, content: &str| std::fs::write(root.join(name), content).unwrap();
+    std::fs::create_dir(root.join("in")).unwrap();
+    for name in ["other", "gone", "in/[a] b"] {
+        write(name, "one");
+    }
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "more"]).await;
+    for name in ["file", "other", "in/[a] b", "in/a b", "new"] {
+        write(name, "two");
+    }
+    std::fs::remove_file(root.join("gone")).unwrap();
+    say(root, &["add", "--all"]).await;
+
+    let discard = async |folder: &Path, paths: &[&str], before: &str| {
+        let paths: Vec<String> = paths.iter().map(|it| (*it).to_owned()).collect();
+        super::discard(folder, "HEAD", &paths, before).await
+    };
+    discard(root, &["file", "in/[a] b", "gone", "new"], "refs/crucible/a").await.unwrap();
+    assert_eq!((read("file").as_deref(), read("in/[a] b").as_deref()), (Some("one"), Some("one")));
+    assert_eq!((read("gone").as_deref(), read("new")), (Some("one"), None));
+    assert_eq!((read("other").as_deref(), read("in/a b").as_deref()), (Some("two"), Some("two")));
+    assert_eq!(say(root, &["status", "--porcelain"]).await, "A  \"in/a b\"\nM  other");
+
+    // The same way back, also from a folder inside.
+    let back = ["new".to_owned()];
+    super::discard(root, "refs/crucible/a", &back, "refs/crucible/b").await.unwrap();
+    assert_eq!(read("new").as_deref(), Some("two"));
+    discard(&root.join("in"), &["in/a b"], "refs/crucible/c").await.unwrap();
+    assert_eq!((read("in/a b"), read("other").as_deref()), (None, Some("two")));
+
+    // What has not changed, is not listed or lies elsewhere is refused, and nothing else goes back then.
+    for paths in [&["other", "file"][..], &["other", "../x"], &["other", ".git/config"], &[]] {
+        assert!(discard(root, paths, "refs/crucible/d").await.is_err(), "{paths:?}");
+        assert_eq!(read("other").as_deref(), Some("two"));
+    }
+    assert!(discard(&root.join("in"), &["other"], "refs/crucible/d").await.is_err());
+}
+
+#[tokio::test]
 async fn nothing_is_restored_over_what_no_checkpoint_has() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

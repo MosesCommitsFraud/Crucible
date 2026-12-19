@@ -25,6 +25,7 @@ mod notices;
 mod overview;
 mod palette;
 mod picker;
+mod project;
 mod reason;
 mod restore;
 mod said;

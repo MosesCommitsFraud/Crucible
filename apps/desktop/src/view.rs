@@ -8,12 +8,12 @@ use crucible_theme::{Theme, font, icons, size};
 use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
-use crate::app::{App, Connection};
+use crate::app::App;
 use crate::attach;
 use crate::reason::said;
 use crate::{
-    actions, agents, broken, commit, composer, info, making, palette, restore, settings, sidebar, storage,
-    tabs, themes, worktree,
+    actions, agents, broken, commit, composer, info, making, palette, project, restore, settings, sidebar,
+    storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -153,8 +153,26 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
     let theme = &look.theme;
     let title =
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
-    let place = app.thread().and_then(|it| app.state.projects.get(&it.project?)).map(|it| it.name.clone());
-    let place = place.filter(|_| width >= size::CHAT_TIGHT);
+    let place = app.thread().and_then(|it| app.state.projects.get(&it.project?));
+    // It leads to the page of the project.
+    let place = place.filter(|_| width >= size::CHAT_TIGHT).map(|it| {
+        let id = it.id;
+        row()
+            .key("place")
+            .h(24.0)
+            .px(4.0)
+            .ml(-4.0)
+            .center_y()
+            .radius(6.0)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(it.name.clone())
+            .focusable(true)
+            .child(text(it.name.clone()).font(font::UI).color(theme.muted).truncate().max_w(200.0))
+            .on_press(move |app: &mut App| app.new_thread(Some(id)))
+    });
+    let way = place.is_some().then(|| icon(&icons::CHEVRON_RIGHT, 14.0).color(theme.muted).a11y_hidden());
     // The window's own buttons reach over the collapsed sidebar into the card.
     let start = (lights - size::RAIL).max(0.0) + 16.0;
     row()
@@ -166,11 +184,12 @@ fn header(app: &App, look: &Look, lights: f32, (known, width): (bool, f32), laye
         .gap(8.0)
         .center_y()
         .window_drag()
+        .children(place)
+        .children(way)
         .border_sides([0.0, 0.0, if app.open.is_some() { 1.0 } else { 0.0 }, 0.0], theme.line)
         .child(
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
-        .children(place.map(|it| text(it).key("place").font(font::SMALL).color(theme.muted)))
         .child(spacer())
         .children((app.open.is_some() && !known).then(|| info::menu(app, look, layer)))
         .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look, !known)))
@@ -209,35 +228,14 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .children(app.untrusted().map(|it| trust(it, look)))
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, width, asks, layer));
-    let body = col().key("main").w_full().grow(1.0).min_h(0.0);
-    let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
     if open {
+        let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
+        let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
     }
-    let texts = look.texts;
-    let missing = if app.connection != Connection::Connected {
-        None
-    } else if app.state.projects.is_empty() && !app.free {
-        Some(texts.first_project)
-    } else if app.project().is_none() && !app.free {
-        Some(texts.choose_project)
-    } else if app.account().is_none() {
-        Some(app.accounts.iter().find_map(|it| it.problem.as_deref()).unwrap_or(texts.no_agent))
-    } else {
-        None
-    };
-    let welcome = col()
-        .key("welcome")
-        .gap(6.0)
-        .pb(24.0)
-        .items_center()
-        .child(text(texts.start).font(font::TITLE).color(look.theme.text))
-        .children(
-            missing.map(|it| text(it.to_owned()).key("missing").font(font::UI).color(look.theme.muted)),
-        );
-    body.center().child(welcome).child(dock)
+    project::page(app, look, dock, layer)
 }
 
 /// Asked once for each project before the first agent starts in it.

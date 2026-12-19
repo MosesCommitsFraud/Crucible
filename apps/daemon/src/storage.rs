@@ -138,6 +138,7 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::CreditsAgent => Reason::CreditsAgent,
         Git::NoServer => Reason::NoServer,
         Git::NoBranch => Reason::NoBranch,
+        Git::Moved => Reason::Moved,
     });
     match disk.or(git) {
         Some(reason) => reason.into(),

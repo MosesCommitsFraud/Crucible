@@ -123,7 +123,9 @@ async fn read(
             Call::Changes { thread, turn } => engine.changes(thread, turn).await,
             Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
             Call::Restore { thread, to } => engine.restore(thread, to).await,
-            Call::Discard { thread, since, paths } => engine.discard(thread, since, &paths).await,
+            Call::Discard { thread, since, paths, section } => {
+                engine.discard(thread, since, &paths, section).await
+            }
             Call::Outgoing { thread } => engine.outgoing(thread).await,
             Call::RemoveWorktree { thread, discard } => engine.remove_worktree(thread, discard).await,
             Call::LastStorage => engine.last_storage().await,

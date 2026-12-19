@@ -70,6 +70,7 @@ texts! {
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
     restore_yes: "Zurücksetzen", "Bring back";
     restored: "Dateien zurückgesetzt", "Files brought back";
+    discard_section: "Diese Änderung verwerfen", "Discard this change";
     discard_file: "Änderungen an dieser Datei verwerfen", "Discard the changes to this file";
     discarded: "Änderungen verworfen", "Changes discarded";
     commit: "Committen", "Commit";
@@ -107,6 +108,7 @@ texts! {
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
+    because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";
     because_working: "Dort arbeitet gerade ein Agent.", "An agent is working there.";
     because_building: "Dort läuft gerade ein Build.", "A build is running.";
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
 use crate::model::{
-    Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository,
+    Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository, Section,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,11 +59,15 @@ pub enum Call {
     /// Brings only these files in the thread's folder back to how they were since then, or without `since`, to
     /// where [`Call::Changes`] starts. The paths are those in the patch. Answered like [`Call::Restore`], and the
     /// same call with that state brings them back again. Refused while a thread works in there.
+    ///
+    /// With `section`, only that part of the one file goes back. Refused if it is not there any more.
     Discard {
         thread: ThreadId,
         #[serde(default)]
         since: Option<Kept>,
         paths: Vec<String>,
+        #[serde(default)]
+        section: Option<Section>,
     },
     /// What of a thread's folder is not committed or not on the server yet. Asks no server.
     Outgoing {
@@ -243,6 +247,7 @@ reasons! {
     CreditsAgent Conflict "the message names an agent as an author",
     NoServer Conflict "this repository has no server to push to",
     NoBranch Conflict "no branch is checked out",
+    Moved Conflict "the file has changed since",
     Working Conflict "an agent is working there",
     Building Conflict "a build is running",
     Mounted Conflict "another drive is mounted in it",
@@ -301,7 +306,12 @@ mod tests {
             Call::Accounts,
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
-            Call::Discard { thread, since: None, paths: vec!["file".into()] },
+            Call::Discard {
+                thread,
+                since: None,
+                paths: vec!["file".into()],
+                section: Some(Section::default()),
+            },
             Call::Outgoing { thread },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },

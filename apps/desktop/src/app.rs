@@ -11,7 +11,8 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
-    ProjectId, Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    ProjectId, Reason, Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState,
+    TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -272,7 +273,13 @@ impl App {
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
-            News::Problem(problem) => self.problem = Some(problem),
+            News::Problem(problem) => {
+                // What is shown is old then.
+                if problem.reason == Some(Reason::Moved) {
+                    self.look_at_changes();
+                }
+                self.problem = Some(problem);
+            }
         }
     }
 
@@ -700,7 +707,7 @@ impl App {
             }
             Some(Notice::Discarded(thread, paths, before)) => {
                 if let Some(link) = &self.link {
-                    link.discard(thread, Some(before), paths);
+                    link.discard(thread, Some(before), paths, None);
                 }
             }
             Some(Notice::WorktreeRemoved | Notice::NotKept) | None => {}

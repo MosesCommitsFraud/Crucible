@@ -208,6 +208,18 @@ impl<'a> Scratch<'a> {
         self.run(&["add", "--all", "--ignore-errors", "--", "."]).await.map(drop)
     }
 
+    /// Gives the files in the folder the content of this copy. They were kept under `before`, and only those at
+    /// `paths` differ from it.
+    async fn apply(&self, before: &str, paths: &[String]) -> Result<()> {
+        let tree = self.run(&["write-tree"]).await?;
+        let wanted = text(&tree.stdout);
+        done(tree)?;
+        replace(self.folder, before, &wanted).await?;
+        let mut unstage: Vec<String> = ["reset", "--quiet", "--"].map(String::from).into();
+        unstage.extend(paths.iter().map(|it| at(it)));
+        done(run(self.folder, &unstage).await?)
+    }
+
     /// `range` is two commits, or `--cached` and the commit to compare this copy with.
     async fn diff(&self, range: &[&str], limit: usize) -> Result<Changes> {
         let patch = async |context: &str| {
@@ -315,6 +327,128 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
 /// checkpoint `since`. How everything looks now is kept under `before` first. Every path has to be one that
 /// [`changes`] since then lists.
 pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str) -> Result<()> {
+    let target = differing(folder, since, paths, before).await?;
+    for path in paths {
+        let remove = ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", &at(path)];
+        done(target.run(&remove).await?)?;
+        // Nothing if the file is new.
+        if let Some(entry) = Entry::of(folder, since, path).await? {
+            entry.put(&target).await?;
+        }
+    }
+    target.apply(before, paths).await
+}
+
+/// Lines in a row that differ, as a patch shows them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Section {
+    /// The number of its first line before and after the change. Without any there, of the line that follows.
+    pub old: u32,
+    pub new: u32,
+    pub removed: Vec<String>,
+    pub added: Vec<String>,
+}
+
+/// Like [`discard`], but only for one section of the file at `path`. Refused if it is not there any more.
+pub async fn discard_section(
+    folder: &Path,
+    since: &str,
+    path: &str,
+    section: &Section,
+    before: &str,
+) -> Result<()> {
+    let paths = [path.to_owned()];
+    let target = differing(folder, since, &paths, before).await?;
+    let (Some(was), Some(is)) =
+        (Entry::of(folder, since, path).await?, Entry::of(folder, before, path).await?)
+    else {
+        bail!(Refusal::Moved)
+    };
+    // The lines alone do not say where removed ones belong, so Git has to see the same section.
+    let compare = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0"];
+    let compare = compare.into_iter().chain(["--inter-hunk-context=0", &was.object, &is.object]);
+    let patch = run(folder, compare).await?;
+    let listed = patch.stdout.split(|it| *it == b'\n').any(|it| section.is_at(&String::from_utf8_lossy(it)));
+    done(patch)?;
+    let content = section.undone(&was.content(folder).await?, &is.content(folder).await?);
+    let content = content.filter(|_| listed).ok_or(Refusal::Moved)?;
+
+    let file = target._dir.path().join("content");
+    std::fs::write(&file, content).context("could not write a temporary file")?;
+    let name = file.to_str().context("the temporary folder has an unusual name")?;
+    let written = target.run(&["hash-object", "-w", "--no-filters", "--", name]).await?;
+    let object = text(&written.stdout);
+    done(written)?;
+    Entry { object, ..is }.put(&target).await?;
+    target.apply(before, &paths).await
+}
+
+impl Section {
+    /// Whether `line` is what a patch without context has above this section.
+    fn is_at(&self, line: &str) -> bool {
+        let place = |sign: char, first: u32, count: usize| match count {
+            // Git names the line before, then.
+            0 => format!("{sign}{},0", first.saturating_sub(1)),
+            1 => format!("{sign}{first}"),
+            _ => format!("{sign}{first},{count}"),
+        };
+        let (old, new) = (place('-', self.old, self.removed.len()), place('+', self.new, self.added.len()));
+        line.starts_with(&format!("@@ {old} {new} @@"))
+    }
+
+    /// `is` with the section as it was. `None` if the lines are others.
+    fn undone(&self, was: &[u8], is: &[u8]) -> Option<Vec<u8>> {
+        let lines = |content| <[u8]>::split_inclusive(content, |it| *it == b'\n').collect::<Vec<_>>();
+        let (was, is) = (lines(was), lines(is));
+        let place = |lines: &[&[u8]], first: u32, said: &[String]| {
+            let start = usize::try_from(first).ok()?.checked_sub(1)?;
+            let place = start..start.checked_add(said.len())?;
+            let bare = |it: &str| it.trim_end_matches(['\r', '\n']).to_owned();
+            let mut pairs = lines.get(place.clone())?.iter().zip(said);
+            pairs.all(|(it, said)| bare(&String::from_utf8_lossy(it)) == bare(said)).then_some(place)
+        };
+        let old = place(&was, self.old, &self.removed)?;
+        let new = place(&is, self.new, &self.added)?;
+        Some([&is[..new.start], &was[old], &is[new.end..]].concat().concat())
+    }
+}
+
+/// A file as Git keeps it.
+struct Entry<'a> {
+    mode: String,
+    object: String,
+    path: &'a str,
+}
+
+impl<'a> Entry<'a> {
+    /// The file at `path`, counted from the top of the repository, in a commit.
+    async fn of(folder: &Path, commit: &str, path: &'a str) -> Result<Option<Self>> {
+        let output = run(folder, ["ls-tree", "-z", "--full-tree", commit, "--", path]).await?;
+        let line = String::from_utf8_lossy(&output.stdout).into_owned();
+        done(output)?;
+        // Mode, kind, object and, after a tab, the path.
+        let Some((about, _)) = line.split_once('\t') else { return Ok(None) };
+        let about: Vec<&str> = about.split(' ').collect();
+        let [mode, _, object] = about[..] else { bail!("could not read {path} as it was") };
+        Ok(Some(Self { mode: mode.into(), object: object.into(), path }))
+    }
+
+    async fn content(&self, folder: &Path) -> Result<Vec<u8>> {
+        let output = run(folder, ["cat-file", "blob", &self.object]).await?;
+        let content = output.stdout.clone();
+        done(output)?;
+        Ok(content)
+    }
+
+    async fn put(&self, target: &Scratch<'_>) -> Result<()> {
+        let entry = format!("{},{},{}", self.mode, self.object, self.path);
+        done(target.run(&["update-index", "--add", "--cacheinfo", &entry]).await?)
+    }
+}
+
+/// Keeps how everything in `folder` looks now under `before`, and returns an index of it to change. All `paths`
+/// have to differ from the commit `since`.
+async fn differing<'a>(folder: &'a Path, since: &str, paths: &[String], before: &str) -> Result<Scratch<'a>> {
     checkpoint(folder, before).await?;
     let merging = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{before}^2")]).await?;
     ensure!(merging.status.success(), Refusal::Merging);
@@ -327,29 +461,8 @@ pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str)
     ensure!(!paths.is_empty(), "nothing was chosen");
     for path in paths {
         ensure!(names.split('\0').any(|it| it == path), "{path} has no changes to discard");
-        done(
-            target
-                .run(&["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", &at(path)])
-                .await?,
-        )?;
-        let entry = run(folder, ["ls-tree", "-z", "--full-tree", since, "--", path]).await?;
-        let line = String::from_utf8_lossy(&entry.stdout).into_owned();
-        done(entry)?;
-        // Mode, kind, object and, after a tab, the path. Nothing if the file is new.
-        if let Some((about, _)) = line.split_once('\t') {
-            let about: Vec<&str> = about.split(' ').collect();
-            let [mode, _, object] = about[..] else { bail!("could not read {path} as it was") };
-            let entry = format!("{mode},{object},{path}");
-            done(target.run(&["update-index", "--add", "--cacheinfo", &entry]).await?)?;
-        }
     }
-    let tree = target.run(&["write-tree"]).await?;
-    let wanted = text(&tree.stdout);
-    done(tree)?;
-    replace(folder, before, &wanted).await?;
-    let mut unstage: Vec<String> = ["reset", "--quiet", "--"].map(String::from).into();
-    unstage.extend(paths.iter().map(|it| at(it)));
-    done(run(folder, &unstage).await?)
+    Ok(target)
 }
 
 /// What the user can do something about.
@@ -363,6 +476,8 @@ pub enum Refusal {
     NoServer,
     #[error("no branch is checked out")]
     NoBranch,
+    #[error("the file has changed since")]
+    Moved,
 }
 
 /// One path from the top of the repository, whatever characters it has.

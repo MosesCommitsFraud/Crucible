@@ -969,7 +969,7 @@ impl App {
         self.run(Command::KeepBuilds { project, keep });
     }
 
-    fn run(&self, command: Command) {
+    pub fn run(&self, command: Command) {
         if let Some(link) = &self.link {
             link.run(command);
         }

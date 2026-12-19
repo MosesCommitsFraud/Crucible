@@ -244,7 +244,13 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
     let forget = match states.oldest.filter(|_| states.count > 0) {
         Some(oldest) => {
             let age = overview::span(oldest, app.now).unwrap_or_else(|| texts.now.into());
-            format!("{} {}, {} {age}.", texts.forget_detail, (texts.states)(states.count), texts.oldest_state)
+            let kept = if states.kept > 0 {
+                format!(" {}.", (texts.kept_states)(states.kept))
+            } else {
+                String::new()
+            };
+            let count = (texts.states)(states.count);
+            format!("{} {count}, {} {age}.{kept}", texts.forget_detail, texts.oldest_state)
         }
         None => texts.forget_detail.to_owned(),
     };

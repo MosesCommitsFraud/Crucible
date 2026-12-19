@@ -229,6 +229,7 @@ impl State {
                     revived: None,
                     settled: None,
                     restored: false,
+                    kept: Vec::new(),
                     background: Vec::new(),
                     unread: false,
                     queue: Vec::new(),
@@ -283,6 +284,12 @@ impl State {
                 it.model = model;
                 it.effort = effort;
                 it.mode = mode;
+            }),
+            Command::KeepFiles { thread, turn, keep } => self.change(thread, |it| {
+                it.kept.retain(|known| *known != turn);
+                if keep {
+                    it.kept.push(turn);
+                }
             }),
             Command::Pin { thread, pinned } => self.change(thread, |it| it.pinned = pinned),
             Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),

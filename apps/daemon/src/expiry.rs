@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_core::State;
 use crucible_git::Checkpoint;
-use crucible_proto::{SavedStates, ThreadId, ThreadState};
+use crucible_proto::{SavedStates, ThreadId, ThreadState, TurnId};
 use tokio::sync::Mutex;
 
 /// Where all checkpoints are, below that by thread.
@@ -18,6 +18,8 @@ pub struct Tidying {
     /// One folder for each repository that may have checkpoints.
     folders: HashSet<PathBuf>,
     threads: HashMap<ThreadId, Rest>,
+    /// Turns whose checkpoints the user wants to keep.
+    turns: HashSet<TurnId>,
     /// How long a checkpoint is kept, in seconds. `None` is forever.
     kept: Option<u64>,
 }
@@ -36,6 +38,7 @@ impl Tidying {
     pub fn new(state: &State) -> Self {
         let mut folders = HashSet::new();
         let mut threads = HashMap::new();
+        let mut turns = HashSet::new();
         for thread in state.threads.values() {
             // Worktrees share their checkpoints with the project they belong to.
             let project = thread.project.and_then(|it| state.projects.get(&it));
@@ -48,9 +51,15 @@ impl Tidying {
                 Rest::Nothing
             };
             threads.insert(thread.id, rest);
+            turns.extend(thread.kept.iter().copied());
         }
         let kept = (state.terms.forget > 0).then(|| u64::from(state.terms.forget) * 24 * 60 * 60);
-        Self { folders, threads, kept }
+        Self { folders, threads, turns, kept }
+    }
+
+    fn is_kept(&self, checkpoint: &Checkpoint) -> bool {
+        let turn = checkpoint.name.strip_prefix(PREFIX).and_then(|it| it.split('/').nth(1)?.parse().ok());
+        turn.is_some_and(|it: TurnId| self.turns.contains(&it))
     }
 
     /// `placing` is held meanwhile, so that nobody goes back to a checkpoint that is just being removed.
@@ -81,6 +90,7 @@ impl Tidying {
             match crucible_git::checkpoints(folder, PREFIX).await {
                 Ok(found) => {
                     states.count += found.len();
+                    states.kept += found.iter().filter(|it| self.is_kept(it)).count();
                     let oldest = found.first().map(|it| it.made * 1000);
                     states.oldest = states.oldest.into_iter().chain(oldest).min();
                 }
@@ -113,7 +123,7 @@ impl Tidying {
                 Rest::First => first,
                 Rest::Nothing => false,
             };
-            !needed && self.kept.is_some_and(|kept| now.saturating_sub(it.made) > kept)
+            !needed && !self.is_kept(it) && self.kept.is_some_and(|kept| now.saturating_sub(it.made) > kept)
         });
         old.cloned().collect()
     }
@@ -129,7 +139,13 @@ mod tests {
     fn only_old_checkpoints_that_nobody_needs_go() {
         let [running, active, done, unknown] = [(); 4].map(|()| ThreadId::new());
         let threads = [(running, Rest::Everything), (active, Rest::First), (done, Rest::Nothing)];
-        let mut tidying = Tidying { folders: HashSet::new(), threads: threads.into(), kept: Some(KEPT) };
+        let pinned = TurnId::new();
+        let mut tidying = Tidying {
+            folders: HashSet::new(),
+            threads: threads.into(),
+            turns: HashSet::from([pinned]),
+            kept: Some(KEPT),
+        };
         let now = 10 * KEPT;
         let mut found = Vec::new();
         for (name, age) in [("one", 3 * KEPT), ("two", 2 * KEPT), ("three", KEPT / 2)] {
@@ -139,6 +155,8 @@ mod tests {
             }
         }
         found.push(Checkpoint { name: format!("{PREFIX}something/else"), commit: String::new(), made: 0 });
+        let name = format!("{PREFIX}{done}/{pinned}/start");
+        found.push(Checkpoint { name, commit: String::new(), made: 0 });
         let old: Vec<String> = tidying.old(&found, now).into_iter().map(|it| it.name).collect();
         let name = |thread: ThreadId, name: &str| format!("{PREFIX}{thread}/{name}/start");
         assert_eq!(old, [name(done, "one"), name(active, "two"), name(done, "two")]);

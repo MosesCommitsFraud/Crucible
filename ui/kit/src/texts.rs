@@ -110,6 +110,7 @@ texts! {
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
+    because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";
     because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";
     because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";
     because_working: "Dort arbeitet gerade ein Agent.", "An agent is working there.";
@@ -216,6 +217,8 @@ texts! {
     files_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
     find_contents: "Inhalte der Dateien durchsuchen", "Search in all files";
     found_cut: "Es gibt noch mehr Treffer. Genauere Wörter helfen.", "There are more hits. More precise words help.";
+    new_file: "Neue Datei", "New file";
+    to_trash: "In den Papierkorb", "Move to trash";
     find_in_file: "In der Datei suchen", "Search in the file";
     find_file: "Datei suchen", "Find a file";
     all_files: "Alle Dateien", "All files";

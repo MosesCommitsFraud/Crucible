@@ -168,6 +168,20 @@ async fn read(
                 });
                 continue;
             }
+            Call::CreateFile { thread, path } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::create(engine.folder_of(thread).await?, path).await
+                });
+                continue;
+            }
+            Call::MoveFile { thread, from, to } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::rename(engine.folder_of(thread).await?, from, to).await
+                });
+                continue;
+            }
             Call::SaveFile { thread, path, text, version } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

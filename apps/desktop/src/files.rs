@@ -2,14 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use crucible_files::{Access, Quote, browser};
+use crucible_files::{Access, Change, Quote, browser};
 use crucible_kit::{Link, Look, Place};
 use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
 
 use crate::app::App;
 use crate::attach::is_image;
-use crate::reason::said;
+use crate::reason::{own, said};
 use crate::tabs::Tab;
 
 const FILES: Access<App> = Access {
@@ -24,6 +24,12 @@ const FILES: Access<App> = Access {
             let _ = tx.reveal_path(path);
         }
     },
+    change: |app, change| {
+        if let (Some(thread), Some(link)) = (app.open, &app.link) {
+            link.change_file(thread, change);
+        }
+    },
+    trash: App::trash_file,
     picture: |app, path, version| {
         let path = Path::new(&app.thread()?.workdir).join(path);
         if is_image(&path) { app.pictures.large(&path, version) } else { None }
@@ -80,6 +86,37 @@ impl App {
         self.files.found(words, found);
         // The user may have typed on.
         self.search_contents();
+    }
+
+    pub fn file_changed(&mut self, thread: ThreadId, change: Change, result: Result<(), Failure>) {
+        if self.open != Some(thread) {
+            return;
+        }
+        match (result, change) {
+            (Err(problem), _) => self.problem = Some(problem),
+            (Ok(()), Change::Create(path)) => self.files.open(&path, None, &mut Tx::default()),
+            (Ok(()), Change::Move { from, to }) => self.files.moved(&from, &to),
+        }
+        self.look_at_files();
+    }
+
+    /// The system keeps it, so nobody has to be asked before.
+    fn trash_file(&mut self, path: &str, tx: &mut Tx) {
+        let (Some(thread), Some(folder)) = (self.open, self.thread().map(|it| &it.workdir)) else { return };
+        let (place, path) = (Path::new(folder).join(path), path.to_owned());
+        let asked = tx.trash_paths([place], move |app: &mut App, result, _| {
+            if app.open != Some(thread) {
+                return;
+            }
+            match result {
+                Ok(()) => app.files.removed(&path),
+                Err(error) => app.problem = Some(own(&error)),
+            }
+            app.look_at_files();
+        });
+        if let Err(error) = asked {
+            self.problem = Some(own(&error));
+        }
     }
 
     /// Looks for words in all files of the open thread.

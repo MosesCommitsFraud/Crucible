@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Sink, Update, Watching};
-use crucible_files::Save;
+use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Command, Content, Conversation, Failure, Files, Found, Kept,
     Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Section, Span, TerminalData,
@@ -55,6 +55,8 @@ pub enum News {
     /// What can run in a terminal.
     Programs(Vec<Program>),
     Files(ThreadId, Result<Files, Failure>),
+    /// A file was made or moved, or could not be.
+    FileChanged(ThreadId, Change, Result<(), Failure>),
     /// Where these words are.
     Found(ThreadId, String, Result<Found, Failure>),
     /// What is in a file, or why that is not known.
@@ -97,6 +99,7 @@ enum Wish {
     Attach(Option<ThreadId>, Given),
     Files(ThreadId),
     Search(ThreadId, String),
+    ChangeFile(ThreadId, Change),
     File(ThreadId, String),
     SaveFile(ThreadId, Save),
 }
@@ -241,6 +244,10 @@ impl Link {
         self.wish(Wish::File(thread, path));
     }
 
+    pub fn change_file(&self, thread: ThreadId, change: Change) {
+        self.wish(Wish::ChangeFile(thread, change));
+    }
+
     pub fn search(&self, thread: ThreadId, words: String) {
         self.wish(Wish::Search(thread, words));
     }
@@ -373,6 +380,17 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                             Ok(_) => Ok(Files::default()),
                             Err(error) => Err(error.into()),
                         }));
+                    });
+                }
+                Some(Wish::ChangeFile(thread, change)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let call = match change.clone() {
+                        Change::Create(path) => Call::CreateFile { thread, path },
+                        Change::Move { from, to } => Call::MoveFile { thread, from, to },
+                    };
+                    tokio::spawn(async move {
+                        let done = client.call(call).await.map(drop).map_err(Failure::from);
+                        report(News::FileChanged(thread, change, done));
                     });
                 }
                 Some(Wish::Search(thread, words)) => {

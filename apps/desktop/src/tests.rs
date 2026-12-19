@@ -1527,6 +1527,58 @@ fn an_image_is_shown_and_read_again_once_it_is_another() {
 }
 
 #[test]
+fn files_are_made_renamed_and_put_into_the_trash() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("one.txt"), "1").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        window.command('e');
+        window.until_shown("one.txt");
+        let menu = |window: &mut Window, name: &str, item: &str| {
+            let [x, y, ..] = window.rect(name, |it| it.text.as_deref().is_some_and(|it| it.contains(name)));
+            window.rt.secondary_down(x + 4.0, y + 4.0);
+            window.rt.secondary_up(x + 4.0, y + 4.0);
+            window.settle();
+            window.click(item);
+            window.settle();
+        };
+        menu(&mut window, "one.txt", "/new-file");
+        window.press(Key::Text("sub/two.txt".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.files.opened() == Some("sub/two.txt"));
+        assert_eq!(std::fs::read_to_string(folder.path().join("sub/two.txt")).unwrap(), "");
+        window.until_shown("two.txt");
+
+        // The name is marked up to its ending.
+        window.click("/file-bar/back");
+        window.until_shown("one.txt");
+        menu(&mut window, "one.txt", "/rename");
+        window.press(Key::Text("three".into()));
+        window.press(Key::Enter);
+        window.until(|_| folder.path().join("three.txt").is_file());
+        assert!(!folder.path().join("one.txt").exists());
+        window.until_shown("three.txt");
+
+        // Nothing is replaced.
+        menu(&mut window, "three.txt", "/rename");
+        window.press(Key::Text("sub/two".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.problem.is_some());
+        assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::FileExists));
+
+        menu(&mut window, "three.txt", "/trash");
+        let requests = window.rt.take_trash_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].paths, [folder.path().join("three.txt")]);
+        std::fs::remove_file(&requests[0].paths[0]).unwrap();
+        window.rt.complete_trash(requests[0].id, Ok(()));
+        window.wait("the file to go", |it| !it.shows("three.txt"));
+    });
+}
+
+#[test]
 fn a_search_leads_through_the_open_file() {
     let text: String = (0..40_000).map(|it| format!("value_{it}\n")).collect();
     let mut window = Window::new(|app| {

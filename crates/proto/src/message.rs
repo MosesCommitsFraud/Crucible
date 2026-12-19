@@ -157,6 +157,17 @@ pub enum Call {
         /// The one from [`Content::Text`] or [`Reply::Saved`].
         version: String,
     },
+    /// Makes an empty file, and the folders it is in.
+    CreateFile {
+        thread: ThreadId,
+        path: String,
+    },
+    /// Moves a file or a folder. Refused if there is something already.
+    MoveFile {
+        thread: ThreadId,
+        from: String,
+        to: String,
+    },
     Status,
     Logs {
         lines: u32,
@@ -336,6 +347,7 @@ reasons! {
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
     NoProgram NotFound "this program is not installed here",
+    FileExists Conflict "there is already a file with this name",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,6 +424,8 @@ mod tests {
                 program: Some("zsh".into()),
             },
             Call::Programs,
+            Call::CreateFile { thread, path: "src/new.rs".into() },
+            Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },

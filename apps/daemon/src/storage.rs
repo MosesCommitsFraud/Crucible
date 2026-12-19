@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_core::State;
-use crucible_proto::{BuildFolder, Failure, FailureKind, ProjectId, Reason, ThreadId, Time};
+use crucible_proto::{BuildFolder, Failure, FailureKind, Measured, ProjectId, Reason, ThreadId, Time};
 use tokio::sync::Mutex;
 
 /// A project's folder or a worktree.
@@ -80,7 +80,7 @@ impl Owners {
     }
 
     /// Searches and measures, which can take minutes. The largest comes first.
-    pub fn measure(self) -> Vec<BuildFolder> {
+    pub fn measure(self) -> Measured {
         let owners = self.with_leftovers();
         let found =
             owners.folders.keys().filter(|it| it.is_dir()).flat_map(|it| crucible_disk::build_folders(it));
@@ -104,7 +104,9 @@ impl Owners {
         });
         let mut folders: Vec<BuildFolder> = measured.collect();
         folders.sort_by_key(|it| std::cmp::Reverse(it.bytes));
-        folders
+        let places = owners.folders.keys().chain([&owners.worktrees]);
+        let free = places.filter_map(|it| crucible_disk::free(it)).min();
+        Measured { at: None, folders, free }
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.

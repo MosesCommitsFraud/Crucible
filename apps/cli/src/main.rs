@@ -108,10 +108,10 @@ async fn run(arguments: &[String]) -> Result<ExitCode> {
         }
         Reply::Status(status) => print!("{}", describe(&status, now())),
         Reply::Logs { lines } => lines.iter().for_each(|line| println!("{line}")),
-        Reply::Storage { folders } if action == (Action::Storage { json: true }) => {
-            println!("{}", serde_json::to_string_pretty(&folders)?);
+        Reply::Storage(found) if action == (Action::Storage { json: true }) => {
+            println!("{}", serde_json::to_string_pretty(&found.folders)?);
         }
-        Reply::Storage { folders } => print!("{}", list(&folders)),
+        Reply::Storage(found) => print!("{}", list(&found.folders)),
         Reply::Cleaned { bytes } => println!("Deleted, {} are free again.", size(bytes)),
         Reply::ShuttingDown => println!("The daemon is stopping."),
         _ => bail!("the daemon gave an unexpected answer"),

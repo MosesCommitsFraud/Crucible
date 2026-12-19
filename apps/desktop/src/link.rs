@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
-    Account, BuildFolder, Call, Changes, Command, Conversation, Failure, Kept, Outgoing, ProjectId, Reply,
+    Account, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing, ProjectId, Reply,
     Repository, ThreadId, TurnId,
 };
 use tokio::sync::mpsc;
@@ -26,7 +26,9 @@ pub enum News {
     Outgoing(ThreadId, Option<Outgoing>),
     /// A commit or a push ended, and what is left after it.
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
-    Storage(Result<Vec<BuildFolder>, Failure>),
+    Storage(Result<Measured, Failure>),
+    /// What was measured last, without asking for it now.
+    LastStorage(Measured),
     /// A build folder is gone, or why it is not.
     Cleaned(String, Result<(), Failure>),
     /// The files of a thread went back, and how they were before that.
@@ -65,6 +67,7 @@ enum Wish {
     Commit(ThreadId, String, bool),
     Push(ThreadId),
     Storage,
+    LastStorage,
     CleanStorage(String),
 }
 
@@ -133,6 +136,10 @@ impl Link {
 
     pub fn storage(&self) {
         self.wish(Wish::Storage);
+    }
+
+    pub fn last_storage(&self) {
+        self.wish(Wish::LastStorage);
     }
 
     pub fn clean_storage(&self, path: String) {
@@ -228,12 +235,16 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         report(News::Storage(match client.call(Call::Storage).await {
-                            Ok(Reply::Storage { folders }) => Ok(folders),
-                            Ok(_) => Ok(Vec::new()),
+                            Ok(Reply::Storage(found)) => Ok(found),
+                            Ok(_) => Ok(Measured::default()),
                             Err(error) => Err(error.into()),
                         }));
                     });
                 }
+                Some(Wish::LastStorage) => ask(&client, Call::LastStorage, &report, |reply| match reply {
+                    Reply::Storage(found) => Some(News::LastStorage(found)),
+                    _ => None,
+                }),
                 Some(Wish::CleanStorage(path)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {

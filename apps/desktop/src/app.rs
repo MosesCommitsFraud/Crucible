@@ -248,6 +248,7 @@ impl App {
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
+            self.recall_storage();
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         due || problem != self.problem.is_some()
@@ -265,6 +266,7 @@ impl App {
             News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
+            News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
             News::Left(thread, result) => self.left(thread, result),
@@ -285,6 +287,8 @@ impl App {
                 if let Some(link) = &self.link {
                     link.accounts();
                 }
+                self.storage.asked = None;
+                self.recall_storage();
                 // Events were missed, so the open conversation may have moved on.
                 self.load();
                 self.look_at_changes();

@@ -11,8 +11,8 @@ use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Outgoing, ProjectId,
-    Reason, Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
+    Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
+    ProjectId, Reason, Reply, Repository, ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -68,6 +68,10 @@ enum Message {
         thread: ThreadId,
         turn: Option<TurnId>,
         reply: oneshot::Sender<Result<Place, Failure>>,
+    },
+    Measured(Measured),
+    LastStorage {
+        reply: oneshot::Sender<Answered>,
     },
     /// The files went back to an earlier state.
     Restored {
@@ -242,9 +246,15 @@ impl Engine {
 
     pub async fn storage(&self) -> Answered {
         let owners = self.ask(|reply| Message::Owners { reply }).await?;
-        let folders = tokio::task::spawn_blocking(move || owners.measure()).await;
-        let folders = folders.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
-        Ok(Reply::Storage { folders })
+        let measured = tokio::task::spawn_blocking(move || owners.measure()).await;
+        let measured = measured.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        let measured = Measured { at: Some(now()), ..measured };
+        let _ = self.inbox.send(Message::Measured(measured.clone())).await;
+        Ok(Reply::Storage(measured))
+    }
+
+    pub async fn last_storage(&self) -> Answered {
+        self.ask(|reply| Message::LastStorage { reply }).await
     }
 
     /// Deletes the build folders in worktrees that nobody has needed for a while.
@@ -349,6 +359,8 @@ struct Worker {
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
+    /// What the build folders took last.
+    measured: Measured,
 }
 
 fn now() -> Time {
@@ -388,6 +400,7 @@ pub fn start(
         preparing: HashMap::new(),
         keeping: HashMap::new(),
         tidied: None,
+        measured: Measured::default(),
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
@@ -484,6 +497,10 @@ impl Worker {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
+            Message::Measured(measured) => self.measured = measured,
+            Message::LastStorage { reply } => {
+                let _ = reply.send(Ok(Reply::Storage(self.measured.clone())));
+            }
             Message::Restored { thread, reply } => {
                 let _ = reply.send(self.restored(thread));
             }
@@ -788,7 +805,7 @@ impl Worker {
         }
     }
 
-    /// Removes old checkpoints and build folders once a day, in the background.
+    /// Removes old checkpoints and build folders once a day, and measures what is left, in the background.
     fn tidy(&mut self) {
         if self.tidied.is_some_and(|it| it.elapsed() < TIDY) {
             return;
@@ -799,6 +816,7 @@ impl Worker {
         tokio::spawn(async move {
             tidying.await;
             engine.clean_unused().await;
+            let _ = engine.storage().await;
         });
     }
 

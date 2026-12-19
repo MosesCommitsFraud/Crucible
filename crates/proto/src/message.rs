@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
 use crate::model::{
-    Account, BuildFolder, Changes, Command, Conversation, Event, Kept, Outgoing, Overview, Repository,
+    Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,6 +88,8 @@ pub enum Call {
     },
     /// The build folders of all projects and worktrees. Measuring them can take minutes.
     Storage,
+    /// What was measured last, by a client or once a day. Answered at once.
+    LastStorage,
     /// Deletes one of these build folders, after checking again that nobody uses it.
     CleanStorage {
         path: String,
@@ -166,10 +168,7 @@ pub enum Reply {
         #[serde(default)]
         unsaved: Vec<String>,
     },
-    /// The largest first.
-    Storage {
-        folders: Vec<BuildFolder>,
-    },
+    Storage(Measured),
     Cleaned {
         bytes: u64,
     },
@@ -307,6 +306,7 @@ mod tests {
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },
             Call::Storage,
+            Call::LastStorage,
             Call::CleanStorage { path: "/project/target".into() },
             Call::Status,
             Call::Logs { lines: 5 },

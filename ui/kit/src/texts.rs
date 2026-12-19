@@ -111,6 +111,12 @@ texts! {
     because_building: "Dort läuft gerade ein Build.", "A build is running.";
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";
     because_tracked: "Darin liegen Dateien, die Git verfolgt.", "It contains files that Git tracks.";
+    still_free: "frei", "left";
+    of_builds: "Build-Daten", "of builds";
+    warnings: "Hinweise", "Warnings";
+    warn_free: "Wenn weniger frei ist als", "When there is less space than";
+    warn_builds: "Wenn ein Projekt mehr Build-Daten hat als", "When a project has more builds than";
+    never: "Nie", "Never";
     stays: "Bleibt", "Stays";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";

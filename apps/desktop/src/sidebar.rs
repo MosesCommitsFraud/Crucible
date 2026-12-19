@@ -12,7 +12,7 @@ use rune_kit::TextInput;
 use crate::app::{App, Connection, Notice};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::reason::own;
-use crate::settings;
+use crate::settings::{self, Page};
 
 mod menu;
 
@@ -100,6 +100,12 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         )
         .children(connection(app, look))
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
+        .children(app.storage_warning(look.texts).map(|it| {
+            line(&icons::ALERT_TRIANGLE, &it, false, look)
+                .key("storage-warning")
+                .help(look.texts.storage)
+                .on_press(|app: &mut App| app.show_page(Page::Storage))
+        }))
         .child(
             line(&icons::FOLDER_PLUS, look.texts.add_project, false, look)
                 .key("add")

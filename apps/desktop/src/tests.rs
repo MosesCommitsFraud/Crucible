@@ -10,6 +10,7 @@ use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_client::{Client, Profile, Update};
 use crucible_diff::{Comment, Source};
+use crucible_kit::Texts;
 use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
@@ -624,6 +625,37 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
 }
 
 #[test]
+fn a_full_drive_or_a_large_project_is_pointed_out() {
+    let texts = Texts::of(None);
+    let mut app = App::new();
+    let project = Project { id: ProjectId::new(), name: "p".into(), root: "/p".into(), trusted: true };
+    let folder = BuildFolder {
+        path: "/p/target".into(),
+        owner: "/p".into(),
+        project: Some(project.id),
+        threads: Vec::new(),
+        bytes: 60_000_000_000,
+        used: None,
+        kept: None,
+    };
+    app.state.projects.insert(project.id, project);
+    assert_eq!(app.storage_warning(texts), None);
+    let found = |at, free, folders| Measured { at: Some(at), folders, free: Some(free) };
+    app.storage_known(found(5, 40_000_000_000, vec![folder.clone()]));
+    assert_eq!(app.storage_warning(texts).as_deref(), Some("40.0 GB left"));
+    app.settings.least_free = 25;
+    assert_eq!(app.storage_warning(texts).as_deref(), Some("p: 60.0 GB of builds"));
+    // Once it is deleted, older news do not bring it back.
+    app.storage_cleaned("/p/target", Ok(()));
+    app.storage_known(found(4, 1, vec![folder.clone()]));
+    assert_eq!(app.storage_warning(texts), None);
+    app.storage_known(found(6, 1, vec![folder]));
+    app.settings.least_free = 0;
+    app.settings.most_builds = 0;
+    assert_eq!(app.storage_warning(texts), None);
+}
+
+#[test]
 fn a_build_folder_is_deleted_only_after_asking() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
@@ -866,7 +898,10 @@ fn settings_take_effect_at_once_and_are_kept() {
         window.press_at(x + width / segments * (choice as f32 + 0.5), y + height / 2.0);
     }
     let settings = window.rt.state.settings;
-    assert_eq!(settings, Settings { brightness: Brightness::Light, size: 100, wide: true, lively: true });
+    assert_eq!(
+        settings,
+        Settings { brightness: Brightness::Light, wide: true, lively: true, ..Settings::default() }
+    );
     assert!(!settings.dark(true));
     assert_eq!(window.rt.state.list.grouping, Grouping::Status);
 

@@ -158,6 +158,10 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Storage);
         build_folders(app);
     }),
+    ("storage-warning", |app| {
+        overview(app);
+        build_folders(app);
+    }),
     ("storage-delete", |app| {
         overview(app);
         app.page = Some(Page::Storage);
@@ -228,7 +232,8 @@ fn build_folders(app: &mut App) {
         used: Some(NOW - MINUTE * 60 * 24 * 40),
         kept: None,
     });
-    app.hear(News::Storage(Ok(folders)));
+    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000) };
+    app.hear(News::Storage(Ok(measured)));
 }
 
 fn outgoing(signed: bool) -> Outgoing {

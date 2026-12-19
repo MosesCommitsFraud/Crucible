@@ -136,7 +136,7 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
 
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
-    let tile = row().key("emblem").size(side, side).no_shrink().center().a11y_hidden();
+    let tile = row().key("emblem").size(side, side).center().a11y_hidden();
     let radius = side * size::EMBLEM_ROUND;
     if let Some(image) = app.emblems.get(project) {
         return tile.clip_rounded(radius).pixels_fit(image.pixels(), SurfaceFit::Fit);

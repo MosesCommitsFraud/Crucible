@@ -29,6 +29,10 @@ use crate::worktree::{Tree, Unsaved};
 type Scene = (&'static str, fn(&mut App));
 
 pub const SCENES: &[Scene] = &[
+    ("steps", |app| {
+        conversation(app, TurnState::Finished);
+        app.chat.open_all();
+    }),
     ("conversation", |app| conversation(app, TurnState::Finished)),
     ("working", |app| conversation(app, TurnState::Running)),
     ("ligatures", |app| {
@@ -889,7 +893,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         thread,
         state,
         started: NOW - MINUTE,
-        ended: None,
+        ended: (state == TurnState::Finished).then_some(NOW - MINUTE + 48_000),
         usage: None,
         error: None,
         on_its_own: false,

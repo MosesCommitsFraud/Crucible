@@ -196,7 +196,7 @@ Im dunklen Modus werden Syntaxfarben auf markierten Wörtern zur Hälfte mit der
 ## 8. Verlauf: Freigaben, Fragen, Fehler
 
 - **Schritte** sind graue Sätze ohne Symbol: „3 Dateien gelesen, 2 Suchen“. Befehle stehen in OpenMono. Nur Fehler haben ein Symbol.
-- **Ältere Turns** schrumpfen auf „48 s gearbeitet“ und die Antwort. Ein Klick zeigt alle Schritte. Im neuesten Turn bleiben Schritte und Diffs offen.
+- **Fertige Turns** schrumpfen auf „48 s gearbeitet“ und die Antwort. Ein Klick zeigt, was geschah, [in drei Stufen](0004-tiefe-und-farbe.md). Ohne Antwort bleibt alles offen.
 - **Freigabe** am Eingabefeld, mit ihm in einem Rahmen: Befehl, Ort, Grund, „Ablehnen“ und „Erlauben“. Im Verlauf steht nur „Wartet auf deine Freigabe“. „Erlauben“ gilt einmalig, ein „Immer erlauben“ gibt es nicht.
 - **Text statt Knopf** lehnt ab und gibt dem Agenten den Text als neue Richtung. Im Feld steht deshalb „Oder sag, was stattdessen passieren soll“.
 - **Mehrere offene Freigaben** kommen nacheinander, mit „1 von 2“.

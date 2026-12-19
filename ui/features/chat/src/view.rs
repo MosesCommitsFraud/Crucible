@@ -2,11 +2,10 @@ use std::collections::BTreeSet;
 
 use crucible_kit::{
     Link, Look, Place, Step, block, button, counts, file, file_name, icon_button, is_web, picture, shimmer,
-    working,
 };
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Spring, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Spring, Tx, col, el, icon, row, spacer, text};
 use rune_kit::Markdown;
 use rune_kit::diff::DiffView;
 
@@ -17,6 +16,10 @@ use crate::{Access, Chat};
 const SHOWN_OUTPUT: usize = 20_000;
 /// The key of what scrolls the conversation.
 pub(crate) const TRANSCRIPT: &str = "transcript";
+/// A change with more lines than this is cut off at first,
+const LONG_CHANGE: usize = 20;
+/// at this height.
+const CUT_OFF: f32 = 260.0;
 /// How high the images of a message are.
 const PICTURE: f32 = 140.0;
 
@@ -48,14 +51,19 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
             move |state: &S, index| {
                 let chat = read(state);
                 let Some(shown) = chat.rows.get(index) else { return col() };
-                let mut content = Rows { chat, look: &look, now, access }.row(state, shown);
+                let next = chat.rows.get(index + 1);
+                let closes = match next {
+                    Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
+                    None => !chat.working(),
+                };
+                let mut content = Rows { chat, look: &look, now, access }.row(state, shown, closes);
                 if matches!(shown, Row::User(it) | Row::Answer(it) if chat.sought.is_some_and(|sought| sought.1 == *it)) {
                     content = content.fill(look.theme.kit.find_highlight_colors().bg).radius(size::MESSAGE_RADIUS);
                 }
                 let space = match shown {
                     Row::User(_) => (if index == 0 { 24.0 } else { 20.0 }, 12.0),
-                    Row::Answer(_) | Row::Change(_) => (6.0, 6.0),
-                    _ => (1.0, 1.0),
+                    Row::Answer(_) => (6.0, 6.0),
+                    _ => (3.0, 3.0),
                 };
                 let last = if index + 1 == chat.rows.len() { 24.0 } else { 0.0 };
                 row()
@@ -70,6 +78,14 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
         .children(after)
 }
 
+/// How a step reads.
+#[derive(Default)]
+struct Said<'a> {
+    title: &'a str,
+    detail: String,
+    code: bool,
+}
+
 struct Rows<'a, S> {
     chat: &'a Chat,
     look: &'a Look,
@@ -78,14 +94,12 @@ struct Rows<'a, S> {
 }
 
 impl<S: 'static> Rows<'_, S> {
-    fn row(&self, state: &S, shown: &Row) -> El {
+    /// `last` says that nothing of the same turn comes after it.
+    fn row(&self, state: &S, shown: &Row, last: bool) -> El {
         match shown {
             Row::User(id) => self.user(state, *id),
-            Row::Answer(id) => self.answer(*id),
-            Row::Thoughts(ids) => self.thoughts(shown.key(), ids),
-            Row::Explored(ids) => self.explored(shown.key(), ids),
-            Row::Change(id) => self.change(state, *id),
-            Row::Step(id) => self.step(*id),
+            Row::Answer(id) => self.answer(*id, last),
+            Row::Steps(ids) => self.steps(state, shown.key(), ids),
             Row::Task(id, children) => self.task(*id, children),
             Row::Notice(id) => self.notice(*id),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own, false),
@@ -163,10 +177,21 @@ impl<S: 'static> Rows<'_, S> {
             .child(bubble)
     }
 
-    fn answer(&self, id: ItemId) -> El {
+    fn answer(&self, id: ItemId, last: bool) -> El {
         let Some(Item { kind: ItemKind::Text { text }, .. }) = self.chat.item(id) else { return col() };
         let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
-        self.markdown(id, text, streaming).style(self.look.theme.markdown()).build(&self.look.theme.kit)
+        let shown =
+            self.markdown(id, text, streaming).style(self.look.theme.markdown()).build(&self.look.theme.kit);
+        if !last {
+            return shown;
+        }
+        let said = text.clone();
+        let copy = icon_button(self.look, &icons::COPY, self.look.texts.copy_answer)
+            .key("copy")
+            .ml(-7.0)
+            .group_opacity(0.0, 1.0)
+            .on_press(move |_: &mut S, tx: &mut Tx| tx.copy(said.clone()));
+        col().hover_group().gap(2.0).child(shown).child(row().child(copy))
     }
 
     fn markdown(&self, id: ItemId, text: &str, streaming: bool) -> Markdown {
@@ -187,62 +212,152 @@ impl<S: 'static> Rows<'_, S> {
             })
     }
 
-    fn thoughts(&self, key: String, ids: &[ItemId]) -> El {
-        let thoughts: Vec<_> = ids
-            .iter()
-            .filter_map(|id| match &self.chat.item(*id)?.kind {
-                ItemKind::Thinking { text, done } => Some((*id, text.as_str(), *done)),
-                _ => None,
-            })
-            .collect();
-        let running = self.chat.working() && thoughts.last().is_some_and(|it| !it.2);
-        let texts = self.look.texts;
-        let heading = thoughts.iter().rev().find_map(|it| heading(it.1)).unwrap_or_default();
-        let readable = thoughts.iter().any(|it| !it.1.trim().is_empty());
-        let open = readable && self.chat.is_open(&key, false);
-        let head = Step {
-            title: if running { texts.thinking } else { texts.thought },
-            detail: heading,
-            code: false,
-            running,
-            failed: false,
-            time: self.time(ids),
-            open: readable.then_some(open),
+    /// What was done between two things that were said. Closed it is one sentence; while it goes on, that is about
+    /// what happens right now.
+    fn steps(&self, state: &S, key: String, ids: &[ItemId]) -> El {
+        if let [id] = ids {
+            return self.step(state, *id, false);
+        }
+        let running = ids.last().is_some_and(|id| self.runs(*id));
+        let open = self.chat.is_open(&key, false);
+        let said = self.sentence(ids);
+        let now = ids.last().filter(|_| running).map(|id| self.said(*id));
+        let (title, detail, code) = match &now {
+            Some(now) => (now.title, now.detail.as_str(), now.code),
+            None => ("", said.as_str(), false),
         };
+        let time = self.time(ids);
+        let head = Step { glyph: None, title, detail, code, running, failed: false, time, open: Some(open) };
         let body = open.then(|| {
-            let style = self.look.theme.markdown().body_font(font::UI).text(self.look.theme.muted);
-            col().gap(8.0).children(thoughts.iter().map(|(id, text, done)| {
-                self.markdown(*id, text, !done).style(style.clone()).build(&self.look.theme.kit)
-            }))
+            col().children(ids.iter().map(|id| self.step(state, *id, true).key(format!("in-{id}"))))
         });
-        self.opening(head, key, false, body)
+        self.opening(head, key, false, body, 0.0)
     }
 
-    fn explored(&self, key: String, ids: &[ItemId]) -> El {
-        let tools: Vec<_> = ids.iter().filter_map(|id| self.tool(*id)).collect();
+    /// Whether this still goes on.
+    fn runs(&self, id: ItemId) -> bool {
+        match self.chat.item(id).map(|it| &it.kind) {
+            Some(ItemKind::Thinking { done, .. }) => self.chat.working() && !done,
+            Some(ItemKind::Tool(tool)) => tool.state == ToolState::Running,
+            _ => false,
+        }
+    }
+
+    /// Sums up steps that are done.
+    fn sentence(&self, ids: &[ItemId]) -> String {
         let texts = self.look.texts;
-        let files: BTreeSet<_> =
-            tools.iter().filter(|it| it.class == ToolClass::Read).map(|it| &it.title).collect();
-        let searches = tools.iter().filter(|it| it.class == ToolClass::Search).count();
+        let tools: Vec<_> = ids.iter().filter_map(|id| self.tool(*id)).collect();
+        if tools.is_empty() {
+            return self.thought_for(ids);
+        }
+        let of = |class: ToolClass| tools.iter().filter(move |it| it.class == class);
+        let files = |class| of(class).map(|it| &it.title).collect::<BTreeSet<_>>();
+        let (changed, read) = (files(ToolClass::Edit), files(ToolClass::Read));
+        let (searches, commands) = (of(ToolClass::Search).count(), of(ToolClass::Command).count());
+        let counted = [ToolClass::Edit, ToolClass::Read, ToolClass::Search, ToolClass::Command];
+        let others = tools.iter().filter(|it| !counted.contains(&it.class)).count();
+        let failed = tools.iter().filter(|it| it.state == ToolState::Failed).count();
+        let one = changed.first().filter(|_| changed.len() == 1).map(|it| last_part(it));
         let mut parts = Vec::new();
-        if !files.is_empty() {
-            parts.push((texts.files_read)(files.len()));
+        match one {
+            Some(name) => parts.push(texts.edited.replace("{}", name)),
+            None if !changed.is_empty() => parts.push((texts.files_edited)(changed.len())),
+            None => {}
         }
-        if searches > 0 {
-            parts.push((texts.searches)(searches));
+        let more = [
+            (read.len(), texts.files_read),
+            (searches, texts.searches),
+            (commands, texts.commands),
+            (others, texts.steps),
+            (failed, texts.failed_steps),
+        ];
+        parts.extend(more.into_iter().filter(|it| it.0 > 0).map(|(count, name)| name(count)));
+        let said = parts.join(", ");
+        // The name of a file stays as it is.
+        if one.is_some_and(|it| said.starts_with(it)) { said } else { capitalized(&said) }
+    }
+
+    fn thought_for(&self, ids: &[ItemId]) -> String {
+        let texts = self.look.texts;
+        self.time(ids).map_or_else(|| texts.thought.to_owned(), |it| texts.thought_for.replace("{}", &it))
+    }
+
+    /// What one step is called and what it was about.
+    fn said(&self, id: ItemId) -> Said<'_> {
+        let texts = self.look.texts;
+        let running = self.runs(id);
+        let Some(Item { kind, .. }) = self.chat.item(id) else { return Said::default() };
+        match kind {
+            ItemKind::Thinking { text, .. } if running => Said {
+                title: texts.thinking,
+                detail: heading(text).unwrap_or_default().to_owned(),
+                code: false,
+            },
+            ItemKind::Thinking { .. } => Said { title: "", detail: self.thought_for(&[id]), code: false },
+            ItemKind::Tool(tool) => {
+                let title = match tool.class {
+                    _ if tool.state == ToolState::Cancelled => texts.cancelled,
+                    ToolClass::Read if running => texts.reading,
+                    ToolClass::Read => texts.did_read,
+                    ToolClass::Search if running => texts.searching,
+                    ToolClass::Search => texts.did_search,
+                    ToolClass::Edit if running => texts.changing,
+                    ToolClass::Edit => texts.did_edit,
+                    ToolClass::Command if running => texts.running,
+                    ToolClass::Command => texts.did_run,
+                    ToolClass::Todo => texts.todo,
+                    ToolClass::Web => texts.web,
+                    _ => &tool.name,
+                };
+                Said { title, detail: tool.title.clone(), code: tool.class == ToolClass::Command }
+            }
+            _ => Said::default(),
         }
-        let running = tools.last().is_some_and(|it| it.state == ToolState::Running);
-        let open = self.chat.is_open(&key, false);
-        let head = Step {
-            title: if running { texts.exploring } else { "" },
-            detail: &parts.join(", "),
-            code: false,
-            running,
-            failed: false,
-            time: None,
-            open: Some(open),
+    }
+
+    /// One thought or one tool. `listed` says that it stands among others, which it is told apart from by its sign.
+    fn step(&self, state: &S, id: ItemId, listed: bool) -> El {
+        let Some(Item { kind, .. }) = self.chat.item(id) else { return col() };
+        let said = self.said(id);
+        let running = self.runs(id);
+        let key = format!("step-{id}");
+        let tool = self.tool(id);
+        let failed = tool.is_some_and(|it| it.state == ToolState::Failed);
+        let readable = match (kind, tool) {
+            (ItemKind::Thinking { text, .. }, _) => !text.trim().is_empty(),
+            (_, Some(tool)) if tool.diff.is_some() => true,
+            (_, Some(tool)) if tool.class == ToolClass::Command => !running || !tool.output.trim().is_empty(),
+            (_, Some(tool)) => !tool.output.trim().is_empty(),
+            _ => false,
         };
-        self.opening(head, key, false, open.then(|| self.titles(&tools)))
+        let open = readable && self.chat.is_open(&key, false);
+        let sign = tool.map_or(&icons::BRAIN, |it| glyph(it.class));
+        let head = Step {
+            glyph: listed.then_some(sign),
+            title: said.title,
+            detail: &said.detail,
+            code: said.code,
+            running,
+            failed,
+            time: tool.and_then(|_| self.time(&[id])),
+            open: readable.then_some(open),
+        };
+        let body = open.then(|| match (kind, tool) {
+            (ItemKind::Thinking { text, done }, _) => self.thought(id, text, *done),
+            (_, Some(tool)) if tool.diff.is_some() => self.change(state, id, tool),
+            (_, Some(tool)) => self.output(id, tool),
+            _ => col(),
+        });
+        self.opening(head, key, false, body, if listed { size::ICON + 7.0 } else { 0.0 })
+    }
+
+    /// Quieter than an answer, and behind a line.
+    fn thought(&self, id: ItemId, text: &str, done: bool) -> El {
+        let theme = &self.look.theme;
+        let style = theme.markdown().text(theme.muted);
+        let said = self.markdown(id, text, !done).style(style).build(&theme.kit);
+        let line = el().key("line").absolute(0.0, 0.0).w(2.0).h_full().radius(1.0).fill(theme.line);
+        col().w_full().pl(14.0).child(line).child(said)
     }
 
     fn titles(&self, tools: &[&Tool]) -> El {
@@ -282,105 +397,103 @@ impl<S: 'static> Rows<'_, S> {
             .on_press(move |state: &mut S, tx: &mut Tx| follow(state, Link::File(place.clone()), tx))
     }
 
-    fn step(&self, id: ItemId) -> El {
-        let Some(tool) = self.tool(id) else { return col() };
-        let texts = self.look.texts;
-        let key = id.to_string();
-        let failed = tool.state == ToolState::Failed;
-        let done = tool.state != ToolState::Running;
-        let readable = !tool.output.trim().is_empty() || (done && tool.class == ToolClass::Command);
-        let open = readable && self.chat.is_open(&key, failed);
-        let title = match tool.class {
-            _ if tool.state == ToolState::Cancelled => texts.cancelled,
-            ToolClass::Command if done => "",
-            ToolClass::Command => texts.running,
-            ToolClass::Todo => texts.todo,
-            ToolClass::Web => texts.web,
-            ToolClass::Edit => texts.changing,
-            _ => &tool.name,
-        };
-        let head = Step {
-            title,
-            detail: &tool.title,
-            code: tool.class == ToolClass::Command,
-            running: !done,
-            failed,
-            time: self.time(&[id]),
-            open: readable.then_some(open),
-        };
-        self.opening(head, key, failed, open.then(|| self.output(id, tool)))
-    }
-
+    /// What a tool gave back. A command stands above that as a whole, because its line may have cut it off.
     fn output(&self, id: ItemId, tool: &Tool) -> El {
-        let theme = &self.look.theme;
+        let (theme, texts) = (&self.look.theme, self.look.texts);
         let shown = end_of(tool.output.trim_end(), SHOWN_OUTPUT);
-        let shown = if shown.is_empty() { self.look.texts.no_output } else { shown };
+        let running = tool.state == ToolState::Running;
+        let shown = if shown.is_empty() && !running { texts.no_output } else { shown };
+        let code = |said: &str, color| {
+            text(said.to_owned()).font(font::CODE).color(color).wrap().wrap_anywhere().selectable(true)
+        };
+        let command = (tool.class == ToolClass::Command).then(|| {
+            let failed = (tool.state == ToolState::Failed)
+                .then(|| text(texts.status_failed).key("failed").font(font::SMALL).color(theme.error));
+            row()
+                .key("command")
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(8.0)
+                .radius(size::CONTROL_RADIUS - 2.0)
+                .fill(theme.card)
+                .child(text("$").font(font::CODE).color(theme.muted).a11y_hidden())
+                .child(code(&tool.title, theme.text).key("line").grow(1.0).shrink().min_w(0.0))
+                .children(failed)
+        });
+        let said = (!shown.is_empty()).then(|| {
+            col()
+                .key("said")
+                .w_full()
+                .max_h(320.0)
+                .scroll(ScrollSpec::stick_bottom())
+                .child(col().w_full().px(12.0).py(8.0).child(code(shown, theme.muted)))
+        });
         col()
             .key(format!("output-{id}"))
             .w_full()
-            .max_h(320.0)
-            .scroll(ScrollSpec::stick_bottom())
+            .padding(4.0)
             .radius(size::CONTROL_RADIUS)
-            .fill(theme.code)
-            .border(1.0, theme.line)
-            .child(
-                col().w_full().px(12.0).py(8.0).child(
-                    text(shown.to_owned())
-                        .font(font::CODE)
-                        .color(theme.muted)
-                        .wrap()
-                        .wrap_anywhere()
-                        .selectable(true),
-                ),
-            )
+            .fill(theme.panel)
+            .children(command)
+            .children(said)
     }
 
-    fn change(&self, state: &S, id: ItemId) -> El {
-        let Some(tool) = self.tool(id) else { return col() };
-        let theme = &self.look.theme;
-        let key = id.to_string();
-        let usually = self.chat.item(id).is_some_and(|it| self.chat.is_newest(it.turn));
-        let open = self.chat.is_open(&key, usually);
+    /// What was changed in a file. A long change is cut off until asked for.
+    fn change(&self, state: &S, id: ItemId, tool: &Tool) -> El {
+        let (theme, texts) = (&self.look.theme, self.look.texts);
         let files = self.chat.diff(id).files();
         let (added, removed) =
             files.iter().fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()));
-        let write = self.access.write;
+        let (read, write) = (self.access.read, self.access.write);
         let header = row()
-            .child(icon(&icons::FILE_TEXT, size::ICON).color(theme.muted).a11y_hidden())
             .children(file_name(self.look, &tool.title))
             .child(spacer())
             .children(counts(self.look, added, removed))
             .children(inside(&tool.title).map(|path| {
                 let (follow, place) = (self.access.follow, Place { path: path.to_owned(), line: None });
-                icon_button(self.look, &icons::EXTERNAL_LINK, self.look.texts.open_file)
+                icon_button(self.look, &icons::EXTERNAL_LINK, texts.open_file)
                     .key("open-file")
                     .on_press(move |state: &mut S, tx: &mut Tx| follow(state, Link::File(place.clone()), tx))
-            }))
-            .child(
-                icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, size::ICON)
-                    .color(theme.muted)
-                    .a11y_hidden(),
-            )
-            .role("button")
-            .label(format!("{} +{added} −{removed}", tool.title))
-            .expanded(open)
-            .focusable(true)
+            }));
+        let diff = DiffView::new(
+            move |state: &S| read(state).diff(id),
+            move |state: &mut S| write(state).diff_mut(id),
+        )
+        .key(format!("diff-{id}"))
+        .whole(true)
+        .header_height(0.0)
+        .look(theme.diff)
+        .syntax_theme(theme.syntax)
+        .build(state, &theme.kit);
+        let long = tool.diff.as_ref().is_some_and(|it| it.lines().count() > LONG_CHANGE);
+        if !long {
+            return block(self.look, header, Some(diff));
+        }
+        let key = format!("whole-{id}");
+        let whole = self.chat.is_open(&key, false);
+        let diff = if whole {
+            col().w_full().child(diff)
+        } else {
+            col().w_full().max_h(CUT_OFF).clip_rounded(0.0).child(diff)
+        };
+        let more = row()
+            .key("more")
+            .w_full()
+            .h(size::ROW)
+            .center()
+            .fill(theme.panel)
+            .hover(theme.raised)
             .cursor(Cursor::Pointer)
-            .on_press(move |state: &mut S| write(state).toggle(&key, usually));
-        let body = open.then(|| {
-            let read = self.access.read;
-            DiffView::new(
-                move |state: &S| read(state).diff(id),
-                move |state: &mut S| write(state).diff_mut(id),
+            .role("button")
+            .focusable(true)
+            .child(
+                text(if whole { texts.show_less } else { texts.show_whole })
+                    .font(font::SMALL_MEDIUM)
+                    .color(theme.text),
             )
-            .key(format!("diff-{id}"))
-            .whole(true)
-            .header_height(0.0)
-            .look(theme.diff)
-            .syntax_theme(theme.syntax)
-            .build(state, &theme.kit)
-        });
-        block(self.look, header, body)
+            .on_press(move |state: &mut S| write(state).toggle(&key, false));
+        block(self.look, header, Some(col().w_full().child(diff.key("diff")).child(more)))
     }
 
     fn task(&self, id: ItemId, children: &[ItemId]) -> El {
@@ -393,6 +506,7 @@ impl<S: 'static> Rows<'_, S> {
             detail = format!("{detail} · {}", (self.look.texts.steps)(children.len()));
         }
         let head = Step {
+            glyph: None,
             title: self.look.texts.task,
             detail: &detail,
             code: false,
@@ -409,7 +523,7 @@ impl<S: 'static> Rows<'_, S> {
             });
             col().gap(8.0).child(self.titles(&tools)).children(answer)
         });
-        self.opening(head, key, false, body)
+        self.opening(head, key, false, body, 14.0)
     }
 
     fn notice(&self, id: ItemId) -> El {
@@ -418,12 +532,7 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     fn working(&self) -> El {
-        row()
-            .h(size::STEP)
-            .gap(8.0)
-            .center_y()
-            .child(working(self.look, self.look.theme.accent).key("sign"))
-            .child(shimmer(self.look, self.look.texts.thinking, font::UI))
+        row().h(size::STEP).center_y().child(shimmer(self.look, self.look.texts.thinking, font::CHAT))
     }
 
     fn worked(&self, key: String, turn: TurnId) -> El {
@@ -446,7 +555,7 @@ impl<S: 'static> Rows<'_, S> {
             .expanded(open)
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .child(text(title).font(font::UI).color(theme.muted).group_color(theme.text))
+            .child(text(title).font(font::CHAT).color(theme.muted).group_color(theme.text))
             .child(icon(chevron, 14.0).color(theme.muted).a11y_hidden())
             .on_press(move |state: &mut S| write(state).toggle(&key, false))
     }
@@ -505,8 +614,8 @@ impl<S: 'static> Rows<'_, S> {
             )
     }
 
-    /// A step with what it shows when open, behind a line.
-    fn opening(&self, head: Step<'_>, key: String, usually: bool, body: Option<El>) -> El {
+    /// A step with what it shows when open, as far in as its words.
+    fn opening(&self, head: Step<'_>, key: String, usually: bool, body: Option<El>, inset: f32) -> El {
         let (write, opens) = (self.access.write, head.open.is_some());
         let head = head.build(self.look, move |state: &mut S| write(state).toggle(&key, usually)).key("head");
         let open = body.is_some();
@@ -516,7 +625,7 @@ impl<S: 'static> Rows<'_, S> {
                 .w_full()
                 .pt(2.0)
                 .pb(8.0)
-                .child(col().w_full().shrink().pl(14.0).child(body.w_full()))
+                .child(col().w_full().shrink().pl(inset).child(body.w_full()))
         });
         // It is there while closed as well, so that it can grow.
         let fold = opens.then(|| {
@@ -567,6 +676,15 @@ fn glyph(class: ToolClass) -> &'static Icon {
         ToolClass::Task | ToolClass::Todo => &icons::LIST_DETAILS,
         ToolClass::Other => &icons::TOOL,
     }
+}
+
+fn last_part(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn capitalized(said: &str) -> String {
+    let mut letters = said.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// The last heading of some thoughts: a Markdown heading or a line that is bold as a whole.

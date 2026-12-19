@@ -6,18 +6,14 @@ use crucible_proto::{Conversation, ItemId, ItemKind, ToolClass, ToolState, Turn,
 pub(crate) enum Row {
     User(ItemId),
     Answer(ItemId),
-    /// Thoughts directly after one another.
-    Thoughts(Vec<ItemId>),
-    /// Files read and searches directly after one another.
-    Explored(Vec<ItemId>),
-    Change(ItemId),
-    Step(ItemId),
+    /// Thoughts and tools directly after one another.
+    Steps(Vec<ItemId>),
     /// A subagent and what it did.
     Task(ItemId, Vec<ItemId>),
     Notice(ItemId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
-    /// What an older turn did on the way to its answer.
+    /// What a turn did on the way to its answer.
     Worked(TurnId),
     /// The agent works, but nothing shown so far says so.
     Working(TurnId),
@@ -29,13 +25,8 @@ impl Row {
     /// Stays the same while the row grows.
     pub(crate) fn key(&self) -> String {
         match self {
-            Self::User(id)
-            | Self::Answer(id)
-            | Self::Change(id)
-            | Self::Step(id)
-            | Self::Notice(id)
-            | Self::Task(id, _) => id.to_string(),
-            Self::Thoughts(ids) | Self::Explored(ids) => ids[0].to_string(),
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => id.to_string(),
+            Self::Steps(ids) => ids[0].to_string(),
             Self::Working(turn) => format!("working-{turn}"),
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
@@ -45,13 +36,8 @@ impl Row {
 
     fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
         match self {
-            Self::User(id)
-            | Self::Answer(id)
-            | Self::Change(id)
-            | Self::Step(id)
-            | Self::Notice(id)
-            | Self::Task(id, _) => of(*id),
-            Self::Thoughts(ids) | Self::Explored(ids) => of(ids[0]),
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => of(*id),
+            Self::Steps(ids) => of(ids[0]),
             Self::Working(turn) | Self::Ended(turn) | Self::OnItsOwn(turn) | Self::Worked(turn) => {
                 Some(*turn)
             }
@@ -64,14 +50,20 @@ pub(crate) fn worked(turn: TurnId) -> String {
     format!("worked-{turn}")
 }
 
-/// Older turns show what was asked and answered. The way there is one line, unless it is `opened`.
+/// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. The
+/// newest one stays as it is while it has no answer, because then the way is all there is.
 pub(crate) fn fold(
     rows: Vec<Row>,
     turns: &[Turn],
     of: impl Fn(ItemId) -> Option<TurnId>,
     opened: impl Fn(TurnId) -> bool,
 ) -> Vec<Row> {
-    let older = turns.split_last().map_or(&[][..], |it| it.1);
+    let newest = turns.last().map(|it| it.id);
+    let is_over = |turn: TurnId, group: &[Row]| {
+        let Some(state) = turns.iter().find(|it| it.id == turn).map(|it| it.state) else { return false };
+        let answered = state == TurnState::Finished && matches!(group.last(), Some(Row::Answer(_)));
+        !state.is_active() && (newest != Some(turn) || answered)
+    };
     let mut shown = Vec::with_capacity(rows.len());
     let mut rows = rows.into_iter().peekable();
     while let Some(first) = rows.next() {
@@ -80,7 +72,7 @@ pub(crate) fn fold(
         while let Some(row) = rows.next_if(|it| it.turn(&of) == turn) {
             group.push(row);
         }
-        match turn.filter(|turn| older.iter().any(|it| it.id == *turn && !it.state.is_active())) {
+        match turn.filter(|turn| is_over(*turn, &group)) {
             Some(turn) => fold_turn(group, turn, opened(turn), &mut shown),
             None => shown.extend(group),
         }
@@ -136,10 +128,7 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
             }
             ItemKind::Thinking { done, .. } => {
                 busy = !done;
-                match rows.last_mut() {
-                    Some(Row::Thoughts(ids)) if !starts_turn => ids.push(id),
-                    _ => rows.push(Row::Thoughts(vec![id])),
-                }
+                step(&mut rows, id, starts_turn);
             }
             ItemKind::Notice { .. } => rows.push(Row::Notice(id)),
             ItemKind::Tool(tool) => {
@@ -152,18 +141,11 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
                     continue;
                 }
                 match tool.class {
-                    ToolClass::Read | ToolClass::Search if tool.state != ToolState::Failed => {
-                        match rows.last_mut() {
-                            Some(Row::Explored(ids)) if !starts_turn => ids.push(id),
-                            _ => rows.push(Row::Explored(vec![id])),
-                        }
-                    }
-                    ToolClass::Edit if tool.diff.is_some() => rows.push(Row::Change(id)),
                     ToolClass::Task => {
                         tasks.push((&tool.call, rows.len()));
                         rows.push(Row::Task(id, Vec::new()));
                     }
-                    _ => rows.push(Row::Step(id)),
+                    _ => step(&mut rows, id, starts_turn),
                 }
             }
             ItemKind::Unknown => {}
@@ -178,6 +160,13 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
         }
     }
     rows
+}
+
+fn step(rows: &mut Vec<Row>, id: ItemId, starts_turn: bool) {
+    match rows.last_mut() {
+        Some(Row::Steps(ids)) if !starts_turn => ids.push(id),
+        _ => rows.push(Row::Steps(vec![id])),
+    }
 }
 
 fn end(rows: &mut Vec<Row>, turn: TurnId, state: TurnState) {

@@ -3,6 +3,7 @@
 
 mod outgoing;
 
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
@@ -131,6 +132,24 @@ pub async fn unsaved(folder: &Path) -> Result<Vec<String>> {
     unsaved.extend(text(&lost.stdout).lines().map(|it| format!("commit {it}")));
     done(lost)?;
     Ok(unsaved)
+}
+
+/// All files of a folder that Git does not ignore, sorted, or `None` if it is in no repository.
+pub async fn files(folder: &Path) -> Result<Option<Vec<String>>> {
+    if !run(folder, ["rev-parse", "--git-dir"]).await?.status.success() {
+        return Ok(None);
+    }
+    let list = async |kinds: &[&str]| {
+        let output = run(folder, ["ls-files", "-z", "--exclude-standard"].iter().chain(kinds)).await?;
+        let names = String::from_utf8_lossy(&output.stdout).into_owned();
+        done(output)?;
+        anyhow::Ok(names.split_terminator('\0').map(str::to_owned).collect::<BTreeSet<_>>())
+    };
+    let mut found = list(&["--cached", "--others"]).await?;
+    for gone in list(&["--deleted"]).await? {
+        found.remove(&gone);
+    }
+    Ok(Some(found.into_iter().collect()))
 }
 
 /// Removes a worktree and keeps its branch. Returns what is not saved, and then removes nothing unless

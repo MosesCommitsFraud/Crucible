@@ -166,6 +166,11 @@ impl Engine {
         })
     }
 
+    /// Where a thread works.
+    pub async fn folder_of(&self, thread: ThreadId) -> Result<PathBuf, Failure> {
+        self.folder(TerminalPlace::Thread { thread }).await
+    }
+
     /// Where a terminal starts.
     pub async fn folder(&self, place: TerminalPlace) -> Result<PathBuf, Failure> {
         let folder = match place {

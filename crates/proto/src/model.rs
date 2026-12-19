@@ -164,6 +164,34 @@ pub struct Queued {
     pub attachments: Vec<Attachment>,
 }
 
+/// The files in a folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Files {
+    /// From the folder on, with `/` on every system.
+    pub paths: Vec<String>,
+    /// There are more.
+    #[serde(default)]
+    pub cut: bool,
+}
+
+/// What is in a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "content", rename_all = "snake_case")]
+pub enum Content {
+    Text {
+        text: String,
+        /// Says whether the file is still the same.
+        version: String,
+    },
+    Binary {
+        bytes: u64,
+    },
+    /// Too large to be shown.
+    Large {
+        bytes: u64,
+    },
+}
+
 /// Something the user gave to a message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {

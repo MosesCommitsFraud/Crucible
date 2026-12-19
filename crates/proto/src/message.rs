@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview,
-    Repository, Section, Span, Terminal, TerminalPlace,
+    Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Kept, Measured, Outgoing,
+    Overview, Repository, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,6 +130,23 @@ pub enum Call {
         name: String,
         data: Blob,
     },
+    /// The files in the thread's folder, without those that Git ignores.
+    Files {
+        thread: ThreadId,
+    },
+    /// What is in one of the [`Files`].
+    File {
+        thread: ThreadId,
+        path: String,
+    },
+    /// Writes a file that was read before. Refused if it has changed since then.
+    SaveFile {
+        thread: ThreadId,
+        path: String,
+        text: String,
+        /// The one from [`Content::Text`] or [`Reply::Saved`].
+        version: String,
+    },
     Status,
     Logs {
         lines: u32,
@@ -213,6 +230,11 @@ pub enum Reply {
     Attached {
         attachment: Attachment,
     },
+    Files(Files),
+    File(Content),
+    Saved {
+        version: String,
+    },
     /// Nothing more to say.
     Done,
     Status(Status),
@@ -288,6 +310,7 @@ reasons! {
     CreditsAgent Conflict "the message names an agent as an author",
     NoServer Conflict "this repository has no server to push to",
     NoBranch Conflict "no branch is checked out",
+    NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
     Working Conflict "an agent is working there",
     Building Conflict "a build is running",

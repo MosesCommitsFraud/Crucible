@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use crucible_proto::{Failure, FailureKind, Reason, Terminal, TerminalData, TerminalId, TerminalPlace};
+use crucible_proto::{
+    Failure, FailureKind, ProjectAction, Reason, Terminal, TerminalData, TerminalId, TerminalPlace,
+};
 use crucible_pty::{Event, Size, Spec};
 use crucible_term::{Colors, Screen};
 use tokio::sync::{broadcast, watch};
@@ -19,6 +21,14 @@ const MOST: usize = 64;
 const BEHIND: usize = 256;
 /// A program that fails this soon never really ran. Its terminal stays, so that its message can be read.
 const SOON: Duration = Duration::from_secs(3);
+
+/// What a terminal begins with.
+pub enum Starts {
+    /// The user's own.
+    Shell,
+    Program(Found),
+    Action(ProjectAction),
+}
 
 #[derive(Clone)]
 pub struct Terminals(Arc<Shared>);
@@ -78,7 +88,7 @@ impl Terminals {
         folder: PathBuf,
         size: (u16, u16),
         colors: Option<([u8; 3], [u8; 3])>,
-        program: Option<Found>,
+        starts: Starts,
     ) -> Result<(), Failure> {
         let mut open = locked(&self.0.open);
         if open.contains_key(&id) {
@@ -101,7 +111,11 @@ impl Terminals {
             holder: None,
             next: 0,
         };
-        let name = program.as_ref().map(|it| it.program.name.clone()).unwrap_or_default();
+        let (name, program, typed) = match starts {
+            Starts::Shell => (String::new(), None, None),
+            Starts::Program(found) => (found.program.name.clone(), Some(found), None),
+            Starts::Action(action) => (action.name, None, Some(action.command)),
+        };
         let terminal = Arc::new(Open { place, name, started: Instant::now(), state: Mutex::new(state) });
         // Held until the program is in place, because its first output may already be a question.
         let mut state = locked(&terminal.state);
@@ -112,7 +126,12 @@ impl Terminals {
         let spec = Spec { program, arguments, folder, size };
         let program = crucible_pty::Terminal::open(&spec, report);
         let failed = |error| Failure::new(FailureKind::Internal, format!("{error:#}"));
-        state.program = Some(program.map_err(failed)?);
+        let program = program.map_err(failed)?;
+        if let Some(typed) = typed {
+            // As if the user had typed it, so it runs with all their settings, and the shell is still there after it.
+            program.write(format!("{typed}\r").as_bytes());
+        }
+        state.program = Some(program);
         drop(state);
         open.insert(id, terminal);
         drop(open);

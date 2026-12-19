@@ -13,8 +13,8 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured,
-    Outgoing, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId, ThreadState,
-    Tidied, Time, Turn, TurnId,
+    Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId,
+    ThreadState, Tidied, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -89,6 +89,11 @@ enum Message {
     Root {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
+    },
+    Action {
+        place: TerminalPlace,
+        name: String,
+        reply: oneshot::Sender<Result<ProjectAction, Failure>>,
     },
     Status {
         reply: oneshot::Sender<Answered>,
@@ -181,6 +186,11 @@ impl Engine {
             TerminalPlace::Project { project } => self.ask(|reply| Message::Root { project, reply }).await?,
         };
         if folder.is_dir() { Ok(folder) } else { Err(Failure::from(Reason::NoFolder)) }
+    }
+
+    /// What the user keeps under this name for the project that a terminal belongs to.
+    pub async fn action(&self, place: TerminalPlace, name: String) -> Result<ProjectAction, Failure> {
+        self.ask(|reply| Message::Action { place, name, reply }).await
     }
 
     pub async fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) -> Answered {
@@ -542,6 +552,17 @@ impl Worker {
                 let keeping = |it| self.keeping.entry(it).or_default().clone();
                 let placing = self.placing.clone();
                 let _ = reply.send(Ok(Owners::new(&self.state, &self.worktrees, placing, now(), keeping)));
+            }
+            Message::Action { place, name, reply } => {
+                let project = match place {
+                    TerminalPlace::Thread { thread } => {
+                        self.state.threads.get(&thread).and_then(|it| it.project)
+                    }
+                    TerminalPlace::Project { project } => Some(project),
+                };
+                let project = project.and_then(|it| self.state.projects.get(&it));
+                let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
+                let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));

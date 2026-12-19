@@ -102,6 +102,10 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.list.project_menu = None;
             let _ = tx.open_path(&root);
         }))
+        .item(MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(move |app: &mut App, tx| {
+            app.list.project_menu = None;
+            app.edit_actions(id, tx);
+        }))
         .separator()
         .item(MenuItem::new(texts.remove_project).key("remove").on_select(move |app: &mut App| {
             app.list.project_menu = None;

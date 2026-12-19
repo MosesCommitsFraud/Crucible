@@ -131,6 +131,10 @@ pub const SCENES: &[Scene] = &[
         app.apart = true;
         app.bases.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
     }),
+    ("actions", |app| {
+        conversation(app, TurnState::Finished);
+        app.edit_own_actions(&mut Tx::default());
+    }),
     ("clone", |app| {
         overview(app);
         app.make_project(Kind::Clone, &mut Tx::default());
@@ -515,6 +519,10 @@ fn overview(app: &mut App) {
         root: format!("/work/{name}"),
         trusted: true,
         keep_builds: name == "website",
+        actions: vec![
+            ProjectAction { name: "Test".into(), command: "cargo test".into() },
+            ProjectAction { name: "Start".into(), command: "cargo run".into() },
+        ],
     };
     let projects = vec![project("crucible"), project("website")];
     let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {

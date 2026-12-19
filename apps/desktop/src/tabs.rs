@@ -165,6 +165,19 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     } else {
         menu
     };
+    let menu = if app.thread().is_some_and(|it| it.project.is_some()) {
+        let actions = app.actions().iter().enumerate().fold(menu.separator(), |menu, (index, action)| {
+            let item = MenuItem::new(action.name.clone()).key(format!("action-{index}"));
+            menu.item(item.on_select_tx(move |app: &mut App, tx: &mut Tx| app.run_action(index, tx)))
+        });
+        actions.item(
+            MenuItem::new(look.texts.edit_actions)
+                .key("edit-actions")
+                .on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(tx)),
+        )
+    } else {
+        menu
+    };
     let menu = if app.programs.iter().any(|it| !it.agent) { menu.separator() } else { menu };
     let menu = entries(menu, false);
     let menu = if app.programs.iter().any(|it| it.agent) { menu.separator() } else { menu };

@@ -23,6 +23,25 @@ pub struct Project {
     /// Its build folders only go when the user deletes them.
     #[serde(default)]
     pub keep_builds: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ProjectAction>,
+}
+
+/// A command that the user keeps for a project, such as its tests.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectAction {
+    /// No other one of the project has it.
+    pub name: String,
+    pub command: String,
+}
+
+impl ProjectAction {
+    pub fn are_usable(all: &[Self]) -> bool {
+        all.iter().enumerate().all(|(index, it)| {
+            let empty = it.name.trim().is_empty() || it.command.trim().is_empty();
+            !empty && all[..index].iter().all(|other| other.name != it.name)
+        })
+    }
 }
 
 /// After how many days Crucible tidies up on its own. Zero is never.
@@ -503,6 +522,11 @@ pub enum Command {
     KeepBuilds {
         project: ProjectId,
         keep: bool,
+    },
+    /// All of them, in their order.
+    SetActions {
+        project: ProjectId,
+        actions: Vec<ProjectAction>,
     },
     SetTerms {
         terms: Terms,

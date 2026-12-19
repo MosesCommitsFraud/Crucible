@@ -116,6 +116,9 @@ pub enum Call {
         /// The id of one of the programs, or the user's own shell.
         #[serde(default)]
         program: Option<String>,
+        /// The name of one of the project's actions. It is typed into the user's own shell.
+        #[serde(default)]
+        action: Option<String>,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -373,6 +376,7 @@ reasons! {
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
     NoProgram NotFound "this program is not installed here",
+    NoAction NotFound "this project has no such action",
     FileExists Conflict "there is already a file with this name",
     FolderTaken Conflict "there is already something in this place",
     NoParent NotFound "the folder it should be in does not exist",
@@ -451,6 +455,7 @@ mod tests {
                 rows: 24,
                 colors: Some(([255; 3], [0; 3])),
                 program: Some("zsh".into()),
+                action: Some("Test".into()),
             },
             Call::Programs,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },

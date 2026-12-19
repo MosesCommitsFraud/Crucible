@@ -673,6 +673,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         root: "/p".into(),
         trusted: true,
         keep_builds: false,
+        actions: Vec::new(),
     };
     let folder = BuildFolder {
         path: "/p/target".into(),
@@ -1648,6 +1649,35 @@ fn a_thread_without_a_project_gets_an_empty_folder() {
         assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
         let listed = |it: &ElementInfo| it.path.contains("/projects/free/");
         assert!(window.rt.elements().iter().any(listed));
+    });
+}
+
+#[test]
+fn the_actions_of_a_project_are_kept_and_started() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        let project = window.rt.state.thread().unwrap().project.unwrap();
+        window.click(&format!("/{project}/heading/more"));
+        window.settle();
+        window.click("/edit-actions");
+        window.settle();
+        window.click("/name-0");
+        window.press(Key::Text("Mark".into()));
+        window.press(Key::Enter);
+        assert!(window.rt.state.editing.is_some(), "nothing to run yet");
+        window.click("/command-0");
+        window.press(Key::Text("echo > marked".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.editing.is_none() && app.actions().len() == 1);
+
+        window.command('2');
+        assert!(window.rt.state.terminals.is_empty());
+        window.command('1');
+        window.wait("file", |_| folder.path().join("marked").exists());
+        window.until(|app| app.own_terminals().count() == 1);
     });
 }
 

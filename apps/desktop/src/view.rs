@@ -9,7 +9,7 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
-use crate::{composer, palette, settings, sidebar};
+use crate::{composer, info, palette, settings, sidebar};
 
 const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
 
@@ -24,6 +24,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();
+    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
+    let column = info::fits(app, room);
+    let body = main(app, &look, &mut layer);
 
     let chat = col()
         .key("chat")
@@ -31,9 +34,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.spread() { 0.0 } else { lights }))
-        .child(main(app, &look, &mut layer));
-    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - size::CARD_INSET;
+        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, column, &mut layer))
+        .child(if column {
+            let body = body.grow(1.0).min_w(0.0).h_full();
+            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
+        } else {
+            body
+        });
     let card = col()
         .key("card")
         .grow(1.0)
@@ -86,7 +93,8 @@ fn beside(app: &App, look: &Look, chat: El, room: f32) -> El {
         .build(&look.theme.kit)
 }
 
-fn header(app: &App, look: &Look, lights: f32) -> El {
+/// `known` says whether the infos about the thread are beside the chat already.
+fn header(app: &App, look: &Look, lights: f32, known: bool, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let title =
         app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
@@ -108,11 +116,12 @@ fn header(app: &App, look: &Look, lights: f32) -> El {
         )
         .children(place.map(|it| text(it).key("place").font(font::SMALL).color(theme.muted)))
         .child(spacer())
-        .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look)))
+        .children((app.open.is_some() && !known).then(|| info::menu(app, look, layer)))
+        .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look, !known)))
 }
 
-/// Opens the changes and says how many there are.
-fn changes(app: &App, look: &Look) -> El {
+/// Opens the changes and says how many there are, unless that already stands elsewhere.
+fn changes(app: &App, look: &Look, counted: bool) -> El {
     let (added, removed) = app.review.totals().unwrap_or_default();
     row()
         .key("changes")
@@ -128,7 +137,7 @@ fn changes(app: &App, look: &Look) -> El {
         .help(look.texts.toggle_changes)
         .focusable(true)
         .on_press(App::toggle_review)
-        .children(counts(look, added, removed))
+        .children(counts(look, added, removed).filter(|_| counted))
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }
 

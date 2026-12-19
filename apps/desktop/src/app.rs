@@ -84,6 +84,8 @@ pub struct App {
     /// Whether the changes are beside the chat, and how wide.
     pub reviewing: bool,
     pub workspace: f32,
+    /// Whether the menu with the thread's infos is open.
+    pub info: bool,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
@@ -127,6 +129,7 @@ impl App {
             looking: None,
             reviewing: false,
             workspace: size::WORKSPACE,
+            info: false,
             open: None,
             loading: None,
             drafts: HashMap::new(),
@@ -245,6 +248,9 @@ impl App {
                 }
                 if self.may_change_files(&event) {
                     self.look_at_changes();
+                    if matches!(event, Event::Turn(_)) {
+                        self.look_at_project();
+                    }
                 }
                 if let Some(loading) = &mut self.loading {
                     loading.missed.push((seq, event));
@@ -314,6 +320,10 @@ impl App {
         self.look_at_changes();
     }
 
+    pub fn toggle_info(&mut self) {
+        self.info = !self.info;
+    }
+
     fn load(&mut self) {
         let Some(thread) = self.open else { return };
         self.loading = Some(Loading { thread, missed: Vec::new() });
@@ -344,10 +354,12 @@ impl App {
             return;
         }
         self.open = Some(thread);
+        self.info = false;
         self.chat.clear();
         self.review.clear();
         self.load();
         self.look_at_changes();
+        self.look_at_project();
         self.read();
     }
 
@@ -368,7 +380,12 @@ impl App {
 
     /// Asks again each time, because branches change outside of Crucible.
     fn look_at_project(&self) {
-        if let (None, Some(project), Some(link)) = (self.open, self.project(), &self.link) {
+        let project = match self.open {
+            // One with a branch of its own says which.
+            Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),
+            None => self.project(),
+        };
+        if let (Some(project), Some(link)) = (project, &self.link) {
             link.repository(project);
         }
     }

@@ -141,6 +141,12 @@ texts! {
     lively: "Lebendig", "Lively";
     group_threads: "Threads gruppieren", "Group threads";
 
+    info: "Infos zum Thread", "About this thread";
+    subagents: "Subagenten", "Subagents";
+    todo_open: "Offen", "To do";
+    todo_current: "In Arbeit", "In progress";
+    todo_done: "Fertig", "Done";
+
     workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     own_worktree: "Eigener Worktree", "Own worktree";

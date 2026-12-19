@@ -88,6 +88,17 @@ pub const SCENES: &[Scene] = &[
             ];
         }
     }),
+    ("info", |app| {
+        conversation(app, TurnState::Running);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        work(app);
+    }),
+    ("info-menu", |app| {
+        conversation(app, TurnState::Running);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        work(app);
+        app.info = true;
+    }),
     ("changes", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
@@ -116,6 +127,45 @@ pub const SCENES: &[Scene] = &[
 const CHANGES: &str = include_str!("demo.patch");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
+
+/// A list of things to do and two subagents.
+fn work(app: &mut App) {
+    let thread = app.open.expect("a conversation is open");
+    let turn = app.state.active_turn(thread).expect("it works").id;
+    let tool = |call: &str, class, title: &str, state| Tool {
+        call: call.into(),
+        name: "Tool".into(),
+        class,
+        title: title.into(),
+        input: Default::default(),
+        output: String::new(),
+        diff: None,
+        state,
+        parent: None,
+    };
+    let plan = "- [x] Ursache finden\n- [x] `main` anpassen\n- [~] Andere Programme im Repository prüfen\n- [ ] Eintrag im Changelog ergänzen";
+    let tools = [
+        Tool { output: plan.into(), ..tool("plan", ToolClass::Todo, "", ToolState::Done) },
+        tool("a", ToolClass::Task, "Aufrufe von exit suchen", ToolState::Done),
+        tool("b", ToolClass::Task, "Tests für den Schreiber lesen", ToolState::Running),
+        Tool {
+            parent: Some("b".into()),
+            ..tool("c", ToolClass::Read, "src/log/tests.rs", ToolState::Running)
+        },
+    ];
+    for (seq, tool) in (3..).zip(tools) {
+        let done = tool.state == ToolState::Done;
+        let item = Item {
+            id: ItemId::new(),
+            thread,
+            turn,
+            started: Some(NOW - MINUTE),
+            ended: done.then_some(NOW - MINUTE / 4),
+            kind: ItemKind::Tool(tool),
+        };
+        app.hear(News::from(Update::Event { seq, event: Event::Item(item) }));
+    }
+}
 
 fn approval(app: &mut App) {
     request(

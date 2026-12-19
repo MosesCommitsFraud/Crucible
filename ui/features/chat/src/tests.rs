@@ -3,9 +3,9 @@ use crucible_proto::{
     TurnId, TurnState,
 };
 
-use crate::Chat;
 use crate::rows::{Row, rows};
 use crate::view::{duration, end_of, heading};
+use crate::{Chat, Mark};
 
 struct Talk {
     thread: ThreadId,
@@ -194,4 +194,34 @@ fn times_are_short_to_read() {
     assert_eq!(of(125).unwrap(), "2 min 5 s");
     assert_eq!(of(3600).unwrap(), "1 h");
     assert_eq!(of(3720).unwrap(), "1 h 2 min");
+}
+
+#[test]
+fn the_state_of_the_work_comes_from_the_conversation() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let list = |output: &str| {
+        ItemKind::Tool(Tool { output: output.into(), ..tool("plan", ToolClass::Todo, ToolState::Done) })
+    };
+    talk.add(list("- [x] Read"));
+    talk.add(list("- [x] Read\n- [~] Write\n- [ ] Test"));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    let marks = |chat: &Chat| chat.todos().iter().map(|it| it.mark).collect::<Vec<_>>();
+    assert_eq!(marks(&chat), [Mark::Done, Mark::Current, Mark::Open]);
+
+    talk.add(list("- [x] Read\n- [x] Write\n- [x] Test"));
+    chat.show(talk.thread, talk.conversation.clone());
+    assert_eq!(marks(&chat).len(), 3);
+    // Old news in the next turn.
+    talk.turn(TurnState::Running);
+    let running = |call: &str, class| tool(call, class, ToolState::Running);
+    talk.add(ItemKind::Tool(running("a", ToolClass::Task)));
+    talk.add(ItemKind::Tool(Tool { parent: Some("a".into()), ..running("b", ToolClass::Read) }));
+    talk.add(ItemKind::Tool(running("c", ToolClass::Task)));
+    chat.show(talk.thread, talk.conversation.clone());
+    assert!(chat.todos().is_empty());
+    let agents = chat.agents(0);
+    assert_eq!(agents.iter().map(|it| it.call).collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!((agents[0].step, agents[1].step), (Some("b"), None));
 }

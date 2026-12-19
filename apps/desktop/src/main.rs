@@ -5,6 +5,7 @@ mod branch;
 mod composer;
 #[cfg(debug_assertions)]
 mod demo;
+mod info;
 mod link;
 mod memory;
 mod overview;

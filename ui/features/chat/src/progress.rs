@@ -1,0 +1,91 @@
+//! What a conversation says about its state: what is still to do, and who else works on it.
+
+use crucible_proto::{ItemKind, Time, Tool, ToolClass, ToolState};
+
+use crate::Chat;
+use crate::view::duration;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Open,
+    Current,
+    Done,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Todo<'a> {
+    pub mark: Mark,
+    pub text: &'a str,
+}
+
+/// A subagent of the last turn.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Agent<'a> {
+    pub call: &'a str,
+    pub task: &'a str,
+    pub state: ToolState,
+    /// The last thing it did.
+    pub step: Option<&'a str>,
+    pub time: Option<String>,
+}
+
+impl Chat {
+    /// The agent's list of things to do as it is now. Empty once everything was done in an earlier turn.
+    pub fn todos(&self) -> Vec<Todo<'_>> {
+        let found = self.items().iter().rev().find_map(|item| match &item.kind {
+            ItemKind::Tool(tool) if tool.class == ToolClass::Todo && tool.parent.is_none() => {
+                let todos: Vec<_> = tool.output.lines().filter_map(todo).collect();
+                (!todos.is_empty()).then_some((item.turn, todos))
+            }
+            _ => None,
+        });
+        let last = self.conversation.as_ref().and_then(|it| it.1.turns.last()).map(|it| it.id);
+        found
+            .filter(|(turn, todos)| Some(*turn) == last || todos.iter().any(|it| it.mark != Mark::Done))
+            .map(|it| it.1)
+            .unwrap_or_default()
+    }
+
+    /// Who worked for the agent in the last turn.
+    pub fn agents(&self, now: Time) -> Vec<Agent<'_>> {
+        let Some(turn) = self.conversation.as_ref().and_then(|it| it.1.turns.last()) else {
+            return Vec::new();
+        };
+        let tools: Vec<_> = self
+            .items()
+            .iter()
+            .filter(|it| it.turn == turn.id)
+            .filter_map(|it| match &it.kind {
+                ItemKind::Tool(tool) => Some((it, tool)),
+                _ => None,
+            })
+            .collect();
+        let step = |of: &Tool| {
+            let mut steps = tools.iter().rev().filter(|it| it.1.parent.as_deref() == Some(&of.call));
+            steps.next().map(|it| if it.1.title.is_empty() { &*it.1.name } else { &*it.1.title })
+        };
+        tools
+            .iter()
+            .filter(|it| it.1.class == ToolClass::Task)
+            .map(|(item, tool)| Agent {
+                call: &tool.call,
+                task: if tool.title.is_empty() { &tool.name } else { &tool.title },
+                state: tool.state,
+                step: step(tool),
+                time: item.started.and_then(|it| duration(item.ended.unwrap_or(now).saturating_sub(it))),
+            })
+            .collect()
+    }
+}
+
+/// `- [x] text`, as every adapter writes it.
+fn todo(line: &str) -> Option<Todo<'_>> {
+    let (mark, text) = line.strip_prefix("- [")?.split_once("] ")?;
+    let mark = match mark {
+        "x" => Mark::Done,
+        "~" => Mark::Current,
+        " " => Mark::Open,
+        _ => return None,
+    };
+    Some(Todo { mark, text })
+}

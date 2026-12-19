@@ -2979,6 +2979,53 @@ fn a_thread_is_marked_as_unread_and_copied() {
 }
 
 #[test]
+fn settings_are_found_by_their_name() {
+    let mut window = Window::sized((1280.0, 500.0), |app| *app = scene("settings"));
+    window.settle();
+    window.click("/search/text/settings-search");
+    window.press(Key::Text(texts().warn_builds.to_lowercase()));
+    window.settle();
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.page, Some(Page::Storage));
+    let [_, y, _, height] = window.rect("the line", |it| it.path.ends_with("/warnings/rows/most-builds"));
+    assert!(y >= 0.0 && y + height <= 500.0, "it is at {y}");
+    window.press(Key::Escape);
+    assert!(window.rt.state.page.is_some() && window.rt.state.page_search.text.is_empty());
+}
+
+#[test]
+fn every_line_the_search_of_the_settings_leads_to_exists() {
+    for page in Page::ALL {
+        let window = Window::sized((1280.0, 6000.0), |app| {
+            *app = scene("settings");
+            app.show_page(page);
+        });
+        let elements = window.rt.elements();
+        for (_, line) in crate::settings::lines(&window.rt.state, texts()).iter().filter(|it| it.0 == page) {
+            let there = elements.iter().any(|it| it.path.ends_with(&format!("/{line}")));
+            assert!(there, "{page:?} has no {line}");
+        }
+    }
+}
+
+#[test]
+fn a_hidden_model_is_not_offered_unless_it_is_in_use() {
+    let window = |hidden: &'static [&str]| {
+        let mut window = Window::new(|app| {
+            *app = scene("picker");
+            app.hidden = hidden.iter().map(|it| ("claude".to_owned(), (*it).to_owned())).collect();
+        });
+        window.settle();
+        window
+    };
+    assert!(window(&[]).shows("Haiku 5.5"));
+    // The first one is what is used until the user chooses.
+    let window = window(&["opus 5.5", "haiku 5.5"]);
+    assert!(!window.shows("Haiku 5.5") && window.shows("Sonnet 5.5") && window.shows("Opus 5.5"));
+}
+
+#[test]
 fn a_skill_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("slash"));
     let written = |window: &Window| window.rt.state.draft().text.clone();

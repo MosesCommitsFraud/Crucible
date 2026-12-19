@@ -60,4 +60,4 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 - **Palette:** Reiter für Alle, Threads, Projekte und Aktionen, mit Tab zu wechseln. Threads und Projekte tragen das Icon des Projekts, Tasten stehen als Kappen am rechten Rand und heißen unter Windows Strg, Alt und Umschalt.
 - **Nach einem Schrägstrich:** Zeichen und Name links, rechts, was der Befehl tut. Was erst geht, wenn der Agent fertig ist, steht blass da und sagt das.
 - **Menü eines Threads:** auch als ungelesen markieren und, beim offenen, den Verlauf als Markdown kopieren.
-- **Einstellungen:** Der Name der Seite steht in der Titelzeile. Gruppen auf eigenen Flächen. An und Aus ist ein Schalter.
+- **Einstellungen:** Der Name der Seite steht in der Titelzeile. Gruppen auf eigenen Flächen. An und Aus ist ein Schalter. Über der Navigation steht eine Suche, die bis zur einzelnen Zeile führt. Unter „Agenten“ lässt sich je Modell wählen, ob es in der Auswahl erscheint. Das gerade benutzte bleibt dort immer.

@@ -250,6 +250,11 @@ impl App {
     }
 }
 
+/// What can be looked for, with the keys of the lines.
+pub fn names(texts: &Texts) -> impl Iterator<Item = (String, &'static str)> {
+    Shortcut::ALL.into_iter().map(|it| (format!("{it:?}"), it.name(texts)))
+}
+
 fn key_of(shortcut: Shortcut) -> String {
     format!("keys-{shortcut:?}")
 }

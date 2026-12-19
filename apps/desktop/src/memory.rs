@@ -43,6 +43,8 @@ pub struct Kept {
     pub ignore_space: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
+    /// Models that are not offered, by their account.
+    pub hidden: BTreeSet<(String, String)>,
     /// The user's own.
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.

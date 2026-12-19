@@ -1,6 +1,6 @@
 //! What the window knows and what the user can do in it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -220,6 +220,10 @@ pub struct App {
     pub setup: Setup,
     /// What the window's own buttons take at the right, where a still imitates another system.
     pub buttons: Option<f32>,
+    /// What is looked for in the settings.
+    pub page_search: TextEdit,
+    /// Models that are not offered, by their account.
+    pub hidden: BTreeSet<(String, String)>,
     pub modes: MenuState,
     pub efforts: MenuState,
     pub places: ComboboxState,
@@ -318,6 +322,8 @@ impl App {
             repositories: HashMap::new(),
             setup: Setup::default(),
             buttons: None,
+            page_search: TextEdit::new(""),
+            hidden: BTreeSet::new(),
             modes: MenuState::new(),
             efforts: MenuState::new(),
             places: ComboboxState::default(),
@@ -373,6 +379,7 @@ impl App {
         self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
         self.shortcuts = kept.shortcuts;
+        self.hidden = kept.hidden;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
@@ -402,6 +409,7 @@ impl App {
             ignore_space: self.review.ignores_space(),
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
+            hidden: self.hidden.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));

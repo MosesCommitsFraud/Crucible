@@ -1,21 +1,13 @@
 //! Where messages are written, with what the agent may do and which model it uses.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Mode, Queued};
+use crucible_proto::{Mode, Queued, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, col, icon, row, spacer, text};
-use rune_kit::{Select, SelectOption, TextArea};
+use rune_kit::{Menu, MenuItem, Placement, Select, SelectOption, TextArea};
 
-use crate::app::App;
-use crate::sidebar::project_name;
-
-const MODES: [(Mode, &str); 5] = [
-    (Mode::Supervised, "supervised"),
-    (Mode::AcceptEdits, "accept_edits"),
-    (Mode::ReadOnly, "read_only"),
-    (Mode::Automatic, "automatic"),
-    (Mode::Full, "full"),
-];
+use crate::app::{App, Setup};
+use crate::picker::picker;
 
 pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
@@ -36,82 +28,111 @@ pub fn composer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());
-    let place = match app.open {
-        None => project_name(app, app.project()).or(Some(texts.add_project)),
-        Some(_) => None,
-    };
     let actions = row()
         .key("actions")
         .w_full()
         .gap(4.0)
         .center_y()
-        .child(modes(app, look, layer))
-        .children(models(app, look, layer))
         .child(spacer())
-        .children(place.map(|it| {
-            row()
-                .key("place")
-                .gap(5.0)
-                .px(6.0)
-                .center_y()
-                .child(icon(&icons::FOLDER, 14.0).color(theme.muted).a11y_hidden())
-                .child(text(it.to_owned()).font(font::SMALL).color(theme.muted))
-        }))
+        .children(picker(app, look, layer))
+        .child(modes(app, look, layer))
         .children((working && !app.can_send()).then_some(stop))
         .children((!working || app.can_send()).then_some(send));
-    let queue = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
-    col().key("composer").w_full().gap(6.0).children(queue.iter().map(|it| queued(it, look))).child(
-        col()
-            .key("box")
-            .w_full()
-            .px(8.0)
-            .pt(6.0)
-            .pb(8.0)
-            .gap(4.0)
-            .radius(size::MESSAGE_RADIUS)
-            .fill(theme.card)
-            .border(1.0, theme.line)
-            .child(input)
-            .child(actions),
-    )
+    let field = col()
+        .key("box")
+        .w_full()
+        .px(8.0)
+        .pt(6.0)
+        .pb(8.0)
+        .gap(4.0)
+        .radius(size::MESSAGE_RADIUS)
+        .fill(theme.card)
+        .border(1.0, theme.line)
+        .child(input)
+        .child(actions);
+    col().key("composer").w_full().gap(6.0).child(field).children(place(app, look, layer))
 }
 
-fn queued(waiting: &Queued, look: &Look) -> El {
-    let theme = &look.theme;
+/// Where a new thread works. An open one says it in its header.
+fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    if app.open.is_some() || app.state.projects.is_empty() {
+        return None;
+    }
+    let projects = app.state.projects.values();
+    let options =
+        projects.map(|it| SelectOption::new(it.id.to_string(), it.name.clone())).collect::<Vec<_>>();
+    let chosen = app.project().map(|it| it.to_string());
+    let select = Select::options("place", options)
+        .label(look.texts.projects)
+        .placeholder(look.texts.choose_project)
+        .current(chosen.as_deref())
+        .open_state(&app.places, |app: &mut App| &mut app.places)
+        .on_choose(|app: &mut App, id, _| {
+            let chosen = app.state.projects.keys().copied().find(|it| it.to_string() == id);
+            app.project = chosen.or(app.project);
+        })
+        .build(&look.theme.kit, layer);
+    let glyph = icon(&icons::FOLDER, 14.0).color(look.theme.muted).a11y_hidden();
+    Some(row().key("where").w_full().pl(10.0).center_y().child(glyph).child(select))
+}
+
+/// The messages that wait for the running turn, where they will end up.
+pub fn queue(app: &App, look: &Look) -> Vec<El> {
+    let steer = app.account().is_some_and(|it| it.capabilities.steer);
+    let queue = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
+    queue.iter().map(|it| queued(it, steer, look)).collect()
+}
+
+fn queued(waiting: &Queued, steer: bool, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
     let turn = waiting.turn;
-    row()
-        .key(turn.to_string())
+    let action = |label: &str, key: &str, act: fn(&mut App, TurnId)| {
+        row()
+            .key(key.to_owned())
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .hover(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .child(text(label.to_owned()).font(font::SMALL).color(theme.text))
+            .on_press(move |app: &mut App| act(app, turn))
+    };
+    let actions = row()
+        .key("actions")
         .w_full()
-        .h(size::ROW)
-        .px(12.0)
-        .gap(8.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .fill(theme.code)
-        .child(text(look.texts.queued).font(font::SMALL).color(theme.muted))
+        .child(text(texts.queued).font(font::SMALL).color(theme.muted))
+        .child(spacer())
+        .children(steer.then(|| action(texts.send_now, "now", App::send_now)))
+        .child(action(texts.edit, "edit", App::edit_queued))
+        .child(action(texts.remove, "remove", |app, turn| app.unqueue(turn)));
+    let bubble = col()
+        .key("bubble")
+        .max_w(size::CHAT * 0.85)
+        .shrink()
+        .pl(14.0)
+        .pr(6.0)
+        .pt(9.0)
+        .pb(4.0)
+        .gap(4.0)
+        .radius(size::MESSAGE_RADIUS)
+        .border(1.0, theme.muted.alpha(0.5))
+        .border_dash(4.0, 3.0)
         .child(
-            text(waiting.text.lines().next().unwrap_or_default().to_owned())
-                .font(font::UI)
-                .color(theme.text)
-                .truncate()
-                .grow(1.0)
-                .shrink(),
+            text(waiting.text.clone())
+                .key("said")
+                .font(font::CHAT)
+                .color(theme.muted)
+                .wrap()
+                .wrap_anywhere()
+                .pr(8.0),
         )
-        .child(
-            row()
-                .key("remove")
-                .size(20.0, 20.0)
-                .center()
-                .radius(4.0)
-                .hover(theme.raised)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(look.texts.remove)
-                .help(look.texts.remove)
-                .focusable(true)
-                .child(icon(&icons::X, 14.0).color(theme.muted).a11y_hidden())
-                .on_press(move |app: &mut App| app.unqueue(turn)),
-        )
+        .child(actions);
+    row().key(turn.to_string()).w_full().justify_end().child(bubble)
 }
 
 fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
@@ -133,47 +154,50 @@ fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
 }
 
 fn modes(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let offered = app.account().map(|it| it.capabilities.modes.clone()).unwrap_or_default();
-    let current = app.current_mode();
-    let options: Vec<_> = MODES
-        .iter()
-        .filter(|(mode, _)| offered.contains(mode) || *mode == current)
-        .map(|(mode, id)| SelectOption::new(*id, mode_name(*mode, look.texts)))
-        .collect();
-    let chosen = MODES.iter().find(|it| it.0 == current).map(|it| it.1);
-    Select::options("mode", options)
-        .label(look.texts.mode)
-        .current(chosen)
-        .open_state(&app.picker, |app: &mut App| &mut app.picker)
-        .on_choose(|app: &mut App, id, _| {
-            if let Some((mode, _)) = MODES.iter().find(|it| it.1 == id) {
-                app.configure(*mode, app.current_model().map(str::to_owned));
-            }
-        })
-        .build(&look.theme.kit, layer)
+    let (theme, texts) = (&look.theme, look.texts);
+    let current = app.setup().mode;
+    let offers = app.account().map(|it| &it.capabilities);
+    let trigger = row()
+        .h(size::ROW)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {}", texts.mode, mode(current, texts).0))
+        .focusable(true)
+        .child(text(mode(current, texts).0).font(font::UI).color(theme.text))
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+    let mut menu = Menu::new("modes")
+        .label(texts.mode)
+        .trigger(trigger)
+        .placement(Placement::TopEnd)
+        .min_width(280.0)
+        .open_state(&app.modes, |app: &mut App| &mut app.modes);
+    for it in [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full] {
+        let (name, detail) = mode(it, texts);
+        let offered = it == current || offers.is_some_and(|offers| offers.modes.contains(&it));
+        menu = menu.item(
+            MenuItem::new(name)
+                .key(format!("mode-{it:?}").to_lowercase())
+                .description(if offered { detail } else { texts.not_offered })
+                .radio(it == current)
+                .aria_disabled(!offered)
+                .on_select(move |app: &mut App| app.configure(Setup { mode: it, ..app.setup() })),
+        );
+    }
+    menu.build(&theme.kit, layer)
 }
 
-fn models(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let account = app.account()?;
-    let first = account.models.first()?;
-    let current = app.current_model().unwrap_or(&first.id);
-    let options: Vec<_> =
-        account.models.iter().map(|it| SelectOption::new(it.id.clone(), it.name.clone())).collect();
-    let select = Select::options("model", options)
-        .label(look.texts.model)
-        .current(Some(current))
-        .open_state(&app.model_picker, |app: &mut App| &mut app.model_picker)
-        .on_choose(|app: &mut App, id, _| app.configure(app.current_mode(), Some(id.to_owned())))
-        .build(&look.theme.kit, layer);
-    Some(select)
-}
-
-fn mode_name(mode: Mode, texts: &Texts) -> &'static str {
+/// What a mode is called and what it means.
+fn mode(mode: Mode, texts: &Texts) -> (&'static str, &'static str) {
     match mode {
-        Mode::ReadOnly => texts.read_only,
-        Mode::Supervised => texts.ask,
-        Mode::AcceptEdits => texts.accept_edits,
-        Mode::Automatic => texts.automatic,
-        Mode::Full => texts.full_access,
+        Mode::ReadOnly => (texts.read_only, texts.read_only_detail),
+        Mode::Supervised => (texts.supervised, texts.supervised_detail),
+        Mode::AcceptEdits => (texts.accept_edits, texts.accept_edits_detail),
+        Mode::Automatic => (texts.automatic, texts.automatic_detail),
+        Mode::Full => (texts.full_access, texts.full_access_detail),
     }
 }

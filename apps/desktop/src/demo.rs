@@ -2,9 +2,9 @@
 
 use crucible_client::Update;
 use crucible_proto::*;
-use rune::{PointerPress, TextEdit};
+use rune::{PointerPress, TextEdit, Tx};
 
-use crate::app::{App, Connection};
+use crate::app::{App, Connection, Setup};
 use crate::link::News;
 use crate::overview::Grouping;
 
@@ -57,6 +57,27 @@ pub const SCENES: &[Scene] = &[
     ("search", |app| {
         conversation(app, TurnState::Finished);
         app.list.search = TextEdit::new("web");
+    }),
+    ("picker", |app| {
+        overview(app);
+        app.configure(Setup { effort: Some("high".into()), ..app.setup() });
+        app.pick(&mut Tx::default());
+    }),
+    ("modes", |app| {
+        overview(app);
+        app.modes.open();
+    }),
+    ("queued", |app| {
+        conversation(app, TurnState::Running);
+        let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into() };
+        if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
+            thread.queue = vec![
+                waiting("Ergänze danach einen Eintrag im Changelog."),
+                waiting(
+                    "Und prüfe, ob andere Programme im Repository dasselbe Problem haben. Falls ja, liste sie nur auf.",
+                ),
+            ];
+        }
     }),
     ("thread-menu", |app| {
         conversation(app, TurnState::Finished);
@@ -135,19 +156,26 @@ fn overview(app: &mut App) {
         seq: 0,
         overview: Overview { projects, threads, turns, requests: Vec::new() },
     }));
-    app.accounts = vec![Account {
-        id: "claude".into(),
-        name: "Claude Code".into(),
+    let account = |id: &str, name: &str, modes: &[Mode], efforts: &[&str], models: &[&str]| Account {
+        id: id.into(),
+        name: name.into(),
         version: None,
         problem: None,
         capabilities: Capabilities {
             steer: true,
             resume: true,
-            modes: vec![Mode::Supervised, Mode::ReadOnly],
-            efforts: Vec::new(),
+            modes: modes.to_vec(),
+            efforts: efforts.iter().map(|it| it.to_string()).collect(),
         },
-        models: vec![Model { id: "default".into(), name: "Opus".into() }],
-    }];
+        models: models.iter().map(|it| Model { id: it.to_lowercase(), name: it.to_string() }).collect(),
+    };
+    let all = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
+    let efforts = ["low", "medium", "high", "xhigh", "max"];
+    app.accounts = vec![
+        account("claude", "Claude Code", &all, &efforts, &["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]),
+        account("codex", "Codex", &all, &efforts[..4], &["GPT-6.3 Astra", "GPT-6.2 Sol"]),
+        account("opencode", "OpenCode", &[Mode::ReadOnly, Mode::Supervised], &[], &["Big Pickle"]),
+    ];
 }
 
 fn turn(thread: ThreadId, state: TurnState) -> Turn {

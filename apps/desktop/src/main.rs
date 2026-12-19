@@ -6,6 +6,7 @@ mod composer;
 mod demo;
 mod link;
 mod overview;
+mod picker;
 mod sidebar;
 #[cfg(test)]
 mod tests;

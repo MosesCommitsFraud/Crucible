@@ -97,6 +97,11 @@ impl Window {
         self.frame();
     }
 
+    fn press(&mut self, key: Key) {
+        self.rt.key(KeyEvent::from(key));
+        self.frame();
+    }
+
     fn command(&mut self, key: char) {
         self.rt.key(KeyEvent { key: Key::Command(key), mods: Mods { cmd: true, ..Mods::default() } });
         self.frame();
@@ -374,4 +379,79 @@ fn the_filter_changes_the_groups() {
     assert_eq!(window.rt.state.list.grouping, Grouping::Status);
     window.frame();
     assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/works/heading")));
+}
+
+#[test]
+fn model_and_effort_are_chosen_with_the_keyboard() {
+    let mut window = Window::new(|app| *app = scene("new"));
+    window.click("/picker-trigger");
+    window.rt.settle_all();
+    window.frame();
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    // It stays open and goes on to the effort.
+    assert!(window.rt.state.picker.is_some());
+    assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
+    window.press(Key::Down);
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    assert!(window.rt.state.picker.is_none());
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
+
+    window.rt.settle_all();
+    window.frame();
+    window.click("/picker-trigger");
+    window.rt.settle_all();
+    window.frame();
+    window.press(Key::Text("pickle".into()));
+    window.press(Key::Enter);
+    let app = &window.rt.state;
+    assert_eq!(app.account().unwrap().id, "opencode");
+    // This agent has no efforts, so the one chosen before is gone.
+    assert_eq!(app.setup().effort, None);
+    window.press(Key::Escape);
+    assert!(window.rt.state.picker.is_none());
+}
+
+#[test]
+fn another_agent_never_gets_a_mode_it_does_not_have() {
+    let mut window = Window::new(|app| *app = scene("new"));
+    window.click("/modes-trigger");
+    window.rt.settle_all();
+    window.click("/mode-full");
+    assert_eq!(window.rt.state.setup().mode, Mode::Full);
+    window.rt.settle_all();
+    window.frame();
+    window.click("/picker-trigger");
+    window.rt.settle_all();
+    window.frame();
+    window.press(Key::Text("pickle".into()));
+    window.press(Key::Enter);
+    assert_eq!(window.rt.state.setup().mode, Mode::Supervised);
+}
+
+#[test]
+fn a_waiting_message_can_be_changed_and_removed() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("wait");
+        window.until(|app| app.open.is_some_and(|it| app.state.active_turn(it).is_some()));
+        window.until(|app| app.chat.working());
+        let queue = |app: &App| app.thread().map_or(0, |it| it.queue.len());
+        window.send("say later");
+        window.until(|app| queue(app) == 1);
+        assert!(window.shows("say later"));
+        window.click("/bubble/actions/edit");
+        window.until(|app| queue(app) == 0);
+        assert_eq!(window.rt.state.draft().text, "say later");
+        window.click("/actions/send");
+        window.until(|app| queue(app) == 1);
+        window.click("/bubble/actions/remove");
+        window.until(|app| queue(app) == 0);
+        assert_eq!(window.rt.state.draft().text, "");
+        window.click("/stop");
+        window.until(|app| !app.chat.working());
+        assert_eq!(window.rt.state.problem, None);
+    });
 }

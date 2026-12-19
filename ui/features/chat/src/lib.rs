@@ -8,6 +8,7 @@ mod view;
 use std::collections::HashMap;
 
 use crucible_proto::{Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId, TurnId};
+use rune::Image;
 use rune_kit::diff::{self, DiffState};
 
 pub use progress::{Agent, Mark, Todo};
@@ -132,6 +133,8 @@ pub struct Access<S> {
     /// Whether the files can be brought back to how they were before a turn.
     pub can_go_back: fn(&S) -> bool,
     pub go_back: fn(&mut S, TurnId),
+    /// The image in this file, as soon as it is loaded.
+    pub picture: fn(&S, &str) -> Option<Image>,
 }
 
 impl<S> Clone for Access<S> {

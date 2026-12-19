@@ -142,7 +142,7 @@ fn efforts_of(app: &App) -> Vec<Option<String>> {
 }
 
 /// The model that will be used: the chosen one, or the first, which is the agent's own choice.
-fn current(app: &App) -> Option<&Model> {
+pub fn current(app: &App) -> Option<&Model> {
     let models = &app.account()?.models;
     let chosen = app.setup().model;
     models.iter().find(|it| Some(&it.id) == chosen.as_ref()).or(models.first())

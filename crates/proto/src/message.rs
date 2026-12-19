@@ -295,6 +295,7 @@ reasons! {
     Tracked Conflict "contains tracked files",
     Changed Conflict "its packages were changed",
     NoImage Invalid "this is not an image that agents can see",
+    TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
 }

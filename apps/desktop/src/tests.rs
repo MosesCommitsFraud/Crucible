@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,9 +13,10 @@ use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
 use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
-use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{ClipboardContent, ClipboardImage, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
 use crate::app::{App, Connection, Notice, clock};
+use crate::attach::plain;
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
@@ -85,6 +86,27 @@ impl Window {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.frame();
+    }
+
+    /// Draws frames until `done` finds what it looks for. Fails instead of hanging.
+    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            let shown = || {
+                self.rt
+                    .elements()
+                    .iter()
+                    .filter_map(|it| it.text.as_deref().map(str::to_owned))
+                    .collect::<Vec<_>>()
+            };
+            assert!(start.elapsed() < Duration::from_secs(20), "no {what} in {:?}", shown());
+            std::thread::sleep(Duration::from_millis(5));
+            self.frame();
+        }
+    }
+
+    fn until_shown(&mut self, text: &str) {
+        self.wait(text, |window| window.shows(text));
     }
 
     fn shows(&self, text: &str) -> bool {
@@ -1168,4 +1190,84 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
     window.settle();
     window.click("/foot/quote");
     assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\n");
+}
+
+#[test]
+fn files_and_images_go_along_with_a_message() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let image = ClipboardImage::from_rgba(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        let (dot, fake, notes) =
+            (folder.path().join("dot.png"), folder.path().join("b.PNG"), folder.path().join("n.md"));
+        std::fs::write(&dot, image.png()).unwrap();
+        std::fs::write(&fake, "no image").unwrap();
+
+        let [x, y, width, _] = window.rect("the header", |it| it.path.ends_with("/chat/header"));
+        let over = Some((x + width / 2.0, y + 100.0));
+        window.settle();
+        window.rt.drag_files(vec![dot.clone()], over);
+        window.until(|app| app.dropping);
+        window.rt.drop_files(vec![dot, fake, notes], over);
+        window.until(|app| app.attached().len() == 3 && !app.attaching());
+        assert!(!window.rt.state.dropping);
+        let image = |it: &App| it.attached().iter().filter(|it| it.image).count();
+        assert_eq!(image(&window.rt.state), 1);
+        assert!(window.shows("n.md") && window.shows("b.PNG"));
+
+        // Once it is loaded, it is as wide as it should be.
+        let shown = window.rt.state.attached().iter().position(|it| it.image).unwrap();
+        window.wait("the image's shape", |window| {
+            let shown = format!("/attached/{shown}/shown");
+            let [_, _, width, height] = window.rect(&shown, |it| it.path.ends_with(&shown));
+            width == 2.0 * height
+        });
+
+        // They are there again after a restart.
+        let kept = tempfile::tempdir().unwrap();
+        window.rt.state.remember(kept.path()).unwrap();
+        window.rt.state.save();
+        let mut next = App::new();
+        next.remember(kept.path()).unwrap();
+        assert_eq!(next.attached(), window.rt.state.attached());
+
+        let fake = window.rt.state.attached().iter().position(|it| it.name == "b.PNG").unwrap();
+        window.click(&format!("/attached/{fake}/remove"));
+        assert_eq!(window.rt.state.attached().len(), 2);
+        window.click("/composer/box/actions/send");
+        assert!(window.rt.state.attached().is_empty());
+        for said in ["image/png", "Attached files:", "n.md"] {
+            window.until_shown(said);
+        }
+    });
+}
+
+#[test]
+fn an_image_is_pasted_but_text_stays_text() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::new(|app| demo::SCENES.iter().find(|it| it.0 == "conversation").unwrap().1(app));
+    window.rt.use_clipboard(&clipboard);
+    window.click("/composer/box/input");
+    let paste = |window: &mut Window, content| {
+        clipboard.set_content(content);
+        window.rt.update(|_, tx| tx.request_paste());
+        window.frame();
+        window.frame();
+    };
+    let files = || vec![PathBuf::from("/work/plan.pdf")];
+    paste(&mut window, ClipboardContent::new("").with_files(files()));
+    assert_eq!(window.rt.state.attached(), [plain(&files()[0])]);
+    assert!(window.rt.state.can_send());
+    paste(&mut window, ClipboardContent::new("words"));
+    assert_eq!((window.rt.state.draft().text.as_str(), window.rt.state.attached().len()), ("words", 1));
+}
+
+#[test]
+fn a_waiting_message_gives_its_attachments_back() {
+    let mut app = scene("attached");
+    let waiting = app.thread().unwrap().queue.last().unwrap().clone();
+    app.attached.clear();
+    app.edit_queued(waiting.turn);
+    assert_eq!(app.attached(), waiting.attachments);
+    assert!(app.draft().text.starts_with(&waiting.text));
 }

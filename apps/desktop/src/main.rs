@@ -1,6 +1,7 @@
 //! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
 
 mod app;
+mod attach;
 mod branch;
 mod commit;
 mod composer;
@@ -40,6 +41,7 @@ fn window() -> Window<App> {
         families: fonts::FAMILIES,
         on_key: Some(on_key),
         poll: Some(App::tick),
+        setup: Some(|app: &mut App, waker| app.pictures.start(waker)),
         #[cfg(debug_assertions)]
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)

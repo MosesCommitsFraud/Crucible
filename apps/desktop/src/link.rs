@@ -1,15 +1,17 @@
 //! The connection to the daemon, on a thread of its own so that the window never waits for it.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Sink, Update, Watching};
 use crucible_proto::{
-    Account, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing, ProjectId, Reply,
-    Repository, Section, Span, TerminalData, TerminalId, TerminalPlace, ThreadId,
+    Account, Attachment, Blob, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing,
+    ProjectId, Reason, Reply, Repository, Section, Span, TerminalData, TerminalId, TerminalPlace, ThreadId,
 };
 use tokio::sync::mpsc;
 
+use crate::attach::plain;
 use crate::reason::own;
 
 /// What the window hears from the daemon.
@@ -44,6 +46,8 @@ pub enum News {
     RemovedWorktree(ThreadId, Vec<String>),
     /// A terminal is followed until this is dropped.
     Watching(TerminalId, Watching),
+    /// An image for this draft was taken, or not.
+    Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
     NotOpened(TerminalId, Failure),
     /// The terminal that is shown has something new.
@@ -78,7 +82,17 @@ enum Wish {
     OpenTerminal(TerminalId, TerminalPlace, (u16, u16)),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
+    Attach(Option<ThreadId>, Given),
 }
+
+/// An image that a message should have.
+pub enum Given {
+    File(PathBuf),
+    Pasted(Vec<u8>),
+}
+
+/// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
+const LARGEST: usize = 11 * 1024 * 1024;
 
 pub type Report = Arc<dyn Fn(News) + Send + Sync>;
 
@@ -185,6 +199,11 @@ impl Link {
     /// Answered with [`News::Watching`].
     pub fn watch(&self, id: TerminalId, sink: impl FnMut(TerminalData) + Send + 'static) {
         self.wish(Wish::Watch(id, Box::new(sink)));
+    }
+
+    /// Answered with [`News::Attached`].
+    pub fn attach(&self, draft: Option<ThreadId>, given: Given) {
+        self.wish(Wish::Attach(draft, given));
     }
 
     /// For news that do not come from the daemon's answers.
@@ -295,6 +314,10 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
+                Some(Wish::Attach(draft, given)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given).await)) });
+                }
                 Some(Wish::CleanStorage(path)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -350,6 +373,31 @@ async fn run_in_order(client: Client, mut commands: mpsc::UnboundedReceiver<Comm
     while let Some(command) = commands.recv().await {
         if let Err(error) = client.run(command).await {
             report(News::Problem(error.into()));
+        }
+    }
+}
+
+/// A file that is no image the daemon can take is still one that the agent can read.
+async fn attach(client: &Client, given: Given) -> Result<Attachment, Failure> {
+    let (file, data) = match given {
+        Given::Pasted(data) => (None, data),
+        Given::File(path) => {
+            let read = path.clone();
+            let data = tokio::task::spawn_blocking(move || std::fs::read(read)).await;
+            (Some(path), data.map_err(|error| own(&error))?.map_err(|error| own(&error))?)
+        }
+    };
+    let file = file.as_deref().map(plain);
+    if data.len() > LARGEST {
+        return file.ok_or_else(|| Reason::TooLarge.into());
+    }
+    let name = file.as_ref().map_or_else(|| "image.png".to_owned(), |it| it.name.clone());
+    match client.call(Call::Attach { name, data: Blob(data) }).await {
+        Ok(Reply::Attached { attachment }) => Ok(attachment),
+        Ok(_) => Err(Reason::NoImage.into()),
+        Err(error) => {
+            let failure = Failure::from(error);
+            file.filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
         }
     }
 }

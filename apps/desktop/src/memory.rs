@@ -24,6 +24,10 @@ pub struct Kept {
     pub grouping: Grouping,
     pub closed: BTreeSet<ProjectId>,
     pub narrow: bool,
+    /// The changes beside the chat: whether they are shown, how wide and in how many columns.
+    pub reviewing: bool,
+    pub workspace: Option<f32>,
+    pub split: bool,
 }
 
 pub struct Memory {

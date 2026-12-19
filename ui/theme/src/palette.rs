@@ -163,6 +163,8 @@ impl Code {
         DiffLook::from_kit(kit)
             .border(line)
             .header(header)
+            .gap(header)
+            .separator(header)
             .added(added, added, word(self.added, self.word.0))
             .added_bar(self.added.color())
             .added_number(self.added_number.color())

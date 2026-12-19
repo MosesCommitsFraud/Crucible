@@ -1,0 +1,18 @@
+[package]
+name = "crucible-diff"
+description = "What a thread changed, file by file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+crucible-kit.workspace = true
+crucible-proto.workspace = true
+crucible-theme.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+
+[lints]
+workspace = true

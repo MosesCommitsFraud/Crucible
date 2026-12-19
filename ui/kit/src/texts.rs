@@ -105,6 +105,24 @@ texts! {
     reject_plan: "Weiter planen", "Keep planning";
     answer: "Antworten", "Answer";
 
+    changes: "Änderungen", "Changes";
+    toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";
+    changes_loading: "Änderungen werden gelesen", "Reading the changes";
+    no_changes: "Keine Änderungen", "No changes";
+    no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
+    changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
+    side_by_side: "Nebeneinander", "Side by side";
+    resize: "Breite ändern", "Change the width";
+    close: "Schließen", "Close";
+    no_newline: "Kein Zeilenumbruch am Ende", "No newline at the end";
+    binary_file: "Keine Textdatei", "Not a text file";
+    only_moved: "Nur verschoben", "Only moved";
+    mode_changed: "Nur die Dateirechte sind anders", "Only the file mode changed";
+    empty_file: "Leere Datei", "Empty file";
+    file_added: "Neu", "New";
+    file_deleted: "Gelöscht", "Deleted";
+    file_renamed: "Umbenannt", "Renamed";
+
     workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     own_worktree: "Eigener Worktree", "Own worktree";
@@ -131,6 +149,8 @@ texts! {
     not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
 
     #counts
+    files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
+    unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");
     searches: ("1 Suche", "{n} Suchen"), ("1 search", "{n} searches");
     steps: ("1 Schritt", "{n} Schritte"), ("1 step", "{n} steps");

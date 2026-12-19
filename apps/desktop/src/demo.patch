@@ -1,0 +1,52 @@
+diff --git a/src/log/writer.rs b/src/log/writer.rs
+index c76e322..0fed836 100644
+--- a/src/log/writer.rs
++++ b/src/log/writer.rs
+@@ -1,19 +1,19 @@
+ use std::fs::File;
+ use std::io::{BufWriter, Write};
+ use std::path::Path;
+ 
+ /// Writes one line after the other.
+ pub struct Writer {
+     file: BufWriter<File>,
+ }
+ 
+ impl Writer {
+     pub fn open(path: impl AsRef<Path>) -> Self {
+         let file = File::create(path).expect("the log can be written");
+         Self { file: BufWriter::new(file) }
+     }
+ 
+     pub fn line(&mut self, text: &str) {
+-        let _ = writeln!(self.file, "{text}");
++        let _ = writeln!(self.file, "{text}").and_then(|()| self.file.flush());
+     }
+ }
+diff --git a/src/main.rs b/src/main.rs
+index 42f8dce..49366eb 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,6 +1,7 @@
+ use crate::log::Writer;
++use std::process::ExitCode;
+ 
+-fn main() {
++fn main() -> ExitCode {
+     let log = Writer::open("app.log");
+-    std::process::exit(run(&log));
++    ExitCode::from(run(&log))
+ }
+diff --git a/tests/log.rs b/tests/log.rs
+new file mode 100644
+index 0000000..0873877
+--- /dev/null
++++ b/tests/log.rs
+@@ -0,0 +1,7 @@
++#[test]
++fn keeps_last_lines() {
++    let folder = tempfile::tempdir().unwrap();
++    let path = folder.path().join("app.log");
++    Writer::open(&path).line("last");
++    assert_eq!(std::fs::read_to_string(path).unwrap(), "last\n");
++}

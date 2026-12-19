@@ -5,7 +5,7 @@ use crucible_proto::{
 
 use crate::Chat;
 use crate::rows::{Row, rows};
-use crate::view::{duration, end_of, heading, split_path};
+use crate::view::{duration, end_of, heading};
 
 struct Talk {
     thread: ThreadId,
@@ -181,9 +181,6 @@ fn headings_paths_and_long_output_are_cut_correctly() {
     assert_eq!(heading("**Plan**\ntext\n## Next step\nmore **bold** text"), Some("Next step"));
     assert_eq!(heading("**Plan**\nabc"), Some("Plan"));
     assert_eq!(heading("#!/bin/sh\n#hash"), None);
-    assert_eq!(split_path("src/a/b.rs"), ("src/a", "b.rs"));
-    assert_eq!(split_path("src\\b.rs"), ("src", "b.rs"));
-    assert_eq!(split_path("b.rs"), ("", "b.rs"));
     assert_eq!(end_of("ää\nbc", 5), "bc");
     assert_eq!(end_of("abc", 5), "abc");
 }

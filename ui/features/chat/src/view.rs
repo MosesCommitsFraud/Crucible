@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Step, block, shimmer};
+use crucible_kit::{Look, Step, block, counts, file_name, shimmer};
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
@@ -259,26 +259,12 @@ impl<S: 'static> Rows<'_, S> {
         let files = self.chat.diff(id).files();
         let (added, removed) =
             files.iter().fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()));
-        let (folder, name) = split_path(&tool.title);
-        let number = |sign: &str, count: usize, color| {
-            (count > 0)
-                .then(|| text(format!("{sign}{count}")).key(sign.to_owned()).font(font::SMALL).color(color))
-        };
         let write = self.access.write;
         let header = row()
             .child(icon(&icons::FILE_TEXT, size::ICON).color(theme.muted).a11y_hidden())
-            .child(text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(theme.text))
-            .child(
-                text(folder.to_owned())
-                    .key("folder")
-                    .font(font::SMALL)
-                    .color(theme.muted)
-                    .truncate()
-                    .shrink(),
-            )
+            .children(file_name(self.look, &tool.title))
             .child(spacer())
-            .children(number("+", added, theme.added))
-            .children(number("−", removed, theme.removed))
+            .children(counts(self.look, added, removed))
             .child(
                 icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, size::ICON)
                     .color(theme.muted)
@@ -469,9 +455,4 @@ pub(crate) fn end_of(text: &str, limit: usize) -> &str {
     }
     let end = &text[start..];
     end.split_once('\n').map_or(end, |it| it.1)
-}
-
-/// A path as folder and name.
-pub(crate) fn split_path(path: &str) -> (&str, &str) {
-    path.rfind(['/', '\\']).map_or(("", path), |at| (&path[..at], &path[at + 1..]))
 }

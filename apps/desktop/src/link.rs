@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
-use crucible_proto::{Account, Call, Command, Conversation, ProjectId, Reply, Repository, ThreadId};
+use crucible_proto::{Account, Call, Changes, Command, Conversation, ProjectId, Reply, Repository, ThreadId};
 use tokio::sync::mpsc;
 
 /// What the window hears from the daemon.
@@ -13,6 +13,8 @@ pub enum News {
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
     Repository(ProjectId, Option<Repository>),
+    /// What a thread changed, or why that is not known.
+    Changes(ThreadId, Result<Option<Changes>, String>),
     /// Something the user asked for did not work.
     Problem(String),
 }
@@ -28,6 +30,7 @@ enum Wish {
     Open(ThreadId),
     Accounts,
     Repository(ProjectId),
+    Changes(ThreadId),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -66,6 +69,10 @@ impl Link {
 
     pub fn repository(&self, project: ProjectId) {
         self.wish(Wish::Repository(project));
+    }
+
+    pub fn changes(&self, thread: ThreadId) {
+        self.wish(Wish::Changes(thread));
     }
 
     fn wish(&self, wish: Wish) {
@@ -111,6 +118,17 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         if let Ok(Reply::Repository { repository }) = client.call(Call::Repository { project }).await {
                             report(News::Repository(project, repository));
                         }
+                    });
+                }
+                Some(Wish::Changes(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Always answered, because the window asks again only after an answer.
+                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn: None }).await {
+                            Ok(Reply::Changes { changes }) => Ok(changes),
+                            Ok(_) => Ok(None),
+                            Err(error) => Err(error.to_string()),
+                        }));
                     });
                 }
             },

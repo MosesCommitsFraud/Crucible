@@ -12,6 +12,7 @@ anyhow.workspace = true
 crucible-chat.workspace = true
 crucible-client.workspace = true
 crucible-core.workspace = true
+crucible-diff.workspace = true
 crucible-kit.workspace = true
 crucible-proto.workspace = true
 crucible-theme.workspace = true

@@ -150,6 +150,7 @@ dependencies = [
  "crucible-chat",
  "crucible-client",
  "crucible-core",
+ "crucible-diff",
  "crucible-kit",
  "crucible-proto",
  "crucible-theme",
@@ -160,6 +161,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "crucible-diff"
+version = "0.0.1"
+dependencies = [
+ "crucible-kit",
+ "crucible-proto",
+ "crucible-theme",
+ "rune",
+ "rune-kit",
 ]
 
 [[package]]

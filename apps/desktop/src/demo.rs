@@ -52,6 +52,13 @@ pub const SCENES: &[Scene] = &[
         let item = Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind };
         app.hear(Update::Event { seq: 9, event: Event::Item(item) }.into());
     }),
+    ("enlarged", |app| {
+        conversation(app, TurnState::Finished);
+        app.pictures.start(Arc::new(|| {}));
+        let image = picture("Bildschirmfoto.png", (960, 600));
+        let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
+        app.enlarged = Some(image);
+    }),
     ("permission", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);

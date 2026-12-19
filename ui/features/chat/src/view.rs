@@ -109,7 +109,12 @@ impl<S: 'static> Rows<'_, S> {
             .children((!attachments.is_empty()).then(|| {
                 let shown = attachments.iter().map(|it| {
                     let shown = if it.image {
+                        let (enlarge, image) = (self.access.enlarge, it.clone());
                         picture(self.look, &it.name, (self.access.picture)(state, &it.path).as_ref(), PICTURE)
+                            .cursor(Cursor::Pointer)
+                            .role("button")
+                            .focusable(true)
+                            .on_press(move |state: &mut S| enlarge(state, image.clone()))
                     } else {
                         file(self.look, &it.path)
                     };

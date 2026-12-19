@@ -9,6 +9,7 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
+use crate::attach;
 use crate::reason::said;
 use crate::{
     actions, agents, commit, composer, info, making, palette, restore, settings, sidebar, storage, tabs,
@@ -23,6 +24,7 @@ const CHAT: Access<App> = Access {
     is_kept: App::is_kept,
     keep: App::keep_files,
     picture: |app, path| app.pictures.get(path),
+    enlarge: |app, image| app.enlarged = Some(image),
     follow: App::follow_link,
 };
 
@@ -88,6 +90,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialog(app, &look, &mut layer);
+    attach::dialog(app, &look, cx.window_size(), &mut layer);
     let window = row()
         .key("window")
         .on_window_focus(|app: &mut App, focused, _| app.focus(focused))

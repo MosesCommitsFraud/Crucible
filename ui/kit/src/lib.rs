@@ -14,7 +14,7 @@ use rune::{
 };
 use rune_kit::Loader;
 
-pub use attached::{file, picture};
+pub use attached::{file, full, picture};
 pub use file::{counts, file_name, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use step::Step;

@@ -11,9 +11,9 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept,
-    Mode, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms,
-    Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
+    ItemKind, Kept, Mode, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId,
+    Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -168,6 +168,8 @@ pub struct App {
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
+    /// The image that is shown in full size.
+    pub enlarged: Option<Attachment>,
     /// Whether files are held over the chat.
     pub dropping: bool,
     /// Where a new thread will work.
@@ -249,6 +251,7 @@ impl App {
             drafts: HashMap::new(),
             blank: TextEdit::new(""),
             attached: HashMap::new(),
+            enlarged: None,
             pictures: Pictures::default(),
             dropping: false,
             project: None,

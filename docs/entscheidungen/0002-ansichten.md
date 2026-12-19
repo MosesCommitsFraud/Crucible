@@ -4,13 +4,13 @@ Stand 19.12.2026. Baut auf [0001](0001-design.md) auf und verwendet dessen Schri
 
 **Auftrag:** T3 Code, OpenCode und DevBench genau durchsehen und daraus ein stimmiges Gesamtdesign zusammenfügen, sauber wie der Browser Ardia. Nutzung und Seitenleiste sollen sich an T3 Code orientieren, Diffs an OpenCode und T3 Code.
 
-**Status:** Die Richtung ist vorgegeben, die Ausarbeitung hier ist ein **Vorschlag** und wartet auf Zustimmung. Gezeichnet sind alle Ansichten, gebaut ist nichts.
+**Status:** Am 19.12.2026 vorläufig angenommen und damit Grundlage für den Bau. Einzelheiten werden später verfeinert. Gezeichnet ist alles außer den Punkten in [Abschnitt 16](#16-offen), gebaut ist nichts.
 
 Alle px-Angaben sind logische Pixel bei 100 % Skalierung.
 
 ## Kurzfassung
 
-| Bereich | Vorschlag |
+| Bereich | Entscheidung |
 |---|---|
 | Grundsatz | Zeilen statt Karten, jede Information an einem Ort, Farbe nur für Zustände |
 | Seitenleiste | nach Projekt gruppiert, zwei Zeilen je Thread, umschaltbar auf Zustand |
@@ -137,7 +137,7 @@ Tabs: Diff, Terminal, Browser, geöffnete Subagenten, Pull Request, Dateien, Bil
 - **Terminal:** eigener Tab, teilbar, Auswahl lässt sich an den Agenten geben.
 - **Browser:** Solange der Agent bedient, steht unten, was er tut, daneben „Steuerung übernehmen“.
 
-Werte im Diff. Nach der Zustimmung ersetzen sie die entsprechenden aus 0001:
+Werte im Diff:
 
 | Rolle | Dunkel | Hell |
 |---|---|---|
@@ -230,7 +230,7 @@ Für Issue-Vorlagen, mehrere markierte Issues und eine ständige Übersicht übe
 
 ## 16. Offen
 
-1. **Zustimmung** zum Gesamtentwurf.
+1. **Feinschliff** der einzelnen Ansichten, sobald sie in der App zu sehen sind.
 2. **Übrige Themes:** Bernstein, Fehler und Diagrammfarben sind nur für „Monochrom“ geprüft.
 3. **Schmale Fenster** sind beschrieben, aber noch nicht gezeichnet.
 4. **Theme-Editor** ist noch nicht gezeichnet, siehe 0001.

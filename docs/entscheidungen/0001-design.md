@@ -8,7 +8,7 @@ Stand 19.12.2026. Grundlage sind die Antworten aus der Designbefragung. Logo und
 
 Alle px-Angaben sind logische Pixel bei 100 % Skalierung.
 
-Wie die einzelnen Ansichten aussehen, steht als Vorschlag in [0002](0002-ansichten.md). Dort sind auch die Balken und Flächen im Diff neu abgestimmt.
+Wie die einzelnen Ansichten aussehen, steht in [0002](0002-ansichten.md).
 
 ## Kurzfassung
 
@@ -187,8 +187,8 @@ Kontrast auf der Karte: Text 15,2:1 und 16,5:1, Nebentext 6,6:1 und 5,3:1, Fehle
 | Diff, Zahl neu | `#0DBE4E` | `#0F7A4E` |
 | Diff, Zahl entfernt | `#FF2E3F` | `#D52C36` |
 | Diff, Balken neu / entfernt | `#0DBE4E` / `#FF2E3F` | `#18A46C` / `#D52C36` |
-| Diff, Zeile neu | `#0DBE4E` 12 % | `#18A46C` 11 % |
-| Diff, Zeile entfernt | `#FF2E3F` 12 % | `#D52C36` 10 % |
+| Diff, Zeile neu | `#0DBE4E` 10 % | `#18A46C` 10 % |
+| Diff, Zeile entfernt | `#FF2E3F` 10 % | `#D52C36` 8 % |
 
 Abweichungen vom Original: Die hellen Syntaxfarben sind nach dem Verfahren von T3 Code abgedunkelt, weil einige Originalwerte auf Weiß nur etwa 3:1 erreichen. Im dunklen Modus sind Kommentare und Satzzeichen von `#737373` und `#636363` auf `#8A8A8A` angehoben (5,2:1).
 
@@ -244,7 +244,7 @@ Regeln:
 - Was von Hand auf- oder zugeklappt wurde, bleibt so.
 - Auf- und Zuklappen verschiebt die Leseposition nicht.
 - Eine aufklappbare Zeile ist 28 px hoch, die Kopfzeile eines Blocks 32 px (abgeleitet).
-- Diffs sind einspaltig: Zeilennummer, 3 px Balken links, getönte Zeile, keine eigene Spalte für `+` und `−` (abgeleitet). Die geteilte Ansicht gehört in die Arbeitsfläche.
+- Diffs sind einspaltig: Zeilennummer, 2 px Balken links, getönte Zeile, keine eigene Spalte für `+` und `−` (abgeleitet). Die geteilte Ansicht gehört in die Arbeitsfläche.
 - Dateien und Suchtreffer bleiben auch in der Zusammenfassung per Klick erreichbar.
 
 Übernommen wird das Verhalten. Code, Marken und Themes von OpenCode kommen nicht mit.
@@ -293,7 +293,7 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris.
 5. **Fensterknöpfe.** Auf macOS brauchen sie in Originalgröße mehr als die 52 px der eingeklappten Leiste. Mögliche Lösungen: Knöpfe über den Anfang der Karte legen oder die Leiste dort breiter machen. Auf Windows und Linux ist die Lage im Rahmen oder in der Karte offen.
 6. **Umfang des Theme-Editors:** welche Rollen einstellbar sind, Dateiformat, Import und Export.
-7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorschlag in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).
+7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorläufige Werte in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).
 
 ## Auswirkungen auf den Plan
 

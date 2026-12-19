@@ -114,6 +114,10 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.listed = Listed::Actions;
     }),
+    ("move", |app| {
+        conversation(app, TurnState::Finished);
+        app.moving = app.open;
+    }),
     ("setup-asks", |app| setup(app, false)),
     ("setup-changed", |app| setup(app, true)),
     ("setup-edit", |app| {
@@ -733,6 +737,7 @@ fn overview(app: &mut App) {
         revived: None,
         settled: None,
         restored: false,
+        moved: false,
         kept: Vec::new(),
         background: Vec::new(),
         unread: false,

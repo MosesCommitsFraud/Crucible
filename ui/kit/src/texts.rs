@@ -108,6 +108,15 @@ texts! {
     marked: "markiert", "selected";
     unmark: "Auswahl aufheben", "Clear the selection";
     archived: "Archiviert", "Archived";
+    move_thread: "Thread verschieben", "Move the thread";
+    moved: "Thread verschoben", "Thread moved";
+    move_to_worktree: "In einen eigenen Worktree verschieben", "Move to its own worktree";
+    move_to_worktree_detail: "Der Thread arbeitet danach in einem eigenen Worktree auf einem eigenen Branch, getrennt vom Projektordner.", "The thread then works in its own worktree on its own branch, apart from the project folder.";
+    move_to_folder: "In den Projektordner verschieben", "Move to the project folder";
+    move_to_folder_detail: "Der Thread arbeitet danach direkt im Projektordner. Commits bleiben auf dem Branch {}.", "The thread then works right in the project folder. Commits stay on the branch {}.";
+    move_detail: "Offene Änderungen können mitkommen. Am alten Ort bleibt alles, wie es ist, und am neuen wird nichts ersetzt.", "Changes that are not committed can come along. Everything stays as it is in the old place, and nothing is replaced in the new one.";
+    move_clean: "Ohne Änderungen", "Without changes";
+    move_with_changes: "Mit Änderungen", "With changes";
     worktree_remove: "Worktree entfernen", "Remove worktree";
     worktree_removed: "Worktree entfernt, Branch behalten", "Worktree removed, branch kept";
     worktree_unsaved: "Nicht alles ist gesichert", "Not everything is saved";
@@ -173,6 +182,7 @@ texts! {
     because_placing: "Gerade wird ein anderer Worktree angelegt oder entfernt. Versuch es gleich noch einmal.", "Another worktree is being made or removed. Try again in a moment.";
     because_no_folder: "Den Ordner dieses Threads gibt es nicht.", "This thread's folder does not exist.";
     because_stopping: "Der Hintergrunddienst wird gerade beendet.", "The background service is stopping.";
+    because_no_fit: "Die Änderungen passen nicht zu den Dateien am neuen Ort. Der Thread ist geblieben, wo er war.", "The changes do not fit the files in the new place. The thread stayed where it was.";
     because_merging: "Schließe zuerst den Merge in diesem Ordner ab oder brich ihn ab.", "Finish or abort the merge in this folder first.";
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";

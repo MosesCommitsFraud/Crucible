@@ -12,8 +12,8 @@ use crate::app::App;
 use crate::attach;
 use crate::reason::said;
 use crate::{
-    actions, agents, broken, commit, composer, info, making, palette, preparing, project, restore, settings,
-    sidebar, storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
+    settings, sidebar, storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -91,6 +91,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     making::dialog(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
+    moving::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);

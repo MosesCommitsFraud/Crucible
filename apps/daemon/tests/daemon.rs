@@ -475,6 +475,108 @@ async fn a_worktree_is_made_ready_the_way_the_user_agreed_to() {
 }
 
 #[tokio::test]
+async fn a_thread_moves_to_a_worktree_and_back_with_its_changes() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("file"), "one\n").unwrap();
+    git(&root, &["add", "file"]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    branch_in(&mut app, &root, project).await;
+    // Another one, in the folder itself.
+    app.thread = ThreadId::new();
+    let workdir = root.to_string_lossy().into_owned();
+    let Command::CreateThread { account, model, effort, mode, .. } = create(app.thread) else {
+        unreachable!()
+    };
+    let (base, origin) = (None, None);
+    let project = Some(project);
+    let create = Command::CreateThread {
+        id: app.thread,
+        project,
+        account,
+        workdir,
+        branch: None,
+        base,
+        origin,
+        model,
+        effort,
+        mode,
+    };
+    soon(app.client.run(create)).await.unwrap();
+    let go = async |app: &App, branch: Option<&str>, carry| {
+        let branch = branch.map(str::to_owned);
+        soon(app.client.call(Call::MoveThread { thread: app.thread, branch, carry })).await
+    };
+    let arrived = async |app: &mut App, own: bool| {
+        let id = app.thread;
+        app.until(|update| match update {
+            Update::Event { event: Event::Thread(it), .. } if it.id == id && it.branch.is_some() == own => {
+                Some((std::path::PathBuf::from(&it.workdir), it.moved))
+            }
+            _ => None,
+        })
+        .await
+    };
+    // Git writes the line ends of the system.
+    let read = |folder: &std::path::Path, name: &str| {
+        std::fs::read_to_string(folder.join(name)).ok().map(|it| it.replace("\r\n", "\n"))
+    };
+
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    assert!(go(&app, Some("crucible/moved"), true).await.is_err());
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+
+    std::fs::write(root.join("file"), "two\n").unwrap();
+    std::fs::write(root.join("new"), "new\n").unwrap();
+    assert!(go(&app, None, true).await.is_err(), "it is there already");
+    go(&app, Some("crucible/moved"), true).await.unwrap();
+    let (tree, moved) = arrived(&mut app, true).await;
+    assert!(moved);
+    assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/moved");
+    for folder in [&root, &tree] {
+        assert_eq!(read(folder, "file").as_deref(), Some("two\n"));
+        assert_eq!(read(folder, "new").as_deref(), Some("new\n"));
+    }
+    // The agent hears of it once. This one says everything it does not understand.
+    let thread = app.thread;
+    for _ in 0..2 {
+        app.send("say done").await;
+        app.turn(TurnState::Finished).await;
+    }
+    let items = app.conversation().await.items;
+    let told = items.iter().filter(|it| format!("{:?}", it.kind).contains("moved this conversation"));
+    let told: Vec<_> = told.collect();
+    assert!(matches!(told[..], [Item { kind: ItemKind::Text { .. }, .. }]), "{told:?}");
+
+    // What is there is never replaced, and then nothing has moved.
+    std::fs::write(tree.join("file"), "three\n").unwrap();
+    let refused = go(&app, None, true).await.unwrap_err();
+    assert!(format!("{refused:?}").contains("do not fit"), "{refused:?}");
+    assert_eq!(read(&root, "file").as_deref(), Some("two\n"));
+    git(&root, &["checkout", "--quiet", "file"]);
+    std::fs::remove_file(root.join("new")).unwrap();
+    go(&app, None, true).await.unwrap();
+    assert_eq!(arrived(&mut app, false).await.0, root);
+    assert_eq!(read(&root, "file").as_deref(), Some("three\n"));
+    assert_eq!(read(&root, "new").as_deref(), Some("new\n"));
+
+    // It comes back to the worktree as it left it.
+    go(&app, Some("crucible/other"), false).await.unwrap();
+    assert_eq!(arrived(&mut app, true).await.0, tree);
+    assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/moved");
+    assert_eq!(read(&tree, "file").as_deref(), Some("three\n"));
+    assert_eq!(app.thread, thread);
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn trust_stays_with_the_folder_it_was_given_to() {
     let (dir, profile) = profile();
     let (root, away) = (dir.path().join("project"), dir.path().join("away"));

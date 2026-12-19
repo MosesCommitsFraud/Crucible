@@ -21,6 +21,7 @@ mod link;
 mod making;
 mod marks;
 mod memory;
+mod moving;
 mod notices;
 mod overview;
 mod palette;

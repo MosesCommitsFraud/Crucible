@@ -362,6 +362,49 @@ pub async fn changes(folder: &Path, since: &str, limit: usize, ignore_space: boo
     scratch.diff(&["--cached", since], limit, ignore_space).await
 }
 
+/// Makes what is not committed in the folder `from` in the folder `to` as well, which has another worktree of the
+/// same repository. All of it or nothing, and never over something that is there. What is ignored stays behind.
+pub async fn carry(from: &Path, to: &Path) -> Result<()> {
+    let top = async |folder: &Path| {
+        let output = run(folder, ["rev-parse", "--show-toplevel"]).await?;
+        let top = PathBuf::from(text(&output.stdout));
+        done(output)?;
+        let unmerged = run(&top, ["ls-files", "--unmerged"]).await?;
+        ensure!(unmerged.stdout.is_empty(), Refusal::Merging);
+        anyhow::Ok(top)
+    };
+    let (from, to) = (top(from).await?, top(to).await?);
+    let scratch = Scratch::new(&from).await?.without_a_trace().await?;
+    scratch.add().await?;
+    let patch = scratch
+        .run(&[
+            "diff",
+            "--cached",
+            "--binary",
+            "--full-index",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            // The user may have chosen others.
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "HEAD",
+        ])
+        .await?;
+    if patch.status.success() && patch.stdout.is_empty() {
+        return Ok(());
+    }
+    let mut file = tempfile::NamedTempFile::new().context("could not make a temporary file")?;
+    file.write_all(&patch.stdout)?;
+    file.flush()?;
+    done(patch)?;
+    let apply = ["apply", "--whitespace=nowarn", "--"].map(OsStr::new);
+    let applied = run(&to, apply.into_iter().chain([file.path().as_os_str()])).await?;
+    ensure!(applied.status.success(), Refusal::NoFit);
+    Ok(())
+}
+
 /// Folders within this one that have a repository of their own. No checkpoint has what is in them.
 pub async fn inner_repositories(folder: &Path) -> Result<Vec<String>> {
     let scratch = Scratch::new(folder).await?.without_a_trace().await?;
@@ -640,6 +683,8 @@ pub enum Refusal {
     NoBranch,
     #[error("the file has changed since")]
     Moved,
+    #[error("the changes do not fit the files there")]
+    NoFit,
     #[error("there is already something in this place")]
     Taken,
     #[error("the folder it should be in does not exist")]

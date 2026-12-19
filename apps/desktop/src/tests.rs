@@ -2346,6 +2346,37 @@ fn new_worktrees_are_set_up_only_as_agreed() {
 }
 
 #[test]
+fn a_thread_moves_to_a_worktree_of_its_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        window.send("say done");
+        let thread = |app: &App| app.state.threads.values().next().cloned();
+        window.until(|app| {
+            thread(app).is_some_and(|it| app.state.active_turn(it.id).is_none() && app.open == Some(it.id))
+        });
+        std::fs::write(root.join("idea"), "one").unwrap();
+        window.settle();
+        let id = window.rt.state.open.unwrap();
+        window.click("/info-menu-trigger");
+        window.settle();
+        window.click("/folder/move");
+        assert_eq!(window.rt.state.moving, Some(id));
+        window.settle();
+        window.click("/buttons/act");
+        window.until(|app| thread(app).is_some_and(|it| it.branch.is_some()));
+        let tree = thread(&window.rt.state).unwrap().workdir;
+        assert_eq!(std::fs::read_to_string(Path::new(&tree).join("idea")).unwrap(), "one");
+        assert!(root.join("idea").exists());
+        window.until(|app| matches!(app.list.notice, Some(Notice::Moved)));
+    });
+}
+
+#[test]
 fn projects_are_cloned_and_made_from_the_window() {
     with_daemon(|profile| {
         let dir = tempfile::tempdir().unwrap();

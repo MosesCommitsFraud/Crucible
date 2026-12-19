@@ -743,3 +743,36 @@ async fn a_worktree_starts_with_the_files_of_a_checkpoint() {
     let error = add_worktree_from(&root, &other, "other", "refs/crucible/gone").await.unwrap_err();
     assert!(error.to_string().contains("no longer kept") && !other.exists(), "{error}");
 }
+
+#[tokio::test]
+async fn changes_are_carried_as_a_whole_or_not_at_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("root"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    std::fs::write(root.join(".gitignore"), "secret\n").unwrap();
+    say(&root, &["add", "."]).await;
+    say(&root, &["commit", "--quiet", "--message", "second"]).await;
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    // Nothing to carry.
+    carry(&root, &tree).await.unwrap();
+
+    std::fs::write(root.join("file"), [0, 159, 146, 150, b'\n', 0]).unwrap();
+    std::fs::write(root.join("new"), "new").unwrap();
+    std::fs::write(root.join("secret"), "key").unwrap();
+    say(&root, &["add", "new"]).await;
+    let before = say(&root, &["status", "--porcelain"]).await;
+    std::fs::write(tree.join("new"), "theirs").unwrap();
+    let refused = carry(&root, &tree).await.unwrap_err();
+    assert_eq!(refused.downcast_ref(), Some(&Refusal::NoFit));
+    assert_eq!(std::fs::read_to_string(tree.join("file")).unwrap(), "one");
+    assert_eq!(std::fs::read_to_string(tree.join("new")).unwrap(), "theirs");
+
+    std::fs::remove_file(tree.join("new")).unwrap();
+    carry(&root, &tree).await.unwrap();
+    for name in ["file", "new"] {
+        assert_eq!(std::fs::read(tree.join(name)).unwrap(), std::fs::read(root.join(name)).unwrap());
+    }
+    assert!(!tree.join("secret").exists());
+    assert_eq!(say(&root, &["status", "--porcelain"]).await, before);
+}

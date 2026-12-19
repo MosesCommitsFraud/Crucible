@@ -174,6 +174,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         revived: None,
         settled: Some(1),
         restored: false,
+        moved: false,
         kept: Vec::new(),
         background: Vec::new(),
         unread: false,

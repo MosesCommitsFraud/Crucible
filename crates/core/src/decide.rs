@@ -40,6 +40,12 @@ pub enum Input {
     Restored {
         thread: ThreadId,
     },
+    /// A thread at rest works in this folder from now on, perhaps on a branch of its own.
+    Moved {
+        thread: ThreadId,
+        workdir: String,
+        branch: Option<String>,
+    },
     /// The provider did not confirm a stop in time.
     StopTimedOut {
         thread: ThreadId,
@@ -174,6 +180,16 @@ impl State {
                 let setup = project.setup.clone().filter(|_| trusted);
                 Ok(Decision::event(Event::Project(Project { trusted, folder, setup, ..project.clone() })))
             }
+            Input::Moved { thread, workdir, branch } => {
+                if self.active_turn(thread).is_some() {
+                    return Err(Failure::from(Reason::Running));
+                }
+                self.change(thread, |it| {
+                    // An agent without a session knows no other folder.
+                    it.moved |= it.native.is_some() && it.workdir != workdir;
+                    (it.workdir, it.branch, it.base, it.origin) = (workdir, branch, None, None);
+                })
+            }
             // An agent without a session has seen no files yet.
             Input::Restored { thread } => match self.thread(thread)? {
                 it if it.native.is_some() && !it.restored => self.change(thread, |it| it.restored = true),
@@ -307,6 +323,7 @@ impl State {
                     revived: None,
                     settled: None,
                     restored: false,
+                    moved: false,
                     kept: Vec::new(),
                     background: Vec::new(),
                     unread: false,
@@ -477,7 +494,9 @@ impl State {
         // It works, so it has read the message that told it.
         let works = matches!(event, ProviderEvent::Working | ProviderEvent::Item { .. })
             || matches!(event, ProviderEvent::TurnEnded { how: Ended::Finished, .. });
-        let told = Thread { restored: thread.restored && !(works && turn.is_some()), ..thread.clone() };
+        let knows = works && turn.is_some();
+        let told =
+            Thread { restored: thread.restored && !knows, moved: thread.moved && !knows, ..thread.clone() };
         if told != *thread {
             decision.events.push(Event::Thread(told.clone()));
         }

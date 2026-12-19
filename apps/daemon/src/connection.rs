@@ -241,6 +241,7 @@ async fn read(
                 }
                 removed
             }
+            Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,

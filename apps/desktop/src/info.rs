@@ -143,6 +143,23 @@ fn place(app: &App, look: &Look) -> El {
         Some(thread) => folder.help(thread.workdir.clone()),
         None => folder,
     };
+    let away = thread.filter(|it| app.can_move_thread(it.id)).map(|it| {
+        let id = it.id;
+        row()
+            .key("move")
+            .size(20.0, 20.0)
+            .center()
+            .radius(4.0)
+            .hover(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(texts.move_thread)
+            .help(texts.move_thread)
+            .focusable(true)
+            .child(icon(&icons::ARROWS_EXCHANGE, 14.0).color(theme.muted).a11y_hidden())
+            .on_press(move |app: &mut App| app.ask_to_move(id))
+    });
+    let folder = folder.child(spacer()).children(away);
     let changes = app.review.totals().map(|(added, removed)| {
         line(&icons::FILE_TEXT, if added + removed == 0 { texts.no_changes } else { texts.changes })
             .key("changes")

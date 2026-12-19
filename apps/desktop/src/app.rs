@@ -87,6 +87,8 @@ pub enum Notice {
     /// And what each thread was before.
     Archived(Vec<(ThreadId, ThreadState)>),
     WorktreeRemoved,
+    /// A thread works somewhere else now.
+    Moved,
     /// The files went back, and how they were before that.
     Restored(ThreadId, Kept),
     Discarded(ThreadId, Vec<String>, Kept),
@@ -222,6 +224,8 @@ pub struct App {
     /// What the user does not want to run in new worktrees, until the app ends.
     pub declined: HashMap<ProjectId, WorktreeSetup>,
     pub preparing: Option<Preparing>,
+    /// The thread that the user wants to have in another place.
+    pub moving: Option<ThreadId>,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -306,6 +310,7 @@ impl App {
             setups: HashMap::new(),
             declined: HashMap::new(),
             preparing: None,
+            moving: None,
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -441,6 +446,7 @@ impl App {
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
+            News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
@@ -765,7 +771,7 @@ impl App {
     }
 
     /// Asks again each time, because branches change outside of Crucible.
-    fn look_at_project(&self) {
+    pub fn look_at_project(&self) {
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),
@@ -1110,7 +1116,7 @@ impl App {
                     link.discard(thread, Some(before), paths, None);
                 }
             }
-            Some(Notice::WorktreeRemoved | Notice::NotKept) | None => {}
+            Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept) | None => {}
         }
     }
 

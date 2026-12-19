@@ -2792,3 +2792,18 @@ fn a_slash_offers_commands() {
     window.press(Key::Text("home/notes".into()));
     assert_eq!(lines(&window), 0);
 }
+
+#[test]
+fn the_next_message_is_written_without_a_click() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say one");
+        window.until(|app| app.state.turns.values().any(|it| it.state == TurnState::Finished));
+        window.press(Key::Text("say two".into()));
+        assert_eq!(window.rt.state.draft().text, "say two");
+        window.press(Key::Enter);
+        window.press(Key::Text("three".into()));
+        assert_eq!(window.rt.state.draft().text, "three");
+    });
+}

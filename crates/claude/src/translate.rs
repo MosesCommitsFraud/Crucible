@@ -1,0 +1,424 @@
+//! Claude Code's lines as provider events. Does no input or output, so recorded sessions can be replayed.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use crucible_agent::{Ended, ProviderEvent};
+use crucible_proto::{
+    Answer, Choice, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool, ToolClass, ToolState,
+    Usage,
+};
+use serde_json::{Map, Value, json};
+
+use crate::{protocol, tools};
+
+/// The id of the request every session starts with.
+pub const INITIALIZE: &str = "initialize";
+
+/// What a line leads to.
+#[derive(Debug, Default, PartialEq)]
+pub struct Step {
+    pub events: Vec<ProviderEvent>,
+    /// Lines for Claude.
+    pub replies: Vec<String>,
+    /// The models this login offers, if the line says so.
+    pub models: Option<Vec<Model>>,
+}
+
+/// A part of the answer that is still being written.
+enum Block {
+    Text(ItemId),
+    /// Has no item while it is empty: Claude may think without showing it.
+    Thinking {
+        id: Option<ItemId>,
+        text: String,
+    },
+    Tool {
+        call: String,
+        json: String,
+    },
+}
+
+/// A question to the user.
+struct Ask {
+    id: RequestId,
+    input: Value,
+    questions: bool,
+}
+
+#[derive(Default)]
+pub struct Translator {
+    workdir: PathBuf,
+    native: Option<String>,
+    blocks: HashMap<u64, Block>,
+    calls: HashMap<String, (ItemId, Tool)>,
+    asks: HashMap<String, Ask>,
+    /// Messages that were streamed; their snapshots repeat what is known.
+    streamed: HashSet<String>,
+    /// Whether the user waits for the end of a turn.
+    turn: bool,
+    /// Claude went on by itself, for instance after a background command. Its end is not the turn's.
+    own_work: bool,
+    interrupted: bool,
+    /// Steering messages Claude has not taken yet. It goes on with them after the result.
+    steers: HashSet<String>,
+    usage: Usage,
+    /// What the process has cost so far.
+    cost: f64,
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+impl Translator {
+    pub fn new(workdir: PathBuf) -> Self {
+        Self { workdir, ..Self::default() }
+    }
+
+    pub fn send(&mut self, uuid: &str, message: &str) -> String {
+        self.turn = true;
+        self.interrupted = false;
+        self.usage = Usage::default();
+        self.steers.clear();
+        protocol::user(uuid, message, false)
+    }
+
+    pub fn steer(&mut self, uuid: &str, message: &str) -> String {
+        self.steers.insert(uuid.into());
+        protocol::user(uuid, message, true)
+    }
+
+    pub fn interrupt(&mut self, id: &str) -> String {
+        self.interrupted = true;
+        self.steers.clear();
+        protocol::control(id, "interrupt")
+    }
+
+    /// The line that answers a request, unless it was withdrawn.
+    pub fn answer(&mut self, native: &str, answer: &Answer) -> Option<String> {
+        let ask = self.asks.remove(native);
+        Some(match (answer, ask) {
+            // Also when the request is unknown: the daemon refuses what comes after a stop.
+            (Answer::Deny { reason }, _) if reason.trim().is_empty() => {
+                protocol::deny(native, "The user refused this.")
+            }
+            (Answer::Deny { reason }, _) => protocol::deny(native, reason),
+            (Answer::Allow, Some(ask)) => protocol::allow(native, &ask.input),
+            (Answer::Choices { choices }, Some(mut ask)) if ask.questions => {
+                let questions = ask.input["questions"].as_array().into_iter().flatten();
+                let answers: Map<String, Value> = questions
+                    .zip(choices)
+                    .map(|(question, chosen)| {
+                        (text(&question["question"]).to_owned(), chosen.join(", ").into())
+                    })
+                    .collect();
+                ask.input["answers"] = answers.into();
+                protocol::allow(native, &ask.input)
+            }
+            (Answer::Choices { .. }, Some(_)) => {
+                protocol::deny(native, "The answer did not fit the question.")
+            }
+            (_, None) => return None,
+        })
+    }
+
+    /// One line from Claude.
+    pub fn read(&mut self, line: &str) -> Step {
+        let mut step = Step::default();
+        // Anything that is not an object is output of something Claude started.
+        let Ok(line @ Value::Object(_)) = serde_json::from_str::<Value>(line) else { return step };
+        let parent = line["parent_tool_use_id"].as_str();
+        match text(&line["type"]) {
+            "system" => self.system(&line, &mut step),
+            "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
+            "assistant" => self.snapshot(&line["message"], parent, &mut step),
+            "user" => self.user(&line, &mut step),
+            "result" => self.result(&line, &mut step),
+            "control_request" => self.request(&line, &mut step),
+            "control_cancel_request" => {
+                if let Some(ask) = self.asks.remove(text(&line["request_id"])) {
+                    step.events.push(ProviderEvent::RequestClosed { id: ask.id });
+                }
+            }
+            "control_response" if line["response"]["request_id"] == INITIALIZE => {
+                step.models = models(&line["response"]["response"]);
+            }
+            _ => {}
+        }
+        step
+    }
+
+    fn system(&mut self, line: &Value, step: &mut Step) {
+        match text(&line["subtype"]) {
+            // Comes with every turn.
+            "init" => {
+                let native = line["session_id"].as_str().map(str::to_owned);
+                if native.is_some() && native != self.native {
+                    self.native.clone_from(&native);
+                    step.events.extend(native.map(|native| ProviderEvent::Session { native }));
+                }
+            }
+            "compact_boundary" => step.events.push(notice("The conversation was compacted.")),
+            _ => {}
+        }
+    }
+
+    fn stream(&mut self, event: &Value, step: &mut Step) {
+        let index = event["index"].as_u64().unwrap_or(0);
+        match text(&event["type"]) {
+            "message_start" => {
+                if !self.turn {
+                    self.own_work = true;
+                }
+                self.blocks.clear();
+                self.streamed.insert(text(&event["message"]["id"]).to_owned());
+                step.events.push(ProviderEvent::Working);
+            }
+            "content_block_start" => {
+                let content = &event["content_block"];
+                let block = match text(&content["type"]) {
+                    "text" => {
+                        let id = ItemId::new();
+                        step.events
+                            .push(ProviderEvent::Item { id, kind: ItemKind::Text { text: String::new() } });
+                        Block::Text(id)
+                    }
+                    "thinking" => Block::Thinking { id: None, text: String::new() },
+                    "tool_use" => {
+                        let call = text(&content["id"]).to_owned();
+                        self.call(&call, text(&content["name"]), &json!({}), None, step);
+                        Block::Tool { call, json: String::new() }
+                    }
+                    _ => return,
+                };
+                self.blocks.insert(index, block);
+            }
+            "content_block_delta" => {
+                let delta = &event["delta"];
+                match self.blocks.get_mut(&index) {
+                    Some(Block::Text(id)) => {
+                        let more = text(&delta["text"]);
+                        if !more.is_empty() {
+                            step.events.push(ProviderEvent::Append { id: *id, text: more.into() });
+                        }
+                    }
+                    Some(Block::Thinking { id, text: thought }) => {
+                        let more = text(&delta["thinking"]);
+                        if more.is_empty() {
+                            return;
+                        }
+                        thought.push_str(more);
+                        step.events.push(match id {
+                            Some(id) => ProviderEvent::Append { id: *id, text: more.into() },
+                            None => {
+                                let kind = ItemKind::Thinking { text: more.into(), done: false };
+                                ProviderEvent::Item { id: *id.insert(ItemId::new()), kind }
+                            }
+                        });
+                    }
+                    Some(Block::Tool { json, .. }) => json.push_str(text(&delta["partial_json"])),
+                    None => {}
+                }
+            }
+            "content_block_stop" => match self.blocks.remove(&index) {
+                Some(Block::Thinking { id: Some(id), text }) => {
+                    step.events
+                        .push(ProviderEvent::Item { id, kind: ItemKind::Thinking { text, done: true } });
+                }
+                Some(Block::Tool { call, json }) => {
+                    if let Ok(input @ Value::Object(_)) = serde_json::from_str(&json) {
+                        self.describe(&call, &input, step);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// A complete part of a message. Only news if it was not streamed: subagents and Claude Code's own
+    /// messages are not.
+    fn snapshot(&mut self, message: &Value, parent: Option<&str>, step: &mut Step) {
+        let streamed = self.streamed.contains(text(&message["id"]));
+        for block in message["content"].as_array().into_iter().flatten() {
+            match text(&block["type"]) {
+                "tool_use" => {
+                    let call = text(&block["id"]);
+                    if self.calls.contains_key(call) {
+                        self.describe(call, &block["input"], step);
+                    } else if !streamed {
+                        self.call(call, text(&block["name"]), &block["input"], parent, step);
+                    }
+                }
+                // What a subagent says goes to the agent that asked it, which then answers the user.
+                "text" if !streamed && parent.is_none() && !text(&block["text"]).is_empty() => {
+                    let kind = ItemKind::Text { text: text(&block["text"]).into() };
+                    step.events.push(ProviderEvent::Item { id: ItemId::new(), kind });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn call(&mut self, call: &str, name: &str, input: &Value, parent: Option<&str>, step: &mut Step) {
+        let tool = Tool {
+            call: call.into(),
+            name: tools::name(name),
+            class: tools::class(name),
+            title: tools::title(input, &self.workdir),
+            input: input.clone(),
+            output: String::new(),
+            diff: None,
+            state: ToolState::Running,
+            parent: parent.map(str::to_owned),
+        };
+        let id = ItemId::new();
+        step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool.clone()) });
+        self.calls.insert(call.into(), (id, tool));
+    }
+
+    /// Fills in a call's input once it is complete.
+    fn describe(&mut self, call: &str, input: &Value, step: &mut Step) {
+        let Some((id, tool)) = self.calls.get_mut(call).filter(|(_, tool)| tool.input != *input) else {
+            return;
+        };
+        tool.title = tools::title(input, &self.workdir);
+        tool.input = input.clone();
+        step.events.push(ProviderEvent::Item { id: *id, kind: ItemKind::Tool(tool.clone()) });
+    }
+
+    fn user(&mut self, line: &Value, step: &mut Step) {
+        if let Some(uuid) = line["uuid"].as_str() {
+            self.steers.remove(uuid);
+        }
+        let Some(blocks) = line["message"]["content"].as_array() else { return };
+        let results = blocks.iter().filter(|block| block["type"] == "tool_result");
+        for block in results {
+            let Some((id, mut tool)) = self.calls.remove(text(&block["tool_use_id"])) else { continue };
+            let failed = block["is_error"] == true;
+            tool.state = if failed { ToolState::Failed } else { ToolState::Done };
+            tool.output = tools::output(&block["content"]);
+            // The structured result belongs to the line, so it is only clear whose it is if it is alone.
+            if tool.class == ToolClass::Edit && !failed && blocks.len() == 1 {
+                tool.diff = tools::diff(&line["tool_use_result"], &tool.title);
+                if let (Some(_), Some(input)) = (&tool.diff, tool.input.as_object_mut()) {
+                    tool.output.clear();
+                    ["content", "old_string", "new_string", "edits"].iter().for_each(|key| {
+                        input.remove(*key);
+                    });
+                }
+            }
+            step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool) });
+        }
+    }
+
+    fn result(&mut self, line: &Value, step: &mut Step) {
+        self.count(line);
+        self.blocks.clear();
+        self.streamed.clear();
+        if std::mem::take(&mut self.own_work) || !self.turn {
+            self.usage = Usage::default();
+            return;
+        }
+        let failed = line["is_error"] == true;
+        if !self.steers.is_empty() && !failed {
+            return;
+        }
+        let aborted = text(&line["terminal_reason"]).starts_with("aborted");
+        let how = match (self.interrupted && (failed || aborted), failed) {
+            (true, _) => Ended::Stopped,
+            (_, true) => Ended::Failed(failure(line)),
+            _ => Ended::Finished,
+        };
+        self.turn = false;
+        self.asks.clear();
+        // Calls that are still open go on in the background or were cut off; the daemon closes them.
+        self.calls.clear();
+        let usage = Some(std::mem::take(&mut self.usage));
+        step.events.push(ProviderEvent::TurnEnded { how, usage });
+    }
+
+    fn count(&mut self, line: &Value) {
+        let used = |key: &str| line["usage"][key].as_u64().unwrap_or(0);
+        self.usage.input += used("input_tokens");
+        self.usage.output += used("output_tokens");
+        self.usage.cache_read += used("cache_read_input_tokens");
+        self.usage.cache_write += used("cache_creation_input_tokens");
+        // The reported cost adds up over the life of the process.
+        if let Some(total) = line["total_cost_usd"].as_f64() {
+            *self.usage.cost.get_or_insert(0.0) += (total - self.cost).max(0.0);
+            self.cost = total;
+        }
+    }
+
+    fn request(&mut self, line: &Value, step: &mut Step) {
+        let native = text(&line["request_id"]).to_owned();
+        let request = &line["request"];
+        if request["subtype"] != "can_use_tool" {
+            step.replies.push(protocol::unsupported(&native, text(&request["subtype"])));
+            return;
+        }
+        let name = text(&request["tool_name"]);
+        let input = request["input"].clone();
+        let kind = match name {
+            "AskUserQuestion" => RequestKind::Question { questions: questions(&input) },
+            "ExitPlanMode" => RequestKind::Plan { plan: text(&input["plan"]).into() },
+            _ => RequestKind::Permission {
+                tool: tools::name(name),
+                class: tools::class(name),
+                title: tools::title(&input, &self.workdir),
+                input: input.clone(),
+            },
+        };
+        let id = RequestId::new();
+        self.asks.insert(native.clone(), Ask { id, input, questions: name == "AskUserQuestion" });
+        step.events.push(ProviderEvent::RequestOpened { id, native, kind });
+    }
+}
+
+fn notice(text: &str) -> ProviderEvent {
+    ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Notice { text: text.into() } }
+}
+
+fn questions(input: &Value) -> Vec<Question> {
+    let choice = |it: &Value| Choice {
+        label: text(&it["label"]).into(),
+        description: text(&it["description"]).into(),
+    };
+    let questions = input["questions"].as_array().into_iter().flatten();
+    questions
+        .map(|it| Question {
+            header: text(&it["header"]).into(),
+            text: text(&it["question"]).into(),
+            multiple: it["multiSelect"] == true,
+            options: it["options"].as_array().into_iter().flatten().map(choice).collect(),
+        })
+        .collect()
+}
+
+fn failure(line: &Value) -> String {
+    let errors = line["errors"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let reason = [&line["terminal_reason"], &line["subtype"]].map(text).into_iter().find(|it| !it.is_empty());
+    std::iter::once(text(&line["result"]))
+        // Meant for the developers of Claude Code.
+        .chain(errors.filter(|it| !it.starts_with("[ede_diagnostic]")))
+        .find(|it| !it.is_empty())
+        .map_or_else(|| format!("Claude Code stopped: {}", reason.unwrap_or("unknown reason")), str::to_owned)
+}
+
+fn models(response: &Value) -> Option<Vec<Model>> {
+    let models: Vec<Model> = response["models"]
+        .as_array()?
+        .iter()
+        .filter_map(|it| {
+            // "default" is what no choice means.
+            let id = it["value"].as_str().filter(|id| !id.is_empty() && *id != "default")?;
+            Some(Model { id: id.into(), name: it["displayName"].as_str().unwrap_or(id).into() })
+        })
+        .collect();
+    (!models.is_empty()).then_some(models)
+}
+
+#[cfg(test)]
+mod tests;

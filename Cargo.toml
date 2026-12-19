@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 crucible-agent = { path = "crates/agent" }
+crucible-claude = { path = "crates/claude" }
 crucible-client = { path = "crates/client" }
 crucible-core = { path = "crates/core" }
 crucible-proto = { path = "crates/proto" }

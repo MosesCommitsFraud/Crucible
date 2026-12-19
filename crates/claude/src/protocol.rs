@@ -1,0 +1,48 @@
+//! The lines written to Claude Code. What it writes is read field by field in `translate`, because new
+//! versions add kinds and fields.
+
+use serde_json::{Value, json};
+
+fn line(value: &Value) -> String {
+    format!("{value}\n")
+}
+
+/// `uuid` comes back when Claude takes the message. A steering message is taken at the next pause of the
+/// running turn.
+pub fn user(uuid: &str, text: &str, steer: bool) -> String {
+    let mut message = json!({
+        "type": "user",
+        "uuid": uuid,
+        "session_id": "",
+        "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        "parent_tool_use_id": null,
+    });
+    if steer {
+        message["priority"] = "next".into();
+    }
+    line(&message)
+}
+
+pub fn control(id: &str, subtype: &str) -> String {
+    line(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }))
+}
+
+pub fn allow(id: &str, input: &Value) -> String {
+    answer(id, &json!({ "behavior": "allow", "updatedInput": input }))
+}
+
+pub fn deny(id: &str, message: &str) -> String {
+    answer(id, &json!({ "behavior": "deny", "message": message }))
+}
+
+/// Claude waits for an answer to every request, also to those we do not know.
+pub fn unsupported(id: &str, subtype: &str) -> String {
+    let error = format!("Crucible does not handle {subtype}");
+    let response = json!({ "subtype": "error", "request_id": id, "error": error });
+    line(&json!({ "type": "control_response", "response": response }))
+}
+
+fn answer(id: &str, response: &Value) -> String {
+    let response = json!({ "subtype": "success", "request_id": id, "response": response });
+    line(&json!({ "type": "control_response", "response": response }))
+}

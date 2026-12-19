@@ -8,6 +8,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
+use crucible_claude::Claude;
 use crucible_client::Profile;
 use crucibled::{Home, Providers, logfile, serve};
 
@@ -36,7 +37,7 @@ async fn run() -> Result<()> {
 }
 
 fn providers() -> Providers {
-    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    let mut providers: Vec<Arc<dyn Provider>> = vec![Arc::new(Claude::detect(crucible_claude::find()))];
     if std::env::var_os("CRUCIBLE_SCRIPTED").is_some() {
         providers.push(Arc::new(Scripted));
     }

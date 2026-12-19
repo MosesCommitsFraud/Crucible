@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 crucible-agent.workspace = true
+crucible-claude.workspace = true
 crucible-client.workspace = true
 crucible-core.workspace = true
 crucible-proto.workspace = true

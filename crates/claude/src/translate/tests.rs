@@ -1,0 +1,279 @@
+use super::*;
+
+struct Run(Translator);
+
+impl Run {
+    fn new() -> Self {
+        let mut translator = Translator::new("/work".into());
+        translator.send("m1", "go");
+        Self(translator)
+    }
+
+    fn read(&mut self, line: Value) -> Step {
+        self.0.read(&line.to_string())
+    }
+
+    fn stream(&mut self, event: Value) -> Vec<ProviderEvent> {
+        self.read(json!({ "type": "stream_event", "event": event, "parent_tool_use_id": null })).events
+    }
+
+    fn message(&mut self, id: &str) {
+        self.stream(json!({ "type": "message_start", "message": { "id": id } }));
+    }
+
+    fn block(&mut self, start: Value, deltas: &[Value]) -> Vec<ProviderEvent> {
+        let mut events =
+            self.stream(json!({ "type": "content_block_start", "index": 0, "content_block": start }));
+        for delta in deltas {
+            events.extend(self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": delta })));
+        }
+        events.extend(self.stream(json!({ "type": "content_block_stop", "index": 0 })));
+        events
+    }
+
+    fn tool(&mut self, call: &str, name: &str, input: &Value) -> Tool {
+        let input = input.to_string();
+        let (start, end) = input.split_at(input.len() / 2);
+        let part = |json: &str| json!({ "type": "input_json_delta", "partial_json": json });
+        let start_block = json!({ "type": "tool_use", "id": call, "name": name, "input": {} });
+        last_tool(&self.block(start_block, &[part(start), part(end)]))
+    }
+
+    fn tool_result(&mut self, call: &str, content: Value, error: bool, structured: Value) -> Tool {
+        let block =
+            json!({ "type": "tool_result", "tool_use_id": call, "content": content, "is_error": error });
+        let message = json!({ "role": "user", "content": [block] });
+        let line = json!({ "type": "user", "message": message, "tool_use_result": structured, "uuid": "x" });
+        last_tool(&self.read(line).events)
+    }
+
+    fn result(&mut self, fields: Value) -> Vec<ProviderEvent> {
+        let mut line = json!({ "type": "result", "subtype": "success", "is_error": false });
+        line.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        self.read(line).events
+    }
+}
+
+fn last_tool(events: &[ProviderEvent]) -> Tool {
+    match events.last() {
+        Some(ProviderEvent::Item { kind: ItemKind::Tool(tool), .. }) => tool.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn ended(events: &[ProviderEvent]) -> (&Ended, &Usage) {
+    match events {
+        [ProviderEvent::TurnEnded { how, usage: Some(usage) }] => (how, usage),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn ask(name: &str, input: Value) -> Value {
+    let request = json!({ "subtype": "can_use_tool", "tool_name": name, "input": input });
+    json!({ "type": "control_request", "request_id": "r1", "request": request })
+}
+
+#[test]
+fn text_and_thinking_stream_into_one_item_each() {
+    let mut run = Run::new();
+    run.message("a");
+    let thinking = |text: &str| json!({ "type": "thinking_delta", "thinking": text });
+    let events = run.block(json!({ "type": "thinking" }), &[thinking(""), thinking("Let"), thinking(" me")]);
+    let [
+        ProviderEvent::Item { id, .. },
+        ProviderEvent::Append { id: more, .. },
+        ProviderEvent::Item { id: end, kind },
+    ] = &events[..]
+    else {
+        panic!("{events:?}")
+    };
+    assert!(id == more && id == end);
+    assert_eq!(*kind, ItemKind::Thinking { text: "Let me".into(), done: true });
+    assert_eq!(run.block(json!({ "type": "thinking" }), &[thinking("")]), []);
+
+    let text = |text: &str| json!({ "type": "text_delta", "text": text });
+    assert_eq!(run.block(json!({ "type": "text" }), &[text("Hi"), text(" there")]).len(), 3);
+    // The snapshot of a streamed message says nothing new.
+    let content = json!([{ "type": "text", "text": "Hi there" }]);
+    assert_eq!(
+        run.read(json!({ "type": "assistant", "message": { "id": "a", "content": content } })).events,
+        []
+    );
+}
+
+#[test]
+fn an_edit_shows_its_diff_once() {
+    let mut run = Run::new();
+    run.message("a");
+    let input = json!({ "file_path": "/work/src/a.rs", "old_string": "one", "new_string": "two" });
+    let tool = run.tool("t1", "Edit", &input);
+    assert_eq!((tool.title.replace('\\', "/").as_str(), tool.class), ("src/a.rs", ToolClass::Edit));
+    let hunk =
+        json!({ "oldStart": 3, "oldLines": 1, "newStart": 3, "newLines": 1, "lines": ["-one", "+two"] });
+    let done = run.tool_result("t1", "updated".into(), false, json!({ "structuredPatch": [hunk] }));
+    assert!(done.diff.unwrap().ends_with("@@ -3,1 +3,1 @@\n-one\n+two\n"));
+    assert_eq!((done.output.as_str(), done.state), ("", ToolState::Done));
+    assert!(done.input.get("old_string").is_none());
+
+    run.tool("t2", "Write", &json!({ "file_path": "/elsewhere/b", "content": "x\ny\n" }));
+    let done =
+        run.tool_result("t2", "created".into(), false, json!({ "type": "create", "content": "x\ny\n" }));
+    assert_eq!(done.diff.unwrap(), "--- /dev/null\n+++ /elsewhere/b\n@@ -0,0 +1,2 @@\n+x\n+y\n");
+}
+
+#[test]
+fn a_failed_command_keeps_its_output() {
+    let mut run = Run::new();
+    run.message("a");
+    let tool = run.tool("t1", "Bash", &json!({ "command": "cargo test\n", "description": "Runs tests" }));
+    assert_eq!(tool.title, "cargo test");
+    let content = json!([{ "type": "text", "text": "<tool_use_error>exit 1</tool_use_error>" }]);
+    let done = run.tool_result("t1", content, true, Value::Null);
+    assert_eq!((done.output.as_str(), done.state), ("exit 1", ToolState::Failed));
+
+    run.tool("t2", "Bash", &json!({ "command": "yes" }));
+    let done = run.tool_result("t2", "ü".repeat(100_000).into(), false, Value::Null);
+    assert!(done.output.len() < 70_000 && done.output.ends_with("more bytes"));
+}
+
+#[test]
+fn the_tools_of_a_subagent_name_their_parent() {
+    let mut run = Run::new();
+    let content = json!([
+        { "type": "text", "text": "for the other agent" },
+        { "type": "tool_use", "id": "t9", "name": "Grep", "input": { "pattern": "fn main", "path": "/work/src" } },
+    ]);
+    let message = json!({ "id": "sub", "content": content });
+    let step = run.read(json!({ "type": "assistant", "message": message, "parent_tool_use_id": "t1" }));
+    assert_eq!(step.events.len(), 1);
+    let tool = last_tool(&step.events);
+    assert_eq!((tool.parent.as_deref(), tool.title.as_str()), (Some("t1"), "fn main in src"));
+}
+
+#[test]
+fn permissions_questions_and_plans_are_answered_as_claude_expects() {
+    let mut run = Run::new();
+    let step = run.read(ask("Bash", json!({ "command": "rm -r build" })));
+    let [ProviderEvent::RequestOpened { native, kind: RequestKind::Permission { title, .. }, .. }] =
+        &step.events[..]
+    else {
+        panic!("{step:?}")
+    };
+    assert_eq!((native.as_str(), title.as_str()), ("r1", "rm -r build"));
+    let reply = |line: Option<String>| -> Value {
+        serde_json::from_str::<Value>(&line.unwrap()).unwrap()["response"]["response"].clone()
+    };
+    let allowed = reply(run.0.answer("r1", &Answer::Allow));
+    assert_eq!(allowed, json!({ "behavior": "allow", "updatedInput": { "command": "rm -r build" } }));
+    assert_eq!(run.0.answer("r1", &Answer::Allow), None);
+
+    let options = json!([{ "label": "Red" }, { "label": "Blue", "description": "calm" }]);
+    let question =
+        json!({ "question": "Which?", "header": "Colour", "multiSelect": true, "options": options });
+    let step = run.read(ask("AskUserQuestion", json!({ "questions": [question] })));
+    assert!(
+        matches!(&step.events[..], [ProviderEvent::RequestOpened { kind: RequestKind::Question { questions }, .. }]
+        if questions[0].multiple && questions[0].options[1].description == "calm")
+    );
+    let chosen = Answer::Choices { choices: vec![vec!["Red".into(), "Blue".into()]] };
+    assert_eq!(
+        reply(run.0.answer("r1", &chosen))["updatedInput"]["answers"],
+        json!({ "Which?": "Red, Blue" })
+    );
+
+    run.read(ask("ExitPlanMode", json!({ "plan": "1. Do it" })));
+    let denied = reply(run.0.answer("r1", &Answer::Deny { reason: "Smaller steps".into() }));
+    assert_eq!(denied, json!({ "behavior": "deny", "message": "Smaller steps" }));
+}
+
+#[test]
+fn a_withdrawn_request_closes_and_an_unknown_one_gets_an_error() {
+    let mut run = Run::new();
+    run.read(ask("Bash", json!({})));
+    let step = run.read(json!({ "type": "control_cancel_request", "request_id": "r1" }));
+    assert!(matches!(step.events[..], [ProviderEvent::RequestClosed { .. }]));
+    let step =
+        run.read(json!({ "type": "control_request", "request_id": "r2", "request": { "subtype": "new" } }));
+    assert!(step.replies[0].contains("\"error\"") && step.replies[0].contains("r2"));
+}
+
+#[test]
+fn a_turn_ends_as_finished_failed_or_stopped() {
+    let mut run = Run::new();
+    let usage = json!({ "input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 11 });
+    let events = run.result(json!({ "usage": usage, "total_cost_usd": 0.5 }));
+    let (how, used) = ended(&events);
+    assert_eq!(
+        (how, used.input, used.output, used.cache_read, used.cost),
+        (&Ended::Finished, 5, 7, 11, Some(0.5))
+    );
+
+    run.0.send("m2", "again");
+    let events = run.result(json!({ "is_error": true, "result": "Out of credit", "total_cost_usd": 0.75 }));
+    let (how, used) = ended(&events);
+    assert_eq!((how, used.cost), (&Ended::Failed("Out of credit".into()), Some(0.25)));
+
+    run.0.send("m3", "again");
+    run.0.interrupt("i1");
+    let events = run.result(json!({ "is_error": true, "terminal_reason": "aborted_tools" }));
+    assert_eq!(ended(&events).0, &Ended::Stopped);
+    // Finished before the stop arrived.
+    run.0.send("m4", "again");
+    run.0.interrupt("i2");
+    assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
+}
+
+#[test]
+fn work_claude_started_itself_does_not_end_the_next_turn() {
+    let mut run = Run::new();
+    ended(&run.result(json!({})));
+    run.message("own");
+    run.0.send("m2", "a new question");
+    assert_eq!(run.result(json!({})), []);
+    run.message("b");
+    assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
+    assert_eq!(run.result(json!({})), []);
+}
+
+#[test]
+fn a_turn_goes_on_until_claude_has_taken_every_steering_message() {
+    let mut run = Run::new();
+    assert!(run.0.steer("s1", "and this").contains("\"priority\":\"next\""));
+    assert_eq!(run.result(json!({ "usage": { "output_tokens": 1 } })), []);
+    run.read(json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } }));
+    assert_eq!(ended(&run.result(json!({ "usage": { "output_tokens": 2 } }))).1.output, 3);
+}
+
+#[test]
+fn the_session_is_reported_when_it_changes_and_models_without_the_default() {
+    let mut run = Run::new();
+    let init = |id: &str| json!({ "type": "system", "subtype": "init", "session_id": id });
+    assert_eq!(run.read(init("n1")).events, [ProviderEvent::Session { native: "n1".into() }]);
+    assert_eq!(run.read(init("n1")).events, []);
+    assert_eq!(run.read(init("n2")).events.len(), 1);
+
+    let models =
+        json!([{ "value": "default", "displayName": "Default" }, { "value": "opus", "displayName": "Opus" }]);
+    let response =
+        json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "models": models } });
+    let step = run.read(json!({ "type": "control_response", "response": response }));
+    assert_eq!(step.models.unwrap(), [Model { id: "opus".into(), name: "Opus".into() }]);
+}
+
+#[test]
+fn foreign_output_and_messages_claude_code_writes_itself_do_no_harm() {
+    let mut run = Run::new();
+    for line in [
+        "",
+        "not json",
+        "[1]",
+        "{}",
+        r#"{"type":"news"}"#,
+        r#"{"type":"stream_event"}"#,
+        r#"{"type":"user"}"#,
+    ] {
+        assert_eq!(run.0.read(line), Step::default(), "{line}");
+    }
+    let message = json!({ "id": "synthetic", "content": [{ "type": "text", "text": "Please sign in" }] });
+    assert_eq!(run.read(json!({ "type": "assistant", "message": message })).events.len(), 1);
+}

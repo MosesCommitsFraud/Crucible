@@ -1,0 +1,80 @@
+//! Behaves like `claude -p` with stream-json, as far as the tests need it. Its message says what to do.
+
+#![allow(clippy::unwrap_used)]
+
+use std::io::{BufRead, Write};
+
+use serde_json::{Value, json};
+
+fn say(line: Value) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{line}").unwrap();
+    out.flush().unwrap();
+}
+
+fn text(words: &str) {
+    let stream = |event: Value| say(json!({ "type": "stream_event", "event": event }));
+    stream(json!({ "type": "message_start", "message": { "id": words } }));
+    stream(json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text" } }));
+    let delta = json!({ "type": "text_delta", "text": words });
+    stream(json!({ "type": "content_block_delta", "index": 0, "delta": delta }));
+    stream(json!({ "type": "content_block_stop", "index": 0 }));
+}
+
+fn result(failed: bool, reason: &str) {
+    say(json!({ "type": "result", "subtype": "success", "is_error": failed, "terminal_reason": reason }));
+}
+
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.first().map(String::as_str) {
+        Some("--version") => return println!("9.8.7 (Claude Code)"),
+        Some("auth") => return println!(r#"{{"loggedIn": false}}"#),
+        _ => {}
+    }
+    let resumed = arguments.iter().position(|it| it == "--resume").map(|at| arguments[at + 1].clone());
+    let session = resumed.unwrap_or_else(|| "fresh".into());
+    for line in std::io::stdin().lock().lines() {
+        let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        match line["type"].as_str().unwrap() {
+            "control_request" if line["request"]["subtype"] == "initialize" => {
+                let models = json!([{ "value": "best", "displayName": "Best" }]);
+                let response = json!({ "subtype": "success", "request_id": line["request_id"], "response": { "models": models } });
+                say(json!({ "type": "control_response", "response": response }));
+            }
+            "control_request" => result(true, "aborted_streaming"),
+            "control_response" => {
+                text(line["response"]["response"]["behavior"].as_str().unwrap());
+                result(false, "completed");
+            }
+            _ => {
+                say(json!({ "type": "system", "subtype": "init", "session_id": session }));
+                match line["message"]["content"][0]["text"].as_str().unwrap() {
+                    "ask" => {
+                        let request = json!({ "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "ls" } });
+                        say(json!({ "type": "control_request", "request_id": "r1", "request": request }));
+                    }
+                    "hang" => text("working"),
+                    // Started by the agent, so it has to end with it.
+                    "child" => {
+                        let program = std::env::current_exe().unwrap();
+                        let child = std::process::Command::new(program)
+                            .stdin(std::process::Stdio::piped())
+                            .spawn()
+                            .unwrap();
+                        text(&child.id().to_string());
+                        std::mem::forget(child);
+                    }
+                    "crash" => {
+                        eprintln!("out of memory");
+                        std::process::exit(3);
+                    }
+                    words => {
+                        text(words);
+                        result(false, "completed");
+                    }
+                }
+            }
+        }
+    }
+}

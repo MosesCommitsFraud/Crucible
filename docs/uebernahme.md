@@ -76,7 +76,7 @@ Geprüfter Vergleichsstand `54df9930e6e0875d56f821ea9b60392a66e9e2c5`.
 | Crate | Zeilen | Hängt an | Aufwand |
 |---|---|---|---|
 | `agent-codex` | 6.211 | `rune-core::machine` | mittel bis groß. Zustandsautomaten von Rune lösen, Prozessgrenzen nach Konto und Rechten prüfen. `turn.rs` behandelt ausbleibende Abbruchbestätigung bereits separat |
-| `agent-claude` | 5.255 | `serde_json`, `opencode-kit` nur für Tests | mittel. OpenCode-Ereignisse und Tests umstellen, aktive Modellabfrage aus `probe.rs` vom passiven Status trennen |
+| `agent-claude` | 5.255 | `serde_json`, `opencode-kit` nur für Tests | übernommen als `crates/claude`, auf eigene Ereignisse umgestellt. Modelle meldet die laufende Sitzung, `probe.rs` entfällt |
 | `runebench-machines` | 2.907 | nichts aus der App | klein: SSH, Status, Wake-on-LAN, VMs |
 | `runebench-forge` | 2.577 | `gh` als Prozess, Netz-Crates | mittel bis groß. Datenmodell und Tests prüfen, direkte GitHub-API benötigt neuen Transport. Linear und Jira weglassen |
 | `runebench-local-models` | 1.723 | nichts aus der App | klein: llama-server, Ollama, GPU |

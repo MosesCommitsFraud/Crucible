@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use crucible_agent::{Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, ProjectId, Reply, Repository, ThreadId,
-    Time, TurnId, TurnState,
+    Time, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -196,6 +196,8 @@ struct Worker {
     worktrees: PathBuf,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
+    /// Turns whose folder is made ready. Their agent has not heard of them yet.
+    preparing: HashMap<ThreadId, TurnId>,
 }
 
 fn now() -> Time {
@@ -232,6 +234,7 @@ pub fn start(
         started: now(),
         worktrees,
         placing: Arc::default(),
+        preparing: HashMap::new(),
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
@@ -422,6 +425,7 @@ impl Worker {
                 let Some(worktree) = self.missing_worktree(thread) else {
                     return self.deliver(thread, &text);
                 };
+                self.preparing.insert(thread, turn);
                 let (inbox, placing) = (self.inbox.clone(), self.placing.clone());
                 tokio::spawn(async move {
                     let _held = placing.lock().await;
@@ -435,6 +439,10 @@ impl Worker {
                 (thread, self.existing(thread, |session| session.answer(&native, &answer)))
             }
             Effect::Interrupt { thread, turn } => {
+                if self.preparing.remove(&thread).is_some() {
+                    return self
+                        .report(thread, ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+                }
                 let inbox = self.inbox.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(STOP_TIME).await;
@@ -514,10 +522,10 @@ impl Worker {
 
     fn placed(&mut self, thread: ThreadId, turn: TurnId, text: &str, result: Result<()>) {
         // The user may have stopped the turn meanwhile.
-        let wanted = |it: &&crucible_proto::Turn| it.id == turn && it.state != TurnState::Stopping;
-        if self.state.active_turn(thread).filter(wanted).is_none() {
+        if self.preparing.get(&thread) != Some(&turn) {
             return;
         }
+        self.preparing.remove(&thread);
         match result {
             Ok(()) => self.deliver(thread, text),
             Err(error) => self.check(thread, Err(error)),

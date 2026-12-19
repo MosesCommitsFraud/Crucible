@@ -1,0 +1,316 @@
+//! One window for the model and how hard it thinks. It stays open after choosing a model, because the
+//! effort usually comes next.
+
+use crucible_kit::{Look, Texts};
+use crucible_proto::{Account, Model};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::{Placement, Popover, TextInput};
+
+use crate::app::{App, Setup};
+
+const WIDTH: f32 = 500.0;
+const HEIGHT: f32 = 340.0;
+const EFFORTS: f32 = 190.0;
+const SEARCH: &str = "model-search";
+
+/// The open window.
+pub struct Picker {
+    search: TextEdit,
+    /// The line the arrow keys are on: in the models, or in the efforts.
+    line: usize,
+    efforts: bool,
+    /// What was searched for when the line was chosen. Another search starts at its first line.
+    searched: String,
+}
+
+impl Picker {
+    fn at(&self) -> (usize, bool) {
+        if self.searched == self.search.text { (self.line, self.efforts) } else { (0, false) }
+    }
+}
+
+impl App {
+    pub fn pick(&mut self, tx: &mut Tx) {
+        self.picker =
+            Some(Picker { search: TextEdit::new(""), line: 0, efforts: false, searched: String::new() });
+        let chosen = offered(self, "").iter().position(|it| is_chosen(self, it.0, it.1));
+        self.point(chosen.unwrap_or(0), false);
+        tx.focus_when_shown(SEARCH, false);
+    }
+
+    fn point(&mut self, line: usize, efforts: bool) {
+        if let Some(picker) = &mut self.picker {
+            (picker.line, picker.efforts) = (line, efforts);
+            picker.searched = picker.search.text.clone();
+        }
+    }
+
+    fn choose_model(&mut self, account: &str, model: &str) {
+        if self.open.is_none() {
+            self.account = Some(account.to_owned());
+        }
+        let mut setup = Setup { model: Some(model.to_owned()), ..self.setup() };
+        let offers = self.account().map(|it| &it.capabilities);
+        setup.effort = setup.effort.filter(|it| offers.is_some_and(|offers| offers.efforts.contains(it)));
+        if !offers.is_some_and(|offers| offers.modes.contains(&setup.mode)) {
+            setup.mode = Default::default();
+        }
+        self.configure(setup);
+    }
+
+    fn choose_effort(&mut self, effort: Option<String>) {
+        self.configure(Setup { effort, ..self.setup() });
+    }
+
+    /// Up and down change the line, left and right the column. While a search is written, the caret comes
+    /// first.
+    fn picker_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(picker) = &self.picker else { return false };
+        let (line, in_efforts) = picker.at();
+        let searching = !picker.search.text.is_empty();
+        let search = &picker.search;
+        let (models, efforts) = (offered(self, &search.text).len(), efforts_of(self).len());
+        let last = if in_efforts { efforts } else { models }.saturating_sub(1);
+        match key.key {
+            Key::Escape => self.picker = None,
+            Key::Up | Key::Down => {
+                let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
+                self.point(line, in_efforts);
+                tx.scroll_into_view(line_key(line, in_efforts));
+            }
+            Key::Right if !in_efforts && !searching && efforts > 0 => self.point_at_effort(),
+            Key::Left if in_efforts => {
+                let chosen = offered(self, "").iter().position(|it| is_chosen(self, it.0, it.1));
+                self.point(chosen.unwrap_or(0), false);
+            }
+            Key::Enter => self.take(line, in_efforts),
+            _ => return false,
+        }
+        true
+    }
+
+    fn point_at_effort(&mut self) {
+        let chosen = self.setup().effort;
+        let line = efforts_of(self).iter().position(|it| *it == chosen).unwrap_or(0);
+        self.point(line, true);
+    }
+
+    fn take(&mut self, line: usize, in_efforts: bool) {
+        if in_efforts {
+            if let Some(effort) = efforts_of(self).get(line).cloned() {
+                self.choose_effort(effort);
+                self.picker = None;
+            }
+            return;
+        }
+        let search = self.picker.as_ref().map(|it| it.search.text.clone()).unwrap_or_default();
+        let chosen = offered(self, &search).get(line).map(|it| (it.0.id.clone(), it.1.id.clone()));
+        let Some((account, model)) = chosen else { return };
+        self.choose_model(&account, &model);
+        self.point(line, false);
+        if !efforts_of(self).is_empty() {
+            self.point_at_effort();
+        }
+    }
+}
+
+/// The models that can be chosen, with who runs them. A thread stays with its agent.
+fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
+    let own = app.thread().map(|it| it.account.as_str());
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let accounts = app.accounts.iter().filter(|it| match own {
+        Some(own) => it.id == own,
+        None => it.problem.is_none(),
+    });
+    let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
+    models
+        .filter(|(account, model)| {
+            let text = format!("{} {}", account.name, model.name).to_lowercase();
+            words.iter().all(|word| text.contains(word))
+        })
+        .collect()
+}
+
+/// `None` leaves it to the agent.
+fn efforts_of(app: &App) -> Vec<Option<String>> {
+    let efforts = app.account().map(|it| it.capabilities.efforts.as_slice()).unwrap_or_default();
+    if efforts.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(None).chain(efforts.iter().cloned().map(Some)).collect()
+}
+
+/// The model that will be used: the chosen one, or the first, which is the agent's own choice.
+fn current(app: &App) -> Option<&Model> {
+    let models = &app.account()?.models;
+    let chosen = app.setup().model;
+    models.iter().find(|it| Some(&it.id) == chosen.as_ref()).or(models.first())
+}
+
+fn is_chosen(app: &App, account: &Account, model: &Model) -> bool {
+    app.account().is_some_and(|it| it.id == account.id) && current(app).is_some_and(|it| it.id == model.id)
+}
+
+fn line_key(line: usize, efforts: bool) -> String {
+    format!("{}-{line}", if efforts { "effort" } else { "model" })
+}
+
+fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
+    match effort {
+        None => texts.effort_default.into(),
+        Some("low") => texts.effort_low.into(),
+        Some("medium") => texts.effort_medium.into(),
+        Some("high") => texts.effort_high.into(),
+        Some("xhigh") => texts.effort_xhigh.into(),
+        Some("max") => texts.effort_max.into(),
+        Some(other) => other.into(),
+    }
+}
+
+/// The button that opens the window, saying what is chosen.
+pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let model = current(app)?;
+    let effort = app.setup().effort.map(|it| effort_name(Some(&it), texts));
+    let open = app.picker.is_some();
+    let trigger = row()
+        .h(size::ROW)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .min_w(0.0)
+        .shrink()
+        .radius(size::CONTROL_RADIUS)
+        .hover(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {} {}", texts.model, model.name, effort.as_deref().unwrap_or_default()))
+        .expanded(open)
+        .focusable(true)
+        .child(
+            text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
+        )
+        .children(effort.map(|it| text(it).key("effort").font(font::UI).color(theme.muted)))
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden())
+        .on_press(
+            |app: &mut App, tx: &mut Tx| if app.picker.is_some() { app.picker = None } else { app.pick(tx) },
+        );
+    let mut popover = Popover::new("picker")
+        .trigger(trigger)
+        .label(texts.model)
+        .open(open)
+        .placement(Placement::TopEnd)
+        .padding(0.0)
+        .width(WIDTH)
+        .on_key(App::picker_key)
+        .on_close(|app: &mut App| app.picker = None);
+    if let Some(picker) = &app.picker {
+        popover = popover.child(body(app, picker, look));
+    }
+    Some(popover.build(&theme.kit, layer))
+}
+
+fn body(app: &App, picker: &Picker, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let field = TextInput::new(&picker.search)
+        .plain()
+        .label(texts.search_models)
+        .placeholder(texts.search_models)
+        .width(None)
+        .on_edit(|app: &mut App| match &mut app.picker {
+            Some(picker) => &mut picker.search,
+            None => &mut app.list.search,
+        })
+        .on_key_preview(App::picker_key)
+        .build(&theme.kit)
+        .key(SEARCH);
+    let search = row()
+        .key("search")
+        .w_full()
+        .h(size::HEADER)
+        .pl(12.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
+        .child(icon(&icons::SEARCH, 14.0).color(theme.muted).a11y_hidden())
+        .child(row().key("text").grow(1.0).min_w(0.0).child(field));
+    let models = offered(app, &picker.search.text);
+    let (line_at, in_efforts) = picker.at();
+    let mut lines = Vec::new();
+    let mut agent = None;
+    for (line, (account, model)) in models.iter().enumerate() {
+        if agent != Some(&account.id) {
+            agent = Some(&account.id);
+            lines.push(title(&account.name, look).key(format!("agent-{}", account.id)));
+        }
+        let pointed = !in_efforts && line_at == line;
+        lines.push(
+            choice(&model.name, is_chosen(app, account, model), pointed, look)
+                .key(line_key(line, false))
+                .on_press(move |app: &mut App| app.take(line, false)),
+        );
+    }
+    if models.is_empty() {
+        lines.push(title(texts.nothing_found, look).key("nothing"));
+    }
+    let list = |key: &str, lines: Vec<El>| {
+        col()
+            .key(key.to_owned())
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(6.0)
+            .gap(1.0)
+            .scroll(ScrollSpec::default())
+            .children(lines)
+    };
+    let left =
+        col().key("models").grow(1.0).min_w(0.0).h_full().child(search).child(list("model-list", lines));
+    let chosen = app.setup().effort;
+    let efforts = efforts_of(app);
+    let right = (!efforts.is_empty()).then(|| {
+        let lines = efforts.iter().enumerate().map(|(line, effort)| {
+            let pointed = in_efforts && line_at == line;
+            choice(&effort_name(effort.as_deref(), texts), *effort == chosen, pointed, look)
+                .key(line_key(line, true))
+                .on_press(move |app: &mut App| app.take(line, true))
+        });
+        let lines = std::iter::once(title(texts.effort, look).key("title")).chain(lines).collect();
+        col()
+            .key("efforts")
+            .w(EFFORTS)
+            .h_full()
+            .border_sides([0.0, 0.0, 0.0, 1.0], theme.line)
+            .child(list("effort-list", lines))
+    });
+    row().key("body").w_full().h(HEIGHT).child(left).children(right)
+}
+
+fn title(said: &str, look: &Look) -> El {
+    row()
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .center_y()
+        .child(text(said.to_owned()).font(font::SMALL).color(look.theme.muted).truncate().shrink())
+}
+
+fn choice(name: &str, chosen: bool, pointed: bool, look: &Look) -> El {
+    let theme = &look.theme;
+    let line = row()
+        .w_full()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(6.0)
+        .hover(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("option")
+        .label(name)
+        .a11y_selected(chosen)
+        .child(text(name.to_owned()).font(font::UI).color(theme.text).truncate().shrink())
+        .child(spacer())
+        .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.text).a11y_hidden()));
+    if pointed { line.fill(theme.raised) } else { line }
+}

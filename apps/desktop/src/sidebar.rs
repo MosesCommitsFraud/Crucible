@@ -1,7 +1,7 @@
 //! Projects and their threads, or only icons while it is collapsed.
 
 use crucible_kit::Look;
-use crucible_proto::{Project, ProjectId, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
+use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
     Cursor, El, FileDialogOptions, Icon, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer,
@@ -607,9 +607,4 @@ fn pick_project(tx: &mut Tx) {
         Ok(None) => {}
         Err(error) => app.problem = Some(error.to_string()),
     });
-}
-
-/// The name a new thread's project is shown with.
-pub fn project_name(app: &App, project: Option<ProjectId>) -> Option<&str> {
-    app.state.projects.get(&project?).map(|it| it.name.as_str())
 }

@@ -16,6 +16,7 @@ use rune_kit::{MenuState, SelectState};
 
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping};
+use crate::picker::Picker;
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -28,6 +29,14 @@ pub enum Connection {
 struct Loading {
     thread: ThreadId,
     missed: Vec<(u64, Event)>,
+}
+
+/// How an agent works in a thread.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Setup {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Mode,
 }
 
 /// What the sidebar looks like, apart from what the daemon knows.
@@ -66,10 +75,11 @@ pub struct App {
     /// Where a new thread will work.
     pub project: Option<ProjectId>,
     pub account: Option<String>,
-    pub mode: Mode,
-    pub model: Option<String>,
-    pub picker: SelectState,
-    pub model_picker: SelectState,
+    /// What a new thread starts with.
+    pub setup: Setup,
+    pub modes: MenuState,
+    pub places: SelectState,
+    pub picker: Option<Picker>,
     pub sidebar: bool,
     pub problem: Option<String>,
 }
@@ -91,10 +101,10 @@ impl App {
             blank: TextEdit::new(""),
             project: None,
             account: None,
-            mode: Mode::default(),
-            model: None,
-            picker: SelectState::default(),
-            model_picker: SelectState::default(),
+            setup: Setup::default(),
+            modes: MenuState::new(),
+            places: SelectState::default(),
+            picker: None,
             sidebar: true,
             problem: None,
         }
@@ -211,12 +221,12 @@ impl App {
         }
     }
 
-    pub fn current_mode(&self) -> Mode {
-        self.thread().map_or(self.mode, |it| it.mode)
-    }
-
-    pub fn current_model(&self) -> Option<&str> {
-        self.thread().map_or(self.model.as_deref(), |it| it.model.as_deref())
+    /// What the open thread or a new one works with.
+    pub fn setup(&self) -> Setup {
+        self.thread().map_or_else(
+            || self.setup.clone(),
+            |it| Setup { model: it.model.clone(), effort: it.effort.clone(), mode: it.mode },
+        )
     }
 
     /// The project at hand, if no agent may work in it yet.
@@ -278,9 +288,9 @@ impl App {
             project: Some(project),
             account: self.account()?.id.clone(),
             workdir: self.state.projects.get(&project)?.root.clone(),
-            model: self.model.clone(),
-            effort: None,
-            mode: self.mode,
+            model: self.setup.model.clone(),
+            effort: self.setup.effort.clone(),
+            mode: self.setup.mode,
             branch: None,
         });
         Some(id)
@@ -304,18 +314,39 @@ impl App {
         }
     }
 
-    pub fn configure(&mut self, mode: Mode, model: Option<String>) {
-        match self.thread() {
+    /// Takes effect with the next turn.
+    pub fn configure(&mut self, setup: Setup) {
+        match self.open {
             Some(thread) => {
-                self.run(Command::Configure {
-                    thread: thread.id,
-                    model,
-                    effort: thread.effort.clone(),
-                    mode,
-                });
+                let Setup { model, effort, mode } = setup;
+                self.run(Command::Configure { thread, model, effort, mode });
             }
-            None => (self.mode, self.model) = (mode, model),
+            None => self.setup = setup,
         }
+    }
+
+    /// Puts a waiting message into the running turn.
+    pub fn send_now(&mut self, turn: TurnId) {
+        if let Some((thread, text)) = self.take_back(turn) {
+            self.run(Command::Send { thread, text, delivery: Delivery::Steer });
+        }
+    }
+
+    /// Puts a waiting message back where it was written, above what is there now.
+    pub fn edit_queued(&mut self, turn: TurnId) {
+        let Some((_, mut text)) = self.take_back(turn) else { return };
+        let draft = self.draft().text.trim();
+        if !draft.is_empty() {
+            text = format!("{text}\n\n{draft}");
+        }
+        *self.draft_mut() = TextEdit::new(text);
+    }
+
+    fn take_back(&self, turn: TurnId) -> Option<(ThreadId, String)> {
+        let thread = self.thread()?;
+        let text = thread.queue.iter().find(|it| it.turn == turn)?.text.clone();
+        self.unqueue(turn);
+        Some((thread.id, text))
     }
 
     pub fn add_project(&mut self, root: &Path) {

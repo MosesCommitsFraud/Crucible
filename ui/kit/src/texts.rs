@@ -90,6 +90,8 @@ texts! {
     queue: "Einreihen", "Queue";
     stop: "Stoppen", "Stop";
     queued: "Wartet", "Queued";
+    send_now: "Jetzt senden", "Send now";
+    edit: "Bearbeiten", "Edit";
     remove: "Entfernen", "Remove";
 
     permission: "Darf der Agent das ausführen?", "May the agent do this?";
@@ -102,11 +104,25 @@ texts! {
 
     mode: "Rechte", "Permissions";
     model: "Modell", "Model";
-    ask: "Nachfragen", "Ask";
-    accept_edits: "Änderungen erlauben", "Allow edits";
+    search_models: "Modell suchen", "Search models";
+    effort: "Aufwand", "Effort";
+    effort_default: "Standard", "Default";
+    effort_low: "Niedrig", "Low";
+    effort_medium: "Mittel", "Medium";
+    effort_high: "Hoch", "High";
+    effort_xhigh: "Sehr hoch", "Very high";
+    effort_max: "Maximal", "Maximum";
     read_only: "Nur lesen", "Read only";
-    full_access: "Alles erlauben", "Full access";
+    read_only_detail: "Sieht sich um und ändert nichts", "Looks around and changes nothing";
+    supervised: "Überwacht", "Supervised";
+    supervised_detail: "Fragt vor Befehlen und Änderungen", "Asks before commands and changes";
+    accept_edits: "Änderungen erlaubt", "Edits allowed";
+    accept_edits_detail: "Ändert Dateien, fragt vor Befehlen", "Changes files, asks before commands";
     automatic: "Automatisch", "Automatic";
+    automatic_detail: "Der Agent fragt nur, was er für riskant hält", "The agent only asks what it finds risky";
+    full_access: "Voller Zugriff", "Full access";
+    full_access_detail: "Fragt nie, auch nicht vor Befehlen", "Never asks, not even before commands";
+    not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
 
     #counts
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");

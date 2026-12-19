@@ -14,11 +14,26 @@ use crate::{Access, Chat};
 const SHOWN_OUTPUT: usize = 20_000;
 
 /// The whole conversation, following its end while the user is there.
-pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>) -> El {
+/// `after` comes below the last line and moves along with it.
+pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, after: Vec<El>) -> El {
     let look = look.clone();
     let read = access.read;
-    col().key("transcript").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).child(
-        col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
+    let after = (!after.is_empty()).then(|| {
+        row()
+            .key("after")
+            .w_full()
+            .px(24.0)
+            .pb(24.0)
+            .justify_center()
+            .child(col().w_full().max_w(size::CHAT).shrink().gap(6.0).children(after))
+    });
+    col()
+        .key("transcript")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::stick_bottom())
+        .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
             chat.rows.len(),
             60.0,
             move |state: &S, index| read(state).rows.get(index).map(Row::key).unwrap_or_default().into(),
@@ -40,8 +55,8 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>) -> El
                     .justify_center()
                     .child(content.w_full().max_w(size::CHAT).shrink())
             },
-        ),
-    )
+        ))
+        .children(after)
 }
 
 struct Rows<'a, S> {

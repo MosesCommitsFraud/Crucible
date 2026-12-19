@@ -1,0 +1,25 @@
+[package]
+name = "crucibled"
+description = "The Crucible daemon: owns threads, agents and their state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crucible-agent.workspace = true
+crucible-client.workspace = true
+crucible-core.workspace = true
+crucible-proto.workspace = true
+crucible-store.workspace = true
+log.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

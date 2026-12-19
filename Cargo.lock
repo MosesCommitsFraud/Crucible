@@ -96,6 +96,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucibled"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-agent",
+ "crucible-client",
+ "crucible-core",
+ "crucible-proto",
+ "crucible-store",
+ "log",
+ "serde",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "dirs"
 version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

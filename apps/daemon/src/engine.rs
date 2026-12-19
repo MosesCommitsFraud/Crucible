@@ -1,0 +1,400 @@
+//! The only owner of the state. Every input is decided, stored and applied here, one after the other;
+//! then its events are published and its effects carried out.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result};
+use crucible_agent::{Provider, ProviderEvent, Session, SessionSpec};
+use crucible_core::{Context, Effect, Input, State};
+use crucible_proto::message::Status;
+use crucible_proto::{
+    Command, CommandId, Event, Failure, FailureKind, ItemId, Reply, ThreadId, Time, TurnId,
+};
+use crucible_store::{Store, StoreError};
+use tokio::sync::{broadcast, mpsc, oneshot};
+
+use crate::Providers;
+
+/// How long a provider has to confirm a stop before its process is ended.
+const STOP_TIME: Duration = Duration::from_secs(10);
+/// Streamed text is collected this long, so that a fast answer does not become thousands of commits.
+const COLLECT: Duration = Duration::from_millis(30);
+const LIVE_EVENTS: usize = 4096;
+
+type Answered = Result<Reply, Failure>;
+
+enum Message {
+    Run { id: CommandId, command: Command, reply: oneshot::Sender<Answered> },
+    Subscribe { after: Option<u64>, reply: oneshot::Sender<Result<(Reply, Subscription), Failure>> },
+    Conversation { thread: ThreadId, reply: oneshot::Sender<Answered> },
+    Accounts { reply: oneshot::Sender<Answered> },
+    Status { reply: oneshot::Sender<Answered> },
+    Provider { thread: ThreadId, instance: u64, event: ProviderEvent },
+    StopTimedOut { thread: ThreadId, turn: TurnId },
+    ShutDown,
+}
+
+/// Events a client has missed, and those still to come.
+pub struct Subscription {
+    pub backlog: Vec<(u64, Event)>,
+    pub live: broadcast::Receiver<(u64, Event)>,
+}
+
+#[derive(Clone)]
+pub struct Engine {
+    inbox: mpsc::Sender<Message>,
+}
+
+impl Engine {
+    async fn ask<T>(
+        &self,
+        message: impl FnOnce(oneshot::Sender<Result<T, Failure>>) -> Message,
+    ) -> Result<T, Failure> {
+        let gone = || Failure::new(FailureKind::Internal, "the daemon is stopping");
+        let (reply, answer) = oneshot::channel();
+        self.inbox.send(message(reply)).await.map_err(|_| gone())?;
+        answer.await.map_err(|_| gone())?
+    }
+
+    pub async fn run(&self, id: CommandId, command: Command) -> Answered {
+        self.ask(|reply| Message::Run { id, command, reply }).await
+    }
+
+    pub async fn subscribe(&self, after: Option<u64>) -> Result<(Reply, Subscription), Failure> {
+        self.ask(|reply| Message::Subscribe { after, reply }).await
+    }
+
+    pub async fn conversation(&self, thread: ThreadId) -> Answered {
+        self.ask(|reply| Message::Conversation { thread, reply }).await
+    }
+
+    pub async fn accounts(&self) -> Answered {
+        self.ask(|reply| Message::Accounts { reply }).await
+    }
+
+    pub async fn status(&self) -> Answered {
+        self.ask(|reply| Message::Status { reply }).await
+    }
+
+    /// Whether requests are no longer answered.
+    pub fn has_stopped(&self) -> bool {
+        self.inbox.is_closed()
+    }
+
+    pub async fn shut_down(&self) {
+        let _ = self.inbox.send(Message::ShutDown).await;
+    }
+}
+
+struct Open {
+    instance: u64,
+    spec: SessionSpec,
+    session: Box<dyn Session>,
+}
+
+struct Worker {
+    store: Store,
+    state: State,
+    providers: Providers,
+    sessions: HashMap<ThreadId, Open>,
+    instances: u64,
+    live: broadcast::Sender<(u64, Event)>,
+    inbox: mpsc::Sender<Message>,
+    started: Time,
+}
+
+fn now() -> Time {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as Time)
+}
+
+fn internal(error: &StoreError) -> Failure {
+    log::error!("store: {error}");
+    let kind = if matches!(error, StoreError::DifferentCommand) {
+        FailureKind::Conflict
+    } else {
+        FailureKind::Internal
+    };
+    Failure::new(kind, error.to_string())
+}
+
+/// Recovers what the last daemon left behind and starts the engine. The receiver resolves when it stopped.
+pub fn start(store: Store, providers: Providers) -> Result<(Engine, oneshot::Receiver<()>)> {
+    let (sender, mut receiver) = mpsc::channel(1024);
+    let (live, _) = broadcast::channel(LIVE_EVENTS);
+    let state = store.load()?;
+    let mut worker = Worker {
+        store,
+        state,
+        providers,
+        sessions: HashMap::new(),
+        instances: 0,
+        live,
+        inbox: sender.clone(),
+        started: now(),
+    };
+    let unclear = worker.store.take_unclear()?;
+    if !unclear.is_empty() {
+        log::warn!("{} effects of the last run were not confirmed and are not repeated", unclear.len());
+    }
+    worker.step(None, Input::Recover).map_err(anyhow::Error::from).context("could not recover")?;
+    let (done, stopped) = oneshot::channel();
+    tokio::spawn(async move {
+        while let Some(message) = receiver.recv().await {
+            if matches!(message, Message::ShutDown) {
+                break;
+            }
+            worker.handle(message);
+        }
+        worker.sessions.values_mut().for_each(|open| open.session.kill());
+        // Turns that were running are shown as interrupted, also if nobody starts the daemon again.
+        let _ = worker.step(None, Input::Recover);
+        drop(worker);
+        let _ = done.send(());
+    });
+    Ok((Engine { inbox: sender }, stopped))
+}
+
+impl Worker {
+    fn handle(&mut self, message: Message) {
+        match message {
+            Message::Run { id, command, reply } => {
+                let _ = reply.send(self.run(id, command));
+            }
+            Message::Subscribe { after, reply } => {
+                let _ = reply.send(self.subscribe(after));
+            }
+            Message::Conversation { thread, reply } => {
+                let found = if self.state.threads.contains_key(&thread) {
+                    self.store.conversation(thread).map(Reply::Conversation).map_err(|error| internal(&error))
+                } else {
+                    Err(Failure::new(FailureKind::NotFound, "this thread does not exist"))
+                };
+                let _ = reply.send(found);
+            }
+            Message::Accounts { reply } => {
+                let accounts = self.providers.values().map(|provider| provider.account()).collect();
+                let _ = reply.send(Ok(Reply::Accounts { accounts }));
+            }
+            Message::Status { reply } => {
+                let _ = reply.send(Ok(Reply::Status(self.status())));
+            }
+            Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
+            Message::StopTimedOut { thread, turn } => {
+                let _ = self.step(None, Input::StopTimedOut { thread, turn });
+            }
+            Message::ShutDown => {}
+        }
+    }
+
+    fn run(&mut self, id: CommandId, command: Command) -> Answered {
+        if let Some(seq) = self.store.receipt(id, &command).map_err(|error| internal(&error))? {
+            return Ok(Reply::Accepted { seq });
+        }
+        if let Command::CreateThread { account, .. } = &command
+            && !self.providers.contains_key(account)
+        {
+            return Err(Failure::new(FailureKind::NotFound, "this account does not exist"));
+        }
+        let seq = self.step(Some((id, command.clone())), Input::Command(command))?;
+        Ok(Reply::Accepted { seq })
+    }
+
+    fn step(&mut self, command: Option<(CommandId, Command)>, input: Input) -> Result<u64, Failure> {
+        let now = now();
+        let context = Context { now, steer: self.can_steer(&input) };
+        let decision = self.state.decide(context, input)?;
+        let command = command.as_ref().map(|(id, command)| (*id, command));
+        if command.is_none() && decision.events.is_empty() && decision.effects.is_empty() {
+            return self.store.last_seq().map_err(|error| internal(&error));
+        }
+        let (seq, effects) = self.store.commit(now, command, &decision).map_err(|error| internal(&error))?;
+        let first = seq + 1 - decision.events.len() as u64;
+        for (seq, event) in (first..).zip(decision.events) {
+            self.state.apply(&event);
+            let _ = self.live.send((seq, event));
+        }
+        for pending in effects {
+            self.carry_out(pending.effect);
+            if let Err(error) = self.store.done(pending.id) {
+                log::error!("store: {error}");
+            }
+        }
+        Ok(seq)
+    }
+
+    fn can_steer(&self, input: &Input) -> bool {
+        let Input::Command(Command::Send { thread, .. }) = input else { return false };
+        let account = self.state.threads.get(thread).and_then(|thread| self.providers.get(&thread.account));
+        account.is_some_and(|provider| provider.account().capabilities.steer)
+    }
+
+    fn subscribe(&mut self, after: Option<u64>) -> Result<(Reply, Subscription), Failure> {
+        let live = self.live.subscribe();
+        let seq = self.store.last_seq().map_err(|error| internal(&error))?;
+        if let Some(after) = after
+            && let Some(backlog) = self.store.events_after(after).map_err(|error| internal(&error))?
+        {
+            return Ok((Reply::Resumed { seq }, Subscription { backlog, live }));
+        }
+        let overview = self.state.overview();
+        Ok((Reply::Snapshot { seq, overview }, Subscription { backlog: Vec::new(), live }))
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            version: env!("CARGO_PKG_VERSION").into(),
+            pid: std::process::id(),
+            started: self.started,
+            threads: self.state.threads.len() as u32,
+            active_turns: self.state.turns.values().filter(|turn| turn.state.is_active()).count() as u32,
+            open_requests: self.state.requests.len() as u32,
+        }
+    }
+
+    fn provider(&mut self, thread: ThreadId, instance: u64, event: ProviderEvent) {
+        // A session that was replaced or closed has nothing more to say.
+        if self.sessions.get(&thread).is_none_or(|open| open.instance != instance) {
+            return;
+        }
+        if matches!(event, ProviderEvent::Exited { .. }) {
+            self.sessions.remove(&thread);
+        }
+        self.report(thread, event);
+    }
+
+    fn report(&mut self, thread: ThreadId, event: ProviderEvent) {
+        let Some(generation) = self.state.threads.get(&thread).map(|thread| thread.generation) else {
+            return;
+        };
+        if let Err(failure) = self.step(None, Input::Provider { thread, generation, event }) {
+            log::error!("thread {thread}: {failure}");
+        }
+    }
+
+    fn carry_out(&mut self, effect: Effect) {
+        let (thread, result) = match effect {
+            Effect::Deliver { thread, text, .. } => {
+                (thread, self.session(thread).and_then(|session| session.send(&text)))
+            }
+            Effect::Steer { thread, text } => (thread, self.existing(thread, |session| session.steer(&text))),
+            Effect::Answer { thread, native, answer } => {
+                (thread, self.existing(thread, |session| session.answer(&native, &answer)))
+            }
+            Effect::Interrupt { thread, turn } => {
+                let inbox = self.inbox.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(STOP_TIME).await;
+                    let _ = inbox.send(Message::StopTimedOut { thread, turn }).await;
+                });
+                (thread, self.existing(thread, |session| session.interrupt()))
+            }
+            Effect::Kill { thread } => {
+                log::warn!("thread {thread}: the stop was not confirmed, ending the process");
+                (
+                    thread,
+                    self.existing(thread, |session| {
+                        session.kill();
+                        Ok(())
+                    }),
+                )
+            }
+            Effect::Close { thread } => {
+                if let Some(mut open) = self.sessions.remove(&thread) {
+                    open.session.kill();
+                }
+                return;
+            }
+        };
+        if let Err(error) = result {
+            log::error!("thread {thread}: {error:#}");
+            if let Some(mut open) = self.sessions.remove(&thread) {
+                open.session.kill();
+            }
+            self.report(thread, ProviderEvent::Exited { error: Some(format!("{error:#}")) });
+        }
+    }
+
+    fn existing(
+        &mut self,
+        thread: ThreadId,
+        call: impl FnOnce(&mut dyn Session) -> Result<()>,
+    ) -> Result<()> {
+        let open = self.sessions.get_mut(&thread).context("the agent's session has ended")?;
+        call(open.session.as_mut())
+    }
+
+    /// The thread's session, opened or continued if necessary.
+    fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
+        let thread = self.state.threads.get(&id).context("this thread does not exist")?;
+        let spec = SessionSpec {
+            workdir: PathBuf::from(&thread.workdir),
+            native: thread.native.clone(),
+            model: thread.model.clone(),
+            effort: thread.effort.clone(),
+            mode: thread.mode,
+        };
+        if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec))
+            && let Some(mut open) = self.sessions.remove(&id)
+        {
+            open.session.kill();
+        }
+        if !self.sessions.contains_key(&id) {
+            let provider: Arc<dyn Provider> =
+                self.providers.get(&thread.account).cloned().context("this account is not available")?;
+            self.instances += 1;
+            let instance = self.instances;
+            let (events, reports) = mpsc::channel(256);
+            let session = provider.open(&spec, events)?;
+            tokio::spawn(collect(id, instance, reports, self.inbox.clone()));
+            self.sessions.insert(id, Open { instance, spec, session });
+        }
+        let open = self.sessions.get_mut(&id).context("the session did not open")?;
+        Ok(open.session.as_mut())
+    }
+}
+
+/// Passes a session's events on and joins text that arrives in quick succession.
+async fn collect(
+    thread: ThreadId,
+    instance: u64,
+    mut reports: mpsc::Receiver<ProviderEvent>,
+    inbox: mpsc::Sender<Message>,
+) {
+    let mut held: Option<(ItemId, String)> = None;
+    let mut since = tokio::time::Instant::now();
+    loop {
+        let next = match &held {
+            Some(_) => tokio::time::timeout_at(since + COLLECT, reports.recv()).await,
+            None => Ok(reports.recv().await),
+        };
+        if let (Some((id, text)), Ok(Some(ProviderEvent::Append { id: more, text: added }))) =
+            (&mut held, &next)
+            && id == more
+        {
+            text.push_str(added);
+            continue;
+        }
+        if let Some((id, text)) = held.take() {
+            let event = ProviderEvent::Append { id, text };
+            if inbox.send(Message::Provider { thread, instance, event }).await.is_err() {
+                return;
+            }
+        }
+        match next {
+            Ok(Some(ProviderEvent::Append { id, text })) => {
+                held = Some((id, text));
+                since = tokio::time::Instant::now();
+            }
+            Ok(Some(event)) => {
+                if inbox.send(Message::Provider { thread, instance, event }).await.is_err() {
+                    return;
+                }
+            }
+            Ok(None) => return,
+            Err(_) => {}
+        }
+    }
+}

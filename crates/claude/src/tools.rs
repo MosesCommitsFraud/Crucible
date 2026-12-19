@@ -2,11 +2,9 @@
 
 use std::path::Path;
 
+use crucible_agent::{clip, inside};
 use crucible_proto::ToolClass;
 use serde_json::Value;
-
-/// The most output kept per call. Agents read files that are far longer than anyone reads in a chat.
-const OUTPUT: usize = 64 * 1024;
 
 pub fn class(name: &str) -> ToolClass {
     match name {
@@ -33,8 +31,7 @@ pub fn name(claude: &str) -> String {
 pub fn title(input: &Value, workdir: &Path) -> String {
     for key in ["file_path", "notebook_path", "path"] {
         if let Some(path) = input[key].as_str() {
-            let inside = Path::new(path).strip_prefix(workdir).ok().filter(|it| !it.as_os_str().is_empty());
-            let shown = inside.map_or_else(|| path.to_owned(), |it| it.display().to_string());
+            let shown = inside(path, workdir);
             return match input["pattern"].as_str() {
                 Some(pattern) => format!("{pattern} in {shown}"),
                 None => shown,
@@ -62,11 +59,7 @@ pub fn output(content: &Value) -> String {
         _ => String::new(),
     };
     let text = text.trim().trim_start_matches("<tool_use_error>").trim_end_matches("</tool_use_error>");
-    if text.len() <= OUTPUT {
-        return text.to_owned();
-    }
-    let end = text.floor_char_boundary(OUTPUT);
-    format!("{}\n… {} more bytes", &text[..end], text.len() - end)
+    clip(text)
 }
 
 /// The change as a unified diff, from the structured part of an edit's result.

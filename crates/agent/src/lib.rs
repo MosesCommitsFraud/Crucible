@@ -1,9 +1,10 @@
 //! What every provider of coding agents has to offer. Adapters translate a provider's own protocol into
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
+pub mod process;
 pub mod scripted;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
@@ -52,4 +53,22 @@ pub trait Session: Send {
     fn interrupt(&mut self) -> Result<()>;
     /// Ends the session's own process and everything it started.
     fn kill(&mut self);
+}
+
+/// The most output kept per call. Agents read files that are far longer than anyone reads in a chat.
+const OUTPUT: usize = 64 * 1024;
+
+/// A tool's output, cut off where nobody reads on.
+pub fn clip(text: &str) -> String {
+    if text.len() <= OUTPUT {
+        return text.to_owned();
+    }
+    let end = text.floor_char_boundary(OUTPUT);
+    format!("{}\n… {} more bytes", &text[..end], text.len() - end)
+}
+
+/// How a path is shown: from the folder the agent works in, if it is below it.
+pub fn inside(path: &str, workdir: &Path) -> String {
+    let below = Path::new(path).strip_prefix(workdir).ok().filter(|it| !it.as_os_str().is_empty());
+    below.map_or_else(|| path.to_owned(), |it| it.display().to_string())
 }

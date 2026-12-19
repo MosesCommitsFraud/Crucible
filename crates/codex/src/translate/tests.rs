@@ -1,0 +1,271 @@
+#![allow(clippy::unwrap_used)]
+
+use crucible_proto::{Mode, Tool, ToolState};
+
+use super::*;
+
+fn spec() -> SessionSpec {
+    SessionSpec { workdir: "/work".into(), native: None, model: None, effort: None, mode: Mode::Supervised }
+}
+
+fn read(codex: &mut Translator, line: Value) -> Step {
+    codex.read(&line.to_string())
+}
+
+/// What was asked of Codex: the method and its parameters.
+fn asked(line: &str) -> (String, Value) {
+    let line: Value = serde_json::from_str(line).unwrap();
+    (text(&line["method"]).to_owned(), line["params"].clone())
+}
+
+fn note(codex: &mut Translator, method: &str, mut params: Value) -> Vec<ProviderEvent> {
+    params["threadId"] = "t".into();
+    let step = read(codex, json!({ "method": method, "params": params }));
+    assert!(step.replies.is_empty());
+    step.events
+}
+
+fn thread(codex: &mut Translator) -> Step {
+    read(codex, json!({ "id": THREAD, "result": { "thread": { "id": "t" } } }))
+}
+
+/// A session with the running turn `u1`.
+fn working() -> Translator {
+    let mut codex = Translator::new(spec());
+    thread(&mut codex);
+    codex.send("go");
+    assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
+    codex
+}
+
+fn complete(codex: &mut Translator, turn: &str, status: &str) -> Step {
+    let turn = json!({ "id": turn, "status": status, "error": { "message": "no luck" } });
+    read(codex, json!({ "method": "turn/completed", "params": { "threadId": "t", "turn": turn } }))
+}
+
+fn how(step: &Step) -> Option<&Ended> {
+    step.events.iter().find_map(|it| match it {
+        ProviderEvent::TurnEnded { how, .. } => Some(how),
+        _ => None,
+    })
+}
+
+fn tool(event: &ProviderEvent) -> &Tool {
+    match event {
+        ProviderEvent::Item { kind: ItemKind::Tool(tool), .. } => tool,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_message_waits_for_the_thread() {
+    let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
+    assert_eq!(codex.start().len(), 4);
+    assert!(codex.send("hello").is_empty());
+    let step = thread(&mut codex);
+    assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!(method, "turn/start");
+    assert_eq!(params["input"][0]["text"], "hello");
+    assert_eq!(params["effort"], "high");
+}
+
+#[test]
+fn a_thread_continues_with_the_rights_of_its_mode() {
+    let start = |mode, native: Option<&str>| {
+        let spec = SessionSpec { mode, native: native.map(str::to_owned), ..spec() };
+        asked(Translator::new(spec).start().last().unwrap())
+    };
+    let (method, params) = start(Mode::Full, Some("before"));
+    assert_eq!((method.as_str(), &params["threadId"]), ("thread/resume", &json!("before")));
+    assert_eq!(params["sandbox"], "danger-full-access");
+    let (method, params) = start(Mode::ReadOnly, None);
+    assert_eq!(method, "thread/start");
+    // Nothing to ask for: it stays in the sandbox.
+    assert_eq!((&params["sandbox"], &params["approvalPolicy"]), (&json!("read-only"), &json!("never")));
+}
+
+#[test]
+fn text_and_thoughts_stream_into_one_item_each() {
+    let mut codex = working();
+    let reasoning =
+        |summary: Value| json!({ "item": { "id": "r", "type": "reasoning", "summary": summary } });
+    assert!(note(&mut codex, "item/started", reasoning(json!([]))).is_empty());
+    let delta = |text: &str| json!({ "itemId": "r", "delta": text });
+    let first = note(&mut codex, "item/reasoning/summaryTextDelta", delta("Look"));
+    let ProviderEvent::Item { id: thought, kind: ItemKind::Thinking { done: false, .. } } = &first[0] else {
+        panic!("{first:?}")
+    };
+    let more = note(&mut codex, "item/reasoning/summaryTextDelta", delta(" around"));
+    assert_eq!(more, [ProviderEvent::Append { id: *thought, text: " around".into() }]);
+    let last = note(&mut codex, "item/completed", reasoning(json!(["Look around"])));
+    let kind = ItemKind::Thinking { text: "Look around".into(), done: true };
+    assert_eq!(last, [ProviderEvent::Item { id: *thought, kind }]);
+
+    let message = |text: &str| json!({ "item": { "id": "m", "type": "agentMessage", "text": text } });
+    let started = note(&mut codex, "item/started", message(""));
+    let ProviderEvent::Item { id, .. } = &started[0] else { panic!("{started:?}") };
+    let delta = note(&mut codex, "item/agentMessage/delta", json!({ "itemId": "m", "delta": "Hi" }));
+    assert_eq!(delta, [ProviderEvent::Append { id: *id, text: "Hi".into() }]);
+}
+
+#[test]
+fn commands_say_what_they_do() {
+    let mut codex = working();
+    let mut command = |command: &str, actions: Value, status: &str| {
+        let item = json!({ "id": command, "type": "commandExecution", "command": command,
+            "commandActions": actions, "status": status, "aggregatedOutput": "out\n" });
+        tool(&note(&mut codex, "item/completed", json!({ "item": item }))[0]).clone()
+    };
+    let test = command("/bin/zsh -lc 'cargo test'", json!([{ "type": "unknown" }]), "failed");
+    assert_eq!((test.class, test.title.as_str()), (ToolClass::Command, "cargo test"));
+    assert_eq!((test.state, test.output.as_str()), (ToolState::Failed, "out"));
+    let read = command("cat a.rs", json!([{ "type": "read", "path": "/work/src/a.rs" }]), "completed");
+    assert_eq!((read.class, read.title.as_str()), (ToolClass::Read, "src/a.rs"));
+    let search = json!([{ "type": "search", "query": "fn main", "path": "src" }]);
+    let search = command("rg 'fn main' src", search, "completed");
+    assert_eq!((search.class, search.title.as_str()), (ToolClass::Search, "fn main in src"));
+    let refused = command("rm -r x", json!([]), "declined");
+    assert_eq!((refused.state, refused.title.as_str()), (ToolState::Cancelled, "rm -r x"));
+}
+
+#[test]
+fn every_changed_file_has_its_own_diff() {
+    let mut codex = working();
+    let changes = json!([
+        { "path": "/work/a.rs", "kind": { "type": "update" }, "diff": "@@ -1 +1 @@\n-old\n+new\n" },
+        { "path": "/work/b.rs", "kind": { "type": "add" }, "diff": "one\ntwo\n" },
+    ]);
+    let item =
+        json!({ "item": { "id": "f", "type": "fileChange", "status": "inProgress", "changes": changes } });
+    let started = note(&mut codex, "item/started", item.clone());
+    assert_eq!(tool(&started[0]).diff.as_deref(), Some("--- a.rs\n+++ a.rs\n@@ -1 +1 @@\n-old\n+new\n"));
+    assert_eq!(
+        tool(&started[1]).diff.as_deref(),
+        Some("--- /dev/null\n+++ b.rs\n@@ -0,0 +1,2 @@\n+one\n+two\n")
+    );
+    // The same entries when they are done.
+    assert_eq!(note(&mut codex, "item/completed", item), started);
+
+    let params = json!({ "threadId": "t", "itemId": "f" });
+    let request = json!({ "id": 5, "method": "item/fileChange/requestApproval", "params": params });
+    let step = read(&mut codex, request);
+    let ProviderEvent::RequestOpened { native, kind: RequestKind::Permission { title, .. }, .. } =
+        &step.events[0]
+    else {
+        panic!("{step:?}")
+    };
+    assert_eq!(title, "a.rs, b.rs");
+    let answer: Value = serde_json::from_str(&codex.answer(native, &Answer::Allow)[0]).unwrap();
+    assert_eq!(answer, json!({ "id": 5, "result": { "decision": "accept" } }));
+}
+
+#[test]
+fn questions_are_answered_by_their_ids() {
+    let mut codex = working();
+    let option = json!({ "label": "Red", "description": "warm" });
+    let question = json!({ "id": "q1", "header": "Colour", "question": "Which?", "options": [option] });
+    let params = json!({ "threadId": "t", "questions": [question] });
+    let request = json!({ "id": "x", "method": "item/tool/requestUserInput", "params": params });
+    let step = read(&mut codex, request);
+    let ProviderEvent::RequestOpened { native, kind: RequestKind::Question { questions }, .. } =
+        &step.events[0]
+    else {
+        panic!("{step:?}")
+    };
+    assert_eq!(questions[0].options[0].label, "Red");
+    let lines = codex.answer(native, &Answer::Choices { choices: vec![vec!["Red".into()]] });
+    let answer: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(answer, json!({ "id": "x", "result": { "answers": { "q1": { "answers": ["Red"] } } } }));
+    assert!(codex.answer(native, &Answer::Allow).is_empty());
+    // Already answered, so there is nothing to withdraw.
+    assert!(note(&mut codex, "serverRequest/resolved", json!({ "requestId": "x" })).is_empty());
+}
+
+#[test]
+fn a_refusal_passes_its_reason_on() {
+    let mut codex = working();
+    let params = json!({ "threadId": "t", "command": "rm -r x" });
+    let request = json!({ "id": 7, "method": "item/commandExecution/requestApproval", "params": params });
+    read(&mut codex, request);
+    let lines = codex.answer("7", &Answer::Deny { reason: "Keep it".into() });
+    assert!(lines[0].contains("decline"));
+    let (method, params) = asked(&lines[1]);
+    assert_eq!((method.as_str(), &params["input"][0]["text"]), ("turn/steer", &json!("Keep it")));
+}
+
+#[test]
+fn unknown_requests_get_an_error() {
+    let step = read(&mut working(), json!({ "id": 9, "method": "new/thing", "params": {} }));
+    assert!(step.events.is_empty() && step.replies[0].contains("-32601"));
+}
+
+#[test]
+fn a_turn_ends_as_finished_failed_or_stopped() {
+    let usage = |input, cached, output, total| {
+        let last = json!({ "inputTokens": input, "cachedInputTokens": cached, "outputTokens": output });
+        json!({ "tokenUsage": { "last": last, "total": { "totalTokens": total } } })
+    };
+    let mut codex = working();
+    note(&mut codex, "thread/tokenUsage/updated", usage(100, 80, 5, 105));
+    note(&mut codex, "thread/tokenUsage/updated", usage(100, 80, 5, 105));
+    note(&mut codex, "thread/tokenUsage/updated", usage(50, 0, 1, 156));
+    let usage = Usage { input: 70, output: 6, cache_read: 80, ..Usage::default() };
+    let ended = ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage) };
+    assert_eq!(complete(&mut codex, "u1", "completed").events, [ended]);
+    assert_eq!(how(&complete(&mut working(), "u1", "failed")), Some(&Ended::Failed("no luck".into())));
+    assert_eq!(how(&complete(&mut working(), "u1", "interrupted")), Some(&Ended::Stopped));
+}
+
+#[test]
+fn a_stop_reaches_a_turn_that_has_no_name_yet() {
+    let mut codex = Translator::new(spec());
+    thread(&mut codex);
+    let start: Value = serde_json::from_str(&codex.send("go")[0]).unwrap();
+    assert!(codex.interrupt().is_empty());
+    let step = read(&mut codex, json!({ "id": start["id"], "result": { "turn": { "id": "u1" } } }));
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!((method.as_str(), &params["turnId"]), ("turn/interrupt", &json!("u1")));
+
+    let mut codex = Translator::new(spec());
+    codex.send("go");
+    codex.interrupt();
+    let step = thread(&mut codex);
+    assert!(step.replies.is_empty());
+    assert_eq!(how(&step), Some(&Ended::Stopped));
+}
+
+#[test]
+fn a_steering_message_that_comes_too_late_is_not_lost() {
+    let mut codex = working();
+    let steer: Value = serde_json::from_str(&codex.steer("and this")[0]).unwrap();
+    assert_eq!(how(&complete(&mut codex, "u1", "completed")), None);
+    let step = read(&mut codex, json!({ "id": steer["id"], "error": { "message": "no active turn" } }));
+    assert_eq!(how(&step), None);
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!((method.as_str(), &params["input"][0]["text"]), ("turn/start", &json!("and this")));
+    note(&mut codex, "turn/started", json!({ "turn": { "id": "u2" } }));
+    assert_eq!(how(&complete(&mut codex, "u2", "completed")), Some(&Ended::Finished));
+}
+
+#[test]
+fn what_other_threads_do_stays_out_of_this_one() {
+    let mut codex = working();
+    let params = json!({ "threadId": "other", "turn": { "id": "u1", "status": "completed" } });
+    assert_eq!(read(&mut codex, json!({ "method": "turn/completed", "params": params })), Step::default());
+    assert_eq!(codex.read("not json"), Step::default());
+}
+
+#[test]
+fn a_thread_that_does_not_open_ends_the_session() {
+    let mut codex = Translator::new(spec());
+    let step = read(&mut codex, json!({ "id": THREAD, "error": { "message": "no rollout found" } }));
+    assert_eq!(step.fatal.as_deref(), Some("no rollout found"));
+}
+
+#[test]
+fn the_shell_around_a_command_is_left_out() {
+    assert_eq!(items::shell(r"/bin/bash -lc 'echo '\''hi'\'''"), "echo 'hi'");
+    assert_eq!(items::shell("bash -lc ls"), "ls");
+    assert_eq!(items::shell("python -m x -c y"), "python -m x -c y");
+}

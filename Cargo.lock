@@ -49,6 +49,7 @@ dependencies = [
  "anyhow",
  "crucible-core",
  "crucible-proto",
+ "log",
  "tokio",
 ]
 
@@ -59,7 +60,6 @@ dependencies = [
  "anyhow",
  "crucible-agent",
  "crucible-proto",
- "log",
  "serde_json",
  "tempfile",
  "tokio",
@@ -87,6 +87,19 @@ dependencies = [
  "crucible-proto",
  "log",
  "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "crucible-codex"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-agent",
+ "crucible-proto",
+ "log",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -129,6 +142,7 @@ dependencies = [
  "crucible-agent",
  "crucible-claude",
  "crucible-client",
+ "crucible-codex",
  "crucible-core",
  "crucible-proto",
  "crucible-store",

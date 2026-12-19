@@ -1,0 +1,79 @@
+//! Finding Codex and asking it for its version, login and models. Nothing here opens a project.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use crucible_agent::process::{self, ask};
+use crucible_proto::Model;
+use serde_json::{Value, json};
+
+use crate::protocol::{self, ACCOUNT, MODELS};
+
+/// The list of models may come from the network.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+pub fn find() -> Option<PathBuf> {
+    process::find("codex")
+}
+
+#[derive(Default)]
+pub struct Found {
+    pub version: Option<String>,
+    pub problem: Option<String>,
+    pub models: Vec<Model>,
+    pub efforts: Vec<String>,
+}
+
+pub fn inspect(program: &Path) -> Found {
+    let Some(version) = ask(program, &["--version"]) else {
+        return Found { problem: Some("Codex does not start".into()), ..Found::default() };
+    };
+    let answers = question(program).unwrap_or_default();
+    let none = Value::Null;
+    let models = answers.get(&MODELS).unwrap_or(&none);
+    // The answer also names the account, which is nobody's business here.
+    let login = answers.get(&ACCOUNT).unwrap_or(&none);
+    let signed_out = login["requiresOpenaiAuth"] == true && login["account"].is_null();
+    Found {
+        version: version.split_whitespace().last().map(str::to_owned),
+        problem: signed_out.then(|| "Codex is not signed in".into()),
+        models: protocol::models(models),
+        efforts: protocol::efforts(models),
+    }
+}
+
+/// Asks a short-lived server for the login and the models.
+fn question(program: &Path) -> std::io::Result<HashMap<u64, Value>> {
+    let mut command = Command::new(program);
+    command.arg("app-server").current_dir(std::env::temp_dir());
+    process::quiet(&mut command);
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    let (sender, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        let lines = BufReader::new(stdout?).lines().map_while(Result::ok);
+        lines.map(|line| sender.send(line)).take_while(Result::is_ok).for_each(drop);
+        Some(())
+    });
+    let mut answers = HashMap::new();
+    if let Some(mut stdin) = stdin {
+        let mut asked = protocol::greeting();
+        asked.push(protocol::request(ACCOUNT, "account/read", &json!({})));
+        // If it does not listen, it does not answer either.
+        let _ = stdin.write_all(asked.concat().as_bytes()).and_then(|()| stdin.flush());
+        while !(answers.contains_key(&MODELS) && answers.contains_key(&ACCOUNT)) {
+            let Ok(line) = lines.recv_timeout(PATIENCE) else { break };
+            let Ok(mut line) = serde_json::from_str::<Value>(&line) else { continue };
+            if let (Some(id), true) = (line["id"].as_u64(), line["method"].is_null()) {
+                answers.insert(id, line["result"].take());
+            }
+        }
+    }
+    child.kill()?;
+    child.wait()?;
+    Ok(answers)
+}

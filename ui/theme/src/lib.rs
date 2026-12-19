@@ -4,7 +4,7 @@ pub mod fonts;
 pub mod icons;
 mod palette;
 
-use rune::{Color, TextStyle};
+use rune::{Color, TextStyle, oklch};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
@@ -17,6 +17,9 @@ pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.88;
+
+/// The hues that projects without an icon get.
+const TILES: [f32; 8] = [25.0, 50.0, 150.0, 185.0, 235.0, 265.0, 300.0, 350.0];
 
 /// Distances in points.
 pub mod size {
@@ -51,6 +54,8 @@ pub mod size {
     /// and here the effort too.
     pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
+    /// How round the corners of a project's icon are, by its side.
+    pub const EMBLEM_ROUND: f32 = 0.26;
     pub const RAIL_ICON: f32 = 18.0;
 }
 
@@ -65,6 +70,11 @@ pub mod font {
     /// The question on an empty page.
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
+    /// The letter of a project without an icon, in a tile of this side.
+    pub fn tile(side: f32) -> TextStyle {
+        TextStyle::new((side * 0.58).round(), 600.0).lh((side * 0.9).round())
+    }
+
     /// The same with ligatures. Rune always turns them off for its monospaced family, but not for a font that is
     /// asked for by name.
     pub const CODE_LIGATURES: TextStyle = CODE.family(Family::Named(crate::fonts::FAMILIES.1));
@@ -215,6 +225,14 @@ impl Theme {
             code_font,
             kit,
         }
+    }
+
+    /// A colour that stays with a name: the top and bottom of a tile, and the letter on it.
+    pub fn tile(&self, name: &str) -> (Color, Color, Color) {
+        let hash = name.bytes().fold(5381_u32, |hash, it| hash.wrapping_mul(33) ^ u32::from(it));
+        let hue = TILES[hash as usize % TILES.len()];
+        let (top, bottom) = if self.dark { (0.62, 0.50) } else { (0.66, 0.55) };
+        (oklch(top, 0.15, hue), oklch(bottom, 0.16, hue + 12.0), Color::WHITE)
     }
 
     /// How an agent's answer looks.

@@ -15,6 +15,7 @@ mod confirm;
 mod daemon;
 #[cfg(debug_assertions)]
 mod demo;
+mod emblem;
 mod files;
 mod info;
 mod link;
@@ -70,7 +71,10 @@ fn window() -> Window<App> {
         families: fonts::FAMILIES,
         on_key: Some(on_key),
         poll: Some(App::tick),
-        setup: Some(|app: &mut App, waker| app.pictures.start(waker)),
+        setup: Some(|app: &mut App, waker| {
+            app.pictures.start(waker.clone());
+            app.emblems.start(waker);
+        }),
         #[cfg(debug_assertions)]
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)

@@ -15,7 +15,7 @@ use crucible_proto::TerminalData;
 use crucible_term::{Held, Key, Part, Row, Screen};
 
 use rune::TextEdit;
-pub use view::{Access, terminal};
+pub use view::{Access, SCREEN, terminal};
 
 type Send = Box<dyn Fn(TerminalData)>;
 

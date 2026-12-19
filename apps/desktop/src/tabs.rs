@@ -3,13 +3,14 @@
 
 use crucible_kit::{Look, counts, icon_button};
 use crucible_proto::{TerminalId, TerminalPlace};
+use crucible_terminal::SCREEN;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 
 use rune_kit::{Menu, MenuItem};
 
 use crate::app::App;
-use crate::terminals::{SCREEN, terminal};
+use crate::terminals::terminal;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -76,7 +77,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let files = tab(look, "files-tab", texts.files_tab, app.tab == Tab::Files)
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
         .child(text(texts.files_tab).font(font::UI).color(theme.text));
-    let terminals = app.own_terminals().enumerate().map(|(at, it)| {
+    let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
         let id = it.id;
         let name =
             if it.title.is_empty() { format!("{} {}", texts.terminal, at + 1) } else { it.title.clone() };
@@ -155,6 +156,15 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_terminal_in(place, None, tx)),
         )
     });
+    let menu = if app.can_split() {
+        menu.item(
+            MenuItem::new(look.texts.split_terminal)
+                .key("split")
+                .on_select_tx(|app: &mut App, tx: &mut Tx| app.split_terminal(tx)),
+        )
+    } else {
+        menu
+    };
     let menu = if app.programs.iter().any(|it| !it.agent) { menu.separator() } else { menu };
     let menu = entries(menu, false);
     let menu = if app.programs.iter().any(|it| it.agent) { menu.separator() } else { menu };

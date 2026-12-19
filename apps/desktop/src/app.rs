@@ -132,6 +132,12 @@ pub struct App {
     pub adding: MenuState,
     /// One that the daemon was asked for and does not list yet.
     pub opening: Option<TerminalId>,
+    /// The terminal that is shown below the one of the tab.
+    pub below: Option<(TerminalId, Pane)>,
+    /// The terminals that share a tab, by the upper one.
+    pub halves: HashMap<TerminalId, TerminalId>,
+    /// How much of the height the upper one has.
+    pub half: f32,
     pub pane: Option<(TerminalId, Pane)>,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
@@ -205,6 +211,9 @@ impl App {
             programs: Vec::new(),
             adding: MenuState::new(),
             opening: None,
+            below: None,
+            halves: HashMap::new(),
+            half: 0.5,
             pane: None,
             info: false,
             open: None,
@@ -344,7 +353,7 @@ impl App {
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
             News::Watching(id, watching) => {
-                if let Some((_, pane)) = self.pane.as_mut().filter(|it| it.0 == id) {
+                if let Some((_, pane)) = self.panes().find(|it| it.0 == id) {
                     pane.connect(move |data| watching.send(data));
                 }
             }
@@ -520,11 +529,10 @@ impl App {
     }
 
     pub fn find_beside(&mut self, tx: &mut Tx) {
-        match (&self.tab, &mut self.pane) {
-            (Tab::Changes, _) => self.review.find(tx),
-            (Tab::Files, _) => self.files.find(tx),
-            (Tab::Terminal(_), Some((_, pane))) => pane.find(tx),
-            (Tab::Terminal(_), None) => {}
+        match self.tab {
+            Tab::Changes => self.review.find(tx),
+            Tab::Files => self.files.find(tx),
+            Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }
 
@@ -599,7 +607,7 @@ impl App {
         self.leaving = None;
         self.tab = Tab::Changes;
         self.files.clear();
-        self.pane = None;
+        (self.pane, self.below) = (None, None);
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {

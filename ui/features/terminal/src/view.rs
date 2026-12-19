@@ -16,8 +16,13 @@ const MAC: bool = cfg!(target_os = "macos");
 /// Around the screen. At the sides, text starts where that of the tabs does.
 const EDGES: (f32, f32) = (18.0, 10.0);
 
+/// The key of what has the keyboard.
+pub const SCREEN: &str = "screen";
+
 /// How the view finds its state within the window's.
 pub struct Access<S> {
+    /// The element's, which tells it from others. [`SCREEN`] is in it.
+    pub key: &'static str,
     pub read: fn(&S) -> Option<&Pane>,
     pub write: fn(&mut S) -> Option<&mut Pane>,
     /// The selected text should go into the message to the agent.
@@ -36,9 +41,9 @@ impl<S> Copy for Access<S> {}
 
 /// `ended` says that its program could not run, and with which code.
 pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Option<Option<u32>>) -> El {
-    let Access { read, write, quote, follow } = access;
+    let Access { key: name, read, write, quote, follow } = access;
     let theme = &look.theme;
-    let body = col().key("terminal").w_full().grow(1.0).min_h(0.0).px(EDGES.0).py(EDGES.1);
+    let body = col().key(name).w_full().grow(1.0).min_h(0.0).px(EDGES.0).py(EDGES.1);
     let Some(pane) = read(state) else { return body };
     // What arrives from here on is news again.
     pane.shared.told.store(false, Ordering::Release);
@@ -93,7 +98,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             .fill(theme.text)
     });
     let screen = el()
-        .key("screen")
+        .key(SCREEN)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -113,7 +118,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
                 pane.focus(focused);
             }
         })
-        .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| key(state, write, event, tx))
+        .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| key(state, access, event, tx))
         .on_wheel(move |state: &mut S, event: WheelEvent, _| {
             write(state).is_some_and(|it| {
                 it.wheel(&event, at(event.x, event.y));
@@ -169,7 +174,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             }))
             .min_h(size::ROW)
     });
-    body.children(find::bar(pane, look, hits, write)).child(screen).children(foot)
+    body.children(find::bar(pane, look, hits, access)).child(screen).children(foot)
 }
 
 /// Words that are being put together may be longer than the rest of the row.
@@ -210,7 +215,7 @@ fn held(mods: Mods) -> Held {
 
 fn key<S: 'static>(
     state: &mut S,
-    write: fn(&mut S) -> Option<&mut Pane>,
+    Access { key: name, write, .. }: Access<S>,
     event: &KeyEvent,
     tx: &mut Tx,
 ) -> bool {
@@ -228,7 +233,7 @@ fn key<S: 'static>(
                 pane.paste(found.text());
             }
         }),
-        Some(Wish::Find) => pane.find(tx),
+        Some(Wish::Find) => pane.find(name, tx),
         None => return false,
     }
     true

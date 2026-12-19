@@ -253,6 +253,16 @@ pub const SCENES: &[Scene] = &[
         ];
         app.adding.open();
     }),
+    ("terminal-split", |app| {
+        terminal(app, false);
+        let (upper, lower) = (app.terminals[0].id, app.terminals[1].id);
+        app.halves.insert(upper, lower);
+        let pane = crucible_terminal::Pane::default();
+        let output =
+            "\x1b[1;32m➜\x1b[0m \x1b[36mpufferung\x1b[0m tail -f app.log\r\nstarted\r\nlistening\r\n";
+        pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 12, output: output.as_bytes().to_vec() });
+        app.below = Some((lower, pane));
+    }),
     ("terminal-find", |app| {
         terminal(app, false);
         if let Some((_, pane)) = &mut app.pane {

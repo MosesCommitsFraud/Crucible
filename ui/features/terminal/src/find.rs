@@ -5,18 +5,19 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx, col};
 use rune_kit::{FindBar, FindBarAppearance};
 
 use crate::Pane;
+use crate::view::{Access, SCREEN};
 
 const FIELD: &str = "find-in-terminal";
 
 impl Pane {
-    /// Shows the field to look for something, or goes back to it.
-    pub fn find(&mut self, tx: &mut Tx) {
+    /// Shows the field to look for something, or goes back to it. `key` is the one from [`crate::Access`].
+    pub fn find(&mut self, key: &str, tx: &mut Tx) {
         let marked = self.selected().filter(|it| !it.contains('\n'));
         let field = self.finding.get_or_insert_default();
         if let Some(marked) = marked {
             *field = TextEdit::new(marked);
         }
-        tx.focus_when_shown(FIELD, true);
+        tx.focus_when_shown_in(key, FIELD, true);
     }
 
     /// As if the user had typed this.
@@ -35,7 +36,7 @@ pub(crate) fn bar<S: 'static>(
     pane: &Pane,
     look: &Look,
     (current, count): (Option<usize>, usize),
-    write: fn(&mut S) -> Option<&mut Pane>,
+    Access { key, write, .. }: Access<S>,
 ) -> Option<El> {
     let (texts, field) = (look.texts, pane.finding.as_ref()?);
     let place = match (count, current) {
@@ -70,7 +71,7 @@ pub(crate) fn bar<S: 'static>(
             if let Some(pane) = write(state) {
                 pane.finding = None;
             }
-            tx.focus("screen", false);
+            tx.focus_in(key, SCREEN, false);
         })
         .build(&look.theme.kit);
     // What is new is at the end, so Enter goes up, unlike in a text that begins at the top.

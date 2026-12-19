@@ -10,6 +10,7 @@ use crucible_proto::*;
 use crucible_theme::Named;
 use rune::{ClipboardImage, PointerPress, TextEdit, Tx};
 
+use crate::agents::Signing;
 use crate::app::{App, Connection, Setup};
 use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
@@ -342,6 +343,22 @@ pub const SCENES: &[Scene] = &[
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);
+        more_accounts(app);
+    }),
+    ("add-account", |app| {
+        overview(app);
+        app.page = Some(Page::Agents);
+        app.agents.adding = Some(("codex".into(), TextEdit::new("Arbeit")));
+    }),
+    ("sign-in", |app| {
+        overview(app);
+        app.page = Some(Page::Agents);
+        more_accounts(app);
+        let pane = crucible_terminal::Pane::default();
+        let output = "Opening browser to sign in…\r\n\r\nPaste code here if prompted > ";
+        pane.sink(|| {})(TerminalData::Start { columns: 80, rows: 20, output: output.as_bytes().to_vec() });
+        let terminal = TerminalId::new();
+        app.agents.signing = Some(Signing { name: "Arbeit".into(), terminal, pane: Some((terminal, pane)) });
     }),
     ("storage", |app| {
         overview(app);
@@ -620,6 +637,14 @@ fn overview(app: &mut App) {
         account("codex", "Codex", &all, &efforts[..4], &["GPT-6.3 Astra", "GPT-6.2 Sol"]),
         account("opencode", "OpenCode", &[Mode::ReadOnly, Mode::Supervised], &[], &["Big Pickle"]),
     ];
+}
+
+fn more_accounts(app: &mut App) {
+    let first = app.accounts[1].clone();
+    let problem = Some("Codex is not signed in".into());
+    app.accounts[0].version = Some("3.0.14".into());
+    app.accounts
+        .insert(2, Account { id: "codex-1".into(), name: "Arbeit".into(), own: true, problem, ..first });
 }
 
 fn turn(thread: ThreadId, state: TurnState) -> Turn {

@@ -1,12 +1,12 @@
 //! What the user can set about the window, and the page for it. Its navigation takes the sidebar's place.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::Account;
 use crucible_theme::{font, icons, size};
-use rune::{ColorScheme, El, ScrollSpec, Spring, Tx, col, icon, row, spacer, text};
+use rune::{ColorScheme, El, ScrollSpec, Spring, Tx, col, row, text};
 use rune_kit::SegmentedControl;
 use serde::{Deserialize, Serialize};
 
+use crate::agents;
 use crate::app::App;
 use crate::notices::{self, Wanted};
 use crate::overview::Grouping;
@@ -152,7 +152,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
     let name = page.name(look.texts);
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
-        Page::Agents => app.accounts.iter().map(|it| agent(it, look)).collect(),
+        Page::Agents => agents::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Storage => storage::page(app, look),
     };
@@ -274,23 +274,4 @@ pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
                 .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).wrap())
                 .children(detail),
         )
-}
-
-/// An agent's program as the daemon found it.
-fn agent(account: &Account, look: &Look) -> El {
-    let theme = &look.theme;
-    let state = match (&account.problem, &account.version) {
-        (Some(_), _) => None,
-        (None, Some(version)) => Some(text(version.clone()).font(font::SMALL).color(theme.muted)),
-        (None, None) => Some(text(look.texts.ready).font(font::SMALL).color(theme.muted)),
-    };
-    let problem = account
-        .problem
-        .as_ref()
-        .map(|_| icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).label(look.texts.failed));
-    line(look, &account.name, account.problem.as_deref())
-        .key(account.id.clone())
-        .child(spacer())
-        .children(state.map(|it| it.key("version")))
-        .children(problem)
 }

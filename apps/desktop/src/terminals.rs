@@ -18,7 +18,7 @@ const HALF_MIN: f32 = 90.0;
 /// Until the first one was drawn.
 const ROOM: (u16, u16) = (80, 24);
 
-const TERMINAL: Access<App> = Access {
+pub const TERMINAL: Access<App> = Access {
     key: UPPER,
     read: |app| app.pane.as_ref().map(|it| &it.1),
     write: |app| app.pane.as_mut().map(|it| &mut it.1),
@@ -51,9 +51,10 @@ impl App {
         self.own_terminals().filter(|it| !self.halves.values().any(|lower| *lower == it.id))
     }
 
-    /// The terminals that are shown, the upper one first.
+    /// The terminals that are shown, the upper one first and that for signing in last.
     pub fn panes(&mut self) -> impl Iterator<Item = &mut (TerminalId, Pane)> {
-        self.pane.iter_mut().chain(&mut self.below)
+        let signing = self.agents.signing.as_mut().and_then(|it| it.pane.as_mut());
+        self.pane.iter_mut().chain(&mut self.below).chain(signing)
     }
 
     pub fn shown_terminal(&self) -> Option<&Terminal> {
@@ -65,6 +66,7 @@ impl App {
         // Where the closed one was.
         let place = self.tab_terminals().position(|it| Tab::Terminal(it.id) == self.tab);
         self.terminals = terminals;
+        self.look_at_signing();
         let known = |id: &TerminalId| self.terminals.iter().any(|it| it.id == *id);
         self.opening = self.opening.filter(|it| !known(it));
         let left = if let Tab::Terminal(id) = self.tab { self.halves.get(&id).copied() } else { None };
@@ -84,6 +86,7 @@ impl App {
 
     pub fn terminal_failed(&mut self, id: TerminalId) {
         self.opening = self.opening.filter(|it| *it != id);
+        self.agents.signing.take_if(|it| it.terminal == id);
         self.halves.retain(|_, lower| *lower != id);
         if self.tab == Tab::Terminal(id) {
             let last = self.tab_terminals().next_back().map(|it| it.id);
@@ -101,19 +104,22 @@ impl App {
         let shown = self.shown_terminal().map(|it| it.id);
         let below = self.lower_terminal().map(|it| it.id);
         let mut known: Vec<_> = self.pane.take().into_iter().chain(self.below.take()).collect();
-        let mut follow = |id: TerminalId| {
-            if let Some(at) = known.iter().position(|it| it.0 == id) {
-                return known.swap_remove(at);
-            }
-            let pane = Pane::default();
-            if let Some(link) = &self.link {
-                let report = link.report();
-                link.watch(id, pane.sink(move || report(News::Drawn)));
-            }
-            (id, pane)
+        let mut follow = |id: TerminalId| match known.iter().position(|it| it.0 == id) {
+            Some(at) => known.swap_remove(at),
+            None => self.follow_terminal(id),
         };
         let (shown, below) = (shown.map(&mut follow), below.map(&mut follow));
         (self.pane, self.below) = (shown, below);
+    }
+
+    /// From now on, what this terminal shows comes in.
+    pub fn follow_terminal(&self, id: TerminalId) -> (TerminalId, Pane) {
+        let pane = Pane::default();
+        if let Some(link) = &self.link {
+            let report = link.report();
+            link.watch(id, pane.sink(move || report(News::Drawn)));
+        }
+        (id, pane)
     }
 
     /// Runs the program with this id in the thread's folder, or the user's own shell.
@@ -138,7 +144,7 @@ impl App {
         let Some(link) = &self.link else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, place, room, program, action);
+        link.open_terminal(id, place, room, program, action, None);
         self.opening = Some(id);
         self.show_tab(Tab::Terminal(id), tx);
     }
@@ -154,7 +160,7 @@ impl App {
         let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
         let id = TerminalId::new();
         let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None, None);
+        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None, None, None);
         self.halves.insert(upper, id);
         self.opening = Some(id);
         tx.focus_when_shown_in(LOWER, SCREEN, false);

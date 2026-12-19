@@ -301,3 +301,33 @@ fn generated_sequences_keep_the_rules() {
         }
     }
 }
+
+#[test]
+fn what_takes_time_says_when_it_began_and_ended() {
+    let mut world = World::new();
+    world.send("go");
+    let times = |decision: &Decision| {
+        let item = decision.events.iter().rev().find_map(|event| match event {
+            Event::Item(item) => Some((item.started, item.ended)),
+            _ => None,
+        });
+        item.unwrap()
+    };
+    let (slow, cut) = (ItemId::new(), ItemId::new());
+    let began = times(&world.report(ProviderEvent::Item { id: slow, kind: tool(ToolState::Running) }));
+    let start = began.0.unwrap();
+    assert_eq!(began.1, None);
+    // Another report about the same tool does not start it again.
+    let still = times(&world.report(ProviderEvent::Item { id: slow, kind: tool(ToolState::Running) }));
+    assert_eq!(still, began);
+    let done = times(&world.report(ProviderEvent::Item { id: slow, kind: tool(ToolState::Done) }));
+    assert_eq!(done, (Some(start), Some(start + 2)));
+
+    // What comes finished took no time anyone saw.
+    let at_once = ProviderEvent::Item { id: ItemId::new(), kind: tool(ToolState::Done) };
+    assert_eq!(times(&world.report(at_once)), (None, None));
+
+    let began = times(&world.report(ProviderEvent::Item { id: cut, kind: tool(ToolState::Running) }));
+    let end = world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    assert_eq!(times(&end), (began.0, began.0.map(|it| it + 1)));
+}

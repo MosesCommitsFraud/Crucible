@@ -121,7 +121,7 @@ fn conversation(app: &mut App, state: TurnState) {
     overview(app);
     let id = app.state.threads.values().find(|it| it.title.starts_with("Pufferung")).expect("just made").id;
     let turn = turn(id, state);
-    let item = |kind| Item { id: ItemId::new(), thread: id, turn: turn.id, kind };
+    let item = |kind| Item { id: ItemId::new(), thread: id, turn: turn.id, started: None, ended: None, kind };
     let tool = |class, title: &str, output: &str| Tool {
         call: title.into(),
         name: "Tool".into(),

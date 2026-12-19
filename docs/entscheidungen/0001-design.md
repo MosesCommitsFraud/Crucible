@@ -20,7 +20,7 @@ Wie die einzelnen Ansichten aussehen, steht in [0002](0002-ansichten.md).
 | Glas | nur Rahmen und Seitenleiste, 88 % deckend, sonst deckender Ersatz |
 | Fenster | eine Karte mit 8 px Abstand und 10 px Rundung |
 | Farben | neutral ohne Akzentfarbe, Start nach Systemeinstellung, Themes mit Editor |
-| Chat | Verhalten wie in OpenCode, Diffs offen, alles andere als eine Zeile |
+| Chat | Verhalten wie in OpenCode, Diffs im neuesten Turn offen, alles andere als eine Zeile |
 | Icons | Tabler, Linienstil |
 | Bewegung | zwei Stufen zur Auswahl, dazu „Bewegung reduzieren“ |
 
@@ -242,13 +242,16 @@ Der Editor prüft den Kontrast und warnt unter 4,5:1 (abgeleitet). Alle Farben i
 |---|---|---|
 | Laufende Gedanken | eine Zeile | „Denkt nach“ mit Schimmer und der letzten Überschrift der Gedanken. Aufklappen zeigt den Text live |
 | Fertige Gedanken | eingeklappt | „Gedacht“, Überschrift und Dauer. Aufgeklappt in Nebentextfarbe mit Linie links, 12 px eingerückt. Direkt aufeinanderfolgende Gedanken sind eine Zeile |
-| Lesen und Suchen | zusammengefasst, eingeklappt | zum Beispiel „Erkundet: 3 Dateien gelesen, 2 Suchen“ |
+| Lesen und Suchen | zusammengefasst, eingeklappt | grauer Satz ohne Symbol, zum Beispiel „3 Dateien gelesen, 2 Suchen“ |
 | Befehle | eingeklappt | Befehl in OpenMono, Dauer rechts. Fehlgeschlagene Befehle klappen von selbst auf |
-| Dateiänderungen | offen | Rahmen mit Dateiname, Ordner, `+` und `−`, darunter der Diff |
+| Ältere Turns | eingeklappt | „48 s gearbeitet“, darunter die Antwort. Aufklappen zeigt alle Schritte und Diffs |
+| Dateiänderungen im neuesten Turn | offen | Rahmen mit Dateiname, Ordner, `+` und `−`, darunter der Diff |
 | Subagenten | eigene Zeile | nie in einer Zusammenfassung versteckt |
 | Codeblöcke im Text | offen | Codefläche, 8 px Rundung, Kopierknopf beim Zeigen |
 | Eigene Nachricht | offen | rechts, gefüllte Fläche, höchstens 85 % der Textbreite |
 | Antwort | offen | ohne Fläche, volle Textbreite |
+
+Die eingeklappten älteren Turns und die Schritte ohne Symbol kamen am 19.12.2026 dazu, siehe [0002, Abschnitt 8](0002-ansichten.md#8-verlauf-freigaben-fragen-fehler).
 
 Regeln:
 
@@ -304,7 +307,7 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris. Entschieden, siehe Abschnitt 4.
 5. **Fensterknöpfe.** Auf macOS brauchen sie in Originalgröße mehr als die 52 px der eingeklappten Leiste. Mögliche Lösungen: Knöpfe über den Anfang der Karte legen oder die Leiste dort breiter machen. Auf Windows und Linux ist die Lage im Rahmen oder in der Karte offen.
 6. **Umfang des Theme-Editors.** Entschieden, siehe Abschnitt 4.
-7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorläufige Werte in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).
+7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorläufige Werte in [0002, Abschnitt 16](0002-ansichten.md#16-platzmangel).
 
 ## Auswirkungen auf den Plan
 

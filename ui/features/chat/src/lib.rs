@@ -1,5 +1,6 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
+mod progress;
 mod request;
 mod rows;
 mod view;
@@ -9,6 +10,7 @@ use std::collections::HashMap;
 use crucible_proto::{Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId};
 use rune_kit::diff::{self, DiffState};
 
+pub use progress::{Agent, Mark, Todo};
 pub use request::request;
 use rows::Row;
 pub use view::transcript;

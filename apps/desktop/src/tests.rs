@@ -723,3 +723,24 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(next.settings, window.rt.state.settings);
     assert_eq!(next.list.grouping, Grouping::Status);
 }
+
+#[test]
+fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
+    let open = |size| Window::sized(size, |app| *app = scene("info"));
+    let mut wide = open((1440.0, 900.0));
+    let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
+    assert_eq!(column[2], 280.0);
+    assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
+    // The changes take its place, and it moves into the menu.
+    wide.click("/place/changes");
+    wide.settle();
+    assert!(wide.rt.state.reviewing && !wide.shows("2/4"));
+
+    let mut narrow = open((1280.0, 820.0));
+    assert!(!narrow.shows("2/4"));
+    narrow.click("/info-menu-trigger");
+    narrow.settle();
+    assert!(narrow.rt.state.info && narrow.shows("2/4"));
+    narrow.press(Key::Escape);
+    assert!(!narrow.rt.state.info);
+}

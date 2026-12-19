@@ -39,6 +39,10 @@ pub mod size {
     pub const WORKSPACE: f32 = 600.0;
     /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
     pub const PANE_MIN: f32 = 400.0;
+    /// What there is to know about a thread, beside its chat.
+    pub const INFO: f32 = 280.0;
+    /// On a narrower card it is a menu.
+    pub const INFO_FROM: f32 = 1040.0;
     pub const ICON: f32 = 16.0;
     pub const RAIL_ICON: f32 = 18.0;
 }

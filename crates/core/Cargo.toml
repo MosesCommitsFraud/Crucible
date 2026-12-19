@@ -1,0 +1,14 @@
+[package]
+name = "crucible-core"
+description = "Threads, turns and requests as pure state machines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+crucible-proto.workspace = true
+
+[lints]
+workspace = true

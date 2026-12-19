@@ -1,0 +1,118 @@
+//! The current state, changed only by events.
+
+use std::collections::BTreeMap;
+
+use crucible_proto::{
+    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId,
+    ToolState, Turn, TurnState,
+};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct State {
+    pub projects: BTreeMap<ProjectId, Project>,
+    pub threads: BTreeMap<ThreadId, Thread>,
+    /// The latest turn of each thread.
+    pub turns: BTreeMap<ThreadId, Turn>,
+    pub requests: BTreeMap<RequestId, Request>,
+    /// Items that still change: running tools and unfinished thoughts.
+    pub open_items: BTreeMap<ItemId, Item>,
+}
+
+impl State {
+    pub fn new(overview: Overview) -> Self {
+        Self {
+            projects: overview.projects.into_iter().map(|it| (it.id, it)).collect(),
+            threads: overview.threads.into_iter().map(|it| (it.id, it)).collect(),
+            turns: overview.turns.into_iter().map(|it| (it.thread, it)).collect(),
+            requests: overview.requests.into_iter().map(|it| (it.id, it)).collect(),
+            open_items: BTreeMap::new(),
+        }
+    }
+
+    pub fn overview(&self) -> Overview {
+        Overview {
+            projects: self.projects.values().cloned().collect(),
+            threads: self.threads.values().cloned().collect(),
+            turns: self.turns.values().cloned().collect(),
+            requests: self.requests.values().cloned().collect(),
+        }
+    }
+
+    pub fn active_turn(&self, thread: ThreadId) -> Option<&Turn> {
+        self.turns.get(&thread).filter(|turn| turn.state.is_active())
+    }
+
+    /// Requests of one thread, oldest first.
+    pub fn requests_of(&self, thread: ThreadId) -> impl Iterator<Item = &Request> {
+        self.requests.values().filter(move |request| request.thread == thread)
+    }
+
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::Project(project) => {
+                self.projects.insert(project.id, project.clone());
+            }
+            Event::ProjectRemoved(project) => {
+                self.projects.remove(project);
+            }
+            Event::Thread(thread) => {
+                self.threads.insert(thread.id, thread.clone());
+            }
+            Event::Turn(turn) => {
+                self.turns.insert(turn.thread, turn.clone());
+            }
+            Event::Item(item) => {
+                if is_open(&item.kind) {
+                    self.open_items.insert(item.id, item.clone());
+                } else {
+                    self.open_items.remove(&item.id);
+                }
+            }
+            Event::Append { item, text, .. } => {
+                if let Some(item) = self.open_items.get_mut(item) {
+                    append(&mut item.kind, text);
+                }
+            }
+            Event::RequestOpened(request) => {
+                self.requests.insert(request.id, request.clone());
+            }
+            Event::RequestClosed { request, .. } => {
+                self.requests.remove(request);
+            }
+        }
+    }
+
+    /// Turns a provider still owned when the daemon went away.
+    pub(crate) fn active_threads(&self) -> Vec<ThreadId> {
+        self.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect()
+    }
+}
+
+/// Whether the item can still change on its own.
+pub(crate) fn is_open(kind: &ItemKind) -> bool {
+    match kind {
+        ItemKind::Tool(tool) => tool.state == ToolState::Running,
+        ItemKind::Thinking { done, .. } => !done,
+        _ => false,
+    }
+}
+
+/// Adds streamed text to an item, the same way in the daemon, its store and every client.
+pub fn append(kind: &mut ItemKind, more: &str) {
+    match kind {
+        ItemKind::Text { text } | ItemKind::Thinking { text, .. } => text.push_str(more),
+        ItemKind::Tool(tool) => tool.output.push_str(more),
+        ItemKind::User { .. } | ItemKind::Notice { .. } | ItemKind::Unknown => {}
+    }
+}
+
+/// The item as it stays when its turn ended in `state`.
+pub(crate) fn closed(mut item: Item, state: TurnState) -> Item {
+    match &mut item.kind {
+        ItemKind::Tool(tool) if state == TurnState::Finished => tool.state = ToolState::Done,
+        ItemKind::Tool(tool) => tool.state = ToolState::Cancelled,
+        ItemKind::Thinking { done, .. } => *done = true,
+        _ => {}
+    }
+    item
+}

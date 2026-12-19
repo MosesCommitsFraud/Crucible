@@ -23,6 +23,7 @@ icons! {
     ARROW_BACK_UP "tabler-arrow-back-up" r#"<path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/>"#;
     ARROW_LEFT "tabler-arrow-left" r#"<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>"#;
     ARROW_UP "tabler-arrow-up" r#"<path d="M12 5l0 14"/><path d="M18 11l-6 -6"/><path d="M6 11l6 -6"/>"#;
+    ARROWS_EXCHANGE "tabler-arrows-exchange" r#"<path d="M7 10h14l-4 -4"/><path d="M17 14h-14l4 4"/>"#;
     BOLT "tabler-bolt" r#"<path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11"/>"#;
     BRAIN "tabler-brain" r#"<path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8"/><path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8"/><path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5"/><path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0"/><path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5"/><path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10"/>"#;
     CHECK "tabler-check" r#"<path d="M5 12l5 5l10 -10"/>"#;

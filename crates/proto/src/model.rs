@@ -168,6 +168,9 @@ pub struct Thread {
     /// Its files went back to an earlier state, and the agent does not know yet.
     #[serde(default)]
     pub restored: bool,
+    /// It works in another folder than before, and the agent does not know yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved: bool,
     /// Turns whose saved files the user wants to keep for good.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<TurnId>,

@@ -53,6 +53,14 @@ const RESTORED: &str = "(Note from the app: since your last turn, the user has s
 back to an earlier state. Your later changes may be gone. Read a file again before you rely on what you \
 remember of it.)";
 
+/// The same after the thread moved, with the new folder in between.
+const MOVED: [&str; 2] = [
+    "(Note from the app: since your last turn, the user has moved this conversation to another folder. From now \
+on, work only in",
+    "and not in the folder from before. Files can be different there, and some of your changes may be missing. \
+Read a file again before you rely on what you remember of it.)",
+];
+
 enum Message {
     Run {
         id: CommandId,
@@ -103,6 +111,18 @@ enum Message {
     /// The files went back to an earlier state.
     Restored {
         thread: ThreadId,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
+    Depart {
+        thread: ThreadId,
+        branch: Option<String>,
+        reply: oneshot::Sender<Result<Departure, Failure>>,
+    },
+    /// It can go on in its new place.
+    Arrive {
+        thread: ThreadId,
+        workdir: PathBuf,
+        branch: Option<String>,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
     /// Where build folders may be.
@@ -156,6 +176,17 @@ pub struct Subscription {
 }
 
 type Guards = Vec<OwnedMutexGuard<()>>;
+/// A thread that is about to work in another folder.
+struct Departure {
+    from: PathBuf,
+    /// The project's folder.
+    root: PathBuf,
+    /// Where its own worktree is or will be, if it goes there.
+    tree: Option<Worktree>,
+    placing: OwnedMutexGuard<()>,
+    keeping: Arc<Mutex<()>>,
+}
+
 /// A worktree at rest, what holds it, and what has to be waited for.
 type Released = (Worktree, OwnedMutexGuard<()>, Vec<Arc<Mutex<()>>>);
 
@@ -496,6 +527,28 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn move_thread(&self, thread: ThreadId, branch: Option<String>, carry: bool) -> Answered {
+        let departure = self.ask(|reply| Message::Depart { thread, branch, reply }).await?;
+        let Departure { from, root, tree, placing, keeping } = departure;
+        // The last turn may have ended just now.
+        let _held = (placing, keeping.lock_owned().await);
+        let carry = carry && from.exists();
+        let (workdir, branch) = match tree {
+            Some(tree) => {
+                let branch = tree.receive(carry.then_some(from.as_path())).await.map_err(refused)?;
+                (tree.folder, Some(branch))
+            }
+            None => {
+                if carry {
+                    crucible_git::carry(&from, &root).await.map_err(refused)?;
+                }
+                (root, None)
+            }
+        };
+        self.ask(|reply| Message::Arrive { thread, workdir, branch, reply }).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
@@ -739,6 +792,14 @@ impl Worker {
             Message::Restored { thread, reply } => {
                 let _ = reply.send(self.restored(thread));
             }
+            Message::Depart { thread, branch, reply } => {
+                let _ = reply.send(self.depart(thread, branch));
+            }
+            Message::Arrive { thread, workdir, branch, reply } => {
+                let workdir = workdir.to_string_lossy().into_owned();
+                let moved = self.step(None, Input::Moved { thread, workdir, branch });
+                let _ = reply.send(moved.map(drop));
+            }
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
@@ -838,6 +899,48 @@ impl Worker {
         project.map_or(Ok(()), |it| self.look_at(it))
     }
 
+    /// The folder for a thread's own worktree.
+    fn tree_of(&self, thread: ThreadId, root: &Path) -> PathBuf {
+        let name = root.file_name().unwrap_or_default().to_string_lossy();
+        // The end of an id is random, its start is the time.
+        let id = thread.to_string();
+        self.worktrees.join(format!("{name}-{}", &id[id.len() - 8..]))
+    }
+
+    /// Ends the session of a thread that goes on elsewhere. Nobody may work where its files come from or go.
+    fn depart(&mut self, id: ThreadId, branch: Option<String>) -> Result<Departure, Failure> {
+        self.look_at_project(id)?;
+        let thread = self.state.threads.get(&id).ok_or(Failure::from(Reason::NoThread))?;
+        let project = thread.project.and_then(|it| self.state.projects.get(&it));
+        let project = project.ok_or(Failure::from(Reason::NoProject))?;
+        if !project.trusted {
+            return Err(Reason::Untrusted.into());
+        }
+        if thread.branch.is_some() == branch.is_some() {
+            return Err(Failure::new(FailureKind::Conflict, "the thread is already there"));
+        }
+        let (from, root) = (PathBuf::from(&thread.workdir), PathBuf::from(&project.root));
+        let tree = branch.map(|branch| Worktree {
+            repository: root.clone(),
+            folder: self.tree_of(id, &root),
+            branch,
+            base: None,
+            origin: None,
+            setup: project.setup.clone(),
+        });
+        let to = tree.as_ref().map_or(&root, |it| &it.folder);
+        let near = |it: &Path| it == from || it == to;
+        let mut users = self.state.threads.values().filter(|it| near(Path::new(&it.workdir)));
+        if users.any(|it| self.state.active_turn(it.id).is_some()) {
+            return Err(Reason::Working.into());
+        }
+        let placing = self.placing.clone().try_lock_owned();
+        let placing = placing.map_err(|_| Failure::from(Reason::Placing))?;
+        let keeping = self.keeping.entry(id).or_default().clone();
+        self.close(id);
+        Ok(Departure { from, root, tree, placing, keeping })
+    }
+
     /// Chooses the folder of a thread that gets its own worktree, which is made once there is work for it, or
     /// of one without a project.
     fn place(&self, mut command: Command) -> Result<Command, Failure> {
@@ -845,11 +948,7 @@ impl Worker {
             let Some(project) = project.and_then(|it| self.state.projects.get(&it)) else {
                 return Err(Failure::new(FailureKind::Invalid, "a worktree needs a project"));
             };
-            let name = Path::new(&project.root).file_name().unwrap_or_default().to_string_lossy();
-            // The end of an id is random, its start is the time.
-            let id = id.to_string();
-            let folder = self.worktrees.join(format!("{name}-{}", &id[id.len() - 8..]));
-            *workdir = folder.to_string_lossy().into_owned();
+            *workdir = self.tree_of(*id, Path::new(&project.root)).to_string_lossy().into_owned();
         } else if let Command::CreateThread { id, project: None, workdir, .. } = &mut command
             && workdir.is_empty()
         {
@@ -1053,11 +1152,17 @@ impl Worker {
     }
 
     fn deliver(&mut self, thread: ThreadId, text: &str, attachments: &[Attachment]) {
-        let restored = self.state.threads.get(&thread).is_some_and(|it| it.restored);
+        let known = self.state.threads.get(&thread);
+        let restored = known.is_some_and(|it| it.restored);
+        let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
             if restored {
                 it.text = format!("{}\n\n{RESTORED}", it.text);
+            }
+            if let Some(folder) = moved {
+                let [before, after] = MOVED;
+                it.text = format!("{}\n\n{before} {folder} {after}", it.text);
             }
             it
         });
@@ -1412,6 +1517,31 @@ impl Worktree {
             setup::finish(&self.folder);
         }
         Ok(())
+    }
+
+    /// Gets ready for a thread that comes from another folder, with what is not committed there if it is given.
+    /// Says what it is on, because one that was there before may be on another branch by now. Without changes, a
+    /// new one is only made once there is work for it.
+    async fn receive(&self, from: Option<&Path>) -> Result<String> {
+        let new = !self.made();
+        if let Some(from) = from {
+            if new {
+                self.make().await?;
+                setup::begin(&self.folder)?;
+            }
+            if let Err(error) = crucible_git::carry(from, &self.folder).await {
+                // Nobody has worked in there.
+                if new
+                    && let Err(error) =
+                        crucible_git::remove_worktree(&self.repository, &self.folder, false).await
+                {
+                    log::warn!("a worktree that nobody needs stays: {error:#}");
+                }
+                return Err(error);
+            }
+        }
+        let found = if new { None } else { crucible_git::repository(&self.folder).await? };
+        Ok(found.and_then(|it| it.branch).unwrap_or_else(|| self.branch.clone()))
     }
 
     /// Removes it, or says what would be lost.

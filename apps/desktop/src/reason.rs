@@ -33,6 +33,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoParent) => texts.because_no_parent,
         Some(Reason::Stopped) => texts.because_stopped,
         Some(Reason::Moved) => texts.because_moved,
+        Some(Reason::NoFit) => texts.because_no_fit,
         Some(Reason::Working) => texts.because_working,
         Some(Reason::Building) => texts.because_building,
         Some(Reason::Mounted) => texts.because_mounted,

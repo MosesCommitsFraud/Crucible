@@ -25,6 +25,8 @@ pub enum News {
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
     Repository(ProjectId, Option<Repository>),
+    /// It works somewhere else now, or why not.
+    MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
     /// What a thread changed, or why that is not known.
@@ -97,6 +99,7 @@ enum Wish {
     Repository(ProjectId),
     Setup(ProjectId),
     SaveSetup(ProjectId, WorktreeSetup),
+    MoveThread(ThreadId, Option<String>, bool),
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
     Changes(ThreadId, Span, bool),
@@ -192,6 +195,11 @@ impl Link {
 
     pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
         self.wish(Wish::SaveSetup(project, setup));
+    }
+
+    /// To a worktree on this branch, or to the project's folder.
+    pub fn move_thread(&self, thread: ThreadId, branch: Option<String>, carry: bool) {
+        self.wish(Wish::MoveThread(thread, branch, carry));
     }
 
     pub fn skip_setup(&self, thread: ThreadId, then: Command) {
@@ -592,6 +600,13 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                             Ok(_) => ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it)),
                             Err(error) => report(News::Problem(error.into())),
                         }
+                    });
+                }
+                Some(Wish::MoveThread(thread, branch, carry)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let moved = client.call(Call::MoveThread { thread, branch, carry }).await;
+                        report(News::MovedThread(thread, moved.map(drop).map_err(Failure::from)));
                     });
                 }
                 Some(Wish::SkipSetup(thread, then)) => {

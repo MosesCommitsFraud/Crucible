@@ -120,6 +120,15 @@ pub enum Call {
     SkipSetup {
         thread: ThreadId,
     },
+    /// Lets a thread at rest go on in a worktree of its own on this branch, or without one in the project's folder.
+    /// What it leaves stays as it is.
+    MoveThread {
+        thread: ThreadId,
+        #[serde(default)]
+        branch: Option<String>,
+        /// Whether what is not committed is also there afterwards. Refused if it does not fit.
+        carry: bool,
+    },
     /// The same for a worktree whose threads are gone.
     RemoveLeftover {
         path: String,
@@ -424,6 +433,7 @@ reasons! {
     NoBranch Conflict "no branch is checked out",
     NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
+    NoFit Conflict "the changes do not fit the files there",
     Working Conflict "an agent is working there",
     Building Conflict "a build is running",
     Mounted Conflict "another drive is mounted in it",

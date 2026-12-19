@@ -428,7 +428,8 @@ fn build_folders(app: &mut App) {
         news("website-7c1e09aa/node_modules", 5, 0, Some(Reason::Changed)),
         news("crucible-41d2b7f0/target", 5, 12_300_000_000, None),
     ];
-    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000), tidied };
+    let states = SavedStates { count: 214, oldest: Some(NOW - MINUTE * 60 * 24 * 26) };
+    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000), tidied, states };
     app.hear(News::Storage(Ok(measured)));
 }
 

@@ -687,7 +687,8 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
     };
     app.state.projects.insert(project.id, project);
     assert_eq!(app.storage_warning(texts), None);
-    let found = |at, free, folders| Measured { at: Some(at), folders, free: Some(free), tidied: Vec::new() };
+    let found =
+        |at, free, folders| Measured { at: Some(at), folders, free: Some(free), ..Measured::default() };
     app.storage_known(found(5, 40_000_000_000, vec![folder.clone()]));
     assert_eq!(app.storage_warning(texts).as_deref(), Some("40.0 GB left"));
     app.settings.least_free = 25;

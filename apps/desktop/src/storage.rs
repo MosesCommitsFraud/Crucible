@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, working};
-use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, Terms, ThreadState, Tidied, Time};
+use crucible_proto::{
+    BuildFolder, Failure, Measured, ProjectId, SavedStates, Terms, ThreadState, Tidied, Time,
+};
 use crucible_theme::font;
 use rune::{El, Tx, col, el, row, spacer, text};
 use rune_kit::{Checkbox, Switch};
@@ -35,6 +37,8 @@ pub struct Storage {
     pub free: Option<u64>,
     /// What the daemon deleted on its own, or why it did not.
     pub tidied: Vec<Tidied>,
+    /// What there is to go back to.
+    pub states: SavedStates,
     /// When the daemon was last asked what it knows.
     pub asked: Option<Time>,
     /// Paths of those the user wants to delete.
@@ -94,6 +98,7 @@ impl App {
         self.storage.measured = found.at;
         self.storage.free = found.free;
         self.storage.tidied = found.tidied;
+        self.storage.states = found.states;
     }
 
     /// What the user should know about, if anything. A full drive matters more than a large project.
@@ -235,12 +240,20 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
         let names = names.each_ref().map(String::as_str);
         setting(look, key, name, Some(detail), &names, choices.iter().position(|it| *it == now), choose)
     };
+    let states = app.storage.states;
+    let forget = match states.oldest.filter(|_| states.count > 0) {
+        Some(oldest) => {
+            let age = overview::span(oldest, app.now).unwrap_or_else(|| texts.now.into());
+            format!("{} {}, {} {age}.", texts.forget_detail, (texts.states)(states.count), texts.oldest_state)
+        }
+        None => texts.forget_detail.to_owned(),
+    };
     let mut rows = vec![
         text(texts.tidying).key("tidying").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0),
         days("settle", texts.settle_after, texts.settle_detail, SETTLE, terms.settle, |app, choice, _| {
             app.set_terms(Terms { settle: SETTLE[choice.min(SETTLE.len() - 1)], ..app.state.terms });
         }),
-        days("forget", texts.forget_after, texts.forget_detail, FORGET, terms.forget, |app, choice, _| {
+        days("forget", texts.forget_after, &forget, FORGET, terms.forget, |app, choice, _| {
             app.set_terms(Terms { forget: FORGET[choice.min(FORGET.len() - 1)], ..app.state.terms });
         }),
         days("clean", texts.clean_after, texts.clean_detail, CLEAN, terms.clean, |app, choice, _| {

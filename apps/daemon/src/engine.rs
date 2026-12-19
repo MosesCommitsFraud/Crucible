@@ -74,6 +74,10 @@ enum Message {
     },
     Measured(Measured),
     Tidied(Tidied),
+    /// Where checkpoints may be.
+    Tidying {
+        reply: oneshot::Sender<Result<Tidying, Failure>>,
+    },
     LastStorage {
         reply: oneshot::Sender<Answered>,
     },
@@ -299,7 +303,8 @@ impl Engine {
         let owners = self.ask(|reply| Message::Owners { reply }).await?;
         let measured = tokio::task::spawn_blocking(move || owners.measure()).await;
         let measured = measured.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
-        let measured = Measured { at: Some(now()), ..measured };
+        let states = self.ask(|reply| Message::Tidying { reply }).await?.count().await;
+        let measured = Measured { at: Some(now()), states, ..measured };
         let _ = self.inbox.send(Message::Measured(measured)).await;
         self.last_storage().await
     }
@@ -578,6 +583,9 @@ impl Worker {
                 self.measured = Measured { tidied, ..measured };
             }
             Message::Tidied(tidied) => remember(&mut self.measured.tidied, tidied),
+            Message::Tidying { reply } => {
+                let _ = reply.send(Ok(Tidying::new(&self.state)));
+            }
             Message::LastStorage { reply } => {
                 let _ = reply.send(Ok(Reply::Storage(self.measured.clone())));
             }

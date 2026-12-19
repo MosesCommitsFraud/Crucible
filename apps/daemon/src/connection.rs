@@ -97,6 +97,16 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.commit(thread, &text).await });
                 continue;
             }
+            Call::Storage => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.storage().await });
+                continue;
+            }
+            Call::CleanStorage { path } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.clean_storage(path.into()).await });
+                continue;
+            }
             Call::Push { thread } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.push(thread).await });

@@ -4,6 +4,7 @@ mod connection;
 mod engine;
 mod expiry;
 pub mod logfile;
+mod storage;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};

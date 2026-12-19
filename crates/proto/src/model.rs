@@ -492,6 +492,27 @@ pub struct Changes {
     pub cut: bool,
 }
 
+/// A folder that Cargo made for its builds. Without it, the next build only takes longer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildFolder {
+    pub path: String,
+    /// The project's folder or the worktree it is in.
+    pub owner: String,
+    /// `None` if the worktree is left over from a thread that is gone.
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// Who works in `owner`.
+    #[serde(default)]
+    pub threads: Vec<ThreadId>,
+    pub bytes: u64,
+    /// When something in it was last written.
+    #[serde(default)]
+    pub used: Option<Time>,
+    /// Why it cannot be deleted right now.
+    #[serde(default)]
+    pub kept: Option<String>,
+}
+
 /// What has not left a folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {

@@ -7,6 +7,7 @@ pub mod logfile;
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use crucible_agent::Provider;
@@ -14,6 +15,10 @@ use crucible_client::Profile;
 use crucible_client::transport::Listener;
 use crucible_store::Store;
 use tokio::task::JoinSet;
+
+/// How long the last daemon's lock may outlive it. A program it started just before its end holds the lock too,
+/// until that program really runs.
+const PATIENCE: Duration = Duration::from_millis(500);
 
 pub type Providers = BTreeMap<String, Arc<dyn Provider>>;
 
@@ -30,10 +35,18 @@ impl Home {
         #[cfg(unix)]
         fs::set_permissions(data, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
         let lock = File::options().create(true).truncate(false).write(true).open(profile.lock())?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Self { profile, _lock: lock }),
-            Err(TryLockError::WouldBlock) => bail!("a daemon already runs for {}", data.display()),
-            Err(TryLockError::Error(error)) => Err(error).context("could not lock the data folder"),
+        let start = Instant::now();
+        loop {
+            match lock.try_lock() {
+                Ok(()) => return Ok(Self { profile, _lock: lock }),
+                Err(TryLockError::WouldBlock) if start.elapsed() < PATIENCE => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(TryLockError::WouldBlock) => bail!("a daemon already runs for {}", data.display()),
+                Err(TryLockError::Error(error)) => {
+                    return Err(error).context("could not lock the data folder");
+                }
+            }
         }
     }
 }
@@ -62,7 +75,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
                 }
                 Err(error) => {
                     log::error!("could not accept a connection: {error}");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             },
             Some(_) = connections.join_next() => {}

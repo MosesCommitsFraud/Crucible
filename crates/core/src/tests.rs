@@ -1,0 +1,303 @@
+use crucible_proto::*;
+
+use crate::{Context, Decision, Effect, Ended, Input, ProviderEvent, State};
+
+struct World {
+    state: State,
+    thread: ThreadId,
+    now: Time,
+    steer: bool,
+}
+
+impl World {
+    fn new() -> Self {
+        let thread = ThreadId::new();
+        let mut world = Self { state: State::default(), thread, now: 1, steer: false };
+        world.run(Command::CreateThread {
+            id: thread,
+            project: None,
+            account: "test".into(),
+            workdir: "/work".into(),
+            branch: None,
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+        });
+        world
+    }
+
+    fn input(&mut self, input: Input) -> Result<Decision, Failure> {
+        self.now += 1;
+        let decision = self.state.decide(Context { now: self.now, steer: self.steer }, input)?;
+        for event in &decision.events {
+            self.state.apply(event);
+        }
+        Ok(decision)
+    }
+
+    fn run(&mut self, command: Command) -> Decision {
+        self.input(Input::Command(command)).unwrap()
+    }
+
+    fn refused(&mut self, command: Command) -> FailureKind {
+        let before = self.state.clone();
+        let failure = self.input(Input::Command(command)).unwrap_err();
+        assert_eq!(self.state, before);
+        failure.kind
+    }
+
+    fn send(&mut self, text: &str) -> Decision {
+        self.run(Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue })
+    }
+
+    fn report(&mut self, event: ProviderEvent) -> Decision {
+        let generation = self.record().generation;
+        self.input(Input::Provider { thread: self.thread, generation, event }).unwrap()
+    }
+
+    fn ask(&mut self) -> RequestId {
+        let id = RequestId::new();
+        let kind = RequestKind::Permission {
+            tool: "Bash".into(),
+            class: ToolClass::Command,
+            title: "ls".into(),
+            input: Default::default(),
+        };
+        self.report(ProviderEvent::RequestOpened { id, native: "n1".into(), kind });
+        id
+    }
+
+    fn record(&self) -> &Thread {
+        &self.state.threads[&self.thread]
+    }
+
+    fn turn(&self) -> TurnState {
+        self.state.turns[&self.thread].state
+    }
+}
+
+fn finished() -> ProviderEvent {
+    ProviderEvent::TurnEnded { how: Ended::Finished, usage: None }
+}
+
+fn tool(state: ToolState) -> ItemKind {
+    ItemKind::Tool(Tool {
+        call: "c".into(),
+        name: "Bash".into(),
+        class: ToolClass::Command,
+        title: "ls".into(),
+        input: Default::default(),
+        output: String::new(),
+        diff: None,
+        state,
+        parent: None,
+    })
+}
+
+#[test]
+fn a_message_becomes_a_turn_and_names_the_thread() {
+    let mut world = World::new();
+    let decision = world.send("Fix the build\nand the tests");
+    assert!(matches!(decision.effects.as_slice(), [Effect::Deliver { .. }]));
+    assert_eq!(world.record().title, "Fix the build");
+    assert_eq!(world.turn(), TurnState::Starting);
+    world.report(ProviderEvent::Working);
+    assert_eq!(world.turn(), TurnState::Running);
+    world.report(finished());
+    assert_eq!(world.turn(), TurnState::Finished);
+    assert!(world.record().unread);
+}
+
+#[test]
+fn messages_queue_while_a_turn_runs_and_start_when_it_finished() {
+    let mut world = World::new();
+    world.send("one");
+    assert!(world.send("two").effects.is_empty());
+    world.send("three");
+    let decision = world.report(finished());
+    assert!(matches!(decision.effects.as_slice(), [Effect::Deliver { text, .. }] if text == "two"));
+    assert_eq!(world.record().queue.len(), 1);
+}
+
+#[test]
+fn a_stopped_turn_never_starts_queued_messages() {
+    let mut world = World::new();
+    world.send("one");
+    world.send("two");
+    let decision = world.run(Command::Stop { thread: world.thread });
+    assert!(matches!(decision.effects.as_slice(), [Effect::Interrupt { .. }]));
+    assert_eq!(world.turn(), TurnState::Stopping);
+    // The provider finished just before it saw the stop.
+    assert!(world.report(finished()).effects.is_empty());
+    assert_eq!(world.turn(), TurnState::Stopped);
+    assert_eq!(world.record().queue.len(), 1);
+}
+
+#[test]
+fn steering_needs_a_provider_that_can() {
+    let mut world = World::new();
+    world.send("one");
+    let steer = Command::Send { thread: world.thread, text: "more".into(), delivery: Delivery::Steer };
+    assert!(world.run(steer.clone()).effects.is_empty());
+    world.steer = true;
+    assert!(matches!(world.run(steer).effects.as_slice(), [Effect::Steer { .. }]));
+}
+
+#[test]
+fn an_answer_counts_once_and_only_for_the_session_that_asked() {
+    let mut world = World::new();
+    world.send("one");
+    let first = world.ask();
+    let second = world.ask();
+    assert_eq!(world.turn(), TurnState::Waiting);
+    let answer = |request| Command::Answer { thread: world.thread, request, answer: Answer::Allow };
+    let (allow_first, allow_second) = (answer(first), answer(second));
+    assert_eq!(world.run(allow_first.clone()).effects.len(), 1);
+    assert_eq!(world.turn(), TurnState::Waiting);
+    assert_eq!(world.refused(allow_first), FailureKind::Conflict);
+    world.report(ProviderEvent::Exited { error: Some("crash".into()) });
+    assert_eq!(world.refused(allow_second), FailureKind::Conflict);
+    assert_eq!(world.turn(), TurnState::Interrupted);
+}
+
+#[test]
+fn an_answer_has_to_fit_the_request() {
+    let mut world = World::new();
+    world.send("one");
+    let request = world.ask();
+    let answer = Answer::Choices { choices: vec![vec!["yes".into()]] };
+    let thread = world.thread;
+    assert_eq!(world.refused(Command::Answer { thread, request, answer }), FailureKind::Invalid);
+}
+
+#[test]
+fn a_request_after_a_stop_is_denied_without_asking() {
+    let mut world = World::new();
+    world.send("one");
+    world.run(Command::Stop { thread: world.thread });
+    world.ask();
+    assert!(world.state.requests.is_empty());
+    assert_eq!(world.turn(), TurnState::Stopping);
+}
+
+#[test]
+fn a_stop_without_confirmation_ends_the_process() {
+    let mut world = World::new();
+    world.send("one");
+    let thread = world.thread;
+    let turn = world.state.turns[&thread].id;
+    let timeout = Input::StopTimedOut { thread, turn };
+    assert!(world.input(timeout.clone()).unwrap().effects.is_empty());
+    world.run(Command::Stop { thread });
+    assert_eq!(world.input(timeout).unwrap().effects, [Effect::Kill { thread }]);
+    world.report(ProviderEvent::Exited { error: None });
+    assert_eq!(world.turn(), TurnState::Stopped);
+}
+
+#[test]
+fn a_restart_interrupts_running_turns_and_starts_nothing() {
+    let mut world = World::new();
+    world.send("one");
+    world.send("two");
+    world.report(ProviderEvent::Item { id: ItemId::new(), kind: tool(ToolState::Running) });
+    world.ask();
+    let decision = world.input(Input::Recover).unwrap();
+    assert!(decision.effects.is_empty());
+    assert_eq!(world.turn(), TurnState::Interrupted);
+    assert!(world.state.requests.is_empty() && world.state.open_items.is_empty());
+    assert_eq!(world.record().generation, 1);
+    assert_eq!(world.input(Input::Recover).unwrap(), Decision::default());
+}
+
+#[test]
+fn agents_only_work_in_trusted_projects() {
+    let mut world = World::new();
+    let (project, thread) = (ProjectId::new(), ThreadId::new());
+    world.run(Command::AddProject { id: project, name: "p".into(), root: "/p".into() });
+    world.run(Command::CreateThread {
+        id: thread,
+        project: Some(project),
+        account: "test".into(),
+        workdir: "/p".into(),
+        branch: None,
+        model: None,
+        effort: None,
+        mode: Mode::Full,
+    });
+    let send = Command::Send { thread, text: "go".into(), delivery: Delivery::Queue };
+    assert_eq!(world.refused(send.clone()), FailureKind::NotAllowed);
+    assert_eq!(world.refused(Command::RemoveProject { project }), FailureKind::Conflict);
+    world.run(Command::TrustProject { project, trusted: true });
+    assert_eq!(world.run(send).effects.len(), 1);
+}
+
+#[test]
+fn a_running_thread_cannot_be_settled_and_a_message_reopens_a_settled_one() {
+    let mut world = World::new();
+    let settle = Command::SetState { thread: world.thread, state: ThreadState::Settled };
+    world.send("one");
+    assert_eq!(world.refused(settle.clone()), FailureKind::Conflict);
+    world.report(finished());
+    world.run(settle);
+    assert_eq!(world.record().state, ThreadState::Settled);
+    world.send("again");
+    assert_eq!(world.record().state, ThreadState::Active);
+}
+
+/// Long generated sequences, including late and stale events, never leave an impossible state.
+#[test]
+fn generated_sequences_keep_the_rules() {
+    for seed in 0..200_u64 {
+        let mut random = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = |below: u64| {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            random % below
+        };
+        let mut world = World::new();
+        let mut replayed = world.state.clone();
+        for _ in 0..120 {
+            let thread = world.thread;
+            let stale = next(8) == 0;
+            let generation = world.record().generation.saturating_sub(stale.into());
+            let provider = |event| Input::Provider { thread, generation, event };
+            let request = world.state.requests.keys().next().copied().unwrap_or_else(RequestId::new);
+            let item = world.state.open_items.keys().next().copied().unwrap_or_else(ItemId::new);
+            let input = match next(13) {
+                0..=2 => {
+                    let delivery = if next(2) == 0 { Delivery::Queue } else { Delivery::Steer };
+                    Input::Command(Command::Send { thread, text: "go".into(), delivery })
+                }
+                3 => Input::Command(Command::Stop { thread }),
+                4 => Input::Command(Command::Answer { thread, request, answer: Answer::Allow }),
+                5 => provider(ProviderEvent::Item { id: ItemId::new(), kind: tool(ToolState::Running) }),
+                6 => provider(ProviderEvent::Item { id: item, kind: tool(ToolState::Done) }),
+                7 => provider(ProviderEvent::RequestOpened {
+                    id: RequestId::new(),
+                    native: "n".into(),
+                    kind: RequestKind::Plan { plan: "p".into() },
+                }),
+                8 => provider(ProviderEvent::RequestClosed { id: request }),
+                9 => provider(finished()),
+                10 => provider(ProviderEvent::Exited { error: None }),
+                11 => Input::Recover,
+                _ => Input::Command(Command::SetState { thread, state: ThreadState::Settled }),
+            };
+            world.steer = next(2) == 0;
+            if let Ok(decision) = world.input(input) {
+                decision.events.iter().for_each(|event| replayed.apply(event));
+            }
+            let state = &world.state;
+            assert_eq!(*state, replayed, "seed {seed}: events carry the whole change");
+            let turn = state.turns.get(&thread).map(|turn| turn.state);
+            let active = turn.is_some_and(TurnState::is_active);
+            assert_eq!(turn == Some(TurnState::Waiting), !state.requests.is_empty(), "seed {seed}: {turn:?}");
+            assert!(active || state.open_items.is_empty(), "seed {seed}: open items without a turn");
+            assert!(
+                !active || world.record().state == ThreadState::Active,
+                "seed {seed}: settled while running"
+            );
+        }
+    }
+}

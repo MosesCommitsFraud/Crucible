@@ -66,6 +66,6 @@ async fn what_this_version_does_not_know_is_skipped() {
 
 fn removed(seq: u64, gone: ProjectId) -> String {
     let event = Event::ProjectRemoved(gone);
-    let message = ServerMessage::Event { seq, event };
+    let message = ServerMessage::Event { seq, event: Box::new(event) };
     String::from_utf8(Frame::control(&message).unwrap().payload).unwrap()
 }

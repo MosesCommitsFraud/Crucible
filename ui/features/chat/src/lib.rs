@@ -123,7 +123,7 @@ impl Chat {
         self.rows = rows::rows(conversation);
     }
 
-    fn items(&self) -> &[Item] {
+    pub fn items(&self) -> &[Item] {
         self.conversation.as_ref().map_or(&[], |it| &it.1.items)
     }
 
@@ -162,6 +162,9 @@ pub struct Access<S> {
     /// Whether the files can be brought back to how they were before a turn.
     pub can_go_back: fn(&S) -> bool,
     pub go_back: fn(&mut S, TurnId),
+    /// Whether a new thread can go on from the files before a turn, where they cannot be brought back.
+    pub can_branch_off: fn(&S) -> bool,
+    pub branch_off: fn(&mut S, TurnId),
     /// Whether the files from before a turn never expire.
     pub is_kept: fn(&S, TurnId) -> bool,
     /// Changes that.

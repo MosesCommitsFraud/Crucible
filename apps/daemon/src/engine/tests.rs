@@ -98,6 +98,7 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
         mode: Mode::Supervised,
         branch: None,
         base: None,
+        origin: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let ended = || provider.ended.load(Ordering::SeqCst);
@@ -164,6 +165,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         workdir: tree.to_string_lossy().into_owned(),
         branch: Some("work".into()),
         base: None,
+        origin: None,
         state: ThreadState::Settled,
         pinned: false,
         snoozed_until: None,
@@ -254,6 +256,7 @@ async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
         mode: Mode::Supervised,
         branch: None,
         base: None,
+        origin: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let mut live = engine.subscribe(None).await.unwrap().1;

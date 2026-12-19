@@ -2394,3 +2394,47 @@ fn twenty_thousand_changed_lines_scroll_like_a_few() {
         assert!(many < 2 * few, "{many} instead of {few}");
     }
 }
+
+#[test]
+fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let idea = folder.path().join("idea");
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        std::fs::write(&idea, "one").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some());
+        window.send("say done");
+        window.until(|app| app.open.is_some() && app.thread().is_some_and(|it| !it.title.is_empty()));
+        window.until(|app| !app.chat.working());
+        let (first, turn) = (window.rt.state.open.unwrap(), window.rt.state.chat.items()[0].turn);
+        std::fs::write(&idea, "two").unwrap();
+
+        // Nothing is brought back here.
+        window.until(App::can_branch_off);
+        assert!(!window.rt.state.can_restore());
+        window.click("/branch-off");
+        window.until(|app| app.origin.is_some());
+        assert_eq!((window.rt.state.open, window.rt.state.draft().text.as_str()), (None, "say done"));
+        window.settle();
+        window.click("/no-origin");
+        assert_eq!(window.rt.state.origin, None);
+
+        window.rt.state.open(first);
+        window.until(|app| app.open == Some(first) && !app.chat.items().is_empty());
+        window.until(App::can_branch_off);
+        *window.rt.state.draft_mut() = TextEdit::new("");
+        window.settle();
+        window.click("/branch-off");
+        window.until(|app| app.origin.is_some());
+        window.rt.state.send();
+        window.until(|app| app.open.is_some_and(|it| it != first) && app.thread().is_some());
+        window.until(|app| !app.chat.working() && app.chat.items().len() > 1);
+        let thread = window.rt.state.thread().unwrap().clone();
+        assert_eq!(thread.origin, Some(Origin { thread: first, turn }));
+        assert_eq!(std::fs::read_to_string(Path::new(&thread.workdir).join("idea")).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&idea).unwrap(), "two");
+        assert_eq!((window.rt.state.origin, &window.rt.state.problem), (None, &None));
+    });
+}

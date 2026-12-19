@@ -39,6 +39,7 @@ async fn waiting_turn(
         workdir: "/work".into(),
         branch: None,
         base: None,
+        origin: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

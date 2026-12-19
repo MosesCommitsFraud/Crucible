@@ -12,8 +12,8 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    ItemKind, Kept, Mode, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId,
-    Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository,
+    RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -187,6 +187,8 @@ pub struct App {
     pub account: Option<String>,
     /// Whether it gets a worktree and a branch of its own.
     pub apart: bool,
+    /// Whose earlier files the new thread starts with. It then always gets a worktree of its own.
+    pub origin: Option<Origin>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
     pub also: Vec<(String, String)>,
     /// The branch that one starts at, if not at what the project is on.
@@ -272,6 +274,7 @@ impl App {
             apart: false,
             also: Vec::new(),
             base: None,
+            origin: None,
             bases: ComboboxState::default(),
             spots: SelectState::default(),
             repositories: HashMap::new(),
@@ -699,6 +702,7 @@ impl App {
         self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
         self.leave();
         self.open = None;
+        self.origin = None;
         self.look_at_project();
     }
 
@@ -706,6 +710,7 @@ impl App {
     pub fn choose_project(&mut self, project: Option<ProjectId>) {
         if self.project() != project {
             self.base = None;
+            self.origin = None;
         }
         self.free = project.is_none();
         self.project = project;
@@ -818,6 +823,7 @@ impl App {
         };
         self.problem = None;
         self.also.clear();
+        self.origin = None;
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
         for thread in others {
             let (text, attachments) = (text.clone(), attachments.clone());
@@ -852,6 +858,7 @@ impl App {
             None => String::new(),
         };
         let id = ThreadId::new();
+        let apart = self.origin.is_some() || self.apart && self.repository().is_some();
         self.run(Command::CreateThread {
             id,
             project,
@@ -860,8 +867,9 @@ impl App {
             model: setup.model.clone(),
             effort: setup.effort.clone(),
             mode: setup.mode,
-            branch: (self.apart && self.repository().is_some()).then(|| branch::name(text, id)),
-            base: self.base().filter(|_| self.apart).cloned(),
+            branch: apart.then(|| branch::name(text, id)),
+            base: self.base().filter(|_| self.apart && self.origin.is_none()).cloned(),
+            origin: self.origin,
         });
         Some(id)
     }
@@ -910,7 +918,13 @@ impl App {
 
     /// Puts a waiting message back where it was written, above what is there now.
     pub fn edit_queued(&mut self, turn: TurnId) {
-        let Some((_, Queued { mut text, attachments, .. })) = self.take_back(turn) else { return };
+        if let Some((_, Queued { text, attachments, .. })) = self.take_back(turn) {
+            self.write_again(text, attachments);
+        }
+    }
+
+    /// Puts a message into the draft, above what is there now.
+    pub fn write_again(&mut self, mut text: String, attachments: Vec<Attachment>) {
         let draft = self.draft().text.trim();
         if !draft.is_empty() {
             text = format!("{text}\n\n{draft}");

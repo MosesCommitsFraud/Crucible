@@ -69,6 +69,9 @@ async fn tip(repository: &Path, branch: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// What Git itself locks a worktree with while it makes one.
+const UNFINISHED: &str = "initializing";
+
 /// Whether Git was interrupted while it made the worktree in `folder`. Until it is done, it says so in the
 /// repository.
 pub fn half_made(folder: &Path) -> bool {
@@ -79,12 +82,28 @@ pub fn half_made(folder: &Path) -> bool {
     }
     let link = read(&folder.join(".git"));
     let Some(own) = link.strip_prefix("gitdir:") else { return false };
-    read(&folder.join(own.trim()).join("locked")).trim() == "initializing"
+    read(&folder.join(own.trim()).join("locked")).trim() == UNFINISHED
 }
 
 /// Checks `branch` out in a new folder, or in one where that was interrupted. A branch that does not exist yet
 /// starts at the branch `base`, or without one at what `repository` is on.
 pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str, base: Option<&str>) -> Result<()> {
+    make_worktree(repository, folder, branch, base, None).await
+}
+
+/// Like [`add_worktree`], but a new branch starts where the checkpoint `name` was made, and the worktree has the
+/// files from then, also those that were not committed.
+pub async fn add_worktree_from(repository: &Path, folder: &Path, branch: &str, name: &str) -> Result<()> {
+    make_worktree(repository, folder, branch, None, Some(name)).await
+}
+
+async fn make_worktree(
+    repository: &Path,
+    folder: &Path,
+    branch: &str,
+    base: Option<&str>,
+    kept: Option<&str>,
+) -> Result<()> {
     let name = format!("refs/heads/{branch}");
     if !run(repository, ["check-ref-format", &name]).await?.status.success() {
         bail!("\"{branch}\" cannot be the name of a branch");
@@ -104,20 +123,44 @@ pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str, base: 
     if known && let Some(other) = checked_out(repository, &name).await?.filter(|it| Path::new(it).exists()) {
         bail!("the branch \"{branch}\" is already used in {other}");
     }
-    let start = match base {
-        Some(base) if !known => {
-            tip(repository, base).await?.with_context(|| format!("there is no branch \"{base}\""))?
+    let (start, kept) = match (base, kept) {
+        (_, Some(kept)) => {
+            let then = run(repository, ["rev-parse", "--verify", "--quiet", &format!("{kept}^1")]).await?;
+            let then = then.status.success().then(|| text(&then.stdout));
+            if known {
+                // Once there are commits on the branch, they are what counts.
+                let kept = (then.is_some() && then == tip(repository, branch).await?).then_some(kept);
+                (String::new(), kept)
+            } else {
+                (then.context("the files from back then are no longer kept")?, Some(kept))
+            }
         }
-        _ => "HEAD".into(),
+        (Some(base), None) if !known => {
+            let tip = tip(repository, base).await?;
+            (tip.with_context(|| format!("there is no branch \"{base}\""))?, None)
+        }
+        _ => ("HEAD".into(), None),
     };
-    let folder = folder.as_os_str();
+    let place = folder.as_os_str();
     let mut arguments: Vec<&OsStr> = ["worktree", "add", "--quiet", "--force"].map(OsStr::new).into();
-    if known {
-        arguments.extend([folder, branch.as_ref()]);
-    } else {
-        arguments.extend(["--no-track".as_ref(), "-b".as_ref(), branch.as_ref(), folder, start.as_ref()]);
+    if kept.is_some() {
+        // Until the files are there too, it is only half made.
+        arguments.extend(["--lock", "--reason", UNFINISHED].map(OsStr::new));
     }
-    done(run(repository, arguments).await?)
+    if known {
+        arguments.extend([place, branch.as_ref()]);
+    } else {
+        arguments.extend(["--no-track".as_ref(), "-b".as_ref(), branch.as_ref(), place, start.as_ref()]);
+    }
+    done(run(repository, arguments).await?)?;
+    if let Some(kept) = kept {
+        replace(folder, "HEAD", kept).await?;
+        if let Some(index) = staged(folder, kept).await? {
+            stage(folder, &index).await?;
+        }
+        done(run(repository, ["worktree".as_ref(), "unlock".as_ref(), place]).await?)?;
+    }
+    Ok(())
 }
 
 /// What would be lost with this worktree: files that are not committed, also ignored ones such as `.env`, and
@@ -393,17 +436,24 @@ pub async fn checkpoint(folder: &Path, name: &str) -> Result<()> {
 /// Git refuses, and changes nothing, if a file changes after it was kept.
 pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
     checkpoint(folder, before).await?;
-    let staged = async |name: &str| {
-        let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
-        anyhow::Ok(found.status.success().then(|| text(&found.stdout)))
-    };
-    ensure!(staged(before).await?.is_some(), Refusal::Merging);
+    ensure!(staged(folder, before).await?.is_some(), Refusal::Merging);
     replace(folder, before, name).await?;
-    if let Some(index) = staged(name).await? {
-        done(run(folder, ["read-tree", &index]).await?)?;
-        // Says which files differ, which is no failure.
-        run(folder, ["update-index", "-q", "--refresh"]).await?;
+    if let Some(index) = staged(folder, name).await? {
+        stage(folder, &index).await?;
     }
+    Ok(())
+}
+
+/// The tree of what was in the index at a checkpoint, if that could be kept.
+async fn staged(folder: &Path, name: &str) -> Result<Option<String>> {
+    let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)))
+}
+
+async fn stage(folder: &Path, tree: &str) -> Result<()> {
+    done(run(folder, ["read-tree", tree]).await?)?;
+    // Says which files differ, which is no failure.
+    run(folder, ["update-index", "-q", "--refresh"]).await?;
     Ok(())
 }
 

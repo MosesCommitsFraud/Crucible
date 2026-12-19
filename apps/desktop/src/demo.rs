@@ -93,6 +93,12 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("new", overview),
+    ("branch-off", |app| {
+        conversation(app, TurnState::Finished);
+        let (thread, turn) = (app.open.expect("it is shown"), app.chat.items()[0].turn);
+        app.state.threads.get_mut(&thread).expect("it is open").branch = None;
+        app.may_go_back(thread, Kept::Before { turn }, Some(Changes::default()));
+    }),
     ("by-status", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);
@@ -616,6 +622,7 @@ fn overview(app: &mut App) {
         workdir: project.root.clone(),
         branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
         base: None,
+        origin: None,
         state: ThreadState::Active,
         pinned: false,
         snoozed_until: None,

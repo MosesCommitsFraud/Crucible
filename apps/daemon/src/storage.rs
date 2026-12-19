@@ -280,6 +280,7 @@ mod tests {
             workdir: path(&tree),
             branch: Some("work".into()),
             base: None,
+            origin: None,
             state: ThreadState::Settled,
             pinned: false,
             snoozed_until: None,

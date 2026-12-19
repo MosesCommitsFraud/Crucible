@@ -26,7 +26,6 @@ use crate::{clones, files, logfile, programs, said};
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
 
-#[expect(clippy::large_enum_variant, reason = "a connection has one short queue of them")]
 /// Something to send, in the order it was queued.
 enum Out {
     Message(ServerMessage),
@@ -390,7 +389,7 @@ async fn forward(
     outgoing: mpsc::Sender<Out>,
 ) {
     for (seq, event) in stream.backlog {
-        if outgoing.send(Out::Message(ServerMessage::Event { seq, event })).await.is_err() {
+        if outgoing.send(Out::Message(ServerMessage::Event { seq, event: Box::new(event) })).await.is_err() {
             return;
         }
     }
@@ -408,7 +407,7 @@ async fn forward(
         };
         let message = tokio::select! {
             event = stream.live.recv() => match event {
-                Ok((seq, event)) => ServerMessage::Event { seq, event },
+                Ok((seq, event)) => ServerMessage::Event { seq, event: Box::new(event) },
                 // The client subscribes again and catches up from the store.
                 Err(RecvError::Lagged(_)) => {
                     let _ = outgoing.send(Out::Message(ServerMessage::Lagged)).await;

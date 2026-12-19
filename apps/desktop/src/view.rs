@@ -21,6 +21,8 @@ const CHAT: Access<App> = Access {
     write: |app| &mut app.chat,
     can_go_back: App::can_restore,
     go_back: App::go_back,
+    can_branch_off: App::can_branch_off,
+    branch_off: App::go_back,
     is_kept: App::is_kept,
     keep: App::keep_files,
     picture: |app, path| app.pictures.get(path),

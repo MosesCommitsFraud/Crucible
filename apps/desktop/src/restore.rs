@@ -2,7 +2,7 @@
 
 use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
-use crucible_proto::{Changes, Command, Kept, Section, ThreadId, TurnId};
+use crucible_proto::{Changes, Command, Item, ItemKind, Kept, Origin, Section, ThreadId, TurnId};
 use rune::{El, row, spacer};
 
 use crate::app::{App, Notice};
@@ -32,7 +32,29 @@ impl App {
         }
     }
 
-    /// Asks what has changed since the turn began. The answer opens the dialog.
+    /// In the project's own folder others may work too, so nothing is brought back there.
+    pub fn can_branch_off(&self) -> bool {
+        self.thread().is_some_and(|it| {
+            let found = it.project.and_then(|it| self.repositories.get(&it));
+            it.branch.is_none() && found.is_some_and(Option::is_some)
+        })
+    }
+
+    /// A new thread that starts where this one was, with the same message to change.
+    fn branch_off(&mut self, thread: ThreadId, turn: TurnId) {
+        let said = self.chat.items().iter().find_map(|it| match it {
+            &Item { turn: its, kind: ItemKind::User { ref text, ref attachments }, .. } if its == turn => {
+                Some((text.clone(), attachments.clone()))
+            }
+            _ => None,
+        });
+        self.new_thread(self.thread().and_then(|it| it.project));
+        self.origin = Some(Origin { thread, turn });
+        let (text, attachments) = said.unwrap_or_default();
+        self.write_again(text, attachments);
+    }
+
+    /// Asks what has changed since the turn began. The answer opens the dialog, or a new thread.
     pub fn go_back(&mut self, turn: TurnId) {
         if let (Some(thread), Some(link)) = (self.open, &self.link) {
             link.changes_since(thread, Kept::Before { turn });
@@ -43,11 +65,13 @@ impl App {
         if self.open != Some(thread) {
             return;
         }
-        match changes {
-            Some(changes) => {
+        let shared = self.thread().is_some_and(|it| it.branch.is_none());
+        match (changes, to) {
+            (Some(_), Kept::Before { turn }) if shared => self.branch_off(thread, turn),
+            (Some(changes), _) => {
                 self.going_back = Some(GoingBack { thread, to, files: touched(&changes.patch) });
             }
-            None => self.list.notice = Some(Notice::NotKept),
+            (None, _) => self.list.notice = Some(Notice::NotKept),
         }
     }
 

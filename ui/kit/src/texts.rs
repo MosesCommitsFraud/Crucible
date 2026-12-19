@@ -93,6 +93,9 @@ texts! {
     cancel: "Abbrechen", "Cancel";
     restore: "Dateien auf den Stand vor dieser Nachricht zurücksetzen", "Bring the files back to before this message";
     restore_detail: "Das hier hat sich seitdem geändert und wird zurückgenommen, auch was du selbst geändert hast. Commits bleiben. Der Agent erfährt es mit deiner nächsten Nachricht.", "This has changed since then and will be undone, also what you changed yourself. Commits stay. The agent hears of it with your next message.";
+    branch_off: "Mit dem Stand vor dieser Nachricht in einem eigenen Worktree weitermachen", "Go on from before this message in a worktree of its own";
+    earlier_files: "Eigener Worktree mit den Dateien von damals", "Own worktree with the files from back then";
+    current_files: "Doch mit den heutigen Dateien beginnen", "Start with the current files after all";
     keep_files: "Stand vor dieser Nachricht behalten", "Keep the files from before this message";
     forget_files: "Stand nicht länger behalten", "No longer keep these files";
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";

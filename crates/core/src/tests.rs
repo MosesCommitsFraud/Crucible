@@ -25,6 +25,7 @@ impl World {
             workdir: "/work".into(),
             branch: None,
             base: None,
+            origin: None,
             model: None,
             effort: None,
             mode: Mode::Supervised,
@@ -241,6 +242,7 @@ fn agents_only_work_in_trusted_projects() {
         workdir: "/p".into(),
         branch: None,
         base: None,
+        origin: None,
         model: None,
         effort: None,
         mode: Mode::Full,
@@ -587,4 +589,47 @@ fn attachments_stay_with_their_message() {
         _ => None,
     });
     assert_eq!(said, Some(vec![image("next.png")]));
+}
+
+#[test]
+fn a_thread_starts_at_another_one_only_on_a_branch_in_the_same_project() {
+    let mut world = World::new();
+    let (project, other) = (ProjectId::new(), ProjectId::new());
+    for (id, root) in [(project, "/p"), (other, "/o")] {
+        world.run(Command::AddProject { id, name: "p".into(), root: root.into() });
+    }
+    let create = |project, branch: Option<&str>, base: Option<&str>, origin| {
+        let id = ThreadId::new();
+        let command = Command::CreateThread {
+            id,
+            project,
+            account: "test".into(),
+            workdir: "/p".into(),
+            branch: branch.map(Into::into),
+            base: base.map(Into::into),
+            origin,
+            model: None,
+            effort: None,
+            mode: Mode::Full,
+        };
+        (id, command)
+    };
+    let (first, command) = create(Some(project), None, None, None);
+    world.run(command);
+    let origin = Some(Origin { thread: first, turn: TurnId::new() });
+    let free = Some(Origin { thread: world.thread, turn: TurnId::new() });
+    let unknown = Some(Origin { thread: ThreadId::new(), turn: TurnId::new() });
+    for refused in [
+        create(Some(project), None, None, origin),
+        create(Some(project), Some("b"), Some("main"), origin),
+        create(Some(other), Some("b"), None, origin),
+        create(None, Some("b"), None, free),
+    ] {
+        assert_eq!(world.refused(refused.1), FailureKind::Invalid);
+    }
+    let (_, command) = create(Some(project), Some("b"), None, unknown);
+    assert_eq!(world.refused(command), FailureKind::NotFound);
+    let (second, command) = create(Some(project), Some("b"), None, origin);
+    world.run(command);
+    assert_eq!(world.state.threads[&second].origin, origin);
 }

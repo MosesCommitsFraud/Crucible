@@ -1369,7 +1369,9 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(dock(&window), 736.0);
     window.command(',');
     assert!(window.shows("System"));
-    for (setting, choice) in [("brightness", 1), ("chat-width", 1), ("motion", 1), ("grouping", 1)] {
+    for (setting, choice) in
+        [("brightness", 1), ("chat-width", 1), ("motion", 1), ("ligatures", 1), ("grouping", 1)]
+    {
         let [x, y, width, height] =
             window.rect(setting, |it| it.path.ends_with(&format!("/{setting}/choice")));
         let segments = if setting == "brightness" { 3.0 } else { 2.0 };
@@ -1384,6 +1386,7 @@ fn settings_take_effect_at_once_and_are_kept() {
             theme: Choice::Named(Named::Ocean),
             wide: true,
             lively: true,
+            ligatures: true,
             ..Settings::default()
         }
     );

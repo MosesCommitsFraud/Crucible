@@ -124,7 +124,7 @@ fn line<S: 'static>(hit: &FoundLine, words: &FoldSearcher, look: &Look, access: 
     let marks = words.find(&hit.text, &mut FoldScratch::default());
     let code = text(hit.text.clone())
         .key("code")
-        .font(font::CODE)
+        .font(theme.code_font)
         .color(theme.text)
         .truncate()
         .shrink()

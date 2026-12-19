@@ -435,6 +435,8 @@ texts! {
     role_primary: "Hauptaktion", "Main action";
     role_on_primary: "Schrift der Hauptaktion", "Text of the main action";
     size: "Größe", "Size";
+    ligatures: "Ligaturen im Code", "Ligatures in code";
+    ligatures_detail: "Zeichen wie != und => erscheinen als eines. Befehle und Terminals zeigen immer jedes einzeln.", "Signs such as != and => are shown as one. Commands and terminals always show each on its own.";
     chat_width: "Breite des Chats", "Width of the chat";
     normal: "Normal", "Normal";
     wide: "Breit", "Wide";

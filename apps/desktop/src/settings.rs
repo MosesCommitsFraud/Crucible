@@ -30,6 +30,8 @@ pub struct Settings {
     /// Lines of the chat may get longer.
     pub wide: bool,
     pub lively: bool,
+    /// Code shows signs such as `!=` as one.
+    pub ligatures: bool,
     pub below: Below,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
     pub least_free: u64,
@@ -47,6 +49,7 @@ impl Default for Settings {
             size: 100,
             wide: false,
             lively: false,
+            ligatures: false,
             below: Below::default(),
             least_free: 50,
             most_builds: 50,
@@ -236,6 +239,15 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             &[texts.calm, texts.lively],
             Some(now.lively.into()),
             |app, choice, _| app.settings.lively = choice == 1,
+        ),
+        setting(
+            look,
+            "ligatures",
+            texts.ligatures,
+            Some(texts.ligatures_detail),
+            &[texts.off, texts.on],
+            Some(now.ligatures.into()),
+            |app, choice, _| app.settings.ligatures = choice == 1,
         ),
         setting(
             look,

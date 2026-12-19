@@ -1,4 +1,4 @@
-//! IBM Plex Sans 2.0.0 for the interface and OpenMono 1.001 for code, both as their makers publish them.
+//! IBM Plex Sans 2.0.0 for the interface and OpenMono 1.002 for code, both as their makers publish them.
 
 pub const FAMILIES: (&str, &str) = ("IBM Plex Sans", "OpenMono");
 

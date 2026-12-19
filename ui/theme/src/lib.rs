@@ -56,7 +56,7 @@ pub mod size {
 
 /// Type by use.
 pub mod font {
-    use rune::TextStyle;
+    use rune::{Family, TextStyle};
 
     pub const UI: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
@@ -65,6 +65,9 @@ pub mod font {
     /// The question on an empty page.
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
+    /// The same with ligatures. Rune always turns them off for its monospaced family, but not for a font that is
+    /// asked for by name.
+    pub const CODE_LIGATURES: TextStyle = CODE.family(Family::Named(crate::fonts::FAMILIES.1));
 }
 
 /// The themes that come with Crucible.
@@ -128,6 +131,9 @@ pub struct Theme {
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
     pub terminal: Terminal,
+    /// For code that is read: blocks in answers, changes and files. Commands and terminals use [`font::CODE`],
+    /// where every character has to be seen as it is.
+    pub code_font: TextStyle,
 }
 
 /// What a terminal is drawn with, apart from the colours of text and card.
@@ -141,7 +147,8 @@ pub struct Terminal {
 
 impl Theme {
     /// `glass` says whether the system draws a backdrop behind the window.
-    pub fn new(p: &Colors, dark: bool, glass: bool) -> Self {
+    pub fn new(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
+        let code_font = if ligatures { font::CODE_LIGATURES } else { font::CODE };
         let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
         let (error, attention) =
             (signals.error.legible(&[p.card], p.text), signals.attention.legible(&[p.card], p.text));
@@ -176,7 +183,7 @@ impl Theme {
         kit.radius.xl = size::CARD_RADIUS;
 
         let syntax = code.syntax(&kit, p);
-        let diff = code.diff(&kit, p.card, line, surface);
+        let diff = code.diff(&kit, p.card, line, surface).code_font(code_font);
         Self {
             terminal: Terminal {
                 palette: if dark { TERMINAL.dark } else { TERMINAL.light }.map(Rgb::color),
@@ -205,6 +212,7 @@ impl Theme {
             removed: code.removed_number.color(),
             syntax,
             diff,
+            code_font,
             kit,
         }
     }
@@ -215,7 +223,7 @@ impl Theme {
             .text(self.text)
             .muted(self.muted)
             .body_font(font::CHAT)
-            .code_block_font(font::CODE)
+            .code_block_font(self.code_font)
             .code_block(self.code, self.line)
             .inline_code_bg(self.raised)
             .rule(self.line)

@@ -31,6 +31,10 @@ type Scene = (&'static str, fn(&mut App));
 pub const SCENES: &[Scene] = &[
     ("conversation", |app| conversation(app, TurnState::Finished)),
     ("working", |app| conversation(app, TurnState::Running)),
+    ("ligatures", |app| {
+        conversation(app, TurnState::Finished);
+        app.settings.ligatures = true;
+    }),
     ("settings-notices", |app| {
         overview(app);
         app.page = Some(Page::Notices);

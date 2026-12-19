@@ -9,8 +9,6 @@ use rune_kit::diff::DiffLook;
 use rune_kit::syntax::{Syntax, SyntaxTheme};
 use serde::{Deserialize, Serialize};
 
-use crate::font;
-
 /// The dark and the light version of something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Both<T> {
@@ -463,7 +461,6 @@ impl Code {
             .removed_bar(self.removed.color())
             .removed_number(self.removed_number.color())
             .removed_count(self.removed_number.color())
-            .code_font(font::CODE)
     }
 }
 

@@ -295,7 +295,7 @@ fn code<S: 'static>(
         .label(split_path(path).1)
         .language_opt(lang_for_path(path).map(str::to_owned))
         .syntax_theme(theme.syntax)
-        .style(font::CODE)
+        .style(theme.code_font)
         .reveal_caret_on_focus(true)
         .text_highlights(marks)
         .on_change(move |state: &mut S, _| write(state).look())

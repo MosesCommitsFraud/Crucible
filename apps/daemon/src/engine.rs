@@ -198,6 +198,9 @@ impl Engine {
     }
 
     pub async fn restore(&self, thread: ThreadId, to: Kept) -> Answered {
+        if to == Kept::Committed {
+            return Err(Failure::from(Reason::NotKept));
+        }
         let (worktree, _held) = self.released(thread).await?;
         let (folder, name) = (&worktree.folder, kept(thread, to));
         if !folder.exists() || !crucible_git::known(folder, &name).await.map_err(refused)? {
@@ -1060,6 +1063,7 @@ fn kept(thread: ThreadId, state: Kept) -> String {
     match state {
         Kept::Before { turn } => checkpoint(thread, turn, "start"),
         Kept::Restored { at } => format!("{PREFIX}{thread}/restored/{at}"),
+        Kept::Committed => "HEAD".into(),
     }
 }
 

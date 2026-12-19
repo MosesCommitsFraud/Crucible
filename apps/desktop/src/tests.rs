@@ -2361,7 +2361,9 @@ fn a_thread_moves_to_a_worktree_of_its_own() {
         window.send("say done");
         let thread = |app: &App| app.state.threads.values().next().cloned();
         window.until(|app| {
-            thread(app).is_some_and(|it| app.state.active_turn(it.id).is_none() && app.open == Some(it.id))
+            let done =
+                |it: &Thread| app.state.turns.contains_key(&it.id) && app.state.active_turn(it.id).is_none();
+            thread(app).is_some_and(|it| done(&it) && app.open == Some(it.id))
         });
         std::fs::write(root.join("idea"), "one").unwrap();
         window.settle();

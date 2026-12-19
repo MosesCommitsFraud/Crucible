@@ -229,23 +229,23 @@ pub const SCENES: &[Scene] = &[
     }),
     ("info", |app| {
         conversation(app, TurnState::Running);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         work(app);
     }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         work(app);
         app.info = true;
     }),
     ("changes", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
     }),
     ("comments", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         app.review.set_comments(vec![Comment {
             path: "src/log/writer.rs".into(),
@@ -259,19 +259,19 @@ pub const SCENES: &[Scene] = &[
     }),
     ("changes-find", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         app.review.look_for("log");
     }),
     ("changes-files", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         app.review.open_files();
     }),
     ("changes-source", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         app.review.offer(&outgoing(false).commits);
         app.review.open_sources();
@@ -281,12 +281,12 @@ pub const SCENES: &[Scene] = &[
         let thread = app.open.expect("it is shown");
         app.state.turns.get_mut(&thread).expect("it has one").shared = true;
         app.choose_changes(Source::LastTurn);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
     }),
     ("changes-split", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: true }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: true, ..Changes::default() }));
         app.review.set_split(true);
         (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
     }),
@@ -430,13 +430,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("commit", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
     }),
     ("commit-message", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
@@ -444,7 +444,12 @@ pub const SCENES: &[Scene] = &[
     ("going-back", |app| {
         conversation(app, TurnState::Finished);
         let to = Kept::Before { turn: TurnId::new() };
-        app.going_back = app.open.map(|thread| GoingBack { thread, to, files: touched(CHANGES) });
+        app.going_back = app.open.map(|thread| GoingBack {
+            thread,
+            to,
+            files: touched(CHANGES),
+            apart: vec!["vendor/rune".into()],
+        });
     }),
     ("unsaved", |app| {
         conversation(app, TurnState::Finished);
@@ -731,7 +736,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
 
 fn terminal(app: &mut App, ended: bool) {
     conversation(app, TurnState::Finished);
-    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
     let place = TerminalPlace::Thread { thread: app.open.expect("just opened") };
     let one = |title: &str, ended: bool| Terminal {
         id: TerminalId::new(),
@@ -790,7 +795,7 @@ impl Drop for Writer {
 
 fn files(app: &mut App, shown: Option<&str>) {
     conversation(app, TurnState::Finished);
-    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
     let paths = [
         ".github/workflows/ci.yml",
         "docs/aufbau.md",

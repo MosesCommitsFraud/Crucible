@@ -144,7 +144,7 @@ fn measures_what_the_window_does_all_the_time() {
     for (what, changes) in [("a small one", patch(1, 200)), ("one of 20,000 lines", patch(1, 20_000))] {
         let mut window = Window::new(|app| *app = scene("changes"));
         window.settle();
-        window.rt.state.review.show(Some(Changes { patch: changes, cut: false }));
+        window.rt.state.review.show(Some(Changes { patch: changes, cut: false, ..Changes::default() }));
         window.command('b');
         window.settle();
         let mut scroll = |_| {

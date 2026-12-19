@@ -271,7 +271,7 @@ mod tests {
 
     fn review() -> Review {
         let mut review = Review::default();
-        review.show(Some(Changes { patch: PATCH.into(), cut: false }));
+        review.show(Some(Changes { patch: PATCH.into(), cut: false, ..Changes::default() }));
         review
     }
 
@@ -304,7 +304,7 @@ mod tests {
         review.show(Some(Changes::default()));
         assert!(review.diff.annotations().is_empty());
         assert_eq!(review.comments()[0].code, "```");
-        review.show(Some(Changes { patch: PATCH.into(), cut: false }));
+        review.show(Some(Changes { patch: PATCH.into(), cut: false, ..Changes::default() }));
         assert_eq!(review.diff.annotations().len(), 1);
     }
 

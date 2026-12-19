@@ -751,6 +751,10 @@ pub struct Changes {
     /// There was more than is sent. The patch ends with a whole file.
     #[serde(default)]
     pub cut: bool,
+    /// Folders with a repository of their own, which are neither in the patch nor brought back. Only told for
+    /// the changes since a kept state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apart: Vec<String>,
 }
 
 /// A folder that Cargo made for its builds, or a package manager for what it installed. Without it, the next build

@@ -2379,7 +2379,7 @@ fn twenty_thousand_changed_lines_scroll_like_a_few() {
         let patch = patch(files, lines);
         let mut window = Window::new(|app| *app = scene("changes"));
         window.settle();
-        window.rt.state.review.show(Some(Changes { patch, cut: false }));
+        window.rt.state.review.show(Some(Changes { patch, cut: false, ..Changes::default() }));
         window.rt.state.sidebar = false;
         window.command('b');
         window.frame();

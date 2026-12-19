@@ -99,6 +99,7 @@ texts! {
     keep_files: "Stand vor dieser Nachricht behalten", "Keep the files from before this message";
     forget_files: "Stand nicht länger behalten", "No longer keep these files";
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
+    restore_apart: "Eigene Repositories darin bleiben, wie sie sind:", "Repositories inside it stay as they are:";
     restore_yes: "Zurücksetzen", "Bring back";
     restored: "Dateien zurückgesetzt", "Files brought back";
     discard_section: "Diese Änderung verwerfen", "Discard this change";

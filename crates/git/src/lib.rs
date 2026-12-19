@@ -357,6 +357,29 @@ pub async fn changes(folder: &Path, since: &str, limit: usize, ignore_space: boo
     scratch.diff(&["--cached", since], limit, ignore_space).await
 }
 
+/// Folders within this one that have a repository of their own. No checkpoint has what is in them.
+pub async fn inner_repositories(folder: &Path) -> Result<Vec<String>> {
+    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    scratch.add().await?;
+    let listed = async |arguments: &[&str]| {
+        let output = scratch.run(arguments).await?;
+        let list = String::from_utf8_lossy(&output.stdout).into_owned();
+        done(output)?;
+        anyhow::Ok(list)
+    };
+    // Git only notes the commit of one, and leaves out one without a commit.
+    let (noted, left) = tokio::try_join!(
+        listed(&["ls-files", "--stage", "-z"]),
+        listed(&["ls-files", "--others", "--exclude-standard", "-z"])
+    )?;
+    let noted = noted.split('\0').filter(|it| it.starts_with("160000 ")).filter_map(|it| it.split_once('\t'));
+    let paths = noted.map(|it| it.1).chain(left.split('\0').filter_map(|it| it.strip_suffix('/')));
+    let mut found: Vec<String> =
+        paths.filter(|it| folder.join(it).join(".git").exists()).map(str::to_owned).collect();
+    found.sort();
+    Ok(found)
+}
+
 /// What differs between two commits, such as two checkpoints.
 pub async fn changes_between(
     folder: &Path,

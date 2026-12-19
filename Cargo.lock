@@ -161,6 +161,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-git"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-kit"
 version = "0.0.1"
 dependencies = [
@@ -211,6 +220,7 @@ dependencies = [
  "crucible-client",
  "crucible-codex",
  "crucible-core",
+ "crucible-git",
  "crucible-proto",
  "crucible-store",
  "log",

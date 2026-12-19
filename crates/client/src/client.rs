@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use crucible_proto::message::Outcome;
 use crucible_proto::{
-    Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, Hello,
-    Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId,
+    Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, FrameError,
+    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -244,7 +244,10 @@ impl Task {
                 frame = receive(&mut reader) => {
                     let frame = frame?;
                     if frame.channel == Channel::CONTROL {
-                        self.receive(frame.parse()?, &mut writer).await?;
+                        match frame.parse() {
+                            Ok(message) => self.receive(message, &mut writer).await?,
+                            Err(error) => self.skip(&frame, error)?,
+                        }
                     } else if let Some(shown) = self.shown.get_mut(&frame.channel.0)
                         && let Some(data) = TerminalData::decode(&frame.payload)
                     {
@@ -327,6 +330,27 @@ impl Task {
         self.waiting.insert(self.next, Sent::Subscription);
         let call = Call::Subscribe { after: self.seq };
         writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await
+    }
+
+    /// A newer daemon may say something that this version does not know. Everything else still works, so only the
+    /// request it answers fails. Without the state itself, nothing does.
+    fn skip(&mut self, frame: &Frame, error: FrameError) -> Result<(), ConnectionError> {
+        #[derive(serde::Deserialize)]
+        struct Known {
+            id: Option<u64>,
+            seq: Option<u64>,
+        }
+        let Ok(Known { id, seq }) = frame.parse() else { return Err(error.into()) };
+        match id.and_then(|id| self.waiting.remove(&id)) {
+            Some(Sent::Subscription) => return Err(error.into()),
+            Some(Sent::Ask(ask)) => {
+                let failure = Failure::new(FailureKind::Invalid, format!("not understood: {error}"));
+                let _ = ask.reply.send(Err(failure.into()));
+            }
+            Some(Sent::Own) | None => log::warn!("the daemon said something unknown: {error}"),
+        }
+        self.seq = self.seq.max(seq.filter(|_| id.is_none()));
+        Ok(())
     }
 
     async fn receive<S: tokio::io::AsyncWrite>(

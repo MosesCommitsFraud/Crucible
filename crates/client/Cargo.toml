@@ -11,6 +11,7 @@ publish.workspace = true
 anyhow.workspace = true
 crucible-proto.workspace = true
 log.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 

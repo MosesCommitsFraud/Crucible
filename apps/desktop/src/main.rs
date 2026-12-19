@@ -70,6 +70,7 @@ fn window() -> Window<App> {
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
     let window = Window::new(spec).on_ime(App::compose).on_modifiers(|app, mods, _| {
+        app.number_threads(mods.cmd && !mods.shift && !mods.alt);
         for (_, pane) in app.panes() {
             pane.link_with(mods.cmd);
         }
@@ -91,7 +92,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {
-        return app.action_key(key, tx);
+        return app.thread_key(key) || app.action_key(key, tx);
     }
     true
 }

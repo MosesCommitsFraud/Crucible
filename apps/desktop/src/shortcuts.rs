@@ -7,6 +7,7 @@ use crucible_theme::icons;
 use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, KeyPlatform, Keybind, Tx, row};
 use serde::{Deserialize, Serialize};
 
+use crate::actions::action_keys;
 use crate::app::App;
 use crate::settings::{Page, line};
 use crate::tabs::Tab;
@@ -191,11 +192,11 @@ fn pressed(key: &KeyEvent, tx: &Tx) -> Option<Chord> {
     (!is_fixed(&chord)).then_some(chord)
 }
 
-/// Belongs to every text field, or starts an action of the project.
+/// Belongs to every text field, opens a thread or starts an action of the project.
 fn is_fixed(chord: &Chord) -> bool {
     let fixed = |keys: &str| Chord::parse(keys).is_ok_and(|it| it.same_keys(chord, KeyPlatform::current()));
     ["mod+a", "mod+c", "mod+v", "mod+x", "mod+y", "mod+z", "mod+shift+z"].into_iter().any(fixed)
-        || (1..=9).any(|it| fixed(&format!("mod+{it}")))
+        || (1..=9).any(|it| fixed(&format!("mod+{it}")) || fixed(&action_keys(it)))
 }
 
 impl App {

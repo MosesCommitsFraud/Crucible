@@ -25,7 +25,7 @@ use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
-use crate::overview::{self, Grouping, Shelf, Status};
+use crate::overview::{self, Below, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
@@ -182,6 +182,14 @@ impl Window {
 
     fn command(&mut self, key: char) {
         self.rt.key(KeyEvent { key: Key::Command(key), mods: Mods { cmd: true, ..Mods::default() } });
+        self.frame();
+    }
+
+    /// The keys of one of the project's actions.
+    fn act(&mut self, number: usize) {
+        let mac = cfg!(target_os = "macos");
+        let mods = Mods { ctrl: mac, alt: !mac, ..Mods::default() };
+        self.rt.key(KeyEvent { key: Key::Text(number.to_string()), mods });
         self.frame();
     }
 
@@ -1384,6 +1392,44 @@ fn settings_take_effect_at_once_and_are_kept() {
 }
 
 #[test]
+fn threads_take_one_line_and_open_with_their_number() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();
+    let height =
+        |window: &Window, id: ThreadId| window.rect("thread", |it| it.path.ends_with(&format!("/{id}")))[3];
+    let has = |window: &Window, path: String| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&path))
+    };
+    assert_eq!(height(&window, listed[0]), 30.0);
+    let asking = window.rt.state.open.unwrap();
+    assert!(has(&window, format!("/{asking}/text/top/state/symbol/glyph")));
+    let unread = titled(&window.rt.state, "Seitenleiste").id;
+    assert!(has(&window, format!("/{unread}/text/top/state/symbol/unread")));
+
+    let hold = |window: &mut Window, mods| {
+        window.rt.physical_input(PhysicalInput::Modifiers(mods));
+        window.frame();
+    };
+    hold(&mut window, Mods { cmd: true, ..Mods::default() });
+    for id in &listed {
+        assert!(has(&window, format!("/{id}/text/top/state/symbol/number")));
+    }
+    window.command('2');
+    assert_eq!(window.rt.state.open, Some(listed[1]));
+    hold(&mut window, Mods::NONE);
+    assert!(!has(&window, format!("/{}/text/top/state/symbol/number", listed[0])));
+
+    window.command(',');
+    window.settle();
+    window.click("/below/choice");
+    assert_eq!(window.rt.state.settings.below, Below::Branch);
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(height(&window, listed[0]), 50.0);
+    assert!(window.shows("ui/sidebar"));
+}
+
+#[test]
 fn shortcuts_are_changed_and_do_one_thing_each() {
     let dir = tempfile::tempdir().unwrap();
     let mut window = Window::new(|app| {
@@ -2086,9 +2132,9 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.press(Key::Enter);
         window.until(|app| app.editing.is_none() && app.actions().len() == 1);
 
-        window.command('2');
+        window.act(2);
         assert!(window.rt.state.terminals.is_empty());
-        window.command('1');
+        window.act(1);
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
     });

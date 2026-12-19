@@ -1,6 +1,7 @@
 //! Wire protocol between the Crucible daemon and its clients: frames, the handshake, messages and the
 //! data model they carry. This crate does no input or output.
 
+pub mod blob;
 pub mod frame;
 pub mod hello;
 pub mod ids;
@@ -8,6 +9,7 @@ pub mod message;
 pub mod model;
 pub mod terminal;
 
+pub use blob::Blob;
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use ids::{CommandId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};

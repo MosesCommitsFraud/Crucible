@@ -75,16 +75,16 @@ fn fake() -> OpenCode {
 async fn several_turns_share_one_process() {
     let opencode = fake();
     let mut run = open(&opencode, &spec());
-    run.session.send("hello").unwrap();
+    run.session.send("hello".into()).unwrap();
     let (_, session) = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await;
     assert_eq!(session, ProviderEvent::Session { native: "s".into() });
     assert_eq!(run.turn().await, ("hello".into(), Ended::Finished));
-    run.session.send("ask").unwrap();
+    run.session.send("ask".into()).unwrap();
     let (_, request) = run.until(|event| matches!(event, ProviderEvent::RequestOpened { .. })).await;
     let ProviderEvent::RequestOpened { native, .. } = request else { panic!("{request:?}") };
     run.session.answer(&native, &Answer::Deny { reason: String::new() }).unwrap();
     assert_eq!(run.turn().await, ("no".into(), Ended::Finished));
-    run.session.send("hang").unwrap();
+    run.session.send("hang".into()).unwrap();
     run.session.interrupt().unwrap();
     assert_eq!(run.turn().await.1, Ended::Stopped);
     run.session.kill();
@@ -94,10 +94,10 @@ async fn several_turns_share_one_process() {
 #[tokio::test]
 async fn a_session_that_cannot_go_on_says_why() {
     let mut run = open(&fake(), &spec());
-    run.session.send("crash").unwrap();
+    run.session.send("crash".into()).unwrap();
     assert_eq!(run.exit().await.unwrap(), "out of memory");
     let mut run = open(&fake(), &SessionSpec { native: Some("gone".into()), ..spec() });
-    run.session.send("hello").unwrap();
+    run.session.send("hello".into()).unwrap();
     assert_eq!(run.exit().await.unwrap(), "no such thread");
 }
 
@@ -139,7 +139,7 @@ async fn the_installed_opencode_answers() {
     let opencode = OpenCode::detect(crucible_acp::find());
     let spec = SessionSpec { workdir: folder.path().into(), ..spec() };
     let mut run = open(&opencode, &spec);
-    run.session.send("Create a file named a.txt with the word yes in it, then say done.").unwrap();
+    run.session.send("Create a file named a.txt with the word yes in it, then say done.".into()).unwrap();
     let last = |event: &ProviderEvent| {
         matches!(event, ProviderEvent::RequestOpened { .. } | ProviderEvent::TurnEnded { .. })
     };

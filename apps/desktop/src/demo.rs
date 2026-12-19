@@ -95,7 +95,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("queued", |app| {
         conversation(app, TurnState::Running);
-        let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into() };
+        let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into(), attachments: Vec::new() };
         if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
             thread.queue = vec![
                 waiting("Ergänze danach einen Eintrag im Changelog."),
@@ -439,7 +439,7 @@ fn overview(app: &mut App) {
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
         },
-        models: models.iter().map(|it| Model { id: it.to_lowercase(), name: it.to_string() }).collect(),
+        models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
     };
     let all = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
     let efforts = ["low", "medium", "high", "xhigh", "max"];
@@ -499,7 +499,7 @@ fn conversation(app: &mut App, state: TurnState) {
         parent: None,
     };
     let mut items = vec![
-        item(ItemKind::User { text: "Der Logger verliert beim Beenden die letzten Zeilen. Finde heraus, warum, und behebe es.".into() }),
+        item(ItemKind::User { text: "Der Logger verliert beim Beenden die letzten Zeilen. Finde heraus, warum, und behebe es.".into(), attachments: Vec::new() }),
         item(ItemKind::Thinking { text: "**Suche nach dem Puffer**\n\nDer Logger schreibt in einen Puffer. Wird er beim Beenden geleert?".into(), done: true }),
         item(ItemKind::Tool(tool(ToolClass::Read, "src/log/writer.rs", ""))),
         item(ItemKind::Tool(tool(ToolClass::Read, "src/main.rs", ""))),

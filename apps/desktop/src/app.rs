@@ -620,7 +620,7 @@ impl App {
             },
         };
         self.problem = None;
-        self.run(Command::Send { thread, text, delivery: Delivery::Queue });
+        self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Queue });
         self.drafts.remove(&self.open);
         self.save();
         if self.open.is_none() {
@@ -637,7 +637,7 @@ impl App {
             return;
         };
         let text = message(&comments, texts);
-        self.run(Command::Send { thread, text, delivery: Delivery::Queue });
+        self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Queue });
         self.review.set_comments(Vec::new());
         self.save();
     }
@@ -697,7 +697,7 @@ impl App {
     /// Puts a waiting message into the running turn.
     pub fn send_now(&mut self, turn: TurnId) {
         if let Some((thread, text)) = self.take_back(turn) {
-            self.run(Command::Send { thread, text, delivery: Delivery::Steer });
+            self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Steer });
         }
     }
 

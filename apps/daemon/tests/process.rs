@@ -44,7 +44,15 @@ async fn waiting_turn(
         mode: Mode::Supervised,
     };
     client.run(create).await.unwrap();
-    client.run(Command::Send { thread, text: "ask make".into(), delivery: Delivery::Queue }).await.unwrap();
+    client
+        .run(Command::Send {
+            thread,
+            text: "ask make".into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        })
+        .await
+        .unwrap();
     loop {
         if let Update::Event { event: Event::RequestOpened(_), .. } = updates.recv().await.unwrap() {
             return thread;

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crucible_agent::process::Step;
-use crucible_agent::{Ended, ProviderEvent};
+use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool,
     ToolClass, ToolState, TurnId, Usage,
@@ -76,7 +76,7 @@ impl Translator {
         Self { workdir, ..Self::default() }
     }
 
-    pub fn send(&mut self, uuid: &str, message: &str) -> String {
+    pub fn send(&mut self, uuid: &str, message: &Prompt) -> String {
         self.ends_before |= self.own.take().is_some();
         self.turn = true;
         self.interrupted = false;
@@ -85,7 +85,7 @@ impl Translator {
         protocol::user(uuid, message, false)
     }
 
-    pub fn steer(&mut self, uuid: &str, message: &str) -> String {
+    pub fn steer(&mut self, uuid: &str, message: &Prompt) -> String {
         self.steers.insert(uuid.into());
         protocol::user(uuid, message, true)
     }
@@ -455,7 +455,7 @@ fn models(response: &Value) -> Option<Vec<Model>> {
         .filter_map(|it| {
             // "default" is what no choice means.
             let id = it["value"].as_str().filter(|id| !id.is_empty() && *id != "default")?;
-            Some(Model { id: id.into(), name: it["displayName"].as_str().unwrap_or(id).into() })
+            Some(Model::new(id, it["displayName"].as_str().unwrap_or(id)))
         })
         .collect();
     (!models.is_empty()).then_some(models)

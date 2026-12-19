@@ -11,7 +11,7 @@ use crucible_proto::{
 };
 use tokio::sync::mpsc;
 
-use crate::{Ended, Events, Provider, ProviderEvent, Session, SessionSpec};
+use crate::{Ended, Events, Prompt, Provider, ProviderEvent, Session, SessionSpec};
 
 pub struct Scripted;
 
@@ -42,7 +42,7 @@ impl Provider for Scripted {
 }
 
 enum Call {
-    Send(String),
+    Send(Prompt),
     Answer(String, Answer),
     Interrupt,
     StopBackground(String),
@@ -63,11 +63,11 @@ impl Handle {
 }
 
 impl Session for Handle {
-    fn send(&mut self, text: &str) -> Result<()> {
-        self.call(Call::Send(text.into()))
+    fn send(&mut self, prompt: Prompt) -> Result<()> {
+        self.call(Call::Send(prompt))
     }
 
-    fn steer(&mut self, _: &str) -> Result<()> {
+    fn steer(&mut self, _: Prompt) -> Result<()> {
         bail!("this provider cannot steer")
     }
 
@@ -113,8 +113,11 @@ impl Actor {
         self.emit(ProviderEvent::Session { native }).await;
         let error = loop {
             match self.inbox.recv().await {
-                Some(Call::Send(text)) => {
+                Some(Call::Send(Prompt { text, images })) => {
                     self.emit(ProviderEvent::Working).await;
+                    for image in images {
+                        self.say(&format!("sees {}, {} bytes", image.media, image.data.0.len())).await;
+                    }
                     let how = match self.turn(&text).await {
                         Ok(()) => Ended::Finished,
                         Err(Cut::Ended(how)) => how,

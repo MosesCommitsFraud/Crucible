@@ -63,7 +63,12 @@ impl App {
     }
 
     async fn send(&self, text: &str) {
-        let command = Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue };
+        let command = Command::Send {
+            thread: self.thread,
+            text: text.into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        };
         soon(self.client.run(command)).await.unwrap();
     }
 
@@ -611,7 +616,7 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
         for item in items {
             match &item.kind {
                 ItemKind::Text { text } => heard.push_str(text),
-                ItemKind::User { text } => said.push(text.as_str()),
+                ItemKind::User { text, .. } => said.push(text.as_str()),
                 _ => {}
             }
         }
@@ -933,5 +938,47 @@ async fn a_slow_window_starts_again_from_the_screen() {
     assert!(shown.starts() > 1);
     // Nothing is left behind that the control channel would have to wait for.
     soon(app.client.call(Call::Status)).await.unwrap();
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn agents_see_the_images_of_a_message() {
+    const DOT: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let attach = |data| app.client.call(Call::Attach { name: "dot.png".into(), data });
+    let Err(ClientError::Refused(failure)) = soon(attach(Blob(b"text".to_vec()))).await else { panic!() };
+    assert_eq!(failure.reason, Some(Reason::NoImage));
+    let dot: Blob = serde_json::from_value(DOT.into()).unwrap();
+    let size = dot.0.len();
+    let Reply::Attached { attachment } = soon(attach(dot)).await.unwrap() else { panic!() };
+    assert!(attachment.image && attachment.name == "dot.png");
+
+    let thread = app.thread;
+    let send = |attachments| Command::Send {
+        thread,
+        text: "say done".into(),
+        attachments,
+        delivery: Delivery::Queue,
+    };
+    soon(app.client.run(send(vec![attachment.clone()]))).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    let heard = |wanted: &str| {
+        items.iter().any(|it| matches!(&it.kind, ItemKind::Text { text } if text.contains(wanted)))
+    };
+    assert!(heard(&format!("sees image/png, {size} bytes")) && heard("done"), "{items:?}");
+    let had = |it: &Item| matches!(&it.kind, ItemKind::User { attachments, .. } if *attachments == [attachment.clone()]);
+    assert!(items.iter().any(had));
+
+    // One that is gone does not just go missing.
+    std::fs::remove_file(&attachment.path).unwrap();
+    soon(app.client.run(send(vec![attachment]))).await.unwrap();
+    app.turn(TurnState::Interrupted).await;
+    let error = app.conversation().await.turns.last().unwrap().error.clone().unwrap();
+    // What the system says about it follows.
+    assert!(error.starts_with("the image dot.png is gone"), "{error}");
     daemon.stop().await;
 }

@@ -7,19 +7,20 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
-    Turn, TurnId,
+    Attachment, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured,
+    Outgoing, ProjectId, Reason, Reply, Repository, Section, Span, TerminalPlace, ThreadId, ThreadState,
+    Tidied, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 
 use crate::Providers;
+use crate::attachments::Attachments;
 use crate::expiry::{PREFIX, Tidying};
 use crate::storage::{Owners, refused, remember};
 
@@ -105,6 +106,7 @@ enum Message {
         thread: ThreadId,
         turn: TurnId,
         text: String,
+        attachments: Vec<Attachment>,
         result: Result<()>,
     },
     /// Time to look for sessions nobody needs at the moment.
@@ -389,6 +391,7 @@ struct Worker {
     started: Time,
     /// The folder for the threads' own worktrees.
     worktrees: PathBuf,
+    attachments: Attachments,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
@@ -420,6 +423,7 @@ pub fn start(
     store: Store,
     providers: Providers,
     worktrees: PathBuf,
+    attachments: Attachments,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
@@ -434,6 +438,7 @@ pub fn start(
         inbox: sender.clone(),
         started: now(),
         worktrees,
+        attachments,
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
@@ -549,7 +554,17 @@ impl Worker {
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
-            Message::Placed { thread, turn, text, result } => self.placed(thread, turn, &text, result),
+            Message::Placed { thread, turn, text, attachments, result } => {
+                // The user may have stopped the turn meanwhile.
+                if self.preparing.get(&thread) != Some(&turn) {
+                    return;
+                }
+                self.preparing.remove(&thread);
+                match result {
+                    Ok(()) => self.deliver(thread, &text, &attachments),
+                    Err(error) => self.check(thread, Err(error)),
+                }
+            }
             Message::Round => {
                 self.rest();
                 self.settle();
@@ -675,14 +690,14 @@ impl Worker {
 
     fn carry_out(&mut self, effect: Effect) {
         let (thread, result) = match effect {
-            Effect::Deliver { thread, turn, text } => {
+            Effect::Deliver { thread, turn, text, attachments } => {
                 let worktree = self.missing_worktree(thread);
                 let Some(folder) = self.state.threads.get(&thread).map(|it| PathBuf::from(&it.workdir))
                 else {
                     return;
                 };
                 if worktree.is_none() && !crucible_git::in_repository(&folder) {
-                    return self.deliver(thread, &text);
+                    return self.deliver(thread, &text, &attachments);
                 }
                 let keeping = self.keeping.entry(thread).or_default().clone();
                 self.preparing.insert(thread, turn);
@@ -699,11 +714,14 @@ impl Worker {
                         let _last = keeping.lock().await;
                         keep(&folder, &checkpoint(thread, turn, "start")).await;
                     }
-                    let _ = inbox.send(Message::Placed { thread, turn, text, result }).await;
+                    let _ = inbox.send(Message::Placed { thread, turn, text, attachments, result }).await;
                 });
                 return;
             }
-            Effect::Steer { thread, text } => (thread, self.existing(thread, |session| session.steer(&text))),
+            Effect::Steer { thread, text, attachments } => {
+                let prompt = Prompt::new(&text, &attachments);
+                (thread, prompt.and_then(|it| self.existing(thread, |session| session.steer(it))))
+            }
             Effect::Answer { thread, native, answer } => {
                 (thread, self.existing(thread, |session| session.answer(&native, &answer)))
             }
@@ -772,11 +790,16 @@ impl Worker {
         users.into_iter().try_for_each(|thread| self.step(None, Input::Restored { thread }).map(drop))
     }
 
-    fn deliver(&mut self, thread: ThreadId, text: &str) {
+    fn deliver(&mut self, thread: ThreadId, text: &str, attachments: &[Attachment]) {
         let restored = self.state.threads.get(&thread).is_some_and(|it| it.restored);
         // At the end, since a message may begin with a command of the provider.
-        let text = if restored { format!("{text}\n\n{RESTORED}") } else { text.to_owned() };
-        let result = self.session(thread).and_then(|session| session.send(&text));
+        let prompt = Prompt::new(text, attachments).map(|mut it| {
+            if restored {
+                it.text = format!("{}\n\n{RESTORED}", it.text);
+            }
+            it
+        });
+        let result = prompt.and_then(|it| self.session(thread)?.send(it));
         self.check(thread, result);
     }
 
@@ -832,18 +855,6 @@ impl Worker {
         Ok((worktree, held, keeping))
     }
 
-    fn placed(&mut self, thread: ThreadId, turn: TurnId, text: &str, result: Result<()>) {
-        // The user may have stopped the turn meanwhile.
-        if self.preparing.get(&thread) != Some(&turn) {
-            return;
-        }
-        self.preparing.remove(&thread);
-        match result {
-            Ok(()) => self.deliver(thread, text),
-            Err(error) => self.check(thread, Err(error)),
-        }
-    }
-
     fn existing(
         &mut self,
         thread: ThreadId,
@@ -876,6 +887,13 @@ impl Worker {
         self.tidied = Some(Instant::now());
         let tidying = Tidying::new(&self.state).run(now() / 1000, self.placing.clone());
         let engine = Engine { inbox: self.inbox.clone() };
+        let used = self.store.attachments().map_err(anyhow::Error::from);
+        let attachments = used.and_then(|it| self.attachments.tidy(&it));
+        match attachments {
+            Ok(0) => {}
+            Ok(count) => log::info!("removed {count} old images"),
+            Err(error) => log::warn!("old images stay: {error:#}"),
+        }
         tokio::spawn(async move {
             tidying.await;
             engine.clean_unused().await;

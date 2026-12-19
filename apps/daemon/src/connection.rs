@@ -17,6 +17,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
+use crate::attachments::Attachments;
 use crate::engine::{Engine, Subscription};
 use crate::logfile;
 use crate::terminals::{Terminals, View};
@@ -43,13 +44,15 @@ pub async fn serve(
     stream: Server,
     engine: Engine,
     terminals: Terminals,
+    attachments: Attachments,
     log: PathBuf,
 ) -> Result<(), ConnectionError> {
     let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
     let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
-    let reading = read(reader, &engine, &terminals, agreed.capabilities.contains(TERMINALS), &log, outgoing);
+    let lists = agreed.capabilities.contains(TERMINALS);
+    let reading = read(reader, &engine, &terminals, lists, &attachments, &log, outgoing);
     let writing = write(writer, queue);
     tokio::pin!(writing);
     let end = tokio::select! {
@@ -80,6 +83,7 @@ async fn read(
     engine: &Engine,
     terminals: &Terminals,
     wants_terminals: bool,
+    attachments: &Attachments,
     log: &Path,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
@@ -134,6 +138,11 @@ async fn read(
             Call::Commit { thread, message: text } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.commit(thread, &text).await });
+                continue;
+            }
+            Call::Attach { name, data } => {
+                let attachments = attachments.clone();
+                later(message.id, &outgoing, async move { attachments.keep(name, data.0).await });
                 continue;
             }
             Call::Storage => {

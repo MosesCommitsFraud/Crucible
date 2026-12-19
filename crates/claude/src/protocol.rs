@@ -1,6 +1,7 @@
 //! The lines written to Claude Code. What it writes is read field by field in `translate`, because new
 //! versions add kinds and fields.
 
+use crucible_agent::Prompt;
 use serde_json::{Value, json};
 
 fn line(value: &Value) -> String {
@@ -9,12 +10,18 @@ fn line(value: &Value) -> String {
 
 /// `uuid` comes back when Claude takes the message. A steering message is taken at the next pause of the
 /// running turn.
-pub fn user(uuid: &str, text: &str, steer: bool) -> String {
+pub fn user(uuid: &str, prompt: &Prompt, steer: bool) -> String {
+    let images = prompt.images.iter().map(|it| {
+        let source = json!({ "type": "base64", "media_type": it.media, "data": it.data });
+        json!({ "type": "image", "source": source })
+    });
+    let words = (!prompt.text.is_empty()).then(|| json!({ "type": "text", "text": prompt.text }));
+    let content: Vec<Value> = images.chain(words).collect();
     let mut message = json!({
         "type": "user",
         "uuid": uuid,
         "session_id": "",
-        "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        "message": { "role": "user", "content": content },
         "parent_tool_use_id": null,
     });
     if steer {

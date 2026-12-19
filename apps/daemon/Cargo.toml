@@ -21,11 +21,13 @@ crucible-proto.workspace = true
 crucible-pty.workspace = true
 crucible-store.workspace = true
 crucible-term.workspace = true
+image.workspace = true
 log.workspace = true
 serde.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

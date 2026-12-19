@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use crucible_agent::SessionSpec;
 use crucible_agent::process::{Dialect, Step};
+use crucible_agent::{Prompt, SessionSpec};
 use crucible_proto::{Answer, Mode};
 use tokio::process::Command;
 use uuid::Uuid;
@@ -76,12 +76,12 @@ impl Dialect for Translator {
         vec![protocol::control(INITIALIZE, "initialize")]
     }
 
-    fn send(&mut self, text: &str) -> Vec<String> {
-        vec![Translator::send(self, &id(), text)]
+    fn send(&mut self, prompt: Prompt) -> Vec<String> {
+        vec![Translator::send(self, &id(), &prompt)]
     }
 
-    fn steer(&mut self, text: &str) -> Vec<String> {
-        vec![Translator::steer(self, &id(), text)]
+    fn steer(&mut self, prompt: Prompt) -> Vec<String> {
+        vec![Translator::steer(self, &id(), &prompt)]
     }
 
     fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String> {

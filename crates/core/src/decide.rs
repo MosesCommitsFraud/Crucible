@@ -1,8 +1,9 @@
 //! Decides what an input changes. Nothing here reads a clock, a file or a process.
 
 use crucible_proto::{
-    Answer, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project, Queued, Reason,
-    Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
+    Answer, Attachment, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project,
+    Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState,
+    Usage,
 };
 
 use serde::{Deserialize, Serialize};
@@ -50,11 +51,15 @@ pub enum Effect {
         thread: ThreadId,
         turn: TurnId,
         text: String,
+        #[serde(default)]
+        attachments: Vec<Attachment>,
     },
     /// Add a message to the running turn.
     Steer {
         thread: ThreadId,
         text: String,
+        #[serde(default)]
+        attachments: Vec<Attachment>,
     },
     Answer {
         thread: ThreadId,
@@ -90,6 +95,9 @@ impl Decision {
         Self { events: vec![event], effects: Vec::new() }
     }
 }
+
+/// What the user wrote and attached.
+type Message = (String, Vec<Attachment>);
 
 type Decided = Result<Decision, Failure>;
 
@@ -222,7 +230,9 @@ impl State {
                     updated: context.now,
                 })))
             }
-            Command::Send { thread, text, delivery } => self.send(context, thread, text, delivery),
+            Command::Send { thread, text, attachments, delivery } => {
+                self.send(context, thread, (text, attachments), delivery)
+            }
             Command::Unqueue { thread, turn } => {
                 self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
             }
@@ -296,9 +306,9 @@ impl State {
         self.projects.get(&id).ok_or_else(|| Failure::from(Reason::NoProject))
     }
 
-    fn send(&self, context: Context, id: ThreadId, text: String, delivery: Delivery) -> Decided {
+    fn send(&self, context: Context, id: ThreadId, message: Message, delivery: Delivery) -> Decided {
         let thread = self.thread(id)?;
-        if text.trim().is_empty() {
+        if message.0.trim().is_empty() && message.1.is_empty() {
             return Err(invalid("the message is empty"));
         }
         if let Some(project) = thread.project
@@ -308,19 +318,21 @@ impl State {
         }
         let Some(turn) = self.active_turn(id) else {
             let mut decision = Decision::default();
-            start_turn(&mut decision, context.now, thread.clone(), TurnId::new(), text);
+            start_turn(&mut decision, context.now, thread.clone(), TurnId::new(), message);
             return Ok(decision);
         };
         // A turn that starts has no agent yet who could be told something.
         let listens = matches!(turn.state, TurnState::Running | TurnState::Waiting);
         if delivery == Delivery::Steer && context.steer && listens {
-            let item = said(id, turn.id, text.clone());
+            let item = said(id, turn.id, message.clone());
+            let (text, attachments) = message;
             return Ok(Decision {
                 events: vec![Event::Item(item)],
-                effects: vec![Effect::Steer { thread: id, text }],
+                effects: vec![Effect::Steer { thread: id, text, attachments }],
             });
         }
-        self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text }))
+        let (text, attachments) = message;
+        self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text, attachments }))
     }
 
     fn answer(&self, request: &Request, answer: Answer) -> Decided {
@@ -489,7 +501,7 @@ impl State {
         thread.updated = now;
         if state == TurnState::Finished && !thread.queue.is_empty() {
             let next = thread.queue.remove(0);
-            start_turn(decision, now, thread, next.turn, next.text);
+            start_turn(decision, now, thread, next.turn, (next.text, next.attachments));
         } else {
             decision.events.push(Event::Thread(thread));
         }
@@ -507,18 +519,21 @@ fn running(decision: &mut Decision, turn: Option<&Turn>) {
     }
 }
 
-fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: TurnId, text: String) {
+fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: TurnId, message: Message) {
     let id = thread.id;
     if thread.title.is_empty() {
-        thread.title = title(&text);
+        // An image alone has only its name.
+        let first = message.1.first().map_or("", |it| &it.name);
+        thread.title = title(if message.0.trim().is_empty() { first } else { &message.0 });
     }
     thread.state = ThreadState::Active;
     thread.snoozed_until = None;
     thread.updated = now;
     decision.events.push(Event::Thread(thread));
     decision.events.push(Event::Turn(new_turn(id, turn, now)));
-    decision.events.push(Event::Item(said(id, turn, text.clone())));
-    decision.effects.push(Effect::Deliver { thread: id, turn, text });
+    decision.events.push(Event::Item(said(id, turn, message.clone())));
+    let (text, attachments) = message;
+    decision.effects.push(Effect::Deliver { thread: id, turn, text, attachments });
 }
 
 fn new_turn(thread: ThreadId, id: TurnId, now: Time) -> Turn {
@@ -544,8 +559,9 @@ fn outcome(turn: &Turn, how: Ended) -> (TurnState, Option<String>) {
     }
 }
 
-fn said(thread: ThreadId, turn: TurnId, text: String) -> Item {
-    Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind: ItemKind::User { text } }
+fn said(thread: ThreadId, turn: TurnId, (text, attachments): Message) -> Item {
+    let kind = ItemKind::User { text, attachments };
+    Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind }
 }
 
 /// The first line of a message, cut at a word.

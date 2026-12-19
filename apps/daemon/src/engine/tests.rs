@@ -36,12 +36,12 @@ impl Provider for Watched {
 }
 
 impl Session for Watch {
-    fn send(&mut self, text: &str) -> Result<()> {
-        self.session.send(text)
+    fn send(&mut self, prompt: Prompt) -> Result<()> {
+        self.session.send(prompt)
     }
 
-    fn steer(&mut self, text: &str) -> Result<()> {
-        self.session.steer(text)
+    fn steer(&mut self, prompt: Prompt) -> Result<()> {
+        self.session.steer(prompt)
     }
 
     fn answer(&mut self, native: &str, answer: &Answer) -> Result<()> {
@@ -63,7 +63,8 @@ impl Session for Watch {
 }
 
 async fn send(engine: &Engine, thread: ThreadId, text: &str) {
-    let command = Command::Send { thread, text: text.into(), delivery: Delivery::Queue };
+    let command =
+        Command::Send { thread, text: text.into(), attachments: Vec::new(), delivery: Delivery::Queue };
     engine.run(CommandId::new(), command).await.unwrap();
     // Time stands still in this test, unless everything waits for it.
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -75,7 +76,8 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     let provider = Arc::new(Watched::default());
     let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
     let store = Store::in_memory().unwrap();
-    let (engine, stopped) = start(store, providers, dir.path().join("trees")).unwrap();
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let (engine, stopped) = start(store, providers, dir.path().join("trees"), attachments).unwrap();
     let thread = ThreadId::new();
     let create = Command::CreateThread {
         id: thread,

@@ -2,6 +2,7 @@
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
 pub mod process;
+pub mod prompt;
 pub mod scripted;
 
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
 use crucible_proto::{Account, Answer, Mode};
+pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
 /// Where a session reports. Bounded, so a fast provider waits for the daemon.
@@ -45,9 +47,9 @@ pub trait Provider: Send + Sync {
 
 /// A running session. Calls only hand something over; what comes of it arrives as events.
 pub trait Session: Send {
-    fn send(&mut self, text: &str) -> Result<()>;
+    fn send(&mut self, prompt: Prompt) -> Result<()>;
     /// Adds to the running turn. Only called if the account can steer.
-    fn steer(&mut self, text: &str) -> Result<()>;
+    fn steer(&mut self, prompt: Prompt) -> Result<()>;
     /// Answers the request with the provider's id `native`.
     fn answer(&mut self, native: &str, answer: &Answer) -> Result<()>;
     fn interrupt(&mut self) -> Result<()>;

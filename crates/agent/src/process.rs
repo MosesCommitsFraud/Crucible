@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, anyhow};
 use crucible_proto::{Account, Answer, Model};
+
+use crate::Prompt;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
@@ -53,8 +55,8 @@ pub struct Step {
 pub trait Dialect: Send + 'static {
     /// What to say first.
     fn start(&mut self) -> Vec<String>;
-    fn send(&mut self, text: &str) -> Vec<String>;
-    fn steer(&mut self, text: &str) -> Vec<String>;
+    fn send(&mut self, prompt: Prompt) -> Vec<String>;
+    fn steer(&mut self, prompt: Prompt) -> Vec<String>;
     /// Nothing if the request was withdrawn.
     fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String>;
     fn interrupt(&mut self) -> Vec<String>;
@@ -105,8 +107,8 @@ pub fn ask(program: &Path, arguments: &[&str]) -> Option<String> {
 }
 
 enum Call {
-    Send(String),
-    Steer(String),
+    Send(Prompt),
+    Steer(Prompt),
     Answer(String, Answer),
     Interrupt,
     StopBackground(String),
@@ -126,12 +128,12 @@ impl Handle {
 }
 
 impl Session for Handle {
-    fn send(&mut self, text: &str) -> Result<()> {
-        self.call(Call::Send(text.into()))
+    fn send(&mut self, prompt: Prompt) -> Result<()> {
+        self.call(Call::Send(prompt))
     }
 
-    fn steer(&mut self, text: &str) -> Result<()> {
-        self.call(Call::Steer(text.into()))
+    fn steer(&mut self, prompt: Prompt) -> Result<()> {
+        self.call(Call::Steer(prompt))
     }
 
     fn answer(&mut self, native: &str, answer: &Answer) -> Result<()> {
@@ -214,8 +216,8 @@ async fn run(
         tokio::select! {
             call = inbox.recv(), if !killed => {
                 match call {
-                    Some(Call::Send(text)) => write(dialect.send(&text)),
-                    Some(Call::Steer(text)) => write(dialect.steer(&text)),
+                    Some(Call::Send(prompt)) => write(dialect.send(prompt)),
+                    Some(Call::Steer(prompt)) => write(dialect.steer(prompt)),
                     Some(Call::Answer(native, answer)) => write(dialect.answer(&native, &answer)),
                     Some(Call::Interrupt) => write(dialect.interrupt()),
                     Some(Call::StopBackground(id)) => write(dialect.stop_background(&id)),

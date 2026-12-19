@@ -1,11 +1,12 @@
 //! Crucible's state in SQLite. One process writes; a decision's events, records, receipt and effects are
 //! stored in one transaction, so after a crash all of it is there or none of it.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crucible_core::{Decision, Effect, State};
 use crucible_proto::{
-    Command, CommandId, Conversation, Event, Item, ItemKind, Overview, ThreadId, Time, Turn,
+    Command, CommandId, Conversation, Event, Item, ItemKind, Overview, Thread, ThreadId, Time, Turn,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
@@ -185,6 +186,19 @@ impl Store {
         let turns: Vec<Turn> =
             self.of_thread("SELECT data FROM turns WHERE thread = ?1 ORDER BY position", thread)?;
         Ok(Conversation { seq: self.last_seq()?, turns, items: self.items(thread)? })
+    }
+
+    /// Where everything is that a message has, sent or waiting.
+    pub fn attachments(&self) -> Result<HashSet<String>> {
+        let items: Vec<Item> = self.all("SELECT data FROM items WHERE data LIKE '%\"attachments\":[%'")?;
+        let threads: Vec<Thread> =
+            self.all("SELECT data FROM threads WHERE data LIKE '%\"attachments\":[%'")?;
+        let sent = items.into_iter().filter_map(|it| match it.kind {
+            ItemKind::User { attachments, .. } => Some(attachments),
+            _ => None,
+        });
+        let waiting = threads.into_iter().flat_map(|it| it.queue).map(|it| it.attachments);
+        Ok(sent.chain(waiting).flatten().map(|it| it.path).collect())
     }
 
     fn items(&self, thread: ThreadId) -> Result<Vec<Item>> {

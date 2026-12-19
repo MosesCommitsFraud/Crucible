@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository, Section,
-    Span, Terminal, TerminalPlace,
+    Account, Attachment, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview,
+    Repository, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -124,6 +125,11 @@ pub enum Call {
     UnwatchTerminal {
         channel: u32,
     },
+    /// Keeps an image, so that a message can have it.
+    Attach {
+        name: String,
+        data: Blob,
+    },
     Status,
     Logs {
         lines: u32,
@@ -203,6 +209,9 @@ pub enum Reply {
     Storage(Measured),
     Cleaned {
         bytes: u64,
+    },
+    Attached {
+        attachment: Attachment,
     },
     /// Nothing more to say.
     Done,
@@ -285,6 +294,7 @@ reasons! {
     Mounted Conflict "another drive is mounted in it",
     Tracked Conflict "contains tracked files",
     Changed Conflict "its packages were changed",
+    NoImage Invalid "this is not an image that agents can see",
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
 }

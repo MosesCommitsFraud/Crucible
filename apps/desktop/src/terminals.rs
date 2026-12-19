@@ -1,23 +1,35 @@
 //! The terminals of the open thread and of its project.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, icon_button};
 use crucible_proto::{Terminal, TerminalId, TerminalPlace};
-use crucible_terminal::Pane;
-use rune::{El, Ime, Tx};
+use crucible_terminal::{Access, Pane, SCREEN};
+use crucible_theme::{font, icons, size};
+use rune::{El, Ime, Tx, col, row, spacer, text};
+use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::link::News;
 use crate::tabs::Tab;
 
-pub const SCREEN: &str = "screen";
+const UPPER: &str = "terminal";
+const LOWER: &str = "below";
+/// Neither of two terminals is less high than this.
+const HALF_MIN: f32 = 90.0;
 /// Until the first one was drawn.
 const ROOM: (u16, u16) = (80, 24);
 
-const TERMINAL: crucible_terminal::Access<App> = crucible_terminal::Access {
+const TERMINAL: Access<App> = Access {
+    key: UPPER,
     read: |app| app.pane.as_ref().map(|it| &it.1),
     write: |app| app.pane.as_mut().map(|it| &mut it.1),
     quote: |app, words, tx| app.quote("", &words, tx),
     follow: App::follow_link,
+};
+const BELOW: Access<App> = Access {
+    key: LOWER,
+    read: |app| app.below.as_ref().map(|it| &it.1),
+    write: |app| app.below.as_mut().map(|it| &mut it.1),
+    ..TERMINAL
 };
 
 impl App {
@@ -34,6 +46,16 @@ impl App {
         within(self.project_place()).chain(within(self.open.map(|thread| TerminalPlace::Thread { thread })))
     }
 
+    /// Those that have a tab: all but the lower ones of two.
+    pub fn tab_terminals(&self) -> impl DoubleEndedIterator<Item = &Terminal> {
+        self.own_terminals().filter(|it| !self.halves.values().any(|lower| *lower == it.id))
+    }
+
+    /// The terminals that are shown, the upper one first.
+    pub fn panes(&mut self) -> impl Iterator<Item = &mut (TerminalId, Pane)> {
+        self.pane.iter_mut().chain(&mut self.below)
+    }
+
     pub fn shown_terminal(&self) -> Option<&Terminal> {
         let Tab::Terminal(id) = self.tab else { return None };
         self.own_terminals().find(|it| self.reviewing && it.id == id)
@@ -41,14 +63,20 @@ impl App {
 
     pub fn terminals_changed(&mut self, terminals: Vec<Terminal>) {
         // Where the closed one was.
-        let place = self.own_terminals().position(|it| Tab::Terminal(it.id) == self.tab);
+        let place = self.tab_terminals().position(|it| Tab::Terminal(it.id) == self.tab);
         self.terminals = terminals;
-        if self.opening.is_some_and(|it| Tab::Terminal(it) == self.tab) && self.shown_terminal().is_none() {
+        let known = |id: &TerminalId| self.terminals.iter().any(|it| it.id == *id);
+        self.opening = self.opening.filter(|it| !known(it));
+        let left = if let Tab::Terminal(id) = self.tab { self.halves.get(&id).copied() } else { None };
+        self.halves.retain(|upper, lower| known(upper) && (known(lower) || self.opening == Some(*lower)));
+        if self.opening.is_some_and(|it| Tab::Terminal(it) == self.tab) {
             return;
         }
-        self.opening = None;
         if let Some(place) = place.filter(|_| self.shown_terminal().is_none()) {
-            let near = self.own_terminals().nth(place.saturating_sub(1)).map(|it| it.id);
+            // The other half of the tab stays where it was.
+            let left = left.filter(|it| self.own_terminals().any(|known| known.id == *it));
+            let near = || self.tab_terminals().nth(place.saturating_sub(1)).map(|it| it.id);
+            let near = left.or_else(near);
             return self.turn_to(near.map_or(Tab::Changes, Tab::Terminal));
         }
         self.look_at_terminal();
@@ -56,26 +84,36 @@ impl App {
 
     pub fn terminal_failed(&mut self, id: TerminalId) {
         self.opening = self.opening.filter(|it| *it != id);
+        self.halves.retain(|_, lower| *lower != id);
         if self.tab == Tab::Terminal(id) {
-            let last = self.own_terminals().next_back().map(|it| it.id);
+            let last = self.tab_terminals().next_back().map(|it| it.id);
             self.turn_to(last.map_or(Tab::Changes, Tab::Terminal));
         }
     }
 
-    /// Follows the terminal that is shown, and only that one.
+    fn lower_terminal(&self) -> Option<&Terminal> {
+        let lower = self.halves.get(&self.shown_terminal()?.id)?;
+        self.own_terminals().find(|it| it.id == *lower)
+    }
+
+    /// Follows the terminals that are shown, and only those.
     pub fn look_at_terminal(&mut self) {
         let shown = self.shown_terminal().map(|it| it.id);
-        if self.pane.as_ref().map(|it| it.0) == shown {
-            return;
-        }
-        self.pane = shown.map(|id| {
+        let below = self.lower_terminal().map(|it| it.id);
+        let mut known: Vec<_> = self.pane.take().into_iter().chain(self.below.take()).collect();
+        let mut follow = |id: TerminalId| {
+            if let Some(at) = known.iter().position(|it| it.0 == id) {
+                return known.swap_remove(at);
+            }
             let pane = Pane::default();
             if let Some(link) = &self.link {
                 let report = link.report();
                 link.watch(id, pane.sink(move || report(News::Drawn)));
             }
             (id, pane)
-        });
+        };
+        let (shown, below) = (shown.map(&mut follow), below.map(&mut follow));
+        (self.pane, self.below) = (shown, below);
     }
 
     /// Runs the program with this id in the thread's folder, or the user's own shell.
@@ -94,6 +132,31 @@ impl App {
         self.show_tab(Tab::Terminal(id), tx);
     }
 
+    /// Whether there is room for another one in this tab.
+    pub fn can_split(&self) -> bool {
+        self.link.is_some() && self.shown_terminal().is_some_and(|it| !self.halves.contains_key(&it.id))
+    }
+
+    /// Opens another one in the same folder, below the one that is shown.
+    pub fn split_terminal(&mut self, tx: &mut Tx) {
+        let Some((upper, place)) = self.shown_terminal().map(|it| (it.id, it.place)) else { return };
+        let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
+        let id = TerminalId::new();
+        let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
+        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None);
+        self.halves.insert(upper, id);
+        self.opening = Some(id);
+        tx.focus_when_shown_in(LOWER, SCREEN, false);
+    }
+
+    /// Looks for something in the terminal that has the keyboard, or else in the upper one.
+    pub fn find_in_terminal(&mut self, tx: &mut Tx) {
+        let lower = self.below.as_mut().filter(|it| it.1.is_focused()).map(|it| (it, LOWER));
+        if let Some(((_, pane), key)) = lower.or(self.pane.as_mut().map(|it| (it, UPPER))) {
+            pane.find(key, tx);
+        }
+    }
+
     pub fn close_terminal(&self, id: TerminalId) {
         if let Some(link) = &self.link {
             link.close_terminal(id);
@@ -106,7 +169,7 @@ impl App {
             self.close_beside();
             return;
         }
-        let known = self.own_terminals().next_back().map(|it| it.id);
+        let known = self.tab_terminals().next_back().map(|it| it.id);
         match known {
             Some(id) => self.show_tab(Tab::Terminal(id), tx),
             None => self.open_terminal(None, tx),
@@ -115,7 +178,7 @@ impl App {
 
     /// What an input method writes, if a terminal has the keyboard.
     pub fn compose(&mut self, ime: &Ime, _: &mut Tx) -> bool {
-        let Some((_, pane)) = self.pane.as_mut().filter(|it| it.1.is_focused()) else { return false };
+        let Some((_, pane)) = self.panes().find(|it| it.1.is_focused()) else { return false };
         match ime {
             Ime::Commit(words) => pane.write(words),
             Ime::Preedit(words, ..) => pane.compose(words),
@@ -139,8 +202,38 @@ impl App {
     }
 }
 
-/// The terminal that is shown, below the tabs.
+/// The terminals that are shown, below the tabs.
 pub fn terminal(app: &App, look: &Look) -> El {
-    let ended = app.shown_terminal().filter(|it| it.ended).map(|it| it.code);
-    crucible_terminal::terminal(app, look, TERMINAL, ended)
+    let ended = |it: Option<&Terminal>| it.filter(|it| it.ended).map(|it| it.code);
+    let upper = crucible_terminal::terminal(app, look, TERMINAL, ended(app.shown_terminal()));
+    let Some(known) = app.lower_terminal() else { return upper };
+    let (id, texts) = (known.id, look.texts);
+    let name = if known.title.is_empty() { texts.terminal } else { &known.title };
+    let head = row()
+        .key("head")
+        .w_full()
+        .pl(18.0)
+        .pr(8.0)
+        .pt(4.0)
+        .gap(8.0)
+        .center_y()
+        .min_h(size::ROW)
+        .child(text(name.to_owned()).font(font::UI).color(look.theme.muted).truncate())
+        .child(spacer())
+        .child(
+            icon_button(look, &icons::X, texts.close)
+                .key("close")
+                .on_press(move |app: &mut App| app.close_terminal(id)),
+        );
+    let lower = crucible_terminal::terminal(app, look, BELOW, ended(Some(known)));
+    let lower = col().key("lower").w_full().h_full().child(head).child(lower);
+    let both = SplitPane::vertical(app.half, upper.h_full(), lower)
+        .key("halves")
+        .min_sizes(HALF_MIN, HALF_MIN)
+        .divider_color(look.theme.line)
+        .label(texts.resize)
+        .on_change(|app: &mut App, ratio| app.half = ratio)
+        .on_double_press(|app: &mut App| app.half = 0.5)
+        .build(&look.theme.kit);
+    col().key("both").w_full().grow(1.0).min_h(0.0).child(both)
 }

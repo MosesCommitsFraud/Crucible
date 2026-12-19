@@ -1217,6 +1217,52 @@ fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
 }
 
 #[test]
+fn two_terminals_share_a_tab() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        window.command('j');
+        window.until(|app| app.pane.as_ref().is_some_and(|it| it.1.room().is_some()));
+        window.settle();
+        let room = |window: &Window| window.rt.state.pane.as_ref().unwrap().1.room().unwrap();
+        let (columns, rows) = room(&window);
+        window.click("/new-terminal-trigger");
+        window.settle();
+        window.click("/split");
+        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.room().is_some()));
+        window.settle();
+        assert!(room(&window).0 == columns && room(&window).1 < rows);
+        assert!(!window.rt.state.can_split());
+        let tabs = |window: &Window| window.rt.state.tab_terminals().count();
+        assert_eq!((tabs(&window), window.rt.state.terminals.len()), (1, 2));
+
+        // The new one has the keyboard, and the other one its own output.
+        window.press(Key::Text("echo lower".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.text().contains("\nlower\n")));
+        assert!(!on_screen(&window.rt.state, "lower"));
+
+        // Both are still there after something else was shown.
+        window.command('d');
+        assert!(window.rt.state.pane.is_none() && window.rt.state.below.is_none());
+        window.command('j');
+        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.text().contains("\nlower\n")));
+
+        // If the upper one ends, the lower one takes its place.
+        window.settle();
+        window.click("/terminal/screen");
+        window.press(Key::Text("exit".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.terminals.len() == 1);
+        assert!(window.rt.state.below.is_none() && window.rt.state.can_split());
+        window.until(|app| on_screen(app, "\nlower\n"));
+        assert_eq!(tabs(&window), 1);
+    });
+}
+
+#[test]
 fn a_terminal_of_the_project_is_there_in_all_of_its_threads() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

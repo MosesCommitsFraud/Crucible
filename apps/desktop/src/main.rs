@@ -55,7 +55,7 @@ fn window() -> Window<App> {
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
     let window = Window::new(spec).on_ime(App::compose).on_modifiers(|app, mods, _| {
-        if let Some((_, pane)) = &mut app.pane {
+        for (_, pane) in app.panes() {
             pane.link_with(mods.cmd);
         }
     });
@@ -72,6 +72,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.sidebar = !app.sidebar;
     } else if key.is_command('n') {
         app.new_thread(None);
+    } else if key.is_command('d') && key.mods.shift && app.can_split() {
+        app.split_terminal(tx);
     } else if key.is_command('d') && app.open.is_some() {
         app.toggle_changes();
     } else if key.is_command('j') && app.open.is_some() {

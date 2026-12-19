@@ -986,6 +986,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         // Going back shows what it undoes, and can itself be undone.
         let tree = Path::new(&thread.workdir);
         std::fs::write(tree.join("idea"), "one").unwrap();
+        window.click("/keep");
+        window.until(|app| app.thread().is_some_and(|it| it.kept.len() == 1));
+        window.click("/keep");
+        window.until(|app| app.thread().is_some_and(|it| it.kept.is_empty()));
         window.click("/go-back");
         window.until(|app| app.going_back.is_some());
         assert!(window.shows("idea") && tree.join("idea").exists());

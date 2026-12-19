@@ -86,6 +86,8 @@ texts! {
     cancel: "Abbrechen", "Cancel";
     restore: "Dateien auf den Stand vor dieser Nachricht zurücksetzen", "Bring the files back to before this message";
     restore_detail: "Das hier hat sich seitdem geändert und wird zurückgenommen, auch was du selbst geändert hast. Commits bleiben. Der Agent erfährt es mit deiner nächsten Nachricht.", "This has changed since then and will be undone, also what you changed yourself. Commits stay. The agent hears of it with your next message.";
+    keep_files: "Stand vor dieser Nachricht behalten", "Keep the files from before this message";
+    forget_files: "Stand nicht länger behalten", "No longer keep these files";
     restore_nothing: "Seitdem hat sich nichts geändert.", "Nothing has changed since then.";
     restore_yes: "Zurücksetzen", "Bring back";
     restored: "Dateien zurückgesetzt", "Files brought back";
@@ -390,6 +392,7 @@ texts! {
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
+    kept_states: ("1 davon bleibt", "{n} davon bleiben"), ("1 of them stays", "{n} of them stay");
     states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");

@@ -1,11 +1,12 @@
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, IntoPressHandler, icon, row, spacer, text};
+use rune::{Cursor, El, IntoPressHandler, icon, row, spacer, text};
 
 use crate::{Look, shimmer};
 
-/// One line for something the agent did, which may open to show more.
+/// One line for something the agent did, which may open to show more. It reads like a sentence, and only
+/// what failed has a symbol.
 pub struct Step<'a> {
-    pub icon: &'static Icon,
+    /// What it is, unless the detail says enough.
     pub title: &'a str,
     pub detail: &'a str,
     /// The detail is code, such as a command.
@@ -21,36 +22,33 @@ pub struct Step<'a> {
 impl Step<'_> {
     pub fn build<M>(self, look: &Look, on_press: impl IntoPressHandler<M>) -> El {
         let theme = &look.theme;
-        let title = if self.running {
-            shimmer(look, self.title, font::UI_MEDIUM).key("title")
-        } else {
-            let color = if self.failed { theme.error } else { theme.muted };
-            text(self.title.to_owned()).key("title").font(font::UI_MEDIUM).color(color)
-        };
+        let color = if self.failed { theme.error } else { theme.muted };
+        let title = (!self.title.is_empty()).then(|| {
+            if self.running {
+                shimmer(look, self.title, font::UI).key("title")
+            } else {
+                text(self.title.to_owned()).key("title").font(font::UI).color(color)
+            }
+        });
         let detail_font = if self.code { font::CODE } else { font::UI };
         let chevron = if self.open == Some(true) { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
         let line = row()
             .w_full()
             .h(size::STEP)
-            .gap(8.0)
+            .gap(6.0)
             .center_y()
+            .children(self.failed.then(|| {
+                icon(&icons::ALERT_CIRCLE, size::ICON).key("failed").color(theme.error).a11y_hidden()
+            }))
+            .children(title)
             .child(
-                icon(self.icon, size::ICON)
-                    .color(if self.failed { theme.error } else { theme.muted })
-                    .a11y_hidden(),
-            )
-            .child(title)
-            .child(
-                text(self.detail.to_owned())
-                    .key("detail")
-                    .font(detail_font)
-                    .color(theme.muted)
-                    .truncate()
-                    .shrink(),
+                text(self.detail.to_owned()).key("detail").font(detail_font).color(color).truncate().shrink(),
             )
             .child(spacer())
             .children(self.time.map(|it| text(it).key("time").font(font::SMALL).color(theme.muted)));
         // Times stand below one another, whether or not a step opens.
+        let failed = if self.failed { look.texts.status_failed } else { "" };
+        let label = [failed, self.title, self.detail].map(str::trim).join(" ").trim().to_owned();
         let Some(open) = self.open else { return line.pr(size::ICON + 8.0) };
         line.hover_group()
             .child(
@@ -60,7 +58,7 @@ impl Step<'_> {
                     .a11y_hidden(),
             )
             .role("button")
-            .label(format!("{} {}", self.title, self.detail))
+            .label(label)
             .expanded(open)
             .focusable(true)
             .cursor(Cursor::Pointer)

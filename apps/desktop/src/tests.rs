@@ -1392,6 +1392,26 @@ fn settings_take_effect_at_once_and_are_kept() {
 }
 
 #[test]
+fn older_turns_open_to_show_what_was_done() {
+    let mut window = Window::new(|app| *app = scene("older"));
+    let turn = window.rt.state.chat.items()[0].turn;
+    assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
+    window.click(&format!("/worked-{turn}/#0/head"));
+    window.settle();
+    assert!(window.shows("cargo clippy"));
+
+    // What is looked for may be among it.
+    let mut window = Window::new(|app| *app = scene("older"));
+    let app = &mut window.rt.state;
+    let first = app.chat.items().iter().find(|it| matches!(it.kind, ItemKind::Text { .. })).unwrap().id;
+    let thread = app.open.unwrap();
+    app.chat.seek(thread, first);
+    window.command('b');
+    window.settle();
+    assert!(window.shows("Der Schreiber puffert"));
+}
+
+#[test]
 fn threads_take_one_line_and_open_with_their_number() {
     let mut window = Window::new(|app| *app = scene("permission"));
     let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();

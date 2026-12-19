@@ -59,6 +59,21 @@ pub const SCENES: &[Scene] = &[
         let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
         app.enlarged = Some(image);
     }),
+    ("older", |app| {
+        conversation(app, TurnState::Finished);
+        let thread = app.open.expect("it is shown");
+        let next = turn(thread, TurnState::Finished);
+        let id = next.id;
+        app.hear(Update::Event { seq: 10, event: Event::Turn(next) }.into());
+        let question = "Ist der Test auch unter Windows sinnvoll?".to_owned();
+        let answer = "Ja. Dort endet der Prozess genauso, ohne den Puffer zu leeren.".to_owned();
+        let said =
+            [ItemKind::User { text: question, attachments: Vec::new() }, ItemKind::Text { text: answer }];
+        for (seq, kind) in (11..).zip(said) {
+            let item = Item { id: ItemId::new(), thread, turn: id, started: None, ended: None, kind };
+            app.hear(Update::Event { seq, event: Event::Item(item) }.into());
+        }
+    }),
     ("permission", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);

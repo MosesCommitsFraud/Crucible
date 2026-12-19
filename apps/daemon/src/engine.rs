@@ -41,6 +41,8 @@ const REST: Duration = Duration::from_secs(30 * 60);
 const ROUND: Duration = Duration::from_secs(60);
 /// How often old checkpoints are looked for.
 const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
+const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
 
 type Answered = Result<Reply, Failure>;
@@ -519,6 +521,8 @@ struct Worker {
     tidied: Option<Instant>,
     /// What the build folders took last.
     measured: Measured,
+    /// A turn ended after that was measured.
+    worked: bool,
 }
 
 pub fn now() -> Time {
@@ -566,6 +570,7 @@ pub fn start(
         keeping: HashMap::new(),
         tidied: None,
         measured: Measured::default(),
+        worked: false,
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
@@ -715,6 +720,7 @@ impl Worker {
                 self.rest();
                 self.settle();
                 self.tidy();
+                self.measure();
             }
             Message::ShutDown => {}
         }
@@ -801,6 +807,7 @@ impl Worker {
                 && turn.ended.is_some()
             {
                 self.keep(turn, "end");
+                self.worked = true;
             }
             let _ = self.live.send((seq, event));
         }
@@ -1062,8 +1069,7 @@ impl Worker {
         }
         self.tidied = Some(Instant::now());
         let tidying = Tidying::new(&self.state).run(now() / 1000, self.placing.clone());
-        let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
-        let engine = Engine { inbox, terminals, profile: self.profile.clone() };
+        let engine = self.engine();
         let used = self.store.attachments().map_err(anyhow::Error::from);
         let attachments = used.and_then(|it| self.attachments.tidy(&it));
         match attachments {
@@ -1078,6 +1084,23 @@ impl Worker {
             engine.clean_unused().await;
             let _ = engine.storage().await;
         });
+    }
+
+    /// Looks again at what the builds take, so that a drive that fills up is noticed the same day. Never while an
+    /// agent works, whose builds would only be slower.
+    fn measure(&mut self) {
+        let old = self.measured.at.is_some_and(|it| now().saturating_sub(it) >= MEASURE);
+        if !(self.worked && old) || self.state.turns.values().any(|it| it.state.is_active()) {
+            return;
+        }
+        self.worked = false;
+        let engine = self.engine();
+        tokio::spawn(async move { engine.storage().await });
+    }
+
+    fn engine(&self) -> Engine {
+        let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
+        Engine { inbox, terminals, profile: self.profile.clone() }
     }
 
     /// Ends sessions that only take up memory.

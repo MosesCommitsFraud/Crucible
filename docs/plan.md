@@ -1076,7 +1076,7 @@ Oberflächentests benutzen nie die echte Maus, Tastatur oder den Desktop. Echte 
 
 ### Zielwerte
 
-Ziele, noch nicht gemessen. S2 prüft die UI-Werte, ab Phase 1A folgt die Messung der Systemwerte. Pro Lauf Hardware, Betriebssystem, Skalierung, Datenmenge und Build-Profil festhalten. Kaltstart mit gestopptem und Warmstart mit laufendem Daemon getrennt messen. Start endet beim ersten bedienbaren Eingabefeld. Zeitziele beziehen sich auf das 95. Perzentil, zusätzlich das 99. ausweisen. Speicher je Prozess und für den gesamten Prozessbaum getrennt erfassen.
+Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Werte, ab Phase 1A folgt die Messung der Systemwerte. Pro Lauf Hardware, Betriebssystem, Skalierung, Datenmenge und Build-Profil festhalten. Kaltstart mit gestopptem und Warmstart mit laufendem Daemon getrennt messen. Start endet beim ersten bedienbaren Eingabefeld. Zeitziele beziehen sich auf das 95. Perzentil, zusätzlich das 99. ausweisen. Speicher je Prozess und für den gesamten Prozessbaum getrennt erfassen.
 
 | Messwert | Ziel |
 |---|---|

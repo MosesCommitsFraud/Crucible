@@ -223,7 +223,6 @@ pub enum Call {
     Shutdown,
 }
 
-#[expect(clippy::large_enum_variant, reason = "each one is handled at once, none are collected")]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "message", rename_all = "snake_case")]
 pub enum ServerMessage {

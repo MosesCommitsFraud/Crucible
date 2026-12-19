@@ -253,6 +253,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     page.extend(
         [
             ("database", texts.own_database, own.database),
+            ("backups", texts.own_backups, own.backups),
             ("attachments", texts.own_attachments, own.attachments),
             ("folders", texts.own_folders, own.folders),
             ("logs", texts.own_logs, own.logs),

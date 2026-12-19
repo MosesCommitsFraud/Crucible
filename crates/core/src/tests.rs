@@ -403,3 +403,32 @@ fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
     world.state.threads.insert(other.id, other);
     assert_eq!(unused(&world, 2 * crate::CLEANED_AFTER), 0);
 }
+
+#[test]
+fn an_agent_whose_files_went_back_is_told_until_it_has_worked() {
+    let mut world = World::new();
+    let restored = Input::Restored { thread: world.thread };
+    // Without a session there is nothing it could remember.
+    assert_eq!(world.input(restored.clone()).unwrap(), Decision::default());
+    world.report(ProviderEvent::Session { native: "one".into() });
+    world.input(restored.clone()).unwrap();
+    assert!(world.record().restored);
+
+    // The message did not reach it.
+    world.send("first");
+    world.report(ProviderEvent::Exited { error: Some("not signed in".into()) });
+    assert!(world.record().restored);
+
+    world.send("second");
+    world.report(ProviderEvent::Working);
+    assert!(!world.record().restored);
+    assert_eq!(world.turn(), TurnState::Running);
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+
+    // A turn may end without having said that it runs, and the next one starts at once.
+    world.input(restored).unwrap();
+    world.send("third");
+    world.send("fourth");
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    assert!(!world.record().restored);
+}

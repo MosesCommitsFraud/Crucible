@@ -78,6 +78,9 @@ pub struct Thread {
     /// When it was settled or archived, unless that was undone.
     #[serde(default)]
     pub settled: Option<Time>,
+    /// Its files went back to an earlier state, and the agent does not know yet.
+    #[serde(default)]
+    pub restored: bool,
     /// Finished since the user last looked.
     #[serde(default)]
     pub unread: bool,

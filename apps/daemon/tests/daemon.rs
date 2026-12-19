@@ -507,8 +507,24 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
     assert!(tree.join("new").exists());
 
-    app.send("say back").await;
-    app.turn(TurnState::Finished).await;
+    // The agent is told once, and the user's message stays as they wrote it.
+    for (message, told) in [("say back", true), ("say again", false)] {
+        app.send(message).await;
+        app.turn(TurnState::Finished).await;
+        let conversation = app.conversation().await;
+        let turn = conversation.turns.last().unwrap().id;
+        let items = conversation.items.iter().filter(|it| it.turn == turn);
+        let (mut heard, mut said) = (String::new(), Vec::new());
+        for item in items {
+            match &item.kind {
+                ItemKind::Text { text } => heard.push_str(text),
+                ItemKind::User { text } => said.push(text.as_str()),
+                _ => {}
+            }
+        }
+        assert_eq!(heard.contains("earlier state"), told, "{heard}");
+        assert_eq!(said, [message]);
+    }
     daemon.stop().await;
 }
 

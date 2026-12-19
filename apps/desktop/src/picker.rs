@@ -286,7 +286,8 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
     row().key("body").w_full().h(HEIGHT).child(left).children(right)
 }
 
-fn title(said: &str, look: &Look) -> El {
+/// A heading in a list of choices.
+pub fn title(said: &str, look: &Look) -> El {
     row()
         .w_full()
         .h(28.0)

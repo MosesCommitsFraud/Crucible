@@ -7,7 +7,7 @@ use crucible_theme::{Theme, font, icons, size};
 use rune::{Cx, El, Spring, SystemMaterial, col, icon, row, text};
 
 use crate::app::{App, Connection};
-use crate::{composer, sidebar};
+use crate::{composer, palette, sidebar};
 
 const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
 
@@ -30,6 +30,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.card)
         .child(header(app, &look, if app.sidebar { 0.0 } else { lights }))
         .child(main(app, &look, &mut layer));
+    palette::palette(app, &look, &mut layer);
     let window = row()
         .key("window")
         .w_full()

@@ -31,6 +31,9 @@ texts! {
     toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";
     no_threads: "Noch keine Threads", "No threads yet";
     search: "Suchen", "Search";
+    palette: "Threads und Aktionen suchen", "Search threads and actions";
+    threads: "Threads", "Threads";
+    actions: "Aktionen", "Actions";
     nothing_found: "Nichts gefunden", "Nothing found";
     group: "Gruppieren", "Group";
     by_project: "Nach Projekt", "By project";

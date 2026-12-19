@@ -601,7 +601,7 @@ fn hint(said: &str, look: &Look) -> El {
     text(said.to_owned()).font(font::SMALL).color(look.theme.frame_muted).wrap().px(10.0).py(6.0)
 }
 
-fn pick_project(tx: &mut Tx) {
+pub fn pick_project(tx: &mut Tx) {
     tx.open_folder(FileDialogOptions::default(), |app: &mut App, chosen, _| match chosen {
         Ok(Some(folder)) => app.add_project(&folder),
         Ok(None) => {}

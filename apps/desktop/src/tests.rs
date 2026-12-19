@@ -1233,6 +1233,26 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
 }
 
 #[test]
+fn a_search_goes_up_in_what_the_terminal_has_shown() {
+    let mut window = Window::new(|app| *app = scene("terminal"));
+    let selected = |window: &Window| window.rt.state.pane.as_ref().unwrap().1.selected();
+    window.command('f');
+    window.settle();
+    window.press(Key::Text("LOG".into()));
+    assert!(window.shows("9 / 9"));
+    window.press(Key::Enter);
+    assert!(window.shows("8 / 9"));
+    window.press(Key::Text("ger v".into()));
+    assert!(window.shows("1 / 1"));
+    assert_eq!(selected(&window).as_deref(), Some("logger v"));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.shows("1 / 1"));
+    assert!(selected(&window).is_some(), "it stays selected");
+    assert!(window.rt.state.pane.as_ref().unwrap().1.is_focused());
+}
+
+#[test]
 fn files_and_images_go_along_with_a_message() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

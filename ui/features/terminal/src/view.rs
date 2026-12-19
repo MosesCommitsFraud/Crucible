@@ -7,8 +7,9 @@ use rune::{
     Cursor, Drag, El, KeyEvent, Mods, Phase, TextStyle, Tx, WheelEvent, col, el, grid, row, spacer, text,
 };
 
-use crate::Pane;
+use crate::draw::Marks;
 use crate::keys::{Wish, wish};
+use crate::{Pane, find};
 
 const FONT: TextStyle = TextStyle { line_height: 17.0, ..font::CODE };
 const MAC: bool = cfg!(target_os = "macos");
@@ -44,16 +45,24 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
     let (width, height) = cell();
     let (ink, back) = (theme.terminal.text, theme.terminal.back);
     let shown = pane.shared.with(|screen| {
-        let rows = (0..screen.rows()).map(|it| (screen.row(it), screen.selected_in(it))).collect();
+        let hits = pane.finding.as_ref().map(|it| screen.hits(&it.text)).unwrap_or_default();
+        let colors = theme.kit.find_highlight_colors();
+        let marked = if hits.current.is_some() { colors.current_bg } else { theme.text.alpha(0.22) };
+        let marks = |row| -> Marks {
+            let found = hits.parts.iter().filter(|it| it.row == row);
+            let found = found.map(|it| (it.columns.clone(), colors.bg));
+            found.chain(screen.selected_in(row).map(|it| (it, marked))).collect()
+        };
+        let rows = (0..screen.rows()).map(|it| (screen.row(it), marks(it))).collect();
         let rows = pane.drawn.borrow_mut().rows(theme, FONT, (width, height), rows);
         let cursor = screen.cursor();
         let mut shown = grid(screen.columns(), width, height, rows).key("grid").font(FONT).color(theme.text);
         if let Some(cursor) = cursor {
             shown = shown.grid_caret(cursor.column, cursor.row);
         }
-        (shown, cursor, screen.scrolled() > 0)
+        (Some(shown), cursor, screen.scrolled() > 0, (hits.current, hits.count))
     });
-    let (shown, cursor, scrolled) = shown.map_or((None, None, false), |it| (Some(it.0), it.1, it.2));
+    let (shown, cursor, scrolled, hits) = shown.unwrap_or_default();
     let caret = cursor.map(|cursor| {
         let (left, top) = (f32::from(cursor.column) * width, f32::from(cursor.row) * height);
         let place = el().key("caret").absolute(left, top).size(width, height);
@@ -160,7 +169,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             }))
             .min_h(size::ROW)
     });
-    body.child(screen).children(foot)
+    body.children(find::bar(pane, look, hits, write)).child(screen).children(foot)
 }
 
 /// Words that are being put together may be longer than the rest of the row.
@@ -219,6 +228,7 @@ fn key<S: 'static>(
                 pane.paste(found.text());
             }
         }),
+        Some(Wish::Find) => pane.find(tx),
         None => return false,
     }
     true

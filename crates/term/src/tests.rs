@@ -187,3 +187,37 @@ fn a_broken_line_is_searched_as_one() {
     screen.feed("日本 x".as_bytes());
     assert_eq!(screen.find_at(3, 0, word), Some((vec![part(0, 0..4)], "日本".to_owned())));
 }
+
+#[test]
+fn words_are_found_in_everything_that_is_kept() {
+    let mut screen = screen("Log one\r\nno\r\na long log line\r\n日本 LOG\r\n1\r\n2\r\nlog");
+    let part = |row, columns| Part { row, columns };
+    let hits = |screen: &Screen| {
+        let hits = screen.hits("log");
+        (hits.count, hits.current, hits.parts)
+    };
+    assert_eq!(screen.hits(""), Hits::default());
+    // Only the last is selected, and of the others, those in view are marked.
+    screen.seek("log", true, true);
+    assert_eq!(hits(&screen), (4, Some(3), vec![part(0, 5..8)]));
+    screen.seek("log", true, false);
+    assert_eq!((hits(&screen).1, screen.selected().as_deref()), (Some(2), Some("LOG")));
+    screen.seek("log", true, false);
+    screen.seek("log", true, false);
+    assert_eq!((hits(&screen).1, screen.selected_in(2)), (Some(0), None));
+    assert!((0..4).any(|row| screen.selected_in(row) == Some(0..3)), "it is in view");
+    screen.seek("log", true, false);
+    assert_eq!((hits(&screen).1, screen.scrolled()), (Some(3), 0));
+    screen.seek("log", false, false);
+    assert_eq!(hits(&screen).1, Some(0));
+    // More was typed, which is further up or still the same place.
+    screen.seek("log o", true, true);
+    assert_eq!(screen.selected().as_deref(), Some("Log o"));
+    // Across a line that was broken to fit, and with wide characters.
+    screen.seek("g line", false, false);
+    assert_eq!(screen.selected().as_deref(), Some("g line"));
+    screen.seek("本", false, false);
+    assert_eq!(screen.selected().as_deref(), Some("本"));
+    screen.seek("nothing", false, false);
+    assert_eq!((screen.hits("nothing").count, screen.selected().as_deref()), (0, Some("本")));
+}

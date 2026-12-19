@@ -380,6 +380,7 @@ dependencies = [
  "crucible-term",
  "crucible-theme",
  "rune",
+ "rune-kit",
 ]
 
 [[package]]

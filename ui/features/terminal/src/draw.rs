@@ -12,14 +12,16 @@ use crate::lines;
 #[derive(Default)]
 pub struct Drawn {
     paint: Option<Paint>,
-    rows: Vec<(Row, Option<Range<u16>>, Rc<GridRow>)>,
+    rows: Vec<(Row, Marks, Rc<GridRow>)>,
 }
+
+/// Columns that are marked, and with which colour.
+pub type Marks = Vec<(Range<u16>, Color)>;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Paint {
     text: Color,
     back: Color,
-    marked: Color,
     /// How wide and high one character is.
     cell: (f32, f32),
     palette: [Color; 16],
@@ -31,15 +33,9 @@ impl Drawn {
         theme: &Theme,
         font: TextStyle,
         cell: (f32, f32),
-        rows: Vec<(Row, Option<Range<u16>>)>,
+        rows: Vec<(Row, Marks)>,
     ) -> Vec<Rc<GridRow>> {
-        let paint = Paint {
-            text: theme.text,
-            back: theme.card,
-            cell,
-            marked: theme.text.alpha(0.22),
-            palette: theme.terminal.palette,
-        };
+        let paint = Paint { text: theme.text, back: theme.card, cell, palette: theme.terminal.palette };
         if self.paint != Some(paint) {
             self.paint = Some(paint);
             self.rows.clear();
@@ -50,7 +46,7 @@ impl Drawn {
                 Some(it) if it.0 == row && it.1 == marked => {}
                 known => {
                     let is_new = known.is_none();
-                    let drawn = Rc::new(paint.row(&row, marked.clone(), font));
+                    let drawn = Rc::new(paint.row(&row, &marked, font));
                     if is_new {
                         self.rows.push((row, marked, drawn));
                     } else {
@@ -64,7 +60,7 @@ impl Drawn {
 }
 
 impl Paint {
-    fn row(&self, row: &Row, marked: Option<Range<u16>>, font: TextStyle) -> GridRow {
+    fn row(&self, row: &Row, marks: &Marks, font: TextStyle) -> GridRow {
         let (mut line, mut column) = (String::new(), 0);
         // What a reader says: with the characters that are drawn as shapes.
         let (mut said, mut shape) = (String::new(), Shape::new());
@@ -129,10 +125,7 @@ impl Paint {
         for (start, end, color) in fills {
             drawn = drawn.fill(start, end, color);
         }
-        match marked {
-            Some(marked) => drawn.fill(marked.start, marked.end, self.marked),
-            None => drawn,
-        }
+        marks.iter().fold(drawn, |drawn, (columns, color)| drawn.fill(columns.start, columns.end, *color))
     }
 
     /// Of the text and of what is behind it, unless that is the window's own.
@@ -195,7 +188,12 @@ mod tests {
         let mut screen = Screen::new(20, 1);
         screen.feed("a日\x1b[41mb\x1b[0m ✓\x1b[7mc\x1b[0m".as_bytes());
         let theme = Theme::new(Named::default().colors(true), true, false);
-        let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), Some(0..2))]);
+        let rows = Drawn::default().rows(
+            &theme,
+            font::CODE,
+            CELL,
+            vec![(screen.row(0), vec![(0..2, rgb(1, 2, 3))])],
+        );
         // A space for each column of what is drawn on its own.
         assert_eq!(rows[0].text(), "a  b  c");
         assert_eq!((rows[0].cell_count(), rows[0].fill_count()), (2, 3));
@@ -206,7 +204,7 @@ mod tests {
         let mut screen = Screen::new(6, 1);
         screen.feed("│a┼▄日".as_bytes());
         let theme = Theme::new(Named::default().colors(true), true, false);
-        let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), None)]);
+        let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), Vec::new())]);
         assert_eq!(rows[0].text(), " a    ");
         assert_eq!(rows[0].reading().0, "│a┼▄日");
     }
@@ -217,7 +215,7 @@ mod tests {
         let (mut drawn, mut screen) = (Drawn::default(), Screen::new(10, 2));
         screen.feed(b"one\r\ntwo");
         let mut rows = |screen: &Screen, theme: &Theme| {
-            drawn.rows(theme, font::CODE, CELL, (0..2).map(|it| (screen.row(it), None)).collect())
+            drawn.rows(theme, font::CODE, CELL, (0..2).map(|it| (screen.row(it), Vec::new())).collect())
         };
         let before = rows(&screen, &theme(true));
         screen.feed(b"!");

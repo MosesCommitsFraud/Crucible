@@ -513,14 +513,19 @@ impl App {
     /// Whether there is something beside the chat that can be searched.
     pub fn looks_beside(&self) -> bool {
         self.reviewing
-            && matches!(self.tab, Tab::Changes | Tab::Files)
+            && (self.pane.is_some() || !matches!(self.tab, Tab::Terminal(_)))
             && self.open.is_some()
             && self.page.is_none()
             && self.palette.is_none()
     }
 
     pub fn find_beside(&mut self, tx: &mut Tx) {
-        if self.tab == Tab::Files { self.files.find(tx) } else { self.review.find(tx) }
+        match (&self.tab, &mut self.pane) {
+            (Tab::Changes, _) => self.review.find(tx),
+            (Tab::Files, _) => self.files.find(tx),
+            (Tab::Terminal(_), Some((_, pane))) => pane.find(tx),
+            (Tab::Terminal(_), None) => {}
+        }
     }
 
     pub fn choose_changes(&mut self, source: Source) {

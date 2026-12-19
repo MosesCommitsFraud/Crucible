@@ -3,7 +3,7 @@
 use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{Project, ProjectAction, ProjectId, TerminalPlace};
 use crucible_theme::{font, icons};
-use rune::{El, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
+use rune::{El, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
@@ -44,9 +44,9 @@ impl App {
         }
     }
 
-    /// The first nine have a key of their own.
+    /// The first nine have keys of their own. Those with Cmd or Ctrl belong to the threads.
     pub fn action_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        let digit = ('1'..='9').position(|it| key.is_command(it));
+        let digit = (1..=9).position(|it| Keybind::new(&action_keys(it)).matches_tx(key, tx));
         let Some(index) = digit.filter(|it| *it < self.actions().len()) else { return false };
         self.run_action(index, tx);
         true
@@ -75,6 +75,11 @@ impl App {
             self.set_actions(editing.project, editing.read());
         }
     }
+}
+
+pub fn action_keys(number: usize) -> String {
+    let held = if cfg!(target_os = "macos") { "ctrl" } else { "alt" };
+    format!("{held}+{number}")
 }
 
 pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {

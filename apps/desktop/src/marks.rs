@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crucible_kit::Look;
 use crucible_proto::{ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
-use rune::{El, Mods, row, spacer, text};
+use rune::{El, KeyEvent, Mods, row, spacer, text};
 
 use crate::app::App;
 use crate::overview;
@@ -47,6 +47,25 @@ impl App {
             self.list.marks.clear();
             self.open(thread);
         }
+    }
+
+    /// Says which numbers open which threads, for as long as the key for that is held.
+    pub fn number_threads(&mut self, held: bool) {
+        self.list.numbered = if held { self.first_nine() } else { Vec::new() };
+    }
+
+    fn first_nine(&self) -> Vec<ThreadId> {
+        overview::listed(self).iter().take(9).map(|it| it.id).collect()
+    }
+
+    pub fn thread_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(index) = ('1'..='9').position(|it| key.is_command(it)) else { return false };
+        // What was shown counts, also if the list has changed since.
+        let shown =
+            if self.list.numbered.is_empty() { self.first_nine() } else { self.list.numbered.clone() };
+        let Some(thread) = shown.get(index) else { return false };
+        self.open(*thread);
+        true
     }
 
     fn mark_up_to(&mut self, thread: ThreadId) {

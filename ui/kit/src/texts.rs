@@ -41,7 +41,7 @@ texts! {
     add_action: "Aktion hinzufügen", "Add an action";
     action_name: "Name", "Name";
     action_command: "Befehl", "Command";
-    actions_detail: "Befehle für dieses Projekt, zum Beispiel Tests oder Start. Sie laufen in einem Terminal im Ordner des Threads. Die ersten neun startest du auch mit Cmd oder Strg und ihrer Nummer.", "Commands for this project, such as tests or start. They run in a terminal in the thread's folder. The first nine also start with Cmd or Ctrl and their number.";
+    actions_detail: "Befehle für dieses Projekt, zum Beispiel Tests oder Start. Sie laufen in einem Terminal im Ordner des Threads. Die ersten neun startest du auch mit Alt und ihrer Nummer, auf dem Mac mit Ctrl.", "Commands for this project, such as tests or start. They run in a terminal in the thread's folder. The first nine also start with Alt and their number, or with Ctrl on a Mac.";
     open_folder: "Ordner öffnen", "Open the folder";
     distrust: "Vertrauen entziehen", "Stop trusting";
     remove_project: "Aus der Liste entfernen", "Remove from the list";
@@ -66,6 +66,11 @@ texts! {
     needs_you: "Wartet auf dich", "Needs you";
     works: "Arbeitet", "Working";
     rests: "Ruht", "Idle";
+    unread: "Fertig, noch nicht gelesen", "Done, not read yet";
+    second_line: "Zweite Zeile je Thread", "Second line of each thread";
+    nothing_below: "Aus", "Off";
+    branch_below: "Branch", "Branch";
+    last_step: "Letzter Schritt", "Last step";
     snoozed: "Zurückgestellt", "Snoozed";
     settled: "Erledigt", "Done";
     status_permission: "Freigabe", "Approval";

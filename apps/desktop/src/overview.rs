@@ -33,6 +33,16 @@ pub enum Grouping {
     Status,
 }
 
+/// What stands below the title of a thread.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Below {
+    #[default]
+    Nothing,
+    Branch,
+    Step,
+}
+
 /// What the list is limited to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Only {

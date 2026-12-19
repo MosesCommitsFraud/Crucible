@@ -12,8 +12,8 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository,
-    RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
+    Item, ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason,
+    Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -119,6 +119,10 @@ pub struct Sidebar {
     /// Whether the menu with the ways to a project is open.
     pub adding: MenuState,
     pub notice: Option<Notice>,
+    /// The threads a number opens, as they are listed while the key for that is held.
+    pub numbered: Vec<ThreadId>,
+    /// What each agent did last, as far as this window saw it.
+    pub steps: HashMap<ThreadId, String>,
 }
 
 pub struct App {
@@ -504,6 +508,9 @@ impl App {
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
                 self.tell(&event);
+                if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
+                    self.list.steps.insert(*thread, tool.title.clone());
+                }
                 self.state.apply(&event);
                 if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
                     self.look_at_project();

@@ -16,7 +16,7 @@ use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
 use crate::making::Kind;
-use crate::overview::{self, Grouping, Only};
+use crate::overview::{self, Below, Grouping, Only};
 use crate::restore::GoingBack;
 use crate::settings::Page;
 use crate::sorting::Row;
@@ -98,6 +98,12 @@ pub const SCENES: &[Scene] = &[
         let (thread, turn) = (app.open.expect("it is shown"), app.chat.items()[0].turn);
         app.state.threads.get_mut(&thread).expect("it is open").branch = None;
         app.may_go_back(thread, Kept::Before { turn }, Some(Changes::default()));
+    }),
+    ("two-lines", |app| {
+        conversation(app, TurnState::Waiting);
+        approval(app);
+        app.settings.below = Below::Branch;
+        app.number_threads(true);
     }),
     ("by-status", |app| {
         conversation(app, TurnState::Waiting);

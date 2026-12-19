@@ -9,13 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::agents;
 use crate::app::App;
 use crate::notices::{self, Wanted};
-use crate::overview::Grouping;
+use crate::overview::{Below, Grouping};
 use crate::shortcuts;
 use crate::storage;
 use crate::themes::{self, Choice};
 
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
+const BELOW: [Below; 3] = [Below::Nothing, Below::Branch, Below::Step];
 const WIDTH: f32 = 680.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ pub struct Settings {
     /// Lines of the chat may get longer.
     pub wide: bool,
     pub lively: bool,
+    pub below: Below,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
     pub least_free: u64,
     pub most_builds: u64,
@@ -42,6 +44,7 @@ impl Default for Settings {
             size: 100,
             wide: false,
             lively: false,
+            below: Below::default(),
             least_free: 50,
             most_builds: 50,
             notices: Wanted::default(),
@@ -236,6 +239,15 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             |app, choice, _| {
                 app.list.grouping = if choice == 1 { Grouping::Status } else { Grouping::Project };
             },
+        ),
+        setting(
+            look,
+            "below",
+            texts.second_line,
+            None,
+            &[texts.nothing_below, texts.branch_below, texts.last_step],
+            BELOW.iter().position(|it| *it == now.below),
+            |app, choice, _| app.settings.below = BELOW[choice.min(BELOW.len() - 1)],
         ),
     ]
 }

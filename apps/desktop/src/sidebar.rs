@@ -13,7 +13,7 @@ use crate::app::{App, Connection, Notice};
 use crate::daemon;
 use crate::making;
 use crate::marks;
-use crate::overview::{self, Grouping, Shelf, Status};
+use crate::overview::{self, Below, Grouping, Shelf, Status};
 use crate::reason::own;
 use crate::said;
 use crate::settings::{self, Page};
@@ -193,7 +193,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             let waiting: Vec<_> = overview::waiting(app).collect();
             if !waiting.is_empty() {
                 let heading = heading(texts.needs_you, waiting.len(), look);
-                let rows = waiting.into_iter().map(|(request, thread)| asks(request, thread, look));
+                let rows = waiting.into_iter().map(|(request, thread)| asks(app, request, thread, look));
                 list.push(section("needs-you", rows, Some(heading)));
             }
             list.extend(overview::shown_projects(app).into_iter().map(|it| project(app, it, look)));
@@ -424,15 +424,12 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let theme = &look.theme;
     let id = thread.id;
     if let Some((_, title)) = app.list.renaming.as_ref().filter(|it| it.0 == id) {
-        return rename(id, title, look);
+        return rename(app, id, title, look);
     }
     let selected = app.open == Some(id);
     let status = overview::status(app, thread);
     let title = if thread.title.is_empty() { look.texts.new_thread } else { &thread.title };
     let project = overview::project(app, thread).filter(|_| placed).map(|it| it.name.as_str());
-    let agent = app.accounts.iter().find(|it| it.id == thread.account).map(|it| it.name.as_str());
-    let place = thread.branch.as_deref().or(agent.filter(|_| project.is_none()));
-    let below: Vec<&str> = project.into_iter().chain(place).collect();
     let fresh = selected || thread.unread || status.waits();
     let color = if fresh { theme.frame_text } else { theme.frame_muted };
     let font = if thread.unread { font::UI_MEDIUM } else { font::UI };
@@ -463,6 +460,10 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
             app.list.menu = Some((id, pressed(tx)));
         },
     ));
+    let number = app.list.numbered.iter().position(|it| *it == id).map(|it| {
+        text((it + 1).to_string()).key("number").font(font::SMALL).color(theme.frame_muted).a11y_hidden()
+    });
+    // The actions take its place without moving anything.
     let state = row()
         .key("state")
         .h(20.0)
@@ -470,17 +471,26 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
         .justify_end()
         .center_y()
         .child(
-            row().key("word").gap(6.0).center_y().group_opacity(1.0, 0.0).child(word(status, app.now, look)),
+            row()
+                .key("symbol")
+                .pr(5.0)
+                .center_y()
+                .group_opacity(1.0, 0.0)
+                .children(number.or_else(|| symbol(status, thread.unread, look))),
         )
         .child(actions);
     let marked = app.list.marks.has(id);
     let check = marked.then(|| icon(&icons::CHECK, 12.0).key("marked").color(theme.frame_text).a11y_hidden());
+    let said = describe(status, thread.unread, app.now, look);
+    let below = below(app, thread).map(|it| project.into_iter().chain(it).collect::<Vec<_>>().join(" · "));
+    let beside = project.filter(|_| below.is_none());
     surface(if app.list.marks.any() { marked } else { selected }, look)
         .key(id.to_string())
-        .h(size::THREAD)
+        .h(if below.is_some() { size::THREAD } else { size::ROW })
         .hover_group()
         .role("treeitem")
-        .label(title)
+        .label(format!("{title}, {said}"))
+        .help(format!("{title} · {said}"))
         .child(
             col()
                 .key("text")
@@ -502,45 +512,72 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                                 .grow(1.0)
                                 .shrink(),
                         )
+                        .children(beside.map(|it| {
+                            text(it.to_owned())
+                                .key("project")
+                                .font(font::SMALL)
+                                .color(theme.frame_muted)
+                                .truncate()
+                                .max_w(72.0)
+                        }))
                         .child(state),
                 )
-                .child(
-                    text(below.join(" · "))
-                        .key("place")
-                        .font(font::SMALL)
-                        .color(theme.frame_muted)
-                        .truncate(),
-                ),
+                .children(below.map(|it| second_line(it, look))),
         )
         .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)))
 }
 
-/// The one state of a thread. Only what needs the user has a colour.
-fn word(status: Status, now: Time, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let said = |said: String, color| text(said).font(font::SMALL).color(color);
-    match status {
-        Status::Permission => said(texts.status_permission.into(), theme.frame_attention),
-        Status::Question => said(texts.status_question.into(), theme.frame_attention),
-        Status::Failed => said(texts.status_failed.into(), theme.frame_error),
-        Status::Idle(since) => {
-            said(overview::span(since, now).unwrap_or_else(|| texts.now.into()), theme.frame_muted)
+/// What the user wants below the title, or `None` for a single line.
+fn below<'a>(app: &'a App, thread: &'a Thread) -> Option<Option<&'a str>> {
+    let agent = || app.accounts.iter().find(|it| it.id == thread.account).map(|it| it.name.as_str());
+    let place = || thread.branch.as_deref().or_else(agent);
+    match app.settings.below {
+        Below::Nothing => None,
+        Below::Branch => Some(place()),
+        Below::Step => Some(app.list.steps.get(&thread.id).map(String::as_str).or_else(place)),
+    }
+}
+
+fn second_line(said: String, look: &Look) -> El {
+    text(said).key("below").font(font::SMALL).color(look.theme.frame_muted).truncate()
+}
+
+/// The one state of a thread. Each has a shape of its own, and only what needs the user has a colour.
+fn symbol(status: Status, unread: bool, look: &Look) -> Option<El> {
+    let theme = &look.theme;
+    let (glyph, color) = match status {
+        Status::Permission => (&icons::HAND_STOP, theme.frame_attention),
+        Status::Question => (&icons::HELP_CIRCLE, theme.frame_attention),
+        Status::Failed => (&icons::ALERT_CIRCLE, theme.frame_error),
+        Status::Working(_) => return Some(crucible_kit::working(look, theme.frame_text).key("works")),
+        Status::Idle(_) if unread => {
+            let dot = el().key("dot").size(7.0, 7.0).radius(3.5).fill(theme.frame_text);
+            return Some(row().key("unread").size(size::ICON, size::ICON).center().child(dot).a11y_hidden());
         }
-        Status::Working(since) => {
-            let seconds = now.saturating_sub(since) / 1000;
-            let time = overview::span(since, now).unwrap_or_else(|| format!("{seconds} s"));
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(crucible_kit::working(look, theme.frame_text))
-                .child(said(time, theme.frame_muted))
-        }
+        Status::Idle(_) => return None,
+    };
+    // The row says it in words.
+    Some(icon(glyph, size::ICON).key("glyph").color(color).a11y_hidden())
+}
+
+fn describe(status: Status, unread: bool, now: Time, look: &Look) -> String {
+    let texts = look.texts;
+    let (said, since) = match status {
+        Status::Permission => return texts.status_permission.into(),
+        Status::Question => return texts.status_question.into(),
+        Status::Failed => return texts.status_failed.into(),
+        Status::Working(since) => (texts.works, since),
+        Status::Idle(since) => (if unread { texts.unread } else { texts.rests }, since),
+    };
+    match overview::span(since, now) {
+        Some(span) => format!("{said}, {span}"),
+        None => said.to_owned(),
     }
 }
 
 /// A request, whichever thread it comes from.
-fn asks(request: &Request, thread: &Thread, look: &Look) -> El {
+fn asks(app: &App, request: &Request, thread: &Thread, look: &Look) -> El {
     let theme = &look.theme;
     let id = thread.id;
     let asked = match &request.kind {
@@ -548,11 +585,16 @@ fn asks(request: &Request, thread: &Thread, look: &Look) -> El {
         RequestKind::Question { questions } => questions.first().map_or("", |it| &it.text),
         RequestKind::Plan { .. } => look.texts.plan,
     };
+    let status = overview::asked(request);
+    let said = describe(status, false, app.now, look);
+    let first = asked.lines().next().unwrap_or_default();
+    let below = (app.settings.below != Below::Nothing).then(|| second_line(first.to_owned(), look));
     surface(false, look)
         .key(request.id.to_string())
-        .h(size::THREAD)
+        .h(if below.is_some() { size::THREAD } else { size::ROW })
         .role("treeitem")
-        .label(format!("{}: {asked}", thread.title))
+        .label(format!("{}, {said}: {asked}", thread.title))
+        .help(format!("{said}: {first}"))
         .child(
             col()
                 .key("text")
@@ -560,6 +602,7 @@ fn asks(request: &Request, thread: &Thread, look: &Look) -> El {
                 .min_w(0.0)
                 .child(
                     row()
+                        .key("top")
                         .w_full()
                         .gap(6.0)
                         .center_y()
@@ -572,20 +615,14 @@ fn asks(request: &Request, thread: &Thread, look: &Look) -> El {
                                 .grow(1.0)
                                 .shrink(),
                         )
-                        .child(word(overview::asked(request), 0, look)),
+                        .child(row().key("symbol").pr(5.0).children(symbol(status, false, look))),
                 )
-                .child(
-                    text(asked.lines().next().unwrap_or_default().to_owned())
-                        .key("asked")
-                        .font(font::SMALL)
-                        .color(theme.frame_muted)
-                        .truncate(),
-                ),
+                .children(below),
         )
         .on_press(move |app: &mut App| app.open(id))
 }
 
-fn rename(id: ThreadId, title: &TextEdit, look: &Look) -> El {
+fn rename(app: &App, id: ThreadId, title: &TextEdit, look: &Look) -> El {
     let field = TextInput::new(title)
         .label(look.texts.rename)
         .width(None)
@@ -599,7 +636,7 @@ fn rename(id: ThreadId, title: &TextEdit, look: &Look) -> El {
     row()
         .key(id.to_string())
         .w_full()
-        .h(size::THREAD)
+        .h(if app.settings.below == Below::Nothing { size::ROW } else { size::THREAD })
         .px(6.0)
         .center_y()
         .child(row().key("rename").grow(1.0).min_w(0.0).child(field))

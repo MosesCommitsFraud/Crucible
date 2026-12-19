@@ -1,19 +1,35 @@
 //! The raw values from `docs/entscheidungen/0001-design.md`.
 
+use std::fmt::{Display, Formatter};
+use std::str::FromStr;
+
 use rune::Color;
 use rune_kit::Kit;
 use rune_kit::diff::DiffLook;
 use rune_kit::syntax::{Syntax, SyntaxTheme};
+use serde::{Deserialize, Serialize};
 
 use crate::font;
 
-pub(crate) struct Both<T> {
+/// The dark and the light version of something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Both<T> {
     pub dark: T,
     pub light: T,
 }
 
+impl<T> Both<T> {
+    pub fn of(&self, dark: bool) -> &T {
+        if dark { &self.dark } else { &self.light }
+    }
+
+    pub fn of_mut(&mut self, dark: bool) -> &mut T {
+        if dark { &mut self.dark } else { &mut self.light }
+    }
+}
+
 /// What makes up a theme. Everything else follows from it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colors {
     pub frame: Rgb,
     pub card: Rgb,
@@ -25,6 +41,32 @@ pub struct Colors {
     /// The main action and the writing on it.
     pub primary: Rgb,
     pub on_primary: Rgb,
+}
+
+/// One of the colours of a theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Frame,
+    Card,
+    Text,
+    Muted,
+    FrameMuted,
+    Line,
+    Primary,
+    OnPrimary,
+}
+
+impl Role {
+    pub const ALL: [Self; 8] = [
+        Self::Frame,
+        Self::Card,
+        Self::Text,
+        Self::Muted,
+        Self::FrameMuted,
+        Self::Line,
+        Self::Primary,
+        Self::OnPrimary,
+    ];
 }
 
 /// What says that something failed or waits for the user, on the card and on the frame.
@@ -54,9 +96,41 @@ pub(crate) struct Code {
     word: (f32, f32),
 }
 
-/// An opaque colour as it is written down. [`Color`] holds linear light instead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// An opaque colour as it is written down, such as `#1f1f1f`. [`Color`] holds linear light instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Rgb(u32);
+
+impl Display for Rgb {
+    fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
+        write!(f, "#{:06x}", self.0)
+    }
+}
+
+impl FromStr for Rgb {
+    type Err = String;
+
+    fn from_str(code: &str) -> Result<Self, String> {
+        let digits = code.strip_prefix('#').filter(|it| it.len() == 6);
+        let digits = digits.filter(|it| it.bytes().all(|it| it.is_ascii_hexdigit()));
+        let value = digits.and_then(|it| u32::from_str_radix(it, 16).ok());
+        value.map(Self).ok_or_else(|| format!("{code:?} is not a colour"))
+    }
+}
+
+impl TryFrom<String> for Rgb {
+    type Error = String;
+
+    fn try_from(code: String) -> Result<Self, String> {
+        code.parse()
+    }
+}
+
+impl From<Rgb> for String {
+    fn from(color: Rgb) -> Self {
+        color.to_string()
+    }
+}
 
 /// The contrast that text needs, after WCAG 2.2 at level AA.
 pub const LEGIBLE: f32 = 4.5;
@@ -100,6 +174,41 @@ impl Rgb {
 }
 
 impl Colors {
+    pub fn get(&self, role: Role) -> Rgb {
+        let mut colors = *self;
+        *colors.at(role)
+    }
+
+    pub fn set(&mut self, role: Role, color: Rgb) {
+        *self.at(role) = color;
+    }
+
+    fn at(&mut self, role: Role) -> &mut Rgb {
+        match role {
+            Role::Frame => &mut self.frame,
+            Role::Card => &mut self.card,
+            Role::Text => &mut self.text,
+            Role::Muted => &mut self.muted,
+            Role::FrameMuted => &mut self.frame_muted,
+            Role::Line => &mut self.line,
+            Role::Primary => &mut self.primary,
+            Role::OnPrimary => &mut self.on_primary,
+        }
+    }
+
+    /// How well writing in this colour can be read where it is hardest, if there is any.
+    pub fn contrast(&self, role: Role) -> Option<f32> {
+        let [bright, dim] = self.frames();
+        let grounds: &[Rgb] = match role {
+            Role::Text => &[self.card, bright, dim],
+            Role::Muted => &[self.card],
+            Role::FrameMuted => &[bright, dim],
+            Role::OnPrimary => &[self.primary],
+            Role::Frame | Role::Card | Role::Line | Role::Primary => return None,
+        };
+        grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
+    }
+
     /// The frame with the worst a wallpaper can do behind the glass.
     pub(crate) fn frames(&self) -> [Rgb; 2] {
         [WHITE, BLACK].map(|behind| behind.under(self.frame, crate::FRAME_COVER))
@@ -322,14 +431,20 @@ mod tests {
     fn all_text_can_be_read() {
         for theme in Named::ALL {
             for dark in [true, false] {
-                let it = theme.colors(dark);
-                for (ink, ground) in [(it.text, it.card), (it.muted, it.card), (it.on_primary, it.primary)] {
-                    assert!(ink.contrast(ground) >= LEGIBLE, "{theme:?} {ink:?}");
-                }
-                for frame in it.frames() {
-                    assert!(it.text.contrast(frame) >= LEGIBLE && it.frame_muted.contrast(frame) >= LEGIBLE);
+                for role in Role::ALL {
+                    let contrast = theme.colors(dark).contrast(role);
+                    assert!(contrast.is_none_or(|it| it >= LEGIBLE), "{theme:?} {role:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_colour_is_read_only_the_way_it_is_written() {
+        assert_eq!("#1F1f00".parse(), Ok(rgb(0x1f1f00)));
+        assert_eq!(rgb(0x1f1f).to_string(), "#001f1f");
+        for code in ["1f1f1f", "#1f1", "#+1f1f1", "#1f1f1f0", "#äää", ""] {
+            assert!(code.parse::<Rgb>().is_err(), "{code}");
         }
     }
 

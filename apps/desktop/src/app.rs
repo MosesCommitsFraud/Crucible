@@ -29,6 +29,7 @@ use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::settings::{Page, Settings};
 use crate::storage::Storage;
+use crate::themes::{Own, Themes};
 use crate::worktree::Unsaved;
 
 #[derive(Debug, PartialEq)]
@@ -139,6 +140,7 @@ pub struct App {
     pub storage: Storage,
     pub sidebar: bool,
     pub settings: Settings,
+    pub themes: Themes,
     /// The page of the settings that is open.
     pub page: Option<Page>,
     pub problem: Option<Failure>,
@@ -184,6 +186,7 @@ impl App {
             storage: Storage::default(),
             sidebar: true,
             settings: Settings::default(),
+            themes: Themes::default(),
             page: None,
             problem: None,
         }
@@ -204,6 +207,7 @@ impl App {
         self.review.set_split(kept.split);
         self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
+        self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.memory = Some(memory);
         Ok(())
@@ -222,6 +226,7 @@ impl App {
             split: self.review.is_split(),
             ignore_space: self.review.ignores_space(),
             settings: self.settings,
+            themes: self.themes.own.iter().map(Own::written).collect(),
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));
                 let others = self.comments.iter().map(|(thread, it)| (*thread, it.clone()));

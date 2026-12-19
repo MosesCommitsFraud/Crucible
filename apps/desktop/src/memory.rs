@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::overview::Grouping;
 use crate::settings::Settings;
+use crate::themes::Written;
 
 const FILE: &str = "window.json";
 /// How long something typed may stay unsaved.
@@ -32,6 +33,8 @@ pub struct Kept {
     pub split: bool,
     pub ignore_space: bool,
     pub settings: Settings,
+    /// The user's own.
+    pub themes: Vec<Written>,
     /// Comments on changes that were not sent.
     pub comments: BTreeMap<ThreadId, Vec<Comment>>,
 }

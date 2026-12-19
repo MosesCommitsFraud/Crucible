@@ -20,6 +20,7 @@ mod sidebar;
 mod storage;
 #[cfg(test)]
 mod tests;
+mod themes;
 mod view;
 mod worktree;
 

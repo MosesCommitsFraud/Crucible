@@ -2,14 +2,15 @@
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::Account;
-use crucible_theme::{Named, Rgb, font, icons, size};
-use rune::{Color, ColorScheme, Cursor, El, ScrollSpec, Spring, Tx, col, icon, row, spacer, text};
+use crucible_theme::{font, icons, size};
+use rune::{ColorScheme, El, ScrollSpec, Spring, Tx, col, icon, row, spacer, text};
 use rune_kit::SegmentedControl;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::overview::Grouping;
 use crate::storage;
+use crate::themes::{self, Choice};
 
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
@@ -19,7 +20,7 @@ const WIDTH: f32 = 680.0;
 #[serde(default)]
 pub struct Settings {
     pub brightness: Brightness,
-    pub theme: Named,
+    pub theme: Choice,
     /// How large everything is, in percent.
     pub size: u16,
     /// Lines of the chat may get longer.
@@ -34,7 +35,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             brightness: Brightness::System,
-            theme: Named::default(),
+            theme: Choice::default(),
             size: 100,
             wide: false,
             lively: false,
@@ -142,10 +143,10 @@ pub fn navigation(page: Page, look: &Look) -> El {
         .child(col().key("pages").w_full().pt(12.0).gap(1.0).children(pages))
 }
 
-pub fn page(app: &App, page: Page, look: &Look) -> El {
+pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
     let name = page.name(look.texts);
     let rows = match page {
-        Page::Appearance => appearance(app, look),
+        Page::Appearance => appearance(app, look, layer),
         Page::Agents => app.accounts.iter().map(|it| agent(it, look)).collect(),
         Page::Storage => storage::page(app, look),
     };
@@ -169,7 +170,7 @@ pub fn page(app: &App, page: Page, look: &Look) -> El {
         )
 }
 
-fn appearance(app: &App, look: &Look) -> Vec<El> {
+fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now) = (look.texts, app.settings);
     let sizes = SIZES.map(|it| format!("{it} %"));
     vec![
@@ -186,7 +187,7 @@ fn appearance(app: &App, look: &Look) -> Vec<El> {
                 tx.set_color_scheme(app.settings.scheme());
             },
         ),
-        themes(app, look),
+        themes::section(app, look, layer),
         setting(
             look,
             "size",
@@ -226,79 +227,6 @@ fn appearance(app: &App, look: &Look) -> Vec<El> {
             },
         ),
     ]
-}
-
-/// Every theme as a small window in its own colours.
-fn themes(app: &App, look: &Look) -> El {
-    let theme = &look.theme;
-    let tiles = Named::ALL.into_iter().map(|it| {
-        let (p, chosen) = (it.colors(theme.dark), app.settings.theme == it);
-        let name = if it == Named::Monochrome { look.texts.monochrome.into() } else { format!("{it:?}") };
-        let bar = |width: f32, color: Rgb| row().w(width).h(4.0).radius(2.0).fill(color.color());
-        let card = col()
-            .grow(1.0)
-            .h_full()
-            .radius(5.0)
-            .fill(p.card.color())
-            .border(1.0, p.line.color())
-            .px(8.0)
-            .py(8.0)
-            .gap(6.0)
-            .child(bar(38.0, p.text))
-            .child(bar(52.0, p.muted))
-            .child(spacer())
-            .child(row().w_full().child(spacer()).child(bar(22.0, p.primary).h(10.0).radius(3.0)));
-        let window = row()
-            .w_full()
-            .h(72.0)
-            .radius(size::CONTROL_RADIUS)
-            .fill(p.frame.color())
-            .pt(5.0)
-            .pb(5.0)
-            .pl(8.0)
-            .pr(5.0)
-            .gap(7.0)
-            .child(col().pt(6.0).gap(6.0).child(bar(16.0, p.text)).child(bar(13.0, p.frame_muted)))
-            .child(card);
-        col()
-            .key(format!("{it:?}"))
-            .w(0.0)
-            .grow(1.0)
-            .gap(6.0)
-            .role("radio")
-            .label(&name)
-            .checked(chosen)
-            .focusable(true)
-            .cursor(Cursor::Pointer)
-            .on_press(move |app: &mut App| app.settings.theme = it)
-            .child(
-                // The ring keeps its room, so that nothing moves.
-                row()
-                    .w_full()
-                    .px(3.0)
-                    .py(3.0)
-                    .radius(size::CONTROL_RADIUS + 3.0)
-                    .border(1.5, if chosen { theme.text } else { Color::TRANSPARENT })
-                    .child(window),
-            )
-            .child(row().w_full().justify_center().child(
-                text(name).font(if chosen { font::UI_MEDIUM } else { font::UI }).color(if chosen {
-                    theme.text
-                } else {
-                    theme.muted
-                }),
-            ))
-    });
-    col()
-        .key("theme")
-        .w_full()
-        .py(10.0)
-        .gap(10.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(text(look.texts.theme).font(font::UI).color(theme.text))
-        .child(
-            row().key("tiles").w_full().gap(8.0).role("radiogroup").label(look.texts.theme).children(tiles),
-        )
 }
 
 pub fn setting(

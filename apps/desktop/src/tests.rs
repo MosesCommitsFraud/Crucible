@@ -19,6 +19,7 @@ use crate::app::{App, Connection, Notice, clock};
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
+use crate::themes::Choice;
 use crate::{demo, window};
 use crucible_theme::Named;
 
@@ -982,13 +983,13 @@ fn settings_take_effect_at_once_and_are_kept() {
         let segments = if setting == "brightness" { 3.0 } else { 2.0 };
         window.press_at(x + width / segments * (choice as f32 + 0.5), y + height / 2.0);
     }
-    window.click("/theme/tiles/Ocean");
+    window.click("/tiles/row-0/Ocean");
     let settings = window.rt.state.settings;
     assert_eq!(
         settings,
         Settings {
             brightness: Brightness::Light,
-            theme: Named::Ocean,
+            theme: Choice::Named(Named::Ocean),
             wide: true,
             lively: true,
             ..Settings::default()
@@ -1016,6 +1017,63 @@ fn settings_take_effect_at_once_and_are_kept() {
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
     assert_eq!(next.list.grouping, Grouping::Status);
+}
+
+#[test]
+fn a_theme_of_ones_own_is_made_shared_and_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::sized((1200.0, 1000.0), |app| {
+        *app = scene("settings");
+        app.remember(folder.path()).unwrap();
+        app.settings.theme = Choice::Named(Named::Grove);
+        app.page = Some(Page::Appearance);
+    });
+    window.click("/theme/buttons/new");
+    assert_eq!(window.rt.state.settings.theme, Choice::Own(1));
+    assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
+    window.click("/editor/name");
+    window.rt.key(KeyEvent::from(Key::Text("Moos".into())));
+    window.frame();
+    assert!(window.shows("Moos"));
+    let file = folder.path().join("moos.json");
+    window.rt.state.export_theme(&file);
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("\"frame\": \"#21362b\"") && !written.contains("\"id\""), "{written}");
+
+    // Another hue changes only what is seen, and only this theme.
+    window.click("/mix-Frame-trigger/color");
+    window.settle();
+    window.click("/hue-pad/hue");
+    let dark = window.rt.state.colors(true).frame != Named::Grove.colors(true).frame;
+    let light = window.rt.state.colors(false).frame != Named::Grove.colors(false).frame;
+    assert!(dark != light);
+
+    window.rt.state.import_theme(&file);
+    assert_eq!(window.rt.state.settings.theme, Choice::Own(2));
+    assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
+    for (name, content) in [("a", "{}".into()), ("b", written.replace("#21362b", "green"))] {
+        let path = folder.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        window.rt.state.import_theme(&path);
+    }
+    std::fs::write(&file, written.replace("\"version\": 1", "\"version\": 2")).unwrap();
+    window.rt.state.import_theme(&file);
+    assert_eq!(window.rt.state.settings.theme, Choice::Own(2));
+    window.rt.state.save();
+
+    let mut next = App::new();
+    next.remember(folder.path()).unwrap();
+    assert_eq!(next.colors(true), *Named::Grove.colors(true));
+    assert_eq!(next.themes.own.len(), 2);
+    assert_eq!(next.themes.own[1].name.text, "Moos");
+
+    window.click("/tiles/row-1/1");
+    window.settle();
+    window.click("/theme/buttons/delete");
+    window.settle();
+    window.click("/buttons/act");
+    assert_eq!(window.rt.state.settings.theme, Choice::default());
+    assert_eq!(window.rt.state.themes.own.len(), 1);
 }
 
 #[test]

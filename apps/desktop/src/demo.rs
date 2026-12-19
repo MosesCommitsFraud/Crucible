@@ -12,6 +12,7 @@ use crate::link::News;
 use crate::overview::Grouping;
 use crate::restore::GoingBack;
 use crate::settings::Page;
+use crate::themes;
 use crate::worktree::Unsaved;
 
 type Scene = (&'static str, fn(&mut App));
@@ -165,11 +166,17 @@ pub const SCENES: &[Scene] = &[
     }),
     ("theme-grove", |app| {
         conversation(app, TurnState::Finished);
-        app.settings.theme = Named::Grove;
+        app.settings.theme = themes::Choice::Named(Named::Grove);
     }),
     ("theme-ember", |app| {
         conversation(app, TurnState::Finished);
-        app.settings.theme = Named::Ember;
+        app.settings.theme = themes::Choice::Named(Named::Ember);
+    }),
+    ("theme-own", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.settings.theme = themes::Choice::Named(Named::Iris);
+        app.weak_theme();
     }),
     ("agents", |app| {
         overview(app);

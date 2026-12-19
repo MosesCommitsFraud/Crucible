@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
-use crucible_diff::Review;
+use crucible_diff::{Comment, Review, message};
+use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Mode, Project, ProjectId,
     Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
@@ -80,6 +81,8 @@ pub struct App {
     pub accounts: Vec<Account>,
     pub chat: Chat,
     pub review: Review,
+    /// Comments on the changes of threads that are not open.
+    comments: HashMap<ThreadId, Vec<Comment>>,
     looking: Option<Looking>,
     /// Whether the changes are beside the chat, and how wide.
     pub reviewing: bool,
@@ -126,6 +129,7 @@ impl App {
             accounts: Vec::new(),
             chat: Chat::default(),
             review: Review::default(),
+            comments: HashMap::new(),
             looking: None,
             reviewing: false,
             workspace: size::WORKSPACE,
@@ -165,6 +169,7 @@ impl App {
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
         self.settings = kept.settings;
+        self.comments.extend(kept.comments);
         self.memory = Some(memory);
         Ok(())
     }
@@ -181,6 +186,11 @@ impl App {
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
             settings: self.settings,
+            comments: {
+                let open = self.open.map(|it| (it, self.review.comments()));
+                let others = self.comments.iter().map(|(thread, it)| (*thread, it.clone()));
+                others.chain(open).filter(|it| !it.1.is_empty()).collect()
+            },
         }
     }
 
@@ -353,23 +363,31 @@ impl App {
         if self.open == Some(thread) {
             return;
         }
+        self.leave();
         self.open = Some(thread);
         self.info = false;
-        self.chat.clear();
-        self.review.clear();
+        self.review.set_comments(self.comments.remove(&thread).unwrap_or_default());
         self.load();
         self.look_at_changes();
         self.look_at_project();
         self.read();
     }
 
-    pub fn new_thread(&mut self, project: Option<ProjectId>) {
-        self.page = None;
-        self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
-        self.open = None;
+    /// Puts away what belongs to the open thread.
+    fn leave(&mut self) {
+        if let Some(thread) = self.open {
+            self.comments.insert(thread, self.review.comments());
+        }
         self.loading = None;
         self.chat.clear();
         self.review.clear();
+    }
+
+    pub fn new_thread(&mut self, project: Option<ProjectId>) {
+        self.page = None;
+        self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
+        self.leave();
+        self.open = None;
         self.look_at_project();
     }
 
@@ -472,6 +490,18 @@ impl App {
         }
     }
 
+    /// All comments on the changes as one message. If the agent still works, it waits like any other.
+    pub fn send_comments(&mut self, texts: &'static Texts) {
+        let comments = self.review.comments();
+        let Some(thread) = self.open.filter(|_| !comments.is_empty() && self.untrusted().is_none()) else {
+            return;
+        };
+        let text = message(&comments, texts);
+        self.run(Command::Send { thread, text, delivery: Delivery::Queue });
+        self.review.set_comments(Vec::new());
+        self.save();
+    }
+
     fn create(&self, text: &str) -> Option<ThreadId> {
         let project = self.project()?;
         let id = ThreadId::new();
@@ -551,9 +581,8 @@ impl App {
         let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
         self.run(Command::AddProject { id, name, root });
         self.page = None;
+        self.leave();
         self.open = None;
-        self.chat.clear();
-        self.review.clear();
         self.project = Some(id);
     }
 

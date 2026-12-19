@@ -1,12 +1,16 @@
 //! What a thread changed, file by file.
 
+mod comments;
 mod view;
 
 use std::collections::HashSet;
 
 use crucible_proto::Changes;
+use rune::TextEdit;
 use rune_kit::diff::{self, DiffMode, DiffState};
 
+use comments::Writing;
+pub use comments::{Comment, message};
 pub use view::{Access, review};
 
 /// Unchanged lines around each change. The others are folded away.
@@ -25,13 +29,18 @@ enum Found {
 pub struct Review {
     found: Found,
     diff: DiffState,
+    comments: Vec<Comment>,
+    writing: Option<Writing>,
+    nothing: TextEdit,
 }
 
 impl Review {
     /// `None` if the folder is in no Git repository. Files that the user closed stay closed.
     pub fn show(&mut self, changes: Option<Changes>) {
         let Some(changes) = changes else {
+            let comments = self.comments();
             self.clear();
+            self.set_comments(comments);
             self.found = Found::NoRepository;
             return;
         };
@@ -53,9 +62,10 @@ impl Review {
             }
         }
         self.found = Found::Changes(changes);
+        self.annotate();
     }
 
-    /// For another thread. One or two columns stay as they were.
+    /// For another thread, without the comments on this one. One or two columns stay as they were.
     pub fn clear(&mut self) {
         let split = self.is_split();
         *self = Self::default();

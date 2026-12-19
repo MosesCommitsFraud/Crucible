@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use crucible_diff::Comment;
 use crucible_proto::{ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,8 @@ pub struct Kept {
     pub workspace: Option<f32>,
     pub split: bool,
     pub settings: Settings,
+    /// Comments on changes that were not sent.
+    pub comments: BTreeMap<ThreadId, Vec<Comment>>,
 }
 
 pub struct Memory {

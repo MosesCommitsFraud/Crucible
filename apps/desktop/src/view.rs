@@ -80,7 +80,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
 /// The chat with the changes next to it, or over it if there is no room for both.
 fn beside(app: &App, look: &Look, chat: El, room: f32) -> El {
-    let changes = review(app, look, REVIEW, App::toggle_review).fill(look.theme.card);
+    let changes = review(app, look, REVIEW, App::toggle_review, App::send_comments).fill(look.theme.card);
     SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)

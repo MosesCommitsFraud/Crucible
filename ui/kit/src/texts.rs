@@ -141,6 +141,16 @@ texts! {
     lively: "Lebendig", "Lively";
     group_threads: "Threads gruppieren", "Group threads";
 
+    comment: "Kommentieren", "Comment";
+    comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";
+    comment_hint: "Was soll der Agent dazu wissen?", "What should the agent know about this?";
+    send_comments: "An den Agenten senden", "Send to the agent";
+    comments_lead: "Anmerkungen zu den Änderungen:", "Notes on the changes:";
+    line: "Zeile", "line";
+    lines: "Zeilen", "lines";
+    before: "vorher", "before";
+    discard: "Verwerfen", "Discard";
+
     info: "Infos zum Thread", "About this thread";
     subagents: "Subagenten", "Subagents";
     todo_open: "Offen", "To do";
@@ -173,6 +183,7 @@ texts! {
     not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
 
     #counts
+    comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");

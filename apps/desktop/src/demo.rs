@@ -1,6 +1,7 @@
 //! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
 
 use crucible_client::Update;
+use crucible_diff::Comment;
 use crucible_proto::*;
 use rune::{PointerPress, TextEdit, Tx};
 
@@ -103,6 +104,20 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
         app.reviewing = true;
+    }),
+    ("comments", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        app.review.set_comments(vec![Comment {
+            path: "src/log/writer.rs".into(),
+            from: 17,
+            to: 17,
+            text:
+                "Bitte den Rückgabewert begründen. Andere Programme im Repository beenden sich noch anders."
+                    .into(),
+            ..Comment::default()
+        }]);
     }),
     ("changes-split", |app| {
         conversation(app, TurnState::Finished);

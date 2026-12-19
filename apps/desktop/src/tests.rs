@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_client::{Client, Profile, Update};
+use crucible_diff::Comment;
 use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
@@ -660,6 +661,30 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.until(|app| app.review.totals() == Some((3, 0)));
         window.click("/bar/split");
         assert!(window.rt.state.review.is_split());
+
+        // Comments stay with their thread and go to the agent together.
+        let thread = window.rt.state.open.unwrap();
+        let comment = |line, text: &str| Comment {
+            path: "notes".into(),
+            from: line,
+            to: line,
+            text: text.into(),
+            ..Comment::default()
+        };
+        window.rt.state.review.set_comments(vec![comment(2, "say first"), comment(3, "say second")]);
+        window.command('n');
+        assert!(window.rt.state.review.comments().is_empty());
+        window.rt.state.open(thread);
+        window.until(|app| app.review.totals().is_some() && !app.chat.working());
+        assert!(window.shows("say first"));
+        let before = window.rt.state.state.turns[&thread].id;
+        window.click("/comments/send");
+        assert!(window.rt.state.review.comments().is_empty());
+        window.until(|app| {
+            let turn = &app.state.turns[&thread];
+            turn.id != before && turn.state == TurnState::Finished && !app.chat.working()
+        });
+        assert!(window.shows("first") && window.shows("second"));
         assert_eq!(window.rt.state.problem, None);
     });
 }

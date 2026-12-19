@@ -12,7 +12,7 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use serde::{Deserialize, Serialize};
 
-use palette::{BLACK, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, WHITE};
+use palette::{BLACK, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, TERMINAL, WHITE};
 pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 
 /// How much of the frame's own colour covers the glass behind it.
@@ -123,6 +123,16 @@ pub struct Theme {
     pub removed: Color,
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
+    pub terminal: Terminal,
+}
+
+/// What a terminal is drawn with, apart from the colours of text and card.
+#[derive(Clone)]
+pub struct Terminal {
+    pub palette: [Color; 16],
+    /// Text and card, for programs that ask.
+    pub text: [u8; 3],
+    pub back: [u8; 3],
 }
 
 impl Theme {
@@ -164,6 +174,11 @@ impl Theme {
         let syntax = code.syntax(&kit, p);
         let diff = code.diff(&kit, p.card, line, surface);
         Self {
+            terminal: Terminal {
+                palette: if dark { TERMINAL.dark } else { TERMINAL.light }.map(Rgb::color),
+                text: p.text.bytes(),
+                back: p.card.bytes(),
+            },
             dark,
             frame: if glass { p.frame.color().alpha(FRAME_COVER) } else { p.frame.color() },
             frame_text: p.text.color(),

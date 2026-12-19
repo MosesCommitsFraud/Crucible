@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use crucible_kit::{Look, button, icon_button};
-use crucible_term::{Button, Held, Press, Select, Shape};
+use crucible_kit::{Link, Look, button, icon_button};
+use crucible_term::{Button, Held, Part, Press, Select, Shape};
 use crucible_theme::{font, icons, size};
 use rune::{
     Cursor, Drag, El, KeyEvent, Mods, Phase, TextStyle, Tx, WheelEvent, col, el, grid, row, spacer, text,
@@ -21,6 +21,8 @@ pub struct Access<S> {
     pub write: fn(&mut S) -> Option<&mut Pane>,
     /// The selected text should go into the message to the agent.
     pub quote: fn(&mut S, String, &mut Tx),
+    /// Shows a file or an address that is mentioned.
+    pub follow: fn(&mut S, Link, &mut Tx),
 }
 
 impl<S> Clone for Access<S> {
@@ -33,7 +35,7 @@ impl<S> Copy for Access<S> {}
 
 /// `ended` says that its program could not run, and with which code.
 pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Option<Option<u32>>) -> El {
-    let Access { read, write, quote } = access;
+    let Access { read, write, quote, follow } = access;
     let theme = &look.theme;
     let body = col().key("terminal").w_full().grow(1.0).min_h(0.0).px(EDGES.0).py(EDGES.1);
     let Some(pane) = read(state) else { return body };
@@ -71,13 +73,23 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             Shape::Beam => place.child(el().absolute(0.0, 0.0).size(2.0, height).fill(theme.text)),
         }
     });
+    let link =
+        pane.pointed.filter(|_| pane.linking).and_then(|it| pane.link(it)).map(|it| it.0).unwrap_or_default();
+    let over = !link.is_empty();
+    let lines = link.into_iter().map(|Part { row, columns }| {
+        let (left, top) = (f32::from(columns.start) * width, f32::from(row) * height);
+        el().key(format!("link-{row}"))
+            .absolute(left, top + height - 2.0)
+            .size(columns.len() as f32 * width, 1.0)
+            .fill(theme.text)
+    });
     let screen = el()
         .key("screen")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .clip_corners([0.0; 4])
-        .cursor(Cursor::Text)
+        .cursor(if over { Cursor::Pointer } else { Cursor::Text })
         .label(look.texts.terminal)
         .focusable(true)
         .no_focus_ring()
@@ -99,12 +111,23 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
                 true
             })
         })
+        .on_pointer_move_local(move |state: &mut S, pointer, tx| {
+            let (column, row, _) = at(pointer.x, pointer.y);
+            point(state, write, Some((column, row)), tx);
+        })
+        .on_hover_change(move |state: &mut S, inside, tx| {
+            if !inside {
+                point(state, write, None, tx);
+            }
+        })
         .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
-            if let Some(pane) = write(state) {
-                pane.drag(drag, tx.mods());
+            let link = write(state).and_then(|it| it.drag(drag, tx.mods()));
+            if let Some(link) = link {
+                follow(state, link, tx);
             }
         })
         .children(shown)
+        .children(lines)
         .children(caret);
     let selected = pane.selected();
     let foot = (selected.is_some() || scrolled || ended.is_some()).then(|| {
@@ -157,6 +180,21 @@ fn at(x: f32, y: f32) -> (u16, u16, bool) {
     (column as u16, (y.max(0.0) / height) as u16, column.fract() >= 0.5)
 }
 
+fn point<S: 'static>(
+    state: &mut S,
+    write: fn(&mut S) -> Option<&mut Pane>,
+    to: Option<(u16, u16)>,
+    tx: &mut Tx,
+) {
+    let Some(pane) = write(state) else { return };
+    let linking = tx.mods().cmd;
+    if pane.linking == linking && (!linking || pane.pointed == to) {
+        // Nothing looks different.
+        tx.live_only();
+    }
+    (pane.pointed, pane.linking) = (to, linking);
+}
+
 fn held(mods: Mods) -> Held {
     Held { shift: mods.shift, alt: mods.alt, control: mods.ctrl }
 }
@@ -207,10 +245,21 @@ impl Pane {
         }
     }
 
-    /// Selects, or goes to a program that wants the mouse. With Shift it always selects.
-    fn drag(&mut self, drag: &Drag, mods: Mods) {
+    /// Selects, or goes to a program that wants the mouse. With Shift it always selects. With the command key, or
+    /// Control where there is none, it returns the link to follow.
+    fn drag(&mut self, drag: &Drag, mods: Mods) -> Option<Link> {
         let (column, row, right) = at(drag.x, drag.y);
         let begins = matches!(drag.phase, Phase::Down);
+        if begins {
+            let link = if mods.cmd { self.link((column, row)) } else { None };
+            self.followed = link.is_some();
+            if let Some((_, link)) = link {
+                return Some(link);
+            }
+        }
+        if self.followed {
+            return None;
+        }
         if begins {
             self.pressed = !mods.shift && self.shared.with(|it| it.wants_mouse()) == Some(true);
         }
@@ -224,7 +273,7 @@ impl Pane {
             if let Some(bytes) = bytes.flatten() {
                 self.pass(crucible_proto::TerminalData::Bytes(bytes));
             }
-            return;
+            return None;
         }
         self.shared.with(|it| {
             if begins {
@@ -243,5 +292,6 @@ impl Pane {
             }
             it.select_to(column, row, right);
         });
+        None
     }
 }

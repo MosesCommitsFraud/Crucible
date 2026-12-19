@@ -1446,3 +1446,45 @@ fn a_large_file_is_still_fast() {
     println!("each key: {each:?}");
     assert!(each < Duration::from_millis(250), "each key takes {each:?}");
 }
+
+#[test]
+fn files_and_addresses_in_a_terminal_open_with_the_command_key() {
+    let mut window = Window::new(|app| {
+        *app = scene("terminal");
+        let pane = crucible_terminal::Pane::default();
+        let output = b"see https://example.com/a.\r\n  --> log/writer.rs:3:5\r\n".to_vec();
+        pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output });
+        app.pane = app.pane.take().map(|it| (it.0, pane));
+        app.files.list(Files { paths: vec!["src/log/writer.rs".into()], cut: false });
+    });
+    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/terminal/screen"));
+    let lines =
+        |window: &Window| window.rt.elements().iter().filter(|it| it.path.contains("/screen/link-")).count();
+    window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods { cmd: true, ..Mods::default() }));
+    window.rt.pointer_move(x + 60.0, y + 8.0);
+    window.frame();
+    assert_eq!(lines(&window), 1);
+    window.press_at(x + 60.0, y + 8.0);
+    assert_eq!(window.rt.take_url_requests(), ["https://example.com/a"]);
+    window.press_at(x + 70.0, y + 25.0);
+    assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
+    assert!(window.rt.state.tab == Tab::Files);
+}
+
+#[test]
+fn paths_in_an_answer_lead_to_the_file() {
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        let thread = app.open.unwrap();
+        let turn = app.state.turns[&thread].id;
+        let text = "`src/main.rs:4`".to_owned();
+        let kind = ItemKind::Text { text };
+        let item = Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind };
+        app.hear(News::from(Update::Event { seq: 9, event: Event::Item(item) }));
+    });
+    window.settle();
+    let [x, y, _, height] =
+        window.rect("the path", |it| it.text.as_deref().is_some_and(|it| it.contains("src/main.rs:4")));
+    window.press_at(x + 12.0, y + height / 2.0);
+    assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
+}

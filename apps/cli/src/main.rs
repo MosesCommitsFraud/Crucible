@@ -7,13 +7,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use crucible_client::{Client, ClientError, Profile};
 use crucible_proto::message::Status;
-use crucible_proto::{Call, Reply};
+use crucible_proto::{BuildFolder, Call, Reply};
 
 const HELP: &str = "\
 Usage: crucible <command>
 
   status [--json]     Show whether the daemon runs and what it is doing
   logs [--lines <n>]  Show the end of the daemon's log (default: 50)
+  storage [--json]    Show the build folders of all projects and worktrees
+  storage clean <path>
+                      Delete one of them; the next build takes longer
   stop                Stop the daemon; running turns are interrupted
 
 The daemon of another data folder is reached with CRUCIBLE_DATA.";
@@ -21,6 +24,8 @@ The daemon of another data folder is reached with CRUCIBLE_DATA.";
 /// The exit code when the daemon does not run, so that scripts can tell it from an error.
 const NOT_RUNNING: u8 = 3;
 const PATIENCE: Duration = Duration::from_secs(10);
+/// Hundreds of gigabytes in small files take their time.
+const MEASURING: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, PartialEq)]
 enum Action {
@@ -28,6 +33,8 @@ enum Action {
     Version,
     Status { json: bool },
     Logs { lines: u32 },
+    Storage { json: bool },
+    Clean { path: String },
     Stop,
 }
 
@@ -42,6 +49,11 @@ fn parse(arguments: &[String]) -> Result<Action> {
         ["logs", "--lines" | "-n", lines] => Action::Logs {
             lines: lines.parse().with_context(|| format!("\"{lines}\" is not a number of lines"))?,
         },
+        ["storage"] => Action::Storage { json: false },
+        ["storage", "--json"] => Action::Storage { json: true },
+        ["storage", "clean", path] => {
+            Action::Clean { path: std::path::absolute(path)?.to_string_lossy().into_owned() }
+        }
         ["stop"] => Action::Stop,
         _ => bail!("unknown command: {}\n\n{HELP}", arguments.join(" ")),
     })
@@ -72,11 +84,17 @@ async fn run(arguments: &[String]) -> Result<ExitCode> {
         }
         Action::Status { .. } => Call::Status,
         Action::Logs { lines } => Call::Logs { lines: *lines },
+        Action::Storage { .. } => Call::Storage,
+        Action::Clean { path } => Call::CleanStorage { path: path.clone() },
         Action::Stop => Call::Shutdown,
     };
     let (client, _updates) = Client::start(&Profile::from_environment()?, "crucible");
+    let patience = match action {
+        Action::Storage { .. } | Action::Clean { .. } => MEASURING,
+        _ => PATIENCE,
+    };
     let reply =
-        tokio::time::timeout(PATIENCE, client.call(call)).await.context("the daemon does not answer")?;
+        tokio::time::timeout(patience, client.call(call)).await.context("the daemon does not answer")?;
     let reply = match reply {
         Err(ClientError::Disconnected) => {
             eprintln!("The daemon is not running.");
@@ -90,6 +108,11 @@ async fn run(arguments: &[String]) -> Result<ExitCode> {
         }
         Reply::Status(status) => print!("{}", describe(&status, now())),
         Reply::Logs { lines } => lines.iter().for_each(|line| println!("{line}")),
+        Reply::Storage { folders } if action == (Action::Storage { json: true }) => {
+            println!("{}", serde_json::to_string_pretty(&folders)?);
+        }
+        Reply::Storage { folders } => print!("{}", list(&folders)),
+        Reply::Cleaned { bytes } => println!("Deleted, {} are free again.", size(bytes)),
         Reply::ShuttingDown => println!("The daemon is stopping."),
         _ => bail!("the daemon gave an unexpected answer"),
     }
@@ -111,6 +134,24 @@ fn describe(status: &Status, now: u64) -> String {
         "crucibled {} (pid {}), running for {uptime}\nThreads:        {}\nActive turns:   {}\nOpen requests:  {}\n",
         status.version, status.pid, status.threads, status.active_turns, status.open_requests
     )
+}
+
+fn list(folders: &[BuildFolder]) -> String {
+    let mut lines: String = folders
+        .iter()
+        .map(|it| {
+            let kept = it.kept.as_ref().map(|it| format!("  (stays: {it})")).unwrap_or_default();
+            format!("{:>10}  {}{kept}\n", size(it.bytes), it.path)
+        })
+        .collect();
+    let total = folders.iter().map(|it| it.bytes).sum();
+    lines.push_str(&format!("{:>10}  in {} build folders\n", size(total), folders.len()));
+    lines
+}
+
+fn size(bytes: u64) -> String {
+    let bytes = bytes as f64;
+    if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.1} MB", bytes / 1e6) }
 }
 
 #[cfg(test)]
@@ -144,5 +185,27 @@ mod tests {
         for (minutes, text) in [(3, "for 3 min\n"), (125, "for 2 h 5 min\n"), (3000, "for 2 d 2 h\n")] {
             assert!(describe(&status, minutes * 60_000).contains(text), "{text}");
         }
+    }
+
+    #[test]
+    fn build_folders_are_listed_with_why_they_stay() {
+        assert_eq!(parsed("storage --json").unwrap(), Action::Storage { json: true });
+        assert!(matches!(parsed("storage clean target").unwrap(), Action::Clean { path } if path.len() > 6));
+        assert!(parsed("storage clean").is_err());
+        let folder = |path: &str, bytes, kept: Option<&str>| BuildFolder {
+            path: path.into(),
+            owner: String::new(),
+            project: None,
+            threads: Vec::new(),
+            bytes,
+            used: None,
+            kept: kept.map(Into::into),
+        };
+        let folders =
+            [folder("/a/target", 2_100_000_000, Some("a build is running")), folder("/b", 5_000_000, None)];
+        assert_eq!(
+            list(&folders),
+            "    2.1 GB  /a/target  (stays: a build is running)\n    5.0 MB  /b\n    2.1 GB  in 2 build folders\n"
+        );
     }
 }

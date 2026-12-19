@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
-use crate::model::{Account, Changes, Command, Conversation, Event, Kept, Outgoing, Overview, Repository};
+use crate::model::{
+    Account, BuildFolder, Changes, Command, Conversation, Event, Kept, Outgoing, Overview, Repository,
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -74,6 +76,12 @@ pub enum Call {
         /// Also if something in it is not saved. Only after the user saw what that is.
         #[serde(default)]
         discard: bool,
+    },
+    /// The build folders of all projects and worktrees. Measuring them can take minutes.
+    Storage,
+    /// Deletes one of these build folders, after checking again that nobody uses it.
+    CleanStorage {
+        path: String,
     },
     Status,
     Logs {
@@ -148,6 +156,13 @@ pub enum Reply {
         #[serde(default)]
         unsaved: Vec<String>,
     },
+    /// The largest first.
+    Storage {
+        folders: Vec<BuildFolder>,
+    },
+    Cleaned {
+        bytes: u64,
+    },
     Status(Status),
     Logs {
         lines: Vec<String>,
@@ -216,6 +231,8 @@ mod tests {
             Call::Outgoing { thread },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },
+            Call::Storage,
+            Call::CleanStorage { path: "/project/target".into() },
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,

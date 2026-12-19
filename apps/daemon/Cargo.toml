@@ -15,6 +15,7 @@ crucible-claude.workspace = true
 crucible-codex.workspace = true
 crucible-client.workspace = true
 crucible-core.workspace = true
+crucible-disk.workspace = true
 crucible-git.workspace = true
 crucible-proto.workspace = true
 crucible-store.workspace = true

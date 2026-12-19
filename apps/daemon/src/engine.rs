@@ -20,6 +20,7 @@ use tokio::time::Instant;
 
 use crate::Providers;
 use crate::expiry::{PREFIX, Tidying};
+use crate::storage::Owners;
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -62,6 +63,10 @@ enum Message {
         thread: ThreadId,
         turn: Option<TurnId>,
         reply: oneshot::Sender<Result<Place, Failure>>,
+    },
+    /// Where build folders may be.
+    Owners {
+        reply: oneshot::Sender<Result<Owners, Failure>>,
     },
     Root {
         project: ProjectId,
@@ -196,6 +201,35 @@ impl Engine {
         let done = crucible_git::push(&place.folder).await;
         done.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
         self.outgoing(thread).await
+    }
+
+    pub async fn storage(&self) -> Answered {
+        let owners = self.ask(|reply| Message::Owners { reply }).await?;
+        let folders = tokio::task::spawn_blocking(move || owners.measure()).await;
+        let folders = folders.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        Ok(Reply::Storage { folders })
+    }
+
+    pub async fn clean_storage(&self, path: PathBuf) -> Answered {
+        let owners = self.ask(|reply| Message::Owners { reply }).await?;
+        // Until these are dropped, no turn begins in there.
+        let _placing = owners.placing.clone().lock_owned().await;
+        let mut held = Vec::new();
+        let threads = owners.of(&path).map(|(_, it)| it.threads.clone()).unwrap_or_default();
+        for keeping in threads.iter().filter_map(|it| owners.keeping.get(it)) {
+            held.push(keeping.clone().lock_owned().await);
+        }
+        // One may have begun while this waited.
+        let owners = self.ask(|reply| Message::Owners { reply }).await?;
+        let cleaned = tokio::task::spawn_blocking(move || {
+            let _held = held;
+            owners.clean(&path)
+        });
+        let cleaned =
+            cleaned.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        let bytes = cleaned.map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))?;
+        log::info!("deleted a build folder of {} MB", bytes / 1_000_000);
+        Ok(Reply::Cleaned { bytes })
     }
 
     /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
@@ -376,6 +410,11 @@ impl Worker {
                 });
                 let missing = || Failure::new(FailureKind::NotFound, "this thread does not exist");
                 let _ = reply.send(found.ok_or_else(missing));
+            }
+            Message::Owners { reply } => {
+                let keeping = |it| self.keeping.entry(it).or_default().clone();
+                let placing = self.placing.clone();
+                let _ = reply.send(Ok(Owners::new(&self.state, &self.worktrees, placing, keeping)));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));

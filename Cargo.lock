@@ -243,6 +243,7 @@ dependencies = [
  "crucible-client",
  "crucible-codex",
  "crucible-core",
+ "crucible-disk",
  "crucible-git",
  "crucible-proto",
  "crucible-store",

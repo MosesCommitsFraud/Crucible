@@ -572,3 +572,58 @@ async fn work_is_committed_at_rest_and_pushed() {
     assert_eq!(git(&server, &["log", "-1", "--format=%an: %s", "crucible/work"]), "Test: Add a file");
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn build_folders_are_measured_and_deleted_only_at_rest() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let built = |folder: &std::path::Path, size: usize| {
+        let target = folder.join("target");
+        std::fs::create_dir_all(target.join("debug")).unwrap();
+        std::fs::write(target.join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+        std::fs::write(target.join(".rustc_info.json"), "{}").unwrap();
+        std::fs::write(target.join("debug/program"), vec![1; size]).unwrap();
+        target
+    };
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let storage = async |app: &App| match soon(app.client.call(Call::Storage)).await.unwrap() {
+        Reply::Storage { folders } => folders,
+        other => panic!("{other:?}"),
+    };
+    let clean = async |app: &App, path: &std::path::Path| {
+        soon(app.client.call(Call::CleanStorage { path: path.to_string_lossy().into_owned() })).await
+    };
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let (own, theirs) = (built(&tree, 2_000_000), built(&root, 1_000_000));
+    let left = built(&profile.worktrees().join("left-over"), 500_000);
+    let found = storage(&app).await;
+    let paths: Vec<_> = found.iter().map(|it| std::path::Path::new(&it.path)).collect();
+    assert_eq!(paths, [own.as_path(), theirs.as_path(), left.as_path()]);
+    assert_eq!((&found[0].threads, found[0].owner.as_str()), (&vec![app.thread], tree.to_str().unwrap()));
+    assert!(found[0].bytes >= 2_000_000 && found[0].used.is_some());
+    assert!(found[0].kept.as_deref().is_some_and(|it| it.contains("working")));
+    assert_eq!((&found[1].kept, &found[2].kept, found[2].project), (&None, &None, None));
+    assert!(matches!(clean(&app, &own).await, Err(ClientError::Refused(_))));
+
+    // Only build folders go, and only where Crucible knows them.
+    for other in [root.join(".git"), root.clone(), dir.path().to_owned(), profile.worktrees()] {
+        assert!(matches!(clean(&app, &other).await, Err(ClientError::Refused(_))), "{other:?}");
+        assert!(other.exists());
+    }
+    assert!(matches!(clean(&app, &left).await, Ok(Reply::Cleaned { bytes }) if bytes >= 500_000));
+
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+    assert!(matches!(clean(&app, &own).await, Ok(Reply::Cleaned { .. })));
+    assert!(!own.exists() && tree.join(".git").exists() && theirs.exists() && !left.exists());
+    assert_eq!(storage(&app).await.len(), 1);
+    app.send("say back").await;
+    app.turn(TurnState::Finished).await;
+    daemon.stop().await;
+}

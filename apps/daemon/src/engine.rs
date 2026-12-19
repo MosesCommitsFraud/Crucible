@@ -11,8 +11,8 @@ use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, ProjectId, Reply, Repository, ThreadId,
-    Time, Turn, TurnId,
+    Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, Kept, ProjectId, Reply, Repository,
+    ThreadId, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -53,7 +53,7 @@ enum Message {
     },
     Release {
         thread: ThreadId,
-        reply: oneshot::Sender<Result<(Worktree, OwnedMutexGuard<()>), Failure>>,
+        reply: oneshot::Sender<Result<Released, Failure>>,
     },
     Place {
         thread: ThreadId,
@@ -93,6 +93,10 @@ pub struct Subscription {
     pub backlog: Vec<(u64, Event)>,
     pub live: broadcast::Receiver<(u64, Event)>,
 }
+
+type Guards = Vec<OwnedMutexGuard<()>>;
+/// A worktree at rest, what holds it, and what has to be waited for.
+type Released = (Worktree, OwnedMutexGuard<()>, Vec<Arc<Mutex<()>>>);
 
 #[derive(Clone)]
 pub struct Engine {
@@ -141,9 +145,43 @@ impl Engine {
         Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
     }
 
+    pub async fn changes_since(&self, thread: ThreadId, since: Kept) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let found = place.changes_since(&kept(thread, since)).await;
+        let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
+    }
+
+    pub async fn restore(&self, thread: ThreadId, to: Kept) -> Answered {
+        let conflict = |error| Failure::new(FailureKind::Conflict, format!("{error:#}"));
+        let (worktree, _held) = self.released(thread).await?;
+        let (folder, name) = (&worktree.folder, kept(thread, to));
+        if !folder.exists() || !crucible_git::known(folder, &name).await.map_err(conflict)? {
+            return Err(Failure::new(FailureKind::NotFound, "this state of the files was not kept"));
+        }
+        // Every state has its own name, so that none is lost if this is done more than once.
+        let mut at = now();
+        while crucible_git::known(folder, &kept(thread, Kept::Restored { at })).await.map_err(conflict)? {
+            at += 1;
+        }
+        let before = Kept::Restored { at };
+        crucible_git::restore(folder, &name, &kept(thread, before)).await.map_err(conflict)?;
+        Ok(Reply::Restored { before })
+    }
+
+    /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
+    async fn released(&self, thread: ThreadId) -> Result<(Worktree, Guards), Failure> {
+        let (worktree, held, keeping) = self.ask(|reply| Message::Release { thread, reply }).await?;
+        let mut guards = vec![held];
+        // The last turn may have ended just now.
+        for it in keeping {
+            guards.push(it.lock_owned().await);
+        }
+        Ok((worktree, guards))
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
-        // Until `_held` is dropped, messages for a worktree wait.
-        let (worktree, _held) = self.ask(|reply| Message::Release { thread, reply }).await?;
+        let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
             return Ok(Reply::RemovedWorktree { unsaved: Vec::new() });
         }
@@ -538,8 +576,8 @@ impl Worker {
         self.worktree(thread).filter(|it| !it.folder.exists() || self.placing.try_lock().is_err())
     }
 
-    /// Ends the idle sessions in a thread's worktree, so that it can be removed.
-    fn release(&mut self, thread: ThreadId) -> Result<(Worktree, OwnedMutexGuard<()>), Failure> {
+    /// Ends the idle sessions in a thread's worktree, so that nobody changes anything in it.
+    fn release(&mut self, thread: ThreadId) -> Result<Released, Failure> {
         let conflict = |message: &str| Failure::new(FailureKind::Conflict, message);
         let worktree = self.worktree(thread).filter(|it| it.folder.starts_with(&self.worktrees));
         let worktree = worktree.ok_or_else(|| conflict("this thread has no worktree of its own"))?;
@@ -550,12 +588,13 @@ impl Worker {
         }
         let held = self.placing.clone().try_lock_owned();
         let held = held.map_err(|_| conflict("another worktree is being made or removed"))?;
-        for user in users {
-            if let Some(mut open) = self.sessions.remove(&user) {
+        for user in &users {
+            if let Some(mut open) = self.sessions.remove(user) {
                 open.session.kill();
             }
         }
-        Ok((worktree, held))
+        let keeping = users.iter().filter_map(|it| self.keeping.get(it).cloned()).collect();
+        Ok((worktree, held, keeping))
     }
 
     fn placed(&mut self, thread: ThreadId, turn: TurnId, text: &str, result: Result<()>) {
@@ -646,6 +685,14 @@ struct AskedTurn {
 }
 
 impl Place {
+    async fn changes_since(&self, name: &str) -> Result<Option<crucible_git::Changes>> {
+        let folder = &self.folder;
+        if !folder.exists() || !crucible_git::known(folder, name).await? {
+            return Ok(None);
+        }
+        crucible_git::changes(folder, name, LONGEST_PATCH).await.map(Some)
+    }
+
     async fn changes(&self) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
         if !folder.exists() || crucible_git::repository(folder).await?.is_none() {
@@ -667,6 +714,14 @@ impl Place {
             None => "HEAD".into(),
         };
         crucible_git::changes(folder, &since, LONGEST_PATCH).await.map(Some)
+    }
+}
+
+/// The reference for a state that was kept.
+fn kept(thread: ThreadId, state: Kept) -> String {
+    match state {
+        Kept::Before { turn } => checkpoint(thread, turn, "start"),
+        Kept::Restored { at } => format!("refs/crucible/{thread}/restored/{at}"),
     }
 }
 

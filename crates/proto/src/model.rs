@@ -190,6 +190,9 @@ pub struct Turn {
     pub usage: Option<Usage>,
     #[serde(default)]
     pub error: Option<String>,
+    /// The agent began it without a message from the user.
+    #[serde(default)]
+    pub on_its_own: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

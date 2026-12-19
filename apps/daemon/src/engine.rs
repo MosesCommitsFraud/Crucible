@@ -587,11 +587,17 @@ impl Worker {
         let (seq, effects) = self.store.commit(now, command, &decision).map_err(|error| internal(&error))?;
         let first = seq + 1 - decision.events.len() as u64;
         for (seq, event) in (first..).zip(decision.events) {
+            if let Event::Turn(turn) = &event
+                && turn.on_its_own
+                && self.state.turns.get(&turn.thread).is_none_or(|it| it.id != turn.id)
+            {
+                self.keep(turn, "start");
+            }
             self.state.apply(&event);
             if let Event::Turn(turn) = &event
                 && turn.ended.is_some()
             {
-                self.keep_end(turn);
+                self.keep(turn, "end");
             }
             let _ = self.live.send((seq, event));
         }
@@ -720,8 +726,8 @@ impl Worker {
         self.check(thread, result);
     }
 
-    /// Keeps how the folder looks after a turn. The next one waits until that is done.
-    fn keep_end(&mut self, turn: &Turn) {
+    /// Keeps how the folder looks at this moment of a turn. The next one waits until that is done.
+    fn keep(&mut self, turn: &Turn, moment: &'static str) {
         let (id, thread) = (turn.id, turn.thread);
         let Some(folder) = self.state.threads.get(&thread).map(|it| PathBuf::from(&it.workdir)) else {
             return;
@@ -729,10 +735,20 @@ impl Worker {
         if !crucible_git::in_repository(&folder) {
             return;
         }
-        // Nobody else holds it: this turn's start was kept long ago, unless it ended before its agent began.
-        let Ok(held) = self.keeping.entry(thread).or_default().clone().try_lock_owned() else { return };
+        let keeping = self.keeping.entry(thread).or_default().clone();
+        let held = match keeping.clone().try_lock_owned() {
+            Ok(held) => Some(held),
+            // The turn ended before its agent began.
+            Err(_) if moment == "end" => return,
+            // The end of the turn before is still being kept.
+            Err(_) => None,
+        };
         tokio::spawn(async move {
-            keep(&folder, &checkpoint(thread, id, "end")).await;
+            let held = match held {
+                Some(held) => held,
+                None => keeping.lock_owned().await,
+            };
+            keep(&folder, &checkpoint(thread, id, moment)).await;
             drop(held);
         });
     }

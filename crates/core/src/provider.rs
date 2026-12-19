@@ -1,6 +1,6 @@
 //! What a provider's session reports, in the same terms for every provider.
 
-use crucible_proto::{ItemId, ItemKind, RequestId, RequestKind, Usage};
+use crucible_proto::{ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderEvent {
@@ -29,6 +29,16 @@ pub enum ProviderEvent {
         id: RequestId,
     },
     TurnEnded {
+        how: Ended,
+        usage: Option<Usage>,
+    },
+    /// The agent goes on without a message, for instance after a command in the background. The adapter names the
+    /// turn, so that its end never ends one that the user began meanwhile.
+    OwnTurn {
+        turn: TurnId,
+    },
+    OwnTurnEnded {
+        turn: TurnId,
         how: Ended,
         usage: Option<Usage>,
     },

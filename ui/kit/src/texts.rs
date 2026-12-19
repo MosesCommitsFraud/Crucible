@@ -157,6 +157,7 @@ texts! {
     failed: "Fehlgeschlagen", "Failed";
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
+    on_its_own: "Von selbst weitergearbeitet", "Went on by itself";
     turn_failed: "Der Durchlauf ist fehlgeschlagen", "The turn failed";
     turn_stopped: "Gestoppt", "Stopped";
     turn_interrupted: "Der Durchlauf wurde unterbrochen", "The turn was interrupted";

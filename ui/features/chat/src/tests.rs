@@ -30,6 +30,7 @@ impl Talk {
             ended: None,
             usage: None,
             error: None,
+            on_its_own: false,
         });
         id
     }
@@ -131,6 +132,11 @@ fn a_silent_turn_shows_that_it_works_and_a_failed_one_that_it_failed() {
     assert_eq!(talk.rows().last(), Some(&Row::Answer(text)));
     talk.conversation.turns[1].state = TurnState::Finished;
     assert_eq!(talk.rows().len(), 4);
+
+    let own = talk.turn(TurnState::Finished);
+    talk.conversation.turns[2].on_its_own = true;
+    let text = talk.add(answer("the build is done"));
+    assert_eq!(talk.rows()[4..], [Row::OnItsOwn(own), Row::Answer(text)]);
 }
 
 #[test]

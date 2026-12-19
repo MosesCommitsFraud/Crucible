@@ -427,7 +427,16 @@ fn overview(app: &mut App) {
 }
 
 fn turn(thread: ThreadId, state: TurnState) -> Turn {
-    Turn { id: TurnId::new(), thread, state, started: NOW - MINUTE, ended: None, usage: None, error: None }
+    Turn {
+        id: TurnId::new(),
+        thread,
+        state,
+        started: NOW - MINUTE,
+        ended: None,
+        usage: None,
+        error: None,
+        on_its_own: false,
+    }
 }
 
 fn conversation(app: &mut App, state: TurnState) {

@@ -224,6 +224,26 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
 }
 
 #[test]
+fn work_claude_started_itself_is_a_turn_of_its_own() {
+    let mut run = Run::new();
+    run.result(json!({}));
+    let begun = run.stream(json!({ "type": "message_start", "message": { "id": "own" } }));
+    let [ProviderEvent::OwnTurn { turn }, ProviderEvent::Working] = begun[..] else { panic!("{begun:?}") };
+    // A second message belongs to the same turn, and so does what the user adds.
+    assert_eq!(run.stream(json!({ "type": "message_start", "message": { "id": "b" } })).len(), 1);
+    run.0.steer("s1", "and this");
+    assert_eq!(run.result(json!({})), []);
+    run.read(json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } }));
+    run.0.interrupt("i1");
+    let events = run.result(json!({ "is_error": true, "terminal_reason": "aborted_tools" }));
+    assert!(
+        matches!(&events[..], [ProviderEvent::OwnTurnEnded { turn: it, how: Ended::Stopped, .. }] if *it == turn)
+    );
+    run.0.send("m2", "a new question");
+    assert_eq!(ended(&run.result(json!({}))).0, &Ended::Finished);
+}
+
+#[test]
 fn work_claude_started_itself_does_not_end_the_next_turn() {
     let mut run = Run::new();
     ended(&run.result(json!({})));

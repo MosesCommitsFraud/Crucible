@@ -279,8 +279,16 @@ fn drafts_stay_with_their_thread() {
 fn events_that_arrive_while_a_conversation_loads_are_kept() {
     let mut app = scene("new");
     let thread = *app.state.threads.keys().next().unwrap();
-    let turn =
-        |state| Turn { id: TurnId::new(), thread, state, started: 0, ended: None, usage: None, error: None };
+    let turn = |state| Turn {
+        id: TurnId::new(),
+        thread,
+        state,
+        started: 0,
+        ended: None,
+        usage: None,
+        error: None,
+        on_its_own: false,
+    };
     let event = |seq, turn: &Turn| News::from(Update::Event { seq, event: Event::Turn(turn.clone()) });
     app.open(thread);
     let (old, new) = (turn(TurnState::Finished), turn(TurnState::Running));
@@ -324,6 +332,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
         ended: None,
         usage: None,
         error: None,
+        on_its_own: false,
     };
     app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));
     assert!(shelf(&app) == Shelf::Active);

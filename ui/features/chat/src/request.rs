@@ -1,10 +1,10 @@
 //! What the agent wants to know before it goes on.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, button};
 use crucible_proto::{Answer, Question, Request, RequestId, RequestKind, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Markdown};
+use rune_kit::Markdown;
 
 use crate::{Access, Chat};
 
@@ -18,12 +18,11 @@ pub fn request<S: 'static>(
 ) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let id = request.id;
-    let button = |label: &str, main: bool, reply: Answer| {
-        Button::new(label)
-            .variant(if main { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
-            .on_press(move |state: &mut S, tx: &mut Tx| answer(state, id, reply.clone(), tx))
-            .build(&theme.kit)
-            .key(if main { "yes" } else { "no" })
+    let decide = |label: &str, main: bool, reply: Answer| {
+        button(look, label, main, true, move |state: &mut S, tx: &mut Tx| {
+            answer(state, id, reply.clone(), tx)
+        })
+        .key(if main { "yes" } else { "no" })
     };
     let heading =
         |title: &str| text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).wrap();
@@ -63,8 +62,8 @@ pub fn request<S: 'static>(
                         .center_y()
                         .child(text(tool.clone()).font(font::SMALL).color(theme.muted))
                         .child(spacer())
-                        .child(button(texts.deny, false, deny))
-                        .child(button(texts.allow, true, Answer::Allow)),
+                        .child(decide(texts.deny, false, deny))
+                        .child(decide(texts.allow, true, Answer::Allow)),
                 )
         }
         RequestKind::Plan { plan } => card
@@ -84,23 +83,19 @@ pub fn request<S: 'static>(
                     .w_full()
                     .gap(8.0)
                     .justify_end()
-                    .child(button(texts.reject_plan, false, deny))
-                    .child(button(texts.accept_plan, true, Answer::Allow)),
+                    .child(decide(texts.reject_plan, false, deny))
+                    .child(decide(texts.accept_plan, true, Answer::Allow)),
             ),
         RequestKind::Question { questions } => {
             let chosen = chat.chosen.get(&id);
             let of = |index: usize| chosen.and_then(|it| it.get(index)).map_or(&[][..], Vec::as_slice);
             let complete = (0..questions.len()).all(|index| !of(index).is_empty());
             let choices = (0..questions.len()).map(|index| of(index).to_vec()).collect();
-            let send = Button::new(texts.answer)
-                .variant(ButtonVariant::Contrast)
-                .disabled(!complete)
-                .on_press({
-                    let reply = Answer::Choices { choices };
-                    move |state: &mut S, tx: &mut Tx| answer(state, id, reply.clone(), tx)
-                })
-                .build(&theme.kit)
-                .key("yes");
+            let reply = Answer::Choices { choices };
+            let send = button(look, texts.answer, true, complete, move |state: &mut S, tx: &mut Tx| {
+                answer(state, id, reply.clone(), tx)
+            })
+            .key("yes");
             let asked = questions.len();
             card.children(
                 questions
@@ -114,7 +109,7 @@ pub fn request<S: 'static>(
                     .w_full()
                     .gap(8.0)
                     .justify_end()
-                    .child(button(texts.deny, false, deny))
+                    .child(decide(texts.deny, false, deny))
                     .child(send),
             )
         }

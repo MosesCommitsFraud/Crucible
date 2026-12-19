@@ -2180,3 +2180,45 @@ fn several_threads_are_put_away_and_come_back_together() {
         assert!(!window.rt.state.list.marks.any() && window.rt.state.open == Some(listed[1]));
     });
 }
+
+/// What is not on screen costs nothing, however long the changes are.
+#[test]
+fn twenty_thousand_changed_lines_scroll_like_a_few() {
+    let patch = |files: usize, lines: usize| {
+        let mut patch = String::new();
+        for file in 0..files {
+            patch += &format!(
+                "diff --git a/src/f{file}.rs b/src/f{file}.rs\n--- a/src/f{file}.rs\n+++ b/src/f{file}.rs\n"
+            );
+            patch += &format!("@@ -1,{lines} +1,{lines} @@\n");
+            for line in 0..lines / 2 {
+                patch += &format!("-    let old_{file}_{line} = compute({line}, \"text\");\n");
+            }
+            for line in 0..lines / 2 {
+                patch += &format!("+    let new_{file}_{line} = compute({line}, \"text\");\n");
+            }
+        }
+        patch
+    };
+    let shown = |files, lines| {
+        let patch = patch(files, lines);
+        let mut window = Window::new(|app| *app = scene("changes"));
+        window.settle();
+        window.rt.state.review.show(Some(Changes { patch, cut: false }));
+        window.rt.state.sidebar = false;
+        window.command('b');
+        window.frame();
+        let mut most = 0;
+        for _ in 0..200 {
+            window.rt.wheel(900.0, 500.0, -240.0);
+            window.frame();
+            most = most.max(window.rt.elements().len());
+        }
+        assert!(!window.shows("old_0_0 "), "it scrolled");
+        most
+    };
+    let few = shown(2, 200);
+    for many in [shown(1, 20_000), shown(20, 1_000), shown(400, 50)] {
+        assert!(many < 2 * few, "{many} instead of {few}");
+    }
+}

@@ -531,7 +531,10 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.click(&more.replace("more", "settle"));
         window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
         assert!(!window.rt.state.list.settled);
+        // How far the list has moved by now depends on how fast the daemon answered.
+        window.settle();
         window.click("/settled/heading");
+        window.settle();
         window.click(&more);
         window.rt.settle_all();
         window.click("/archive");
@@ -543,8 +546,10 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         // It can also be found and brought back much later.
         window.rt.state.archive(id);
         window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
+        window.settle();
         assert!(!window.shows("say Hello again"));
         window.click("/archived/heading");
+        window.settle();
         assert!(window.shows("say Hello again"));
         window.click(&more.replace("more", "settle"));
         window.until(|app| app.state.threads[&id].state == ThreadState::Active);
@@ -2162,11 +2167,13 @@ fn a_large_file_is_still_fast() {
     let [x, y, ..] =
         window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("value_0")));
     window.press_at(x + 1.0, y + 4.0);
-    let start = Instant::now();
-    for _ in 0..20 {
+    // A busy machine delays some of them, a slow editor all of them.
+    let press = |_| {
+        let start = Instant::now();
         window.press(Key::Text("x".into()));
-    }
-    let each = start.elapsed() / 20;
+        start.elapsed()
+    };
+    let each = (0..20).map(press).min().unwrap();
     let edits = window.rt.state.files.edits();
     assert!(edits["src/log/writer.rs"].text.contains(&"x".repeat(20)), "nothing was typed");
     println!("each key: {each:?}");

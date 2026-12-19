@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{
-    Link, Look, Place, Step, block, counts, file, file_name, icon_button, is_web, picture, shimmer,
+    Link, Look, Place, Step, block, button, counts, file, file_name, icon_button, is_web, picture, shimmer,
 };
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
@@ -453,6 +453,22 @@ impl<S: 'static> Rows<'_, S> {
             _ => (None, texts.turn_stopped, false),
         };
         match turn.error.as_deref() {
+            Some(crucible_proto::SETUP_FAILED) => {
+                let last = self.chat.conversation.as_ref().and_then(|it| it.1.turns.last());
+                let is_last = last.is_some_and(|it| it.id == id);
+                let retry = self.access.retry;
+                let again =
+                    button(self.look, texts.try_again, false, true, move |app: &mut S| retry(app, id, false));
+                let without =
+                    button(self.look, texts.go_on_without_setup, false, true, move |app: &mut S| {
+                        retry(app, id, true)
+                    });
+                let ways = row().key("ways").gap(8.0).pl(10.0).pb(4.0);
+                col()
+                    .w_full()
+                    .child(self.line(glyph, texts.setup_failed, true))
+                    .children(is_last.then(|| ways.child(again.key("again")).child(without.key("without"))))
+            }
             Some(reason) if !reason.is_empty() => self.line(glyph, &format!("{title}: {reason}"), failed),
             _ => self.line(glyph, title, failed),
         }

@@ -10,6 +10,7 @@ use crate::agents;
 use crate::app::App;
 use crate::notices::{self, Wanted};
 use crate::overview::{Below, Grouping};
+use crate::preparing;
 use crate::shortcuts;
 use crate::storage;
 use crate::themes::{self, Choice};
@@ -109,18 +110,21 @@ pub enum Page {
     #[default]
     Appearance,
     Agents,
+    Projects,
     Notices,
     Shortcuts,
     Storage,
 }
 
 impl Page {
-    const ALL: [Self; 5] = [Self::Appearance, Self::Agents, Self::Notices, Self::Shortcuts, Self::Storage];
+    const ALL: [Self; 6] =
+        [Self::Appearance, Self::Agents, Self::Projects, Self::Notices, Self::Shortcuts, Self::Storage];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
             Self::Agents => texts.agents,
+            Self::Projects => texts.projects,
             Self::Notices => texts.notices,
             Self::Shortcuts => texts.shortcuts,
             Self::Storage => texts.storage,
@@ -160,6 +164,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look),
+        Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),
         Page::Storage => storage::page(app, look, layer),

@@ -12,8 +12,8 @@ use crate::app::App;
 use crate::attach;
 use crate::reason::said;
 use crate::{
-    actions, agents, broken, commit, composer, info, making, palette, project, restore, settings, sidebar,
-    storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, info, making, palette, preparing, project, restore, settings,
+    sidebar, storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -28,6 +28,7 @@ const CHAT: Access<App> = Access {
     picture: |app, path| app.pictures.get(path),
     enlarge: |app, image| app.enlarged = Some(image),
     follow: App::follow_link,
+    retry: App::retry,
 };
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
@@ -89,6 +90,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
+    preparing::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
@@ -226,6 +228,7 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .max_w(look.chat)
         .gap(8.0)
         .children(app.untrusted().map(|it| trust(it, look)))
+        .children(app.undecided().map(|(project, setup)| preparing::card(project, setup, look)))
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, width, asks, layer));
     if open {

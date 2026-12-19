@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use crucible_agent::ProviderEvent;
 use crucible_agent::process::Shell;
-use crucible_proto::{ItemId, ItemKind, Tool, ToolClass, ToolState, WorktreeSetup};
+use crucible_proto::{FoundSetup, ItemId, ItemKind, Tool, ToolClass, ToolState, WorktreeSetup};
 use tokio::sync::{Notify, mpsc};
 
 use crate::engine::Report;
@@ -51,6 +51,63 @@ pub fn write(repository: &Path, setup: &WorktreeSetup) -> Result<()> {
     let mut content = serde_json::to_string_pretty(setup)?;
     content.push('\n');
     std::fs::write(&path, content).with_context(|| format!("could not write {FILE}"))
+}
+
+/// What the project has for other programs that make worktrees.
+pub fn find(repository: &Path) -> Option<FoundSetup> {
+    let read = |file: &str| {
+        let path = repository.join(file);
+        let small = path.metadata().is_ok_and(|it| it.is_file() && it.len() <= LONGEST_FILE);
+        if small { std::fs::read_to_string(path).ok() } else { None }
+    };
+    let ways: [(&str, &[&str], &str); 3] = [
+        ("conductor.json", &["/scripts/setup"], "/scripts/archive"),
+        (".superset/config.json", &["/setup"], "/teardown"),
+        (
+            ".cursor/worktrees.json",
+            if cfg!(windows) {
+                &["/setup-worktree-windows", "/setup-worktree"]
+            } else {
+                &["/setup-worktree-unix", "/setup-worktree"]
+            },
+            "",
+        ),
+    ];
+    let mut copy: Vec<String> = Vec::new();
+    let include = ".worktreeinclude";
+    if let Some(content) = read(include) {
+        let lines = content.lines().map(str::trim);
+        // Patterns would need Git to say what they mean.
+        let plain = lines.filter(|it| !it.is_empty() && !it.contains(['*', '?', '[', '!', '#']));
+        copy =
+            plain.map(|it| it.trim_start_matches('/').to_owned()).filter(|it| !it.ends_with('/')).collect();
+    }
+    let programs = ways.into_iter().find_map(|(file, setup, cleanup)| {
+        let said: serde_json::Value = serde_json::from_str(&read(file)?).ok()?;
+        let command = |at: &str| match said.pointer(at)? {
+            serde_json::Value::String(line) => Some(line.clone()),
+            serde_json::Value::Array(lines) => {
+                Some(lines.iter().filter_map(|it| it.as_str()).collect::<Vec<_>>().join(" && "))
+            }
+            _ => None,
+        };
+        // They tell their commands under other names where the project is.
+        let own = |line: String| {
+            let names = ["CONDUCTOR_ROOT_PATH", "SUPERSET_ROOT_PATH", "ROOT_WORKTREE_PATH"];
+            names.into_iter().fold(line, |line, name| line.replace(name, PROJECT))
+        };
+        let setup = setup.iter().find_map(|it| command(it)).map(own).unwrap_or_default();
+        let cleanup = command(cleanup).map(own).unwrap_or_default();
+        let found = WorktreeSetup { setup, copy: Vec::new(), cleanup };
+        (!found.is_empty()).then_some((file, found))
+    });
+    match programs {
+        Some((file, setup)) => Some(FoundSetup { file: file.into(), setup: WorktreeSetup { copy, ..setup } }),
+        None if copy.is_empty() => None,
+        None => {
+            Some(FoundSetup { file: include.into(), setup: WorktreeSetup { copy, ..Default::default() } })
+        }
+    }
 }
 
 fn is_link(path: &Path) -> bool {
@@ -293,6 +350,29 @@ mod tests {
         assert!(read(dir.path()).is_err());
         std::fs::write(dir.path().join(FILE), "{}").unwrap();
         assert_eq!(read(dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn what_other_programs_have_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(find(dir.path()), None);
+        std::fs::write(dir.path().join(".worktreeinclude"), "# keys\n.env\n*.pem\n/app/.env\n").unwrap();
+        let found = find(dir.path()).unwrap();
+        assert_eq!(
+            (found.file.as_str(), found.setup.copy),
+            (".worktreeinclude", vec![".env".into(), "app/.env".into()])
+        );
+        std::fs::create_dir(dir.path().join(".cursor")).unwrap();
+        let said = r#"{ "setup-worktree": ["npm ci", "cp $ROOT_WORKTREE_PATH/.key ."] }"#;
+        std::fs::write(dir.path().join(".cursor/worktrees.json"), said).unwrap();
+        let found = find(dir.path()).unwrap();
+        assert_eq!(found.file, ".cursor/worktrees.json");
+        assert_eq!(found.setup.setup, "npm ci && cp $CRUCIBLE_PROJECT/.key .");
+        assert_eq!(found.setup.copy.len(), 2);
+        let said = r#"{ "scripts": { "setup": "make", "archive": "make clean", "run": "x" } }"#;
+        std::fs::write(dir.path().join("conductor.json"), said).unwrap();
+        let found = find(dir.path()).unwrap();
+        assert_eq!((found.setup.setup.as_str(), found.setup.cleanup.as_str()), ("make", "make clean"));
     }
 
     #[test]

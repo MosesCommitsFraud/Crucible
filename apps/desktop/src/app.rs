@@ -14,7 +14,7 @@ use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
     Item, ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason,
     Repository, Request, RequestId, RequestKind, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, TurnId,
+    ToolState, TurnId, WorktreeSetup,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -36,6 +36,7 @@ use crate::notices::Teller;
 use crate::overview::{self, Grouping, Only};
 use crate::palette::Palette;
 use crate::picker::Picker;
+use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
 use crate::reason::own;
 use crate::restore::GoingBack;
@@ -216,6 +217,11 @@ pub struct App {
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
     pub editing: Option<Editing>,
+    /// How the projects want new worktrees made ready, as far as it is known.
+    pub setups: HashMap<ProjectId, Known>,
+    /// What the user does not want to run in new worktrees, until the app ends.
+    pub declined: HashMap<ProjectId, WorktreeSetup>,
+    pub preparing: Option<Preparing>,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -297,6 +303,9 @@ impl App {
             palette: None,
             making: None,
             editing: None,
+            setups: HashMap::new(),
+            declined: HashMap::new(),
+            preparing: None,
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -432,6 +441,7 @@ impl App {
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
+            News::Setup(project, known) => self.setup_known(project, known),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
@@ -763,6 +773,7 @@ impl App {
         };
         if let (Some(project), Some(link)) = (project, &self.link) {
             link.repository(project);
+            link.setup(project);
         }
     }
 
@@ -837,7 +848,8 @@ impl App {
             }
             _ => self.written(),
         };
-        ready && self.untrusted().is_none() && written && !self.attaching()
+        let decided = self.untrusted().is_none() && self.undecided().is_none();
+        ready && decided && written && !self.attaching()
     }
 
     /// Whether there is anything where the user writes.

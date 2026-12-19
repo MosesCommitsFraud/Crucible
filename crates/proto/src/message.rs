@@ -6,9 +6,9 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found, Kept,
-    Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
-    WorktreeSetup,
+    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
+    FoundSetup, Kept, Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal,
+    TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -320,6 +320,9 @@ pub enum Reply {
     WorktreeSetup {
         #[serde(default)]
         setup: Option<WorktreeSetup>,
+        /// Looked for as long as there is none.
+        #[serde(default)]
+        found: Option<FoundSetup>,
     },
     Storage(Measured),
     Cleaned {

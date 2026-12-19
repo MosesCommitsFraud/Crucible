@@ -202,6 +202,8 @@ pub struct Access<S> {
     pub enlarge: fn(&mut S, Attachment),
     /// Shows a file or an address that is mentioned.
     pub follow: fn(&mut S, Link, &mut Tx),
+    /// Sends the message of a turn again that failed before it began. `true` goes without what failed.
+    pub retry: fn(&mut S, TurnId, bool),
 }
 
 impl<S> Clone for Access<S> {

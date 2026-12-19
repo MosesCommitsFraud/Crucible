@@ -54,6 +54,14 @@ impl WorktreeSetup {
     }
 }
 
+/// What another program has for the same, such as `conductor.json`. It is only offered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundSetup {
+    /// Within the project.
+    pub file: String,
+    pub setup: WorktreeSetup,
+}
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 

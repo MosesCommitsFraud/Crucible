@@ -17,6 +17,7 @@ use crate::commit::Leaving;
 use crate::link::News;
 use crate::making::Kind;
 use crate::overview::{self, Below, Grouping, Only};
+use crate::preparing::Known;
 use crate::project::Listed;
 use crate::restore::GoingBack;
 use crate::settings::Page;
@@ -112,6 +113,58 @@ pub const SCENES: &[Scene] = &[
     ("project-actions", |app| {
         overview(app);
         app.listed = Listed::Actions;
+    }),
+    ("setup-asks", |app| setup(app, false)),
+    ("setup-changed", |app| setup(app, true)),
+    ("setup-edit", |app| {
+        setup(app, true);
+        if let Some(project) = app.project() {
+            app.edit_setup(project, &mut Tx::default());
+        }
+    }),
+    ("setup-found", |app| {
+        overview(app);
+        let Some(project) = app.project() else { return };
+        let setup = WorktreeSetup { setup: "npm ci".into(), ..Default::default() };
+        let found = FoundSetup { file: ".cursor/worktrees.json".into(), setup };
+        app.setup_known(project, Known { setup: None, found: Some(found) });
+        app.edit_setup(project, &mut Tx::default());
+    }),
+    ("setup-failed", |app| {
+        conversation(app, TurnState::Finished);
+        let Some(thread) = app.open else { return };
+        let turn =
+            Turn { error: Some(crucible_proto::SETUP_FAILED.into()), ..turn(thread, TurnState::Failed) };
+        let step = Tool {
+            call: "setup".into(),
+            name: "setup".into(),
+            class: ToolClass::Command,
+            title: "cargo fetch".into(),
+            input: Default::default(),
+            output: "error: failed to get `rune` as a dependency\nCaused by: could not connect to server"
+                .into(),
+            diff: None,
+            state: ToolState::Failed,
+            parent: None,
+        };
+        let words = "Prüfe, ob der Logger auch unter Windows alles schreibt.".into();
+        let kinds = [ItemKind::User { text: words, attachments: Vec::new() }, ItemKind::Tool(step)];
+        let items = kinds.map(|kind| Item {
+            id: ItemId::new(),
+            thread,
+            turn: turn.id,
+            started: None,
+            ended: None,
+            kind,
+        });
+        let events = [Event::Turn(turn)].into_iter().chain(items.map(Event::Item));
+        for (seq, event) in (20..).zip(events) {
+            app.hear(Update::Event { seq, event }.into());
+        }
+    }),
+    ("settings-projects", |app| {
+        overview(app);
+        app.page = Some(Page::Projects);
     }),
     ("branch-off", |app| {
         conversation(app, TurnState::Finished);
@@ -899,6 +952,23 @@ fn conversation(app: &mut App, state: TurnState) {
     app.hear(News::Conversation(id, Conversation { seq: 1, turns: vec![turn.clone()], items }));
     app.hear(News::from(Update::Event { seq: 2, event: Event::Turn(turn) }));
     *app.draft_mut() = TextEdit::new("");
+}
+
+/// The project says how new worktrees are made ready, which the user has not agreed to yet.
+fn setup(app: &mut App, changed: bool) {
+    overview(app);
+    app.apart = true;
+    let Some(project) = app.project() else { return };
+    let new = WorktreeSetup {
+        setup: "cargo fetch --locked".into(),
+        copy: vec![".env".into(), "apps/web/.env.local".into()],
+        cleanup: "docker compose down".into(),
+    };
+    if let Some(project) = app.state.projects.get_mut(&project).filter(|_| changed) {
+        let old = WorktreeSetup { setup: "cargo fetch".into(), copy: vec![".env".into()], ..new.clone() };
+        project.setup = Some(old);
+    }
+    app.setup_known(project, Known { setup: Some(new), found: None });
 }
 
 fn request(app: &mut App, kind: RequestKind) {

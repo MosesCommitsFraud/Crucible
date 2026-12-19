@@ -69,11 +69,38 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .open_state(&app.places, |app: &mut App| &mut app.places)
         .on_choose(|app: &mut App, id, _| {
             let chosen = app.state.projects.keys().copied().find(|it| it.to_string() == id);
-            app.project = chosen.or(app.project);
+            if let Some(chosen) = chosen {
+                app.choose_project(chosen);
+            }
         })
         .build(&look.theme.kit, layer);
-    let glyph = icon(&icons::FOLDER, 14.0).color(look.theme.muted).a11y_hidden();
-    Some(row().key("where").w_full().pl(10.0).center_y().child(glyph).child(select))
+    let glyph = |it| icon(it, 14.0).color(look.theme.muted).a11y_hidden();
+    let line = row().key("where").w_full().pl(10.0).center_y().child(glyph(&icons::FOLDER)).child(select);
+    Some(
+        line.children(
+            spot(app, look, layer).map(|it| {
+                row().key("spot-place").pl(8.0).center_y().child(glyph(&icons::GIT_BRANCH)).child(it)
+            }),
+        ),
+    )
+}
+
+/// The project's own folder, or a worktree for this thread alone. Without Git there is only the folder.
+fn spot(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    const APART: &str = "apart";
+    let texts = look.texts;
+    let here = match &app.repository()?.branch {
+        Some(branch) => format!("{} ({branch})", texts.project_folder),
+        None => texts.project_folder.into(),
+    };
+    let options = vec![SelectOption::new("here", here), SelectOption::new(APART, texts.own_worktree)];
+    let select = Select::options("spot", options)
+        .label(texts.workplace)
+        .current(Some(if app.apart { APART } else { "here" }))
+        .open_state(&app.spots, |app: &mut App| &mut app.spots)
+        .on_choose(|app: &mut App, id, _| app.apart = id == APART)
+        .build(&look.theme.kit, layer);
+    Some(select)
 }
 
 /// The messages that wait for the running turn, where they will end up.

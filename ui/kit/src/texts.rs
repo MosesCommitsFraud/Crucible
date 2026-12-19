@@ -225,6 +225,14 @@ texts! {
     back: "Zurück", "Back";
     appearance: "Darstellung", "Appearance";
     agents: "Agenten", "Agents";
+    notices: "Mitteilungen", "Notifications";
+    notice_done: "Ein Durchlauf ist fertig", "A turn is done";
+    notices_ask: "Ein Agent fragt etwas oder braucht eine Freigabe", "An agent asks something or needs a permission";
+    notices_failed: "Ein Durchlauf ist fehlgeschlagen oder wurde unterbrochen", "A turn failed or was interrupted";
+    notice_question: "Der Agent hat eine Frage", "The agent has a question";
+    notice_permission: "Der Agent braucht eine Freigabe", "The agent needs a permission";
+    on: "An", "On";
+    off: "Aus", "Off";
     ready: "Bereit", "Ready";
     brightness: "Hell oder dunkel", "Light or dark";
     like_system: "System", "System";

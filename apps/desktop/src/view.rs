@@ -81,6 +81,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::dialog(app, &look, &mut layer);
     let window = row()
         .key("window")
+        .on_window_focus(|app: &mut App, focused, _| app.focused = focused)
         .w_full()
         .h_full()
         .fill(look.theme.frame)

@@ -12,7 +12,6 @@ use crucible_theme::Theme;
 use rune::{
     Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
 };
-use rune_kit::Loader;
 
 pub use attached::{file, full, picture};
 pub use file::{counts, file_name, said_counts, split_path};
@@ -62,14 +61,14 @@ pub fn block(look: &Look, header: El, body: Option<El>) -> El {
         .key("header")
         .w_full()
         .h(crucible_theme::size::BLOCK_HEADER)
-        .px(10.0)
+        .px(12.0)
         .gap(8.0)
         .center_y()
-        .fill(theme.code);
+        .fill(theme.panel);
     col()
         .w_full()
-        .radius(crucible_theme::size::CONTROL_RADIUS)
-        .clip_rounded(crucible_theme::size::CONTROL_RADIUS)
+        .radius(crucible_theme::size::CARD_RADIUS)
+        .clip_rounded(crucible_theme::size::CARD_RADIUS)
         .border(1.0, theme.line)
         .child(header)
         .children(body.map(|body| body.key("body")))
@@ -116,7 +115,44 @@ pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
         .child(icon(glyph, crucible_theme::size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
-/// A turning circle for work under way.
+/// A field of sparks that light up one after another, for work under way. They stand still under reduced motion.
 pub fn working(look: &Look, color: Color) -> El {
-    Loader::new().size(14.0).color(color).build(&look.theme.kit).label(look.texts.thinking)
+    const SPARK: f32 = 3.0;
+    let spark = |line: usize, column: usize| {
+        let delay = (line + column) as f64 * 0.14;
+        el().key(column.to_string())
+            .size(SPARK, SPARK)
+            .radius(1.0)
+            .fill(color)
+            .looping(LoopSpec::opacity(1.2, delay, 0.35, 1.0))
+    };
+    let lines = (0..3).map(|line| {
+        row().key(line.to_string()).gap(1.5).children((0..3).map(move |column| spark(line, column)))
+    });
+    col().gap(1.5).role("progressbar").label(look.texts.thinking).children(lines)
+}
+
+/// How much of something there is, as a bar that fills up.
+pub fn meter(look: &Look, full: f32, color: Color) -> El {
+    let part = |share: f32| el().h(4.0).grow(share);
+    row()
+        .w_full()
+        .h(4.0)
+        .radius(2.0)
+        .fill(look.theme.raised)
+        .child(part(full).key("used").radius(2.0).fill(color))
+        .child(part(1.0 - full).key("free"))
+        .a11y_hidden()
+}
+
+/// Rows that belong together, on a surface of their own.
+pub fn panel(look: &Look, rows: impl IntoIterator<Item = El>) -> El {
+    let theme = &look.theme;
+    col()
+        .w_full()
+        .radius(crucible_theme::size::CARD_RADIUS)
+        .clip_rounded(crucible_theme::size::CARD_RADIUS)
+        .fill(theme.panel)
+        .border(1.0, theme.line)
+        .children(rows)
 }

@@ -303,6 +303,7 @@ texts! {
 
     changes: "Änderungen", "Changes";
     changes_all: "Alle Änderungen", "All changes";
+    changes_thread: "Alle", "All";
     changes_turn: "Letzter Turn", "Last turn";
     changes_uncommitted: "Nicht committet", "Not committed";
     commits: "Commits", "Commits";
@@ -455,6 +456,11 @@ texts! {
     before: "vorher", "before";
     discard: "Verwerfen", "Discard";
 
+    environment: "Umgebung", "Environment";
+    more_files: "weitere", "more";
+    writing_and_size: "Schrift und Größe", "Text and size";
+    behaviour: "Verhalten", "Behaviour";
+    sidebar: "Seitenleiste", "Sidebar";
     info: "Infos zum Thread", "About this thread";
     in_background: "Läuft", "Running";
     open_port: "Im Browser öffnen", "Open in the browser";

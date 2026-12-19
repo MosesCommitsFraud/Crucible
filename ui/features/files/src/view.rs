@@ -63,10 +63,7 @@ pub fn browser<S: 'static>(
     let Some(path) = browser.open.as_deref() else {
         return body.child(tree(state, look, access).w_full());
     };
-    let tree = both.then(|| {
-        let line = [0.0, 1.0, 0.0, 0.0];
-        tree(state, look, access).w(TREE).border_sides(line, look.theme.line)
-    });
+    let tree = both.then(|| tree(state, look, access).w(TREE).fill(look.theme.panel));
     let page = browser.texts.get(path);
     let pane = col()
         .key("file")
@@ -226,7 +223,6 @@ fn bar<S: 'static>(
         .pr(8.0)
         .gap(8.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .children(back)
         .children(file_name(look, path))
         .child(spacer())
@@ -247,7 +243,6 @@ fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
         .gap(8.0)
         .center_y()
         .role("alert")
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
         .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.because_moved).font(font::UI).color(theme.text).wrap().grow(1.0).shrink())
         .child(button(look, texts.take_theirs, false, true, choose(false)).key("theirs"))
@@ -320,7 +315,6 @@ pub(crate) fn more(look: &Look, words: &str) -> El {
         .w_full()
         .px(12.0)
         .py(8.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], look.theme.line)
         .child(text(words.to_owned()).font(font::SMALL).color(look.theme.muted).wrap())
 }
 

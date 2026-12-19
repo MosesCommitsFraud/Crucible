@@ -12,7 +12,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, Section, ThreadId, ThreadState, Time, Turn, TurnId,
+    ProjectId, Reason, Reply, Repository, Section, Span, ThreadId, ThreadState, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -162,9 +162,10 @@ impl Engine {
         })
     }
 
-    pub async fn changes(&self, thread: ThreadId, turn: Option<TurnId>, ignore_space: bool) -> Answered {
+    pub async fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) -> Answered {
+        let turn = if let Span::Turn { turn } = span { Some(turn) } else { None };
         let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
-        let found = place.changes(ignore_space).await;
+        let found = place.changes(&span, ignore_space).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
     }
@@ -953,10 +954,13 @@ impl Place {
         crucible_git::changes(folder, name, LONGEST_PATCH, false).await.map(Some)
     }
 
-    async fn changes(&self, ignore_space: bool) -> Result<Option<crucible_git::Changes>> {
+    async fn changes(&self, span: &Span, ignore_space: bool) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
         if !folder.exists() || crucible_git::repository(folder).await?.is_none() {
             return Ok(None);
+        }
+        if let Span::Commit { id } = span {
+            return crucible_git::changes_of(folder, id, LONGEST_PATCH, ignore_space).await;
         }
         if let Some(AskedTurn { start, end, running }) = &self.turn {
             return if !crucible_git::known(folder, start).await? {
@@ -969,7 +973,8 @@ impl Place {
                 Ok(None)
             };
         }
-        crucible_git::changes(folder, &self.since().await?, LONGEST_PATCH, ignore_space).await.map(Some)
+        let since = if *span == Span::Uncommitted { "HEAD".into() } else { self.since().await? };
+        crucible_git::changes(folder, &since, LONGEST_PATCH, ignore_space).await.map(Some)
     }
 
     /// The commit that the thread's changes are counted from.

@@ -2,9 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CommandId, ProjectId, ThreadId, TurnId};
+use crate::ids::{CommandId, ProjectId, ThreadId};
 use crate::model::{
     Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository, Section,
+    Span,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,12 +39,11 @@ pub enum Call {
         project: ProjectId,
     },
     /// What a thread changed: in its own worktree since it branched off, in the project's folder since the last
-    /// commit. With a turn, only what happened from its start to its end, or until now if it is still running.
-    /// Others who work in the same folder are in there too.
+    /// commit. Others who work in the same folder are in there too. With `span`, only a part of it.
     Changes {
         thread: ThreadId,
         #[serde(default)]
-        turn: Option<TurnId>,
+        span: Span,
         /// Lines that differ only in spaces count as the same.
         #[serde(default)]
         ignore_space: bool,
@@ -316,6 +316,7 @@ mod tests {
                 section: Some(Section::default()),
             },
             Call::Outgoing { thread },
+            Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },
             Call::Storage,

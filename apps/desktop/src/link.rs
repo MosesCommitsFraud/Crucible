@@ -6,7 +6,7 @@ use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
     Account, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing, ProjectId, Reply,
-    Repository, Section, ThreadId, TurnId,
+    Repository, Section, Span, ThreadId,
 };
 use tokio::sync::mpsc;
 
@@ -57,7 +57,7 @@ enum Wish {
     Open(ThreadId),
     Accounts,
     Repository(ProjectId),
-    Changes(ThreadId, Option<TurnId>, bool),
+    Changes(ThreadId, Span, bool),
     RemoveWorktree(ThreadId, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
@@ -109,9 +109,8 @@ impl Link {
         self.wish(Wish::Repository(project));
     }
 
-    /// With a turn, only what happened during it.
-    pub fn changes(&self, thread: ThreadId, turn: Option<TurnId>, ignore_space: bool) {
-        self.wish(Wish::Changes(thread, turn, ignore_space));
+    pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) {
+        self.wish(Wish::Changes(thread, span, ignore_space));
     }
 
     pub fn changes_since(&self, thread: ThreadId, since: Kept) {
@@ -279,11 +278,11 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         }
                     });
                 }
-                Some(Wish::Changes(thread, turn, ignore_space)) => {
+                Some(Wish::Changes(thread, span, ignore_space)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Always answered, because the window asks again only after an answer.
-                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn, ignore_space }).await {
+                        report(News::Changes(thread, match client.call(Call::Changes { thread, span, ignore_space }).await {
                             Ok(Reply::Changes { changes }) => Ok(changes),
                             Ok(_) => Ok(None),
                             Err(error) => Err(error.into()),

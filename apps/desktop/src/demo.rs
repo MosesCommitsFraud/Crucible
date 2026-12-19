@@ -149,6 +149,7 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
         app.reviewing = true;
+        app.review.offer(&outgoing(false).commits);
         app.review.open_sources();
     }),
     ("changes-split", |app| {

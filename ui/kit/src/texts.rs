@@ -171,6 +171,9 @@ texts! {
     changes: "Änderungen", "Changes";
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
+    changes_uncommitted: "Nicht committet", "Not committed";
+    commits: "Commits", "Commits";
+    commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
     hide_space: "Leerraum ausblenden", "Hide whitespace";
     go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";

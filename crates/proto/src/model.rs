@@ -549,6 +549,23 @@ pub struct Measured {
     pub free: Option<u64>,
 }
 
+/// Which of a thread's changes are meant.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Span {
+    #[default]
+    All,
+    /// From the start of a turn to its end, or until now if it is still running.
+    Turn {
+        turn: TurnId,
+    },
+    /// Since the last commit.
+    Uncommitted,
+    Commit {
+        id: String,
+    },
+}
+
 /// What has not left a folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {

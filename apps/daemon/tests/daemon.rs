@@ -336,9 +336,13 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         app.turn(TurnState::Finished).await;
         assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
         std::fs::write(tree.join("notes"), "found").unwrap();
-        match soon(app.client.call(Call::Changes { thread: app.thread, turn: None, ignore_space: false }))
-            .await
-            .unwrap()
+        match soon(app.client.call(Call::Changes {
+            thread: app.thread,
+            span: Span::All,
+            ignore_space: false,
+        }))
+        .await
+        .unwrap()
         {
             Reply::Changes { changes: Some(changes) } => assert!(changes.patch.contains("+found")),
             other => panic!("{other:?}"),
@@ -355,7 +359,7 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
     }
     let nothing = Reply::Changes { changes: None };
     assert_eq!(
-        soon(app.client.call(Call::Changes { thread: app.thread, turn: None, ignore_space: false }))
+        soon(app.client.call(Call::Changes { thread: app.thread, span: Span::All, ignore_space: false }))
             .await
             .unwrap(),
         nothing
@@ -428,7 +432,7 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     let mut app = App::open(&profile).await;
     let tree = on_a_branch(&mut app, &root).await;
     let patch = async |app: &App, turn| {
-        let call = Call::Changes { thread: app.thread, turn: Some(turn), ignore_space: false };
+        let call = Call::Changes { thread: app.thread, span: Span::Turn { turn }, ignore_space: false };
         match soon(app.client.call(call)).await.unwrap() {
             Reply::Changes { changes } => changes.map(|it| it.patch),
             other => panic!("{other:?}"),
@@ -601,6 +605,23 @@ async fn work_is_committed_at_rest_and_pushed() {
     assert_eq!((found.branch.as_deref(), found.remote.as_deref()), (Some("crucible/work"), Some("origin")));
     let found = ask(&app, commit()).await.unwrap().unwrap();
     assert_eq!((found.uncommitted, found.commits[0].title.as_str()), (false, "Add a file"));
+
+    // The commit is one part of the thread's changes, and what came after it another.
+    let commit = found.commits[0].id.clone();
+    std::fs::write(tree.join("later"), "later\n").unwrap();
+    let part = async |span| match soon(app.client.call(Call::Changes { thread, span, ignore_space: false }))
+        .await
+        .unwrap()
+    {
+        Reply::Changes { changes } => {
+            changes.map(|it| (it.patch.contains("b/new"), it.patch.contains("b/later")))
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(part(Span::All).await, Some((true, true)));
+    assert_eq!(part(Span::Commit { id: commit }).await, Some((true, false)));
+    assert_eq!(part(Span::Uncommitted).await, Some((false, true)));
+    assert_eq!(part(Span::Commit { id: "main".into() }).await, None);
 
     // A hook or a server may take long. Everything else goes on meanwhile.
     let (hook, go) = (root.join(".git/hooks/pre-push"), dir.path().join("go"));

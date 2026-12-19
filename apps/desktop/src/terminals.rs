@@ -71,11 +71,12 @@ impl App {
         });
     }
 
-    pub fn open_terminal(&mut self, tx: &mut Tx) {
+    /// Runs the program with this id, or the user's own shell.
+    pub fn open_terminal(&mut self, program: Option<String>, tx: &mut Tx) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, TerminalPlace::Thread { thread }, room);
+        link.open_terminal(id, TerminalPlace::Thread { thread }, room, program);
         self.opening = Some(id);
         self.show_tab(Tab::Terminal(id), tx);
     }
@@ -95,7 +96,7 @@ impl App {
         let known = self.own_terminals().next_back().map(|it| it.id);
         match known {
             Some(id) => self.show_tab(Tab::Terminal(id), tx),
-            None => self.open_terminal(tx),
+            None => self.open_terminal(None, tx),
         }
     }
 

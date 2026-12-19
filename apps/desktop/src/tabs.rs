@@ -5,6 +5,8 @@ use crucible_proto::TerminalId;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 
+use rune_kit::{Menu, MenuItem};
+
 use crate::app::App;
 use crate::terminals::{SCREEN, terminal};
 
@@ -63,7 +65,7 @@ impl App {
 }
 
 /// What can be beside the chat.
-fn tabs(app: &App, look: &Look) -> El {
+fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (texts, theme) = (look.texts, &look.theme);
     let (added, removed) = app.review.totals().unwrap_or_default();
     let changes = tab(look, "changes-tab", texts.changes, app.tab == Tab::Changes)
@@ -119,13 +121,33 @@ fn tabs(app: &App, look: &Look) -> El {
                 .child(files)
                 .children(terminals),
         )
-        .child(
-            icon_button(look, &icons::PLUS, texts.new_terminal)
-                .key("new-terminal")
-                .on_press(App::open_terminal),
-        )
+        .child(more(app, look, layer))
         .child(spacer())
         .child(icon_button(look, &icons::X, texts.close).key("close").on_press(App::close_beside))
+}
+
+/// Everything a terminal can be opened with.
+fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let entry = |name: &str, key: &str, program: Option<String>| {
+        MenuItem::new(name.to_owned())
+            .key(key.to_owned())
+            .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_terminal(program.clone(), tx))
+    };
+    let entries = |menu: Menu, agent| {
+        app.programs
+            .iter()
+            .filter(|it| it.agent == agent)
+            .fold(menu, |menu, it| menu.item(entry(&it.name, &it.id, Some(it.id.clone()))))
+    };
+    let menu = Menu::new("new-terminal")
+        .label(look.texts.new_terminal)
+        .trigger(icon_button(look, &icons::PLUS, look.texts.new_terminal))
+        .open_state(&app.adding, |app: &mut App| &mut app.adding)
+        .item(entry(look.texts.terminal, "own", None));
+    let menu = if app.programs.iter().any(|it| !it.agent) { menu.separator() } else { menu };
+    let menu = entries(menu, false);
+    let menu = if app.programs.iter().any(|it| it.agent) { menu.separator() } else { menu };
+    entries(menu, true).build(&look.theme.kit, layer)
 }
 
 fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
@@ -160,5 +182,6 @@ pub fn beside(app: &App, look: &Look, changes: impl FnOnce(&mut Vec<El>) -> El, 
         Tab::Files => crate::files::files(app, look, layer),
         Tab::Terminal(_) => terminal(app, look),
     };
-    col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs(app, look)).child(shown)
+    let tabs = tabs(app, look, layer);
+    col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs).child(shown)
 }

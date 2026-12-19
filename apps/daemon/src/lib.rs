@@ -6,6 +6,7 @@ mod engine;
 mod expiry;
 mod files;
 pub mod logfile;
+mod programs;
 mod storage;
 mod terminals;
 

@@ -204,6 +204,17 @@ pub const SCENES: &[Scene] = &[
         (app.sidebar, app.workspace) = (false, 760.0);
     }),
     ("terminal", |app| terminal(app, false)),
+    ("terminal-new", |app| {
+        terminal(app, false);
+        let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
+        app.programs = vec![
+            program("zsh", "Zsh", false),
+            program("bash", "Bash", false),
+            program("claude", "Claude Code", true),
+            program("codex", "Codex", true),
+        ];
+        app.adding.open();
+    }),
     ("terminal-ended", |app| terminal(app, true)),
     ("settings", |app| {
         overview(app);

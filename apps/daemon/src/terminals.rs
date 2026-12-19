@@ -13,6 +13,8 @@ use crucible_pty::{Event, Size, Spec};
 use crucible_term::{Colors, Screen};
 use tokio::sync::{broadcast, watch};
 
+use crate::programs::Found;
+
 /// More than anyone looks at, and few enough for the system.
 const MOST: usize = 64;
 /// Pieces of output a window may fall behind before it starts again from the screen.
@@ -30,6 +32,8 @@ struct Shared {
 
 struct Open {
     place: TerminalPlace,
+    /// Of its program, or empty.
+    name: String,
     started: Instant,
     state: Mutex<State>,
 }
@@ -76,6 +80,7 @@ impl Terminals {
         folder: PathBuf,
         size: (u16, u16),
         colors: Option<([u8; 3], [u8; 3])>,
+        program: Option<Found>,
     ) -> Result<(), Failure> {
         let mut open = locked(&self.0.open);
         if open.contains_key(&id) {
@@ -98,12 +103,15 @@ impl Terminals {
             holder: None,
             next: 0,
         };
-        let terminal = Arc::new(Open { place, started: Instant::now(), state: Mutex::new(state) });
+        let name = program.as_ref().map(|it| it.program.name.clone()).unwrap_or_default();
+        let terminal = Arc::new(Open { place, name, started: Instant::now(), state: Mutex::new(state) });
         // Held until the program is in place, because its first output may already be a question.
         let mut state = locked(&terminal.state);
         let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(&terminal));
         let report = move |event| took(&shared, &reported, id, event);
-        let spec = Spec { program: None, arguments: Vec::new(), folder, size };
+        let (program, arguments) = program.map(|it| (it.path, it.arguments)).unzip();
+        let arguments = arguments.into_iter().flatten().map(|it| (*it).to_owned()).collect();
+        let spec = Spec { program, arguments, folder, size };
         let program = crucible_pty::Terminal::open(&spec, report);
         let failed = |error| Failure::new(FailureKind::Internal, format!("{error:#}"));
         state.program = Some(program.map_err(failed)?);
@@ -174,10 +182,11 @@ impl Shared {
 impl Open {
     fn describe(&self, id: TerminalId) -> Terminal {
         let state = locked(&self.state);
+        let title = state.screen.title();
         Terminal {
             id,
             place: self.place,
-            title: state.screen.title().into(),
+            title: if title.is_empty() { self.name.clone() } else { title.into() },
             ended: state.ended.is_some(),
             code: state.ended.flatten(),
         }

@@ -117,6 +117,7 @@ texts! {
     because_no_image: "Das ist kein Bild, das Agenten sehen können", "This is not an image that agents can see";
     because_too_large: "Dieses Bild ist zu groß", "This image is too large";
     because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
+    because_no_program: "Dieses Programm ist hier nicht installiert.", "This program is not installed here.";
     because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
     packages_changed: "Nach der Installation wurde hier etwas verändert.", "Something in here was changed after the installation.";
     still_free: "frei", "left";

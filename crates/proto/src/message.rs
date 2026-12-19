@@ -6,7 +6,7 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Kept, Measured, Outgoing,
-    Overview, Repository, Section, Span, Terminal, TerminalPlace,
+    Overview, Program, Repository, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,7 +102,9 @@ pub enum Call {
     CleanStorage {
         path: String,
     },
-    /// Starts the user's shell. Safe to repeat.
+    /// What can run in a terminal.
+    Programs,
+    /// Safe to repeat.
     OpenTerminal {
         terminal: TerminalId,
         place: TerminalPlace,
@@ -111,6 +113,9 @@ pub enum Call {
         /// Of text and background, for programs that ask.
         #[serde(default)]
         colors: Option<([u8; 3], [u8; 3])>,
+        /// The id of one of the programs, or the user's own shell.
+        #[serde(default)]
+        program: Option<String>,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -230,6 +235,9 @@ pub enum Reply {
     Attached {
         attachment: Attachment,
     },
+    Programs {
+        programs: Vec<Program>,
+    },
     Files(Files),
     File(Content),
     Saved {
@@ -321,6 +329,7 @@ reasons! {
     TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
+    NoProgram NotFound "this program is not installed here",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,7 +403,9 @@ mod tests {
                 columns: 80,
                 rows: 24,
                 colors: Some(([255; 3], [0; 3])),
+                program: Some("zsh".into()),
             },
+            Call::Programs,
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

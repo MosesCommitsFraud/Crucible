@@ -11,9 +11,9 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
-    ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time,
-    ToolClass, ToolState, TurnId,
+    Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Program,
+    Project, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState,
+    Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -22,7 +22,7 @@ use rune_kit::{ComboboxState, MenuState, SelectState};
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
-use crate::files::{Listing, Program};
+use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
@@ -124,8 +124,11 @@ pub struct App {
     pub listing: Listing,
     /// What was typed into files of threads that are not open.
     edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
-    /// Other programs for files.
+    pub editors: Vec<Editor>,
+    /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
+    /// Whether the list of them is open.
+    pub adding: MenuState,
     /// One that the daemon was asked for and does not list yet.
     pub opening: Option<TerminalId>,
     pub pane: Option<(TerminalId, Pane)>,
@@ -197,7 +200,9 @@ impl App {
             files: Browser::default(),
             listing: Listing::default(),
             edits: HashMap::new(),
+            editors: Vec::new(),
             programs: Vec::new(),
+            adding: MenuState::new(),
             opening: None,
             pane: None,
             info: false,
@@ -347,6 +352,7 @@ impl App {
                 self.terminal_failed(id);
                 self.problem = Some(problem);
             }
+            News::Programs(programs) => self.programs = programs,
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
@@ -372,6 +378,7 @@ impl App {
                 }
                 if let Some(link) = &self.link {
                     link.accounts();
+                    link.programs();
                 }
                 self.storage.asked = None;
                 self.recall_storage();

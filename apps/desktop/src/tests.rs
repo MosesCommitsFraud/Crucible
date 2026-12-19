@@ -1166,7 +1166,9 @@ fn a_terminal_runs_beside_the_chat() {
 
         // A second one has a screen of its own, and the first one comes back when it is closed.
         let first = window.rt.state.tab;
-        window.click("/tabs/new-terminal");
+        window.click("/new-terminal-trigger");
+        window.settle();
+        window.click("/own");
         window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
         window.settle();
         assert!(window.rt.state.tab != first && !on_screen(&window.rt.state, "\none\n"));

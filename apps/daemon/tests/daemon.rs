@@ -849,7 +849,7 @@ async fn a_terminal_goes_on_without_a_window() {
     let mut app = App::open(&profile).await;
     let place = project(&app, dir.path()).await;
     let id = TerminalId::new();
-    let open = Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None };
+    let open = Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None, program: None };
     for _ in 0..2 {
         assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
     }
@@ -887,7 +887,36 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
     let place = project(&app, dir.path()).await;
-    let open = |id, place| Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None };
+    // Only what the daemon offers can be started.
+    let other = |program: &str| Call::OpenTerminal {
+        terminal: TerminalId::new(),
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: Some(program.into()),
+    };
+    let failure = soon(app.client.call(other("/bin/ls"))).await.unwrap_err();
+    assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoProgram));
+    let Reply::Programs { programs } = soon(app.client.call(Call::Programs)).await.unwrap() else {
+        panic!("no programs")
+    };
+    let shell = programs.iter().find(|it| !it.agent).unwrap();
+    let call = other(&shell.id);
+    let Call::OpenTerminal { terminal: named, .. } = call else { unreachable!() };
+    soon(app.client.call(call)).await.unwrap();
+    terminals(&mut app, |it| it.len() == 1 && !it[0].title.is_empty()).await;
+    soon(app.client.call(Call::CloseTerminal { terminal: named })).await.unwrap();
+    terminals(&mut app, <[_]>::is_empty).await;
+
+    let open = |id, place| Call::OpenTerminal {
+        terminal: id,
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+    };
     let id = TerminalId::new();
     soon(app.client.call(open(id, place))).await.unwrap();
     let (_shown, watching) = Shown::watch(&app.client, id);
@@ -923,9 +952,16 @@ async fn a_slow_window_starts_again_from_the_screen() {
     let app = App::open(&profile).await;
     let place = project(&app, dir.path()).await;
     let id = TerminalId::new();
-    soon(app.client.call(Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None }))
-        .await
-        .unwrap();
+    soon(app.client.call(Call::OpenTerminal {
+        terminal: id,
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+    }))
+    .await
+    .unwrap();
     let (shown, watching) = Shown::watch(&app.client, id);
     shown.until("screen", |it| it.starts() == 1).await;
     {

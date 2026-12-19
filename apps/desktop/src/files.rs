@@ -25,9 +25,9 @@ const FILES: Access<App> = Access {
     said,
 };
 
-/// Another program that can show a file.
+/// Another program for files.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Program {
+pub struct Editor {
     pub name: &'static str,
     path: PathBuf,
 }
@@ -125,25 +125,25 @@ impl App {
         Some(Path::new(&self.thread()?.workdir).join(self.files.opened()?))
     }
 
-    fn open_with(&mut self, program: Option<usize>, tx: &mut Tx) {
+    fn open_with(&mut self, editor: Option<usize>, tx: &mut Tx) {
         let Some(path) = self.opened_file() else { return };
-        let _ = match program.and_then(|it| self.programs.get(it)) {
-            Some(program) => tx.open_paths_with(&program.path, [path]),
+        let _ = match editor.and_then(|it| self.editors.get(it)) {
+            Some(editor) => tx.open_paths_with(&editor.path, [path]),
             None => tx.open_path(path),
         };
     }
 }
 
 pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let programs: Vec<_> = app.programs.iter().map(|it| it.name).collect();
-    browser(app, look, FILES, app.workspace, &programs, layer)
+    let editors: Vec<_> = app.editors.iter().map(|it| it.name).collect();
+    browser(app, look, FILES, app.workspace, &editors, layer)
 }
 
 /// The editors that are installed, where their installers put them.
-pub fn programs() -> Vec<Program> {
+pub fn editors() -> Vec<Editor> {
     let home = std::env::home_dir().unwrap_or_default();
     let known = |name, places: &[PathBuf]| {
-        places.iter().find(|it| it.exists()).map(|path| Program { name, path: path.clone() })
+        places.iter().find(|it| it.exists()).map(|path| Editor { name, path: path.clone() })
     };
     EDITORS.iter().filter_map(|(name, file)| known(name, &places(file, &home))).collect()
 }

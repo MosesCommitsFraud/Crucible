@@ -20,7 +20,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::attachments::Attachments;
 use crate::engine::{Engine, Subscription};
 use crate::terminals::{Terminals, View};
-use crate::{files, logfile};
+use crate::{files, logfile, programs};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -206,13 +206,21 @@ async fn read(
                 }
                 removed
             }
-            Call::OpenTerminal { terminal, place, columns, rows, colors } => match engine.folder(place).await
+            Call::OpenTerminal { terminal, place, columns, rows, colors, program } => match engine
+                .folder(place)
+                .await
             {
                 Ok(folder) => {
-                    terminals.open(terminal, place, folder, (columns, rows), colors).map(|()| Reply::Done)
+                    let program = program.as_deref().map(programs::named).transpose();
+                    program
+                        .and_then(|it| terminals.open(terminal, place, folder, (columns, rows), colors, it))
+                        .map(|()| Reply::Done)
                 }
                 Err(failure) => Err(failure),
             },
+            Call::Programs => {
+                Ok(Reply::Programs { programs: programs::all().into_iter().map(|it| it.program).collect() })
+            }
             Call::CloseTerminal { terminal } => {
                 terminals.close(terminal);
                 Ok(Reply::Done)

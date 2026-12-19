@@ -156,3 +156,45 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     assert!(short.cut && short.patch.starts_with("diff --git a/file") && !short.patch.contains("größe"));
     assert_eq!(changes(&tree, &since, 10).await.unwrap(), Changes { patch: String::new(), cut: true });
 }
+
+#[tokio::test]
+async fn a_checkpoint_keeps_the_files_and_touches_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(!in_repository(root));
+    repository_in(root).await;
+    std::fs::create_dir_all(root.join("sub/folder")).unwrap();
+    assert!(in_repository(&root.join("sub/folder")));
+    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(root.join(".env"), "secret").unwrap();
+    std::fs::write(root.join("file"), "staged").unwrap();
+    say(root, &["add", "file"]).await;
+    std::fs::write(root.join("file"), "two").unwrap();
+    // A repository without a commit in the middle of the project, which Git refuses to take.
+    say(&root.join("sub"), &["init", "--quiet"]).await;
+    std::fs::write(root.join("new"), "new").unwrap();
+    let state = async || {
+        let status = say(root, &["status", "--porcelain"]).await;
+        (status, say(root, &["rev-parse", "HEAD"]).await, say(root, &["ls-files", "--stage"]).await)
+    };
+    let before = state().await;
+    checkpoint(root, "refs/crucible/a").await.unwrap();
+    assert_eq!(state().await, before);
+    let files = say(root, &["ls-tree", "-r", "--name-only", "refs/crucible/a"]).await;
+    assert_eq!(files, ".gitignore\nfile\nnew");
+    assert_eq!(say(root, &["show", "refs/crucible/a:file"]).await, "two");
+    assert_eq!(say(root, &["show", "refs/crucible/a^2:file"]).await, "staged");
+    assert_eq!(say(root, &["rev-parse", "refs/crucible/a^1"]).await, before.1);
+
+    std::fs::write(root.join("file"), "three").unwrap();
+    std::fs::remove_file(root.join("new")).unwrap();
+    checkpoint(root, "refs/crucible/b").await.unwrap();
+    std::fs::write(root.join("file"), "four").unwrap();
+    let found = changes_between(root, "refs/crucible/a", "refs/crucible/b", 10_000).await.unwrap();
+    assert!(found.patch.contains("-two") && found.patch.contains("+three") && found.patch.contains("-new"));
+    assert!(!found.patch.contains("four"));
+    let objects = say(root, &["count-objects"]).await;
+    assert!(changes(root, "refs/crucible/b", 10_000).await.unwrap().patch.contains("+four"));
+    assert_eq!(say(root, &["count-objects"]).await, objects);
+    assert!(known(root, "refs/crucible/b").await.unwrap() && !known(root, "refs/crucible/c").await.unwrap());
+}

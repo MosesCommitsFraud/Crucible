@@ -1,11 +1,12 @@
 //! Working copies of a repository. Everything goes through the installed Git, so the user's hooks, settings
 //! and sign-ins apply as they do in a terminal.
 
-use std::ffi::OsStr;
-use std::path::Path;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
 use anyhow::{Context, Result, bail};
+use tempfile::TempDir;
 use tokio::process::Command;
 
 /// The branch a folder is on, if it belongs to a repository.
@@ -94,51 +95,140 @@ pub struct Changes {
     pub cut: bool,
 }
 
+/// A copy of Git's index to work with, so that the user's own stays as it is.
+struct Scratch<'a> {
+    folder: &'a Path,
+    index: PathBuf,
+    /// Where new objects go and where the known ones are, unless they belong in the repository.
+    objects: Option<(PathBuf, OsString)>,
+    _dir: TempDir,
+}
+
+impl<'a> Scratch<'a> {
+    async fn new(folder: &'a Path) -> Result<Self> {
+        let found = run(folder, ["rev-parse", "--git-path", "index"]).await?;
+        let original = folder.join(text(&found.stdout));
+        done(found)?;
+        let dir = tempfile::tempdir().context("could not make a temporary folder")?;
+        let index = dir.path().join("index");
+        if original.exists() {
+            std::fs::copy(&original, &index).context("could not copy Git's index")?;
+        }
+        Ok(Self { folder, index, objects: None, _dir: dir })
+    }
+
+    /// Leaves nothing behind in the repository.
+    async fn without_a_trace(mut self) -> Result<Self> {
+        let found = run(self.folder, ["rev-parse", "--git-path", "objects"]).await?;
+        let known = self.folder.join(text(&found.stdout));
+        done(found)?;
+        let own = self._dir.path().join("objects");
+        std::fs::create_dir(&own).context("could not make a temporary folder")?;
+        // A path with the list's own separator in it cannot be handed over. Git then cleans up later.
+        self.objects = std::env::join_paths([known]).ok().map(|known| (own, known));
+        Ok(self)
+    }
+
+    async fn run(&self, arguments: &[&str]) -> Result<Output> {
+        let mut command = git(self.folder);
+        command.env("GIT_INDEX_FILE", &self.index).args(arguments);
+        if let Some((own, known)) = &self.objects {
+            command.env("GIT_OBJECT_DIRECTORY", own).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", known);
+        }
+        finished(command).await
+    }
+
+    /// Tells the copy about every file that is not ignored. What Git cannot take, such as a repository without
+    /// a commit inside this one, is left out.
+    async fn add(&self) -> Result<()> {
+        self.run(&["add", "--all", "--ignore-errors", "--", "."]).await.map(drop)
+    }
+
+    /// `range` is two commits, or `--cached` and the commit to compare this copy with.
+    async fn diff(&self, range: &[&str], limit: usize) -> Result<Changes> {
+        let patch = async |context: &str| {
+            // The user's settings for diffs are meant for people, not for a program that reads them.
+            let mut arguments = vec![
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--find-renames",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                context,
+            ];
+            arguments.extend(range);
+            arguments.extend(["--", "."]);
+            let output = self.run(&arguments).await?;
+            let patch = String::from_utf8_lossy(&output.stdout).into_owned();
+            done(output)?;
+            anyhow::Ok(patch)
+        };
+        let whole = patch("--unified=1000000").await?;
+        if whole.len() <= limit {
+            return Ok(Changes { patch: whole, cut: false });
+        }
+        Ok(clip(patch("--unified=3").await?, limit))
+    }
+}
+
 /// Everything in `folder` that differs from the commit `since`: committed or not, new files included, ignored
 /// ones not. Changes nothing, not even Git's index. If `limit` allows it, the patch has the changed files as a
 /// whole, so that a reader can unfold what stayed the same.
 pub async fn changes(folder: &Path, since: &str, limit: usize) -> Result<Changes> {
-    let index = run(folder, ["rev-parse", "--git-path", "index"]).await?;
-    let index = folder.join(text(&index.stdout));
-    // New files only appear in a diff once the index knows them, so a copy of it learns about them.
-    let scratch = tempfile::tempdir().context("could not make a temporary folder")?;
-    let copy = scratch.path().join("index");
-    if index.exists() {
-        std::fs::copy(&index, &copy).context("could not copy Git's index")?;
-    }
-    let with_copy = |arguments: &[&str]| {
+    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    scratch.add().await?;
+    scratch.diff(&["--cached", since], limit).await
+}
+
+/// What differs between two commits, such as two checkpoints.
+pub async fn changes_between(folder: &Path, from: &str, to: &str, limit: usize) -> Result<Changes> {
+    Scratch::new(folder).await?.diff(&[from, to], limit).await
+}
+
+/// Whether some folder above, or this one, has a repository. Asks nobody, so it costs nothing.
+pub fn in_repository(folder: &Path) -> bool {
+    folder.ancestors().any(|it| it.join(".git").exists())
+}
+
+/// Keeps how `folder` looks now under the reference `name`, which must not be a branch: a commit of all files
+/// that are not ignored. Its parents are what is checked out and, where that can be told, a commit of the index.
+/// Neither the files nor the index nor any branch change.
+pub async fn checkpoint(folder: &Path, name: &str) -> Result<()> {
+    let head = run(folder, ["rev-parse", "--verify", "HEAD^{commit}"]).await?;
+    let commit = text(&head.stdout);
+    done(head)?;
+    let keep = async |tree: Output, parents: &[&str]| {
+        let id = text(&tree.stdout);
+        done(tree)?;
         let mut command = git(folder);
-        command.env("GIT_INDEX_FILE", &copy).args(arguments);
-        command
-    };
-    done(finished(with_copy(&["add", "--intent-to-add", "--", "."])).await?)?;
-    let patch = async |context: &str| {
-        // The user's settings for diffs are meant for people, not for a program that reads them.
-        let output = finished(with_copy(&[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--find-renames",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            context,
-            since,
-            "--",
-            ".",
-        ]))
-        .await?;
-        let patch = String::from_utf8_lossy(&output.stdout).into_owned();
+        // Nobody sees these commits, and the user wrote none of them.
+        for role in ["AUTHOR", "COMMITTER"] {
+            command.env(format!("GIT_{role}_NAME"), "Crucible");
+            command.env(format!("GIT_{role}_EMAIL"), "checkpoint@crucible.invalid");
+        }
+        command.args(["commit-tree", &id, "-m", "Crucible checkpoint"]);
+        command.args(parents.iter().flat_map(|it| ["-p", it]));
+        let output = finished(command).await?;
+        let commit = text(&output.stdout);
         done(output)?;
-        anyhow::Ok(patch)
+        anyhow::Ok(commit)
     };
-    let whole = patch("--unified=1000000").await?;
-    if whole.len() <= limit {
-        return Ok(Changes { patch: whole, cut: false });
-    }
-    Ok(clip(patch("--unified=3").await?, limit))
+    let scratch = Scratch::new(folder).await?;
+    // Fails in the middle of a merge, when the index has no single version of a file.
+    let staged = keep(scratch.run(&["write-tree"]).await?, &[&commit]).await.ok();
+    scratch.add().await?;
+    let parents: Vec<&str> = [Some(commit.as_str()), staged.as_deref()].into_iter().flatten().collect();
+    let files = keep(scratch.run(&["write-tree"]).await?, &parents).await?;
+    done(run(folder, ["update-ref", name, &files]).await?)
+}
+
+/// Whether a reference exists.
+pub async fn known(folder: &Path, name: &str) -> Result<bool> {
+    Ok(run(folder, ["show-ref", "--verify", "--quiet", name]).await?.status.success())
 }
 
 fn clip(mut patch: String, limit: usize) -> Changes {
@@ -188,7 +278,15 @@ fn git(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command.arg("-C").arg(folder);
     // Set when the daemon itself was started from a Git hook; they would point to the wrong repository.
-    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR"] {
+    for variable in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_PREFIX",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
         command.env_remove(variable);
     }
     // Nobody could answer.

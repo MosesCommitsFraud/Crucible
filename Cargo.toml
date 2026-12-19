@@ -11,6 +11,7 @@ publish = false
 
 # The only place versions are named. Members inherit with `workspace = true`.
 [workspace.dependencies]
+alacritty_terminal = { version = "0.26", default-features = false }
 anyhow = "1"
 crucible-acp = { path = "crates/acp" }
 crucible-agent = { path = "crates/agent" }
@@ -27,6 +28,7 @@ crucible-proto = { path = "crates/proto" }
 crucibled = { path = "apps/daemon" }
 crucible-pty = { path = "crates/pty" }
 crucible-store = { path = "crates/store" }
+crucible-term = { path = "crates/term" }
 crucible-theme = { path = "ui/theme" }
 fs4 = "1.1"
 log = { version = "0.4", features = ["std"] }

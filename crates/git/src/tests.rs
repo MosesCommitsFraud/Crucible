@@ -2,33 +2,33 @@
 
 use super::*;
 
-async fn git(folder: &Path, arguments: &[&str]) -> String {
+async fn say(folder: &Path, arguments: &[&str]) -> String {
     let output = run(folder, arguments).await.unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     text(&output.stdout)
 }
 
 async fn repository_in(folder: &Path) {
-    git(folder, &["init", "--quiet", "--initial-branch", "main"]).await;
+    say(folder, &["init", "--quiet", "--initial-branch", "main"]).await;
     for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
-        git(folder, &["config", name, value]).await;
+        say(folder, &["config", name, value]).await;
     }
-    git(folder, &["config", "commit.gpgsign", "false"]).await;
+    say(folder, &["config", "commit.gpgsign", "false"]).await;
     std::fs::write(folder.join("file"), "one").unwrap();
-    git(folder, &["add", "file"]).await;
-    git(folder, &["commit", "--quiet", "--message", "first"]).await;
+    say(folder, &["add", "file"]).await;
+    say(folder, &["commit", "--quiet", "--message", "first"]).await;
 }
 
 #[tokio::test]
 async fn folders_know_their_branch() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(repository(dir.path()).await.unwrap(), None);
-    git(dir.path(), &["init", "--quiet", "--initial-branch", "main"]).await;
+    say(dir.path(), &["init", "--quiet", "--initial-branch", "main"]).await;
     // Nothing can branch off before the first commit.
     assert_eq!(repository(dir.path()).await.unwrap(), None);
     repository_in(dir.path()).await;
     assert_eq!(repository(dir.path()).await.unwrap().unwrap().branch.as_deref(), Some("main"));
-    git(dir.path(), &["checkout", "--quiet", "--detach"]).await;
+    say(dir.path(), &["checkout", "--quiet", "--detach"]).await;
     assert_eq!(repository(dir.path()).await.unwrap(), Some(Repository { branch: None }));
 }
 
@@ -41,7 +41,7 @@ async fn a_worktree_keeps_its_branch_when_its_folder_is_gone() {
     add_worktree(&root, &tree, "crucible/one").await.unwrap();
     assert_eq!(repository(&tree).await.unwrap().unwrap().branch.as_deref(), Some("crucible/one"));
     std::fs::write(tree.join("file"), "two").unwrap();
-    git(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
+    say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
     assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "one");
 
     std::fs::remove_dir_all(&tree).unwrap();
@@ -76,8 +76,8 @@ async fn nothing_unsaved_is_removed_by_accident() {
     std::fs::create_dir(&root).unwrap();
     repository_in(&root).await;
     std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
-    git(&root, &["add", ".gitignore"]).await;
-    git(&root, &["commit", "--quiet", "--message", "ignore"]).await;
+    say(&root, &["add", ".gitignore"]).await;
+    say(&root, &["commit", "--quiet", "--message", "ignore"]).await;
 
     add_worktree(&root, &tree, "work").await.unwrap();
     assert!(unsaved(&tree).await.unwrap().is_empty());
@@ -93,14 +93,52 @@ async fn nothing_unsaved_is_removed_by_accident() {
 
     // A commit on no branch would be gone too, one on the branch stays.
     add_worktree(&root, &tree, "work").await.unwrap();
-    git(&tree, &["commit", "--quiet", "--allow-empty", "--message", "kept"]).await;
+    say(&tree, &["commit", "--quiet", "--allow-empty", "--message", "kept"]).await;
     assert!(unsaved(&tree).await.unwrap().is_empty());
-    git(&tree, &["checkout", "--quiet", "--detach"]).await;
-    git(&tree, &["commit", "--quiet", "--allow-empty", "--message", "lost"]).await;
-    let lost = format!("commit {}", git(&tree, &["rev-parse", "HEAD"]).await);
+    say(&tree, &["checkout", "--quiet", "--detach"]).await;
+    say(&tree, &["commit", "--quiet", "--allow-empty", "--message", "lost"]).await;
+    let lost = format!("commit {}", say(&tree, &["rev-parse", "HEAD"]).await);
     assert_eq!(remove_worktree(&root, &tree, false).await.unwrap(), [lost]);
     assert!(tree.exists());
     // The project's own folder is no worktree that could be removed.
     remove_worktree(&root, &root, true).await.unwrap_err();
     assert!(root.join("file").exists());
+}
+
+#[tokio::test]
+async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    // Settings that would change what a diff looks like.
+    for (name, value) in [("diff.noprefix", "true"), ("color.ui", "always")] {
+        say(&root, &["config", name, value]).await;
+    }
+    add_worktree(&root, &tree, "work").await.unwrap();
+    let since = fork_point(&root, &tree).await.unwrap();
+    assert_eq!(changes(&tree, &since, 10_000).await.unwrap(), Changes::default());
+
+    std::fs::write(tree.join("file"), "two").unwrap();
+    say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
+    std::fs::write(tree.join("größe"), "new").unwrap();
+    // The project moves on, which is none of the thread's business.
+    std::fs::write(root.join("other"), "").unwrap();
+    say(&root, &["add", "other"]).await;
+    say(&root, &["commit", "--quiet", "--message", "elsewhere"]).await;
+
+    let since = fork_point(&root, &tree).await.unwrap();
+    let before = say(&tree, &["status", "--porcelain"]).await;
+    let found = changes(&tree, &since, 10_000).await.unwrap();
+    assert!(!found.cut);
+    for part in ["diff --git a/file b/file", "+two", "b/größe", "+new"] {
+        assert!(found.patch.contains(part), "{part} is missing in {}", found.patch);
+    }
+    assert!(!found.patch.contains("other"));
+    assert_eq!(say(&tree, &["status", "--porcelain"]).await, before);
+
+    // Too long: whole files only.
+    let short = changes(&tree, &since, found.patch.len() - 1).await.unwrap();
+    assert!(short.cut && short.patch.starts_with("diff --git a/file") && !short.patch.contains("größe"));
+    assert_eq!(changes(&tree, &since, 10).await.unwrap(), Changes { patch: String::new(), cut: true });
 }

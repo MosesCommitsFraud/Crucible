@@ -12,6 +12,7 @@ publish = false
 # The only place versions are named. Members inherit with `workspace = true`.
 [workspace.dependencies]
 anyhow = "1"
+crucible-acp = { path = "crates/acp" }
 crucible-agent = { path = "crates/agent" }
 crucible-claude = { path = "crates/claude" }
 crucible-client = { path = "crates/client" }

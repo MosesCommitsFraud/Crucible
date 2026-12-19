@@ -24,6 +24,10 @@ type Scene = (&'static str, fn(&mut App));
 pub const SCENES: &[Scene] = &[
     ("conversation", |app| conversation(app, TurnState::Finished)),
     ("working", |app| conversation(app, TurnState::Running)),
+    ("settings-notices", |app| {
+        overview(app);
+        app.page = Some(Page::Notices);
+    }),
     ("attached", |app| {
         conversation(app, TurnState::Running);
         let files = [picture("Bildschirmfoto.png", (960, 600)), plain(Path::new("docs/ablauf.pdf"))];

@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,6 +20,7 @@ use rune::{ClipboardContent, ClipboardImage, ElementInfo, Env, Key, KeyEvent, Mo
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
 use crate::link::{Link, News};
+use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
 use crate::themes::Choice;
@@ -1270,4 +1273,49 @@ fn a_waiting_message_gives_its_attachments_back() {
     app.edit_queued(waiting.turn);
     assert_eq!(app.attached(), waiting.attachments);
     assert!(app.draft().text.starts_with(&waiting.text));
+}
+
+#[test]
+fn the_system_tells_what_the_user_does_not_see() {
+    let mut app = scene("working");
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let log = told.clone();
+    app.teller = Some(Box::new(move |it| log.borrow_mut().push(it)));
+    let thread = app.open.unwrap();
+    app.state.threads.get_mut(&thread).unwrap().queue.clear();
+    let title = app.thread().unwrap().title.clone();
+    let turn = app.state.turns[&thread].clone();
+    let end = |app: &mut App, state| {
+        app.state.turns.insert(thread, turn.clone());
+        let event = Event::Turn(Turn { state, ..turn.clone() });
+        // The second time nothing changes any more.
+        for seq in [20, 21] {
+            app.hear(Update::Event { seq, event: event.clone() }.into());
+        }
+        told.take()
+    };
+    let notice = |why| vec![Told { thread, title: title.clone(), why }];
+
+    assert!(end(&mut app, TurnState::Finished).is_empty(), "the thread is in front of the user");
+    app.focused = false;
+    assert_eq!(end(&mut app, TurnState::Finished), notice(Why::Done));
+    assert_eq!(end(&mut app, TurnState::Failed), notice(Why::Failed));
+    assert!(end(&mut app, TurnState::Stopped).is_empty(), "the user did that");
+    app.focused = true;
+    app.page = Some(Page::Storage);
+    assert_eq!(end(&mut app, TurnState::Interrupted), notice(Why::Interrupted));
+
+    app.settings.notices = Wanted { failed: false, ..Wanted::default() };
+    assert!(end(&mut app, TurnState::Failed).is_empty());
+    let waiting = Queued { turn: TurnId::new(), text: "go on".into(), attachments: Vec::new() };
+    app.state.threads.get_mut(&thread).unwrap().queue.push(waiting);
+    assert!(end(&mut app, TurnState::Finished).is_empty(), "it goes on by itself");
+
+    let mut asking = scene("permission");
+    let request = asking.state.requests.values().next().unwrap().clone();
+    let log = told.clone();
+    asking.teller = Some(Box::new(move |it| log.borrow_mut().push(it)));
+    asking.focused = false;
+    asking.hear(Update::Event { seq: 20, event: Event::RequestOpened(request) }.into());
+    assert_eq!(told.take()[0].why, Why::Permission);
 }

@@ -23,6 +23,7 @@ use crate::branch;
 use crate::commit::Leaving;
 use crate::link::{Link, News};
 use crate::memory::{self, Memory};
+use crate::notices::Teller;
 use crate::overview::{self, Grouping};
 use crate::palette::Palette;
 use crate::picker::Picker;
@@ -157,6 +158,9 @@ pub struct App {
     /// The page of the settings that is open.
     pub page: Option<Page>,
     pub problem: Option<Failure>,
+    /// Whether the user works in this window.
+    pub focused: bool,
+    pub teller: Option<Teller>,
 }
 
 impl App {
@@ -209,6 +213,8 @@ impl App {
             themes: Themes::default(),
             page: None,
             problem: None,
+            focused: true,
+            teller: None,
         }
     }
 
@@ -353,6 +359,7 @@ impl App {
             Update::Terminals { terminals } => self.terminals_changed(terminals),
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
+                self.tell(&event);
                 self.state.apply(&event);
                 if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
                     self.look_at_project();

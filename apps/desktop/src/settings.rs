@@ -8,6 +8,7 @@ use rune_kit::SegmentedControl;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::notices::{self, Wanted};
 use crate::overview::Grouping;
 use crate::storage;
 use crate::themes::{self, Choice};
@@ -29,6 +30,7 @@ pub struct Settings {
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
     pub least_free: u64,
     pub most_builds: u64,
+    pub notices: Wanted,
 }
 
 impl Default for Settings {
@@ -41,6 +43,7 @@ impl Default for Settings {
             lively: false,
             least_free: 50,
             most_builds: 50,
+            notices: Wanted::default(),
         }
     }
 }
@@ -102,16 +105,18 @@ pub enum Page {
     #[default]
     Appearance,
     Agents,
+    Notices,
     Storage,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Appearance, Self::Agents, Self::Storage];
+    const ALL: [Self; 4] = [Self::Appearance, Self::Agents, Self::Notices, Self::Storage];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
             Self::Agents => texts.agents,
+            Self::Notices => texts.notices,
             Self::Storage => texts.storage,
         }
     }
@@ -148,6 +153,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => app.accounts.iter().map(|it| agent(it, look)).collect(),
+        Page::Notices => notices::page(app, look),
         Page::Storage => storage::page(app, look),
     };
     let content = col()

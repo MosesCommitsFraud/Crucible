@@ -11,6 +11,7 @@ mod demo;
 mod info;
 mod link;
 mod memory;
+mod notices;
 mod overview;
 mod palette;
 mod picker;
@@ -27,11 +28,16 @@ mod view;
 mod worktree;
 
 use crucible_client::{Profile, launch};
+use crucible_kit::Texts;
+use crucible_proto::ThreadId;
 use crucible_theme::fonts;
-use rune::{App as Window, AppSpec, Chrome, Key, KeyEvent, Tx};
+use rune::{App as Window, AppHandle, AppSpec, Chrome, Key, KeyEvent, Tx};
+
+use rune_notify::{Identity, Notification};
 
 use app::App;
 use link::Link;
+use notices::Told;
 
 /// The window without a connection, as tests and stills use it.
 fn window() -> Window<App> {
@@ -84,9 +90,33 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// A click on a notification leads to the thread it is about. The system only takes them from an installed app.
+fn hear_clicks(window: AppHandle<App>) {
+    let identity = Identity::new("crucible", "Crucible");
+    if let Err(error) = rune_notify::register(&identity) {
+        eprintln!("no notifications: {error}");
+    }
+    rune_notify::on_click(move |click| {
+        let Ok(thread) = click.id.parse::<ThreadId>() else { return };
+        match click.activation_token() {
+            Some(token) => window.activate(token),
+            None => window.open(),
+        }
+        window.update(move |app, _| app.open_told(thread));
+    });
+}
+
+/// A newer one about the same thread takes the place of this one.
+fn tell(Told { thread, title, why }: Told) {
+    let languages = rune::system_languages();
+    let text = why.text(Texts::of(languages.first().map(String::as_str)));
+    rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
+}
+
 fn main() {
     let window = window();
     let handle = window.handle();
+    hear_clicks(handle.clone());
     window
         .on_ready(move |_| {
             let news = handle.clone();
@@ -98,6 +128,7 @@ fn main() {
                     tx.set_color_scheme(app.settings.scheme());
                     Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
                 });
+                app.teller = Some(Box::new(tell));
                 match link {
                     Ok(link) => app.link = Some(link),
                     Err(error) => app.problem = Some(reason::own(&error)),

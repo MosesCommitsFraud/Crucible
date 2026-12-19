@@ -18,9 +18,10 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
 use crate::attachments::Attachments;
+use crate::clones::Clones;
 use crate::engine::{Engine, Subscription};
 use crate::terminals::{Terminals, View};
-use crate::{files, logfile, programs, said};
+use crate::{clones, files, logfile, programs, said};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -39,20 +40,24 @@ enum End {
     ShutDown,
 }
 
+/// What all connections have in common.
+#[derive(Clone)]
+pub struct Common {
+    pub engine: Engine,
+    pub terminals: Terminals,
+    pub attachments: Attachments,
+    pub clones: Clones,
+    pub profile: Profile,
+}
+
 /// Everything about the connection happens in this one future: once it is gone, so is the connection.
-pub async fn serve(
-    stream: Server,
-    engine: Engine,
-    terminals: Terminals,
-    attachments: Attachments,
-    profile: Profile,
-) -> Result<(), ConnectionError> {
+pub async fn serve(stream: Server, common: Common) -> Result<(), ConnectionError> {
     let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
     let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
     let lists = agreed.capabilities.contains(TERMINALS);
-    let reading = read(reader, &engine, &terminals, lists, &attachments, &profile, outgoing);
+    let reading = read(reader, &common, lists, outgoing);
     let writing = write(writer, queue);
     tokio::pin!(writing);
     let end = tokio::select! {
@@ -62,7 +67,7 @@ pub async fn serve(
     if let End::ShutDown = end {
         // Ends once everything is sent, because `read` has let go of the queue.
         let _ = writing.await;
-        engine.shut_down().await;
+        common.engine.shut_down().await;
     }
     Ok(())
 }
@@ -80,13 +85,11 @@ async fn write(mut writer: Writer<Server>, mut queue: mpsc::Receiver<Out>) -> Re
 
 async fn read(
     mut reader: Reader<Server>,
-    engine: &Engine,
-    terminals: &Terminals,
+    common: &Common,
     wants_terminals: bool,
-    attachments: &Attachments,
-    profile: &Profile,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
+    let Common { engine, terminals, attachments, clones, profile } = common;
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // Ends with this function, and all of them with it.
@@ -244,6 +247,18 @@ async fn read(
                 }
                 Err(failure) => Err(failure),
             },
+            Call::CloneProject { project, address, folder } => {
+                let (engine, begun) = (engine.clone(), clones.begin(project, folder));
+                later(message.id, &outgoing, async move { begun?.run(engine, &address).await });
+                continue;
+            }
+            Call::CreateProject { project, folder } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, clones::create(engine, project, folder.into()));
+                continue;
+            }
+            Call::StopClone { project } => clones.stop(project),
+            Call::Clones => Ok(clones.list()),
             Call::Programs => {
                 Ok(Reply::Programs { programs: programs::all().into_iter().map(|it| it.program).collect() })
             }

@@ -1,6 +1,7 @@
 //! The Crucible daemon. One engine owns the state; connections and providers only send it messages.
 
 mod attachments;
+mod clones;
 mod connection;
 mod engine;
 mod expiry;
@@ -26,6 +27,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
 
 use crate::attachments::Attachments;
+use crate::clones::Clones;
+use crate::connection::Common;
 use crate::engine::Engine;
 use crate::terminals::Terminals;
 
@@ -74,6 +77,8 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let terminals = Terminals::new();
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
+    let common =
+        Common { engine, terminals, attachments, clones: Clones::default(), profile: home.profile.clone() };
     let mut connections = JoinSet::new();
     let terminated = terminated();
     tokio::pin!(terminated);
@@ -82,10 +87,9 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         tokio::select! {
             stream = listener.accept() => match stream {
                 Ok(stream) => {
-                    let (engine, terminals) = (engine.clone(), terminals.clone());
-                    let (attachments, profile) = (attachments.clone(), home.profile.clone());
+                    let common = common.clone();
                     connections.spawn(async move {
-                        if let Err(error) = connection::serve(stream, engine, terminals, attachments, profile).await {
+                        if let Err(error) = connection::serve(stream, common).await {
                             log::warn!("a connection ended: {error}");
                         }
                     });
@@ -98,7 +102,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
             Some(_) = connections.join_next() => {}
             () = &mut terminated, if !stopping => {
                 stopping = true;
-                engine.shut_down().await;
+                common.engine.shut_down().await;
             }
             _ = &mut stopped => break,
         }
@@ -106,7 +110,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     // An open connection keeps the pipe's name on Windows, and the next daemon needs it.
     connections.shutdown().await;
     closing.abort();
-    terminals.close_all();
+    common.terminals.close_all();
     #[cfg(unix)]
     let _ = fs::remove_file(home.profile.endpoint());
     log::info!("stopped");

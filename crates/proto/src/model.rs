@@ -781,6 +781,17 @@ pub struct Commit {
     pub credits_agent: bool,
 }
 
+/// A project that is being cloned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cloning {
+    pub project: ProjectId,
+    pub name: String,
+    pub folder: String,
+    /// How far it is.
+    #[serde(default)]
+    pub percent: u8,
+}
+
 /// The Git repository a project is in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {

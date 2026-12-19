@@ -154,6 +154,9 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::NoServer => Reason::NoServer,
         Git::NoBranch => Reason::NoBranch,
         Git::Moved => Reason::Moved,
+        Git::Taken => Reason::FolderTaken,
+        Git::NoFolder => Reason::NoParent,
+        Git::Stopped => Reason::Stopped,
     });
     match disk.or(git) {
         Some(reason) => reason.into(),

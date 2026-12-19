@@ -10,6 +10,7 @@ use rune::{
 use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
+use crate::making;
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::reason::own;
 use crate::said;
@@ -22,7 +23,7 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let (key, body) = match app.page {
         Some(page) => ("settings", settings::navigation(page, look)),
         None if app.sidebar => ("full", full(app, look, layer)),
-        None => ("rail", rail(app, look)),
+        None => ("rail", rail(app, look, layer)),
     };
     col()
         .key("sidebar")
@@ -72,6 +73,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let list = if search.is_empty() { overview(app, look) } else { results(app, search, look) };
     layer.extend(menu::thread_menu(app, look));
     layer.extend(menu::project_menu(app, look));
+    let add = line(&icons::FOLDER_PLUS, look.texts.add_project, false, look).key("add");
     col()
         .child(
             row()
@@ -98,7 +100,8 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .scroll(ScrollSpec::default())
                 .role("tree")
                 .label(look.texts.projects)
-                .children(list),
+                .children(list)
+                .children(making::clones(app, look).filter(|_| search.is_empty())),
         )
         .children(connection(app, look))
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
@@ -108,11 +111,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
-        .child(
-            line(&icons::FOLDER_PLUS, look.texts.add_project, false, look)
-                .key("add")
-                .on_press(|_: &mut App, tx: &mut Tx| pick_project(tx)),
-        )
+        .child(making::menu(app, add, look, layer).w_full())
         .child(
             line(&icons::SETTINGS, look.texts.settings, false, look)
                 .key("settings")
@@ -247,7 +246,7 @@ fn fold(name: &str, count: usize, open: bool, look: &Look) -> El {
         .child(icon(chevron, 14.0).color(look.theme.frame_muted).a11y_hidden())
 }
 
-fn rail(app: &App, look: &Look) -> El {
+fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let action =
         |glyph, label, key: &str| button(glyph, label, look, size::RAIL_BUTTON, size::RAIL_ICON).key(key);
     let working = overview::working(app).count();
@@ -316,10 +315,7 @@ fn rail(app: &App, look: &Look) -> El {
                 .child(crucible_kit::working(look, look.theme.frame_text))
                 .child(text(working.to_string()).font(font::SMALL).color(look.theme.frame_muted))
         }))
-        .child(
-            action(&icons::FOLDER_PLUS, look.texts.add_project, "add")
-                .on_press(|_: &mut App, tx: &mut Tx| pick_project(tx)),
-        )
+        .child(making::menu(app, action(&icons::FOLDER_PLUS, look.texts.add_project, "add"), look, layer))
         .child(spacer())
         .child(action(&icons::SETTINGS, look.texts.settings, "settings").on_press(App::toggle_settings))
 }

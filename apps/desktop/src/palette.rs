@@ -7,6 +7,7 @@ use rune::{El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, te
 use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
+use crate::making::Kind;
 use crate::overview;
 use crate::picker::title;
 use crate::sidebar::pick_project;
@@ -42,6 +43,8 @@ enum Entry {
 enum Action {
     NewThread,
     AddProject,
+    CloneProject,
+    CreateProject,
     ToggleSidebar,
     ToggleReview,
     ToggleTerminal,
@@ -93,6 +96,8 @@ impl App {
             (Entry::Thread(thread), _) => self.open(thread),
             (Entry::Action(Action::NewThread), _) => self.new_thread(None),
             (Entry::Action(Action::AddProject), _) => pick_project(tx),
+            (Entry::Action(Action::CloneProject), _) => self.make_project(Kind::Clone, tx),
+            (Entry::Action(Action::CreateProject), _) => self.make_project(Kind::Empty, tx),
             (Entry::Action(Action::ToggleSidebar), _) => self.sidebar = !self.sidebar,
             (Entry::Action(Action::ToggleTerminal), _) => self.toggle_terminal(tx),
             (Entry::Action(Action::ToggleReview), _) => self.toggle_changes(),
@@ -130,7 +135,14 @@ fn entries(app: &App, search: &str) -> Vec<Entry> {
 }
 
 fn actions(app: &App) -> Vec<Action> {
-    let mut actions = vec![Action::NewThread, Action::AddProject, Action::ToggleSidebar, Action::Settings];
+    let mut actions = vec![
+        Action::NewThread,
+        Action::AddProject,
+        Action::CloneProject,
+        Action::CreateProject,
+        Action::ToggleSidebar,
+        Action::Settings,
+    ];
     if let Some(thread) = app.thread() {
         actions.extend([
             Action::ToggleReview,
@@ -159,6 +171,8 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
+        Action::CloneProject => (&icons::GIT_BRANCH, texts.clone_project),
+        Action::CreateProject => (&icons::FOLDER_PLUS, texts.create_project),
         Action::ToggleTerminal => (&icons::TERMINAL_2, texts.toggle_terminal),
         Action::ToggleFiles => (&icons::FILE_TEXT, texts.toggle_files),
         Action::FindContents => (&icons::SEARCH, texts.find_contents),

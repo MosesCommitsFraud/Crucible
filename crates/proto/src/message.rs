@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Found, Kept, Measured,
-    Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
+    Account, Attachment, Changes, Cloning, Command, Content, Conversation, Event, Files, Found, Kept,
+    Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +135,24 @@ pub enum Call {
         name: String,
         data: Blob,
     },
+    /// Copies a repository to a folder that does not exist yet, and adds it as a project. Answered once it is
+    /// there. It goes on without this client, and [`Call::Clones`] says how far it is.
+    CloneProject {
+        project: ProjectId,
+        address: String,
+        folder: String,
+    },
+    /// Nothing of it stays.
+    StopClone {
+        project: ProjectId,
+    },
+    /// Projects that are being cloned.
+    Clones,
+    /// Makes a folder with an empty repository, and adds it as a project.
+    CreateProject {
+        project: ProjectId,
+        folder: String,
+    },
     /// Looks for words in all the [`Files`] of a thread, however they are capitalized.
     Search {
         thread: ThreadId,
@@ -258,6 +276,9 @@ pub enum Reply {
     Programs {
         programs: Vec<Program>,
     },
+    Clones {
+        clones: Vec<Cloning>,
+    },
     Files(Files),
     Found(Found),
     Said(Said),
@@ -353,6 +374,9 @@ reasons! {
     TooManyTerminals Conflict "close a terminal first",
     NoProgram NotFound "this program is not installed here",
     FileExists Conflict "there is already a file with this name",
+    FolderTaken Conflict "there is already something in this place",
+    NoParent NotFound "the folder it should be in does not exist",
+    Stopped Conflict "it was stopped",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,6 +453,10 @@ mod tests {
                 program: Some("zsh".into()),
             },
             Call::Programs,
+            Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
+            Call::StopClone { project: ProjectId::new() },
+            Call::Clones,
+            Call::CreateProject { project: ProjectId::new(), folder: "/b".into() },
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },

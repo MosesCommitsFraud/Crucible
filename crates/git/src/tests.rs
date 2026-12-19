@@ -8,7 +8,7 @@ async fn say(folder: &Path, arguments: &[&str]) -> String {
     text(&output.stdout)
 }
 
-async fn repository_in(folder: &Path) {
+pub(crate) async fn repository_in(folder: &Path) {
     say(folder, &["init", "--quiet", "--initial-branch", "main"]).await;
     for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
         say(folder, &["config", name, value]).await;

@@ -7,10 +7,10 @@ use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
 
-use crate::{Browser, CODE, Other, Text, find};
+use crate::{Browser, CODE, Other, Text, contents, find};
 
 /// With this much room the tree stays beside the file.
-const BOTH_FROM: f32 = 640.0;
+pub(crate) const BOTH_FROM: f32 = 640.0;
 const TREE: f32 = 220.0;
 /// The field that looks for a file.
 pub(crate) const NAMES: &str = "find-a-file";
@@ -19,7 +19,10 @@ pub(crate) const NAMES: &str = "find-a-file";
 pub struct Access<S> {
     pub read: fn(&S) -> &Browser,
     pub write: fn(&mut S) -> &mut Browser,
-    pub open: fn(&mut S, &str, &mut Tx),
+    /// Opens a file, at this line counted from 1.
+    pub open: fn(&mut S, &str, Option<usize>, &mut Tx),
+    /// Asks for what [`Browser::wanted`] returns.
+    pub search: fn(&mut S),
     pub save: fn(&mut S),
     /// Opens the file with the program at this place, or with the usual one.
     pub open_with: fn(&mut S, Option<usize>, &mut Tx),
@@ -78,13 +81,18 @@ pub fn browser<S: 'static>(
 fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
     let (theme, texts, write) = (&look.theme, look.texts, access.write);
     let browser = (access.read)(state);
+    let inside = browser.contents.on;
+    let wanted = if inside { texts.find_contents } else { texts.find_file };
     let search = TextInput::new(&browser.search)
         .plain()
-        .label(texts.find_file)
-        .placeholder(texts.find_file)
+        .label(wanted)
+        .placeholder(wanted)
         .width(None)
         .on_edit(move |state: &mut S| &mut write(state).search)
-        .on_change(move |state: &mut S, _| write(state).plant())
+        .on_change(move |state: &mut S, _| {
+            write(state).plant();
+            (access.search)(state);
+        })
         .build(&theme.kit)
         .key(NAMES);
     let search = row()
@@ -95,8 +103,10 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         .gap(8.0)
         .center_y()
         .child(icon(&icons::SEARCH, size::ICON).color(theme.muted).a11y_hidden())
-        .child(search.grow(1.0).min_w(0.0));
+        .child(search.grow(1.0).min_w(0.0))
+        .child(contents::switch(inside, look, access));
     let body = match &browser.files {
+        _ if inside => contents::found(browser, look, access),
         None => note(look, texts.files_loading),
         Some(_) if browser.tree.is_empty() => note(look, texts.nothing_found),
         Some(files) => {
@@ -122,19 +132,11 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
             })
             .style(style)
             .open_on_click(true)
-            .on_open(move |state: &mut S, path, tx| (access.open)(state, path, tx))
+            .on_open(move |state: &mut S, path, tx| (access.open)(state, path, None, tx))
             .build(state, &theme.kit)
             .grow(1.0)
             .min_h(0.0);
-            let more = files.cut.then(|| {
-                row()
-                    .key("more")
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
-                    .child(text(texts.files_cut).font(font::SMALL).color(theme.muted).wrap())
-            });
+            let more = files.cut.then(|| more(look, texts.files_cut));
             col()
                 .key("list")
                 .w_full()
@@ -257,7 +259,18 @@ fn code<S: 'static>(
         .child(editor)
 }
 
-fn note(look: &Look, words: &str) -> El {
+/// Says below a list that it is not complete.
+pub(crate) fn more(look: &Look, words: &str) -> El {
+    row()
+        .key("more")
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], look.theme.line)
+        .child(text(words.to_owned()).font(font::SMALL).color(look.theme.muted).wrap())
+}
+
+pub(crate) fn note(look: &Look, words: &str) -> El {
     col()
         .key("note")
         .w_full()

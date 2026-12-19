@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Kept, Measured, Outgoing,
-    Overview, Program, Repository, Section, Span, Terminal, TerminalPlace,
+    Account, Attachment, Changes, Command, Content, Conversation, Event, Files, Found, Kept, Measured,
+    Outgoing, Overview, Program, Repository, Section, Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +135,11 @@ pub enum Call {
         name: String,
         data: Blob,
     },
+    /// Looks for words in all the [`Files`] of a thread, however they are capitalized.
+    Search {
+        thread: ThreadId,
+        words: String,
+    },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
         thread: ThreadId,
@@ -239,6 +244,7 @@ pub enum Reply {
         programs: Vec<Program>,
     },
     Files(Files),
+    Found(Found),
     File(Content),
     Saved {
         version: String,
@@ -406,6 +412,7 @@ mod tests {
                 program: Some("zsh".into()),
             },
             Call::Programs,
+            Call::Search { thread, words: "fn main".into() },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

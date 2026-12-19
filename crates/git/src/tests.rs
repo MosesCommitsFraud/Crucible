@@ -590,3 +590,39 @@ async fn files_are_listed_without_ignored_and_deleted_ones() {
     // From a folder inside it, only what is in there.
     assert_eq!(files(&folder.join("src")).await.unwrap(), paths(&["für dich"]));
 }
+
+#[tokio::test]
+async fn words_are_found_in_all_files_that_are_not_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("1 ä.txt", "no\nThe Word.\r\n");
+    write("sub/b", "word word\nword\nword\n");
+    write("image", "word\0");
+    write("ignored", "word");
+    let find = async |words: &str, most, each| {
+        let (lines, more) = search(dir.path(), words, most, each).await.unwrap();
+        let said = lines.into_iter().map(|it| format!("{}|{}|{}", it.path, it.number, it.text));
+        (said.collect::<Vec<_>>(), more)
+    };
+    let first = "1 ä.txt|2|The Word.";
+    let all = |it: &[&str]| it.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>();
+    let outside = find("word", 10, 10).await;
+    assert_eq!(outside.0.len(), 5);
+    assert!(outside.0.contains(&"ignored|1|word".to_owned()));
+
+    repository_in(dir.path()).await;
+    write(".gitignore", "ignored\n");
+    let lines = [first, "sub/b|1|word word", "sub/b|2|word", "sub/b|3|word"];
+    assert_eq!(find("word", 10, 10).await, (all(&lines), false));
+    assert_eq!(find("word", 4, 10).await, (all(&lines), false));
+    assert_eq!(find("word", 2, 10).await, (all(&lines[..2]), true));
+    assert_eq!(find("word", 10, 1).await, (all(&lines[..2]), true));
+    // Nothing is taken for an option or a pattern.
+    for words in ["", " ", "-v", "w.rd", "--untracked\nword"] {
+        assert_eq!(find(words, 10, 10).await, (Vec::new(), false), "{words}");
+    }
+}

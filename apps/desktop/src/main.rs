@@ -80,6 +80,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.toggle_files();
     } else if key.is_command('s') && app.tab == tabs::Tab::Files {
         app.save_file();
+    } else if key.is_command('f') && key.mods.shift && app.open.is_some() {
+        app.find_contents(tx);
     } else if key.is_command('f') && app.looks_beside() {
         app.find_beside(tx);
     } else if key.is_command(',') {

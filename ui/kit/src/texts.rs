@@ -214,6 +214,8 @@ texts! {
     toggle_files: "Dateien ein- oder ausblenden", "Show or hide the files";
     files_loading: "Dateien werden gelesen", "Reading the files";
     files_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
+    find_contents: "Inhalte der Dateien durchsuchen", "Search in all files";
+    found_cut: "Es gibt noch mehr Treffer. Genauere Wörter helfen.", "There are more hits. More precise words help.";
     find_in_file: "In der Datei suchen", "Search in the file";
     find_file: "Datei suchen", "Find a file";
     all_files: "Alle Dateien", "All files";

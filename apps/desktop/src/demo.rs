@@ -203,6 +203,21 @@ pub const SCENES: &[Scene] = &[
         files(app, Some("src/log/writer.rs"));
         app.files.look_for("self", &mut Tx::default());
     }),
+    ("files-found", |app| {
+        files(app, None);
+        app.files.close();
+        app.files.look_everywhere("log");
+        let line = |path: &str, line, text: &str| FoundLine { path: path.into(), line, text: text.into() };
+        let lines = vec![
+            line("docs/aufbau.md", 12, "Der Logger schreibt in Blöcken und leert sie am Ende."),
+            line("src/log/mod.rs", 3, "pub mod writer; // the only one who touches the log"),
+            line("src/log/mod.rs", 41, "let log = Writer::open(folder.join(\"app.log\"))?;"),
+            line("src/main.rs", 1, "use crate::log::Writer;"),
+            line("src/main.rs", 5, "let log = Writer::open(\"app.log\");"),
+            line("src/main.rs", 6, "ExitCode::from(run(&log))"),
+        ];
+        app.files.found("log".into(), Found { lines, cut: true });
+    }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));
         (app.sidebar, app.workspace) = (false, 760.0);

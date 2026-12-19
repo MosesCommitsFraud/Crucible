@@ -2,6 +2,7 @@
 //! and sign-ins apply as they do in a terminal.
 
 mod outgoing;
+mod search;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -13,6 +14,7 @@ use tempfile::TempDir;
 use tokio::process::Command;
 
 pub use outgoing::{Commit, Outgoing, commit_all, outgoing, push};
+pub use search::{Line, search};
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1450,6 +1450,38 @@ fn a_large_file_is_still_fast() {
 }
 
 #[test]
+fn a_search_over_all_files_leads_to_a_line() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("src")).unwrap();
+        std::fs::write(folder.path().join("src/one.rs"), "first\n\nlet needle = 1;\n").unwrap();
+        std::fs::write(folder.path().join("two"), "a Needle\n").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        let shift = Mods { cmd: true, shift: true, ..Mods::default() };
+        window.rt.key(KeyEvent { key: Key::Command('f'), mods: shift });
+        window.settle();
+        window.press(Key::Text("needle".into()));
+        window.until_shown("a Needle");
+        assert!(window.shows("let needle = 1;") && window.shows("one.rs"));
+
+        window.click("/line-3");
+        window.until_shown("first");
+        assert_eq!(window.rt.state.files.opened(), Some("src/one.rs"));
+        window.press(Key::Text("// ".into()));
+        assert!(window.rt.state.files.edits()["src/one.rs"].text.contains("\n// let needle"));
+
+        // The same field looks for names again.
+        window.click("/file-bar/back");
+        window.until_shown("a Needle");
+        window.click("/find-file/contents");
+        window.settle();
+        assert!(!window.shows("a Needle"));
+    });
+}
+
+#[test]
 fn a_search_leads_through_the_open_file() {
     let text: String = (0..40_000).map(|it| format!("value_{it}\n")).collect();
     let mut window = Window::new(|app| {

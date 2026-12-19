@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use crucible_client::{Client, Profile, Sink, Update, Watching};
+use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
@@ -625,6 +625,13 @@ async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure>
     }
 }
 
+/// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,
+/// or that is what it wanted.
+fn asked_again(call: &Call) -> bool {
+    use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown};
+    matches!(call, Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown)
+}
+
 fn ask(
     client: &Client,
     call: Call,
@@ -632,8 +639,11 @@ fn ask(
     news: impl FnOnce(Reply) -> Option<News> + Send + 'static,
 ) {
     let (client, report) = (client.clone(), report.clone());
+    let again = asked_again(&call);
     tokio::spawn(async move {
         match client.call(call).await {
+            // The window shows that by itself.
+            Err(ClientError::Disconnected) if again => {}
             Ok(reply) => {
                 if let Some(news) = news(reply) {
                     report(news);
@@ -642,4 +652,28 @@ fn ask(
             Err(error) => report(News::Problem(error.into())),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[tokio::test]
+    async fn only_what_is_not_asked_again_is_reported_as_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        // Nobody answers there.
+        let (client, _updates) = Client::start(&Profile::new(dir.path().join("data")), "test");
+        let lost = async |call: Call| {
+            let (send, mut told) = mpsc::unbounded_channel();
+            let report: Report = Arc::new(move |news| drop(send.send(news)));
+            ask(&client, call, &report, |_| None);
+            drop(report);
+            matches!(told.recv().await, Some(News::Problem(_)))
+        };
+        assert!(!lost(Call::Accounts).await);
+        assert!(!lost(Call::Conversation { thread: ThreadId::new() }).await);
+        assert!(lost(Call::StopClone { project: ProjectId::new() }).await);
+    }
 }

@@ -1227,7 +1227,9 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
     window.rt.pointer_up(x + 900.0, y + 25.0);
     window.settle();
     window.click("/foot/quote");
-    assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\n");
+    window.settle();
+    window.press(Key::Text("Why?".into()));
+    assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\nWhy?");
 }
 
 #[test]
@@ -1479,6 +1481,22 @@ fn a_search_over_all_files_leads_to_a_line() {
         window.settle();
         assert!(!window.shows("a Needle"));
     });
+}
+
+#[test]
+fn marked_code_goes_into_the_message_with_its_place() {
+    let mut window = Window::new(|app| *app = scene("file"));
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/file-bar/quote")));
+    let mut window = Window::new(|app| *app = scene("file-quote"));
+    window.settle();
+    window.click("/file-bar/quote");
+    window.settle();
+    let draft = &window.rt.state.draft().text;
+    assert!(draft.starts_with("`src/log/writer.rs:21-25`\n```\n    pub fn line("), "{draft}");
+    assert!(draft.ends_with("\n    }\n```\n\n"), "{draft}");
+    window.press(Key::Text("Warum?".into()));
+    assert!(window.rt.state.draft().text.ends_with("```\n\nWarum?"));
 }
 
 #[test]

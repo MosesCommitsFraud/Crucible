@@ -12,6 +12,7 @@ pub mod logfile;
 mod logins;
 mod programs;
 mod said;
+mod setup;
 mod storage;
 mod terminals;
 

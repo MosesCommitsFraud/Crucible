@@ -8,6 +8,7 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found, Kept,
     Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
+    WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -105,6 +106,19 @@ pub enum Call {
         /// Also if something in it is not saved. Only after the user saw what that is.
         #[serde(default)]
         discard: bool,
+    },
+    /// How the project's file says that new worktrees are made ready.
+    WorktreeSetup {
+        project: ProjectId,
+    },
+    /// Writes that file, and lets it run. Refused if the project is not trusted.
+    SaveWorktreeSetup {
+        project: ProjectId,
+        setup: WorktreeSetup,
+    },
+    /// After the setup of a thread's worktree failed, the next message starts without it.
+    SkipSetup {
+        thread: ThreadId,
     },
     /// The same for a worktree whose threads are gone.
     RemoveLeftover {
@@ -302,6 +316,10 @@ pub enum Reply {
     RemovedWorktree {
         #[serde(default)]
         unsaved: Vec<String>,
+    },
+    WorktreeSetup {
+        #[serde(default)]
+        setup: Option<WorktreeSetup>,
     },
     Storage(Measured),
     Cleaned {

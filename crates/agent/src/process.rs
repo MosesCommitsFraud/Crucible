@@ -270,6 +270,80 @@ async fn run(
     let _ = events.send(ProviderEvent::Exited { error }).await;
 }
 
+/// A command of the user's, as if it was typed into a terminal. It ends with everything it started once this is
+/// dropped.
+pub struct Shell {
+    child: Child,
+    pid: Option<u32>,
+}
+
+impl Shell {
+    /// Passes on what it prints, until both its outputs are closed.
+    pub fn start(
+        line: &str,
+        folder: &Path,
+        variables: &[(&str, &Path)],
+        said: mpsc::Sender<String>,
+    ) -> Result<Self> {
+        #[cfg(unix)]
+        let mut command = {
+            // The user's own knows where their programs are.
+            let own = std::env::var_os("SHELL").map(PathBuf::from).filter(|it| it.is_absolute());
+            let mut command = Command::new(own.filter(|it| it.is_file()).unwrap_or("/bin/sh".into()));
+            command.args(["-l", "-c", line]).process_group(0);
+            command
+        };
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd.exe");
+            command.raw_arg(format!("/D /S /C \"{line}\"")).creation_flags(CREATE_NO_WINDOW);
+            command
+        };
+        command.current_dir(folder).envs(variables.iter().copied()).kill_on_drop(true);
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().context("the shell does not start")?;
+        let pid = child.id();
+        if let (Some(output), Some(errors)) = (child.stdout.take(), child.stderr.take()) {
+            tokio::spawn(pass_on(output, said.clone()));
+            tokio::spawn(pass_on(errors, said));
+        }
+        Ok(Self { child, pid })
+    }
+
+    pub async fn wait(&mut self) -> Result<std::process::ExitStatus> {
+        let status = self.child.wait().await?;
+        // Nothing it left running may keep its outputs open.
+        end(&mut self.child, self.pid.take());
+        Ok(status)
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        if self.pid.is_some() {
+            end(&mut self.child, self.pid);
+        }
+    }
+}
+
+async fn pass_on(mut output: impl AsyncRead + Unpin, said: mpsc::Sender<String>) {
+    let (mut bytes, mut part) = (Vec::new(), [0; 8 * 1024]);
+    loop {
+        let read = output.read(&mut part).await.unwrap_or(0);
+        bytes.extend_from_slice(&part[..read]);
+        // A letter may come in two parts.
+        let whole = match std::str::from_utf8(&bytes) {
+            Err(error) if error.error_len().is_none() && read > 0 => error.valid_up_to(),
+            _ => bytes.len(),
+        };
+        let text = String::from_utf8_lossy(&bytes[..whole]).into_owned();
+        bytes.drain(..whole);
+        if !text.is_empty() && said.send(text).await.is_err() || read == 0 {
+            return;
+        }
+    }
+}
+
 /// Ends the process and everything it started.
 fn end(child: &mut Child, pid: Option<u32>) {
     #[cfg(unix)]

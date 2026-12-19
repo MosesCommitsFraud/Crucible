@@ -294,7 +294,10 @@ fn git(folder: &std::path::Path, arguments: &[&str]) -> String {
 
 /// Adds `root` as a trusted project, and a thread in it that works on its own branch.
 async fn on_a_branch(app: &mut App, root: &std::path::Path) -> std::path::PathBuf {
-    let project = ProjectId::new();
+    branch_in(app, root, ProjectId::new()).await
+}
+
+async fn branch_in(app: &mut App, root: &std::path::Path, project: ProjectId) -> std::path::PathBuf {
     app.thread = ThreadId::new();
     let root = root.to_string_lossy().into_owned();
     let Command::CreateThread { account, model, effort, mode, .. } = create(app.thread) else {
@@ -375,6 +378,99 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         nothing
     );
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_worktree_is_made_ready_the_way_the_user_agreed_to() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join(".gitignore"), ".env\nready\nagain\n").unwrap();
+    std::fs::write(root.join(".env"), "A=1").unwrap();
+    git(&root, &["add", ".gitignore"]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let tree = branch_in(&mut app, &root, project).await;
+    let save = async |app: &App, command: &str| {
+        let setup = WorktreeSetup { setup: command.into(), copy: vec![".env".into()], ..Default::default() };
+        let saved = soon(app.client.call(Call::SaveWorktreeSetup { project, setup: setup.clone() })).await;
+        assert_eq!(saved.unwrap(), Reply::Done);
+        setup
+    };
+    let remove = async |app: &App, discard| {
+        soon(app.client.call(Call::RemoveWorktree { thread: app.thread, discard })).await.unwrap()
+    };
+    let steps = async |app: &App| {
+        let items = app.conversation().await.items;
+        let tools = items.into_iter().filter_map(|it| match it.kind {
+            ItemKind::Tool(tool) if tool.name == "setup" => Some((tool.state, tool.output)),
+            _ => None,
+        });
+        tools.collect::<Vec<_>>()
+    };
+
+    save(&app, "echo prepared&& echo x>ready").await;
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    assert!(tree.join("ready").exists());
+    assert_eq!(std::fs::read_to_string(tree.join(".env")).unwrap(), "A=1");
+    let shown = steps(&app).await;
+    assert!(shown.len() == 1 && shown[0].0 == ToolState::Done, "{shown:?}");
+    assert_eq!(shown[0].1.trim(), "prepared");
+    // Only once, and a copy that is still the same is no loss.
+    std::fs::remove_file(tree.join("ready")).unwrap();
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    assert!(!tree.join("ready").exists());
+    assert_eq!(remove(&app, false).await, Reply::RemovedWorktree { unsaved: Vec::new() });
+
+    // Someone else changed the file, so nothing in it runs.
+    let other = r#"{ "setup": "echo x>ready", "copy": [".env"] }"#;
+    std::fs::write(root.join(".crucible/worktree.json"), other).unwrap();
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    assert!(!tree.join("ready").exists() && !tree.join(".env").exists());
+    assert_eq!(steps(&app).await.last().unwrap().0, ToolState::Cancelled);
+    remove(&app, true).await;
+
+    // It fails until that is mended, or the user goes on without it.
+    save(&app, "echo broken&& exit 3").await;
+    for _ in 0..2 {
+        app.send("say done").await;
+        app.turn(TurnState::Failed).await;
+        let error = app.conversation().await.turns.last().unwrap().error.clone();
+        assert_eq!(error.as_deref(), Some(crucible_proto::SETUP_FAILED));
+    }
+    assert_eq!(steps(&app).await.last().unwrap().0, ToolState::Failed);
+    save(&app, "echo x>again").await;
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    assert!(tree.join("again").exists());
+    remove(&app, true).await;
+    save(&app, "exit 3").await;
+    app.send("say done").await;
+    app.turn(TurnState::Failed).await;
+    assert_eq!(soon(app.client.call(Call::SkipSetup { thread: app.thread })).await.unwrap(), Reply::Done);
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    remove(&app, true).await;
+
+    // It can be stopped.
+    save(&app, if cfg!(windows) { "ping -n 60 127.0.0.1" } else { "sleep 60" }).await;
+    app.send("say done").await;
+    app.until(|it| match it {
+        Update::Event { event: Event::Item(it), .. } => {
+            matches!(&it.kind, ItemKind::Tool(it) if it.state == ToolState::Running).then_some(())
+        }
+        _ => None,
+    })
+    .await;
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
     daemon.stop().await;
 }
 

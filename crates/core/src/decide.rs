@@ -171,7 +171,8 @@ impl State {
                     return Ok(Decision::default());
                 }
                 let folder = trusted.then_some(folder);
-                Ok(Decision::event(Event::Project(Project { trusted, folder, ..project.clone() })))
+                let setup = project.setup.clone().filter(|_| trusted);
+                Ok(Decision::event(Event::Project(Project { trusted, folder, setup, ..project.clone() })))
             }
             // An agent without a session has seen no files yet.
             Input::Restored { thread } => match self.thread(thread)? {
@@ -217,6 +218,7 @@ impl State {
                     folder: None,
                     keep_builds: false,
                     actions: Vec::new(),
+                    setup: None,
                 })))
             }
             Command::TrustProject { project, trusted } => {
@@ -225,7 +227,9 @@ impl State {
                 if !trusted && self.threads.values().any(works) {
                     return Err(Failure::from(Reason::Running));
                 }
-                Ok(Decision::event(Event::Project(Project { trusted, folder: None, ..known.clone() })))
+                // Whoever gets trust again is asked again.
+                let setup = known.setup.clone().filter(|_| trusted);
+                Ok(Decision::event(Event::Project(Project { trusted, folder: None, setup, ..known.clone() })))
             }
             Command::RemoveProject { project } => {
                 self.project(project)?;
@@ -245,6 +249,14 @@ impl State {
                 }
                 let project = Project { actions, ..self.project(project)?.clone() };
                 Ok(Decision::event(Event::Project(project)))
+            }
+            Command::AgreeToSetup { project, setup } => {
+                let known = self.project(project)?;
+                if !known.trusted {
+                    return Err(Failure::from(Reason::Untrusted));
+                }
+                let setup = (!setup.is_empty()).then_some(setup);
+                Ok(Decision::event(Event::Project(Project { setup, ..known.clone() })))
             }
             Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),
             Command::CreateThread {

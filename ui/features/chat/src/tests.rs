@@ -37,7 +37,14 @@ impl Talk {
     fn add(&mut self, kind: ItemKind) -> ItemId {
         let id = ItemId::new();
         let turn = self.conversation.turns.last().unwrap().id;
-        self.conversation.items.push(Item { id, thread: self.thread, turn, kind });
+        self.conversation.items.push(Item {
+            id,
+            thread: self.thread,
+            turn,
+            started: None,
+            ended: None,
+            kind,
+        });
         id
     }
 

@@ -151,6 +151,12 @@ pub struct Item {
     pub id: ItemId,
     pub thread: ThreadId,
     pub turn: TurnId,
+    /// When it began and was done, for what takes time: tools and thoughts. Missing on others and on records
+    /// of older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<Time>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Time>,
     #[serde(flatten)]
     pub kind: ItemKind,
 }

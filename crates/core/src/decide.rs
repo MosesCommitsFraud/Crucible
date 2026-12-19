@@ -8,7 +8,7 @@ use crucible_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::provider::{Ended, ProviderEvent};
-use crate::state::{State, closed};
+use crate::state::{State, closed, is_open};
 
 const TITLE_LENGTH: usize = 60;
 
@@ -264,12 +264,7 @@ impl State {
             return Ok(decision);
         };
         if delivery == Delivery::Steer && context.steer && turn.state != TurnState::Stopping {
-            let item = Item {
-                id: ItemId::new(),
-                thread: id,
-                turn: turn.id,
-                kind: ItemKind::User { text: text.clone() },
-            };
+            let item = said(id, turn.id, text.clone());
             return Ok(Decision {
                 events: vec![Event::Item(item)],
                 effects: vec![Effect::Steer { thread: id, text }],
@@ -334,7 +329,16 @@ impl State {
             ProviderEvent::Item { id: item, kind } => {
                 let Some(turn) = turn else { return decision };
                 running(&mut decision, Some(turn));
-                decision.events.push(Event::Item(Item { id: item, thread: id, turn: turn.id, kind }));
+                let before = self.open_items.get(&item);
+                let open = is_open(&kind);
+                decision.events.push(Event::Item(Item {
+                    id: item,
+                    thread: id,
+                    turn: turn.id,
+                    started: before.map_or(open.then_some(context.now), |it| it.started),
+                    ended: before.filter(|_| !open).map(|_| context.now),
+                    kind,
+                }));
             }
             ProviderEvent::Append { id: item, text } => {
                 if turn.is_some() && !text.is_empty() {
@@ -401,7 +405,7 @@ impl State {
         let Some(turn) = self.active_turn(thread.id) else { return };
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
-        decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state))));
+        decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
         let usage = usage.or_else(|| turn.usage.clone());
         decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
         thread.unread = true;
@@ -439,9 +443,12 @@ fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: Turn
         usage: None,
         error: None,
     }));
-    let kind = ItemKind::User { text: text.clone() };
-    decision.events.push(Event::Item(Item { id: ItemId::new(), thread: id, turn, kind }));
+    decision.events.push(Event::Item(said(id, turn, text.clone())));
     decision.effects.push(Effect::Deliver { thread: id, turn, text });
+}
+
+fn said(thread: ThreadId, turn: TurnId, text: String) -> Item {
+    Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind: ItemKind::User { text } }
 }
 
 /// The first line of a message, cut at a word.

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crucible_proto::{
-    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId,
+    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Thread, ThreadId, Time,
     ToolState, Turn, TurnState,
 };
 
@@ -107,7 +107,8 @@ pub fn append(kind: &mut ItemKind, more: &str) {
 }
 
 /// The item as it stays when its turn ended in `state`.
-pub(crate) fn closed(mut item: Item, state: TurnState) -> Item {
+pub(crate) fn closed(mut item: Item, state: TurnState, now: Time) -> Item {
+    item.ended = Some(now);
     match &mut item.kind {
         ItemKind::Tool(tool) if state == TurnState::Finished => tool.state = ToolState::Done,
         ItemKind::Tool(tool) => tool.state = ToolState::Cancelled,

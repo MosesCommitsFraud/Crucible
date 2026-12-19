@@ -176,6 +176,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     let away = [
         ("snoozed", texts.snoozed, Shelf::Snoozed, app.list.snoozed),
         ("settled", texts.settled, Shelf::Settled, app.list.settled),
+        ("archived", texts.archived, Shelf::Archived, app.list.archived),
     ];
     for (key, name, shelf, open) in away {
         let threads = overview::threads(app, shelf);
@@ -184,6 +185,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
         }
         let heading = fold(name, threads.len(), open, look).on_press(move |app: &mut App| match shelf {
             Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
+            Shelf::Archived => app.list.archived = !app.list.archived,
             _ => app.list.settled = !app.list.settled,
         });
         let threads = threads.into_iter().filter(|_| open).map(|it| thread(app, it, true, look));

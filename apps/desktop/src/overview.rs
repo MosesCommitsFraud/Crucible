@@ -39,6 +39,7 @@ pub enum Shelf {
     Active,
     Snoozed,
     Settled,
+    Archived,
 }
 
 pub fn asked(request: &Request) -> Status {
@@ -68,15 +69,17 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
         Shelf::Active
     } else if thread.state == ThreadState::Active {
         Shelf::Snoozed
-    } else {
+    } else if thread.state == ThreadState::Settled {
         Shelf::Settled
+    } else {
+        Shelf::Archived
     }
 }
 
-/// Threads that are not archived, pinned ones first, then by their last work.
+/// Pinned ones first, then by their last work.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let all = app.state.threads.values();
-    sorted(all.filter(|it| it.state != ThreadState::Archived && shelf(app, it) == shelf_).collect())
+    sorted(all.filter(|it| shelf(app, it) == shelf_).collect())
 }
 
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {

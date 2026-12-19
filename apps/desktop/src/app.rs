@@ -72,6 +72,7 @@ pub struct Sidebar {
     pub closed: HashSet<ProjectId>,
     pub snoozed: bool,
     pub settled: bool,
+    pub archived: bool,
     /// The thread whose menu is open, and where.
     pub menu: Option<(ThreadId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,

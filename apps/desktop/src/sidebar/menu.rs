@@ -64,7 +64,9 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
             .item(item(texts.snooze_day, "day", |app, id| app.snooze(id, Some(24 * HOUR))))
             .item(item(texts.snooze_week, "week", |app, id| app.snooze(id, Some(7 * 24 * HOUR)))),
         Shelf::Snoozed => menu.item(item(texts.bring_back, "back", |app, id| app.snooze(id, None))),
-        Shelf::Settled => menu.item(item(texts.bring_back, "back", |app, id| app.settle(id, false))),
+        Shelf::Settled | Shelf::Archived => {
+            menu.item(item(texts.bring_back, "back", |app, id| app.settle(id, false)))
+        }
     };
     if !busy {
         menu = menu.separator();

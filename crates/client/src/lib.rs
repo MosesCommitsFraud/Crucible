@@ -3,6 +3,8 @@
 mod client;
 pub mod connection;
 mod launch;
+#[cfg(windows)]
+mod owner;
 mod profile;
 pub mod transport;
 

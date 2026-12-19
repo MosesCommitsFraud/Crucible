@@ -11,6 +11,9 @@ pub const PROTOCOL: u32 = 1;
 /// The oldest version this build still speaks: the one before, so either side can be updated first.
 pub const OLDEST: u32 = 1;
 
+/// Takes part in terminals.
+pub const TERMINALS: &str = "terminals";
+
 /// The first message in each direction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -51,7 +54,7 @@ impl Hello {
             oldest: OLDEST,
             program: program.into(),
             version: version.into(),
-            capabilities: BTreeSet::new(),
+            capabilities: BTreeSet::from([TERMINALS.into()]),
             max_payload: MAX_PAYLOAD,
         }
     }

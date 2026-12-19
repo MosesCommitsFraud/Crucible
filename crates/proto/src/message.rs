@@ -2,10 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CommandId, ProjectId, ThreadId};
+use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Changes, Command, Conversation, Event, Kept, Measured, Outgoing, Overview, Repository, Section,
-    Span,
+    Span, Terminal, TerminalPlace,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,6 +101,29 @@ pub enum Call {
     CleanStorage {
         path: String,
     },
+    /// Starts the user's shell. Safe to repeat.
+    OpenTerminal {
+        terminal: TerminalId,
+        place: TerminalPlace,
+        columns: u16,
+        rows: u16,
+        /// Of text and background, for programs that ask.
+        #[serde(default)]
+        colors: Option<([u8; 3], [u8; 3])>,
+    },
+    /// Ends what runs in it.
+    CloseTerminal {
+        terminal: TerminalId,
+    },
+    /// From now on, this connection's frames on `channel` belong to the terminal, as
+    /// [`TerminalData`](crate::TerminalData) in both directions. Any channel but the control channel will do.
+    WatchTerminal {
+        terminal: TerminalId,
+        channel: u32,
+    },
+    UnwatchTerminal {
+        channel: u32,
+    },
     Status,
     Logs {
         lines: u32,
@@ -121,6 +144,8 @@ pub enum ServerMessage {
     Event { seq: u64, event: Event },
     /// The client fell behind and has to subscribe again.
     Lagged,
+    /// All terminals there are now. Sent to subscribers that named [`TERMINALS`](crate::hello::TERMINALS).
+    Terminals { terminals: Vec<Terminal> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -179,6 +204,8 @@ pub enum Reply {
     Cleaned {
         bytes: u64,
     },
+    /// Nothing more to say.
+    Done,
     Status(Status),
     Logs {
         lines: Vec<String>,
@@ -194,6 +221,8 @@ pub struct Status {
     pub threads: u32,
     pub active_turns: u32,
     pub open_requests: u32,
+    #[serde(default)]
+    pub terminals: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -256,6 +285,8 @@ reasons! {
     Mounted Conflict "another drive is mounted in it",
     Tracked Conflict "contains tracked files",
     Changed Conflict "its packages were changed",
+    NoTerminal NotFound "this terminal does not exist",
+    TooManyTerminals Conflict "close a terminal first",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,6 +354,16 @@ mod tests {
             Call::Storage,
             Call::LastStorage,
             Call::CleanStorage { path: "/project/target".into() },
+            Call::OpenTerminal {
+                terminal: TerminalId::new(),
+                place: TerminalPlace::Thread { thread },
+                columns: 80,
+                rows: 24,
+                colors: Some(([255; 3], [0; 3])),
+            },
+            Call::CloseTerminal { terminal: TerminalId::new() },
+            Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
+            Call::UnwatchTerminal { channel: 3 },
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,

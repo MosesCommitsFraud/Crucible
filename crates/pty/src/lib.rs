@@ -13,6 +13,8 @@ use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, nativ
 /// How long output may still arrive after the program ended. Something it left running can keep the terminal
 /// open forever.
 const REST: Duration = Duration::from_millis(500);
+/// Pieces of output that may wait.
+const WAITING: usize = 16;
 /// How long the program has to end by itself when its terminal is closed.
 #[cfg(unix)]
 const GRACE: Duration = Duration::from_secs(2);
@@ -82,7 +84,8 @@ impl Terminal {
 
         let (input, keys) = mpsc::channel();
         std::thread::Builder::new().name("terminal input".into()).spawn(move || write(writer, &keys))?;
-        let (output, events) = mpsc::channel();
+        // Full while whoever reads this is slower than the program, which then waits too.
+        let (output, events) = mpsc::sync_channel(WAITING);
         let ended = output.clone();
         std::thread::Builder::new().name("terminal output".into()).spawn(move || read(reader, &output))?;
         let (_alive, running) = mpsc::channel::<()>();
@@ -182,7 +185,7 @@ fn write(mut writer: Box<dyn Write + Send>, keys: &mpsc::Receiver<Vec<u8>>) {
     }
 }
 
-fn read(mut reader: Box<dyn Read + Send>, output: &mpsc::Sender<Message>) {
+fn read(mut reader: Box<dyn Read + Send>, output: &mpsc::SyncSender<Message>) {
     let mut buffer = [0; 16 * 1024];
     loop {
         match reader.read(&mut buffer) {

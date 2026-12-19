@@ -2,12 +2,14 @@
 //! daemon's receipts make sure each is carried out once. Everything else fails when the connection does.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crucible_proto::message::Outcome;
 use crucible_proto::{
-    Call, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, Hello, Overview, Reply,
-    ServerMessage,
+    Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, Hello, Overview,
+    Reply, ServerMessage, Terminal, TerminalData, TerminalId,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -32,10 +34,17 @@ pub enum Update {
         seq: u64,
         event: Event,
     },
+    /// All terminals there are now.
+    Terminals {
+        terminals: Vec<Terminal>,
+    },
     Disconnected {
         reason: String,
     },
 }
+
+/// Gets what a terminal shows, in order. The connection waits until it returns, so that nothing piles up.
+pub type Sink = Box<dyn FnMut(TerminalData) + Send>;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ClientError {
@@ -59,28 +68,56 @@ struct Ask {
     reply: oneshot::Sender<Result<Reply, ClientError>>,
 }
 
+enum Order {
+    Ask(Ask),
+    Watch { channel: u32, id: TerminalId, sink: Sink },
+    Send { channel: u32, data: TerminalData },
+    Unwatch { channel: u32 },
+}
+
+/// A terminal that is shown, until this is dropped.
+pub struct Watching {
+    channel: u32,
+    orders: mpsc::UnboundedSender<Order>,
+}
+
+impl Watching {
+    /// Lost without a connection. Typing into nothing must not run later.
+    pub fn send(&self, data: TerminalData) {
+        let _ = self.orders.send(Order::Send { channel: self.channel, data });
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        let _ = self.orders.send(Order::Unwatch { channel: self.channel });
+    }
+}
+
 /// Cheap to clone. The connection ends when the last clone is dropped.
 #[derive(Clone)]
 pub struct Client {
-    asks: mpsc::UnboundedSender<Ask>,
+    orders: mpsc::UnboundedSender<Order>,
+    channels: Arc<AtomicU32>,
 }
 
 impl Client {
     /// Connects in the background and keeps trying. Must be called inside a Tokio runtime.
     pub fn start(profile: &Profile, program: &str) -> (Self, mpsc::UnboundedReceiver<Update>) {
-        let (asks, inbox) = mpsc::unbounded_channel();
+        let (orders, inbox) = mpsc::unbounded_channel();
         let (updates, outbox) = mpsc::unbounded_channel();
         let task = Task {
             endpoint: profile.endpoint(),
             hello: Hello::new(program, env!("CARGO_PKG_VERSION")),
-            asks: inbox,
+            orders: inbox,
             updates,
             waiting: BTreeMap::new(),
+            shown: BTreeMap::new(),
             next: 0,
             seq: None,
         };
         tokio::spawn(task.run());
-        (Self { asks }, outbox)
+        (Self { orders, channels: Arc::new(AtomicU32::new(Channel::CONTROL.0 + 1)) }, outbox)
     }
 
     /// Carries out a command once, however often the connection breaks meanwhile.
@@ -93,8 +130,16 @@ impl Client {
 
     pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
         let (reply, answer) = oneshot::channel();
-        self.asks.send(Ask { call, reply }).map_err(|_| ClientError::Disconnected)?;
+        self.orders.send(Order::Ask(Ask { call, reply })).map_err(|_| ClientError::Disconnected)?;
         answer.await.map_err(|_| ClientError::Disconnected)?
+    }
+
+    /// Shows a terminal, also again after the connection was lost. `sink` first gets
+    /// [`TerminalData::Start`], and whenever something was missed.
+    pub fn watch(&self, id: TerminalId, sink: impl FnMut(TerminalData) + Send + 'static) -> Watching {
+        let channel = self.channels.fetch_add(1, Ordering::Relaxed);
+        let _ = self.orders.send(Order::Watch { channel, id, sink: Box::new(sink) });
+        Watching { channel, orders: self.orders.clone() }
     }
 }
 
@@ -102,16 +147,40 @@ fn unexpected() -> ClientError {
     Failure::new(FailureKind::Internal, "the daemon gave an unexpected answer").into()
 }
 
+#[expect(clippy::large_enum_variant, reason = "only a few wait at any time")]
+enum Sent {
+    Ask(Ask),
+    Subscription,
+    /// Its answer changes nothing: a terminal that is gone just has no output.
+    Own,
+}
+
+struct Shown {
+    id: TerminalId,
+    sink: Sink,
+    size: Option<TerminalData>,
+    colors: Option<TerminalData>,
+}
+
 struct Task {
     endpoint: std::path::PathBuf,
     hello: Hello,
-    asks: mpsc::UnboundedReceiver<Ask>,
+    orders: mpsc::UnboundedReceiver<Order>,
     updates: mpsc::UnboundedSender<Update>,
-    /// Sent and not answered yet. An entry without `Ask` is our own subscription.
-    waiting: BTreeMap<u64, Option<Ask>>,
+    /// Sent and not answered yet.
+    waiting: BTreeMap<u64, Sent>,
+    /// The terminals that are shown, by channel, and the last size and colors they were given.
+    shown: BTreeMap<u32, Shown>,
     next: u64,
     /// The last event seen.
     seq: Option<u64>,
+}
+
+enum Noted {
+    Nothing,
+    Show(u32),
+    Send(Frame),
+    Hide(u32),
 }
 
 impl Task {
@@ -123,7 +192,7 @@ impl Task {
                 Ok(()) => return,
                 Err(error) => error.to_string(),
             };
-            self.waiting.retain(|_, ask| matches!(ask, Some(Ask { call: Call::Run { .. }, .. })));
+            self.waiting.retain(|_, ask| matches!(ask, Sent::Ask(Ask { call: Call::Run { .. }, .. })));
             if self.updates.send(Update::Disconnected { reason }).is_err() {
                 return;
             }
@@ -133,13 +202,16 @@ impl Task {
             loop {
                 tokio::select! {
                     () = &mut retry => break,
-                    ask = self.asks.recv() => match ask {
-                        Some(ask) if matches!(ask.call, Call::Run { .. }) => {
+                    order = self.orders.recv() => match order {
+                        Some(Order::Ask(ask)) if matches!(ask.call, Call::Run { .. }) => {
                             self.next += 1;
-                            self.waiting.insert(self.next, Some(ask));
+                            self.waiting.insert(self.next, Sent::Ask(ask));
                         }
                         // Dropping the ask reports the lost connection.
-                        Some(_) => {}
+                        Some(Order::Ask(_)) => {}
+                        Some(order) => {
+                            self.note(order);
+                        }
                         None => return,
                     }
                 }
@@ -153,22 +225,91 @@ impl Task {
         let (mut reader, mut writer, ..) = greet(stream, &self.hello, true).await?;
         self.subscribe(&mut writer).await?;
         for (id, ask) in &self.waiting {
-            if let Some(ask) = ask {
+            if let Sent::Ask(ask) = ask {
                 writer.send(&Frame::control(&ClientMessage { id: *id, call: ask.call.clone() })?).await?;
             }
         }
+        for channel in self.shown.keys().copied().collect::<Vec<_>>() {
+            self.show(channel, &mut writer).await?;
+        }
         loop {
             tokio::select! {
-                message = receive(&mut reader) => self.receive(message?, &mut writer).await?,
-                ask = self.asks.recv() => {
-                    let Some(ask) = ask else { return Ok(()) };
-                    self.next += 1;
-                    let message = Frame::control(&ClientMessage { id: self.next, call: ask.call.clone() })?;
-                    self.waiting.insert(self.next, Some(ask));
-                    writer.send(&message).await?;
+                frame = receive(&mut reader) => {
+                    let frame = frame?;
+                    if frame.channel == Channel::CONTROL {
+                        self.receive(frame.parse()?, &mut writer).await?;
+                    } else if let Some(shown) = self.shown.get_mut(&frame.channel.0)
+                        && let Some(data) = TerminalData::decode(&frame.payload)
+                    {
+                        (shown.sink)(data);
+                    }
+                }
+                order = self.orders.recv() => match order {
+                    Some(Order::Ask(ask)) => {
+                        self.next += 1;
+                        let message = Frame::control(&ClientMessage { id: self.next, call: ask.call.clone() })?;
+                        self.waiting.insert(self.next, Sent::Ask(ask));
+                        writer.send(&message).await?;
+                    }
+                    Some(order) => match self.note(order) {
+                        Noted::Show(channel) => self.show(channel, &mut writer).await?,
+                        Noted::Send(frame) => writer.send(&frame).await?,
+                        Noted::Hide(channel) => self.own(Call::UnwatchTerminal { channel }, &mut writer).await?,
+                        Noted::Nothing => {}
+                    },
+                    None => return Ok(()),
                 }
             }
         }
+    }
+
+    /// Remembers what is shown, so that it can be shown again by the next connection.
+    fn note(&mut self, order: Order) -> Noted {
+        match order {
+            Order::Ask(_) => Noted::Nothing,
+            Order::Watch { channel, id, sink } => {
+                self.shown.insert(channel, Shown { id, sink, size: None, colors: None });
+                Noted::Show(channel)
+            }
+            Order::Send { channel, data } => {
+                let Some(shown) = self.shown.get_mut(&channel) else { return Noted::Nothing };
+                let payload = data.encode();
+                match &data {
+                    TerminalData::Size { .. } => shown.size = Some(data),
+                    TerminalData::Colors { .. } => shown.colors = Some(data),
+                    _ => {}
+                }
+                Noted::Send(Frame { channel: Channel(channel), payload })
+            }
+            Order::Unwatch { channel } => {
+                self.shown.remove(&channel).map_or(Noted::Nothing, |_| Noted::Hide(channel))
+            }
+        }
+    }
+
+    async fn show<S: tokio::io::AsyncWrite>(
+        &mut self,
+        channel: u32,
+        writer: &mut Writer<S>,
+    ) -> Result<(), ConnectionError> {
+        let Some(shown) = self.shown.get(&channel) else { return Ok(()) };
+        let known = [&shown.colors, &shown.size].into_iter().flatten().map(TerminalData::encode);
+        let frames: Vec<_> = known.map(|payload| Frame { channel: Channel(channel), payload }).collect();
+        self.own(Call::WatchTerminal { terminal: shown.id, channel }, writer).await?;
+        for frame in &frames {
+            writer.send(frame).await?;
+        }
+        Ok(())
+    }
+
+    async fn own<S: tokio::io::AsyncWrite>(
+        &mut self,
+        call: Call,
+        writer: &mut Writer<S>,
+    ) -> Result<(), ConnectionError> {
+        self.next += 1;
+        self.waiting.insert(self.next, Sent::Own);
+        writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await
     }
 
     async fn subscribe<S: tokio::io::AsyncWrite>(
@@ -176,7 +317,7 @@ impl Task {
         writer: &mut Writer<S>,
     ) -> Result<(), ConnectionError> {
         self.next += 1;
-        self.waiting.insert(self.next, None);
+        self.waiting.insert(self.next, Sent::Subscription);
         let call = Call::Subscribe { after: self.seq };
         writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await
     }
@@ -188,7 +329,7 @@ impl Task {
     ) -> Result<(), ConnectionError> {
         let update = match message {
             ServerMessage::Response { id, result } => match self.waiting.remove(&id) {
-                Some(Some(ask)) => {
+                Some(Sent::Ask(ask)) => {
                     let result = match result {
                         Outcome::Ok(reply) => Ok(reply),
                         Outcome::Err(failure) => Err(failure.into()),
@@ -196,7 +337,7 @@ impl Task {
                     let _ = ask.reply.send(result);
                     return Ok(());
                 }
-                Some(None) => match result {
+                Some(Sent::Subscription) => match result {
                     Outcome::Ok(Reply::Snapshot { seq, overview }) => {
                         self.seq = Some(seq);
                         Update::Snapshot { seq, overview }
@@ -204,7 +345,7 @@ impl Task {
                     Outcome::Ok(_) => Update::Resumed,
                     Outcome::Err(failure) => return Err(std::io::Error::other(failure).into()),
                 },
-                None => return Ok(()),
+                Some(Sent::Own) | None => return Ok(()),
             },
             ServerMessage::Event { seq, event } => {
                 if self.seq.is_some_and(|last| seq <= last) {
@@ -213,6 +354,7 @@ impl Task {
                 self.seq = Some(seq);
                 Update::Event { seq, event }
             }
+            ServerMessage::Terminals { terminals } => Update::Terminals { terminals },
             ServerMessage::Lagged => return self.subscribe(writer).await,
         };
         let _ = self.updates.send(update);
@@ -220,9 +362,9 @@ impl Task {
     }
 }
 
-async fn receive<S: tokio::io::AsyncRead>(reader: &mut Reader<S>) -> Result<ServerMessage, ConnectionError> {
+async fn receive<S: tokio::io::AsyncRead>(reader: &mut Reader<S>) -> Result<Frame, ConnectionError> {
     match reader.next().await? {
-        Some(frame) => Ok(frame.parse()?),
+        Some(frame) => Ok(frame),
         None => Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()),
     }
 }

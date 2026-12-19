@@ -309,6 +309,7 @@ impl App {
                 self.look_at_project();
             }
             Update::Resumed => self.connection = Connection::Connected,
+            Update::Terminals { .. } => {}
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
                 self.state.apply(&event);

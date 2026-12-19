@@ -6,9 +6,11 @@ pub mod hello;
 pub mod ids;
 pub mod message;
 pub mod model;
+pub mod terminal;
 
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
-pub use ids::{CommandId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
+pub use ids::{CommandId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 pub use message::{Call, ClientMessage, Failure, FailureKind, Reason, Reply, ServerMessage};
 pub use model::*;
+pub use terminal::TerminalData;

@@ -5,6 +5,7 @@ mod engine;
 mod expiry;
 pub mod logfile;
 mod storage;
+mod terminals;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
@@ -15,8 +16,13 @@ use anyhow::{Context, Result, bail};
 use crucible_agent::Provider;
 use crucible_client::Profile;
 use crucible_client::transport::Listener;
+use crucible_proto::{Event, ThreadState};
 use crucible_store::Store;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
+
+use crate::engine::Engine;
+use crate::terminals::Terminals;
 
 /// How long the last daemon's lock may outlive it. A program it started just before its end holds the lock too,
 /// until that program really runs.
@@ -59,6 +65,8 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
     let (engine, mut stopped) = engine::start(store, providers, home.profile.worktrees())?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
+    let terminals = Terminals::new();
+    let closing = tokio::spawn(close_archived(engine.clone(), terminals.clone()));
     let log = home.profile.log();
     let mut connections = JoinSet::new();
     let terminated = terminated();
@@ -68,9 +76,9 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         tokio::select! {
             stream = listener.accept() => match stream {
                 Ok(stream) => {
-                    let (engine, log) = (engine.clone(), log.clone());
+                    let (engine, terminals, log) = (engine.clone(), terminals.clone(), log.clone());
                     connections.spawn(async move {
-                        if let Err(error) = connection::serve(stream, engine, log).await {
+                        if let Err(error) = connection::serve(stream, engine, terminals, log).await {
                             log::warn!("a connection ended: {error}");
                         }
                     });
@@ -90,10 +98,29 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     }
     // An open connection keeps the pipe's name on Windows, and the next daemon needs it.
     connections.shutdown().await;
+    closing.abort();
+    terminals.close_all();
     #[cfg(unix)]
     let _ = fs::remove_file(home.profile.endpoint());
     log::info!("stopped");
     Ok(())
+}
+
+/// Nobody can reach the terminals of an archived thread any more.
+async fn close_archived(engine: Engine, terminals: Terminals) {
+    loop {
+        let Ok((_, mut stream)) = engine.subscribe(None).await else { return };
+        loop {
+            match stream.live.recv().await {
+                Ok((_, Event::Thread(thread))) if thread.state == ThreadState::Archived => {
+                    terminals.close_in(thread.id);
+                }
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => break,
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
 }
 
 /// Resolves when the system asks this process to end.

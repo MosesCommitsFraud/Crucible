@@ -1,20 +1,35 @@
 //! One client. Reading and writing take turns, so a slow reader never keeps its own commands waiting.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::Arc;
 
 use crucible_client::connection::{ConnectionError, Reader, Writer, greet};
 use crucible_client::transport::Server;
-use crucible_proto::message::Outcome;
-use crucible_proto::{Call, ClientMessage, Failure, FailureKind, Frame, Hello, Reply, ServerMessage};
+use crucible_proto::hello::TERMINALS;
+use crucible_proto::message::{Outcome, Status};
+use crucible_proto::{
+    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reply, ServerMessage, Terminal,
+    TerminalData,
+};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
+use tokio::task::{AbortHandle, JoinSet};
 
 use crate::engine::{Engine, Subscription};
 use crate::logfile;
+use crate::terminals::{Terminals, View};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
+
+#[expect(clippy::large_enum_variant, reason = "a connection has one short queue of them")]
+/// Something to send, in the order it was queued.
+enum Out {
+    Message(ServerMessage),
+    Frame(Frame),
+}
 
 /// Why a client stopped asking.
 enum End {
@@ -24,12 +39,17 @@ enum End {
 }
 
 /// Everything about the connection happens in this one future: once it is gone, so is the connection.
-pub async fn serve(stream: Server, engine: Engine, log: PathBuf) -> Result<(), ConnectionError> {
+pub async fn serve(
+    stream: Server,
+    engine: Engine,
+    terminals: Terminals,
+    log: PathBuf,
+) -> Result<(), ConnectionError> {
     let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
-    let (reader, writer, client, _) = greet(stream, &hello, false).await?;
+    let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
-    let reading = read(reader, &engine, &log, outgoing);
+    let reading = read(reader, &engine, &terminals, agreed.capabilities.contains(TERMINALS), &log, outgoing);
     let writing = write(writer, queue);
     tokio::pin!(writing);
     let end = tokio::select! {
@@ -44,12 +64,13 @@ pub async fn serve(stream: Server, engine: Engine, log: PathBuf) -> Result<(), C
     Ok(())
 }
 
-async fn write(
-    mut writer: Writer<Server>,
-    mut queue: mpsc::Receiver<ServerMessage>,
-) -> Result<(), ConnectionError> {
+async fn write(mut writer: Writer<Server>, mut queue: mpsc::Receiver<Out>) -> Result<(), ConnectionError> {
     while let Some(message) = queue.recv().await {
-        writer.send(&Frame::control(&message)?).await?;
+        let frame = match message {
+            Out::Message(message) => Frame::control(&message)?,
+            Out::Frame(frame) => frame,
+        };
+        writer.send(&frame).await?;
     }
     Ok(())
 }
@@ -57,10 +78,15 @@ async fn write(
 async fn read(
     mut reader: Reader<Server>,
     engine: &Engine,
+    terminals: &Terminals,
+    wants_terminals: bool,
     log: &Path,
-    outgoing: mpsc::Sender<ServerMessage>,
+    outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
+    let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
+    // Ends with this function, and all of them with it.
+    let mut showing = JoinSet::new();
     loop {
         let forwarded = async {
             match &mut forwarding {
@@ -78,6 +104,16 @@ async fn read(
                 continue;
             }
         };
+        while showing.try_join_next().is_some() {}
+        if frame.channel != Channel::CONTROL {
+            // It may have been closed just now.
+            if let Some((view, _)) = views.get(&frame.channel.0)
+                && let Some(data) = TerminalData::decode(&frame.payload)
+            {
+                view.take(data);
+            }
+            continue;
+        }
         let message: ClientMessage = match frame.parse() {
             Ok(message) => message,
             Err(error) => {
@@ -85,11 +121,14 @@ async fn read(
                 // told which request failed.
                 let Some(id) = request_id(&frame) else { return Err(error.into()) };
                 let failure = Failure::new(FailureKind::Invalid, error.to_string());
-                let _ = outgoing.send(ServerMessage::Response { id, result: Outcome::Err(failure) }).await;
+                let _ = outgoing
+                    .send(Out::Message(ServerMessage::Response { id, result: Outcome::Err(failure) }))
+                    .await;
                 continue;
             }
         };
         let mut subscription = None;
+        let mut shown = None;
         let mut end = None;
         let result = match message.call {
             Call::Commit { thread, message: text } => {
@@ -127,9 +166,45 @@ async fn read(
                 engine.discard(thread, since, &paths, section).await
             }
             Call::Outgoing { thread } => engine.outgoing(thread).await,
-            Call::RemoveWorktree { thread, discard } => engine.remove_worktree(thread, discard).await,
+            Call::RemoveWorktree { thread, discard } => {
+                let removed = engine.remove_worktree(thread, discard).await;
+                if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {
+                    // Their folder is gone.
+                    terminals.close_in(thread);
+                }
+                removed
+            }
+            Call::OpenTerminal { terminal, place, columns, rows, colors } => match engine.folder(place).await
+            {
+                Ok(folder) => {
+                    terminals.open(terminal, place, folder, (columns, rows), colors).map(|()| Reply::Done)
+                }
+                Err(failure) => Err(failure),
+            },
+            Call::CloseTerminal { terminal } => {
+                terminals.close(terminal);
+                Ok(Reply::Done)
+            }
+            Call::WatchTerminal { channel, .. } if channel == Channel::CONTROL.0 => {
+                Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
+            }
+            Call::WatchTerminal { terminal, channel } => terminals.view(terminal).map(|view| {
+                shown = Some((channel, Arc::new(view)));
+                Reply::Done
+            }),
+            Call::UnwatchTerminal { channel } => {
+                if let Some((_, forwarding)) = views.remove(&channel) {
+                    forwarding.abort();
+                }
+                Ok(Reply::Done)
+            }
             Call::LastStorage => engine.last_storage().await,
-            Call::Status => engine.status().await,
+            Call::Status => engine.status().await.map(|reply| match reply {
+                Reply::Status(status) => {
+                    Reply::Status(Status { terminals: terminals.count() as u32, ..status })
+                }
+                other => other,
+            }),
             Call::Logs { lines } => match logfile::tail(log, lines as usize) {
                 Ok(lines) => Ok(Reply::Logs { lines }),
                 Err(error) => Err(Failure::new(FailureKind::Internal, error.to_string())),
@@ -147,7 +222,7 @@ async fn read(
             Ok(reply) => Outcome::Ok(reply),
             Err(failure) => Outcome::Err(failure),
         };
-        if outgoing.send(ServerMessage::Response { id: message.id, result }).await.is_err() {
+        if outgoing.send(Out::Message(ServerMessage::Response { id: message.id, result })).await.is_err() {
             return Ok(End::Left);
         }
         if let Some(end) = end {
@@ -155,7 +230,14 @@ async fn read(
         }
         // Only now, so that events follow the answer they belong to.
         if let Some(stream) = subscription {
-            forwarding = Some(Box::pin(forward(stream, outgoing.clone())));
+            let list = wants_terminals.then(|| terminals.list());
+            forwarding = Some(Box::pin(forward(stream, list, outgoing.clone())));
+        }
+        if let Some((channel, view)) = shown {
+            let showing = showing.spawn(show(view.clone(), Channel(channel), outgoing.clone()));
+            if let Some((_, before)) = views.insert(channel, (view, showing)) {
+                before.abort();
+            }
         }
     }
 }
@@ -164,7 +246,7 @@ async fn read(
 /// keep the connection open.
 fn later(
     id: u64,
-    outgoing: &mpsc::Sender<ServerMessage>,
+    outgoing: &mpsc::Sender<Out>,
     work: impl Future<Output = Result<Reply, Failure>> + Send + 'static,
 ) {
     let outgoing = outgoing.downgrade();
@@ -174,7 +256,7 @@ fn later(
             Err(failure) => Outcome::Err(failure),
         };
         if let Some(outgoing) = outgoing.upgrade() {
-            let _ = outgoing.send(ServerMessage::Response { id, result }).await;
+            let _ = outgoing.send(Out::Message(ServerMessage::Response { id, result })).await;
         }
     });
 }
@@ -187,23 +269,60 @@ fn request_id(frame: &Frame) -> Option<u64> {
     frame.parse::<Id>().ok().map(|it| it.id)
 }
 
-async fn forward(mut stream: Subscription, outgoing: mpsc::Sender<ServerMessage>) {
+/// The terminal's screen and then its output. Starts again from the screen whenever the client is too slow.
+async fn show(view: Arc<View>, channel: Channel, outgoing: mpsc::Sender<Out>) {
+    while let Some((start, mut live)) = view.start() {
+        if outgoing.send(Out::Frame(Frame { channel, payload: start })).await.is_err() {
+            return;
+        }
+        loop {
+            let payload = match live.recv().await {
+                Ok(data) => data.to_vec(),
+                Err(RecvError::Lagged(_)) => break,
+                Err(RecvError::Closed) => return,
+            };
+            if outgoing.send(Out::Frame(Frame { channel, payload })).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+async fn forward(
+    mut stream: Subscription,
+    mut terminals: Option<watch::Receiver<Vec<Terminal>>>,
+    outgoing: mpsc::Sender<Out>,
+) {
     for (seq, event) in stream.backlog {
-        if outgoing.send(ServerMessage::Event { seq, event }).await.is_err() {
+        if outgoing.send(Out::Message(ServerMessage::Event { seq, event })).await.is_err() {
             return;
         }
     }
+    if let Some(terminals) = &mut terminals {
+        terminals.mark_changed();
+    }
     loop {
-        let message = match stream.live.recv().await {
-            Ok((seq, event)) => ServerMessage::Event { seq, event },
-            // The client subscribes again and catches up from the store.
-            Err(RecvError::Lagged(_)) => {
-                let _ = outgoing.send(ServerMessage::Lagged).await;
-                return;
+        let news = async {
+            if let Some(terminals) = &mut terminals
+                && terminals.changed().await.is_ok()
+            {
+                return terminals.borrow_and_update().clone();
             }
-            Err(RecvError::Closed) => return,
+            std::future::pending().await
         };
-        if outgoing.send(message).await.is_err() {
+        let message = tokio::select! {
+            event = stream.live.recv() => match event {
+                Ok((seq, event)) => ServerMessage::Event { seq, event },
+                // The client subscribes again and catches up from the store.
+                Err(RecvError::Lagged(_)) => {
+                    let _ = outgoing.send(Out::Message(ServerMessage::Lagged)).await;
+                    return;
+                }
+                Err(RecvError::Closed) => return,
+            },
+            terminals = news => ServerMessage::Terminals { terminals },
+        };
+        if outgoing.send(Out::Message(message)).await.is_err() {
             return;
         }
     }

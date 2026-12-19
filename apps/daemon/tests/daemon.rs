@@ -2,14 +2,16 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_client::connection::greet;
-use crucible_client::{Client, ClientError, Profile, Update, transport};
+use crucible_client::{Client, ClientError, Profile, Update, Watching, transport};
 use crucible_proto::*;
+use crucible_term::Screen;
 use crucibled::{Home, Providers, serve};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
@@ -758,5 +760,178 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     assert_eq!(storage(&app).await.len(), 1);
     app.send("say back").await;
     app.turn(TurnState::Finished).await;
+    daemon.stop().await;
+}
+
+/// What one window shows of a terminal.
+#[derive(Clone, Default)]
+struct Shown(Arc<std::sync::Mutex<(Option<Screen>, usize)>>);
+
+impl Shown {
+    fn watch(client: &Client, id: TerminalId) -> (Self, Watching) {
+        let shown = Self::default();
+        let sink = shown.clone();
+        let watching = client.watch(id, move |data| {
+            let mut shown = sink.0.lock().unwrap();
+            match data {
+                TerminalData::Start { columns, rows, output } => {
+                    let mut screen = Screen::new(columns, rows);
+                    screen.feed(&output);
+                    *shown = (Some(screen), shown.1 + 1);
+                }
+                TerminalData::Bytes(output) => drop(shown.0.as_mut().unwrap().feed(&output)),
+                TerminalData::Size { columns, rows } => shown.0.as_mut().unwrap().resize(columns, rows),
+                TerminalData::Colors { .. } => panic!("only the daemon gets these"),
+            }
+        });
+        (shown, watching)
+    }
+
+    fn text(&self) -> String {
+        let shown = self.0.lock().unwrap();
+        let Some(screen) = &shown.0 else { return String::new() };
+        let rows = (0..screen.rows()).flat_map(|it| screen.row(it).runs).map(|it| it.text);
+        rows.collect::<Vec<_>>().join("\n")
+    }
+
+    fn size(&self) -> Option<(u16, u16)> {
+        self.0.lock().unwrap().0.as_ref().map(|it| (it.columns(), it.rows()))
+    }
+
+    #[cfg(unix)]
+    fn starts(&self) -> usize {
+        self.0.lock().unwrap().1
+    }
+
+    async fn until(&self, what: &str, wanted: impl Fn(&Self) -> bool) {
+        for _ in 0..1000 {
+            if wanted(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no {what} in {:?}", self.text());
+    }
+}
+
+fn types(text: &str) -> TerminalData {
+    TerminalData::Bytes(text.into())
+}
+
+async fn terminals(app: &mut App, wanted: impl Fn(&[Terminal]) -> bool) -> Vec<Terminal> {
+    app.until(|update| match update {
+        Update::Terminals { terminals } if wanted(terminals) => Some(terminals.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn project(app: &App, folder: &Path) -> TerminalPlace {
+    let project = ProjectId::new();
+    let root = folder.to_str().unwrap().to_owned();
+    let command = Command::AddProject { id: project, name: "work".into(), root };
+    soon(app.client.run(command)).await.unwrap();
+    TerminalPlace::Project { project }
+}
+
+/// An `echo` whose output does not look like the line that was typed.
+const SAY: &str = if cfg!(windows) { "echo a^bc\r" } else { "echo a\\bc\r" };
+
+#[tokio::test]
+async fn a_terminal_goes_on_without_a_window() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let place = project(&app, dir.path()).await;
+    let id = TerminalId::new();
+    let open = Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None };
+    for _ in 0..2 {
+        assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
+    }
+    let list = terminals(&mut app, |it| !it.is_empty()).await;
+    assert_eq!((list.len(), list[0].id, list[0].place, list[0].ended), (1, id, place, false));
+
+    let (first, watching) = Shown::watch(&app.client, id);
+    watching.send(types(SAY));
+    first.until("answer", |it| it.text().contains("\nabc")).await;
+    drop(watching);
+
+    // Another window sees what the first one did, and its size counts once something is typed in it.
+    let (client, _updates) = Client::start(&profile, "other");
+    let (first, kept) = Shown::watch(&app.client, id);
+    let (second, watching) = Shown::watch(&client, id);
+    // Before the size changes: a shell may then draw a long prompt again, over what is above it.
+    second.until("earlier answer", |it| it.text().contains("\nabc")).await;
+    kept.send(TerminalData::Size { columns: 100, rows: 30 });
+    first.until("size", |it| it.size() == Some((100, 30))).await;
+    watching.send(TerminalData::Size { columns: 60, rows: 20 });
+    watching.send(types("echo two\r"));
+    second.until("size", |it| it.size() == Some((60, 20))).await;
+    first.until("the same size", |it| it.size() == Some((60, 20))).await;
+    drop(watching);
+    first.until("its own size", |it| it.size() == Some((100, 30))).await;
+
+    soon(app.client.call(Call::CloseTerminal { terminal: id })).await.unwrap();
+    terminals(&mut app, <[_]>::is_empty).await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_terminal_ends_with_its_shell_or_its_thread() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let place = project(&app, dir.path()).await;
+    let open = |id, place| Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None };
+    let id = TerminalId::new();
+    soon(app.client.call(open(id, place))).await.unwrap();
+    let (_shown, watching) = Shown::watch(&app.client, id);
+    terminals(&mut app, |it| it.len() == 1).await;
+    watching.send(types("exit 0\r"));
+    terminals(&mut app, <[_]>::is_empty).await;
+
+    // The folder of this thread does not exist.
+    let place = TerminalPlace::Thread { thread: app.thread };
+    let refused = soon(app.client.call(open(id, place))).await.unwrap_err();
+    assert!(matches!(refused, ClientError::Refused(it) if it.reason == Some(Reason::NoFolder)));
+    let thread = ThreadId::new();
+    let Command::CreateThread { project, account, branch, base, model, effort, mode, .. } = create(thread)
+    else {
+        panic!()
+    };
+    let workdir = dir.path().to_str().unwrap().to_owned();
+    let command =
+        Command::CreateThread { id: thread, project, account, workdir, branch, base, model, effort, mode };
+    soon(app.client.run(command)).await.unwrap();
+    soon(app.client.call(open(id, TerminalPlace::Thread { thread }))).await.unwrap();
+    terminals(&mut app, |it| it.len() == 1).await;
+    soon(app.client.run(Command::SetState { thread, state: ThreadState::Archived })).await.unwrap();
+    terminals(&mut app, <[_]>::is_empty).await;
+    daemon.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_window_starts_again_from_the_screen() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let place = project(&app, dir.path()).await;
+    let id = TerminalId::new();
+    soon(app.client.call(Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None }))
+        .await
+        .unwrap();
+    let (shown, watching) = Shown::watch(&app.client, id);
+    shown.until("screen", |it| it.starts() == 1).await;
+    {
+        let held = shown.0.lock().unwrap();
+        watching.send(types("head -c 60000000 /dev/zero | tr '\\0' x; echo; echo a\\bc\r"));
+        tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(1500)));
+        drop(held);
+    }
+    shown.until("end", |it| it.text().contains("abc")).await;
+    assert!(shown.starts() > 1);
+    // Nothing is left behind that the control channel would have to wait for.
+    soon(app.client.call(Call::Status)).await.unwrap();
     daemon.stop().await;
 }

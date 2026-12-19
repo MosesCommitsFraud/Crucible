@@ -31,6 +31,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Mounted) => texts.because_mounted,
         Some(Reason::Tracked) => texts.because_tracked,
         Some(Reason::Changed) => texts.packages_changed,
+        Some(Reason::NoTerminal) => texts.because_no_terminal,
+        Some(Reason::TooManyTerminals) => texts.because_too_many_terminals,
         Some(Reason::Unknown) | None => return failure.message.clone(),
     };
     known.to_owned()

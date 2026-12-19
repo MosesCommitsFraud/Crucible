@@ -8,7 +8,7 @@ mod texts;
 
 use std::rc::Rc;
 
-use crucible_theme::Theme;
+use crucible_theme::{Theme, font};
 use rune::{
     Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
 };
@@ -143,6 +143,24 @@ pub fn meter(look: &Look, full: f32, color: Color) -> El {
         .child(part(full).key("used").radius(2.0).fill(color))
         .child(part(1.0 - full).key("free"))
         .a11y_hidden()
+}
+
+/// Keys that are pressed together, each as a cap of its own.
+pub fn keycaps(look: &Look, keys: &[String]) -> El {
+    let theme = &look.theme;
+    let caps = keys.iter().enumerate().map(|(at, name)| {
+        let name = text(name.clone()).font(font::SMALL).color(theme.muted);
+        row()
+            .key(at.to_string())
+            .h(20.0)
+            .min_w(20.0)
+            .px(5.0)
+            .center()
+            .radius(5.0)
+            .fill(theme.pointed)
+            .child(name)
+    });
+    row().gap(3.0).center_y().children(caps)
 }
 
 /// Rows that belong together, on a surface of their own.

@@ -415,7 +415,7 @@ fn choice(provider: &str, name: &str, chosen: bool, pointed: bool, look: &Look) 
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .hover(theme.raised)
+        .hover(theme.pointed)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(name)
@@ -424,5 +424,5 @@ fn choice(provider: &str, name: &str, chosen: bool, pointed: bool, look: &Look) 
         .child(text(name.to_owned()).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
         .child(spacer())
         .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.accent).a11y_hidden()));
-    if pointed { line.fill(theme.raised) } else { line }
+    if pointed { line.fill(theme.pointed) } else { line }
 }

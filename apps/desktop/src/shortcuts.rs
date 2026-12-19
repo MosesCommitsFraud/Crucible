@@ -134,6 +134,17 @@ impl Shortcuts {
         Some(self.keys(of).label()).filter(|it| !it.is_empty())
     }
 
+    /// The same, one by one and in the user's language.
+    pub fn keycaps(&self, of: Shortcut, texts: &Texts) -> Option<Vec<String>> {
+        let keys = self.keys(of).chords().first()?.keycaps_on(KeyPlatform::current());
+        let named = |it: String| match it.as_str() {
+            "Ctrl" => texts.key_ctrl.to_owned(),
+            "Shift" => texts.key_shift.to_owned(),
+            _ => it,
+        };
+        Some(keys.into_iter().map(named).collect())
+    }
+
     fn is_changed(&self, of: Shortcut) -> bool {
         self.0.contains_key(&of)
     }

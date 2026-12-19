@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use crucible_kit::Look;
-use crucible_proto::{ProjectId, ThreadState};
+use crucible_proto::{ProjectId, ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, el, row, spacer, text};
+use rune::{El, TextEdit, Tx, el, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, context_menu};
 
 use super::button;
@@ -101,6 +101,26 @@ pub fn limits(app: &App, look: &Look) -> Option<El> {
     })
 }
 
+impl App {
+    /// The name of a thread becomes a field, wherever it stands in the list.
+    pub fn rename_in_sidebar(&mut self, id: ThreadId, tx: &mut Tx) {
+        let Some(thread) = self.state.threads.get(&id) else { return };
+        self.sidebar = true;
+        match shelf(self, thread) {
+            Shelf::Active => {
+                if let Some(project) = thread.project {
+                    self.list.closed.remove(&project);
+                }
+            }
+            Shelf::Snoozed => self.list.snoozed = true,
+            Shelf::Settled => self.list.settled = true,
+            Shelf::Archived => self.list.archived = true,
+        }
+        self.list.renaming = Some((id, TextEdit::new(&thread.title)));
+        tx.focus_when_shown(RENAME, true);
+    }
+}
+
 /// The menu of the thread it was opened on.
 pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
     let texts = look.texts;
@@ -138,9 +158,7 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
         .item(item(if thread.pinned { texts.unpin } else { texts.pin }, "pin", App::pin))
         .item(MenuItem::new(texts.rename).key("rename").on_select_tx(move |app: &mut App, tx| {
             app.list.menu = None;
-            let title = app.state.threads.get(&id).map_or("", |it| &it.title);
-            app.list.renaming = Some((id, TextEdit::new(title)));
-            tx.focus(RENAME, true);
+            app.rename_in_sidebar(id, tx);
         }))
         .separator();
     menu = match shelf(app, thread) {

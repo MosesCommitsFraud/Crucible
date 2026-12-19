@@ -35,6 +35,8 @@ pub struct Settings {
     pub least_free: u64,
     pub most_builds: u64,
     pub notices: Wanted,
+    /// The empty field says what could come next.
+    pub suggests: bool,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             least_free: 50,
             most_builds: 50,
             notices: Wanted::default(),
+            suggests: true,
         }
     }
 }
@@ -233,6 +236,15 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             &[texts.calm, texts.lively],
             Some(now.lively.into()),
             |app, choice, _| app.settings.lively = choice == 1,
+        ),
+        setting(
+            look,
+            "suggests",
+            texts.next_step,
+            Some(texts.next_step_detail),
+            &[texts.off, texts.on],
+            Some(now.suggests.into()),
+            |app, choice, _| app.settings.suggests = choice == 1,
         ),
         setting(
             look,

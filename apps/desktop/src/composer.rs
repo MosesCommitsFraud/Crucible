@@ -20,7 +20,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         Some(RequestKind::Question { .. }) => texts.own_answer,
         Some(_) => texts.instead,
         None if app.open.is_none() => texts.start,
-        None => texts.message,
+        None => app.next_step(texts).unwrap_or(texts.message),
     };
     let input = TextArea::new(app.draft())
         .plain()
@@ -34,7 +34,8 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .build(&theme.kit)
         .key("input")
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
-            app.slash_key(key, texts, tx) || app.choose_by_key(key)
+            let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
+            takes || app.slash_key(key, texts, tx) || app.choose_by_key(key)
         });
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")

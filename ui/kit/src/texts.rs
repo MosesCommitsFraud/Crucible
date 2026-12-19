@@ -487,6 +487,14 @@ texts! {
     full_access_detail: "Fragt nie, auch nicht vor Befehlen", "Never asks, not even before commands";
     not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
     slash: "Befehle", "Commands";
+    next_step: "Nächsten Schritt vorschlagen", "Suggest the next step";
+    next_step_detail: "Steht nach einem Turn grau im leeren Feld. Tab übernimmt ihn, abgeschickt wird nichts von selbst.", "Shown in grey in the empty field after a turn. Tab takes it over, nothing is sent by itself.";
+    next_go_on: "Mach dort weiter, wo du aufgehört hast", "Go on where you stopped";
+    next_tasks: "Mach mit den offenen Aufgaben weiter", "Go on with the open tasks";
+    next_commit: "Änderungen committen", "Commit the changes";
+    next_commit_and_open: "Committen und Pull Request öffnen", "Commit and open a pull request";
+    next_push: "Commits pushen", "Push the commits";
+    next_push_and_open: "Pushen und Pull Request öffnen", "Push and open a pull request";
     slash_model: "modell", "model";
     slash_model_detail: "Modell und Aufwand wechseln", "Change the model and the effort";
     slash_mode: "freigabe", "permissions";

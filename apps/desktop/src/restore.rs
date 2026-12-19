@@ -81,6 +81,12 @@ impl App {
         }
     }
 
+    /// Whether another agent may have made some of the changes shown.
+    pub fn shares_changes(&self) -> bool {
+        let turn = self.open.and_then(|it| self.state.turns.get(&it));
+        *self.review.source() == Source::LastTurn && turn.is_some_and(|it| it.shared)
+    }
+
     /// Whether the agent rests. The daemon also knows about others in the same folder.
     pub fn can_discard(&self) -> bool {
         let resting = self.open.is_some_and(|it| self.state.active_turn(it).is_none());

@@ -112,6 +112,35 @@ fn invalid(message: &str) -> Failure {
 impl State {
     /// What `input` changes. A refused input changes nothing.
     pub fn decide(&self, context: Context, input: Input) -> Decided {
+        let mut decision = self.decided(context, input)?;
+        self.mark_shared(&mut decision);
+        Ok(decision)
+    }
+
+    /// A turn that begins while another thread works in the same folder shares what changes there, and so does the
+    /// other one.
+    fn mark_shared(&self, decision: &mut Decision) {
+        let mut others = Vec::new();
+        for event in &mut decision.events {
+            let Event::Turn(turn) = event else { continue };
+            let known = self.turns.get(&turn.thread).is_some_and(|it| it.id == turn.id);
+            let Some(thread) = self.threads.get(&turn.thread).filter(|_| !known) else { continue };
+            for other in self.threads.values() {
+                if other.id != thread.id
+                    && other.workdir == thread.workdir
+                    && let Some(active) = self.active_turn(other.id)
+                {
+                    turn.shared = true;
+                    if !active.shared {
+                        others.push(Event::Turn(Turn { shared: true, ..active.clone() }));
+                    }
+                }
+            }
+        }
+        decision.events.extend(others);
+    }
+
+    fn decided(&self, context: Context, input: Input) -> Decided {
         match input {
             Input::Command(command) => self.command(context, command),
             Input::Provider { thread, generation, event } => {
@@ -587,6 +616,7 @@ fn new_turn(thread: ThreadId, id: TurnId, now: Time) -> Turn {
         usage: None,
         error: None,
         on_its_own: false,
+        shared: false,
     }
 }
 

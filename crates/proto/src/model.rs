@@ -351,6 +351,9 @@ pub struct Turn {
     /// The agent began it without a message from the user.
     #[serde(default)]
     pub on_its_own: bool,
+    /// Another agent worked in the same folder meanwhile, so its changes cannot be told apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

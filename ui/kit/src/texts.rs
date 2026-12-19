@@ -305,6 +305,7 @@ texts! {
     no_changes: "Keine Änderungen", "No changes";
     without_git: "Ohne einen Git-Commit lassen sich Änderungen weder zeigen noch zurücknehmen", "Without a Git commit, changes can neither be shown nor taken back";
     no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
+    changes_shared: "Währenddessen hat noch ein Agent in diesem Ordner gearbeitet. Seine Änderungen sind hier mit dabei.", "Another agent worked in this folder meanwhile. Its changes are in here too.";
     changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
     side_by_side: "Nebeneinander", "Side by side";
     resize: "Breite ändern", "Change the width";

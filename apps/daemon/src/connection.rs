@@ -219,6 +219,14 @@ async fn read(
             Call::Conversation { thread } => engine.conversation(thread).await,
             Call::Accounts => engine.accounts().await,
             Call::AddAccount { provider, name } => engine.add_account(provider, name).await,
+            Call::RenameAccount { account, name } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    engine.rename_account(account, name).await?;
+                    engine.check_accounts().await
+                });
+                continue;
+            }
             Call::RemoveAccount { account } => engine.remove_account(account).await,
             Call::CheckAccounts => {
                 let engine = engine.clone();

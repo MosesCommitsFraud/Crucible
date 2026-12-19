@@ -385,7 +385,6 @@ texts! {
     add_account: "Konto hinzufügen", "Add account";
     remove_account: "Konto entfernen", "Remove account";
     account_name: "Name des Kontos", "Name of the account";
-    account_detail: "Das neue Konto hat eigene Einstellungen und Gespräche. Du meldest es danach auf dieser Seite an.", "The new account has settings and conversations of its own. Sign in to it on this page afterwards.";
     account_lost: "Der Ordner mit der Anmeldung, den Einstellungen und den Gesprächen dieses Kontos wird gelöscht. Archivierte Threads bleiben lesbar, lassen sich aber nicht fortsetzen.", "The folder with the login, the settings and the conversations of this account is deleted. Archived threads can still be read but not continued.";
     notices: "Mitteilungen", "Notifications";
     notice_done: "Ein Durchlauf ist fertig", "A turn is done";

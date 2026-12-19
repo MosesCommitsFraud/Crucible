@@ -82,6 +82,11 @@ enum Message {
         name: String,
         reply: oneshot::Sender<Answered>,
     },
+    RenameAccount {
+        account: String,
+        name: String,
+        reply: oneshot::Sender<Answered>,
+    },
     RemoveAccount {
         account: String,
         reply: oneshot::Sender<Answered>,
@@ -259,6 +264,10 @@ impl Engine {
 
     pub async fn add_account(&self, provider: String, name: String) -> Answered {
         self.ask(|reply| Message::AddAccount { provider, name, reply }).await
+    }
+
+    pub async fn rename_account(&self, account: String, name: String) -> Answered {
+        self.ask(|reply| Message::RenameAccount { account, name, reply }).await
     }
 
     pub async fn remove_account(&self, account: String) -> Answered {
@@ -741,6 +750,10 @@ impl Worker {
             Message::AddAccount { provider, name, reply } => {
                 let added = self.logins.add(&mut self.providers, &provider, &name);
                 let _ = reply.send(added.map(|()| self.accounts()));
+            }
+            Message::RenameAccount { account, name, reply } => {
+                let renamed = self.logins.rename(&mut self.providers, &account, &name);
+                let _ = reply.send(renamed.map(|()| self.accounts()));
             }
             Message::RemoveAccount { account, reply } => {
                 let _ = reply.send(self.remove_account(&account));

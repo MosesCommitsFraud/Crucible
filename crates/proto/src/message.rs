@@ -39,9 +39,15 @@ pub enum Call {
     Accounts,
     /// Looks again for versions, logins and models, then answers like [`Call::Accounts`].
     CheckAccounts,
-    /// Another account of the same provider. It still has to be signed in.
+    /// Another account of the same provider. It still has to be signed in. Without a name it gets a number.
     AddAccount {
         provider: String,
+        #[serde(default)]
+        name: String,
+    },
+    /// Only for accounts that were added. Answers like [`Call::CheckAccounts`].
+    RenameAccount {
+        account: String,
         name: String,
     },
     /// With its login and what the provider's program remembers. Refused while threads need it.
@@ -532,6 +538,7 @@ mod tests {
             Call::Accounts,
             Call::CheckAccounts,
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
+            Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },

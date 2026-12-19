@@ -683,13 +683,38 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click("/Agents");
         window.settle();
+        // Signing in starts right away, without asking for anything first.
         window.click("/scripted/more");
+        window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
+        let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
+        assert!(window.shows("Scripted 2"));
+        window.rt.state.end_signing();
+        window.until(|app| app.agents.signing.is_none() && !app.agents.checking);
+        // It is signed in all the same, so it stays.
+        assert_eq!(window.rt.state.accounts.len(), 2);
         window.settle();
+        window.click(&format!("/{account}/rename"));
+        window.settle();
+        window.command('a');
         window.press(Key::Text("Work".into()));
         window.press(Key::Enter);
+        window.until(|app| app.accounts.iter().any(|it| it.name == "Work"));
+
+        // One that nobody signed in to goes again.
+        window.settle();
+        window.click("/scripted/more");
+        window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
+        assert_eq!(window.rt.state.accounts.len(), 3);
+        window.rt.state.end_signing();
+        let unsigned = |app: &mut App| {
+            let mut accounts = app.accounts.clone();
+            accounts.iter_mut().filter(|it| it.name == "Scripted 2").for_each(|it| {
+                it.problem = Some("not signed in".to_owned());
+            });
+            app.accounts_known(accounts);
+        };
+        unsigned(&mut window.rt.state);
         window.until(|app| app.accounts.len() == 2);
-        let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
-        assert!(window.shows("Work"));
 
         // Nothing is wrong with a scripted one, so its button is not there.
         for account in &mut window.rt.state.accounts {

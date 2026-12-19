@@ -1371,7 +1371,7 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         assert!(!window.shows("one.rs"), "folders start closed");
 
         // A search opens the folder.
-        window.click("/find-file/field");
+        window.click("/find-a-file");
         window.press(Key::Text("one".into()));
         window.until_shown("one.rs");
         assert!(!window.shows("two.bin"));
@@ -1447,6 +1447,39 @@ fn a_large_file_is_still_fast() {
     assert!(edits["src/log/writer.rs"].text.contains(&"x".repeat(20)), "nothing was typed");
     println!("each key: {each:?}");
     assert!(each < Duration::from_millis(250), "each key takes {each:?}");
+}
+
+#[test]
+fn a_search_leads_through_the_open_file() {
+    let text: String = (0..40_000).map(|it| format!("value_{it}\n")).collect();
+    let mut window = Window::new(|app| {
+        *app = scene("file");
+        let content = Content::Text { text, version: "9".into() };
+        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), Ok(content)));
+    });
+    window.settle();
+    let top = |window: &Window| {
+        window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("value_0")))[1]
+    };
+    let before = top(&window);
+    window.command('f');
+    window.settle();
+    window.press(Key::Text("VALUE_3999".into()));
+    window.settle();
+    assert!(window.shows("1 / 11"));
+    let first = top(&window);
+    assert!(first < before - 10_000.0, "still at {first}");
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.shows("2 / 11") && top(&window) < first - 100_000.0);
+
+    // What was found is marked in the file afterwards.
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.shows("2 / 11"));
+    window.press(Key::Text("x".into()));
+    let edits = window.rt.state.files.edits();
+    assert!(edits["src/log/writer.rs"].text.contains("value_39989\nx0\nvalue_39991"), "typed elsewhere");
 }
 
 #[test]

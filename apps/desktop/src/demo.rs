@@ -199,6 +199,10 @@ pub const SCENES: &[Scene] = &[
         let content = Content::Text { text: WRITER.into(), version: "2".into() };
         app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), Ok(content)));
     }),
+    ("file-find", |app| {
+        files(app, Some("src/log/writer.rs"));
+        app.files.look_for("self", &mut Tx::default());
+    }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));
         (app.sidebar, app.workspace) = (false, 760.0);

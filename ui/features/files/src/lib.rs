@@ -1,5 +1,6 @@
 //! The files of a thread: all of them as a tree, and one to look at and change a little.
 
+mod find;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +44,8 @@ pub struct Browser {
     /// The line to go to as soon as the file is there.
     line: Option<usize>,
     menu: MenuState,
+    /// What the user looks for in the open file.
+    finding: Option<find::Finding>,
 }
 
 enum Other {
@@ -119,6 +122,14 @@ impl Browser {
         found.next().filter(|_| found.next().is_none()).map(String::as_str)
     }
 
+    fn page(&self) -> Option<&Text> {
+        self.texts.get(self.open.as_ref()?)
+    }
+
+    fn page_mut(&mut self) -> Option<&mut Text> {
+        self.texts.get_mut(self.open.as_ref()?)
+    }
+
     /// The path of the open file.
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
@@ -131,6 +142,7 @@ impl Browser {
         self.line = line;
         self.tree.reveal(path, tx);
         self.go_to_line();
+        self.look();
         if line.is_some() {
             tx.focus_when_shown(CODE, false);
         }
@@ -139,6 +151,7 @@ impl Browser {
     /// Back to the tree. What is not saved is kept.
     pub fn close(&mut self) {
         (self.open, self.other, self.line) = (None, None, None);
+        self.finding = None;
         self.texts.retain(|_, it| it.changed() || it.saving.is_some());
         self.tree.clear_selection();
     }
@@ -167,6 +180,7 @@ impl Browser {
                 if open {
                     self.other = None;
                     self.go_to_line();
+                    self.look();
                 } else {
                     self.texts.retain(|_, it| it.changed() || it.saving.is_some());
                 }
@@ -226,6 +240,7 @@ impl Browser {
             }
             (page.saved, page.version) = (Some(text), version);
         }
+        self.look();
     }
 
     /// Everything that is not saved.

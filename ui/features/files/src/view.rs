@@ -2,16 +2,18 @@ use std::collections::HashSet;
 
 use crucible_kit::{Look, button, file_name, icon_button, split_path};
 use crucible_theme::{font, icons, size};
-use rune::{El, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune::{El, ScrollSpec, TextHighlight, Tx, col, icon, row, spacer, text};
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
 
-use crate::{Browser, CODE, Other, Text};
+use crate::{Browser, CODE, Other, Text, find};
 
 /// With this much room the tree stays beside the file.
 const BOTH_FROM: f32 = 640.0;
 const TREE: f32 = 220.0;
+/// The field that looks for a file.
+pub(crate) const NAMES: &str = "find-a-file";
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -61,9 +63,10 @@ pub fn browser<S: 'static>(
         .min_w(0.0)
         .h_full()
         .child(bar(browser, path, page, look, access, both, programs, layer))
+        .children(find::bar(browser, look, access))
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
         .child(match (page, &browser.other) {
-            (Some(page), _) => code(path, page, look, access),
+            (Some(page), _) => code(path, page, browser.marks(look), look, access),
             (None, Some(Other::Binary)) => note(look, look.texts.file_binary),
             (None, Some(Other::Large)) => note(look, look.texts.file_large),
             (None, Some(Other::Failed(failure))) => note(look, &(access.said)(failure, look.texts)),
@@ -83,7 +86,7 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         .on_edit(move |state: &mut S| &mut write(state).search)
         .on_change(move |state: &mut S, _| write(state).plant())
         .build(&theme.kit)
-        .key("field");
+        .key(NAMES);
     let search = row()
         .key("find-file")
         .w_full()
@@ -221,7 +224,13 @@ fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
         .child(button(look, texts.keep_mine, false, true, choose(true)).key("mine"))
 }
 
-fn code<S: 'static>(path: &str, page: &Text, look: &Look, access: Access<S>) -> El {
+fn code<S: 'static>(
+    path: &str,
+    page: &Text,
+    marks: Vec<TextHighlight>,
+    look: &Look,
+    access: Access<S>,
+) -> El {
     let theme = &look.theme;
     let write = access.write;
     let editor = CodeEditor::new(&page.edit)
@@ -232,6 +241,8 @@ fn code<S: 'static>(path: &str, page: &Text, look: &Look, access: Access<S>) -> 
         .syntax_theme(theme.syntax)
         .style(font::CODE)
         .reveal_caret_on_focus(true)
+        .text_highlights(marks)
+        .on_change(move |state: &mut S, _| write(state).look())
         .on_edit_opt(move |state: &mut S| {
             let browser = write(state);
             browser.texts.get_mut(browser.open.as_ref()?).map(|it| &mut it.edit)

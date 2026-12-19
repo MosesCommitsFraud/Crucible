@@ -1,0 +1,269 @@
+//! The daemon over its real socket, with a scripted provider.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use crucible_agent::Provider;
+use crucible_agent::scripted::Scripted;
+use crucible_client::connection::greet;
+use crucible_client::{Client, ClientError, Profile, Update, transport};
+use crucible_proto::*;
+use crucibled::{Home, Providers, serve};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::task::JoinHandle;
+
+/// Fails instead of hanging.
+async fn soon<F: Future>(future: F) -> F::Output {
+    tokio::time::timeout(Duration::from_secs(20), future).await.expect("it took too long")
+}
+
+struct Daemon {
+    profile: Profile,
+    task: JoinHandle<()>,
+}
+
+impl Daemon {
+    fn start(profile: &Profile) -> Self {
+        let scripted: Arc<dyn Provider> = Arc::new(Scripted);
+        let providers = Providers::from([("scripted".to_owned(), scripted)]);
+        let home = Home::claim(profile.clone()).unwrap();
+        let task = tokio::spawn(async move { serve(home, providers).await.unwrap() });
+        Self { profile: profile.clone(), task }
+    }
+
+    async fn stop(self) {
+        let (client, _updates) = Client::start(&self.profile, "test");
+        // The daemon may still be opening its socket.
+        let stop = async {
+            while client.call(Call::Shutdown).await.is_err() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.task.await.unwrap();
+        };
+        soon(stop).await;
+    }
+}
+
+struct App {
+    client: Client,
+    updates: UnboundedReceiver<Update>,
+    thread: ThreadId,
+}
+
+impl App {
+    async fn open(profile: &Profile) -> Self {
+        let (client, updates) = Client::start(profile, "test");
+        let thread = ThreadId::new();
+        soon(client.run(create(thread))).await.unwrap();
+        Self { client, updates, thread }
+    }
+
+    async fn send(&self, text: &str) {
+        let command = Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue };
+        soon(self.client.run(command)).await.unwrap();
+    }
+
+    /// Reads updates until `wanted` finds what it looks for.
+    async fn until<T>(&mut self, mut wanted: impl FnMut(&Update) -> Option<T>) -> T {
+        let search = async {
+            loop {
+                let update = self.updates.recv().await.unwrap();
+                if let Some(found) = wanted(&update) {
+                    return found;
+                }
+            }
+        };
+        soon(search).await
+    }
+
+    async fn turn(&mut self, state: TurnState) {
+        self.until(|update| match update {
+            Update::Event { event: Event::Turn(turn), .. } if turn.state == state => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+
+    async fn conversation(&self) -> Conversation {
+        match soon(self.client.call(Call::Conversation { thread: self.thread })).await.unwrap() {
+            Reply::Conversation(conversation) => conversation,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn create(id: ThreadId) -> Command {
+    Command::CreateThread {
+        id,
+        project: None,
+        account: "scripted".into(),
+        workdir: "/work".into(),
+        branch: None,
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+    }
+}
+
+fn profile() -> (tempfile::TempDir, Profile) {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    (dir, profile)
+}
+
+#[tokio::test]
+async fn a_turn_runs_from_message_to_answer() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("think about it\ntool ls\nsay all of these words arrive in order").await;
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    assert!(matches!(&items[1].kind, ItemKind::Thinking { done: true, .. }));
+    assert!(matches!(&items[2].kind, ItemKind::Tool(tool) if tool.state == ToolState::Done));
+    assert_eq!(items[3].kind, ItemKind::Text { text: "all of these words arrive in order".into() });
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_command_repeated_after_a_lost_connection_counts_once() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let id = CommandId::new();
+    let body = Command::AddProject { id: ProjectId::new(), name: "p".into(), root: "/p".into() };
+    let message =
+        |body| Frame::control(&ClientMessage { id: 1, call: Call::Run { command: id, body } }).unwrap();
+    let hello = Hello::new("test", "0");
+
+    let mut answers = Vec::new();
+    for read_answer in [false, true, true] {
+        let stream = transport::connect(&profile.endpoint()).await.unwrap();
+        let (mut reader, mut writer, ..) = greet(stream, &hello, true).await.unwrap();
+        writer.send(&message(body.clone())).await.unwrap();
+        if read_answer {
+            answers.push(soon(reader.next()).await.unwrap().unwrap().payload);
+        }
+        // Otherwise the connection ends without anyone knowing whether the command arrived.
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert!(String::from_utf8_lossy(&answers[0]).contains("accepted"));
+
+    let other = Command::AddProject { id: ProjectId::new(), name: "q".into(), root: "/q".into() };
+    let error = soon(app.client.call(Call::Run { command: id, body: other })).await.unwrap_err();
+    assert!(matches!(error, ClientError::Refused(Failure { kind: FailureKind::Conflict, .. })));
+    let (_client, mut updates) = Client::start(&profile, "second");
+    match soon(updates.recv()).await.unwrap() {
+        Update::Snapshot { overview, .. } => assert_eq!(overview.projects.len(), 1),
+        other => panic!("{other:?}"),
+    }
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_restarted_daemon_shows_the_turn_as_interrupted_and_continues_on_request() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("ask rm -r build").await;
+    app.turn(TurnState::Waiting).await;
+    daemon.stop().await;
+
+    // Sent while nobody listens: it is kept and delivered once the daemon is back.
+    let (client, thread) = (app.client.clone(), app.thread);
+    let rename =
+        tokio::spawn(async move { client.run(Command::Rename { thread, title: "Renamed".into() }).await });
+    let daemon = Daemon::start(&profile);
+    soon(rename).await.unwrap().unwrap();
+    let conversation = app.conversation().await;
+    assert_eq!(conversation.turns.len(), 1);
+    assert_eq!(conversation.turns[0].state, TurnState::Interrupted);
+
+    app.send("say back again").await;
+    app.turn(TurnState::Finished).await;
+    assert_eq!(app.conversation().await.turns.len(), 2);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn closing_the_app_leaves_the_turn_running() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("ask make\nsay made").await;
+    app.turn(TurnState::Waiting).await;
+    let thread = app.thread;
+    drop(app);
+
+    let (client, updates) = Client::start(&profile, "again");
+    let mut app = App { client, updates, thread };
+    let request = app
+        .until(|update| match update {
+            Update::Snapshot { overview, .. } => Some(overview.requests.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(request.len(), 1);
+    let answer = Command::Answer { thread, request: request[0].id, answer: Answer::Allow };
+    soon(app.client.run(answer.clone())).await.unwrap();
+    assert!(soon(app.client.run(answer)).await.is_err());
+    app.turn(TurnState::Finished).await;
+    let texts =
+        app.conversation().await.items.iter().filter(|it| matches!(it.kind, ItemKind::Text { .. })).count();
+    assert_eq!(texts, 1);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_stop_and_a_crash_end_only_their_own_turn() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut stopped = App::open(&profile).await;
+    let mut crashed = App::open(&profile).await;
+    let mut working = App::open(&profile).await;
+    stopped.send("wait").await;
+    working.send("ask ls").await;
+    crashed.send("crash").await;
+    soon(stopped.client.run(Command::Stop { thread: stopped.thread })).await.unwrap();
+    stopped.turn(TurnState::Stopped).await;
+    crashed.turn(TurnState::Interrupted).await;
+    let thread = working.thread;
+    working
+        .until(|update| match update {
+            Update::Event { event: Event::Turn(turn), .. } if turn.thread == thread => {
+                (turn.state == TurnState::Waiting).then_some(())
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(working.conversation().await.turns[0].state, TurnState::Waiting);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn only_one_daemon_runs_per_profile() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    assert!(Home::claim(profile.clone()).is_err());
+    daemon.stop().await;
+    assert!(Home::claim(profile).is_ok());
+}
+
+#[tokio::test]
+async fn an_unknown_request_is_refused_without_ending_the_connection() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let _app = App::open(&profile).await;
+    let stream = transport::connect(&profile.endpoint()).await.unwrap();
+    let (mut reader, mut writer, ..) = greet(stream, &Hello::new("newer", "9"), true).await.unwrap();
+    for payload in [r#"{"id":1,"call":"teleport"}"#, r#"{"id":2,"call":"status"}"#] {
+        let frame = Frame { channel: Channel::CONTROL, payload: payload.into() };
+        writer.send(&frame).await.unwrap();
+    }
+    let first = String::from_utf8(soon(reader.next()).await.unwrap().unwrap().payload).unwrap();
+    let second = String::from_utf8(soon(reader.next()).await.unwrap().unwrap().payload).unwrap();
+    assert!(first.contains("\"invalid\"") && second.contains("\"status\""), "{first} {second}");
+    daemon.stop().await;
+}

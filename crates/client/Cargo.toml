@@ -1,0 +1,18 @@
+[package]
+name = "crucible-client"
+description = "Connection to the Crucible daemon that survives interruptions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crucible-proto.workspace = true
+log.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

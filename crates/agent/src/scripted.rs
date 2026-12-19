@@ -1,0 +1,202 @@
+//! A provider that follows the message instead of a model, for tests and for working on the interface
+//! without using up a plan. Each line of a message is a step:
+//!
+//! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
+//! `fail <error>`, `crash`. Any other line is repeated as the answer.
+
+use anyhow::{Result, bail};
+use crucible_proto::{
+    Account, Answer, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool, ToolClass,
+    ToolState, Usage,
+};
+use tokio::sync::mpsc;
+
+use crate::{Ended, Events, Provider, ProviderEvent, Session, SessionSpec};
+
+pub struct Scripted;
+
+impl Provider for Scripted {
+    fn account(&self) -> Account {
+        Account {
+            id: "scripted".into(),
+            name: "Scripted".into(),
+            version: Some("1".into()),
+            problem: None,
+            capabilities: Capabilities {
+                steer: false,
+                resume: true,
+                modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::Full],
+                efforts: Vec::new(),
+            },
+            models: Vec::new(),
+        }
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+        let (calls, inbox) = mpsc::unbounded_channel();
+        let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
+        let actor = Actor { events, inbox, ignores_stops: false };
+        tokio::spawn(actor.run(native));
+        Ok(Box::new(Handle { calls }))
+    }
+}
+
+enum Call {
+    Send(String),
+    Answer(String, Answer),
+    Interrupt,
+    Kill,
+}
+
+struct Handle {
+    calls: mpsc::UnboundedSender<Call>,
+}
+
+impl Handle {
+    fn call(&self, call: Call) -> Result<()> {
+        if self.calls.send(call).is_err() {
+            bail!("the session has ended");
+        }
+        Ok(())
+    }
+}
+
+impl Session for Handle {
+    fn send(&mut self, text: &str) -> Result<()> {
+        self.call(Call::Send(text.into()))
+    }
+
+    fn steer(&mut self, _: &str) -> Result<()> {
+        bail!("this provider cannot steer")
+    }
+
+    fn answer(&mut self, native: &str, answer: &Answer) -> Result<()> {
+        self.call(Call::Answer(native.into(), answer.clone()))
+    }
+
+    fn interrupt(&mut self) -> Result<()> {
+        self.call(Call::Interrupt)
+    }
+
+    fn kill(&mut self) {
+        let _ = self.calls.send(Call::Kill);
+    }
+}
+
+struct Actor {
+    events: Events,
+    inbox: mpsc::UnboundedReceiver<Call>,
+    ignores_stops: bool,
+}
+
+/// Why a turn's steps stopped early.
+enum Cut {
+    Ended(Ended),
+    Gone(Option<String>),
+}
+
+impl Actor {
+    async fn emit(&self, event: ProviderEvent) {
+        // Nobody listens once the daemon has let go of the session.
+        let _ = self.events.send(event).await;
+    }
+
+    async fn run(mut self, native: String) {
+        self.emit(ProviderEvent::Session { native }).await;
+        let error = loop {
+            match self.inbox.recv().await {
+                Some(Call::Send(text)) => {
+                    self.emit(ProviderEvent::Working).await;
+                    let how = match self.turn(&text).await {
+                        Ok(()) => Ended::Finished,
+                        Err(Cut::Ended(how)) => how,
+                        Err(Cut::Gone(error)) => break error,
+                    };
+                    let words = text.split_whitespace().count() as u64;
+                    let usage = Usage { input: words, output: words, ..Usage::default() };
+                    self.emit(ProviderEvent::TurnEnded { how, usage: Some(usage) }).await;
+                }
+                Some(Call::Answer(..) | Call::Interrupt) => {}
+                Some(Call::Kill) | None => break None,
+            }
+        };
+        self.emit(ProviderEvent::Exited { error }).await;
+    }
+
+    async fn turn(&mut self, text: &str) -> Result<(), Cut> {
+        for line in text.lines() {
+            let (step, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match step {
+                "think" => {
+                    let id = ItemId::new();
+                    let thought = |done| ItemKind::Thinking { text: rest.into(), done };
+                    self.emit(ProviderEvent::Item { id, kind: thought(false) }).await;
+                    self.emit(ProviderEvent::Item { id, kind: thought(true) }).await;
+                }
+                "tool" => self.tool(rest, ToolState::Done).await,
+                "ask" => {
+                    let native = ItemId::new().to_string();
+                    let kind = RequestKind::Permission {
+                        tool: "Shell".into(),
+                        class: ToolClass::Command,
+                        title: rest.into(),
+                        input: Default::default(),
+                    };
+                    let id = RequestId::new();
+                    self.emit(ProviderEvent::RequestOpened { id, native: native.clone(), kind }).await;
+                    let allowed = self.wait_for(Some(&native)).await?;
+                    self.tool(rest, if allowed { ToolState::Done } else { ToolState::Cancelled }).await;
+                }
+                "wait" => {
+                    self.wait_for(None).await?;
+                }
+                "ignore" => self.ignores_stops = true,
+                "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
+                "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),
+                _ => self.say(line.strip_prefix("say ").unwrap_or(line)).await,
+            }
+        }
+        Ok(())
+    }
+
+    async fn say(&self, text: &str) {
+        let id = ItemId::new();
+        self.emit(ProviderEvent::Item { id, kind: ItemKind::Text { text: String::new() } }).await;
+        for word in text.split_inclusive(' ') {
+            self.emit(ProviderEvent::Append { id, text: word.into() }).await;
+        }
+    }
+
+    async fn tool(&self, command: &str, end: ToolState) {
+        let id = ItemId::new();
+        let tool = |state, output: &str| {
+            ItemKind::Tool(Tool {
+                call: id.to_string(),
+                name: "Shell".into(),
+                class: ToolClass::Command,
+                title: command.into(),
+                input: Default::default(),
+                output: output.into(),
+                diff: None,
+                state,
+                parent: None,
+            })
+        };
+        self.emit(ProviderEvent::Item { id, kind: tool(ToolState::Running, "") }).await;
+        self.emit(ProviderEvent::Item { id, kind: tool(end, "done\n") }).await;
+    }
+
+    /// Waits for the answer to `native`, or with `None` for a stop.
+    async fn wait_for(&mut self, native: Option<&str>) -> Result<bool, Cut> {
+        loop {
+            match self.inbox.recv().await {
+                Some(Call::Answer(id, answer)) if Some(id.as_str()) == native => {
+                    return Ok(answer == Answer::Allow);
+                }
+                Some(Call::Interrupt) if !self.ignores_stops => return Err(Cut::Ended(Ended::Stopped)),
+                Some(Call::Kill) | None => return Err(Cut::Gone(None)),
+                Some(_) => {}
+            }
+        }
+    }
+}

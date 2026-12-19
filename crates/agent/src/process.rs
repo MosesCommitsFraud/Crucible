@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, anyhow};
@@ -58,6 +59,10 @@ pub trait Dialect: Send + 'static {
     fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String>;
     fn interrupt(&mut self) -> Vec<String>;
     fn read(&mut self, line: &str) -> Step;
+    /// Whether something goes on in the background, see [`Session::busy`].
+    fn busy(&self) -> bool {
+        false
+    }
 }
 
 /// A program on the search path, or where its installers put it: a daemon started by the desktop often has
@@ -106,6 +111,7 @@ enum Call {
 struct Handle {
     name: &'static str,
     calls: mpsc::UnboundedSender<Call>,
+    busy: Arc<AtomicBool>,
 }
 
 impl Handle {
@@ -129,6 +135,10 @@ impl Session for Handle {
 
     fn interrupt(&mut self) -> Result<()> {
         self.call(Call::Interrupt)
+    }
+
+    fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
     }
 
     fn kill(&mut self) {
@@ -155,8 +165,9 @@ pub fn start(
         _ => format!("{name} does not start"),
     })?;
     let (calls, inbox) = mpsc::unbounded_channel();
-    tokio::spawn(run(child, name, dialect, inbox, events, account));
-    Ok(Box::new(Handle { name, calls }))
+    let busy = Arc::new(AtomicBool::new(false));
+    tokio::spawn(run(child, name, dialect, inbox, events, account, busy.clone()));
+    Ok(Box::new(Handle { name, calls, busy }))
 }
 
 async fn run(
@@ -166,6 +177,7 @@ async fn run(
     mut inbox: mpsc::UnboundedReceiver<Call>,
     events: Events,
     account: SharedAccount,
+    busy: Arc<AtomicBool>,
 ) {
     let pid = child.id();
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
@@ -206,6 +218,7 @@ async fn run(
             line = output.recv() => {
                 let Some(line) = line else { break };
                 let Step { events: news, replies, models, fatal } = dialect.read(&line);
+                busy.store(dialect.busy(), Ordering::Relaxed);
                 if let Some(models) = models {
                     account.lock().models = models;
                 }

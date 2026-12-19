@@ -51,6 +51,8 @@ pub struct Translator {
     /// Claude went on by itself, for instance after a background command. Its end is not the turn's.
     own_work: bool,
     interrupted: bool,
+    /// Whether commands or subagents go on without the turn that started them.
+    pub background: bool,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
     usage: Usage,
@@ -149,6 +151,12 @@ impl Translator {
                     self.native.clone_from(&native);
                     step.events.extend(native.map(|native| ProviderEvent::Session { native }));
                 }
+            }
+            // Always the whole list of what is under way.
+            "background_tasks_changed" => {
+                let mut tasks = line["tasks"].as_array().into_iter().flatten();
+                // Ambient ones never end, and those on another computer do not need this process.
+                self.background = tasks.any(|it| it["ambient"] != true && it["off_host"] != true);
             }
             "compact_boundary" => step.events.push(notice("The conversation was compacted.")),
             _ => {}

@@ -51,12 +51,15 @@ const BYTES: u64 = 4 << 20;
 /// In pixels, enough for the largest place on a dense screen.
 const KEPT: f32 = 64.0;
 
+/// The folder of a project and the icon in it.
+type Found = (String, PathBuf);
+
 /// The icons of the projects. Each is looked for once, away from the window's thread.
 pub struct Emblems {
     start: Option<(ImageCache, Waker)>,
     asked: RefCell<HashSet<String>>,
     images: HashMap<String, Image>,
-    found: (Sender<(String, PathBuf)>, Receiver<(String, PathBuf)>),
+    found: (Sender<Found>, Receiver<Found>),
     ready: usize,
 }
 

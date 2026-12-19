@@ -15,7 +15,7 @@ use crucible_proto::{
     TurnId, TurnState,
 };
 use crucible_store::{Store, StoreError};
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
 
 use crate::Providers;
 
@@ -43,6 +43,10 @@ enum Message {
     },
     Accounts {
         reply: oneshot::Sender<Answered>,
+    },
+    Release {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<(Worktree, OwnedMutexGuard<()>), Failure>>,
     },
     Root {
         project: ProjectId,
@@ -116,6 +120,18 @@ impl Engine {
         Ok(Reply::Repository { repository: found.map(|it| Repository { branch: it.branch }) })
     }
 
+    pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
+        // Until `_held` is dropped, messages for a worktree wait.
+        let (worktree, _held) = self.ask(|reply| Message::Release { thread, reply }).await?;
+        if !worktree.folder.exists() {
+            return Ok(Reply::RemovedWorktree { unsaved: Vec::new() });
+        }
+        crucible_git::remove_worktree(&worktree.repository, &worktree.folder, discard)
+            .await
+            .map(|unsaved| Reply::RemovedWorktree { unsaved })
+            .map_err(|error| Failure::new(FailureKind::Conflict, format!("{error:#}")))
+    }
+
     pub async fn status(&self) -> Answered {
         self.ask(|reply| Message::Status { reply }).await
     }
@@ -147,7 +163,7 @@ struct Worker {
     started: Time,
     /// The folder for the threads' own worktrees.
     worktrees: PathBuf,
-    /// Held while a worktree is made. Another message for it finds the finished folder.
+    /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
 }
 
@@ -228,6 +244,9 @@ impl Worker {
             Message::Accounts { reply } => {
                 let accounts = self.providers.values().map(|provider| provider.account()).collect();
                 let _ = reply.send(Ok(Reply::Accounts { accounts }));
+            }
+            Message::Release { thread, reply } => {
+                let _ = reply.send(self.release(thread));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
@@ -408,15 +427,39 @@ impl Worker {
         self.report(thread, ProviderEvent::Exited { error: Some(format!("{error:#}")) });
     }
 
-    /// The thread's own worktree, if it has to be made, or made again after it was removed.
-    fn missing_worktree(&self, thread: ThreadId) -> Option<Worktree> {
+    fn worktree(&self, thread: ThreadId) -> Option<Worktree> {
         let thread = self.state.threads.get(&thread)?;
-        let worktree = Worktree {
+        Some(Worktree {
             repository: PathBuf::from(&self.state.projects.get(&thread.project?)?.root),
             folder: PathBuf::from(&thread.workdir),
             branch: thread.branch.clone()?,
-        };
-        (!worktree.folder.exists()).then_some(worktree)
+        })
+    }
+
+    /// The thread's own worktree, if it has to be made, or made again after it was removed.
+    fn missing_worktree(&self, thread: ThreadId) -> Option<Worktree> {
+        // While one is being made or removed, nobody can say what will be there.
+        self.worktree(thread).filter(|it| !it.folder.exists() || self.placing.try_lock().is_err())
+    }
+
+    /// Ends the idle sessions in a thread's worktree, so that it can be removed.
+    fn release(&mut self, thread: ThreadId) -> Result<(Worktree, OwnedMutexGuard<()>), Failure> {
+        let conflict = |message: &str| Failure::new(FailureKind::Conflict, message);
+        let worktree = self.worktree(thread).filter(|it| it.folder.starts_with(&self.worktrees));
+        let worktree = worktree.ok_or_else(|| conflict("this thread has no worktree of its own"))?;
+        let users = self.state.threads.values().filter(|it| Path::new(&it.workdir) == worktree.folder);
+        let users: Vec<ThreadId> = users.map(|it| it.id).collect();
+        if users.iter().any(|it| self.state.active_turn(*it).is_some()) {
+            return Err(conflict("stop the running turn first"));
+        }
+        let held = self.placing.clone().try_lock_owned();
+        let held = held.map_err(|_| conflict("another worktree is being made or removed"))?;
+        for user in users {
+            if let Some(mut open) = self.sessions.remove(&user) {
+                open.session.kill();
+            }
+        }
+        Ok((worktree, held))
     }
 
     fn placed(&mut self, thread: ThreadId, turn: TurnId, text: &str, result: Result<()>) {

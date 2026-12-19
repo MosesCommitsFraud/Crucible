@@ -127,6 +127,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "crucible-agent",
+ "crucible-claude",
  "crucible-client",
  "crucible-core",
  "crucible-proto",

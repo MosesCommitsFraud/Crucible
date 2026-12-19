@@ -1,5 +1,8 @@
 //! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
 
+// Without a console of its own. Tests and development builds keep theirs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod agents;
 mod app;
@@ -46,6 +49,9 @@ use rune_notify::{Identity, Notification};
 use app::App;
 use link::Link;
 use notices::Told;
+
+/// What systems know the app by. The packages say the same.
+const ID: &str = "io.github.mosescommitsfraud.crucible";
 
 /// The window without a connection, as tests and stills use it.
 fn window() -> Window<App> {
@@ -114,7 +120,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// A click on a notification leads to the thread it is about. The system only takes them from an installed app.
 fn hear_clicks(window: AppHandle<App>) {
-    let identity = Identity::new("crucible", "Crucible");
+    let identity = Identity::new(ID, "Crucible");
     if let Err(error) = rune_notify::register(&identity) {
         eprintln!("no notifications: {error}");
     }
@@ -135,7 +141,26 @@ fn tell(Told { thread, title, why }: Told) {
     rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
 }
 
+/// The program is also what installs and uninstalls it on Windows. Both end it here.
+#[cfg(windows)]
+fn install() {
+    use rune_update::win_install::{cli, product::ProductSpec};
+    let data = || Profile::from_environment().ok().map(|it| it.data().to_owned());
+    let product = || {
+        let programs = ["crucible.exe", "crucibled.exe"].map(str::to_owned);
+        ProductSpec::new("Crucible", ID, "crucible-desktop.exe", env!("CARGO_PKG_VERSION"))
+            .with_scheme("")
+            .with_homepage(env!("CARGO_PKG_REPOSITORY"))
+            .with_allowed_existing_exes(programs.to_vec())
+            .with_protected_data_dirs(data().into_iter().collect())
+    };
+    cli::run_if_asked_with_product(|| Some(product()), data);
+}
+
 fn main() {
+    #[cfg(windows)]
+    install();
+    rune::set_app_id(ID);
     let window = window();
     let handle = window.handle();
     hear_clicks(handle.clone());

@@ -1,13 +1,13 @@
 //! Starting the daemon that belongs to this program.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 
 use crate::Profile;
 
-/// Starts the daemon next to this program, on its own: it outlives the program that started it. A second
+/// Starts the daemon that came with this program, on its own: it outlives the program that started it. A second
 /// one for the same profile ends by itself.
 pub fn launch(profile: &Profile) -> Result<()> {
     let program = program()?;
@@ -23,7 +23,18 @@ pub fn launch(profile: &Profile) -> Result<()> {
 
 fn program() -> Result<PathBuf> {
     let name = format!("crucibled{}", std::env::consts::EXE_SUFFIX);
-    Ok(std::env::current_exe()?.with_file_name(name))
+    // A package may have put a link to this program elsewhere.
+    let own = std::env::current_exe()?;
+    Ok(beside(&own.canonicalize().unwrap_or(own), &name))
+}
+
+/// Where packages have it: next to this program, or with what else belongs to the app.
+fn beside(own: &Path, name: &str) -> PathBuf {
+    let near = own.with_file_name(name);
+    let around = own.parent().and_then(Path::parent);
+    let shared =
+        ["share/crucible-desktop", "Resources"].map(|it| around.map(|around| around.join(it).join(name)));
+    std::iter::once(near.clone()).chain(shared.into_iter().flatten()).find(|it| it.is_file()).unwrap_or(near)
 }
 
 #[cfg(unix)]
@@ -38,4 +49,25 @@ fn detach(command: &mut Command) {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_daemon_is_found_where_each_package_has_it() {
+        for (own, daemon) in [
+            ("Crucible/crucible-desktop", "Crucible/crucibled"),
+            ("usr/bin/crucible-desktop", "usr/share/crucible-desktop/crucibled"),
+            ("Contents/MacOS/crucible-desktop", "Contents/Resources/crucibled"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (own, daemon) = (dir.path().join(own), dir.path().join(daemon));
+            assert_eq!(beside(&own, "crucibled"), own.with_file_name("crucibled"), "none is there");
+            std::fs::create_dir_all(daemon.parent().unwrap()).unwrap();
+            std::fs::write(&daemon, "").unwrap();
+            assert_eq!(beside(&own, "crucibled"), daemon);
+        }
+    }
 }

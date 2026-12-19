@@ -2,6 +2,7 @@
 
 mod beitraege;
 mod deps;
+mod pakete;
 mod platz;
 
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use anyhow::{Context, Result, bail};
 const HELP: &str = "\
 cargo xtask platz [--loeschen]     show (or delete) the build directories of all worktrees
 cargo xtask deps verify            check central versions, pins, hashes and build boundaries
+cargo xtask pakete [<formats>]     build the packages of this system, without publishing them
 cargo xtask beitraege [<range>]    check commits and files for agent authors and personal paths";
 
 fn main() -> ExitCode {
@@ -20,6 +22,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["platz"] => platz::run(false),
         ["platz", "--loeschen"] => platz::run(true),
+        ["pakete"] => pakete::run(None),
+        ["pakete", formats] => pakete::run(Some(formats)),
         ["deps", "verify"] => deps::verify(),
         ["beitraege"] => beitraege::run(None),
         ["beitraege", range] => beitraege::run(Some(range)),

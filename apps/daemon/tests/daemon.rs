@@ -621,7 +621,10 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     let mut app = App::open(&profile).await;
     let tree = on_a_branch(&mut app, &root).await;
     let storage = async |app: &App| match soon(app.client.call(Call::Storage)).await.unwrap() {
-        Reply::Storage { folders } => folders,
+        Reply::Storage(found) => {
+            assert!(found.at.is_some() && found.free.is_some_and(|it| it > 0));
+            found.folders
+        }
         other => panic!("{other:?}"),
     };
     let clean = async |app: &App, path: &std::path::Path| {
@@ -631,7 +634,13 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     app.turn(TurnState::Running).await;
     let (own, theirs) = (built(&tree, 2_000_000), built(&root, 1_000_000));
     let left = built(&profile.worktrees().join("left-over"), 500_000);
+    let last = async |app: &App| match soon(app.client.call(Call::LastStorage)).await.unwrap() {
+        Reply::Storage(found) => found,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(last(&app).await, Default::default());
     let found = storage(&app).await;
+    assert_eq!(last(&app).await.folders, found);
     let paths: Vec<_> = found.iter().map(|it| std::path::Path::new(&it.path)).collect();
     assert_eq!(paths, [own.as_path(), theirs.as_path(), left.as_path()]);
     assert_eq!((&found[0].threads, found[0].owner.as_str()), (&vec![app.thread], tree.to_str().unwrap()));

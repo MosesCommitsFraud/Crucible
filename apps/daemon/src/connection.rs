@@ -126,6 +126,7 @@ async fn read(
             Call::Discard { thread, since, paths } => engine.discard(thread, since, &paths).await,
             Call::Outgoing { thread } => engine.outgoing(thread).await,
             Call::RemoveWorktree { thread, discard } => engine.remove_worktree(thread, discard).await,
+            Call::LastStorage => engine.last_storage().await,
             Call::Status => engine.status().await,
             Call::Logs { lines } => match logfile::tail(log, lines as usize) {
                 Ok(lines) => Ok(Reply::Logs { lines }),

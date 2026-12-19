@@ -24,11 +24,21 @@ pub struct Settings {
     /// Lines of the chat may get longer.
     pub wide: bool,
     pub lively: bool,
+    /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
+    pub least_free: u64,
+    pub most_builds: u64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { brightness: Brightness::System, size: 100, wide: false, lively: false }
+        Self {
+            brightness: Brightness::System,
+            size: 100,
+            wide: false,
+            lively: false,
+            least_free: 50,
+            most_builds: 50,
+        }
     }
 }
 
@@ -215,7 +225,7 @@ fn appearance(app: &App, look: &Look) -> Vec<El> {
     ]
 }
 
-fn setting(
+pub fn setting(
     look: &Look,
     key: &str,
     name: &str,

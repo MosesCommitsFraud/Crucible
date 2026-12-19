@@ -526,6 +526,19 @@ pub struct BuildFolder {
     pub kept: Option<Failure>,
 }
 
+/// What build folders took at some time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Measured {
+    /// `None` if nothing was measured since the daemon started.
+    #[serde(default)]
+    pub at: Option<Time>,
+    /// The largest first.
+    pub folders: Vec<BuildFolder>,
+    /// How many bytes were free where the projects and worktrees are. With several drives, on the fullest.
+    #[serde(default)]
+    pub free: Option<u64>,
+}
+
 /// What has not left a folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {

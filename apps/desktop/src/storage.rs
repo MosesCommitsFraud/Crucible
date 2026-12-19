@@ -1,9 +1,9 @@
 //! The settings page about build folders: what takes space, and deleting what is not needed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, working};
-use crucible_proto::{BuildFolder, Failure, ThreadState, Time};
+use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, ThreadState, Time};
 use crucible_theme::font;
 use rune::{El, col, el, row, spacer, text};
 use rune_kit::Checkbox;
@@ -12,6 +12,13 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::overview;
 use crate::reason::said;
+use crate::settings::{Page, setting};
+
+/// How often to ask what the daemon has measured on its own.
+const PACE: Time = 60 * 60 * 1000;
+const GIGABYTE: u64 = 1_000_000_000;
+/// Below or above how many gigabytes the app says something. Zero is never.
+const LIMITS: [u64; 4] = [25, 50, 100, 0];
 
 /// What is known about the build folders.
 #[derive(Default)]
@@ -20,6 +27,10 @@ pub struct Storage {
     pub folders: Option<Vec<BuildFolder>>,
     pub measuring: bool,
     pub measured: Option<Time>,
+    /// How many bytes are free on the fullest drive.
+    pub free: Option<u64>,
+    /// When the daemon was last asked what it knows.
+    pub asked: Option<Time>,
     /// Paths of those the user wants to delete.
     pub chosen: BTreeSet<String>,
     pub asking: bool,
@@ -43,18 +54,58 @@ impl App {
         }
     }
 
-    pub fn storage_measured(&mut self, result: Result<Vec<BuildFolder>, Failure>) {
+    /// Asks for what is known already, but not all the time.
+    pub fn recall_storage(&mut self) {
+        let now = (self.clock)();
+        if let Some(link) = &self.link
+            && self.storage.asked.is_none_or(|it| now.saturating_sub(it) >= PACE)
+        {
+            self.storage.asked = Some(now);
+            link.last_storage();
+        }
+    }
+
+    /// Older news would bring back what was deleted since, and nobody's choice changes while they look.
+    pub fn storage_known(&mut self, found: Measured) {
+        if found.at > self.storage.measured && self.page != Some(Page::Storage) {
+            self.show_storage(found);
+        }
+    }
+
+    pub fn storage_measured(&mut self, result: Result<Measured, Failure>) {
         self.storage.measuring = false;
         match result {
-            Ok(folders) => {
-                // Only what nobody works with any more is suggested.
-                let unused = folders.iter().filter(|it| it.kept.is_none() && self.is_done(it));
-                self.storage.chosen = unused.map(|it| it.path.clone()).collect();
-                self.storage.folders = Some(folders);
-                self.storage.measured = Some((self.clock)());
-            }
+            Ok(found) => self.show_storage(found),
             Err(problem) => self.problem = Some(problem),
         }
+    }
+
+    fn show_storage(&mut self, found: Measured) {
+        // Only what nobody works with any more is suggested.
+        let unused = found.folders.iter().filter(|it| it.kept.is_none() && self.is_done(it));
+        self.storage.chosen = unused.map(|it| it.path.clone()).collect();
+        self.storage.folders = Some(found.folders);
+        self.storage.measured = found.at;
+        self.storage.free = found.free;
+    }
+
+    /// What the user should know about, if anything. A full drive matters more than a large project.
+    pub fn storage_warning(&self, texts: &Texts) -> Option<String> {
+        let limits = self.settings;
+        let free = self.storage.free.filter(|it| *it < limits.least_free.saturating_mul(GIGABYTE));
+        if let Some(free) = free {
+            return Some(format!("{} {}", bytes(free, texts), texts.still_free));
+        }
+        let mut projects: BTreeMap<ProjectId, u64> = BTreeMap::new();
+        for folder in self.storage.folders.iter().flatten() {
+            if let Some(project) = folder.project {
+                *projects.entry(project).or_default() += folder.bytes;
+            }
+        }
+        let (project, size) = projects.into_iter().max_by_key(|it| it.1)?;
+        let most = limits.most_builds.saturating_mul(GIGABYTE);
+        let name = &self.state.projects.get(&project).filter(|_| most > 0 && size > most)?.name;
+        Some(format!("{name}: {} {}", bytes(size, texts), texts.of_builds))
     }
 
     /// Whether it is in a worktree whose threads are all done. A project's own folder is also the user's.
@@ -84,7 +135,14 @@ impl App {
         self.storage.deleting.remove(path);
         let Some(folders) = &mut self.storage.folders else { return };
         match result {
-            Ok(()) => folders.retain(|it| it.path != path),
+            Ok(()) => {
+                if let (Some(free), Some(gone)) =
+                    (&mut self.storage.free, folders.iter().find(|it| it.path == path))
+                {
+                    *free = free.saturating_add(gone.bytes);
+                }
+                folders.retain(|it| it.path != path);
+            }
             Err(reason) => {
                 if let Some(folder) = folders.iter_mut().find(|it| it.path == path) {
                     folder.kept = Some(reason);
@@ -131,6 +189,28 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     }
     let largest = folders.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
     page.extend(folders.iter().map(|it| line(app, it, largest, look)));
+    page.push(text(texts.warnings).key("warnings").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
+    let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
+    let choices = choices.each_ref().map(String::as_str);
+    let chosen = |limit: u64| LIMITS.iter().position(|it| *it == limit);
+    page.push(setting(
+        look,
+        "least-free",
+        texts.warn_free,
+        None,
+        &choices,
+        chosen(app.settings.least_free),
+        |app, choice, _| app.settings.least_free = LIMITS[choice.min(LIMITS.len() - 1)],
+    ));
+    page.push(setting(
+        look,
+        "most-builds",
+        texts.warn_builds,
+        None,
+        &choices,
+        chosen(app.settings.most_builds),
+        |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
+    ));
     page
 }
 

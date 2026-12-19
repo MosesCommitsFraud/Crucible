@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, ProviderEvent, SessionSpec, inside};
-use crucible_proto::{Answer, Choice, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage};
+use crucible_proto::{
+    Answer, Choice, Context, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage,
+};
 use serde_json::{Map, Value, json};
 
 use crate::items::{self, text};
@@ -293,6 +295,10 @@ impl Translator {
         self.usage.output += used("outputTokens");
         self.usage.cache_read += read;
         self.usage.cache_write += written;
+        self.usage.context = Some(Context {
+            used: used("totalTokens"),
+            size: report["modelContextWindow"].as_u64().filter(|it| *it > 0),
+        });
     }
 
     fn request(&mut self, method: &str, line: &Value, step: &mut Step) {

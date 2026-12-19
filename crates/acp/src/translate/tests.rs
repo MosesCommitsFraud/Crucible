@@ -218,7 +218,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
     let mut agent = Translator::new(spec());
     hello(&mut agent);
     session(&mut agent);
-    let cost = |amount: f64| json!({ "sessionUpdate": "usage_update", "cost": { "amount": amount, "currency": "USD" } });
+    let cost = |amount: f64| json!({ "sessionUpdate": "usage_update", "used": 900, "size": 1000, "cost": { "amount": amount, "currency": "USD" } });
     update(&mut agent, cost(1.0));
     let mut turn = |total: f64| {
         let prompt = parsed(&agent.send("go")[0]);
@@ -232,6 +232,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
     };
     let first = turn(1.5);
     assert_eq!((first.cost, first.input, first.output, first.cache_read), (Some(0.5), 3, 3, 9));
+    assert_eq!(first.context, Some(Context { used: 900, size: Some(1000) }));
     assert_eq!(turn(1.75).cost, Some(0.25));
 }
 

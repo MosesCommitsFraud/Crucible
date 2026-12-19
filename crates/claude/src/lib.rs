@@ -4,6 +4,7 @@
 mod install;
 mod process;
 mod protocol;
+mod todos;
 mod tools;
 mod translate;
 

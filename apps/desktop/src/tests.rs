@@ -27,6 +27,7 @@ use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
+use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
 use crate::themes::Choice;
 use crate::{demo, window};
@@ -1376,6 +1377,64 @@ fn settings_take_effect_at_once_and_are_kept() {
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
     assert_eq!(next.list.grouping, Grouping::Status);
+}
+
+#[test]
+fn shortcuts_are_changed_and_do_one_thing_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::new(|app| {
+        *app = scene("shortcuts");
+        app.remember(dir.path()).unwrap();
+        app.page = Some(Page::Shortcuts);
+    });
+
+    // What text fields need cannot be taken, and the page still waits.
+    window.click("/NewThread/keys/keys-NewThread");
+    window.command('c');
+    assert!(window.rt.state.waiting_shortcut.is_some());
+    window.command('1');
+    window.press(Key::Text("x".into()));
+    assert!(window.rt.state.waiting_shortcut.is_some());
+    // Those of another are taken from it.
+    window.command('b');
+    assert!(window.rt.state.sidebar && window.rt.state.waiting_shortcut.is_none());
+    let of = |window: &Window, it| window.rt.state.shortcuts.label(it);
+    assert!(of(&window, Shortcut::NewThread).is_some_and(|it| it.ends_with('B')));
+    assert_eq!(of(&window, Shortcut::Sidebar), None);
+
+    // Escape leaves everything as it is, also the page. Backspace removes.
+    window.click("/Files/keys/keys-Files");
+    window.press(Key::Escape);
+    assert!(window.rt.state.page.is_some() && of(&window, Shortcut::Files).is_some());
+    window.click("/Files/keys/keys-Files");
+    window.press(Key::Backspace);
+    assert_eq!(of(&window, Shortcut::Files), None);
+    window.click("/Files/keys/reset");
+    assert!(of(&window, Shortcut::Files).is_some());
+    window.rt.state.save();
+
+    let mut next = Window::new(|app| {
+        *app = scene("shortcuts");
+        app.remember(dir.path()).unwrap();
+    });
+    assert_eq!(next.rt.state.shortcuts, window.rt.state.shortcuts);
+    let thread = titled(&next.rt.state, "Kontaktformular").id;
+    next.rt.state.open(thread);
+    next.settle();
+    next.command('n');
+    assert_eq!(next.rt.state.open, Some(thread));
+    next.command('b');
+    assert_eq!(next.rt.state.open, None);
+    assert!(next.rt.state.sidebar);
+
+    // The usual keys come back from the one that has them now.
+    next.command(',');
+    next.settle();
+    next.click("/pages/Shortcuts");
+    next.settle();
+    next.click("/Sidebar/keys/reset");
+    assert!(of(&next, Shortcut::Sidebar).is_some());
+    assert_eq!(of(&next, Shortcut::NewThread), None);
 }
 
 #[test]

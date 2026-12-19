@@ -29,6 +29,7 @@ mod reason;
 mod restore;
 mod said;
 mod settings;
+mod shortcuts;
 mod sidebar;
 mod sorting;
 mod storage;
@@ -82,38 +83,13 @@ fn window() -> Window<App> {
 }
 
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if key.is_command('b') {
-        app.sidebar = !app.sidebar;
-    } else if key.is_command('n') {
-        app.new_thread(None);
-    } else if key.is_command('d') && key.mods.shift && app.can_split() {
-        app.split_terminal(tx);
-    } else if key.is_command('d') && app.open.is_some() {
-        app.toggle_changes();
-    } else if key.is_command('j') && app.open.is_some() {
-        app.toggle_terminal(tx);
-    } else if key.is_command('e') && app.open.is_some() {
-        app.toggle_files();
-    } else if key.is_command('s') && app.tab == tabs::Tab::Files {
-        app.save_file();
-    } else if key.is_command('f') && key.mods.shift && app.open.is_some() {
-        app.find_contents(tx);
-    } else if key.is_command('f') && app.looks_beside() {
-        app.find_beside(tx);
-    } else if key.is_command(',') {
-        app.toggle_settings();
-    } else if key.is_command('+') || key.is_command('=') {
-        app.settings.resize(true);
-    } else if key.is_command('-') {
-        app.settings.resize(false);
-    } else if key.is_command('0') {
-        app.settings.size = 100;
-    } else if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
+    if app.shortcut_key(key, tx) {
+        return true;
+    }
+    if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
         app.page = None;
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
-    } else if key.is_command('k') {
-        app.toggle_palette(tx);
     } else {
         return app.action_key(key, tx);
     }

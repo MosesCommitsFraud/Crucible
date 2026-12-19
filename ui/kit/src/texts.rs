@@ -335,6 +335,17 @@ texts! {
     notice_permission: "Der Agent braucht eine Freigabe", "The agent needs a permission";
     on: "An", "On";
     off: "Aus", "Off";
+    shortcuts: "Tastenkürzel", "Shortcuts";
+    find_beside: "In der Arbeitsfläche suchen", "Search beside the chat";
+    save_file: "Datei speichern", "Save the file";
+    larger: "Alles größer", "Make everything larger";
+    smaller: "Alles kleiner", "Make everything smaller";
+    normal_size: "Normale Größe", "Normal size";
+    press_keys: "Tasten drücken …", "Press the keys …";
+    no_keys: "Keins", "None";
+    usual_keys: "Auf Standard zurücksetzen", "Back to the default";
+    keys_detail: "Esc bricht ab, die Rücktaste entfernt das Kürzel.", "Esc cancels, Backspace removes the shortcut.";
+    keys_refused: "Das geht nicht. Nimm Cmd oder Strg mit einer weiteren Taste, die nicht schon Text bearbeitet oder Projektaktionen startet.", "That does not work. Use Cmd or Ctrl with another key that does not already edit text or start project actions.";
     ready: "Bereit", "Ready";
     brightness: "Hell oder dunkel", "Light or dark";
     like_system: "System", "System";

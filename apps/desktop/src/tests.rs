@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod speed;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -2291,24 +2293,26 @@ fn several_threads_are_put_away_and_come_back_together() {
 }
 
 /// What is not on screen costs nothing, however long the changes are.
+/// Every line of `files` files replaced.
+fn patch(files: usize, lines: usize) -> String {
+    let mut patch = String::new();
+    for file in 0..files {
+        patch += &format!(
+            "diff --git a/src/f{file}.rs b/src/f{file}.rs\n--- a/src/f{file}.rs\n+++ b/src/f{file}.rs\n"
+        );
+        patch += &format!("@@ -1,{lines} +1,{lines} @@\n");
+        for line in 0..lines / 2 {
+            patch += &format!("-    let old_{file}_{line} = compute({line}, \"text\");\n");
+        }
+        for line in 0..lines / 2 {
+            patch += &format!("+    let new_{file}_{line} = compute({line}, \"text\");\n");
+        }
+    }
+    patch
+}
+
 #[test]
 fn twenty_thousand_changed_lines_scroll_like_a_few() {
-    let patch = |files: usize, lines: usize| {
-        let mut patch = String::new();
-        for file in 0..files {
-            patch += &format!(
-                "diff --git a/src/f{file}.rs b/src/f{file}.rs\n--- a/src/f{file}.rs\n+++ b/src/f{file}.rs\n"
-            );
-            patch += &format!("@@ -1,{lines} +1,{lines} @@\n");
-            for line in 0..lines / 2 {
-                patch += &format!("-    let old_{file}_{line} = compute({line}, \"text\");\n");
-            }
-            for line in 0..lines / 2 {
-                patch += &format!("+    let new_{file}_{line} = compute({line}, \"text\");\n");
-            }
-        }
-        patch
-    };
     let shown = |files, lines| {
         let patch = patch(files, lines);
         let mut window = Window::new(|app| *app = scene("changes"));

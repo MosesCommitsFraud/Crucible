@@ -11,8 +11,8 @@ use crucible_agent::{Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Command, CommandId, Event, Failure, FailureKind, ItemId, ProjectId, Reply, Repository, ThreadId, Time,
-    TurnId, TurnState,
+    Changes, Command, CommandId, Event, Failure, FailureKind, ItemId, ProjectId, Reply, Repository, ThreadId,
+    Time, TurnId, TurnState,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -23,6 +23,8 @@ use crate::Providers;
 const STOP_TIME: Duration = Duration::from_secs(10);
 /// Streamed text is collected this long, so that a fast answer does not become thousands of commits.
 const COLLECT: Duration = Duration::from_millis(30);
+/// The most of a patch that is sent. Nobody reads more, and drawing it would take long.
+const LONGEST_PATCH: usize = 2 * 1024 * 1024;
 const LIVE_EVENTS: usize = 4096;
 
 type Answered = Result<Reply, Failure>;
@@ -47,6 +49,10 @@ enum Message {
     Release {
         thread: ThreadId,
         reply: oneshot::Sender<Result<(Worktree, OwnedMutexGuard<()>), Failure>>,
+    },
+    Place {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<Place, Failure>>,
     },
     Root {
         project: ProjectId,
@@ -118,6 +124,22 @@ impl Engine {
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Repository { repository: found.map(|it| Repository { branch: it.branch }) })
+    }
+
+    pub async fn changes(&self, thread: ThreadId) -> Answered {
+        let failed = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        let place = self.ask(|reply| Message::Place { thread, reply }).await?;
+        let known =
+            place.folder.exists() && crucible_git::repository(&place.folder).await.map_err(failed)?.is_some();
+        if !known {
+            return Ok(Reply::Changes { changes: None });
+        }
+        let since = match &place.repository {
+            Some(repository) => crucible_git::fork_point(repository, &place.folder).await.map_err(failed)?,
+            None => "HEAD".into(),
+        };
+        let found = crucible_git::changes(&place.folder, &since, LONGEST_PATCH).await.map_err(failed)?;
+        Ok(Reply::Changes { changes: Some(Changes { patch: found.patch, cut: found.cut }) })
     }
 
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
@@ -247,6 +269,14 @@ impl Worker {
             }
             Message::Release { thread, reply } => {
                 let _ = reply.send(self.release(thread));
+            }
+            Message::Place { thread, reply } => {
+                let found = self.state.threads.get(&thread).map(|it| Place {
+                    folder: PathBuf::from(&it.workdir),
+                    repository: self.worktree(thread).map(|it| it.repository),
+                });
+                let missing = || Failure::new(FailureKind::NotFound, "this thread does not exist");
+                let _ = reply.send(found.ok_or_else(missing));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
@@ -511,6 +541,13 @@ impl Worker {
         let open = self.sessions.get_mut(&id).context("the session did not open")?;
         Ok(open.session.as_mut())
     }
+}
+
+/// Where a thread works.
+struct Place {
+    folder: PathBuf,
+    /// What its own worktree branched off from.
+    repository: Option<PathBuf>,
 }
 
 struct Worktree {

@@ -457,6 +457,16 @@ pub struct Capabilities {
     pub efforts: Vec<String>,
 }
 
+/// What changed in a folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changes {
+    /// As Git writes it.
+    pub patch: String,
+    /// There was more than is sent. The patch ends with a whole file.
+    #[serde(default)]
+    pub cut: bool,
+}
+
 /// The Git repository a project is in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{CommandId, ProjectId, ThreadId};
-use crate::model::{Account, Command, Conversation, Event, Overview, Repository};
+use crate::model::{Account, Changes, Command, Conversation, Event, Overview, Repository};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -34,6 +34,11 @@ pub enum Call {
     /// Whether the project is in a Git repository, and on which branch.
     Repository {
         project: ProjectId,
+    },
+    /// What a thread changed: in its own worktree since it branched off, in the project's folder since the last
+    /// commit.
+    Changes {
+        thread: ThreadId,
     },
     /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
     RemoveWorktree {
@@ -93,6 +98,11 @@ pub enum Reply {
     Repository {
         #[serde(default)]
         repository: Option<Repository>,
+    },
+    /// `None` without a Git repository, or while the thread's worktree does not exist.
+    Changes {
+        #[serde(default)]
+        changes: Option<Changes>,
     },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {

@@ -145,6 +145,7 @@ crucible/
 │   ├── git/                 Worktrees, Checkpoints, Diffs, Commits
 │   ├── disk/                Größen messen, Build-Ordner löschen
 │   ├── pty/                 Prozesse und Terminals
+│   ├── term/                Bildschirm eines Terminals aus der Ausgabe
 │   ├── forge/               Schnittstelle plus GitHub
 │   ├── machines/            SSH, Wake-on-LAN, Status, libvirt
 │   ├── models/              llama-server, Ollama, GPU-Belegung
@@ -178,7 +179,7 @@ Regeln:
 | Zugriff auf Git | Git-CLI | gleiche Regeln, Hooks und Anmeldung wie im Terminal |
 | Zugriff auf GitHub | API mit Token aus `gh` oder Schlüsselspeicher | Listen und Logs sind so schneller als über einzelne `gh`-Aufrufe |
 | SSH | das installierte OpenSSH | deine `~/.ssh/config`, Agent, Jump-Hosts und `known_hosts` gelten automatisch |
-| Terminal | libghostty-vt | stellt TUIs wie Claude Code sauber dar |
+| Terminal | alacritty_terminal | stellt TUIs wie Claude Code sauber dar, baut ohne Zig ([Entscheidung](entscheidungen/0003-terminal.md)) |
 | Rune | auf einen Commit gepinnt | Rune ist Pre-Release |
 
 ---

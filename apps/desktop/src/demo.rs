@@ -9,6 +9,7 @@ use crate::app::{App, Connection, Setup};
 use crate::link::News;
 use crate::overview::Grouping;
 use crate::settings::Page;
+use crate::worktree::Unsaved;
 
 type Scene = (&'static str, fn(&mut App));
 
@@ -132,6 +133,11 @@ pub const SCENES: &[Scene] = &[
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);
+    }),
+    ("unsaved", |app| {
+        conversation(app, TurnState::Finished);
+        let lost = [".env", "notes/entwurf.md", "src/log/rotate.rs"].map(str::to_owned).to_vec();
+        app.unsaved = app.open.map(|thread| Unsaved { thread, lost });
     }),
     ("thread-menu", |app| {
         conversation(app, TurnState::Finished);

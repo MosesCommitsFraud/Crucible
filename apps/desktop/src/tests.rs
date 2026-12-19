@@ -14,7 +14,7 @@ use crucible_proto::*;
 use crucibled::{Home, Providers, serve};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
-use crate::app::{App, Connection, clock};
+use crate::app::{App, Connection, Notice, clock};
 use crate::link::{Link, News};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings::{Brightness, Settings};
@@ -379,7 +379,7 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.click("/archive");
         window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
         assert_eq!(window.rt.state.open, None);
-        window.click("/archived/undo");
+        window.click("/notice/undo");
         window.until(|app| app.state.threads[&id].state == ThreadState::Settled);
         assert_eq!(window.rt.state.problem, None);
     });
@@ -633,6 +633,21 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         assert!(branch.starts_with("crucible/say-done-"), "{branch}");
         assert_eq!(git(Path::new(&thread.workdir), &["branch", "--show-current"]), branch);
         assert_eq!(git(folder.path(), &["branch", "--show-current"]), "main");
+
+        // What is not saved is shown before it is lost.
+        let tree = Path::new(&thread.workdir);
+        std::fs::write(tree.join("draft"), "").unwrap();
+        window.rt.state.remove_worktree(thread.id);
+        window.until(|app| app.unsaved.is_some());
+        assert!(window.shows("draft"));
+        window.click("/buttons/keep");
+        assert!(window.rt.state.unsaved.is_none() && tree.join("draft").exists());
+        window.rt.state.remove_worktree(thread.id);
+        window.until(|app| app.unsaved.is_some());
+        window.click("/buttons/discard");
+        window.until(|app| matches!(app.list.notice, Some(Notice::WorktreeRemoved)));
+        assert!(!tree.exists());
+        assert_eq!(git(folder.path(), &["branch", "--list", &branch]).trim(), branch);
         assert_eq!(window.rt.state.problem, None);
     });
 }

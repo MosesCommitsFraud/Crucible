@@ -9,7 +9,7 @@ use rune::{
 };
 use rune_kit::TextInput;
 
-use crate::app::{App, Connection};
+use crate::app::{App, Connection, Notice};
 use crate::overview::{self, Grouping, Shelf, Status};
 use crate::settings;
 
@@ -98,7 +98,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .children(list),
         )
         .children(connection(app, look))
-        .children(app.list.archived.map(|_| archived(look)))
+        .children(app.list.notice.as_ref().map(|it| notice(it, look)))
         .child(
             line(&icons::FOLDER_PLUS, look.texts.add_project, false, look)
                 .key("add")
@@ -553,31 +553,37 @@ fn rename(id: ThreadId, title: &TextEdit, look: &Look) -> El {
         .on_escape(|app: &mut App, _| app.list.renaming = None)
 }
 
-fn archived(look: &Look) -> El {
+fn notice(notice: &Notice, look: &Look) -> El {
+    let texts = look.texts;
+    let (said, undo) = match notice {
+        Notice::Archived(..) => (texts.archived, true),
+        Notice::WorktreeRemoved => (texts.worktree_removed, false),
+    };
+    let undo = undo.then(|| {
+        row()
+            .key("undo")
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover(look.theme.frame_hover)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(texts.undo)
+            .focusable(true)
+            .child(text(texts.undo).font(font::SMALL).color(look.theme.frame_text))
+            .on_press(|app: &mut App| app.unarchive())
+    });
     row()
-        .key("archived")
+        .key("notice")
         .w_full()
         .h(size::ROW)
         .pl(10.0)
         .center_y()
         .live_region(rune::LiveRegion::Polite)
-        .child(text(look.texts.archived).font(font::SMALL).color(look.theme.frame_muted))
+        .child(text(said).font(font::SMALL).color(look.theme.frame_muted).truncate().shrink())
         .child(spacer())
-        .child(
-            row()
-                .key("undo")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(size::CONTROL_RADIUS)
-                .hover(look.theme.frame_hover)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(look.texts.undo)
-                .focusable(true)
-                .child(text(look.texts.undo).font(font::SMALL).color(look.theme.frame_text))
-                .on_press(|app: &mut App| app.unarchive()),
-        )
+        .children(undo)
 }
 
 pub fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {

@@ -24,6 +24,7 @@ use crate::overview::{self, Grouping};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::settings::{Page, Settings};
+use crate::worktree::Unsaved;
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -52,6 +53,13 @@ pub struct Setup {
     pub mode: Mode,
 }
 
+/// What was done last, at the foot of the list.
+pub enum Notice {
+    /// And what the thread was before.
+    Archived(ThreadId, ThreadState),
+    WorktreeRemoved,
+}
+
 /// What the sidebar looks like, apart from what the daemon knows.
 #[derive(Default)]
 pub struct Sidebar {
@@ -65,8 +73,7 @@ pub struct Sidebar {
     /// The thread whose menu is open, and where.
     pub menu: Option<(ThreadId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,
-    /// The thread that was archived last, and what it was before.
-    pub archived: Option<(ThreadId, ThreadState)>,
+    pub notice: Option<Notice>,
 }
 
 pub struct App {
@@ -109,6 +116,8 @@ pub struct App {
     pub places: SelectState,
     pub picker: Option<Picker>,
     pub palette: Option<Palette>,
+    /// What would be lost with a worktree, until the user decided.
+    pub unsaved: Option<Unsaved>,
     pub sidebar: bool,
     pub settings: Settings,
     /// The page of the settings that is open.
@@ -148,6 +157,7 @@ impl App {
             places: SelectState::default(),
             picker: None,
             palette: None,
+            unsaved: None,
             sidebar: true,
             settings: Settings::default(),
             page: None,
@@ -229,6 +239,7 @@ impl App {
                 self.repositories.insert(project, repository);
             }
             News::Changes(thread, changes) => self.changed(thread, changes),
+            News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
             News::Problem(problem) => self.problem = Some(problem),
         }
     }
@@ -299,7 +310,7 @@ impl App {
         }
     }
 
-    fn look_at_changes(&mut self) {
+    pub fn look_at_changes(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         match &mut self.looking {
             Some(looking) if looking.thread == thread => looking.again = true,
@@ -606,14 +617,14 @@ impl App {
     pub fn archive(&mut self, thread: ThreadId) {
         let Some(before) = self.state.threads.get(&thread).map(|it| it.state) else { return };
         self.run(Command::SetState { thread, state: ThreadState::Archived });
-        self.list.archived = Some((thread, before));
+        self.list.notice = Some(Notice::Archived(thread, before));
         if self.open == Some(thread) {
             self.new_thread(None);
         }
     }
 
     pub fn unarchive(&mut self) {
-        if let Some((thread, state)) = self.list.archived.take() {
+        if let Some(Notice::Archived(thread, state)) = self.list.notice.take() {
             self.run(Command::SetState { thread, state });
         }
     }

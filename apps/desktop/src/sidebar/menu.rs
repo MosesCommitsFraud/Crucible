@@ -74,6 +74,9 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
         if thread.state != ThreadState::Archived {
             menu = menu.item(item(texts.archive, "archive", App::archive));
         }
+        if app.can_remove_worktree(id) {
+            menu = menu.item(item(texts.worktree_remove, "remove-worktree", App::remove_worktree));
+        }
     }
     menu.build_overlay(&look.theme.kit, &mut layer);
     layer

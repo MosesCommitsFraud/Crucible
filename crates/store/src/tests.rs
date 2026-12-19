@@ -1,0 +1,163 @@
+use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
+use crucible_proto::*;
+
+use crate::{EVENT_WINDOW, Store, StoreError};
+
+struct World {
+    store: Store,
+    state: State,
+    thread: ThreadId,
+}
+
+fn create(thread: ThreadId) -> Command {
+    Command::CreateThread {
+        id: thread,
+        project: None,
+        account: "test".into(),
+        workdir: "/work".into(),
+        branch: None,
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+    }
+}
+
+impl World {
+    fn new(store: Store) -> Self {
+        let mut world = Self { store, state: State::default(), thread: ThreadId::new() };
+        world.step(Input::Command(create(world.thread)));
+        world
+    }
+
+    fn step(&mut self, input: Input) {
+        let decision = self.state.decide(Context { now: 5, steer: false }, input).unwrap();
+        self.store.commit(5, None, &decision).unwrap();
+        decision.events.iter().for_each(|event| self.state.apply(event));
+    }
+
+    fn send(&mut self, text: &str) {
+        let command = Command::Send { thread: self.thread, text: text.into(), delivery: Delivery::Queue };
+        self.step(Input::Command(command));
+    }
+
+    fn report(&mut self, event: ProviderEvent) {
+        self.step(Input::Provider { thread: self.thread, generation: 0, event });
+    }
+}
+
+#[test]
+fn a_reopened_database_holds_the_same_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    world.send("hello");
+    let thought = ItemId::new();
+    world.report(ProviderEvent::Item {
+        id: thought,
+        kind: ItemKind::Thinking { text: "a".into(), done: false },
+    });
+    world.report(ProviderEvent::Append { id: thought, text: "b".into() });
+    world.report(ProviderEvent::RequestOpened {
+        id: RequestId::new(),
+        native: "n".into(),
+        kind: RequestKind::Plan { plan: "p".into() },
+    });
+    let World { store, state, thread } = world;
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.load().unwrap(), state);
+    let conversation = store.conversation(thread).unwrap();
+    assert_eq!(conversation.items.len(), 2);
+    assert_eq!(conversation.items[1].kind, ItemKind::Thinking { text: "ab".into(), done: false });
+}
+
+#[test]
+fn a_repeated_command_gets_its_first_receipt() {
+    let mut store = Store::in_memory().unwrap();
+    let (id, command) = (CommandId::new(), create(ThreadId::new()));
+    assert_eq!(store.receipt(id, &command).unwrap(), None);
+    let decision = State::default().decide(Context::default(), Input::Command(command.clone())).unwrap();
+    let (seq, _) = store.commit(1, Some((id, &command)), &decision).unwrap();
+    assert_eq!(store.receipt(id, &command).unwrap(), Some(seq));
+    assert!(matches!(store.receipt(id, &create(ThreadId::new())), Err(StoreError::DifferentCommand)));
+}
+
+#[test]
+fn events_fill_a_gap_until_they_leave_the_window() {
+    let mut world = World::new(Store::in_memory().unwrap());
+    let start = world.store.conversation(world.thread).unwrap();
+    world.send("hello");
+    let text = ItemId::new();
+    world.report(ProviderEvent::Item { id: text, kind: ItemKind::Text { text: String::new() } });
+    world.report(ProviderEvent::Append { id: text, text: "hi".into() });
+
+    let events = world.store.events_after(start.seq).unwrap().unwrap();
+    let mut caught_up = start.clone();
+    fold(&mut caught_up, &events, world.thread);
+    fold(&mut caught_up, &events, world.thread);
+    assert_eq!(caught_up, world.store.conversation(world.thread).unwrap());
+
+    let last = world.store.last_seq().unwrap();
+    assert_eq!(world.store.events_after(last).unwrap(), Some(Vec::new()));
+    assert_eq!(world.store.events_after(last + 1).unwrap(), None);
+    world
+        .store
+        .db
+        .execute("UPDATE sqlite_sequence SET seq = seq + ?1 WHERE name = 'events'", [EVENT_WINDOW])
+        .unwrap();
+    world.report(ProviderEvent::Append { id: text, text: "!".into() });
+    assert_eq!(world.store.events_after(start.seq).unwrap(), None);
+}
+
+#[test]
+fn unconfirmed_effects_are_handed_out_once_and_confirmed_ones_never() {
+    let mut store = Store::in_memory().unwrap();
+    let thread = ThreadId::new();
+    let decision = crucible_core::Decision {
+        events: Vec::new(),
+        effects: vec![Effect::Kill { thread }, Effect::Close { thread }],
+    };
+    let (_, pending) = store.commit(1, None, &decision).unwrap();
+    store.done(pending[0].id).unwrap();
+    assert_eq!(store.take_unclear().unwrap(), [pending[1].clone()]);
+    assert!(store.take_unclear().unwrap().is_empty());
+}
+
+#[test]
+fn a_failed_commit_leaves_nothing_behind() {
+    let mut store = Store::in_memory().unwrap();
+    let (id, command) = (CommandId::new(), create(ThreadId::new()));
+    let decision = State::default().decide(Context::default(), Input::Command(command.clone())).unwrap();
+    store.commit(1, Some((id, &command)), &decision).unwrap();
+    let (seq, state) = (store.last_seq().unwrap(), store.load().unwrap());
+    // The receipt already exists, after the events were written.
+    let other = State::default().decide(Context::default(), Input::Command(create(ThreadId::new()))).unwrap();
+    assert!(store.commit(1, Some((id, &command)), &other).is_err());
+    assert_eq!((store.last_seq().unwrap(), store.load().unwrap()), (seq, state));
+}
+
+#[test]
+fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut world = World::new(Store::open(&dir.path().join("state.db")).unwrap());
+    (0..200).for_each(|_| world.send("a message long enough to fill a few pages of the database"));
+    let copy = dir.path().join("copy.db");
+    world.store.backup(&copy).unwrap();
+    assert_eq!(Store::open(&copy).unwrap().load().unwrap(), world.state);
+
+    let mut bytes = std::fs::read(&copy).unwrap();
+    let half = bytes.len() / 2;
+    bytes[half..].fill(0xAA);
+    let damaged = dir.path().join("damaged.db");
+    std::fs::write(&damaged, bytes).unwrap();
+    assert!(Store::open(&damaged).is_err());
+}
+
+#[test]
+fn a_newer_database_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    Store::open(&path).unwrap().db.pragma_update(None, "user_version", 99).unwrap();
+    assert!(matches!(Store::open(&path), Err(StoreError::Newer { found: 99, .. })));
+}

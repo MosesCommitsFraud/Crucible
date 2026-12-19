@@ -176,6 +176,13 @@ texts! {
     leave_detail: "Nur, wenn nichts Ungesichertes darin liegt, auch keine ignorierten Dateien wie .env. Der Branch bleibt, und mit der nächsten Nachricht entsteht der Worktree neu.", "Only if nothing unsaved is in it, not even ignored files such as .env. The branch stays, and the next message makes the worktree again.";
     clean_project: "Build-Ordner und Pakete von selbst löschen", "Delete build folders and packages automatically";
     stays: "Bleibt", "Stays";
+    worktrees: "Worktrees", "Worktrees";
+    worktrees_detail: "Mit ihren Build-Ordnern. Beim Entfernen bleibt der Branch.", "With their build folders. Removing one keeps its branch.";
+    own_data: "Daten von Crucible", "Crucible's own data";
+    own_database: "Threads und Verlauf", "Threads and their history";
+    own_attachments: "Bilder in Nachrichten", "Images in messages";
+    own_folders: "Ordner der Threads ohne Projekt", "Folders of threads without a project";
+    own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";

@@ -1,7 +1,7 @@
 //! Removing a thread's own worktree, and what would be lost with it.
 
 use crucible_kit::Look;
-use crucible_proto::ThreadId;
+use crucible_proto::{Failure, ThreadId};
 use crucible_theme::font;
 use rune::{El, text};
 
@@ -11,9 +11,17 @@ use crate::confirm::Confirm;
 /// More than anybody reads before deciding.
 const MOST: usize = 200;
 
+/// Which worktree is meant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tree {
+    Of(ThreadId),
+    /// The folder of one that no thread knows any more.
+    Left(String),
+}
+
 /// A worktree that was not removed, because not everything in it is saved.
 pub struct Unsaved {
-    pub thread: ThreadId,
+    pub tree: Tree,
     /// Paths, and commits that are on no branch.
     pub lost: Vec<String>,
 }
@@ -26,26 +34,44 @@ impl App {
     }
 
     pub fn remove_worktree(&mut self, thread: ThreadId) {
+        self.remove_tree(Tree::Of(thread), false);
+    }
+
+    pub fn remove_tree(&mut self, tree: Tree, discard: bool) {
+        let path = self.path_of(&tree);
         if let Some(link) = &self.link {
-            link.remove_worktree(thread, false);
+            self.storage.deleting.extend(path);
+            link.remove_worktree(tree, discard);
+        }
+    }
+
+    fn path_of(&self, tree: &Tree) -> Option<String> {
+        match tree {
+            Tree::Of(thread) => self.state.threads.get(thread).map(|it| it.workdir.clone()),
+            Tree::Left(path) => Some(path.clone()),
         }
     }
 
     /// The user saw what is lost.
     pub fn discard_worktree(&mut self) {
-        if let (Some(unsaved), Some(link)) = (self.unsaved.take(), &self.link) {
-            link.remove_worktree(unsaved.thread, true);
+        if let Some(unsaved) = self.unsaved.take() {
+            self.remove_tree(unsaved.tree, true);
         }
     }
 
-    pub fn removed_worktree(&mut self, thread: ThreadId, lost: Vec<String>) {
-        if !lost.is_empty() {
-            self.unsaved = Some(Unsaved { thread, lost });
-            return;
-        }
-        self.list.notice = Some(Notice::WorktreeRemoved);
-        if self.open == Some(thread) {
-            self.look_at_changes();
+    pub fn removed_worktree(&mut self, tree: Tree, result: Result<Vec<String>, Failure>) {
+        let path = self.path_of(&tree).unwrap_or_default();
+        self.storage.deleting.remove(&path);
+        match result {
+            Ok(lost) if lost.is_empty() => {
+                self.storage.worktree_gone(&path);
+                self.list.notice = Some(Notice::WorktreeRemoved);
+                if self.open.is_some_and(|it| tree == Tree::Of(it)) {
+                    self.look_at_changes();
+                }
+            }
+            Ok(lost) => self.unsaved = Some(Unsaved { tree, lost }),
+            Err(problem) => self.problem = Some(problem),
         }
     }
 }

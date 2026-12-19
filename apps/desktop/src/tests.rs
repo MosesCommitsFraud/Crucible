@@ -1098,7 +1098,9 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
 
         // What is not saved is shown before it is lost.
         std::fs::write(tree.join("draft"), "").unwrap();
-        window.rt.state.remove_worktree(thread.id);
+        window.rt.state.show_page(Page::Storage);
+        window.until(|app| app.storage.worktrees.len() == 1);
+        window.click("/action/remove");
         window.until(|app| app.unsaved.is_some());
         assert!(window.shows("draft"));
         window.click("/buttons/cancel");
@@ -1107,7 +1109,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.unsaved.is_some());
         window.click("/buttons/act");
         window.until(|app| matches!(app.list.notice, Some(Notice::WorktreeRemoved)));
-        assert!(!tree.exists());
+        assert!(!tree.exists() && window.rt.state.storage.worktrees.is_empty());
         assert_eq!(git(folder.path(), &["branch", "--list", &branch]).trim(), branch);
         assert_eq!(window.rt.state.problem, None);
     });

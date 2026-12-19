@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use crate::attach::plain;
 use crate::overview::Only;
 use crate::reason::own;
+use crate::worktree::Tree;
 
 /// What the window hears from the daemon.
 pub enum News {
@@ -46,7 +47,8 @@ pub enum News {
         before: Kept,
     },
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
-    RemovedWorktree(ThreadId, Vec<String>),
+    /// With what is not saved, and then it is still there.
+    RemovedWorktree(Tree, Result<Vec<String>, Failure>),
     /// A terminal is followed until this is dropped.
     Watching(TerminalId, Watching),
     /// An image for this draft was taken, or not.
@@ -88,7 +90,7 @@ enum Wish {
     Accounts(Call),
     Repository(ProjectId),
     Changes(ThreadId, Span, bool),
-    RemoveWorktree(ThreadId, bool),
+    RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
     Restore(ThreadId, Kept),
@@ -220,8 +222,8 @@ impl Link {
     }
 
     /// `discard` also removes what is not saved.
-    pub fn remove_worktree(&self, thread: ThreadId, discard: bool) {
-        self.wish(Wish::RemoveWorktree(thread, discard));
+    pub fn remove_worktree(&self, tree: Tree, discard: bool) {
+        self.wish(Wish::RemoveWorktree(tree, discard));
     }
 
     pub fn programs(&self) {
@@ -521,10 +523,18 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Left(thread, leave(&client, Call::Push { thread }).await));
                     });
                 }
-                Some(Wish::RemoveWorktree(thread, discard)) => {
-                    ask(&client, Call::RemoveWorktree { thread, discard }, &report, move |reply| match reply {
-                        Reply::RemovedWorktree { unsaved } => Some(News::RemovedWorktree(thread, unsaved)),
-                        _ => None,
+                Some(Wish::RemoveWorktree(tree, discard)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let call = match tree.clone() {
+                        Tree::Of(thread) => Call::RemoveWorktree { thread, discard },
+                        Tree::Left(path) => Call::RemoveLeftover { path, discard },
+                    };
+                    tokio::spawn(async move {
+                        let removed = client.call(call).await.map(|reply| match reply {
+                            Reply::RemovedWorktree { unsaved } => unsaved,
+                            _ => Vec::new(),
+                        });
+                        report(News::RemovedWorktree(tree, removed.map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Repository(project)) => {

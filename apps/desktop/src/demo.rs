@@ -22,7 +22,7 @@ use crate::settings::Page;
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes;
-use crate::worktree::Unsaved;
+use crate::worktree::{Tree, Unsaved};
 
 type Scene = (&'static str, fn(&mut App));
 
@@ -420,7 +420,7 @@ pub const SCENES: &[Scene] = &[
     ("unsaved", |app| {
         conversation(app, TurnState::Finished);
         let lost = [".env", "notes/entwurf.md", "src/log/rotate.rs"].map(str::to_owned).to_vec();
-        app.unsaved = app.open.map(|thread| Unsaved { thread, lost });
+        app.unsaved = app.open.map(|thread| Unsaved { tree: Tree::Of(thread), lost });
     }),
     ("project-menu", |app| {
         overview(app);
@@ -482,7 +482,18 @@ fn build_folders(app: &mut App) {
         news("crucible-41d2b7f0/target", 5, 12_300_000_000, None),
     ];
     let states = SavedStates { count: 214, oldest: Some(NOW - MINUTE * 60 * 24 * 26), kept: 2 };
-    let measured = Measured { at: Some((app.clock)()), folders, free: Some(212_000_000_000), tidied, states };
+    let worktrees = folders.iter().filter(|it| it.owner.starts_with("/data")).map(|it| Worktree {
+        path: it.owner.clone(),
+        project: it.project,
+        threads: it.threads.clone(),
+        bytes: it.bytes + 48_000_000,
+        used: it.used,
+    });
+    let worktrees = worktrees.collect();
+    let (database, attachments) = (182_000_000, 24_000_000);
+    let own = OwnData { database, attachments, folders: 3_000_000, logs: 1_200_000 };
+    let (at, free) = (Some((app.clock)()), Some(212_000_000_000));
+    let measured = Measured { at, folders, worktrees, own, free, tidied, states };
     app.hear(News::Storage(Ok(measured)));
 }
 

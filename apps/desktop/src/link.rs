@@ -57,7 +57,7 @@ enum Wish {
     Open(ThreadId),
     Accounts,
     Repository(ProjectId),
-    Changes(ThreadId, Option<TurnId>),
+    Changes(ThreadId, Option<TurnId>, bool),
     RemoveWorktree(ThreadId, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
@@ -110,8 +110,8 @@ impl Link {
     }
 
     /// With a turn, only what happened during it.
-    pub fn changes(&self, thread: ThreadId, turn: Option<TurnId>) {
-        self.wish(Wish::Changes(thread, turn));
+    pub fn changes(&self, thread: ThreadId, turn: Option<TurnId>, ignore_space: bool) {
+        self.wish(Wish::Changes(thread, turn, ignore_space));
     }
 
     pub fn changes_since(&self, thread: ThreadId, since: Kept) {
@@ -279,11 +279,11 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         }
                     });
                 }
-                Some(Wish::Changes(thread, turn)) => {
+                Some(Wish::Changes(thread, turn, ignore_space)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Always answered, because the window asks again only after an answer.
-                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn }).await {
+                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn, ignore_space }).await {
                             Ok(Reply::Changes { changes }) => Ok(changes),
                             Ok(_) => Ok(None),
                             Err(error) => Err(error.into()),

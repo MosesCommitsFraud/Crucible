@@ -336,7 +336,10 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         app.turn(TurnState::Finished).await;
         assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
         std::fs::write(tree.join("notes"), "found").unwrap();
-        match soon(app.client.call(Call::Changes { thread: app.thread, turn: None })).await.unwrap() {
+        match soon(app.client.call(Call::Changes { thread: app.thread, turn: None, ignore_space: false }))
+            .await
+            .unwrap()
+        {
             Reply::Changes { changes: Some(changes) } => assert!(changes.patch.contains("+found")),
             other => panic!("{other:?}"),
         }
@@ -352,7 +355,9 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
     }
     let nothing = Reply::Changes { changes: None };
     assert_eq!(
-        soon(app.client.call(Call::Changes { thread: app.thread, turn: None })).await.unwrap(),
+        soon(app.client.call(Call::Changes { thread: app.thread, turn: None, ignore_space: false }))
+            .await
+            .unwrap(),
         nothing
     );
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
@@ -423,7 +428,7 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     let mut app = App::open(&profile).await;
     let tree = on_a_branch(&mut app, &root).await;
     let patch = async |app: &App, turn| {
-        let call = Call::Changes { thread: app.thread, turn: Some(turn) };
+        let call = Call::Changes { thread: app.thread, turn: Some(turn), ignore_space: false };
         match soon(app.client.call(call)).await.unwrap() {
             Reply::Changes { changes } => changes.map(|it| it.patch),
             other => panic!("{other:?}"),

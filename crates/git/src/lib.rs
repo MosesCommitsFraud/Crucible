@@ -221,7 +221,7 @@ impl<'a> Scratch<'a> {
     }
 
     /// `range` is two commits, or `--cached` and the commit to compare this copy with.
-    async fn diff(&self, range: &[&str], limit: usize) -> Result<Changes> {
+    async fn diff(&self, range: &[&str], limit: usize, ignore_space: bool) -> Result<Changes> {
         let patch = async |context: &str| {
             // The user's settings for diffs are meant for people, not for a program that reads them.
             let mut arguments = vec![
@@ -236,6 +236,7 @@ impl<'a> Scratch<'a> {
                 "--dst-prefix=b/",
                 context,
             ];
+            arguments.extend(ignore_space.then_some("--ignore-all-space"));
             arguments.extend(range);
             arguments.extend(["--", "."]);
             let output = self.run(&arguments).await?;
@@ -253,16 +254,23 @@ impl<'a> Scratch<'a> {
 
 /// Everything in `folder` that differs from the commit `since`: committed or not, new files included, ignored
 /// ones not. Changes nothing, not even Git's index. If `limit` allows it, the patch has the changed files as a
-/// whole, so that a reader can unfold what stayed the same.
-pub async fn changes(folder: &Path, since: &str, limit: usize) -> Result<Changes> {
+/// whole, so that a reader can unfold what stayed the same. With `ignore_space`, lines that differ only in spaces
+/// count as the same.
+pub async fn changes(folder: &Path, since: &str, limit: usize, ignore_space: bool) -> Result<Changes> {
     let scratch = Scratch::new(folder).await?.without_a_trace().await?;
     scratch.add().await?;
-    scratch.diff(&["--cached", since], limit).await
+    scratch.diff(&["--cached", since], limit, ignore_space).await
 }
 
 /// What differs between two commits, such as two checkpoints.
-pub async fn changes_between(folder: &Path, from: &str, to: &str, limit: usize) -> Result<Changes> {
-    Scratch::new(folder).await?.diff(&[from, to], limit).await
+pub async fn changes_between(
+    folder: &Path,
+    from: &str,
+    to: &str,
+    limit: usize,
+    ignore_space: bool,
+) -> Result<Changes> {
+    Scratch::new(folder).await?.diff(&[from, to], limit, ignore_space).await
 }
 
 /// Whether some folder above, or this one, has a repository. Asks nobody, so it costs nothing.

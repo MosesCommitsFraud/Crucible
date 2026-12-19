@@ -120,7 +120,7 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     }
     add_worktree(&root, &tree, "work", None).await.unwrap();
     let since = fork_point(&root, &tree, None).await.unwrap();
-    assert_eq!(changes(&tree, &since, 10_000).await.unwrap(), Changes::default());
+    assert_eq!(changes(&tree, &since, 10_000, false).await.unwrap(), Changes::default());
 
     std::fs::write(tree.join("file"), "two").unwrap();
     say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
@@ -132,7 +132,7 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
 
     let since = fork_point(&root, &tree, None).await.unwrap();
     let before = say(&tree, &["status", "--porcelain"]).await;
-    let found = changes(&tree, &since, 10_000).await.unwrap();
+    let found = changes(&tree, &since, 10_000, false).await.unwrap();
     assert!(!found.cut);
     for part in ["diff --git a/file b/file", "+two", "b/größe", "+new"] {
         assert!(found.patch.contains(part), "{part} is missing in {}", found.patch);
@@ -148,16 +148,16 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     say(&tree, &["commit", "--quiet", "--message", "long"]).await;
     let long = say(&tree, &["rev-parse", "HEAD"]).await;
     std::fs::write(tree.join("long"), lines("hundred\n")).unwrap();
-    assert!(changes(&tree, &long, 10_000).await.unwrap().patch.contains("\n 1\n"));
-    let brief = changes(&tree, &long, 500).await.unwrap();
+    assert!(changes(&tree, &long, 10_000, false).await.unwrap().patch.contains("\n 1\n"));
+    let brief = changes(&tree, &long, 500, false).await.unwrap();
     assert!(!brief.cut && brief.patch.contains("+hundred") && !brief.patch.contains("\n 1\n"));
     std::fs::remove_file(tree.join("long")).unwrap();
     say(&tree, &["reset", "--quiet", "--hard", "HEAD~1"]).await;
 
     // Too long: whole files only.
-    let short = changes(&tree, &since, found.patch.len() - 1).await.unwrap();
+    let short = changes(&tree, &since, found.patch.len() - 1, false).await.unwrap();
     assert!(short.cut && short.patch.starts_with("diff --git a/file") && !short.patch.contains("größe"));
-    assert_eq!(changes(&tree, &since, 10).await.unwrap(), Changes { patch: String::new(), cut: true });
+    assert_eq!(changes(&tree, &since, 10, false).await.unwrap(), Changes { patch: String::new(), cut: true });
 }
 
 #[tokio::test]
@@ -193,11 +193,11 @@ async fn a_checkpoint_keeps_the_files_and_touches_nothing() {
     std::fs::remove_file(root.join("new")).unwrap();
     checkpoint(root, "refs/crucible/b").await.unwrap();
     std::fs::write(root.join("file"), "four").unwrap();
-    let found = changes_between(root, "refs/crucible/a", "refs/crucible/b", 10_000).await.unwrap();
+    let found = changes_between(root, "refs/crucible/a", "refs/crucible/b", 10_000, false).await.unwrap();
     assert!(found.patch.contains("-two") && found.patch.contains("+three") && found.patch.contains("-new"));
     assert!(!found.patch.contains("four"));
     let objects = say(root, &["count-objects"]).await;
-    assert!(changes(root, "refs/crucible/b", 10_000).await.unwrap().patch.contains("+four"));
+    assert!(changes(root, "refs/crucible/b", 10_000, false).await.unwrap().patch.contains("+four"));
     assert_eq!(say(root, &["count-objects"]).await, objects);
     assert!(known(root, "refs/crucible/b").await.unwrap() && !known(root, "refs/crucible/c").await.unwrap());
 }
@@ -280,6 +280,23 @@ async fn only_the_chosen_files_go_back() {
         assert_eq!(read("other").as_deref(), Some("two"));
     }
     assert!(discard(&root.join("in"), &["other"], "refs/crucible/d").await.is_err());
+}
+
+#[tokio::test]
+async fn lines_that_differ_only_in_spaces_can_be_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    std::fs::write(root.join("file"), "  one\ntwo\n").unwrap();
+    std::fs::write(root.join("other"), "a b\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "more"]).await;
+    std::fs::write(root.join("file"), "\tone\nthree\n").unwrap();
+    std::fs::write(root.join("other"), "a  b\n").unwrap();
+    let all = changes(root, "HEAD", 10_000, false).await.unwrap().patch;
+    assert!(all.contains("+\tone") && all.contains("b/other"));
+    let found = changes(root, "HEAD", 10_000, true).await.unwrap().patch;
+    assert!(found.contains("\n \tone\n-two\n+three") && !found.contains("other"), "{found}");
 }
 
 #[tokio::test]
@@ -482,10 +499,10 @@ async fn a_worktree_starts_at_the_chosen_branch() {
         add_worktree(&root, &tree, &branch, Some(base)).await.unwrap();
         assert_eq!(std::fs::read_to_string(tree.join("file")).unwrap(), "next");
         let since = fork_point(&root, &tree, Some(base)).await.unwrap();
-        assert_eq!(changes(&tree, &since, 10_000).await.unwrap(), Changes::default());
+        assert_eq!(changes(&tree, &since, 10_000, false).await.unwrap(), Changes::default());
         // Compared with what the project is on, everything of the other branch would be the thread's.
         let since = fork_point(&root, &tree, Some("gone")).await.unwrap();
-        assert!(changes(&tree, &since, 10_000).await.unwrap().patch.contains("+next"));
+        assert!(changes(&tree, &since, 10_000, false).await.unwrap().patch.contains("+next"));
     }
     for base in ["gone", "--force", "HEAD"] {
         let tree = dir.path().join("none");

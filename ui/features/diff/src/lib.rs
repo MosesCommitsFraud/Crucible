@@ -89,6 +89,8 @@ pub struct Review {
     /// By the file and the first line of each.
     sections: HashMap<(usize, Side, u32), Place>,
     source: Source,
+    /// Lines that differ only in spaces are not shown.
+    ignore_space: bool,
     sources: MenuState,
     /// The menu with all files.
     files: MenuState,
@@ -136,8 +138,11 @@ impl Review {
         self.search();
     }
 
-    /// The section that begins in this row.
+    /// The section that begins in this row. Without the spaces, some lines of it may be missing.
     fn section(&self, row: DiffRowMeta) -> Option<&Place> {
+        if self.ignore_space {
+            return None;
+        }
         let at = |side, line: Option<u32>| self.sections.get(&(row.file, side, line?));
         at(Side::Old, row.old_line).or_else(|| at(Side::New, row.new_line))
     }
@@ -160,10 +165,10 @@ impl Review {
         ))
     }
 
-    /// For another thread, without the comments on this one. One or two columns stay as they were.
+    /// For another thread, without the comments on this one. How the user likes to look at changes stays.
     pub fn clear(&mut self) {
         let split = self.is_split();
-        *self = Self::default();
+        *self = Self { ignore_space: self.ignore_space, ..Self::default() };
         self.set_split(split);
     }
 
@@ -199,6 +204,15 @@ impl Review {
         }
     }
 
+    pub fn ignores_space(&self) -> bool {
+        self.ignore_space
+    }
+
+    /// The changes have to be loaded again after this.
+    pub fn ignore_space(&mut self, ignore: bool) {
+        self.ignore_space = ignore;
+    }
+
     pub fn is_split(&self) -> bool {
         self.diff.mode() == DiffMode::Split
     }
@@ -228,8 +242,10 @@ mod tests {
         assert_eq!(review.totals(), None);
         review.show(None);
         assert_eq!((review.source(), review.comments().len()), (Source::LastTurn, 1));
+        review.ignore_space(true);
         review.clear();
         assert_eq!(review.source(), Source::Thread);
+        assert!(review.ignores_space());
     }
 
     #[test]

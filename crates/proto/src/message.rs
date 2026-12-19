@@ -44,6 +44,9 @@ pub enum Call {
         thread: ThreadId,
         #[serde(default)]
         turn: Option<TurnId>,
+        /// Lines that differ only in spaces count as the same.
+        #[serde(default)]
+        ignore_space: bool,
     },
     /// How the files of a thread differ now from a state that was kept. Going back to it undoes this.
     ChangesSince {

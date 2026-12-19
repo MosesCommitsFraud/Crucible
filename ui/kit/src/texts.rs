@@ -279,6 +279,15 @@ texts! {
     back: "Zurück", "Back";
     appearance: "Darstellung", "Appearance";
     agents: "Agenten", "Agents";
+    agents_detail: "Die installierten Agenten und ihre Konten. Anmeldung und Modelle kommen von ihren eigenen Programmen.", "The installed agents and their accounts. Logins and models come from their own programs.";
+    check_again: "Neu prüfen", "Check again";
+    sign_in: "Anmelden", "Sign in";
+    sign_in_detail: "Das Programm des Agenten macht die Anmeldung selbst. Crucible liest hier nicht mit.", "The agent's own program signs you in. Crucible does not read along here.";
+    add_account: "Konto hinzufügen", "Add account";
+    remove_account: "Konto entfernen", "Remove account";
+    account_name: "Name des Kontos", "Name of the account";
+    account_detail: "Das neue Konto hat eigene Einstellungen und Gespräche. Du meldest es danach auf dieser Seite an.", "The new account has settings and conversations of its own. Sign in to it on this page afterwards.";
+    account_lost: "Der Ordner mit der Anmeldung, den Einstellungen und den Gesprächen dieses Kontos wird gelöscht. Archivierte Threads bleiben lesbar, lassen sich aber nicht fortsetzen.", "The folder with the login, the settings and the conversations of this account is deleted. Archived threads can still be read but not continued.";
     notices: "Mitteilungen", "Notifications";
     notice_done: "Ein Durchlauf ist fertig", "A turn is done";
     notices_ask: "Ein Agent fragt etwas oder braucht eine Freigabe", "An agent asks something or needs a permission";

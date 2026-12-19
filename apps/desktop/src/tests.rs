@@ -543,6 +543,52 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
 }
 
 #[test]
+fn another_account_is_added_signed_in_and_removed() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.command(',');
+        window.settle();
+        window.click("/Agents");
+        window.settle();
+        window.click("/scripted/more");
+        window.settle();
+        window.press(Key::Text("Work".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.accounts.len() == 2);
+        let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
+        assert!(window.shows("Work"));
+
+        // Nothing is wrong with a scripted one, so its button is not there.
+        for account in &mut window.rt.state.accounts {
+            account.problem = account.own.then(|| "not signed in".to_owned());
+        }
+        window.click("/Agents");
+        window.settle();
+        window.click(&format!("/{account}/sign-in"));
+        assert!(window.rt.state.agents.signing.is_some());
+        let said = format!("signed in to {account}");
+        window.until(|app| {
+            let pane = app.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
+            pane.is_some_and(|it| it.1.text().contains(&said))
+        });
+        window.settle();
+        window.press(Key::Enter);
+        // Its program is done then, and the login is looked at again.
+        window.until(|app| {
+            app.agents.signing.is_none()
+                && !app.agents.checking
+                && app.accounts.iter().all(|it| it.problem.is_none())
+        });
+
+        window.settle();
+        window.click(&format!("/{account}/remove"));
+        window.settle();
+        window.click("/buttons/act");
+        window.until(|app| app.accounts.len() == 1);
+    });
+}
+
+#[test]
 fn several_models_get_the_same_task() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

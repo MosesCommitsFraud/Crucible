@@ -1,0 +1,163 @@
+//! Control messages after the handshake.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{CommandId, ThreadId};
+use crate::model::{Account, Command, Conversation, Event, Overview};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClientMessage {
+    /// Repeated in the response.
+    pub id: u64,
+    #[serde(flatten)]
+    pub call: Call,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case")]
+pub enum Call {
+    /// Changes something. Safe to repeat with the same id and content.
+    Run {
+        id: CommandId,
+        body: Command,
+    },
+    /// Starts the event stream: with a snapshot, or with the events after `after` if the daemon still has
+    /// them.
+    Subscribe {
+        #[serde(default)]
+        after: Option<u64>,
+    },
+    Conversation {
+        thread: ThreadId,
+    },
+    Accounts,
+    Status,
+    Logs {
+        lines: u32,
+    },
+    Shutdown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "message", rename_all = "snake_case")]
+pub enum ServerMessage {
+    Response {
+        id: u64,
+        #[serde(flatten)]
+        result: Outcome,
+    },
+    /// Sent to subscribers in order and without gaps.
+    Event { seq: u64, event: Event },
+    /// The client fell behind and has to subscribe again.
+    Lagged,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Ok(Reply),
+    Err(Failure),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "reply", rename_all = "snake_case")]
+pub enum Reply {
+    /// The command is stored. Its effects may still be under way.
+    Accepted {
+        seq: u64,
+    },
+    /// The state as of `seq`; later events follow.
+    Snapshot {
+        seq: u64,
+        overview: Overview,
+    },
+    /// Events after the requested one follow.
+    Resumed {
+        seq: u64,
+    },
+    Conversation(Conversation),
+    Accounts {
+        accounts: Vec<Account>,
+    },
+    Status(Status),
+    Logs {
+        lines: Vec<String>,
+    },
+    ShuttingDown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub version: String,
+    pub pid: u32,
+    pub started: u64,
+    pub threads: u32,
+    pub active_turns: u32,
+    pub open_requests: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
+pub struct Failure {
+    pub kind: FailureKind,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    /// The object does not exist (any more).
+    NotFound,
+    /// Not possible in the current state.
+    Conflict,
+    NotAllowed,
+    /// The daemon does not know this call or could not read it.
+    Invalid,
+    #[serde(other)]
+    Internal,
+}
+
+impl Failure {
+    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{ItemId, TurnId};
+    use crate::model::{Item, ItemKind, Mode};
+
+    #[test]
+    fn messages_keep_their_shape_on_the_wire() {
+        let thread = ThreadId::new();
+        let message = ClientMessage { id: 4, call: Call::Conversation { thread } };
+        let json = serde_json::to_value(&message).unwrap();
+        assert_eq!(json, serde_json::json!({ "id": 4, "call": "conversation", "thread": thread }));
+        assert_eq!(serde_json::from_value::<ClientMessage>(json).unwrap(), message);
+
+        let response = ServerMessage::Response { id: 4, result: Outcome::Ok(Reply::Accepted { seq: 9 }) };
+        let json = serde_json::to_string(&response).unwrap();
+        assert_eq!(serde_json::from_str::<ServerMessage>(&json).unwrap(), response);
+    }
+
+    #[test]
+    fn an_unknown_item_is_shown_as_unsupported_and_an_unknown_mode_is_refused() {
+        let item = serde_json::json!({
+            "id": ItemId::new(), "thread": ThreadId::new(), "turn": TurnId::new(), "kind": "hologram", "size": 3
+        });
+        assert_eq!(serde_json::from_value::<Item>(item).unwrap().kind, ItemKind::Unknown);
+        assert!(serde_json::from_str::<Mode>("\"everything\"").is_err());
+    }
+
+    #[test]
+    fn records_without_newer_fields_are_read_with_defaults() {
+        let thread = serde_json::json!({
+            "id": ThreadId::new(), "title": "t", "account": "claude", "workdir": "/w", "created": 1, "updated": 1
+        });
+        let thread: crate::Thread = serde_json::from_value(thread).unwrap();
+        assert_eq!(thread.mode, Mode::Supervised);
+        assert!(thread.queue.is_empty());
+    }
+}

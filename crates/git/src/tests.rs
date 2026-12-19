@@ -68,3 +68,39 @@ async fn a_branch_in_use_and_a_folder_with_content_are_left_alone() {
         add_worktree(&root, &dir.path().join("named"), name).await.unwrap_err();
     }
 }
+
+#[tokio::test]
+async fn nothing_unsaved_is_removed_by_accident() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
+    git(&root, &["add", ".gitignore"]).await;
+    git(&root, &["commit", "--quiet", "--message", "ignore"]).await;
+
+    add_worktree(&root, &tree, "work").await.unwrap();
+    assert!(unsaved(&tree).await.unwrap().is_empty());
+    for (file, content) in [("file", "changed"), ("new one", ""), (".env", "")] {
+        std::fs::write(tree.join(file), content).unwrap();
+    }
+    let mut found = remove_worktree(&root, &tree, false).await.unwrap();
+    found.sort();
+    assert_eq!(found, [".env", "file", "new one"]);
+    assert!(tree.join(".env").exists());
+    assert!(remove_worktree(&root, &tree, true).await.unwrap().is_empty());
+    assert!(!tree.exists());
+
+    // A commit on no branch would be gone too, one on the branch stays.
+    add_worktree(&root, &tree, "work").await.unwrap();
+    git(&tree, &["commit", "--quiet", "--allow-empty", "--message", "kept"]).await;
+    assert!(unsaved(&tree).await.unwrap().is_empty());
+    git(&tree, &["checkout", "--quiet", "--detach"]).await;
+    git(&tree, &["commit", "--quiet", "--allow-empty", "--message", "lost"]).await;
+    let lost = format!("commit {}", git(&tree, &["rev-parse", "HEAD"]).await);
+    assert_eq!(remove_worktree(&root, &tree, false).await.unwrap(), [lost]);
+    assert!(tree.exists());
+    // The project's own folder is no worktree that could be removed.
+    remove_worktree(&root, &root, true).await.unwrap_err();
+    assert!(root.join("file").exists());
+}

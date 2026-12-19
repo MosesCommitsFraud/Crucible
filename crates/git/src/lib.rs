@@ -50,6 +50,42 @@ pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str) -> Res
     done(run(repository, arguments).await?)
 }
 
+/// What would be lost with this worktree: files that are not committed, also ignored ones such as `.env`, and
+/// commits that no branch has. Empty if nothing would.
+pub async fn unsaved(folder: &Path) -> Result<Vec<String>> {
+    let output = run(folder, ["status", "--porcelain=v1", "-z", "--ignored", "--no-renames"]).await?;
+    if !output.status.success() {
+        done(output)?;
+        return Ok(Vec::new());
+    }
+    let files = String::from_utf8_lossy(&output.stdout);
+    // Each entry is two letters for its state, a space and the path.
+    let mut unsaved: Vec<String> =
+        files.split('\0').filter_map(|it| it.get(3..)).map(str::to_owned).collect();
+    let lost = run(folder, ["rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags"]).await?;
+    unsaved.extend(text(&lost.stdout).lines().map(|it| format!("commit {it}")));
+    done(lost)?;
+    Ok(unsaved)
+}
+
+/// Removes a worktree and keeps its branch. Returns what is not saved, and then removes nothing unless
+/// `discard` says that it may be lost.
+pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) -> Result<Vec<String>> {
+    if !discard {
+        let unsaved = unsaved(folder).await?;
+        if !unsaved.is_empty() {
+            return Ok(unsaved);
+        }
+    }
+    let mut arguments: Vec<&OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];
+    if discard {
+        arguments.push("--force".as_ref());
+    }
+    arguments.push(folder.as_os_str());
+    done(run(repository, arguments).await?)?;
+    Ok(Vec::new())
+}
+
 /// Where a branch is checked out.
 async fn checked_out(repository: &Path, name: &str) -> Result<Option<String>> {
     let output = run(repository, ["worktree", "list", "--porcelain"]).await?;

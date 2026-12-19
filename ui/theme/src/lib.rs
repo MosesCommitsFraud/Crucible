@@ -118,6 +118,9 @@ impl Theme {
         kit.c.text_muted = p.muted.color();
         kit.c.text_weak = p.muted.color();
         kit.c.icon_muted = p.muted.color();
+        // A switch's knob has to stand out from its track, on as well as off.
+        kit.c.knob = if dark { p.text.color() } else { p.card.color() };
+        kit.c.knob_on = p.on_primary.color();
         kit.c.danger.fg = p.error.color();
         kit.c.danger.icon = p.error.color();
         kit.ty.ui = font::UI;

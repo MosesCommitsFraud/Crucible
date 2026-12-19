@@ -11,7 +11,7 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
-    ProjectId, Reason, Repository, RequestId, Span, Thread, ThreadId, ThreadState, Time, ToolClass,
+    ProjectId, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
     ToolState, TurnId,
 };
 use crucible_theme::size;
@@ -741,6 +741,14 @@ impl App {
         {
             self.run(Command::Rename { thread, title: title.text.trim().to_owned() });
         }
+    }
+
+    pub fn set_terms(&self, terms: Terms) {
+        self.run(Command::SetTerms { terms });
+    }
+
+    pub fn keep_builds(&self, project: ProjectId, keep: bool) {
+        self.run(Command::KeepBuilds { project, keep });
     }
 
     fn run(&self, command: Command) {

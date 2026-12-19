@@ -628,7 +628,13 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
 fn a_full_drive_or_a_large_project_is_pointed_out() {
     let texts = Texts::of(None);
     let mut app = App::new();
-    let project = Project { id: ProjectId::new(), name: "p".into(), root: "/p".into(), trusted: true };
+    let project = Project {
+        id: ProjectId::new(),
+        name: "p".into(),
+        root: "/p".into(),
+        trusted: true,
+        keep_builds: false,
+    };
     let folder = BuildFolder {
         path: "/p/target".into(),
         owner: "/p".into(),
@@ -676,6 +682,12 @@ fn a_build_folder_is_deleted_only_after_asking() {
         assert!(target.exists());
         window.click("/buttons/act");
         window.until(|app| app.storage.folders.as_ref().is_some_and(Vec::is_empty));
+
+        // The daemon keeps when it does that on its own.
+        let project = *window.rt.state.state.projects.keys().next().unwrap();
+        window.rt.state.keep_builds(project, true);
+        window.rt.state.set_terms(Terms { clean: 0, ..Terms::default() });
+        window.until(|app| app.state.terms.clean == 0 && app.state.projects[&project].keep_builds);
         assert!(!target.exists() && folder.path().exists());
         assert_eq!(window.rt.state.problem, None);
     });

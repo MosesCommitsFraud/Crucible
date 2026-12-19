@@ -119,6 +119,14 @@ texts! {
     warn_free: "Wenn weniger frei ist als", "When there is less space than";
     warn_builds: "Wenn ein Projekt mehr Build-Daten hat als", "When a project has more builds than";
     never: "Nie", "Never";
+    tidying: "Aufräumen", "Tidying up";
+    settle_after: "Threads ohne Aktivität erledigen nach", "Settle threads without activity after";
+    settle_detail: "Angeheftete und zurückgestellte Threads bleiben.", "Pinned and snoozed threads stay.";
+    clean_after: "Build-Ordner erledigter Worktrees löschen nach", "Delete build folders of settled worktrees after";
+    clean_detail: "Nur, wenn alle Threads darin erledigt sind. Projektordner bleiben.", "Only once all threads in it are settled. Project folders stay.";
+    forget_after: "Gesicherte Stände der Dateien löschen nach", "Delete saved states of the files after";
+    forget_detail: "Danach führt kein Weg mehr zu ihnen zurück.", "There is no way back to them after that.";
+    clean_project: "Build-Ordner von selbst löschen", "Delete build folders automatically";
     stays: "Bleibt", "Stays";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
@@ -267,6 +275,7 @@ texts! {
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
+    days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");

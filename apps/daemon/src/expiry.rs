@@ -13,14 +13,13 @@ use tokio::sync::Mutex;
 /// Where all checkpoints are, below that by thread.
 pub const PREFIX: &str = "refs/crucible/";
 
-/// How long a checkpoint is kept, in seconds.
-const KEPT: u64 = 30 * 24 * 60 * 60;
-
 /// What there is to tidy up, as of now.
 pub struct Tidying {
     /// One folder for each repository that may have checkpoints.
     folders: HashSet<PathBuf>,
     threads: HashMap<ThreadId, Rest>,
+    /// How long a checkpoint is kept, in seconds. `None` is forever.
+    kept: Option<u64>,
 }
 
 /// How much of a thread has to stay.
@@ -50,11 +49,15 @@ impl Tidying {
             };
             threads.insert(thread.id, rest);
         }
-        Self { folders, threads }
+        let kept = (state.terms.forget > 0).then(|| u64::from(state.terms.forget) * 24 * 60 * 60);
+        Self { folders, threads, kept }
     }
 
     /// `placing` is held meanwhile, so that nobody goes back to a checkpoint that is just being removed.
     pub async fn run(self, now: u64, placing: Arc<Mutex<()>>) {
+        if self.kept.is_none() {
+            return;
+        }
         for folder in &self.folders {
             if !folder.exists() || !crucible_git::in_repository(folder) {
                 continue;
@@ -91,7 +94,7 @@ impl Tidying {
                 Rest::First => first,
                 Rest::Nothing => false,
             };
-            !needed && now.saturating_sub(it.made) > KEPT
+            !needed && self.kept.is_some_and(|kept| now.saturating_sub(it.made) > kept)
         });
         old.cloned().collect()
     }
@@ -101,11 +104,13 @@ impl Tidying {
 mod tests {
     use super::*;
 
+    const KEPT: u64 = 30 * 24 * 60 * 60;
+
     #[test]
     fn only_old_checkpoints_that_nobody_needs_go() {
         let [running, active, done, unknown] = [(); 4].map(|()| ThreadId::new());
         let threads = [(running, Rest::Everything), (active, Rest::First), (done, Rest::Nothing)];
-        let tidying = Tidying { folders: HashSet::new(), threads: threads.into() };
+        let mut tidying = Tidying { folders: HashSet::new(), threads: threads.into(), kept: Some(KEPT) };
         let now = 10 * KEPT;
         let mut found = Vec::new();
         for (name, age) in [("one", 3 * KEPT), ("two", 2 * KEPT), ("three", KEPT / 2)] {
@@ -118,5 +123,7 @@ mod tests {
         let old: Vec<String> = tidying.old(&found, now).into_iter().map(|it| it.name).collect();
         let name = |thread: ThreadId, name: &str| format!("{PREFIX}{thread}/{name}/start");
         assert_eq!(old, [name(done, "one"), name(active, "two"), name(done, "two")]);
+        tidying.kept = None;
+        assert!(tidying.old(&found, now).is_empty());
     }
 }

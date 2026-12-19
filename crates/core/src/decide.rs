@@ -150,7 +150,13 @@ impl State {
                 if self.projects.contains_key(&id) || self.projects.values().any(|it| it.root == root) {
                     return Err(Failure::from(Reason::KnownProject));
                 }
-                Ok(Decision::event(Event::Project(Project { id, name, root, trusted: false })))
+                Ok(Decision::event(Event::Project(Project {
+                    id,
+                    name,
+                    root,
+                    trusted: false,
+                    keep_builds: false,
+                })))
             }
             Command::TrustProject { project, trusted } => {
                 let mut project = self.project(project)?.clone();
@@ -165,6 +171,11 @@ impl State {
                 }
                 Ok(Decision::event(Event::ProjectRemoved(project)))
             }
+            Command::KeepBuilds { project, keep } => {
+                let project = Project { keep_builds: keep, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),
             Command::CreateThread { id, project, account, workdir, branch, base, model, effort, mode } => {
                 if self.threads.contains_key(&id) {
                     return Err(conflict("this thread already exists"));

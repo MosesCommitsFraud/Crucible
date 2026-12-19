@@ -2,6 +2,11 @@ use crucible_proto::*;
 
 use crate::{Context, Decision, Effect, Ended, Input, ProviderEvent, State};
 
+const DAY: Time = 24 * 60 * 60 * 1000;
+/// What is set unless the user changes it.
+const SETTLED_AFTER: Time = 7 * DAY;
+const CLEANED_AFTER: Time = 3 * DAY;
+
 struct World {
     state: State,
     thread: ThreadId,
@@ -343,15 +348,15 @@ fn only_threads_that_nobody_needs_are_stale() {
     let stale = |prepare: &dyn Fn(&mut World)| {
         let mut world = World::new();
         prepare(&mut world);
-        world.state.stale(world.now + crate::SETTLED_AFTER) == [world.thread]
+        world.state.stale(world.now + SETTLED_AFTER) == [world.thread]
     };
     assert!(stale(&|_| {}));
     let world = World::new();
-    assert_eq!(world.state.stale(world.now + crate::SETTLED_AFTER - 10), []);
+    assert_eq!(world.state.stale(world.now + SETTLED_AFTER - 10), []);
 
     assert!(!stale(&|it| drop(it.send("go on"))));
     assert!(!stale(&|it| drop(it.run(Command::Pin { thread: it.thread, pinned: true }))));
-    let later = Some(crate::SETTLED_AFTER);
+    let later = Some(SETTLED_AFTER);
     assert!(!stale(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))));
     for state in [ThreadState::Settled, ThreadState::Archived] {
         assert!(!stale(&|it| drop(it.run(Command::SetState { thread: it.thread, state }))));
@@ -362,7 +367,7 @@ fn only_threads_that_nobody_needs_are_stale() {
 fn a_thread_that_was_brought_back_stays_for_a_while() {
     let mut world = World::new();
     let thread = world.thread;
-    world.now += crate::SETTLED_AFTER;
+    world.now += SETTLED_AFTER;
     assert_eq!(world.state.stale(world.now), [thread]);
     world.run(Command::SetState { thread, state: ThreadState::Settled });
     let updated = world.record().updated;
@@ -370,7 +375,30 @@ fn a_thread_that_was_brought_back_stays_for_a_while() {
     assert_eq!(world.state.stale(world.now), []);
     // Looking at it again is no work, so its place in the list stays.
     assert_eq!(world.record().updated, updated);
-    assert_eq!(world.state.stale(world.now + crate::SETTLED_AFTER), [thread]);
+    assert_eq!(world.state.stale(world.now + SETTLED_AFTER), [thread]);
+}
+
+#[test]
+fn the_user_decides_when_crucible_tidies_up() {
+    let mut world = World::new();
+    let thread = world.thread;
+    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0 } });
+    assert_eq!(world.state.stale(world.now + DAY), [thread]);
+    world.run(Command::SetTerms { terms: Terms { settle: 0, clean: 1, forget: 0 } });
+    assert_eq!(world.state.stale(world.now + 1000 * DAY), []);
+
+    let project = ProjectId::new();
+    world.run(Command::AddProject { id: project, name: "p".into(), root: "/p".into() });
+    world.run(Command::SetState { thread, state: ThreadState::Settled });
+    let record = world.state.threads.get_mut(&thread).unwrap();
+    (record.project, record.branch) = (Some(project), Some("work".into()));
+    let unused = |world: &World| world.state.unused_worktrees(world.now + 1000 * DAY).len();
+    assert_eq!(unused(&world), 1);
+    world.run(Command::KeepBuilds { project, keep: true });
+    assert_eq!(unused(&world), 0);
+    world.run(Command::KeepBuilds { project, keep: false });
+    world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0 } });
+    assert_eq!(unused(&world), 0);
 }
 
 #[test]
@@ -383,10 +411,10 @@ fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
     let unused = |world: &World, later: Time| world.state.unused_worktrees(world.now + later).len();
     world.run(Command::SetState { thread, state: ThreadState::Settled });
     // The folder is the user's unless the thread has a branch of its own.
-    assert_eq!(unused(&world, crate::CLEANED_AFTER), 0);
+    assert_eq!(unused(&world, CLEANED_AFTER), 0);
     record(&mut world, &|it| it.branch = Some("work".into()));
-    assert_eq!(unused(&world, crate::CLEANED_AFTER), 1);
-    assert_eq!(unused(&world, crate::CLEANED_AFTER - 10), 0);
+    assert_eq!(unused(&world, CLEANED_AFTER), 1);
+    assert_eq!(unused(&world, CLEANED_AFTER - 10), 0);
 
     // Archiving goes on counting, and bringing it back starts over.
     let settled = world.state.threads[&thread].settled;
@@ -394,7 +422,7 @@ fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
     world.run(Command::SetState { thread, state: ThreadState::Archived });
     assert_eq!(world.state.threads[&thread].settled, settled);
     world.run(Command::SetState { thread, state: ThreadState::Active });
-    assert_eq!(unused(&world, crate::CLEANED_AFTER), 0);
+    assert_eq!(unused(&world, CLEANED_AFTER), 0);
     world.now += 1000;
     world.run(Command::SetState { thread, state: ThreadState::Settled });
     assert!(world.state.threads[&thread].settled > settled);
@@ -403,7 +431,7 @@ fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
     let other =
         Thread { id: ThreadId::new(), state: ThreadState::Active, ..world.state.threads[&thread].clone() };
     world.state.threads.insert(other.id, other);
-    assert_eq!(unused(&world, 2 * crate::CLEANED_AFTER), 0);
+    assert_eq!(unused(&world, 2 * CLEANED_AFTER), 0);
 }
 
 #[test]

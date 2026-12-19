@@ -330,6 +330,7 @@ fn overview(app: &mut App) {
         name: name.into(),
         root: format!("/work/{name}"),
         trusted: true,
+        keep_builds: name == "website",
     };
     let projects = vec![project("crucible"), project("website")];
     let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {
@@ -388,7 +389,7 @@ fn overview(app: &mut App) {
     );
     app.hear(News::from(Update::Snapshot {
         seq: 0,
-        overview: Overview { projects, threads, turns, requests: Vec::new() },
+        overview: Overview { projects, threads, turns, requests: Vec::new(), terms: Terms::default() },
     }));
     let account = |id: &str, name: &str, modes: &[Mode], efforts: &[&str], models: &[&str]| Account {
         id: id.into(),

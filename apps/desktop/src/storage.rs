@@ -3,22 +3,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, working};
-use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, ThreadState, Time};
+use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, Terms, ThreadState, Time};
 use crucible_theme::font;
-use rune::{El, col, el, row, spacer, text};
-use rune_kit::Checkbox;
+use rune::{El, Tx, col, el, row, spacer, text};
+use rune_kit::{Checkbox, Switch};
 
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::overview;
 use crate::reason::said;
-use crate::settings::{Page, setting};
+use crate::settings::{self, Page, setting};
 
 /// How often to ask what the daemon has measured on its own.
 const PACE: Time = 60 * 60 * 1000;
 const GIGABYTE: u64 = 1_000_000_000;
 /// Below or above how many gigabytes the app says something. Zero is never.
 const LIMITS: [u64; 4] = [25, 50, 100, 0];
+/// After how many days something is tidied up. Zero is never.
+const SETTLE: [u32; 4] = [3, 7, 30, 0];
+const CLEAN: [u32; 4] = [1, 3, 14, 0];
+const FORGET: [u32; 4] = [7, 30, 90, 0];
 
 /// What is known about the build folders.
 #[derive(Default)]
@@ -211,7 +215,48 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         chosen(app.settings.most_builds),
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
     ));
+    page.extend(tidying(app, look));
     page
+}
+
+/// What the daemon does on its own. It knows the same for every window.
+fn tidying(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts, terms) = (&look.theme, look.texts, app.state.terms);
+    let days = |key: &str,
+                name: &str,
+                detail: &str,
+                choices: [u32; 4],
+                now: u32,
+                choose: fn(&mut App, usize, &mut Tx)| {
+        let names = choices.map(|it| if it == 0 { texts.never.into() } else { (texts.days)(it as usize) });
+        let names = names.each_ref().map(String::as_str);
+        setting(look, key, name, Some(detail), &names, choices.iter().position(|it| *it == now), choose)
+    };
+    let mut rows = vec![
+        text(texts.tidying).key("tidying").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0),
+        days("settle", texts.settle_after, texts.settle_detail, SETTLE, terms.settle, |app, choice, _| {
+            app.set_terms(Terms { settle: SETTLE[choice.min(SETTLE.len() - 1)], ..app.state.terms });
+        }),
+        days("forget", texts.forget_after, texts.forget_detail, FORGET, terms.forget, |app, choice, _| {
+            app.set_terms(Terms { forget: FORGET[choice.min(FORGET.len() - 1)], ..app.state.terms });
+        }),
+        days("clean", texts.clean_after, texts.clean_detail, CLEAN, terms.clean, |app, choice, _| {
+            app.set_terms(Terms { clean: CLEAN[choice.min(CLEAN.len() - 1)], ..app.state.terms });
+        }),
+    ];
+    let projects = app.state.projects.values().filter(|_| terms.clean > 0);
+    rows.extend(projects.map(|project| {
+        let (id, cleans) = (project.id, !project.keep_builds);
+        let switch = Switch::new(cleans)
+            .key("switch")
+            .label(format!("{}: {}", project.name, texts.clean_project))
+            .hide_label()
+            .flat()
+            .on_toggle(move |app: &mut App| app.keep_builds(id, cleans))
+            .build(&theme.kit);
+        settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)
+    }));
+    rows
 }
 
 fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {

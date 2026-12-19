@@ -3,7 +3,8 @@
 use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
 use crucible_proto::{Changes, Command, Item, ItemKind, Kept, Origin, Section, ThreadId, TurnId};
-use rune::{El, row, spacer};
+use crucible_theme::font;
+use rune::{El, row, spacer, text};
 
 use crate::app::{App, Notice};
 use crate::confirm::Confirm;
@@ -13,6 +14,8 @@ pub struct GoingBack {
     pub thread: ThreadId,
     pub to: Kept,
     pub files: Vec<Touched>,
+    /// Folders that stay as they are.
+    pub apart: Vec<String>,
 }
 
 impl App {
@@ -69,7 +72,8 @@ impl App {
         match (changes, to) {
             (Some(_), Kept::Before { turn }) if shared => self.branch_off(thread, turn),
             (Some(changes), _) => {
-                self.going_back = Some(GoingBack { thread, to, files: touched(&changes.patch) });
+                self.going_back =
+                    Some(GoingBack { thread, to, files: touched(&changes.patch), apart: changes.apart });
             }
             (None, _) => self.list.notice = Some(Notice::NotKept),
         }
@@ -133,10 +137,18 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .child(spacer())
             .children(counts(look, it.added, it.removed))
     };
-    let lines: Vec<El> =
+    let mut lines: Vec<El> =
         back.files.iter().enumerate().map(|(index, it)| line(it).key(index.to_string())).collect();
     let close = |app: &mut App| app.going_back = None;
     let nothing = lines.is_empty();
+    if !back.apart.is_empty() {
+        let said = text(texts.restore_apart).font(font::UI).color(look.theme.muted).wrap();
+        lines.push(said.key("apart").pt(if nothing { 0.0 } else { 8.0 }));
+        let name = |it: &String| {
+            row().w_full().gap(8.0).center_y().children(file_name(look, it)).key(format!("apart-{it}"))
+        };
+        lines.extend(back.apart.iter().map(name));
+    }
     Confirm {
         key: "going-back",
         title: texts.restore,

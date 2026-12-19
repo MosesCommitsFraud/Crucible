@@ -133,7 +133,7 @@ mod tests {
         let patch =
             "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1,2 +1,3 @@\n-Log log\n+b\n+LOG\n logs\n";
         let show = |review: &mut Review, patch: &str| {
-            review.show(Some(Changes { patch: patch.into(), cut: false }));
+            review.show(Some(Changes { patch: patch.into(), cut: false, ..Changes::default() }));
         };
         let mut review = Review::default();
         show(&mut review, patch);

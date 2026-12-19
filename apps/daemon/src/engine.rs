@@ -249,14 +249,23 @@ impl Engine {
         let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
         let found = place.changes(&span, ignore_space).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
+        Ok(Reply::Changes {
+            changes: found.map(|it| Changes { patch: it.patch, cut: it.cut, apart: Vec::new() }),
+        })
     }
 
     pub async fn changes_since(&self, thread: ThreadId, since: Kept) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let found = place.changes_since(&kept(thread, since)).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        Ok(Reply::Changes { changes: found.map(|it| Changes { patch: it.patch, cut: it.cut }) })
+        let changes = match found {
+            Some(it) => {
+                let apart = crucible_git::inner_repositories(&place.folder).await.map_err(refused)?;
+                Some(Changes { patch: it.patch, cut: it.cut, apart })
+            }
+            None => None,
+        };
+        Ok(Reply::Changes { changes })
     }
 
     pub async fn restore(&self, thread: ThreadId, to: Kept) -> Answered {

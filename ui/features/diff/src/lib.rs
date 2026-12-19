@@ -241,7 +241,7 @@ mod tests {
                          diff --git a/two b/two\n--- a/two\n+++ b/two\n@@ -1 +1 @@\n-a\n+b\n";
 
     fn changes(patch: &str) -> Option<Changes> {
-        Some(Changes { patch: patch.into(), cut: false })
+        Some(Changes { patch: patch.into(), cut: false, ..Changes::default() })
     }
 
     #[test]

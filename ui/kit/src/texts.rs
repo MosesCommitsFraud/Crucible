@@ -43,6 +43,7 @@ texts! {
     action_command: "Befehl", "Command";
     actions_detail: "Befehle für dieses Projekt, zum Beispiel Tests oder Start. Sie laufen in einem Terminal im Ordner des Threads. Die ersten neun startest du auch mit Cmd oder Strg und ihrer Nummer.", "Commands for this project, such as tests or start. They run in a terminal in the thread's folder. The first nine also start with Cmd or Ctrl and their number.";
     open_folder: "Ordner öffnen", "Open the folder";
+    distrust: "Vertrauen entziehen", "Stop trusting";
     remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";

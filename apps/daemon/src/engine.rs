@@ -646,6 +646,10 @@ impl Worker {
                 let _ = reply.send(self.release(thread));
             }
             Message::Place { thread, turn, reply } => {
+                if let Err(error) = self.look_at_project(thread) {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
                 let turn = turn.map(|id| AskedTurn {
                     start: checkpoint(thread, id, "start"),
                     end: checkpoint(thread, id, "end"),
@@ -765,9 +769,40 @@ impl Worker {
         {
             return Err(Failure::from(Reason::NoAccount));
         }
+        if let Command::Send { thread, .. } = &command {
+            self.look_at_project(*thread)?;
+        }
         let placed = self.place(command.clone())?;
+        let trust = match &command {
+            Command::TrustProject { project, trusted } => Some((*project, *trusted)),
+            _ => None,
+        };
         let seq = self.step(Some((id, command)), Input::Command(placed))?;
+        match trust {
+            Some((project, true)) => self.look_at(project)?,
+            Some((project, false)) => {
+                // A resting agent would still use what it found there.
+                let threads = self.state.threads.values().filter(|it| it.project == Some(project));
+                for thread in threads.map(|it| it.id).collect::<Vec<_>>() {
+                    self.close(thread);
+                }
+            }
+            None => {}
+        }
         Ok(Reply::Accepted { seq })
+    }
+
+    /// Trust was given to a folder, not to whatever may take its place later.
+    fn look_at(&mut self, project: ProjectId) -> Result<(), Failure> {
+        let root = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
+        // A folder that is not there, such as one on a drive, may come back as it was.
+        let Some(folder) = root.and_then(|it| identity(&it)) else { return Ok(()) };
+        self.step(None, Input::Folder { project, folder }).map(drop)
+    }
+
+    fn look_at_project(&mut self, thread: ThreadId) -> Result<(), Failure> {
+        let project = self.state.threads.get(&thread).and_then(|it| it.project);
+        project.map_or(Ok(()), |it| self.look_at(it))
     }
 
     /// Chooses the folder of a thread that gets its own worktree, which is made once there is work for it, or
@@ -1190,6 +1225,18 @@ struct AskedTurn {
     start: String,
     end: String,
     running: bool,
+}
+
+/// Stays the same while a folder is renamed or changed, but not if another one takes its place.
+fn identity(folder: &Path) -> Option<String> {
+    let found = std::fs::metadata(folder).ok()?;
+    #[cfg(unix)]
+    let number = std::os::unix::fs::MetadataExt::ino(&found);
+    #[cfg(not(unix))]
+    let number = 0;
+    // Numbers are used again, and not every drive knows the time.
+    let made = found.created().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
+    Some(format!("{number}-{}", made.unwrap_or_default().as_nanos()))
 }
 
 impl Place {

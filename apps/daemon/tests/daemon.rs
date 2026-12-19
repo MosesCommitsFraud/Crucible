@@ -379,6 +379,32 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
 }
 
 #[tokio::test]
+async fn trust_stays_with_the_folder_it_was_given_to() {
+    let (dir, profile) = profile();
+    let (root, away) = (dir.path().join("project"), dir.path().join("away"));
+    std::fs::create_dir(&root).unwrap();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    let send = || Command::Send {
+        thread: app.thread,
+        text: "say done".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    std::fs::rename(&root, &away).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    // Windows gives a new folder the time of the one that had its name a moment ago.
+    if cfg!(unix) {
+        let refused = soon(app.client.run(send())).await.unwrap_err();
+        assert!(format!("{refused:?}").contains("trust this project"), "{refused:?}");
+        let refused = soon(app.client.run(send())).await.unwrap_err();
+        assert!(format!("{refused:?}").contains("trust this project"), "{refused:?}");
+    }
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_worktree_that_cannot_be_made_ends_the_turn_with_the_reason() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

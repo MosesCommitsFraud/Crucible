@@ -151,6 +151,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         name: "p".into(),
         root: root.to_string_lossy().into_owned(),
         trusted: true,
+        folder: None,
         keep_builds: false,
         actions: Vec::new(),
     };

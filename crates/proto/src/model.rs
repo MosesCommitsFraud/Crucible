@@ -20,6 +20,9 @@ pub struct Project {
     pub root: String,
     #[serde(default)]
     pub trusted: bool,
+    /// Tells the trusted folder from another one that takes its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// Its build folders only go when the user deletes them.
     #[serde(default)]
     pub keep_builds: bool,

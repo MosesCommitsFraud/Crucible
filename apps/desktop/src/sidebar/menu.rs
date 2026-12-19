@@ -176,7 +176,13 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
     let Some((id, at)) = app.list.project_menu else { return layer };
     let Some(project) = app.state.projects.get(&id) else { return layer };
     let root = project.root.clone();
-    context_menu("project-menu", el(), Some(at))
+    let distrust = project.trusted.then(|| {
+        MenuItem::new(texts.distrust).key("distrust").on_select(move |app: &mut App| {
+            app.list.project_menu = None;
+            app.distrust(id);
+        })
+    });
+    let menu = context_menu("project-menu", el(), Some(at))
         .label(texts.more)
         .on_close(|app: &mut App| app.list.project_menu = None)
         .item(MenuItem::new(texts.new_thread).key("new").on_select(move |app: &mut App| {
@@ -191,7 +197,10 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.list.project_menu = None;
             app.edit_actions(id, tx);
         }))
-        .separator()
+        .separator();
+    distrust
+        .into_iter()
+        .fold(menu, |menu, it| menu.item(it))
         .item(MenuItem::new(texts.remove_project).key("remove").on_select(move |app: &mut App| {
             app.list.project_menu = None;
             app.remove_project(id);

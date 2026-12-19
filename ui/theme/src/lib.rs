@@ -26,6 +26,8 @@ pub mod size {
     pub const RAIL_BUTTON: f32 = 36.0;
     pub const HEADER: f32 = 44.0;
     pub const ROW: f32 = 30.0;
+    /// A thread in the sidebar.
+    pub const THREAD: f32 = 50.0;
     /// A step of the conversation that opens and closes.
     pub const STEP: f32 = 28.0;
     /// The header of a block, such as a change to a file.

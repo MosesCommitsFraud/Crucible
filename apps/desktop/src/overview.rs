@@ -1,0 +1,139 @@
+//! Which threads the sidebar shows, in what order and in which state.
+
+use crucible_proto::{
+    Project, ProjectId, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnState,
+};
+
+use crate::app::App;
+
+/// The one state a thread is shown with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Permission,
+    Question,
+    /// Since when the agent works.
+    Working(Time),
+    Failed,
+    /// Since when nothing happens.
+    Idle(Time),
+}
+
+impl Status {
+    pub fn waits(self) -> bool {
+        matches!(self, Self::Permission | Self::Question)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Grouping {
+    #[default]
+    Project,
+    Status,
+}
+
+/// Where a thread is listed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    Active,
+    Snoozed,
+    Settled,
+}
+
+pub fn asked(request: &Request) -> Status {
+    match request.kind {
+        RequestKind::Question { .. } => Status::Question,
+        _ => Status::Permission,
+    }
+}
+
+pub fn status(app: &App, thread: &Thread) -> Status {
+    let state = &app.state;
+    if let Some(request) = state.requests_of(thread.id).next() {
+        return asked(request);
+    }
+    match state.turns.get(&thread.id) {
+        Some(turn) if turn.state.is_active() => Status::Working(turn.started),
+        Some(Turn { state: TurnState::Failed, .. }) => Status::Failed,
+        Some(Turn { ended: Some(ended), .. }) => Status::Idle(*ended),
+        _ => Status::Idle(thread.updated),
+    }
+}
+
+/// What works or waits is never out of sight, however it was put away.
+pub fn shelf(app: &App, thread: &Thread) -> Shelf {
+    let busy = app.state.active_turn(thread.id).is_some();
+    if busy || (thread.state == ThreadState::Active && thread.snoozed_until.is_none_or(|it| it <= app.now)) {
+        Shelf::Active
+    } else if thread.state == ThreadState::Active {
+        Shelf::Snoozed
+    } else {
+        Shelf::Settled
+    }
+}
+
+/// Threads that are not archived, pinned ones first, then by their last work.
+pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
+    let all = app.state.threads.values();
+    sorted(all.filter(|it| it.state != ThreadState::Archived && shelf(app, it) == shelf_).collect())
+}
+
+pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
+    let mut threads = threads(app, Shelf::Active);
+    threads.retain(|it| it.project == Some(project));
+    threads
+}
+
+/// What needs the user, what works and what rests.
+pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
+    let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+    for thread in threads(app, Shelf::Active) {
+        let group = match status(app, thread) {
+            Status::Permission | Status::Question | Status::Failed => 0,
+            Status::Working(_) => 1,
+            Status::Idle(_) => 2,
+        };
+        groups[group].push(thread);
+    }
+    groups
+}
+
+/// Everything, also archived threads, whose title, project or branch has all of the words.
+pub fn found<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let matches = |thread: &&Thread| {
+        let project = project(app, thread).map_or("", |it| it.name.as_str());
+        let text = format!("{} {project} {}", thread.title, thread.branch.as_deref().unwrap_or_default());
+        let text = text.to_lowercase();
+        words.iter().all(|word| text.contains(word))
+    };
+    sorted(app.state.threads.values().filter(matches).collect())
+}
+
+pub fn project<'a>(app: &'a App, thread: &Thread) -> Option<&'a Project> {
+    app.state.projects.get(&thread.project?)
+}
+
+/// Everything that waits for an answer, with the thread that asks.
+pub fn waiting(app: &App) -> impl Iterator<Item = (&Request, &Thread)> {
+    app.state.requests.values().filter_map(|it| Some((it, app.state.threads.get(&it.thread)?)))
+}
+
+pub fn working(app: &App) -> impl Iterator<Item = ThreadId> {
+    app.state.threads.keys().copied().filter(|it| app.state.active_turn(*it).is_some())
+}
+
+fn sorted(mut threads: Vec<&Thread>) -> Vec<&Thread> {
+    threads.sort_by_key(|it| (!it.pinned, std::cmp::Reverse(it.updated)));
+    threads
+}
+
+/// A span of time in its largest unit, or nothing while it is too short to matter.
+pub fn span(since: Time, now: Time) -> Option<String> {
+    let seconds = now.saturating_sub(since) / 1000;
+    Some(match seconds {
+        0..60 => return None,
+        60..3600 => format!("{} min", seconds / 60),
+        3600..86_400 => format!("{} h", seconds / 3600),
+        _ => format!("{} d", seconds / 86_400),
+    })
+}

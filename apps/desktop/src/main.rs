@@ -5,6 +5,7 @@ mod composer;
 #[cfg(debug_assertions)]
 mod demo;
 mod link;
+mod overview;
 mod sidebar;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ fn window() -> Window<App> {
         fonts: fonts::FILES,
         families: fonts::FAMILIES,
         on_key: Some(on_key),
+        poll: Some(App::tick),
         #[cfg(debug_assertions)]
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)

@@ -1,6 +1,6 @@
 //! What a provider's session reports, in the same terms for every provider.
 
-use crucible_proto::{Background, ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
+use crucible_proto::{Background, Context, ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderEvent {
@@ -28,6 +28,8 @@ pub enum ProviderEvent {
     RequestClosed {
         id: RequestId,
     },
+    /// How full the model's memory of the conversation is by now.
+    Context(Context),
     TurnEnded {
         how: Ended,
         usage: Option<Usage>,

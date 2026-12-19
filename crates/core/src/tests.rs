@@ -435,6 +435,22 @@ fn an_agent_that_goes_on_by_itself_has_a_turn_of_its_own() {
 }
 
 #[test]
+fn a_running_turn_says_how_full_the_context_is() {
+    let mut world = World::new();
+    let full = |used| ProviderEvent::Context(crucible_proto::Context { used, size: Some(100) });
+    assert_eq!(world.report(full(1)), Decision::default(), "no turn runs");
+    world.send("go");
+    world.report(full(40));
+    let context = |world: &World| world.state.turns[&world.thread].usage.as_ref().and_then(|it| it.context);
+    assert_eq!(context(&world).map(|it| it.used), Some(40));
+    assert_eq!(world.report(full(40)), Decision::default(), "nothing new");
+    // Without its own end, the last one stays.
+    world.report(ProviderEvent::Exited { error: None });
+    assert_eq!(world.state.turns[&world.thread].state, TurnState::Interrupted);
+    assert_eq!(context(&world).map(|it| it.used), Some(40));
+}
+
+#[test]
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
     let tasks = vec![Background { id: "b1".into(), title: "npm run dev".into() }];

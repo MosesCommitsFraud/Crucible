@@ -451,6 +451,14 @@ impl State {
                     self.resume_if_answered(&mut decision, request);
                 }
             }
+            ProviderEvent::Context(full) => {
+                let Some(turn) = turn else { return decision };
+                let usage = turn.usage.clone().unwrap_or_default();
+                if usage.context != Some(full) {
+                    let usage = Some(Usage { context: Some(full), ..usage });
+                    decision.events.push(Event::Turn(Turn { usage, ..turn.clone() }));
+                }
+            }
             ProviderEvent::TurnEnded { how, usage } => {
                 let Some(turn) = turn else { return decision };
                 let (state, error) = outcome(turn, how);

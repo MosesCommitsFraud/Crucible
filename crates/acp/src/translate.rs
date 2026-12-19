@@ -264,7 +264,9 @@ impl Translator {
     fn update(&mut self, update: &Value, step: &mut Step) {
         if update["sessionUpdate"] == "usage_update" {
             if let Some(used) = update["used"].as_u64() {
-                self.context = Some(Context { used, size: update["size"].as_u64().filter(|it| *it > 0) });
+                let context = Context { used, size: update["size"].as_u64().filter(|it| *it > 0) };
+                self.context = Some(context);
+                step.events.push(ProviderEvent::Context(context));
             }
             if let Some(cost) =
                 update["cost"]["amount"].as_f64().filter(|_| update["cost"]["currency"] == "USD")

@@ -190,7 +190,7 @@ impl Translator {
                 let id = *self.items.entry("plan".into()).or_insert_with(ItemId::new);
                 step.events.push(ProviderEvent::Item { id, kind: items::plan(params) });
             }
-            "thread/tokenUsage/updated" => self.count(&params["tokenUsage"]),
+            "thread/tokenUsage/updated" => self.count(&params["tokenUsage"], step),
             "serverRequest/resolved" => {
                 if let Some(ask) = self.asks.remove(&params["requestId"].to_string()) {
                     step.events.push(ProviderEvent::RequestClosed { id: ask.id });
@@ -282,7 +282,7 @@ impl Translator {
         step.events.push(ProviderEvent::TurnEnded { how, usage });
     }
 
-    fn count(&mut self, report: &Value) {
+    fn count(&mut self, report: &Value, step: &mut Step) {
         let total = report["total"]["totalTokens"].as_u64().unwrap_or(0);
         if total == self.total {
             return;
@@ -295,10 +295,10 @@ impl Translator {
         self.usage.output += used("outputTokens");
         self.usage.cache_read += read;
         self.usage.cache_write += written;
-        self.usage.context = Some(Context {
-            used: used("totalTokens"),
-            size: report["modelContextWindow"].as_u64().filter(|it| *it > 0),
-        });
+        let size = report["modelContextWindow"].as_u64().filter(|it| *it > 0);
+        let context = Context { used: used("totalTokens"), size };
+        self.usage.context = Some(context);
+        step.events.push(ProviderEvent::Context(context));
     }
 
     fn request(&mut self, method: &str, line: &Value, step: &mut Step) {

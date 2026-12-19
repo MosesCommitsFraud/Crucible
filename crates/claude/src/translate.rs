@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
-    Answer, Background, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Tool,
-    ToolClass, ToolState, TurnId, Usage,
+    Answer, Background, Choice, Context, ItemId, ItemKind, Model, Question, RequestId, RequestKind, Skill,
+    Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -65,6 +65,10 @@ pub struct Translator {
     /// How much fits into which model, as the last result said.
     size: Option<(String, u64)>,
     todos: Todos,
+    /// Everything that a slash can start, by its name. Which of them are skills is said with the first turn.
+    commands: HashMap<String, Skill>,
+    /// What was reported last.
+    skills: Vec<Skill>,
     /// What the process has cost so far.
     cost: f64,
 }
@@ -146,6 +150,7 @@ impl Translator {
             }
             "control_response" if line["response"]["request_id"] == INITIALIZE => {
                 step.models = models(&line["response"]["response"]);
+                self.commands = commands(&line["response"]["response"]);
             }
             _ => {}
         }
@@ -160,6 +165,13 @@ impl Translator {
                 if native.is_some() && native != self.native {
                     self.native.clone_from(&native);
                     step.events.extend(native.map(|native| ProviderEvent::Session { native }));
+                }
+                // Other commands are for Claude's own terminal.
+                let names = line["skills"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                let skills: Vec<Skill> = names.filter_map(|name| self.commands.get(name)).cloned().collect();
+                if !skills.is_empty() && skills != self.skills {
+                    self.skills.clone_from(&skills);
+                    step.events.push(ProviderEvent::Skills(skills));
                 }
             }
             // Always the whole list of what is under way.
@@ -457,6 +469,16 @@ fn failure(line: &Value) -> String {
         .chain(errors.filter(|it| !it.starts_with("[ede_diagnostic]")))
         .find(|it| !it.is_empty())
         .map_or_else(|| format!("Claude Code stopped: {}", reason.unwrap_or("unknown reason")), str::to_owned)
+}
+
+fn commands(response: &Value) -> HashMap<String, Skill> {
+    let commands = response["commands"].as_array().into_iter().flatten();
+    let commands = commands.filter_map(|it| {
+        let name = it["name"].as_str()?.to_owned();
+        let (detail, text) = (text(&it["description"]).to_owned(), format!("/{name}"));
+        Some((name.clone(), Skill { name, detail, text }))
+    });
+    commands.collect()
 }
 
 fn models(response: &Value) -> Option<Vec<Model>> {

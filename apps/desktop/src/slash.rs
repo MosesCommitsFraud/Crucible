@@ -1,9 +1,9 @@
 //! What a slash at the start of a message offers.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{COMPACT, Command, Delivery};
+use crucible_proto::{COMPACT, Command, Delivery, ProjectId, Skill};
 use crucible_theme::{font, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
 
 use crate::app::App;
 
@@ -26,6 +26,8 @@ pub enum Offer {
     Mode,
     Worktree,
     Compact,
+    /// One of [`App::known_skills`].
+    Skill(usize),
 }
 
 impl Offer {
@@ -34,6 +36,7 @@ impl Offer {
     /// Works in every language.
     fn english(self) -> &'static str {
         match self {
+            Self::Skill(_) => "",
             Self::Model => "model",
             Self::Mode => "permissions",
             Self::Worktree => "worktree",
@@ -41,23 +44,29 @@ impl Offer {
         }
     }
 
-    fn name(self, texts: &Texts) -> &'static str {
-        match self {
+    fn name(self, app: &App, texts: &Texts) -> String {
+        let name = match self {
+            Self::Skill(index) => {
+                return app.known_skills().get(index).map_or_else(String::new, |it| it.text.clone());
+            }
             Self::Model => texts.slash_model,
             Self::Mode => texts.slash_mode,
             Self::Worktree => texts.slash_worktree,
             Self::Compact => texts.slash_compact,
-        }
+        };
+        format!("/{name}")
     }
 
-    fn detail(self, app: &App, texts: &Texts) -> &'static str {
-        match self {
+    fn detail(self, app: &App, texts: &Texts) -> String {
+        let detail = match self {
+            Self::Skill(index) => app.known_skills().get(index).map_or("", |it| it.detail.trim()),
             Self::Model => texts.slash_model_detail,
             Self::Mode => texts.slash_mode_detail,
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
             Self::Compact => texts.slash_compact_detail,
-        }
+        };
+        detail.lines().next().unwrap_or_default().to_owned()
     }
 }
 
@@ -73,8 +82,28 @@ impl App {
 
     pub fn offers(&self, texts: &Texts) -> Vec<Offer> {
         let Some(word) = self.slash_word().map(str::to_lowercase) else { return Vec::new() };
-        let fits = |it: &Offer| it.name(texts).starts_with(&word) || it.english().starts_with(&word);
-        Offer::ALL.into_iter().filter(|it| fits(it) && self.has(*it)).collect()
+        let fits =
+            |it: &Offer| it.name(self, texts)[1..].starts_with(&word) || it.english().starts_with(&word);
+        let own = Offer::ALL.into_iter().filter(|it| fits(it) && self.has(*it));
+        let skills = self.known_skills().iter().enumerate();
+        let skills = skills.filter(|(_, it)| it.name.to_lowercase().contains(&word));
+        own.chain(skills.map(|(index, _)| Offer::Skill(index))).collect()
+    }
+
+    /// What the agent of the open thread can do, or the one that a new thread would get.
+    fn skills_of(&self) -> Option<(String, Option<ProjectId>)> {
+        let project = if self.open.is_some() { self.thread()?.project } else { self.project() };
+        Some((self.account()?.id.clone(), project))
+    }
+
+    pub fn known_skills(&self) -> &[Skill] {
+        self.skills_of().and_then(|it| self.skills.get(&it)).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn look_at_skills(&self) {
+        if let (Some((account, project)), Some(link)) = (self.skills_of(), &self.link) {
+            link.skills(account, project);
+        }
     }
 
     fn has(&self, offer: Offer) -> bool {
@@ -82,6 +111,7 @@ impl App {
             Offer::Model => self.account().is_some_and(|it| !it.models.is_empty()),
             Offer::Mode => self.account().is_some(),
             Offer::Worktree => self.open.is_some_and(|it| self.can_move_thread(it)),
+            Offer::Skill(index) => index < self.known_skills().len(),
             // Without a session there is nothing to shorten.
             Offer::Compact => {
                 let rests = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
@@ -116,7 +146,14 @@ impl App {
     }
 
     fn take_offer(&mut self, offer: Offer, tx: &mut Tx) {
-        *self.draft_mut() = TextEdit::new("");
+        // The words that go with a skill are still to come.
+        let text = match offer {
+            Offer::Skill(index) => {
+                self.known_skills().get(index).map_or_else(String::new, |it| format!("{} ", it.text))
+            }
+            _ => String::new(),
+        };
+        self.draft_mut().replace_text(text);
         self.slash = Slash::default();
         match (offer, self.open) {
             (Offer::Model, _) => self.pick(tx),
@@ -126,7 +163,7 @@ impl App {
                 let (text, attachments) = (COMPACT.to_owned(), Vec::new());
                 self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
             }
-            (Offer::Worktree | Offer::Compact, None) => {}
+            (Offer::Worktree | Offer::Compact, None) | (Offer::Skill(_), _) => {}
         }
     }
 }
@@ -145,7 +182,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
     let pointed = app.slash_line().min(offers.len() - 1);
     let height = size::ROW * (offers.len() as f32).min(LINES);
     let lines = offers.into_iter().enumerate().map(|(index, offer)| {
-        let name = format!("/{}", offer.name(texts));
+        let name = offer.name(app, texts);
         let line = row()
             .key(line_key(index))
             .w_full()
@@ -159,7 +196,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .role("option")
             .label(name.clone())
             .a11y_selected(index == pointed)
-            .child(text(name).key("name").font(font::UI).color(theme.text))
+            .child(text(name).key("name").font(font::UI).color(theme.text).truncate())
             .child(
                 text(offer.detail(app, texts))
                     .key("detail")

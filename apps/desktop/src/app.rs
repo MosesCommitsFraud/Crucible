@@ -13,8 +13,8 @@ use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
     Item, ItemKind, Kept, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued, Reason,
-    Repository, Request, RequestId, RequestKind, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, TurnId, WorktreeSetup,
+    Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time,
+    ToolClass, ToolState, TurnId, WorktreeSetup,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -217,6 +217,8 @@ pub struct App {
     pub listed: Listed,
     pub picker: Option<Picker>,
     pub slash: Slash,
+    /// What agents can do, by account and project.
+    pub skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
@@ -311,6 +313,7 @@ impl App {
             making: None,
             editing: None,
             setups: HashMap::new(),
+            skills: HashMap::new(),
             declined: HashMap::new(),
             preparing: None,
             moving: None,
@@ -451,6 +454,7 @@ impl App {
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::Skills(of, skills) => _ = self.skills.insert(of, skills),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
@@ -775,6 +779,7 @@ impl App {
 
     /// Asks again each time, because branches change outside of Crucible.
     pub fn look_at_project(&self) {
+        self.look_at_skills();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),

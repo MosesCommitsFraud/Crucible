@@ -1,6 +1,6 @@
 //! What a provider's session reports, in the same terms for every provider.
 
-use crucible_proto::{Background, Context, ItemId, ItemKind, RequestId, RequestKind, TurnId, Usage};
+use crucible_proto::{Background, Context, ItemId, ItemKind, RequestId, RequestKind, Skill, TurnId, Usage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderEvent {
@@ -46,6 +46,8 @@ pub enum ProviderEvent {
     },
     /// Everything that goes on in the background now.
     Background(Vec<Background>),
+    /// All skills that can be used in the session. The daemon keeps them, they change no thread.
+    Skills(Vec<Skill>),
     /// The session's process is gone.
     Exited {
         error: Option<String>,

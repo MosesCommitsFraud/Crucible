@@ -283,3 +283,17 @@ fn images_are_sent_unless_the_agent_is_blind() {
     read(&mut agent, json!({ "id": INITIALIZE, "result": { "agentCapabilities": { "loadSession": true } } }));
     assert!(agent.blind);
 }
+
+#[test]
+fn commands_are_known_before_the_first_message() {
+    let mut agent = Translator::new(spec());
+    hello(&mut agent);
+    session(&mut agent);
+    let commands = json!([{ "name": "compact", "description": "Compact" }, { "name": "notes", "description": "Writes" }]);
+    let events = update(
+        &mut agent,
+        json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands }),
+    );
+    let skill = Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into() };
+    assert_eq!(events, [ProviderEvent::Skills(vec![skill])]);
+}

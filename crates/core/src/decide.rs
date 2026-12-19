@@ -581,6 +581,7 @@ impl State {
                 let (state, error) = outcome(turn, how);
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
+            ProviderEvent::Skills(_) => {}
             ProviderEvent::Background(background) => {
                 if thread.background != background {
                     decision.events.push(Event::Thread(Thread { background, ..thread.clone() }));

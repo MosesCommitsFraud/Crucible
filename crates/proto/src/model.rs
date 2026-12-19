@@ -62,6 +62,16 @@ pub struct FoundSetup {
     pub setup: WorktreeSetup,
 }
 
+/// Instructions that an agent has ready for a kind of task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skill {
+    pub name: String,
+    #[serde(default)]
+    pub detail: String,
+    /// What a message begins with to use it.
+    pub text: String,
+}
+
 /// The message that asks an agent to sum up the conversation so far, which frees most of its context.
 pub const COMPACT: &str = "/compact";
 

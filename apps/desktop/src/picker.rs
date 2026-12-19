@@ -54,6 +54,7 @@ impl App {
         if let Some(account) = self.account() {
             self.configure(with_model(self.setup(), account, model));
         }
+        self.look_at_skills();
     }
 
     /// Whether other models can get the same task. They would be in each other's way in one folder.

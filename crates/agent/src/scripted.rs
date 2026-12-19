@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use crucible_proto::{
-    Account, Answer, Background, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Tool,
+    Account, Answer, Background, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Skill, Tool,
     ToolClass, ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
@@ -218,6 +218,10 @@ impl Actor {
                 "background" => {
                     self.background.push(Background { id: ItemId::new().to_string(), title: rest.into() });
                     self.emit(ProviderEvent::Background(self.background.clone())).await;
+                }
+                "skill" => {
+                    let skill = Skill { name: rest.into(), detail: String::new(), text: format!("/{rest}") };
+                    self.emit(ProviderEvent::Skills(vec![skill])).await;
                 }
                 "ignore" => self.ignores_stops = true,
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),

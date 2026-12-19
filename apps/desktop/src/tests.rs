@@ -2794,6 +2794,18 @@ fn a_slash_offers_commands() {
 }
 
 #[test]
+fn a_skill_goes_into_the_message() {
+    let mut window = Window::new(|app| *app = scene("slash"));
+    let written = |window: &Window| window.rt.state.draft().text.clone();
+    window.click("/line/text/input");
+    window.press(Key::Text("review".into()));
+    window.press(Key::Enter);
+    assert_eq!(written(&window), "/code-review ");
+    window.press(Key::Text("main".into()));
+    assert_eq!(written(&window), "/code-review main");
+}
+
+#[test]
 fn the_next_message_is_written_without_a_click() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

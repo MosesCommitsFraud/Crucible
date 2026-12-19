@@ -176,7 +176,8 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
     let Some((id, at)) = app.list.project_menu else { return layer };
     let Some(project) = app.state.projects.get(&id) else { return layer };
     let root = project.root.clone();
-    let distrust = project.trusted.then(|| {
+    let trusted = project.trusted;
+    let distrust = trusted.then(|| {
         MenuItem::new(texts.distrust).key("distrust").on_select(move |app: &mut App| {
             app.list.project_menu = None;
             app.distrust(id);
@@ -193,14 +194,21 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.list.project_menu = None;
             let _ = tx.open_path(&root);
         }))
-        .item(MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(move |app: &mut App, tx| {
+        .item(MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(
+            move |app: &mut App, tx| {
+                app.list.project_menu = None;
+                app.edit_actions(id, tx);
+            },
+        ));
+    let setup = trusted.then(|| {
+        MenuItem::new(texts.worktree_setup).key("edit-setup").on_select_tx(move |app: &mut App, tx| {
             app.list.project_menu = None;
-            app.edit_actions(id, tx);
-        }))
-        .separator();
+            app.edit_setup(id, tx);
+        })
+    });
     distrust
         .into_iter()
-        .fold(menu, |menu, it| menu.item(it))
+        .fold(setup.into_iter().fold(menu, |menu, it| menu.item(it)).separator(), |menu, it| menu.item(it))
         .item(MenuItem::new(texts.remove_project).key("remove").on_select(move |app: &mut App| {
             app.list.project_menu = None;
             app.remove_project(id);

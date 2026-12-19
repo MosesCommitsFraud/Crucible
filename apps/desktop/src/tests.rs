@@ -378,8 +378,10 @@ fn every_scene_fits_the_smallest_window() {
         for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
             for element in elements.iter().filter(|it| it.path.ends_with(key)) {
                 let [x, y, width, height] = element.rect;
+                // The page of a project scrolls.
+                let low = y + height > 480.5 && !element.path.contains("/project/");
                 assert!(
-                    x >= 0.0 && y >= 0.0 && x + width <= 720.5 && y + height <= 480.5,
+                    x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
                     "{name}: {key} reaches out of the window: {:?}",
                     element.rect
                 );
@@ -2279,6 +2281,67 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.act(1);
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
+    });
+}
+
+#[test]
+fn new_worktrees_are_set_up_only_as_agreed() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(root.join(".gitignore"), "ready\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+        std::fs::create_dir(root.join(".crucible")).unwrap();
+        let file = root.join(".crucible/worktree.json");
+        std::fs::write(&file, r#"{ "setup": "echo x>ready" }"#).unwrap();
+
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| !app.setups.is_empty() && app.repository().is_some());
+        assert!(window.rt.state.undecided().is_none(), "nothing is set up in the project's own folder");
+        window.rt.state.apart = true;
+        *window.rt.state.draft_mut() = TextEdit::new("say done");
+        window.press(Key::Escape);
+        assert!(!window.rt.state.can_send());
+        window.click("/setup-yes");
+        window.until(|app| app.undecided().is_none() && app.can_send());
+        window.rt.state.send();
+        let finished = |app: &App, count: usize| {
+            app.state.turns.values().filter(|it| it.state == TurnState::Finished).count() == count
+        };
+        window.until(|app| finished(app, 1));
+        let tree = |app: &App| std::path::PathBuf::from(&app.thread().unwrap().workdir);
+        assert!(tree(&window.rt.state).join("ready").exists());
+
+        // What the user writes here needs no question, and when it fails there is a way on.
+        let project = window.rt.state.thread().unwrap().project.unwrap();
+        window.click(&format!("/{project}/heading/more"));
+        window.settle();
+        window.click("/edit-setup");
+        window.settle();
+        window.rt.state.preparing.as_mut().unwrap().set("exit 3");
+        window.click("/buttons/act");
+        window.until(|app| {
+            app.state.projects[&project].setup.as_ref().is_some_and(|it| it.setup == "exit 3")
+                && app.setups[&project].setup == app.state.projects[&project].setup
+        });
+        assert!(std::fs::read_to_string(&file).unwrap().contains("exit 3"));
+        window.new_thread();
+        window.rt.state.apart = true;
+        window.send("say done");
+        // Only the last turn of a thread is known without its conversation.
+        let failed = |app: &App| {
+            let failed = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.state == ToolState::Failed);
+            if app.chat.working() { 0 } else { app.chat.items().iter().filter(failed).count() }
+        };
+        window.until(|app| failed(app) == 1 && app.thread().is_some());
+        window.settle();
+        window.click("/ways/again");
+        window.until(|app| failed(app) == 2);
+        window.settle();
+        window.click("/ways/without");
+        window.until(|app| finished(app, 2));
     });
 }
 

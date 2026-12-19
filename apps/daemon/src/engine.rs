@@ -478,7 +478,9 @@ impl Engine {
 
     pub async fn worktree_setup(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        setup::read(&root).map(|setup| Reply::WorktreeSetup { setup }).map_err(refused)
+        let setup = setup::read(&root).map_err(refused)?;
+        let found = if setup.is_none() { setup::find(&root) } else { None };
+        Ok(Reply::WorktreeSetup { setup, found })
     }
 
     pub async fn save_worktree_setup(&self, project: ProjectId, setup: WorktreeSetup) -> Answered {

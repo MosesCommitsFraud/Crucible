@@ -9,12 +9,13 @@ use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
     Kept, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said, Section, Span,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
 use crate::attach::plain;
 use crate::overview::Only;
+use crate::preparing::Known;
 use crate::reason::own;
 use crate::worktree::Tree;
 
@@ -24,6 +25,8 @@ pub enum News {
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
     Repository(ProjectId, Option<Repository>),
+    /// How the project wants new worktrees made ready.
+    Setup(ProjectId, Known),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
@@ -92,6 +95,10 @@ enum Wish {
     Open(ThreadId),
     Accounts(Call),
     Repository(ProjectId),
+    Setup(ProjectId),
+    SaveSetup(ProjectId, WorktreeSetup),
+    /// Makes the thread's worktree usable as it is, and then runs this.
+    SkipSetup(ThreadId, Command),
     Changes(ThreadId, Span, bool),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
@@ -176,6 +183,19 @@ impl Link {
 
     pub fn repository(&self, project: ProjectId) {
         self.wish(Wish::Repository(project));
+    }
+
+    /// Answered with [`News::Setup`].
+    pub fn setup(&self, project: ProjectId) {
+        self.wish(Wish::Setup(project));
+    }
+
+    pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
+        self.wish(Wish::SaveSetup(project, setup));
+    }
+
+    pub fn skip_setup(&self, thread: ThreadId, then: Command) {
+        self.wish(Wish::SkipSetup(thread, then));
     }
 
     pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) {
@@ -561,6 +581,28 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         }
                     });
                 }
+                Some(Wish::Setup(project)) => {
+                    ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
+                }
+                Some(Wish::SaveSetup(project, wanted)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::SaveWorktreeSetup { project, setup: wanted };
+                        match client.call(call).await {
+                            Ok(_) => ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it)),
+                            Err(error) => report(News::Problem(error.into())),
+                        }
+                    });
+                }
+                Some(Wish::SkipSetup(thread, then)) => {
+                    let (client, report, commands) = (client.clone(), report.clone(), commands.clone());
+                    tokio::spawn(async move {
+                        match client.call(Call::SkipSetup { thread }).await {
+                            Ok(_) => drop(commands.send(then)),
+                            Err(error) => report(News::Problem(error.into())),
+                        }
+                    });
+                }
                 Some(Wish::Changes(thread, span, ignore_space)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -630,6 +672,13 @@ async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure>
 fn asked_again(call: &Call) -> bool {
     use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown};
     matches!(call, Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown)
+}
+
+fn setup(project: ProjectId, reply: Reply) -> Option<News> {
+    match reply {
+        Reply::WorktreeSetup { setup, found } => Some(News::Setup(project, Known { setup, found })),
+        _ => None,
+    }
 }
 
 fn ask(

@@ -9,6 +9,10 @@ use rune_kit::{Menu, MenuItem};
 
 use crate::{Found, Review, Source, comments, find};
 
+/// A repository without a server has never pushed anything. Nobody looks for an old commit in a menu.
+const MOST_COMMITS: usize = 20;
+const WIDEST_MENU: f32 = 420.0;
+
 /// As high as a line of code.
 const LINE: f32 = font::CODE.line_height;
 
@@ -89,8 +93,9 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         Found::Nothing => return pane.child(note(texts.changes_loading)),
         Found::NoRepository => {
             let reason = match review.source() {
-                Source::Thread => texts.no_repository,
+                Source::Thread | Source::Uncommitted => texts.no_repository,
                 Source::LastTurn => texts.turn_not_kept,
+                Source::Commit(_) => texts.commit_gone,
             };
             return pane.child(note(reason)).children(comments);
         }
@@ -230,27 +235,39 @@ fn trigger(look: &Look) -> El {
 /// Which changes these are, and the menu to see others.
 fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let name = |source| match source {
-        Source::Thread => texts.changes_all,
-        Source::LastTurn => texts.changes_turn,
+    let name = |source: &Source| match source {
+        Source::Thread => texts.changes_all.to_owned(),
+        Source::LastTurn => texts.changes_turn.to_owned(),
+        Source::Uncommitted => texts.changes_uncommitted.to_owned(),
+        Source::Commit(commit) => commit.title.clone(),
     };
     let trigger = trigger(look)
-        .child(text(name(review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+        .child(text(name(&review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
     let ignore = review.ignore_space;
-    let item = |source, key: &str| {
-        MenuItem::new(name(source))
+    let item = |source: Source, key: &str| {
+        MenuItem::new(name(&source))
             .key(key)
             .radio(review.source == source)
-            .on_select(move |state: &mut S| (access.choose)(state, source))
+            .on_select(move |state: &mut S| (access.choose)(state, source.clone()))
     };
-    Menu::new("sources")
+    let menu = Menu::new("sources")
         .label(texts.changes_source)
         .trigger(trigger)
         .open_state(&review.sources, move |state: &mut S| &mut (access.write)(state).sources)
+        .max_width(WIDEST_MENU)
         .item(item(Source::Thread, "thread"))
         .item(item(Source::LastTurn, "turn"))
-        .separator()
+        .item(item(Source::Uncommitted, "uncommitted"));
+    let menu = match review.commits.as_slice() {
+        [] => menu,
+        commits => {
+            commits.iter().take(MOST_COMMITS).fold(menu.separator().group_label(texts.commits), |menu, it| {
+                menu.item(item(Source::Commit(it.clone()), &it.id))
+            })
+        }
+    };
+    menu.separator()
         .item(
             MenuItem::new(texts.hide_space)
                 .key("space")

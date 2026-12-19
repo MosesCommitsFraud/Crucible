@@ -11,8 +11,8 @@ use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
-    ProjectId, Reason, Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState,
-    TurnId,
+    ProjectId, Reason, Repository, RequestId, Span, Thread, ThreadId, ThreadState, Time, ToolClass,
+    ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -47,8 +47,7 @@ struct Loading {
 /// The changes of a thread were asked for. If something changes before they arrive, they are old already.
 struct Looking {
     thread: ThreadId,
-    /// Only this turn.
-    turn: Option<TurnId>,
+    span: Span,
     ignore_space: bool,
     again: bool,
 }
@@ -341,7 +340,7 @@ impl App {
         match event {
             Event::Turn(turn) => {
                 // With a new turn, the last one is another.
-                let begins = self.review.source() == Source::LastTurn;
+                let begins = self.review.source() == &Source::LastTurn;
                 Some(turn.thread) == self.open && (begins || !turn.state.is_active())
             }
             Event::Item(item) if Some(item.thread) == self.open => match &item.kind {
@@ -358,18 +357,25 @@ impl App {
         }
     }
 
+    /// Which changes the user wants to see. `None` for the last turn if there was none.
+    fn span(&self, thread: ThreadId) -> Option<Span> {
+        Some(match self.review.source() {
+            Source::Thread => Span::All,
+            Source::LastTurn => Span::Turn { turn: self.state.turns.get(&thread)?.id },
+            Source::Uncommitted => Span::Uncommitted,
+            Source::Commit(commit) => Span::Commit { id: commit.id.clone() },
+        })
+    }
+
     pub fn look_at_changes(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
-        let turn = match self.review.source() {
-            Source::Thread => None,
-            Source::LastTurn => self.state.turns.get(&thread).map(|it| it.id),
-        };
+        let Some(span) = self.span(thread) else { return self.review.show(None) };
         match &mut self.looking {
             Some(looking) if looking.thread == thread => looking.again = true,
             _ => {
                 let ignore_space = self.review.ignores_space();
-                self.looking = Some(Looking { thread, turn, ignore_space, again: false });
-                link.changes(thread, turn, ignore_space);
+                self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
+                link.changes(thread, span, ignore_space);
                 if self.reviewing {
                     link.outgoing(thread);
                 }
@@ -380,15 +386,15 @@ impl App {
     fn changed(&mut self, thread: ThreadId, changes: Result<Option<Changes>, Failure>) {
         let Some(looking) = self.looking.take_if(|it| it.thread == thread) else { return };
         if self.open == Some(thread) {
-            let asked = self.review.source() == Source::LastTurn;
+            // The user may want to see something else meanwhile.
+            let wanted = self.span(thread).as_ref() == Some(&looking.span)
+                && looking.ignore_space == self.review.ignores_space();
             match changes {
-                // The user wants to see something else meanwhile.
-                Ok(_) if looking.turn.is_some() != asked => {}
-                Ok(_) if looking.ignore_space != self.review.ignores_space() => {}
+                Ok(_) if !wanted => {}
                 Ok(changes) => self.review.show(changes),
                 Err(problem) => self.problem = Some(problem),
             }
-            if looking.again {
+            if looking.again || !wanted {
                 self.look_at_changes();
             }
         }

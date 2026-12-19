@@ -721,6 +721,20 @@ fn work_is_committed_and_pushed_from_the_window() {
         });
         let there = git(server.path(), &["log", "-1", "--format=%an: %s", "main"]);
         assert_eq!(there.trim(), format!("Test: {wanted}"));
+
+        // A commit can be looked at by itself, and so can what follows it. Nothing goes back from there.
+        std::fs::write(folder.path().join("idea"), "one\ntwo\nthree\n").unwrap();
+        git(folder.path(), &["commit", "--quiet", "--all", "--message", "more"]);
+        std::fs::write(folder.path().join("idea"), "one\ntwo\n").unwrap();
+        window.rt.state.look_at_changes();
+        window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.commits.len() == 1));
+        assert!(window.rt.state.can_discard());
+        let commit = window.rt.state.leaving.as_ref().unwrap().found.commits[0].clone();
+        window.rt.state.choose_changes(Source::Commit(commit));
+        window.until(|app| app.review.totals() == Some((2, 0)));
+        assert!(!window.rt.state.can_discard());
+        window.rt.state.choose_changes(Source::Uncommitted);
+        window.until(|app| app.review.totals() == Some((0, 1)));
         assert_eq!(window.rt.state.problem, None);
     });
 }

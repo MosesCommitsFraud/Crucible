@@ -300,6 +300,26 @@ async fn lines_that_differ_only_in_spaces_can_be_left_out() {
 }
 
 #[tokio::test]
+async fn a_single_commit_has_its_own_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    std::fs::write(root.join("second"), "two\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "second"]).await;
+    std::fs::write(root.join("third"), "three\n").unwrap();
+    let id = async |name: &str| text(&run(root, ["rev-parse", name]).await.unwrap().stdout);
+    let of = async |id: &str| changes_of(root, id, 10_000, false).await.unwrap();
+    let found = of(&id("HEAD").await).await.unwrap().patch;
+    assert!(found.contains("+two") && !found.contains("three"), "{found}");
+    let first = id("HEAD~1").await;
+    assert!(of(&first).await.is_some_and(|it| !it.cut));
+    for other in ["", "HEAD", "--output=x", &"0".repeat(40)] {
+        assert_eq!(of(other).await, None, "{other}");
+    }
+}
+
+#[tokio::test]
 async fn one_section_goes_back_and_the_others_stay() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

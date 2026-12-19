@@ -273,6 +273,30 @@ pub async fn changes_between(
     Scratch::new(folder).await?.diff(&[from, to], limit, ignore_space).await
 }
 
+/// What one commit changed, compared to the one before it. `None` if there is no such commit.
+pub async fn changes_of(
+    folder: &Path,
+    commit: &str,
+    limit: usize,
+    ignore_space: bool,
+) -> Result<Option<Changes>> {
+    // Git also understands names and options here, but only an id is meant.
+    if commit.is_empty() || !commit.bytes().all(|it| it.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    let find = async |name: String| -> Result<Option<String>> {
+        let found = run(folder, ["rev-parse", "--verify", "--quiet", &name]).await?;
+        Ok(found.status.success().then(|| text(&found.stdout)))
+    };
+    let Some(own) = find(format!("{commit}^{{commit}}")).await? else { return Ok(None) };
+    let before = match find(format!("{own}^1")).await? {
+        Some(before) => before,
+        // The very first commit follows on nothing, which Git knows as the empty tree.
+        None => text(&run(folder, ["hash-object", "-t", "tree", "--stdin"]).await?.stdout),
+    };
+    changes_between(folder, &before, &own, limit, ignore_space).await.map(Some)
+}
+
 /// Whether some folder above, or this one, has a repository. Asks nobody, so it costs nothing.
 pub fn in_repository(folder: &Path) -> bool {
     folder.ancestors().any(|it| it.join(".git").exists())

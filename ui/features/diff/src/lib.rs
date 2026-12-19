@@ -7,7 +7,7 @@ mod view;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use crucible_proto::{Changes, Section};
+use crucible_proto::{Changes, Commit, Section};
 use rune::TextEdit;
 use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
@@ -47,13 +47,16 @@ pub fn touched(patch: &str) -> Vec<Touched> {
 }
 
 /// Which changes are shown.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Source {
     /// Everything the thread changed.
     #[default]
     Thread,
     /// Only what happened during its last turn.
     LastTurn,
+    /// What differs from the last commit.
+    Uncommitted,
+    Commit(Commit),
 }
 
 /// Where a section is within its file: the hunk, and the lines in it.
@@ -89,6 +92,8 @@ pub struct Review {
     /// By the file and the first line of each.
     sections: HashMap<(usize, Side, u32), Place>,
     source: Source,
+    /// Those that can be chosen, the newest first.
+    commits: Vec<Commit>,
     /// Lines that differ only in spaces are not shown.
     ignore_space: bool,
     sources: MenuState,
@@ -104,9 +109,10 @@ impl Review {
     /// `None` if the folder is in no Git repository, or if the turn's beginning was not kept. Files that the user closed stay closed.
     pub fn show(&mut self, changes: Option<Changes>) {
         let Some(changes) = changes else {
-            let (comments, source) = (self.comments(), self.source);
+            let (comments, source) = (self.comments(), self.source.clone());
+            let commits = std::mem::take(&mut self.commits);
             self.clear();
-            self.source = source;
+            (self.source, self.commits) = (source, commits);
             self.set_comments(comments);
             self.found = Found::NoRepository;
             return;
@@ -180,8 +186,13 @@ impl Review {
         })
     }
 
-    pub fn source(&self) -> Source {
-        self.source
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    /// The commits to choose from. One that is shown stays, even if it is no longer among them.
+    pub fn offer(&mut self, commits: &[Commit]) {
+        self.commits = commits.to_vec();
     }
 
     /// Opens the menu to choose another.
@@ -241,10 +252,10 @@ mod tests {
         review.set_source(Source::LastTurn);
         assert_eq!(review.totals(), None);
         review.show(None);
-        assert_eq!((review.source(), review.comments().len()), (Source::LastTurn, 1));
+        assert_eq!((review.source(), review.comments().len()), (&Source::LastTurn, 1));
         review.ignore_space(true);
         review.clear();
-        assert_eq!(review.source(), Source::Thread);
+        assert_eq!(review.source(), &Source::Thread);
         assert!(review.ignores_space());
     }
 

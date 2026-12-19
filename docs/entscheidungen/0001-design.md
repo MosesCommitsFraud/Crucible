@@ -297,10 +297,10 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 
 ## Auswirkungen auf den Plan
 
-Der [Plan](../plan.md) ist noch nicht angepasst. Diese Stellen sind überholt:
+Der [Plan](../plan.md) ist angepasst. Geändert wurde:
 
 - Abschnitt 8, „Farbe“: Das warme Rot für Hauptaktion und laufende Arbeit entfällt.
 - Abschnitt 8, „ohne Texturen und Effekte“: Das Glas am Rahmen ist die Ausnahme.
 - Abschnitt 8, „feste Seitenleiste“: Sie lässt sich zur Symbolleiste einklappen.
 - Abschnitt 14, Punkt 4 „Farben der Oberfläche“: entschieden.
-- Themes und Theme-Editor kommen zum Umfang von 1.0 hinzu.
+- Themes und Theme-Editor gehören zum Umfang von 1.0.

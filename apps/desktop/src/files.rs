@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crucible_files::{Access, browser};
+use crucible_files::{Access, Quote, browser};
 use crucible_kit::{Link, Look, Place};
 use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
@@ -22,6 +22,10 @@ const FILES: Access<App> = Access {
         if let Some(path) = app.opened_file() {
             let _ = tx.reveal_path(path);
         }
+    },
+    quote: |app, Quote { path, lines: (first, last), text }, tx| {
+        let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };
+        app.quote(&format!("`{path}:{lines}`\n"), &text, tx);
     },
     said,
 };

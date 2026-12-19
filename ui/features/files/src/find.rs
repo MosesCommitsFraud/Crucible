@@ -1,6 +1,6 @@
 //! Looks for words in the open file.
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use crucible_kit::Look;
 use rune::{El, TextEdit, TextHighlight, Tx};
@@ -40,6 +40,15 @@ impl Browser {
             self.typed(tx);
         }
         tx.focus_when_shown(FIELD, true);
+    }
+
+    /// As if the user had marked these lines of the open file.
+    pub fn mark(&mut self, lines: RangeInclusive<usize>) {
+        let Some(page) = self.page_mut() else { return };
+        let mut ends = page.edit.text.match_indices('\n').map(|it| it.0);
+        let start = lines.start().checked_sub(2).and_then(|it| ends.nth(it)).map_or(0, |it| it + 1);
+        let end = ends.nth(lines.end() - lines.start()).unwrap_or(page.edit.text.len());
+        page.edit.set_selection(start, end);
     }
 
     /// As if the user had typed this.

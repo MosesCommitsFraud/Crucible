@@ -31,6 +31,15 @@ pub struct Save {
     pub version: String,
 }
 
+/// A part of a file that the user wants to say something about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    pub path: String,
+    /// The first and the last one, counted from 1.
+    pub lines: (usize, usize),
+    pub text: String,
+}
+
 /// The files of the open thread and what the user did with them.
 #[derive(Default)]
 pub struct Browser {
@@ -130,6 +139,23 @@ impl Browser {
 
     fn page_mut(&mut self) -> Option<&mut Text> {
         self.texts.get_mut(self.open.as_ref()?)
+    }
+
+    /// What is marked in the open file.
+    fn quote(&self) -> Option<Quote> {
+        let (path, page) = (self.open.as_ref()?, self.page()?);
+        let marked = page.edit.selected();
+        // Whoever marks whole lines does not mean the one after them.
+        let text = marked.trim_end();
+        if text.trim().is_empty() {
+            return None;
+        }
+        let breaks = |it: &str| it.matches('\n').count();
+        let blank = &text[..text.len() - text.trim_start().len()];
+        let start = page.edit.anchor.min(page.edit.focus);
+        let first = 1 + breaks(&page.edit.text[..start]) + breaks(blank);
+        let text = &text[blank.rfind('\n').map_or(0, |it| it + 1)..];
+        Some(Quote { path: path.clone(), lines: (first, first + breaks(text)), text: text.to_owned() })
     }
 
     /// The path of the open file.
@@ -301,6 +327,20 @@ mod tests {
         browser.open("a", None, &mut Tx::default());
         browser.read("a", text(words, "1"));
         browser
+    }
+
+    #[test]
+    fn a_quote_knows_its_lines() {
+        let mut browser = opened("one\n\n  two\nthree\n\nfour");
+        let mut quote = |anchor, focus| {
+            browser.page_mut().unwrap().edit.set_selection(anchor, focus);
+            browser.quote().map(|it| (it.lines, it.text))
+        };
+        assert_eq!(quote(1, 2), Some(((1, 1), "n".to_owned())));
+        // From either side, and without the empty lines around it.
+        assert_eq!(quote(17, 3), Some(((3, 4), "  two\nthree".to_owned())));
+        assert_eq!(quote(2, 2), None);
+        assert_eq!(quote(3, 5), None);
     }
 
     fn shown(browser: &Browser) -> &str {

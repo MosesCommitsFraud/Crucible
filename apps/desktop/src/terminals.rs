@@ -16,7 +16,7 @@ const ROOM: (u16, u16) = (80, 24);
 const TERMINAL: crucible_terminal::Access<App> = crucible_terminal::Access {
     read: |app| app.pane.as_ref().map(|it| &it.1),
     write: |app| app.pane.as_mut().map(|it| &mut it.1),
-    quote: App::quote,
+    quote: |app, words, tx| app.quote("", &words, tx),
     follow: App::follow_link,
 };
 
@@ -111,17 +111,18 @@ impl App {
         true
     }
 
-    /// Puts something from a terminal into the message that is being written.
-    fn quote(&mut self, words: String, tx: &mut Tx) {
+    /// Puts something from a terminal or a file into the message that is being written, after this heading.
+    pub fn quote(&mut self, heading: &str, words: &str, tx: &mut Tx) {
         let draft = self.draft().text.clone();
         let before =
             if draft.trim().is_empty() { String::new() } else { format!("{}\n\n", draft.trim_end()) };
         // Longer than any fence in it.
         let longest = words.split(|it| it != '`').map(str::len).max().unwrap_or_default();
         let fence = "`".repeat(longest.max(2) + 1);
-        let all = format!("{before}{fence}\n{}\n{fence}\n\n", words.trim_end());
+        let all = format!("{before}{heading}{fence}\n{}\n{fence}\n\n", words.trim_end());
         *self.draft_mut() = rune::TextEdit::new(all);
-        tx.focus_when_shown("input", false);
+        // Other fields have the same key.
+        tx.focus_when_shown_in("composer", "input", false);
     }
 }
 

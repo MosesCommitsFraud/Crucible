@@ -7,7 +7,7 @@ use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
 
-use crate::{Browser, CODE, Other, Text, contents, find};
+use crate::{Browser, CODE, Other, Quote, Text, contents, find};
 
 /// With this much room the tree stays beside the file.
 pub(crate) const BOTH_FROM: f32 = 640.0;
@@ -28,6 +28,8 @@ pub struct Access<S> {
     pub open_with: fn(&mut S, Option<usize>, &mut Tx),
     /// Shows the file in its folder.
     pub reveal: fn(&mut S, &mut Tx),
+    /// Puts a part of the file into the message that is being written.
+    pub quote: fn(&mut S, Quote, &mut Tx),
     /// Says in the language of the app why a file cannot be read.
     pub said: fn(&crucible_proto::Failure, &'static crucible_kit::Texts) -> String,
 }
@@ -170,6 +172,13 @@ fn bar<S: 'static>(
         let ready = it.saved.is_some() && it.saving.is_none();
         button(look, texts.save, true, ready, move |state: &mut S| (access.save)(state)).key("save")
     });
+    let quote = browser.quote().map(|quote| {
+        button(look, texts.to_the_agent, false, true, move |state: &mut S, tx: &mut Tx| {
+            (access.quote)(state, quote.clone(), tx);
+        })
+        .key("quote")
+        .border(1.0, theme.line)
+    });
     let menu = Menu::new("open-in")
         .label(texts.open_in)
         .trigger(icon_button(look, &icons::EXTERNAL_LINK, texts.open_in))
@@ -203,6 +212,7 @@ fn bar<S: 'static>(
         .children(back)
         .children(file_name(look, path))
         .child(spacer())
+        .children(quote)
         .children(save)
         .child(menu)
 }

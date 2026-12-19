@@ -43,6 +43,8 @@ pub mod font {
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.0);
+    /// The question on an empty page.
+    pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
 }
 
@@ -150,6 +152,7 @@ impl Theme {
             .inline_code_bg(self.raised)
             .rule(self.line)
             .quote_rule(self.line)
+            .code_block_text(self.text)
             .syntax_theme(self.syntax)
             .diff(self.added, self.removed)
     }

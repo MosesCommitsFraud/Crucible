@@ -13,8 +13,13 @@ use crate::{composer, info, palette, settings, sidebar, worktree};
 
 const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
 
-const REVIEW: crucible_diff::Access<App> =
-    crucible_diff::Access { read: |app| &app.review, write: |app| &mut app.review };
+const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
+    read: |app| &app.review,
+    write: |app| &mut app.review,
+    choose: App::choose_changes,
+    close: App::toggle_review,
+    send: App::send_comments,
+};
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
@@ -52,7 +57,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.card)
         .child(match app.page {
             Some(page) => settings::page(app, page, &look),
-            None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room),
+            None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room, &mut layer),
             None => chat,
         });
     palette::palette(app, &look, &mut layer);
@@ -80,8 +85,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// The chat with the changes next to it, or over it if there is no room for both.
-fn beside(app: &App, look: &Look, chat: El, room: f32) -> El {
-    let changes = review(app, look, REVIEW, App::toggle_review, App::send_comments).fill(look.theme.card);
+fn beside(app: &App, look: &Look, chat: El, room: f32, layer: &mut Vec<El>) -> El {
+    let changes = review(app, look, REVIEW, layer).fill(look.theme.card);
     SplitPane::horizontal(1.0 - app.workspace / room, chat, changes)
         .key("workspace")
         .min_sizes(size::PANE_MIN, size::PANE_MIN)

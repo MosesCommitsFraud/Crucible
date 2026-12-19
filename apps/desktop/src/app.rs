@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
-use crucible_diff::{Comment, Review, message};
+use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Mode, Project, ProjectId,
@@ -42,6 +42,8 @@ struct Loading {
 /// The changes of a thread were asked for. If something changes before they arrive, they are old already.
 struct Looking {
     thread: ThreadId,
+    /// Only this turn.
+    turn: Option<TurnId>,
     again: bool,
 }
 
@@ -295,7 +297,11 @@ impl App {
     /// Whether the open thread's files may differ after this.
     fn may_change_files(&self, event: &Event) -> bool {
         match event {
-            Event::Turn(turn) => Some(turn.thread) == self.open && !turn.state.is_active(),
+            Event::Turn(turn) => {
+                // With a new turn, the last one is another.
+                let begins = self.review.source() == Source::LastTurn;
+                Some(turn.thread) == self.open && (begins || !turn.state.is_active())
+            }
             Event::Item(item) if Some(item.thread) == self.open => match &item.kind {
                 ItemKind::Tool(tool) => {
                     let writes = matches!(
@@ -312,11 +318,15 @@ impl App {
 
     pub fn look_at_changes(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        let turn = match self.review.source() {
+            Source::Thread => None,
+            Source::LastTurn => self.state.turns.get(&thread).map(|it| it.id),
+        };
         match &mut self.looking {
             Some(looking) if looking.thread == thread => looking.again = true,
             _ => {
-                self.looking = Some(Looking { thread, again: false });
-                link.changes(thread);
+                self.looking = Some(Looking { thread, turn, again: false });
+                link.changes(thread, turn);
             }
         }
     }
@@ -324,7 +334,10 @@ impl App {
     fn changed(&mut self, thread: ThreadId, changes: Result<Option<Changes>, String>) {
         let Some(looking) = self.looking.take_if(|it| it.thread == thread) else { return };
         if self.open == Some(thread) {
+            let asked = self.review.source() == Source::LastTurn;
             match changes {
+                // The user chose another source meanwhile.
+                Ok(_) if looking.turn.is_some() != asked => {}
                 Ok(changes) => self.review.show(changes),
                 Err(problem) => self.problem = Some(problem),
             }
@@ -337,7 +350,16 @@ impl App {
     /// Opens or closes the changes beside the chat.
     pub fn toggle_review(&mut self) {
         self.reviewing = !self.reviewing;
+        if !self.reviewing {
+            // Elsewhere, the numbers are about everything.
+            self.review.set_source(Source::Thread);
+        }
         // Files also change outside of Crucible.
+        self.look_at_changes();
+    }
+
+    pub fn choose_changes(&mut self, source: Source) {
+        self.review.set_source(source);
         self.look_at_changes();
     }
 

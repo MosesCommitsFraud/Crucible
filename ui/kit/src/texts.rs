@@ -112,6 +112,10 @@ texts! {
     answer: "Antworten", "Answer";
 
     changes: "Änderungen", "Changes";
+    changes_all: "Alle Änderungen", "All changes";
+    changes_turn: "Letzter Turn", "Last turn";
+    changes_source: "Welche Änderungen", "Which changes";
+    turn_not_kept: "Zu diesem Turn ist kein Anfangsstand gesichert.", "The state before this turn was not kept.";
     toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";
     changes_loading: "Änderungen werden gelesen", "Reading the changes";
     no_changes: "Keine Änderungen", "No changes";

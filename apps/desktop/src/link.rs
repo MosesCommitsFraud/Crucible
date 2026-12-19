@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
-use crucible_proto::{Account, Call, Changes, Command, Conversation, ProjectId, Reply, Repository, ThreadId};
+use crucible_proto::{
+    Account, Call, Changes, Command, Conversation, ProjectId, Reply, Repository, ThreadId, TurnId,
+};
 use tokio::sync::mpsc;
 
 /// What the window hears from the daemon.
@@ -32,7 +34,7 @@ enum Wish {
     Open(ThreadId),
     Accounts,
     Repository(ProjectId),
-    Changes(ThreadId),
+    Changes(ThreadId, Option<TurnId>),
     RemoveWorktree(ThreadId, bool),
 }
 
@@ -74,8 +76,9 @@ impl Link {
         self.wish(Wish::Repository(project));
     }
 
-    pub fn changes(&self, thread: ThreadId) {
-        self.wish(Wish::Changes(thread));
+    /// With a turn, only what happened during it.
+    pub fn changes(&self, thread: ThreadId, turn: Option<TurnId>) {
+        self.wish(Wish::Changes(thread, turn));
     }
 
     /// `discard` also removes what is not saved.
@@ -134,11 +137,11 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         }
                     });
                 }
-                Some(Wish::Changes(thread)) => {
+                Some(Wish::Changes(thread, turn)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Always answered, because the window asks again only after an answer.
-                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn: None }).await {
+                        report(News::Changes(thread, match client.call(Call::Changes { thread, turn }).await {
                             Ok(Reply::Changes { changes }) => Ok(changes),
                             Ok(_) => Ok(None),
                             Err(error) => Err(error.to_string()),

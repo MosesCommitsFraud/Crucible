@@ -120,6 +120,12 @@ pub const SCENES: &[Scene] = &[
             ..Comment::default()
         }]);
     }),
+    ("changes-source", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        app.review.open_sources();
+    }),
     ("changes-split", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: true }));

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use crucible_proto::Changes;
 use rune::TextEdit;
+use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffState};
 
 use comments::Writing;
@@ -24,22 +25,35 @@ enum Found {
     Changes(Changes),
 }
 
+/// Which changes are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    /// Everything the thread changed.
+    #[default]
+    Thread,
+    /// Only what happened during its last turn.
+    LastTurn,
+}
+
 /// The changes of the open thread and how the user looks at them.
 #[derive(Default)]
 pub struct Review {
     found: Found,
     diff: DiffState,
+    source: Source,
+    sources: MenuState,
     comments: Vec<Comment>,
     writing: Option<Writing>,
     nothing: TextEdit,
 }
 
 impl Review {
-    /// `None` if the folder is in no Git repository. Files that the user closed stay closed.
+    /// `None` if the folder is in no Git repository, or if the turn's beginning was not kept. Files that the user closed stay closed.
     pub fn show(&mut self, changes: Option<Changes>) {
         let Some(changes) = changes else {
-            let comments = self.comments();
+            let (comments, source) = (self.comments(), self.source);
             self.clear();
+            self.source = source;
             self.set_comments(comments);
             self.found = Found::NoRepository;
             return;
@@ -80,6 +94,25 @@ impl Review {
         })
     }
 
+    pub fn source(&self) -> Source {
+        self.source
+    }
+
+    /// Opens the menu to choose another.
+    pub fn open_sources(&mut self) {
+        self.sources.open();
+    }
+
+    /// What was found so far says nothing about the new source.
+    pub fn set_source(&mut self, source: Source) {
+        if self.source != source {
+            self.source = source;
+            self.found = Found::Nothing;
+            self.diff.set_files(Vec::new());
+            self.annotate();
+        }
+    }
+
     pub fn is_split(&self) -> bool {
         self.diff.mode() == DiffMode::Split
     }
@@ -98,6 +131,19 @@ mod tests {
 
     fn changes(patch: &str) -> Option<Changes> {
         Some(Changes { patch: patch.into(), cut: false })
+    }
+
+    #[test]
+    fn another_source_starts_empty_and_keeps_the_comments() {
+        let mut review = Review::default();
+        review.show(changes(PATCH));
+        review.set_comments(vec![Comment { path: "one".into(), from: 1, to: 1, ..Comment::default() }]);
+        review.set_source(Source::LastTurn);
+        assert_eq!(review.totals(), None);
+        review.show(None);
+        assert_eq!((review.source(), review.comments().len()), (Source::LastTurn, 1));
+        review.clear();
+        assert_eq!(review.source(), Source::Thread);
     }
 
     #[test]

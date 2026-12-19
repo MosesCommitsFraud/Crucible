@@ -1,14 +1,19 @@
 use crucible_kit::{Look, Texts, counts, file_name, icon_button};
 use crucible_theme::{font, icons, size};
-use rune::{El, col, icon, row, spacer, text};
+use rune::{Cursor, El, col, icon, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
+use rune_kit::{Menu, MenuItem};
 
-use crate::{Found, Review, comments};
+use crate::{Found, Review, Source, comments};
 
-/// How the view finds its state within the window's.
+/// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
     pub read: fn(&S) -> &Review,
     pub write: fn(&mut S) -> &mut Review,
+    pub choose: fn(&mut S, Source),
+    pub close: fn(&mut S),
+    /// The collected comments should go to the agent.
+    pub send: fn(&mut S, &'static Texts),
 }
 
 impl<S> Clone for Access<S> {
@@ -20,14 +25,8 @@ impl<S> Clone for Access<S> {
 impl<S> Copy for Access<S> {}
 
 /// All changes below a bar with what can be done about them.
-/// `send` is called when the collected comments should go to the agent.
-pub fn review<S: 'static>(
-    state: &S,
-    look: &Look,
-    access: Access<S>,
-    close: fn(&mut S),
-    send: fn(&mut S, &'static Texts),
-) -> El {
+pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
+    let Access { close, send, .. } = access;
     let (theme, texts) = (&look.theme, look.texts);
     let review = (access.read)(state);
     let split = review.is_split();
@@ -36,13 +35,13 @@ pub fn review<S: 'static>(
         .key("bar")
         .w_full()
         .h(size::HEADER)
-        .pl(16.0)
+        .pl(8.0)
         .pr(8.0)
         .gap(8.0)
         .center_y()
         .window_drag()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.line)
-        .child(text(texts.changes).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+        .child(sources(review, look, access, layer))
         .children((files > 0).then(|| {
             text((texts.files)(files)).key("files").font(font::SMALL).color(theme.muted).truncate().shrink()
         }))
@@ -72,7 +71,13 @@ pub fn review<S: 'static>(
     let pane = col().w_full().h_full().min_w(0.0).child(bar);
     let cut = match &review.found {
         Found::Nothing => return pane.child(note(texts.changes_loading)),
-        Found::NoRepository => return pane.child(note(texts.no_repository)).children(comments),
+        Found::NoRepository => {
+            let reason = match review.source() {
+                Source::Thread => texts.no_repository,
+                Source::LastTurn => texts.turn_not_kept,
+            };
+            return pane.child(note(reason)).children(comments);
+        }
         Found::Changes(_) if files == 0 => return pane.child(note(texts.no_changes)).children(comments),
         Found::Changes(changes) => changes.cut,
     };
@@ -143,4 +148,36 @@ pub fn review<S: 'static>(
             .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
     });
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
+}
+
+/// Which changes these are, and the menu to see others.
+fn sources<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let name = |source| match source {
+        Source::Thread => texts.changes_all,
+        Source::LastTurn => texts.changes_turn,
+    };
+    let trigger = row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .child(text(name(review.source)).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.muted).a11y_hidden());
+    let item = |source, key: &str| {
+        MenuItem::new(name(source))
+            .key(key)
+            .radio(review.source == source)
+            .on_select(move |state: &mut S| (access.choose)(state, source))
+    };
+    Menu::new("sources")
+        .label(texts.changes_source)
+        .trigger(trigger)
+        .open_state(&review.sources, move |state: &mut S| &mut (access.write)(state).sources)
+        .item(item(Source::Thread, "thread"))
+        .item(item(Source::LastTurn, "turn"))
+        .build(&theme.kit, layer)
 }

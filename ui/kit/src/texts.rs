@@ -159,6 +159,9 @@ texts! {
 
     info: "Infos zum Thread", "About this thread";
     subagents: "Subagenten", "Subagents";
+    context: "Kontext", "Context";
+    of: "von", "of";
+    decimal_point: ",", ".";
     todo_open: "Offen", "To do";
     todo_current: "In Arbeit", "In progress";
     todo_done: "Fertig", "Done";

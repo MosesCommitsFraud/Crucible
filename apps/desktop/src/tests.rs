@@ -771,6 +771,10 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
+    assert!(wide.shows("123k") && wide.shows("200k"));
+    let [bar, used] =
+        ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
+    assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
     wide.click("/place/changes");
     wide.settle();

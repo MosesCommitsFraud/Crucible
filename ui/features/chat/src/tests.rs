@@ -1,6 +1,6 @@
 use crucible_proto::{
-    Conversation, Event, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass, ToolState, Turn,
-    TurnId, TurnState,
+    Context, Conversation, Event, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass, ToolState,
+    Turn, TurnId, TurnState, Usage,
 };
 
 use crate::rows::{Row, rows};
@@ -224,4 +224,22 @@ fn the_state_of_the_work_comes_from_the_conversation() {
     let agents = chat.agents(0);
     assert_eq!(agents.iter().map(|it| it.call).collect::<Vec<_>>(), ["a", "c"]);
     assert_eq!((agents[0].step, agents[1].step), (Some("b"), None));
+}
+
+#[test]
+fn the_context_is_what_the_last_turn_said_that_knew_it() {
+    let mut talk = Talk::new();
+    let context = |talk: &Talk| {
+        let mut chat = Chat::default();
+        chat.show(talk.thread, talk.conversation.clone());
+        chat.context()
+    };
+    assert_eq!(context(&talk), None);
+    for used in [10, 20] {
+        talk.turn(TurnState::Finished);
+        let usage = Usage { context: Some(Context { used, size: Some(100) }), ..Usage::default() };
+        talk.conversation.turns.last_mut().unwrap().usage = Some(usage);
+    }
+    talk.turn(TurnState::Running);
+    assert_eq!(context(&talk), Some(Context { used: 20, size: Some(100) }));
 }

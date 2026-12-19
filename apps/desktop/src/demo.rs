@@ -153,6 +153,10 @@ const MINUTE: Time = 60_000;
 fn work(app: &mut App) {
     let thread = app.open.expect("a conversation is open");
     let turn = app.state.active_turn(thread).expect("it works").id;
+    let mut known = app.state.turns[&thread].clone();
+    let context = Some(Context { used: 123_400, size: Some(200_000) });
+    known.usage = Some(Usage { context, ..Usage::default() });
+    app.hear(News::from(Update::Event { seq: 3, event: Event::Turn(known) }));
     let tool = |call: &str, class, title: &str, state| Tool {
         call: call.into(),
         name: "Tool".into(),
@@ -174,7 +178,7 @@ fn work(app: &mut App) {
             ..tool("c", ToolClass::Read, "src/log/tests.rs", ToolState::Running)
         },
     ];
-    for (seq, tool) in (3..).zip(tools) {
+    for (seq, tool) in (4..).zip(tools) {
         let done = tool.state == ToolState::Done;
         let item = Item {
             id: ItemId::new(),

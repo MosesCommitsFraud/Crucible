@@ -1,0 +1,451 @@
+//! Codex's messages as provider events. Does no input or output, so recorded sessions can be replayed.
+
+use std::collections::HashMap;
+
+use crucible_agent::process::{Dialect, Step};
+use crucible_agent::{Ended, ProviderEvent, SessionSpec, inside};
+use crucible_proto::{Answer, Choice, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage};
+use serde_json::{Map, Value, json};
+
+use crate::items::{self, text};
+use crate::protocol::{self, FIRST_ID, INITIALIZE, MODELS, THREAD};
+
+/// A question to the user, and what Codex wants to hear.
+struct Ask {
+    id: RequestId,
+    /// The JSON its answer has to name.
+    request: Value,
+    wants: Wants,
+}
+
+enum Wants {
+    Decision,
+    Permissions(Value),
+    /// The ids of the questions.
+    Answers(Vec<String>),
+}
+
+pub struct Translator {
+    spec: SessionSpec,
+    next: u64,
+    native: Option<String>,
+    /// Messages from before the thread was there.
+    early: Vec<String>,
+    /// Whether the user waits for the end of a turn.
+    open: bool,
+    /// The running turn. Codex names it a moment after it was asked for.
+    turn: Option<String>,
+    starting: Option<u64>,
+    interrupted: bool,
+    /// Steering messages Codex has not taken yet.
+    steers: HashMap<u64, String>,
+    /// Those it did not take, because the turn was over. They start the next one.
+    late: Vec<String>,
+    /// The turn is over, but not all steering messages are settled.
+    ended: Option<Ended>,
+    items: HashMap<String, ItemId>,
+    /// Paths of changes, to say what a request is about.
+    changes: HashMap<String, String>,
+    asks: HashMap<String, Ask>,
+    usage: Usage,
+    /// All tokens of the thread so far, to notice a repeated report.
+    total: u64,
+}
+
+impl Translator {
+    pub fn new(spec: SessionSpec) -> Self {
+        Self {
+            spec,
+            next: FIRST_ID,
+            native: None,
+            early: Vec::new(),
+            open: false,
+            turn: None,
+            starting: None,
+            interrupted: false,
+            steers: HashMap::new(),
+            late: Vec::new(),
+            ended: None,
+            items: HashMap::new(),
+            changes: HashMap::new(),
+            asks: HashMap::new(),
+            usage: Usage::default(),
+            total: 0,
+        }
+    }
+
+    fn id(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    fn turn(&mut self, message: &str) -> String {
+        let id = self.id();
+        self.starting = Some(id);
+        let mut params = json!({
+            "threadId": self.native,
+            "input": protocol::input(message),
+            "summary": "auto",
+        });
+        if let Some(effort) = &self.spec.effort {
+            params["effort"] = effort.as_str().into();
+        }
+        protocol::request(id, "turn/start", &params)
+    }
+
+    fn stop(&mut self, turn: &str) -> String {
+        let id = self.id();
+        protocol::request(id, "turn/interrupt", &json!({ "threadId": self.native, "turnId": turn }))
+    }
+
+    fn response(&mut self, id: u64, line: &Value, step: &mut Step) {
+        let error = line["error"]["message"].as_str();
+        match id {
+            INITIALIZE => step.fatal = error.map(str::to_owned),
+            MODELS => {
+                step.models = Some(protocol::models(&line["result"])).filter(|models| !models.is_empty());
+            }
+            THREAD => match (error, line["result"]["thread"]["id"].as_str()) {
+                (None, Some(native)) => {
+                    self.native = Some(native.into());
+                    step.events.push(ProviderEvent::Session { native: native.into() });
+                    if self.interrupted && self.open {
+                        self.early.clear();
+                        self.finish(Ended::Stopped, step);
+                    } else if !self.early.is_empty() {
+                        let message = std::mem::take(&mut self.early).join("\n\n");
+                        step.replies.push(self.turn(&message));
+                    }
+                }
+                _ => step.fatal = Some(error.unwrap_or("Codex did not open a thread").into()),
+            },
+            _ if self.starting == Some(id) => {
+                self.starting = None;
+                match error {
+                    Some(error) => self.finish(Ended::Failed(error.into()), step),
+                    None => self.started(text(&line["result"]["turn"]["id"]), step),
+                }
+            }
+            _ => {
+                if let Some(message) = self.steers.remove(&id) {
+                    if error.is_some() {
+                        self.late.push(message);
+                    }
+                    self.settle(step);
+                }
+            }
+        }
+    }
+
+    /// Said twice: in the answer to the request and as a notification.
+    fn started(&mut self, turn: &str, step: &mut Step) {
+        if turn.is_empty() || self.turn.as_deref() == Some(turn) || !self.open {
+            return;
+        }
+        self.turn = Some(turn.into());
+        step.events.push(ProviderEvent::Working);
+        if self.interrupted {
+            step.replies.push(self.stop(turn));
+        } else if !self.late.is_empty() {
+            let message = std::mem::take(&mut self.late).join("\n\n");
+            step.replies.extend(self.steer(&message));
+        }
+    }
+
+    fn notification(&mut self, method: &str, params: &Value, step: &mut Step) {
+        // Agents that Codex starts have threads of their own.
+        if params["threadId"].as_str().is_some_and(|it| self.native.as_deref() != Some(it)) {
+            return;
+        }
+        match method {
+            "turn/started" => self.started(text(&params["turn"]["id"]), step),
+            "turn/completed" => self.completed(&params["turn"], step),
+            "item/started" => self.item(&params["item"], false, step),
+            "item/completed" => self.item(&params["item"], true, step),
+            "item/agentMessage/delta" | "item/plan/delta" | "item/commandExecution/outputDelta" => {
+                let more = text(&params["delta"]);
+                if let Some(id) = self.items.get(text(&params["itemId"])).filter(|_| !more.is_empty()) {
+                    step.events.push(ProviderEvent::Append { id: *id, text: more.into() });
+                }
+            }
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                self.think(text(&params["itemId"]), text(&params["delta"]), step);
+            }
+            "item/reasoning/summaryPartAdded" if self.items.contains_key(text(&params["itemId"])) => {
+                self.think(text(&params["itemId"]), "\n\n", step);
+            }
+            "turn/plan/updated" => {
+                let id = *self.items.entry("plan".into()).or_insert_with(ItemId::new);
+                step.events.push(ProviderEvent::Item { id, kind: items::plan(params) });
+            }
+            "thread/tokenUsage/updated" => self.count(&params["tokenUsage"]),
+            "serverRequest/resolved" => {
+                if let Some(ask) = self.asks.remove(&params["requestId"].to_string()) {
+                    step.events.push(ProviderEvent::RequestClosed { id: ask.id });
+                }
+            }
+            // The last one comes again with the end of the turn.
+            "error" | "warning" | "configWarning" => {
+                let said = [&params["error"]["message"], &params["message"], &params["summary"]];
+                log::warn!("Codex: {}", said.map(text).concat());
+            }
+            _ => {}
+        }
+    }
+
+    /// Has no item while it is empty: Codex may think without showing it.
+    fn think(&mut self, native: &str, more: &str, step: &mut Step) {
+        if more.is_empty() {
+            return;
+        }
+        step.events.push(match self.items.get(native) {
+            Some(id) => ProviderEvent::Append { id: *id, text: more.into() },
+            None => {
+                let id = ItemId::new();
+                self.items.insert(native.into(), id);
+                ProviderEvent::Item { id, kind: ItemKind::Thinking { text: more.into(), done: false } }
+            }
+        });
+    }
+
+    fn item(&mut self, item: &Value, done: bool, step: &mut Step) {
+        let native = text(&item["id"]);
+        let kinds = items::kinds(item, &self.spec.workdir, done);
+        if item["type"] == "fileChange" {
+            let titles = kinds.iter().filter_map(|it| match it {
+                ItemKind::Tool(tool) => Some(tool.title.as_str()),
+                _ => None,
+            });
+            self.changes.insert(native.into(), titles.collect::<Vec<_>>().join(", "));
+        }
+        for (index, kind) in kinds.into_iter().enumerate() {
+            let key = if index == 0 { native.to_owned() } else { format!("{native}/{index}") };
+            let id = *self.items.entry(key).or_insert_with(ItemId::new);
+            step.events.push(ProviderEvent::Item { id, kind });
+        }
+    }
+
+    fn completed(&mut self, turn: &Value, step: &mut Step) {
+        if self.turn.as_deref() != turn["id"].as_str() {
+            return;
+        }
+        self.turn = None;
+        self.ended = Some(match text(&turn["status"]) {
+            "interrupted" => Ended::Stopped,
+            "failed" => Ended::Failed(failure(&turn["error"])),
+            _ => Ended::Finished,
+        });
+        self.settle(step);
+    }
+
+    /// The turn goes on until Codex has taken every steering message.
+    fn settle(&mut self, step: &mut Step) {
+        if !self.steers.is_empty() {
+            return;
+        }
+        match self.ended.take() {
+            Some(Ended::Finished) if !self.late.is_empty() => {
+                let message = std::mem::take(&mut self.late).join("\n\n");
+                step.replies.push(self.turn(&message));
+            }
+            Some(how) => self.finish(how, step),
+            None => {}
+        }
+    }
+
+    fn finish(&mut self, how: Ended, step: &mut Step) {
+        self.open = false;
+        self.turn = None;
+        self.ended = None;
+        self.late.clear();
+        self.items.clear();
+        self.changes.clear();
+        self.asks.clear();
+        let usage = Some(std::mem::take(&mut self.usage));
+        step.events.push(ProviderEvent::TurnEnded { how, usage });
+    }
+
+    fn count(&mut self, report: &Value) {
+        let total = report["total"]["totalTokens"].as_u64().unwrap_or(0);
+        if total == self.total {
+            return;
+        }
+        self.total = total;
+        let used = |key: &str| report["last"][key].as_u64().unwrap_or(0);
+        let (read, written) = (used("cachedInputTokens"), used("cacheWriteInputTokens"));
+        // Codex counts cached tokens as input too.
+        self.usage.input += used("inputTokens").saturating_sub(read + written);
+        self.usage.output += used("outputTokens");
+        self.usage.cache_read += read;
+        self.usage.cache_write += written;
+    }
+
+    fn request(&mut self, method: &str, line: &Value, step: &mut Step) {
+        let (request, params) = (&line["id"], &line["params"]);
+        let permission = |tool: &str, class, title: String| RequestKind::Permission {
+            tool: tool.into(),
+            class,
+            title,
+            input: params.clone(),
+        };
+        let reason = text(&params["reason"]);
+        let (kind, wants) = match method {
+            "item/commandExecution/requestApproval" => {
+                let network = text(&params["networkApprovalContext"]["host"]);
+                let title = match (text(&params["command"]), network) {
+                    ("", "") => reason.to_owned(),
+                    ("", host) => host.to_owned(),
+                    (command, _) => items::shell(command),
+                };
+                (permission("Shell", ToolClass::Command, title), Wants::Decision)
+            }
+            "item/fileChange/requestApproval" => {
+                let known = self.changes.get(text(&params["itemId"])).filter(|it| !it.is_empty());
+                let title = match (known, text(&params["grantRoot"])) {
+                    (Some(paths), _) => paths.clone(),
+                    (None, "") => reason.to_owned(),
+                    (None, folder) => inside(folder, &self.spec.workdir),
+                };
+                (permission("Edit", ToolClass::Edit, title), Wants::Decision)
+            }
+            "item/permissions/requestApproval" => {
+                let title = if reason.is_empty() { params["permissions"].to_string() } else { reason.into() };
+                let wants = Wants::Permissions(params["permissions"].clone());
+                (permission("Permissions", ToolClass::Other, title), wants)
+            }
+            "item/tool/requestUserInput" => {
+                let asked = || params["questions"].as_array().into_iter().flatten();
+                let ids = asked().map(|it| text(&it["id"]).to_owned()).collect();
+                (RequestKind::Question { questions: asked().map(question).collect() }, Wants::Answers(ids))
+            }
+            "mcpServer/elicitation/request" => {
+                step.replies.push(protocol::reply(request, &json!({ "action": "decline" })));
+                return;
+            }
+            _ => {
+                step.replies.push(protocol::unsupported(request, method));
+                return;
+            }
+        };
+        let id = RequestId::new();
+        let native = request.to_string();
+        self.asks.insert(native.clone(), Ask { id, request: request.clone(), wants });
+        step.events.push(ProviderEvent::RequestOpened { id, native, kind });
+    }
+}
+
+impl Dialect for Translator {
+    fn start(&mut self) -> Vec<String> {
+        let mut lines = protocol::greeting();
+        lines.push(protocol::thread(&self.spec));
+        lines
+    }
+
+    fn send(&mut self, message: &str) -> Vec<String> {
+        self.open = true;
+        self.interrupted = false;
+        self.usage = Usage::default();
+        if self.native.is_none() {
+            self.early.push(message.into());
+            return Vec::new();
+        }
+        vec![self.turn(message)]
+    }
+
+    fn steer(&mut self, message: &str) -> Vec<String> {
+        if self.native.is_none() {
+            self.early.push(message.into());
+            return Vec::new();
+        }
+        let Some(turn) = self.turn.clone() else {
+            self.late.push(message.into());
+            return Vec::new();
+        };
+        let id = self.id();
+        self.steers.insert(id, message.into());
+        let params =
+            json!({ "threadId": self.native, "expectedTurnId": turn, "input": protocol::input(message) });
+        vec![protocol::request(id, "turn/steer", &params)]
+    }
+
+    fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String> {
+        let Some(ask) = self.asks.remove(native) else {
+            // The daemon refuses what comes after a stop, without having shown it to anyone.
+            return Vec::new();
+        };
+        let result = match (ask.wants, answer) {
+            (Wants::Decision, Answer::Allow) => json!({ "decision": "accept" }),
+            (Wants::Decision, _) => json!({ "decision": "decline" }),
+            (Wants::Permissions(asked), Answer::Allow) => json!({ "permissions": asked, "scope": "turn" }),
+            (Wants::Permissions(_), _) => json!({ "permissions": {} }),
+            (Wants::Answers(ids), Answer::Choices { choices }) => {
+                let answers: Map<String, Value> = ids
+                    .into_iter()
+                    .zip(choices)
+                    .map(|(id, chosen)| (id, json!({ "answers": chosen })))
+                    .collect();
+                json!({ "answers": answers })
+            }
+            (Wants::Answers(_), _) => json!({ "answers": {} }),
+        };
+        let mut lines = vec![protocol::reply(&ask.request, &result)];
+        // Codex has no place for a reason in its answer.
+        if let Answer::Deny { reason } = answer
+            && !reason.trim().is_empty()
+        {
+            lines.extend(self.steer(reason));
+        }
+        lines
+    }
+
+    fn interrupt(&mut self) -> Vec<String> {
+        self.interrupted = true;
+        self.steers.clear();
+        self.late.clear();
+        match self.turn.clone() {
+            Some(turn) => vec![self.stop(&turn)],
+            // As soon as it is known.
+            None => Vec::new(),
+        }
+    }
+
+    fn read(&mut self, line: &str) -> Step {
+        let mut step = Step::default();
+        let Ok(line @ Value::Object(_)) = serde_json::from_str::<Value>(line) else { return step };
+        match (line["method"].as_str(), line.get("id")) {
+            (Some(method), Some(_)) => self.request(method, &line, &mut step),
+            (Some(method), None) => self.notification(method, &line["params"], &mut step),
+            (None, Some(id)) => {
+                if let Some(id) = id.as_u64() {
+                    self.response(id, &line, &mut step);
+                }
+            }
+            (None, None) => {}
+        }
+        step
+    }
+}
+
+fn question(it: &Value) -> Question {
+    let choice = |it: &Value| Choice {
+        label: text(&it["label"]).into(),
+        description: text(&it["description"]).into(),
+    };
+    Question {
+        header: text(&it["header"]).into(),
+        text: text(&it["question"]).into(),
+        multiple: false,
+        options: it["options"].as_array().into_iter().flatten().map(choice).collect(),
+    }
+}
+
+fn failure(error: &Value) -> String {
+    match (text(&error["message"]), text(&error["additionalDetails"])) {
+        ("", "") => "Codex stopped for an unknown reason".into(),
+        (message, "") => message.into(),
+        (message, details) => format!("{message}\n{details}"),
+    }
+}
+
+#[cfg(test)]
+mod tests;

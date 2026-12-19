@@ -91,6 +91,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-codex"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-agent",
+ "crucible-proto",
+ "log",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-core"
 version = "0.0.1"
 dependencies = [
@@ -129,6 +142,7 @@ dependencies = [
  "crucible-agent",
  "crucible-claude",
  "crucible-client",
+ "crucible-codex",
  "crucible-core",
  "crucible-proto",
  "crucible-store",

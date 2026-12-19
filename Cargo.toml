@@ -15,6 +15,7 @@ anyhow = "1"
 crucible-agent = { path = "crates/agent" }
 crucible-claude = { path = "crates/claude" }
 crucible-client = { path = "crates/client" }
+crucible-codex = { path = "crates/codex" }
 crucible-core = { path = "crates/core" }
 crucible-proto = { path = "crates/proto" }
 crucibled = { path = "apps/daemon" }

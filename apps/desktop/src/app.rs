@@ -36,6 +36,7 @@ use crate::notices::Teller;
 use crate::overview::{self, Grouping, Only};
 use crate::palette::Palette;
 use crate::picker::Picker;
+use crate::project::Listed;
 use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::said::Hits;
@@ -205,7 +206,9 @@ pub struct App {
     /// What a new thread starts with.
     pub setup: Setup,
     pub modes: MenuState,
-    pub places: SelectState,
+    pub places: ComboboxState,
+    /// What the page of a project lists.
+    pub listed: Listed,
     pub picker: Option<Picker>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
@@ -285,7 +288,8 @@ impl App {
             repositories: HashMap::new(),
             setup: Setup::default(),
             modes: MenuState::new(),
-            places: SelectState::default(),
+            places: ComboboxState::default(),
+            listed: Listed::default(),
             picker: None,
             palette: None,
             making: None,
@@ -719,7 +723,9 @@ impl App {
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
         self.page = None;
         self.free &= project.is_none();
-        self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
+        // Without a wish it is the one that was worked in last.
+        let last = self.thread().and_then(|it| it.project);
+        self.project = project.or(last).or(self.project).filter(|it| self.state.projects.contains_key(it));
         self.leave();
         self.open = None;
         self.origin = None;
@@ -828,14 +834,16 @@ impl App {
         !self.draft().text.trim().is_empty() || !self.attached().is_empty()
     }
 
-    /// The project a new thread starts in: the chosen one, or the only one. `None` if it has none.
+    /// The project a new thread starts in: the chosen one, the one worked in last, or the only one. `None` if it has none.
     pub fn project(&self) -> Option<ProjectId> {
         if self.free {
             return None;
         }
         self.project.filter(|it| self.state.projects.contains_key(it)).or_else(|| {
+            let last = self.state.threads.values().filter(|it| overview::project(self, it).is_some());
+            let last = last.max_by_key(|it| it.updated).and_then(|it| it.project);
             let mut projects = self.state.projects.keys();
-            projects.next().copied().filter(|_| projects.next().is_none())
+            last.or_else(|| projects.next().copied().filter(|_| projects.next().is_none()))
         })
     }
 

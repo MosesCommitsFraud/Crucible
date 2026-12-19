@@ -286,10 +286,7 @@ fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                     .help(label)
                     .focusable(true)
                     .child(initial(&project.name, look))
-                    .on_press(move |app: &mut App| {
-                        app.sidebar = true;
-                        app.list.closed.remove(&id);
-                    }),
+                    .on_press(move |app: &mut App| app.new_thread(Some(id))),
             )
             .children(waits.then(|| {
                 el().key("waits")
@@ -381,7 +378,13 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .truncate()
                 .shrink(),
         )
-        .child(icon(chevron, 14.0).color(theme.frame_muted).a11y_hidden())
+        .child(button(chevron, look.texts.threads, look, 24.0, 14.0).key("fold").ml(-6.0).on_press(
+            move |app: &mut App| {
+                if !app.list.closed.remove(&id) {
+                    app.list.closed.insert(id);
+                }
+            },
+        ))
         .child(spacer())
         .children(count)
         .child(
@@ -390,17 +393,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .group_opacity(0.0, 1.0)
                 .on_press(move |app: &mut App, tx: &mut Tx| app.list.project_menu = Some((id, pressed(tx)))),
         )
-        .child(
-            button(&icons::PLUS, look.texts.new_thread, look, 24.0, 14.0)
-                .key("new")
-                .group_opacity(0.0, 1.0)
-                .on_press(move |app: &mut App| app.new_thread(Some(id))),
-        )
-        .on_press(move |app: &mut App| {
-            if !app.list.closed.remove(&id) {
-                app.list.closed.insert(id);
-            }
-        })
+        .on_press(move |app: &mut App| app.new_thread(Some(id)))
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     let heading = sortable(app, Row::Top(id), heading, look);
     let threads = threads.into_iter().filter(|_| open).map(|it| {
@@ -476,7 +469,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                 .pr(5.0)
                 .center_y()
                 .group_opacity(1.0, 0.0)
-                .children(number.or_else(|| symbol(status, thread.unread, look))),
+                .children(number.or_else(|| symbol(status, thread.unread, true, look))),
         )
         .child(actions);
     let marked = app.list.marks.has(id);
@@ -544,15 +537,21 @@ fn second_line(said: String, look: &Look) -> El {
 }
 
 /// The one state of a thread. Each has a shape of its own, and only what needs the user has a colour.
-fn symbol(status: Status, unread: bool, look: &Look) -> Option<El> {
+/// `framed` says whether it stands on the frame or on the card.
+pub fn symbol(status: Status, unread: bool, framed: bool, look: &Look) -> Option<El> {
     let theme = &look.theme;
+    let (plain, attention, error) = if framed {
+        (theme.frame_text, theme.frame_attention, theme.frame_error)
+    } else {
+        (theme.text, theme.attention, theme.error)
+    };
     let (glyph, color) = match status {
-        Status::Permission => (&icons::HAND_STOP, theme.frame_attention),
-        Status::Question => (&icons::HELP_CIRCLE, theme.frame_attention),
-        Status::Failed => (&icons::ALERT_CIRCLE, theme.frame_error),
-        Status::Working(_) => return Some(crucible_kit::working(look, theme.frame_text).key("works")),
+        Status::Permission => (&icons::HAND_STOP, attention),
+        Status::Question => (&icons::HELP_CIRCLE, attention),
+        Status::Failed => (&icons::ALERT_CIRCLE, error),
+        Status::Working(_) => return Some(crucible_kit::working(look, plain).key("works")),
         Status::Idle(_) if unread => {
-            let dot = el().key("dot").size(7.0, 7.0).radius(3.5).fill(theme.frame_text);
+            let dot = el().key("dot").size(7.0, 7.0).radius(3.5).fill(plain);
             return Some(row().key("unread").size(size::ICON, size::ICON).center().child(dot).a11y_hidden());
         }
         Status::Idle(_) => return None,
@@ -561,7 +560,7 @@ fn symbol(status: Status, unread: bool, look: &Look) -> Option<El> {
     Some(icon(glyph, size::ICON).key("glyph").color(color).a11y_hidden())
 }
 
-fn describe(status: Status, unread: bool, now: Time, look: &Look) -> String {
+pub fn describe(status: Status, unread: bool, now: Time, look: &Look) -> String {
     let texts = look.texts;
     let (said, since) = match status {
         Status::Permission => return texts.status_permission.into(),
@@ -615,7 +614,7 @@ fn asks(app: &App, request: &Request, thread: &Thread, look: &Look) -> El {
                                 .grow(1.0)
                                 .shrink(),
                         )
-                        .child(row().key("symbol").pr(5.0).children(symbol(status, false, look))),
+                        .child(row().key("symbol").pr(5.0).children(symbol(status, false, true, look))),
                 )
                 .children(below),
         )

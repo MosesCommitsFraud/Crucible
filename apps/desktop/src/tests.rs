@@ -1441,6 +1441,55 @@ fn a_question_is_answered_with_a_number_or_in_words() {
 }
 
 #[test]
+fn a_project_has_a_page_with_its_threads_and_actions() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let app = &window.rt.state;
+    let thread = app.thread().unwrap().clone();
+    let (own, other) = {
+        let own = thread.project.unwrap();
+        (own, app.state.projects.keys().copied().find(|it| *it != own).unwrap())
+    };
+    // The way in the header leads to the project of the thread.
+    window.click("/header/place");
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(own));
+    window.click("/lists/actions-tab");
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/actions-list/action-0")));
+    window.click("/lists/threads-tab");
+    window.settle();
+    window.click(&format!("/threads/{}", thread.id));
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(thread.id));
+
+    // A click on another project opens its page, the arrow only folds it.
+    window.click(&format!("/{other}/heading/fold"));
+    assert!(window.rt.state.list.closed.contains(&other) && window.rt.state.open.is_some());
+    window.click(&format!("/{other}/heading"));
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(other));
+    let listed = |id: ThreadId| {
+        let end = format!("/threads/{id}");
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&end))
+    };
+    assert!(!listed(thread.id));
+}
+
+#[test]
+fn the_composer_stays_in_place_when_the_repository_is_known() {
+    let top = |prepare: fn(&mut App)| {
+        let window = Window::new(|app| {
+            *app = scene("new");
+            prepare(app);
+        });
+        window.rect("box", |it| it.path.ends_with("/composer/box"))[1]
+    };
+    let known = top(|_| {});
+    assert_eq!(top(|app| app.repositories.clear()), known);
+    assert_eq!(top(|app| app.repositories.values_mut().for_each(|it| *it = None)), known);
+}
+
+#[test]
 fn older_turns_open_to_show_what_was_done() {
     let mut window = Window::new(|app| *app = scene("older"));
     let turn = window.rt.state.chat.items()[0].turn;

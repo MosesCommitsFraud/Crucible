@@ -210,12 +210,12 @@ texts! {
     own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
-    start: "Woran soll gearbeitet werden?", "What should we work on?";
+    start: "Was steht an?", "What is next?";
 
     without_project: "Ohne Projekt", "No project";
     project: "Projekt", "Project";
     first_project: "Füge zuerst ein Projekt hinzu, in dem der Agent arbeiten darf.", "Add a project first, where the agent may work.";
-    choose_project: "Wähle links mit + ein Projekt für den neuen Thread.", "Choose a project for the new thread with + on the left.";
+    choose_project: "Wähle ein Projekt für den neuen Thread.", "Choose a project for the new thread.";
     trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";
     trust_detail: "Er liest und ändert Dateien in diesem Ordner und übernimmt Einstellungen, die darin liegen. Vertraue nur Ordnern, deren Herkunft du kennst.", "It reads and changes files in this folder and uses the settings it finds there. Only trust folders whose origin you know.";
     trust_yes: "Ordner vertrauen", "Trust this folder";

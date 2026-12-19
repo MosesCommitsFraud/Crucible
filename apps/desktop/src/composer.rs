@@ -4,11 +4,10 @@ use crucible_kit::{Look, Texts, icon_button};
 use crucible_proto::{Mode, Queued, RequestKind, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Key, KeyEvent, Tx, col, icon, row, spacer, text};
-use rune_kit::{Combobox, ComboboxOption, Menu, MenuItem, Placement, Select, SelectOption, TextArea};
+use rune_kit::{Menu, MenuItem, Placement, TextArea};
 
-use crate::app::{App, Connection, Setup};
+use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
-use crate::overview;
 use crate::picker::picker;
 
 /// One line until something is written. `asks` is what the agent wants to know, in the same frame.
@@ -19,6 +18,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
     let hint = match app.asked().map(|it| &it.kind) {
         Some(RequestKind::Question { .. }) => texts.own_answer,
         Some(_) => texts.instead,
+        None if app.open.is_none() => texts.start,
         None => texts.message,
     };
     let input = TextArea::new(app.draft())
@@ -77,7 +77,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .border(1.0, if app.dropping { theme.text } else { theme.line })
         .children(asks)
         .child(field);
-    col().key("composer").w_full().gap(6.0).child(field).children(place(app, look, layer))
+    col().key("composer").w_full().child(field)
 }
 
 impl App {
@@ -90,108 +90,6 @@ impl App {
         let Some(request) = self.asked().filter(|_| !self.written()).cloned() else { return false };
         self.chat.choose_number(&request, number)
     }
-}
-
-/// Where a new thread works. An open one says it in its header.
-fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    /// Instead of the id of a project.
-    const FREE: &str = "free";
-    if app.open.is_some() || app.connection != Connection::Connected {
-        return None;
-    }
-    let projects = overview::projects(app).into_iter();
-    let mut options: Vec<_> =
-        projects.map(|it| SelectOption::new(it.id.to_string(), it.name.clone())).collect();
-    options.push(SelectOption::new(FREE, look.texts.without_project));
-    let chosen = if app.free { Some(FREE.to_owned()) } else { app.project().map(|it| it.to_string()) };
-    let select = Select::options("place", options)
-        .label(look.texts.projects)
-        .placeholder(look.texts.project)
-        .current(chosen.as_deref())
-        .open_state(&app.places, |app: &mut App| &mut app.places)
-        .on_choose(|app: &mut App, id, _| {
-            let chosen = app.state.projects.keys().copied().find(|it| it.to_string() == id);
-            if chosen.is_some() || id == FREE {
-                app.choose_project(chosen);
-            }
-        })
-        .build(&look.theme.kit, layer);
-    let glyph = |it| icon(it, 14.0).color(look.theme.muted).a11y_hidden();
-    let line = row().key("where").w_full().pl(10.0).center_y().child(glyph(&icons::FOLDER)).child(select);
-    if app.origin.is_some() {
-        let said = text(look.texts.earlier_files).font(font::UI_MEDIUM).color(look.theme.text);
-        let not = icon_button(look, &icons::X, look.texts.current_files)
-            .key("no-origin")
-            .on_press(|app: &mut App| app.origin = None);
-        let branch = glyph(&icons::GIT_BRANCH);
-        return Some(line.child(
-            row().key("origin").pl(8.0).gap(6.0).min_w(0.0).shrink().center_y().children([
-                branch,
-                said.truncate().shrink(),
-                not,
-            ]),
-        ));
-    }
-    Some(
-        line.children(
-            spot(app, look, layer).map(|it| {
-                row().key("spot-place").pl(8.0).center_y().child(glyph(&icons::GIT_BRANCH)).child(it)
-            }),
-        )
-        .children(base(app, look, layer))
-        .children(app.lacks_git().then(|| {
-            let said = text(look.texts.without_git).font(font::SMALL).color(look.theme.muted);
-            said.key("without-git").pl(8.0).truncate().shrink()
-        })),
-    )
-}
-
-/// The project's own folder, or a worktree for this thread alone. Without Git there is only the folder.
-fn spot(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    const APART: &str = "apart";
-    let texts = look.texts;
-    let here = match &app.repository()?.branch {
-        Some(branch) => format!("{} ({branch})", texts.project_folder),
-        None => texts.project_folder.into(),
-    };
-    let options = vec![SelectOption::new("here", here), SelectOption::new(APART, texts.own_worktree)];
-    let select = Select::options("spot", options)
-        .label(texts.workplace)
-        .current(Some(if app.apart { APART } else { "here" }))
-        .open_state(&app.spots, |app: &mut App| &mut app.spots)
-        .on_choose(|app: &mut App, id, _| app.apart = id == APART)
-        .build(&look.theme.kit, layer);
-    Some(select)
-}
-
-/// The branch that a worktree of its own starts at, and is compared with later.
-fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let found = app.repository().filter(|it| app.apart && !it.branches.is_empty())?;
-    let chosen = app.base().or(found.branch.as_ref());
-    let name = chosen.map_or_else(|| texts.no_branch.to_owned(), |it| format!("{} {it}", texts.from_branch));
-    let options: Vec<ComboboxOption> =
-        found.branches.iter().map(|it| ComboboxOption::new(it.clone(), it.clone())).collect();
-    let trigger = row()
-        .h(size::ROW)
-        .px(8.0)
-        .gap(4.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
-        .cursor(Cursor::Pointer)
-        .child(text(name).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
-    let choice = Combobox::new("base", &app.bases, &options, |app: &mut App| &mut app.bases)
-        .label(texts.base_branch)
-        .current(chosen.map(String::as_str))
-        .search_placeholder(texts.search_branch)
-        .empty_message(texts.nothing_found)
-        .width(320.0)
-        .trigger(trigger)
-        .on_choose(|app: &mut App, id, _| app.base = Some(id.to_owned()))
-        .build(&theme.kit, layer);
-    Some(row().key("base-place").min_w(0.0).shrink().child(choice))
 }
 
 /// What the agent waits for, and the messages that wait for the running turn, where they will end up.

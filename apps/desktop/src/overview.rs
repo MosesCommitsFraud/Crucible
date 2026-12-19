@@ -124,6 +124,12 @@ pub fn without_project(app: &App) -> Vec<&Thread> {
     threads
 }
 
+/// Those of one project, or of none, whatever the list is limited to.
+pub fn all_of(app: &App, project: Option<ProjectId>, shelf_: Shelf) -> Vec<&Thread> {
+    let of = |it: &&Thread| self::project(app, it).map(|it| it.id) == project && shelf(app, it) == shelf_;
+    sorted(app, app.state.threads.values().filter(of).collect())
+}
+
 /// What needs the user, what works and what rests.
 pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
     let mut groups = [Vec::new(), Vec::new(), Vec::new()];

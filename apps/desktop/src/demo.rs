@@ -17,6 +17,7 @@ use crate::commit::Leaving;
 use crate::link::News;
 use crate::making::Kind;
 use crate::overview::{self, Below, Grouping, Only};
+use crate::project::Listed;
 use crate::restore::GoingBack;
 use crate::settings::Page;
 use crate::sorting::Row;
@@ -108,6 +109,10 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("new", overview),
+    ("project-actions", |app| {
+        overview(app);
+        app.listed = Listed::Actions;
+    }),
     ("branch-off", |app| {
         conversation(app, TurnState::Finished);
         let (thread, turn) = (app.open.expect("it is shown"), app.chat.items()[0].turn);

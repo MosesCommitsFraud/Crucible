@@ -95,4 +95,8 @@ impl Dialect for Translator {
     fn read(&mut self, line: &str) -> Step {
         Translator::read(self, line)
     }
+
+    fn busy(&self) -> bool {
+        self.background
+    }
 }

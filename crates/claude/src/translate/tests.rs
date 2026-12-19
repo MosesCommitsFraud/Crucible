@@ -277,3 +277,17 @@ fn foreign_output_and_messages_claude_code_writes_itself_do_no_harm() {
     let message = json!({ "id": "synthetic", "content": [{ "type": "text", "text": "Please sign in" }] });
     assert_eq!(run.read(json!({ "type": "assistant", "message": message })).events.len(), 1);
 }
+
+#[test]
+fn background_work_is_known_until_the_list_is_empty() {
+    let mut run = Run::new();
+    let mut tasks = |tasks: Value| {
+        let line = json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks });
+        assert_eq!(run.read(line), Step::default());
+        run.0.background
+    };
+    let task = json!({ "task_id": "b1", "task_type": "local_bash", "description": "npm run dev" });
+    assert!(tasks(json!([{ "task_id": "w", "ambient": true }, task])));
+    assert!(!tasks(json!([{ "task_id": "w", "ambient": true }, { "task_id": "r", "off_host": true }])));
+    assert!(!tasks(json!([])));
+}

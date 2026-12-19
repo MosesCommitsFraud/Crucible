@@ -269,3 +269,20 @@ fn the_shell_around_a_command_is_left_out() {
     assert_eq!(items::shell("bash -lc ls"), "ls");
     assert_eq!(items::shell("python -m x -c y"), "python -m x -c y");
 }
+
+#[test]
+fn commands_and_agents_that_outlive_their_turn_are_background_work() {
+    let mut codex = working();
+    let command = json!({ "item": { "type": "commandExecution", "id": "c1", "command": "npm run dev" } });
+    note(&mut codex, "item/started", command.clone());
+    complete(&mut codex, "u1", "completed");
+    assert!(codex.busy());
+    note(&mut codex, "item/completed", command);
+    assert!(!codex.busy());
+
+    let params = json!({ "threadId": "other", "turn": { "id": "o1", "status": "completed" } });
+    read(&mut codex, json!({ "method": "turn/started", "params": params }));
+    assert!(codex.busy());
+    read(&mut codex, json!({ "method": "turn/completed", "params": params }));
+    assert!(!codex.busy());
+}

@@ -1,6 +1,6 @@
 //! Codex's messages as provider events. Does no input or output, so recorded sessions can be replayed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, ProviderEvent, SessionSpec, inside};
@@ -44,6 +44,9 @@ pub struct Translator {
     /// The turn is over, but not all steering messages are settled.
     ended: Option<Ended>,
     items: HashMap<String, ItemId>,
+    /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
+    commands: HashSet<String>,
+    agents: HashSet<String>,
     /// Paths of changes, to say what a request is about.
     changes: HashMap<String, String>,
     asks: HashMap<String, Ask>,
@@ -67,6 +70,8 @@ impl Translator {
             late: Vec::new(),
             ended: None,
             items: HashMap::new(),
+            commands: HashSet::new(),
+            agents: HashSet::new(),
             changes: HashMap::new(),
             asks: HashMap::new(),
             usage: Usage::default(),
@@ -154,7 +159,12 @@ impl Translator {
 
     fn notification(&mut self, method: &str, params: &Value, step: &mut Step) {
         // Agents that Codex starts have threads of their own.
-        if params["threadId"].as_str().is_some_and(|it| self.native.as_deref() != Some(it)) {
+        if let Some(agent) = params["threadId"].as_str().filter(|it| self.native.as_deref() != Some(it)) {
+            match method {
+                "turn/started" => drop(self.agents.insert(agent.into())),
+                "turn/completed" | "thread/closed" => drop(self.agents.remove(agent)),
+                _ => {}
+            }
             return;
         }
         match method {
@@ -211,6 +221,11 @@ impl Translator {
     fn item(&mut self, item: &Value, done: bool, step: &mut Step) {
         let native = text(&item["id"]);
         let kinds = items::kinds(item, &self.spec.workdir, done);
+        if done {
+            self.commands.remove(native);
+        } else if item["type"] == "commandExecution" {
+            self.commands.insert(native.into());
+        }
         if item["type"] == "fileChange" {
             let titles = kinds.iter().filter_map(|it| match it {
                 ItemKind::Tool(tool) => Some(tool.title.as_str()),
@@ -335,6 +350,10 @@ impl Translator {
 }
 
 impl Dialect for Translator {
+    fn busy(&self) -> bool {
+        !self.commands.is_empty() || !self.agents.is_empty()
+    }
+
     fn start(&mut self) -> Vec<String> {
         let mut lines = protocol::greeting();
         lines.push(protocol::thread(&self.spec));

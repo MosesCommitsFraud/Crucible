@@ -543,6 +543,49 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
 }
 
 #[test]
+fn several_models_get_the_same_task() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some());
+        let models = ["one", "two", "three"].map(|it| Model { id: it.into(), name: it.into(), blind: false });
+        window.rt.state.accounts[0].models = models.to_vec();
+        window.click("/composer/box/input");
+        window.settle();
+        window.click("/picker-trigger");
+        window.settle();
+        assert!(!window.rt.state.apart);
+        window.click("/model-1/also");
+        window.settle();
+        window.click("/model-2/also");
+        window.settle();
+        window.click("/model-1/also");
+        window.settle();
+        assert!(window.rt.state.apart && window.rt.state.others().len() == 1);
+        window.press(Key::Escape);
+        window.settle();
+        assert!(window.rt.state.picker.is_none());
+
+        window.send("say done");
+        window.until(|app| app.state.threads.len() == 2);
+        window.until(|app| {
+            app.state.threads.keys().all(|it| app.state.turns.get(it).is_some_and(|it| !it.state.is_active()))
+        });
+        let app = &window.rt.state;
+        let mut models: Vec<_> = app.state.threads.values().map(|it| it.model.as_deref()).collect();
+        models.sort();
+        assert_eq!(models, [None, Some("three")]);
+        let at = |thread: &Thread| git(Path::new(&thread.workdir), &["rev-parse", "HEAD"]);
+        let first = git(folder.path(), &["rev-parse", "HEAD"]);
+        assert!(app.state.threads.values().all(|it| it.branch.is_some() && at(it) == first));
+        assert_eq!(app.thread().unwrap().model, None);
+        assert!(app.also.is_empty());
+    });
+}
+
+#[test]
 fn another_agent_never_gets_a_mode_it_does_not_have() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.click("/modes-trigger");

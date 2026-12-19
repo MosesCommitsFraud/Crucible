@@ -59,6 +59,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-chat"
+version = "0.0.1"
+dependencies = [
+ "crucible-core",
+ "crucible-kit",
+ "crucible-proto",
+ "crucible-theme",
+ "rune",
+ "rune-kit",
+]
+
+[[package]]
 name = "crucible-claude"
 version = "0.0.1"
 dependencies = [

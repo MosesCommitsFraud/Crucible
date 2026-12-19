@@ -1,0 +1,182 @@
+use crucible_proto::{
+    Conversation, Event, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass, ToolState, Turn,
+    TurnId, TurnState,
+};
+
+use crate::Chat;
+use crate::rows::{Row, rows};
+use crate::view::{end_of, heading, split_path};
+
+struct Talk {
+    thread: ThreadId,
+    conversation: Conversation,
+}
+
+impl Talk {
+    fn new() -> Self {
+        Self {
+            thread: ThreadId::new(),
+            conversation: Conversation { seq: 0, turns: Vec::new(), items: Vec::new() },
+        }
+    }
+
+    fn turn(&mut self, state: TurnState) -> TurnId {
+        let id = TurnId::new();
+        self.conversation.turns.push(Turn {
+            id,
+            thread: self.thread,
+            state,
+            started: 0,
+            ended: None,
+            usage: None,
+            error: None,
+        });
+        id
+    }
+
+    fn add(&mut self, kind: ItemKind) -> ItemId {
+        let id = ItemId::new();
+        let turn = self.conversation.turns.last().unwrap().id;
+        self.conversation.items.push(Item { id, thread: self.thread, turn, kind });
+        id
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        rows(&self.conversation)
+    }
+}
+
+fn user(text: &str) -> ItemKind {
+    ItemKind::User { text: text.into() }
+}
+
+fn answer(text: &str) -> ItemKind {
+    ItemKind::Text { text: text.into() }
+}
+
+fn thought(done: bool) -> ItemKind {
+    ItemKind::Thinking { text: "hm".into(), done }
+}
+
+fn tool(call: &str, class: ToolClass, state: ToolState) -> Tool {
+    Tool {
+        call: call.into(),
+        name: "tool".into(),
+        class,
+        title: call.into(),
+        input: Default::default(),
+        output: String::new(),
+        diff: None,
+        state,
+        parent: None,
+    }
+}
+
+#[test]
+fn reads_searches_and_thoughts_are_grouped_only_when_adjacent() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let said = talk.add(user("go"));
+    let thoughts = vec![talk.add(thought(true)), talk.add(thought(true))];
+    let first = vec![
+        talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done))),
+        talk.add(ItemKind::Tool(tool("b", ToolClass::Search, ToolState::Done))),
+    ];
+    let command = talk.add(ItemKind::Tool(tool("c", ToolClass::Command, ToolState::Done)));
+    let second = vec![talk.add(ItemKind::Tool(tool("d", ToolClass::Read, ToolState::Done)))];
+    let failed = talk.add(ItemKind::Tool(tool("e", ToolClass::Read, ToolState::Failed)));
+    let said_back = talk.add(answer("done"));
+    assert_eq!(
+        talk.rows(),
+        [
+            Row::User(said),
+            Row::Thoughts(thoughts),
+            Row::Explored(first),
+            Row::Step(command),
+            Row::Explored(second),
+            Row::Step(failed),
+            Row::Answer(said_back),
+        ]
+    );
+}
+
+#[test]
+fn a_subagent_keeps_its_steps_and_is_never_grouped() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Running);
+    let task = talk.add(ItemKind::Tool(tool("task", ToolClass::Task, ToolState::Running)));
+    let outside = talk.add(ItemKind::Tool(tool("x", ToolClass::Command, ToolState::Done)));
+    let inside = Tool { parent: Some("task".into()), ..tool("y", ToolClass::Read, ToolState::Running) };
+    let inside = talk.add(ItemKind::Tool(inside));
+    assert_eq!(talk.rows(), [Row::Task(task, vec![inside]), Row::Step(outside)]);
+}
+
+#[test]
+fn a_silent_turn_shows_that_it_works_and_a_failed_one_that_it_failed() {
+    let mut talk = Talk::new();
+    let failed = talk.turn(TurnState::Failed);
+    let first = talk.add(user("one"));
+    let working = talk.turn(TurnState::Running);
+    let second = talk.add(user("two"));
+    assert_eq!(talk.rows(), [Row::User(first), Row::Ended(failed), Row::User(second), Row::Working(working)]);
+
+    let text = talk.add(answer("now it streams"));
+    assert_eq!(talk.rows().last(), Some(&Row::Answer(text)));
+    talk.conversation.turns[1].state = TurnState::Finished;
+    assert_eq!(talk.rows().len(), 4);
+}
+
+#[test]
+fn a_row_keeps_its_key_while_it_grows() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Running);
+    talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done)));
+    let before = talk.rows()[0].key();
+    talk.add(ItemKind::Tool(tool("b", ToolClass::Read, ToolState::Running)));
+    assert_eq!(talk.rows()[0].key(), before);
+}
+
+#[test]
+fn only_events_of_the_open_conversation_count() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Running);
+    let id = talk.add(answer("a"));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    let append = |thread| Event::Append { thread, item: id, text: "b".into() };
+    assert!(!chat.apply(1, &append(ThreadId::new())));
+    assert!(chat.apply(1, &append(talk.thread)));
+    assert!(matches!(&chat.item(id).unwrap().kind, ItemKind::Text { text } if text == "ab"));
+
+    // What was opened by hand survives a reconnect, but not another conversation.
+    chat.toggle("row", false);
+    chat.show(talk.thread, talk.conversation.clone());
+    assert!(chat.is_open("row", false));
+    chat.show(ThreadId::new(), talk.conversation.clone());
+    assert!(!chat.is_open("row", false));
+}
+
+#[test]
+fn a_question_takes_one_answer_unless_it_allows_more() {
+    let mut chat = Chat::default();
+    let id = RequestId::new();
+    chat.choose((id, 1, 2), "a", false);
+    chat.choose((id, 1, 2), "b", false);
+    assert_eq!(chat.chosen[&id], [vec![], vec!["b".to_owned()]]);
+    chat.choose((id, 0, 2), "a", true);
+    chat.choose((id, 0, 2), "c", true);
+    chat.choose((id, 0, 2), "a", true);
+    assert_eq!(chat.chosen[&id][0], ["c"]);
+}
+
+#[test]
+fn headings_paths_and_long_output_are_cut_correctly() {
+    assert_eq!(heading("**Plan**\ntext\n## Next step\nmore **bold** text"), Some("Next step"));
+    assert_eq!(heading("**Plan**\nabc"), Some("Plan"));
+    assert_eq!(heading("#!/bin/sh\n#hash"), None);
+    assert_eq!(split_path("src/a/b.rs"), ("src/a", "b.rs"));
+    assert_eq!(split_path("src\\b.rs"), ("src", "b.rs"));
+    assert_eq!(split_path("b.rs"), ("", "b.rs"));
+    assert_eq!(end_of("ää\nbc", 5), "bc");
+    assert_eq!(end_of("abc", 5), "abc");
+}

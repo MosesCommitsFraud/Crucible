@@ -1,0 +1,434 @@
+use std::collections::BTreeSet;
+
+use crucible_kit::{Look, Step, block, shimmer};
+use crucible_proto::{Item, ItemId, ItemKind, Tool, ToolClass, ToolState, TurnId, TurnState};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune_kit::Markdown;
+use rune_kit::diff::DiffView;
+
+use crate::rows::Row;
+use crate::{Access, Chat};
+
+/// The most of a tool's output that is laid out. The rest is still in the daemon.
+const SHOWN_OUTPUT: usize = 20_000;
+
+/// The whole conversation, following its end while the user is there.
+pub fn transcript<S: 'static>(chat: &Chat, look: &Look, access: Access<S>) -> El {
+    let look = look.clone();
+    let read = access.read;
+    col().key("transcript").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).child(
+        col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
+            chat.rows.len(),
+            60.0,
+            move |state: &S, index| read(state).rows.get(index).map(Row::key).unwrap_or_default().into(),
+            move |state: &S, index| {
+                let chat = read(state);
+                let Some(shown) = chat.rows.get(index) else { return col() };
+                let content = Rows { chat, look: &look, access }.row(state, shown);
+                let space = match shown {
+                    Row::User(_) => (if index == 0 { 24.0 } else { 20.0 }, 12.0),
+                    Row::Answer(_) | Row::Change(_) => (6.0, 6.0),
+                    _ => (1.0, 1.0),
+                };
+                let last = if index + 1 == chat.rows.len() { 24.0 } else { 0.0 };
+                row()
+                    .w_full()
+                    .px(24.0)
+                    .pt(space.0)
+                    .pb(space.1 + last)
+                    .justify_center()
+                    .child(content.w_full().max_w(size::CHAT).shrink())
+            },
+        ),
+    )
+}
+
+struct Rows<'a, S> {
+    chat: &'a Chat,
+    look: &'a Look,
+    access: Access<S>,
+}
+
+impl<S: 'static> Rows<'_, S> {
+    fn row(&self, state: &S, shown: &Row) -> El {
+        match shown {
+            Row::User(id) => self.user(*id),
+            Row::Answer(id) => self.answer(*id),
+            Row::Thoughts(ids) => self.thoughts(shown.key(), ids),
+            Row::Explored(ids) => self.explored(shown.key(), ids),
+            Row::Change(id) => self.change(state, *id),
+            Row::Step(id) => self.step(*id),
+            Row::Task(id, children) => self.task(*id, children),
+            Row::Notice(id) => self.notice(*id),
+            Row::Working(_) => self.working(),
+            Row::Ended(turn) => self.ended(*turn),
+        }
+    }
+
+    fn user(&self, id: ItemId) -> El {
+        let Some(Item { kind: ItemKind::User { text: said }, .. }) = self.chat.item(id) else { return col() };
+        let theme = &self.look.theme;
+        let bubble = col()
+            .max_w(size::CHAT * 0.85)
+            .shrink()
+            .px(14.0)
+            .py(9.0)
+            .radius(size::MESSAGE_RADIUS)
+            .fill(theme.raised)
+            .child(
+                text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true),
+            );
+        row().justify_end().child(bubble)
+    }
+
+    fn answer(&self, id: ItemId) -> El {
+        let Some(Item { kind: ItemKind::Text { text }, .. }) = self.chat.item(id) else { return col() };
+        let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
+        self.markdown(id, text, streaming).style(self.look.theme.markdown()).build(&self.look.theme.kit)
+    }
+
+    fn markdown(&self, id: ItemId, text: &str, streaming: bool) -> Markdown {
+        Markdown::new(text)
+            .key(format!("md-{id}"))
+            .streaming(streaming)
+            .selectable(true)
+            .scroll_wide(true)
+            .on_link_tx(|_: &mut S, url, tx: &mut Tx| {
+                // Agents may quote anything, so only the web opens.
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let _ = tx.open_url(url);
+                }
+            })
+    }
+
+    fn thoughts(&self, key: String, ids: &[ItemId]) -> El {
+        let thoughts: Vec<_> = ids
+            .iter()
+            .filter_map(|id| match &self.chat.item(*id)?.kind {
+                ItemKind::Thinking { text, done } => Some((*id, text.as_str(), *done)),
+                _ => None,
+            })
+            .collect();
+        let running = self.chat.working() && thoughts.last().is_some_and(|it| !it.2);
+        let texts = self.look.texts;
+        let heading = thoughts.iter().rev().find_map(|it| heading(it.1)).unwrap_or_default();
+        let readable = thoughts.iter().any(|it| !it.1.trim().is_empty());
+        let open = readable && self.chat.is_open(&key, false);
+        let head = Step {
+            icon: &icons::BRAIN,
+            title: if running { texts.thinking } else { texts.thought },
+            detail: heading,
+            code: false,
+            running,
+            failed: false,
+            open: readable.then_some(open),
+        };
+        let body = open.then(|| {
+            let style = self.look.theme.markdown().body_font(font::UI).text(self.look.theme.muted);
+            col().gap(8.0).children(thoughts.iter().map(|(id, text, done)| {
+                self.markdown(*id, text, !done).style(style.clone()).build(&self.look.theme.kit)
+            }))
+        });
+        self.opening(head, key, false, body)
+    }
+
+    fn explored(&self, key: String, ids: &[ItemId]) -> El {
+        let tools: Vec<_> = ids.iter().filter_map(|id| self.tool(*id)).collect();
+        let texts = self.look.texts;
+        let files: BTreeSet<_> =
+            tools.iter().filter(|it| it.class == ToolClass::Read).map(|it| &it.title).collect();
+        let searches = tools.iter().filter(|it| it.class == ToolClass::Search).count();
+        let mut parts = Vec::new();
+        if !files.is_empty() {
+            parts.push((texts.files_read)(files.len()));
+        }
+        if searches > 0 {
+            parts.push((texts.searches)(searches));
+        }
+        let running = tools.last().is_some_and(|it| it.state == ToolState::Running);
+        let open = self.chat.is_open(&key, false);
+        let head = Step {
+            icon: &icons::SEARCH,
+            title: if running { texts.exploring } else { texts.explored },
+            detail: &parts.join(", "),
+            code: false,
+            running,
+            failed: false,
+            open: Some(open),
+        };
+        self.opening(head, key, false, open.then(|| self.titles(&tools)))
+    }
+
+    fn titles(&self, tools: &[&Tool]) -> El {
+        let theme = &self.look.theme;
+        col().children(tools.iter().map(|tool| {
+            row()
+                .w_full()
+                .h(24.0)
+                .gap(8.0)
+                .center_y()
+                .child(icon(glyph(tool.class), 14.0).color(theme.muted))
+                .child(
+                    text(tool.title.clone())
+                        .font(font::UI)
+                        .color(theme.muted)
+                        .truncate()
+                        .shrink()
+                        .selectable(true),
+                )
+        }))
+    }
+
+    fn step(&self, id: ItemId) -> El {
+        let Some(tool) = self.tool(id) else { return col() };
+        let texts = self.look.texts;
+        let key = id.to_string();
+        let failed = tool.state == ToolState::Failed;
+        let done = tool.state != ToolState::Running;
+        let readable = !tool.output.trim().is_empty() || (done && tool.class == ToolClass::Command);
+        let open = readable && self.chat.is_open(&key, failed);
+        let title = match tool.class {
+            _ if tool.state == ToolState::Cancelled => texts.cancelled,
+            ToolClass::Command => texts.command,
+            ToolClass::Todo => texts.todo,
+            ToolClass::Web => texts.web,
+            ToolClass::Edit => texts.changing,
+            _ => &tool.name,
+        };
+        let head = Step {
+            icon: glyph(tool.class),
+            title,
+            detail: &tool.title,
+            code: tool.class == ToolClass::Command,
+            running: !done,
+            failed,
+            open: readable.then_some(open),
+        };
+        self.opening(head, key, failed, open.then(|| self.output(id, tool)))
+    }
+
+    fn output(&self, id: ItemId, tool: &Tool) -> El {
+        let theme = &self.look.theme;
+        let shown = end_of(tool.output.trim_end(), SHOWN_OUTPUT);
+        let shown = if shown.is_empty() { self.look.texts.no_output } else { shown };
+        col()
+            .key(format!("output-{id}"))
+            .w_full()
+            .max_h(320.0)
+            .scroll(ScrollSpec::stick_bottom())
+            .radius(size::CONTROL_RADIUS)
+            .fill(theme.code)
+            .border(1.0, theme.line)
+            .child(
+                col().w_full().px(12.0).py(8.0).child(
+                    text(shown.to_owned())
+                        .font(font::CODE)
+                        .color(theme.muted)
+                        .wrap()
+                        .wrap_anywhere()
+                        .selectable(true),
+                ),
+            )
+    }
+
+    fn change(&self, state: &S, id: ItemId) -> El {
+        let Some(tool) = self.tool(id) else { return col() };
+        let theme = &self.look.theme;
+        let key = id.to_string();
+        let open = self.chat.is_open(&key, true);
+        let files = self.chat.diff(id).files();
+        let (added, removed) =
+            files.iter().fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()));
+        let (folder, name) = split_path(&tool.title);
+        let number = |sign: &str, count: usize, color| {
+            (count > 0)
+                .then(|| text(format!("{sign}{count}")).key(sign.to_owned()).font(font::SMALL).color(color))
+        };
+        let write = self.access.write;
+        let header = row()
+            .child(icon(&icons::FILE_TEXT, size::ICON).color(theme.muted).a11y_hidden())
+            .child(text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(theme.text))
+            .child(
+                text(folder.to_owned())
+                    .key("folder")
+                    .font(font::SMALL)
+                    .color(theme.muted)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(spacer())
+            .children(number("+", added, theme.added))
+            .children(number("−", removed, theme.removed))
+            .child(
+                icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, size::ICON)
+                    .color(theme.muted)
+                    .a11y_hidden(),
+            )
+            .role("button")
+            .label(format!("{} +{added} −{removed}", tool.title))
+            .expanded(open)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .on_press(move |state: &mut S| write(state).toggle(&key, true));
+        let body = open.then(|| {
+            let read = self.access.read;
+            DiffView::new(
+                move |state: &S| read(state).diff(id),
+                move |state: &mut S| write(state).diff_mut(id),
+            )
+            .key(format!("diff-{id}"))
+            .whole(true)
+            .header_height(0.0)
+            .look(theme.diff)
+            .syntax_theme(theme.syntax)
+            .build(state, &theme.kit)
+        });
+        block(self.look, header, body)
+    }
+
+    fn task(&self, id: ItemId, children: &[ItemId]) -> El {
+        let Some(tool) = self.tool(id) else { return col() };
+        let key = id.to_string();
+        let readable = !children.is_empty() || !tool.output.trim().is_empty();
+        let open = readable && self.chat.is_open(&key, false);
+        let mut detail = tool.title.clone();
+        if !children.is_empty() {
+            detail = format!("{detail} · {}", (self.look.texts.steps)(children.len()));
+        }
+        let head = Step {
+            icon: &icons::LIST_DETAILS,
+            title: self.look.texts.task,
+            detail: &detail,
+            code: false,
+            running: tool.state == ToolState::Running,
+            failed: tool.state == ToolState::Failed,
+            open: readable.then_some(open),
+        };
+        let body = open.then(|| {
+            let tools: Vec<_> = children.iter().filter_map(|id| self.tool(*id)).collect();
+            let answer = (!tool.output.trim().is_empty()).then(|| {
+                let style = self.look.theme.markdown().body_font(font::UI).text(self.look.theme.muted);
+                self.markdown(id, &tool.output, false).style(style).build(&self.look.theme.kit)
+            });
+            col().gap(8.0).child(self.titles(&tools)).children(answer)
+        });
+        self.opening(head, key, false, body)
+    }
+
+    fn notice(&self, id: ItemId) -> El {
+        let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
+        self.line(&icons::INFO_CIRCLE, text, false)
+    }
+
+    fn working(&self) -> El {
+        row()
+            .h(size::STEP)
+            .gap(8.0)
+            .center_y()
+            .child(icon(&icons::BRAIN, size::ICON).color(self.look.theme.muted))
+            .child(shimmer(self.look, self.look.texts.thinking, font::UI_MEDIUM))
+    }
+
+    fn ended(&self, id: TurnId) -> El {
+        let Some(turn) =
+            self.chat.conversation.as_ref().and_then(|it| it.1.turns.iter().find(|it| it.id == id))
+        else {
+            return col();
+        };
+        let texts = self.look.texts;
+        let (glyph, title, failed) = match turn.state {
+            TurnState::Failed => (&icons::ALERT_TRIANGLE, texts.turn_failed, true),
+            TurnState::Interrupted => (&icons::ALERT_TRIANGLE, texts.turn_interrupted, false),
+            _ => (&icons::PLAYER_STOP_FILLED, texts.turn_stopped, false),
+        };
+        match turn.error.as_deref() {
+            Some(reason) if !reason.is_empty() => self.line(glyph, &format!("{title}: {reason}"), failed),
+            _ => self.line(glyph, title, failed),
+        }
+    }
+
+    fn line(&self, glyph: &'static Icon, said: &str, failed: bool) -> El {
+        let theme = &self.look.theme;
+        let color = if failed { theme.error } else { theme.muted };
+        row()
+            .w_full()
+            .py(4.0)
+            .gap(8.0)
+            .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(color)))
+            .child(
+                text(said.to_owned())
+                    .font(font::UI)
+                    .color(color)
+                    .wrap()
+                    .wrap_anywhere()
+                    .grow(1.0)
+                    .shrink()
+                    .selectable(true),
+            )
+    }
+
+    /// A step with what it shows when open: set in by 12 points behind a line.
+    fn opening(&self, head: Step<'_>, key: String, usually: bool, body: Option<El>) -> El {
+        let write = self.access.write;
+        let head = head.build(self.look, move |state: &mut S| write(state).toggle(&key, usually)).key("head");
+        let line = self.look.theme.line;
+        col().child(head).children(body.map(|body| {
+            row().key("body").w_full().pl(7.5).pt(2.0).pb(8.0).child(
+                col()
+                    .w_full()
+                    .shrink()
+                    .pl(12.0)
+                    .border_sides([0.0, 0.0, 0.0, 1.0], line)
+                    .child(body.w_full()),
+            )
+        }))
+    }
+
+    fn tool(&self, id: ItemId) -> Option<&Tool> {
+        match &self.chat.item(id)?.kind {
+            ItemKind::Tool(tool) => Some(tool),
+            _ => None,
+        }
+    }
+}
+
+fn glyph(class: ToolClass) -> &'static Icon {
+    match class {
+        ToolClass::Read => &icons::FILE_TEXT,
+        ToolClass::Search => &icons::SEARCH,
+        ToolClass::Edit => &icons::PENCIL,
+        ToolClass::Command => &icons::TERMINAL_2,
+        ToolClass::Web => &icons::WORLD,
+        ToolClass::Task | ToolClass::Todo => &icons::LIST_DETAILS,
+        ToolClass::Other => &icons::TOOL,
+    }
+}
+
+/// The last heading of some thoughts: a Markdown heading or a line that is bold as a whole.
+pub(crate) fn heading(thoughts: &str) -> Option<&str> {
+    thoughts.lines().rev().find_map(|line| {
+        let line = line.trim();
+        let heading = match line.strip_prefix('#') {
+            Some(rest) => rest.trim_start_matches('#').strip_prefix(' ')?,
+            None => line.strip_prefix("**")?.strip_suffix("**")?,
+        };
+        let heading = heading.trim();
+        (!heading.is_empty() && !heading.contains("**")).then_some(heading)
+    })
+}
+
+/// The last `limit` bytes of `text`, from a whole line on if there is one.
+pub(crate) fn end_of(text: &str, limit: usize) -> &str {
+    let Some(mut start) = text.len().checked_sub(limit) else { return text };
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    let end = &text[start..];
+    end.split_once('\n').map_or(end, |it| it.1)
+}
+
+/// A path as folder and name.
+pub(crate) fn split_path(path: &str) -> (&str, &str) {
+    path.rfind(['/', '\\']).map_or(("", path), |at| (&path[..at], &path[at + 1..]))
+}

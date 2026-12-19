@@ -5,7 +5,7 @@ use crucible_proto::{
 
 use crate::Chat;
 use crate::rows::{Row, rows};
-use crate::view::{end_of, heading, split_path};
+use crate::view::{duration, end_of, heading, split_path};
 
 struct Talk {
     thread: ThreadId,
@@ -186,4 +186,15 @@ fn headings_paths_and_long_output_are_cut_correctly() {
     assert_eq!(split_path("b.rs"), ("", "b.rs"));
     assert_eq!(end_of("ää\nbc", 5), "bc");
     assert_eq!(end_of("abc", 5), "abc");
+}
+
+#[test]
+fn times_are_short_to_read() {
+    let of = |seconds: u64| duration(seconds * 1000);
+    assert_eq!(duration(999), None);
+    assert_eq!(of(1).unwrap(), "1 s");
+    assert_eq!(of(60).unwrap(), "1 min");
+    assert_eq!(of(125).unwrap(), "2 min 5 s");
+    assert_eq!(of(3600).unwrap(), "1 h");
+    assert_eq!(of(3720).unwrap(), "1 h 2 min");
 }

@@ -5,8 +5,9 @@ mod clone;
 mod outgoing;
 mod search;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
@@ -684,6 +685,37 @@ pub async fn checkpoints(folder: &Path, prefix: &str) -> Result<Vec<Checkpoint>>
         Some(Checkpoint { made, commit: parts.next()?.into(), name: parts.next()?.into() })
     };
     Ok(list.lines().filter_map(checkpoint).collect())
+}
+
+/// About how many bytes in the repository of `folder` are only there for what was kept under `prefix`, the first
+/// of it at `oldest`.
+pub async fn checkpoints_size(folder: &Path, prefix: &str, oldest: u64) -> Result<u64> {
+    const OTHERS: [&str; 4] = ["--branches", "--remotes", "--tags", "HEAD"];
+    let objects = async |arguments: &[&str]| {
+        let output =
+            run(folder, ["rev-list", "--objects", "--no-object-names"].iter().chain(arguments)).await?;
+        let list = text(&output.stdout);
+        done(output)?;
+        anyhow::Ok(list)
+    };
+    let (kept, since) = (format!("--glob={prefix}*"), format!("--max-age={oldest}"));
+    let kept = [&[kept.as_str(), "--not"], OTHERS.as_slice()].concat();
+    // Git leaves out what was committed before, but not what has been committed since.
+    let committed = [&[since.as_str()], OTHERS.as_slice()].concat();
+    let (kept, committed) = tokio::try_join!(objects(&kept), objects(&committed))?;
+    let committed: HashSet<&str> = committed.lines().collect();
+
+    let mut asked = tempfile::tempfile()?;
+    for object in kept.lines().filter(|it| !committed.contains(it)) {
+        writeln!(asked, "{object}")?;
+    }
+    asked.rewind()?;
+    let mut command = git(folder);
+    command.args(["cat-file", "--batch-check=%(objectsize:disk)"]).stdin(asked);
+    let output = finished(command).await?;
+    let sizes = text(&output.stdout);
+    done(output)?;
+    Ok(sizes.lines().filter_map(|it| it.parse::<u64>().ok()).sum())
 }
 
 /// Removes the references, unless one means something else by now. Git gets rid of the files itself later.

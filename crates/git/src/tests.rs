@@ -444,6 +444,27 @@ async fn nothing_is_restored_over_what_no_checkpoint_has() {
 }
 
 #[tokio::test]
+async fn only_what_nothing_else_needs_counts_as_the_size_of_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    let size = async || checkpoints_size(root, "refs/crucible/", 0).await.unwrap();
+    assert_eq!(size().await, 0);
+    // Nothing that Git could make much smaller.
+    let mut number = 1_u64;
+    let noise = std::iter::repeat_with(|| {
+        number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (number >> 56) as u8
+    });
+    let noise: Vec<u8> = noise.take(100_000).collect();
+    std::fs::write(root.join("file"), noise).unwrap();
+    checkpoint(root, "refs/crucible/thread/turn/start").await.unwrap();
+    assert!((90_000..200_000).contains(&size().await));
+    say(root, &["commit", "--quiet", "--all", "--message", "the same"]).await;
+    assert!(size().await < 10_000);
+}
+
+#[tokio::test]
 async fn only_the_checkpoints_that_were_meant_are_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

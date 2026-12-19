@@ -189,6 +189,7 @@ texts! {
     clean_detail: "Nur, wenn alle Threads darin erledigt sind. Veränderte Pakete und Projektordner bleiben.", "Only once all threads in it are settled. Changed packages and project folders stay.";
     forget_after: "Gesicherte Stände der Dateien löschen nach", "Delete saved states of the files after";
     forget_detail: "Danach führt kein Weg mehr zu ihnen zurück.", "There is no way back to them after that.";
+    about: "etwa", "about";
     oldest_state: "Alter des ältesten:", "age of the oldest:";
     leave_worktrees: "Auch den ganzen Worktree entfernen", "Also remove the whole worktree";
     leave_detail: "Nur, wenn nichts Ungesichertes darin liegt, auch keine ignorierten Dateien wie .env. Der Branch bleibt, und mit der nächsten Nachricht entsteht der Worktree neu.", "Only if nothing unsaved is in it, not even ignored files such as .env. The branch stays, and the next message makes the worktree again.";

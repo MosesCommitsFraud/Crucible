@@ -6,9 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use crucible_proto::{
-    Failure, FailureKind, Reason, Terminal, TerminalData, TerminalId, TerminalPlace, ThreadId,
-};
+use crucible_proto::{Failure, FailureKind, Reason, Terminal, TerminalData, TerminalId, TerminalPlace};
 use crucible_pty::{Event, Size, Spec};
 use crucible_term::{Colors, Screen};
 use tokio::sync::{broadcast, watch};
@@ -127,8 +125,8 @@ impl Terminals {
         self.0.remove(|it, _| it == id);
     }
 
-    pub fn close_in(&self, thread: ThreadId) {
-        self.0.remove(|_, open| open.place == TerminalPlace::Thread { thread });
+    pub fn close_in(&self, place: TerminalPlace) {
+        self.0.remove(|_, open| open.place == place);
     }
 
     pub fn close_all(&self) {

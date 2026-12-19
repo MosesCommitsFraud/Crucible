@@ -1490,3 +1490,30 @@ fn paths_in_an_answer_lead_to_the_file() {
     window.press_at(x + 12.0, y + height / 2.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
 }
+
+#[test]
+fn a_project_without_threads_leaves_the_list() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some() && app.state.active_turn(app.open.unwrap()).is_none());
+        let remove = |window: &mut Window| {
+            let project = *window.rt.state.state.projects.keys().next().unwrap();
+            window.click(&format!("/{project}/heading/more"));
+            window.settle();
+            window.click("/remove");
+        };
+        // Its threads would have nowhere to be.
+        remove(&mut window);
+        window.until(|app| app.problem.is_some());
+        assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::ThreadsLeft));
+
+        let thread = window.rt.state.open.unwrap();
+        window.rt.state.archive(thread);
+        window.until(|app| app.state.threads[&thread].state == ThreadState::Archived);
+        remove(&mut window);
+        window.until(|app| app.state.projects.is_empty());
+        assert!(folder.path().is_dir());
+    });
+}

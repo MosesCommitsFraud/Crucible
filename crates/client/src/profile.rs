@@ -33,6 +33,11 @@ impl Profile {
         self.data.join("state.db")
     }
 
+    /// Worktrees the daemon made for threads.
+    pub fn worktrees(&self) -> PathBuf {
+        self.data.join("worktrees")
+    }
+
     pub fn log(&self) -> PathBuf {
         self.data.join("crucibled.log")
     }

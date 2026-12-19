@@ -324,6 +324,7 @@ pub enum Command {
         project: Option<ProjectId>,
         account: String,
         workdir: String,
+        /// Gives the thread a worktree of its own on this branch. The daemon then chooses the folder.
         #[serde(default)]
         branch: Option<String>,
         #[serde(default)]
@@ -448,6 +449,14 @@ pub struct Capabilities {
     pub modes: Vec<Mode>,
     #[serde(default)]
     pub efforts: Vec<String>,
+}
+
+/// The Git repository a project is in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repository {
+    /// `None` while no branch is checked out.
+    #[serde(default)]
+    pub branch: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

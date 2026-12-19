@@ -2,7 +2,7 @@
 //! then its events are published and its effects carried out.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -11,10 +11,11 @@ use crucible_agent::{Provider, ProviderEvent, Session, SessionSpec};
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Command, CommandId, Event, Failure, FailureKind, ItemId, Reply, ThreadId, Time, TurnId,
+    Command, CommandId, Event, Failure, FailureKind, ItemId, ProjectId, Reply, Repository, ThreadId, Time,
+    TurnId, TurnState,
 };
 use crucible_store::{Store, StoreError};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 
 use crate::Providers;
 
@@ -27,13 +28,45 @@ const LIVE_EVENTS: usize = 4096;
 type Answered = Result<Reply, Failure>;
 
 enum Message {
-    Run { id: CommandId, command: Command, reply: oneshot::Sender<Answered> },
-    Subscribe { after: Option<u64>, reply: oneshot::Sender<Result<(Reply, Subscription), Failure>> },
-    Conversation { thread: ThreadId, reply: oneshot::Sender<Answered> },
-    Accounts { reply: oneshot::Sender<Answered> },
-    Status { reply: oneshot::Sender<Answered> },
-    Provider { thread: ThreadId, instance: u64, event: ProviderEvent },
-    StopTimedOut { thread: ThreadId, turn: TurnId },
+    Run {
+        id: CommandId,
+        command: Command,
+        reply: oneshot::Sender<Answered>,
+    },
+    Subscribe {
+        after: Option<u64>,
+        reply: oneshot::Sender<Result<(Reply, Subscription), Failure>>,
+    },
+    Conversation {
+        thread: ThreadId,
+        reply: oneshot::Sender<Answered>,
+    },
+    Accounts {
+        reply: oneshot::Sender<Answered>,
+    },
+    Root {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<PathBuf, Failure>>,
+    },
+    Status {
+        reply: oneshot::Sender<Answered>,
+    },
+    Provider {
+        thread: ThreadId,
+        instance: u64,
+        event: ProviderEvent,
+    },
+    StopTimedOut {
+        thread: ThreadId,
+        turn: TurnId,
+    },
+    /// The worktree a message waited for is there, or could not be made.
+    Placed {
+        thread: ThreadId,
+        turn: TurnId,
+        text: String,
+        result: Result<()>,
+    },
     ShutDown,
 }
 
@@ -75,6 +108,14 @@ impl Engine {
         self.ask(|reply| Message::Accounts { reply }).await
     }
 
+    pub async fn repository(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        // Git may take its time, so the engine does not wait for it.
+        let found = crucible_git::repository(&root).await;
+        let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        Ok(Reply::Repository { repository: found.map(|it| Repository { branch: it.branch }) })
+    }
+
     pub async fn status(&self) -> Answered {
         self.ask(|reply| Message::Status { reply }).await
     }
@@ -104,6 +145,10 @@ struct Worker {
     live: broadcast::Sender<(u64, Event)>,
     inbox: mpsc::Sender<Message>,
     started: Time,
+    /// The folder for the threads' own worktrees.
+    worktrees: PathBuf,
+    /// Held while a worktree is made. Another message for it finds the finished folder.
+    placing: Arc<Mutex<()>>,
 }
 
 fn now() -> Time {
@@ -121,7 +166,11 @@ fn internal(error: &StoreError) -> Failure {
 }
 
 /// Recovers what the last daemon left behind and starts the engine. The receiver resolves when it stopped.
-pub fn start(store: Store, providers: Providers) -> Result<(Engine, oneshot::Receiver<()>)> {
+pub fn start(
+    store: Store,
+    providers: Providers,
+    worktrees: PathBuf,
+) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let state = store.load()?;
@@ -134,6 +183,8 @@ pub fn start(store: Store, providers: Providers) -> Result<(Engine, oneshot::Rec
         live,
         inbox: sender.clone(),
         started: now(),
+        worktrees,
+        placing: Arc::default(),
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
@@ -178,6 +229,11 @@ impl Worker {
                 let accounts = self.providers.values().map(|provider| provider.account()).collect();
                 let _ = reply.send(Ok(Reply::Accounts { accounts }));
             }
+            Message::Root { project, reply } => {
+                let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
+                let missing = || Failure::new(FailureKind::NotFound, "this project does not exist");
+                let _ = reply.send(found.ok_or_else(missing));
+            }
             Message::Status { reply } => {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
@@ -185,6 +241,7 @@ impl Worker {
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
+            Message::Placed { thread, turn, text, result } => self.placed(thread, turn, &text, result),
             Message::ShutDown => {}
         }
     }
@@ -198,8 +255,24 @@ impl Worker {
         {
             return Err(Failure::new(FailureKind::NotFound, "this account does not exist"));
         }
-        let seq = self.step(Some((id, command.clone())), Input::Command(command))?;
+        let placed = self.place(command.clone())?;
+        let seq = self.step(Some((id, command)), Input::Command(placed))?;
         Ok(Reply::Accepted { seq })
+    }
+
+    /// Chooses the folder of a thread that gets its own worktree. It is made once there is work for it.
+    fn place(&self, mut command: Command) -> Result<Command, Failure> {
+        if let Command::CreateThread { id, project, workdir, branch: Some(_), .. } = &mut command {
+            let Some(project) = project.and_then(|it| self.state.projects.get(&it)) else {
+                return Err(Failure::new(FailureKind::Invalid, "a worktree needs a project"));
+            };
+            let name = Path::new(&project.root).file_name().unwrap_or_default().to_string_lossy();
+            // The end of an id is random, its start is the time.
+            let id = id.to_string();
+            let folder = self.worktrees.join(format!("{name}-{}", &id[id.len() - 8..]));
+            *workdir = folder.to_string_lossy().into_owned();
+        }
+        Ok(command)
     }
 
     fn step(&mut self, command: Option<(CommandId, Command)>, input: Input) -> Result<u64, Failure> {
@@ -276,8 +349,17 @@ impl Worker {
 
     fn carry_out(&mut self, effect: Effect) {
         let (thread, result) = match effect {
-            Effect::Deliver { thread, text, .. } => {
-                (thread, self.session(thread).and_then(|session| session.send(&text)))
+            Effect::Deliver { thread, turn, text } => {
+                let Some(worktree) = self.missing_worktree(thread) else {
+                    return self.deliver(thread, &text);
+                };
+                let (inbox, placing) = (self.inbox.clone(), self.placing.clone());
+                tokio::spawn(async move {
+                    let _held = placing.lock().await;
+                    let result = worktree.make().await;
+                    let _ = inbox.send(Message::Placed { thread, turn, text, result }).await;
+                });
+                return;
             }
             Effect::Steer { thread, text } => (thread, self.existing(thread, |session| session.steer(&text))),
             Effect::Answer { thread, native, answer } => {
@@ -308,12 +390,44 @@ impl Worker {
                 return;
             }
         };
-        if let Err(error) = result {
-            log::error!("thread {thread}: {error:#}");
-            if let Some(mut open) = self.sessions.remove(&thread) {
-                open.session.kill();
-            }
-            self.report(thread, ProviderEvent::Exited { error: Some(format!("{error:#}")) });
+        self.check(thread, result);
+    }
+
+    fn deliver(&mut self, thread: ThreadId, text: &str) {
+        let result = self.session(thread).and_then(|session| session.send(text));
+        self.check(thread, result);
+    }
+
+    /// Ends the session and its turn if something could not be handed over.
+    fn check(&mut self, thread: ThreadId, result: Result<()>) {
+        let Err(error) = result else { return };
+        log::error!("thread {thread}: {error:#}");
+        if let Some(mut open) = self.sessions.remove(&thread) {
+            open.session.kill();
+        }
+        self.report(thread, ProviderEvent::Exited { error: Some(format!("{error:#}")) });
+    }
+
+    /// The thread's own worktree, if it has to be made, or made again after it was removed.
+    fn missing_worktree(&self, thread: ThreadId) -> Option<Worktree> {
+        let thread = self.state.threads.get(&thread)?;
+        let worktree = Worktree {
+            repository: PathBuf::from(&self.state.projects.get(&thread.project?)?.root),
+            folder: PathBuf::from(&thread.workdir),
+            branch: thread.branch.clone()?,
+        };
+        (!worktree.folder.exists()).then_some(worktree)
+    }
+
+    fn placed(&mut self, thread: ThreadId, turn: TurnId, text: &str, result: Result<()>) {
+        // The user may have stopped the turn meanwhile.
+        let wanted = |it: &&crucible_proto::Turn| it.id == turn && it.state != TurnState::Stopping;
+        if self.state.active_turn(thread).filter(wanted).is_none() {
+            return;
+        }
+        match result {
+            Ok(()) => self.deliver(thread, text),
+            Err(error) => self.check(thread, Err(error)),
         }
     }
 
@@ -353,6 +467,21 @@ impl Worker {
         }
         let open = self.sessions.get_mut(&id).context("the session did not open")?;
         Ok(open.session.as_mut())
+    }
+}
+
+struct Worktree {
+    repository: PathBuf,
+    folder: PathBuf,
+    branch: String,
+}
+
+impl Worktree {
+    async fn make(&self) -> Result<()> {
+        if self.folder.exists() {
+            return Ok(());
+        }
+        crucible_git::add_worktree(&self.repository, &self.folder, &self.branch).await
     }
 }
 

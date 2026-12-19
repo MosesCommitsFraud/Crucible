@@ -1,0 +1,15 @@
+[package]
+name = "crucible-theme"
+description = "Colours, type, spacing and icons of the Crucible interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rune.workspace = true
+rune-kit.workspace = true
+
+[lints]
+workspace = true

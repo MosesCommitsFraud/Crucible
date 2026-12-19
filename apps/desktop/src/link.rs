@@ -1,0 +1,138 @@
+//! The connection to the daemon, on a thread of its own so that the window never waits for it.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use crucible_client::{Client, Profile, Update};
+use crucible_proto::{Account, Call, Command, Conversation, Reply, ThreadId};
+use tokio::sync::mpsc;
+
+/// What the window hears from the daemon.
+pub enum News {
+    Update(Box<Update>),
+    Conversation(ThreadId, Conversation),
+    Accounts(Vec<Account>),
+    /// Something the user asked for did not work.
+    Problem(String),
+}
+
+impl From<Update> for News {
+    fn from(update: Update) -> Self {
+        Self::Update(Box::new(update))
+    }
+}
+
+enum Wish {
+    Run(Command),
+    Open(ThreadId),
+    Accounts,
+}
+
+type Report = Arc<dyn Fn(News) + Send + Sync>;
+
+/// Starts a daemon, which ends by itself if one already runs.
+pub type Launch = fn(&Profile) -> Result<()>;
+
+pub struct Link(mpsc::UnboundedSender<Wish>);
+
+impl Link {
+    /// Starts the daemon if none runs, and stays connected to it.
+    pub fn start(
+        profile: Profile,
+        launch: Launch,
+        report: impl Fn(News) + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let (wishes, inbox) = mpsc::unbounded_channel();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        std::thread::Builder::new()
+            .name("daemon link".into())
+            .spawn(move || runtime.block_on(serve(profile, launch, inbox, Arc::new(report))))?;
+        Ok(Self(wishes))
+    }
+
+    pub fn run(&self, command: Command) {
+        self.wish(Wish::Run(command));
+    }
+
+    pub fn open(&self, thread: ThreadId) {
+        self.wish(Wish::Open(thread));
+    }
+
+    pub fn accounts(&self) {
+        self.wish(Wish::Accounts);
+    }
+
+    fn wish(&self, wish: Wish) {
+        // The thread only ends together with the window.
+        let _ = self.0.send(wish);
+    }
+}
+
+async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedReceiver<Wish>, report: Report) {
+    start_daemon(&profile, launch, &report);
+    let (client, mut updates) = Client::start(&profile, "crucible-desktop");
+    let (commands, queue) = mpsc::unbounded_channel();
+    tokio::spawn(run_in_order(client.clone(), queue, report.clone()));
+    let mut connected = false;
+    loop {
+        tokio::select! {
+            update = updates.recv() => {
+                let Some(update) = update else { return };
+                let lost = matches!(update, Update::Disconnected { .. });
+                report(update.into());
+                if lost && connected {
+                    start_daemon(&profile, launch, &report);
+                }
+                connected = !lost;
+            }
+            wish = wishes.recv() => match wish {
+                None => return,
+                Some(Wish::Run(command)) => {
+                    let _ = commands.send(command);
+                }
+                Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread }, &report, move |reply| match reply {
+                    Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
+                    _ => None,
+                }),
+                Some(Wish::Accounts) => ask(&client, Call::Accounts, &report, |reply| match reply {
+                    Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
+                    _ => None,
+                }),
+            },
+        }
+    }
+}
+
+fn start_daemon(profile: &Profile, launch: Launch, report: &Report) {
+    if let Err(error) = launch(profile) {
+        report(News::Problem(format!("{error:#}")));
+    }
+}
+
+/// A message may follow right after the thread it belongs to was created.
+async fn run_in_order(client: Client, mut commands: mpsc::UnboundedReceiver<Command>, report: Report) {
+    while let Some(command) = commands.recv().await {
+        if let Err(error) = client.run(command).await {
+            report(News::Problem(error.to_string()));
+        }
+    }
+}
+
+fn ask(
+    client: &Client,
+    call: Call,
+    report: &Report,
+    news: impl FnOnce(Reply) -> Option<News> + Send + 'static,
+) {
+    let (client, report) = (client.clone(), report.clone());
+    tokio::spawn(async move {
+        match client.call(call).await {
+            Ok(reply) => {
+                if let Some(news) = news(reply) {
+                    report(news);
+                }
+            }
+            Err(error) => report(News::Problem(error.to_string())),
+        }
+    });
+}

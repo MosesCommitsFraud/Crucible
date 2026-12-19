@@ -1,0 +1,16 @@
+[package]
+name = "crucible-kit"
+description = "Texts and building blocks shared by the parts of the interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+crucible-theme.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+
+[lints]
+workspace = true

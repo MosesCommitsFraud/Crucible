@@ -1,0 +1,172 @@
+use std::rc::Rc;
+
+use crucible_chat::{Access, request, transcript};
+use crucible_kit::{Look, Texts, button};
+use crucible_proto::Project;
+use crucible_theme::{Theme, font, icons, size};
+use rune::{Cx, El, Spring, SystemMaterial, col, icon, row, text};
+
+use crate::app::{App, Connection};
+use crate::{composer, sidebar};
+
+const CHAT: Access<App> = Access { read: |app| &app.chat, write: |app| &mut app.chat };
+
+pub fn view(app: &App, cx: &mut Cx<App>) -> El {
+    // Only macOS draws its material behind a single part of the window so far.
+    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
+    let look =
+        Look { theme: Rc::new(Theme::monochrome(cx.system_dark(), glass)), texts: Texts::of(cx.locale()) };
+    let lights = cx.titlebar_inset();
+    let mut layer = Vec::new();
+
+    let card = col()
+        .key("card")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .h_full()
+        .radius(size::CARD_RADIUS)
+        .clip_rounded(size::CARD_RADIUS)
+        .fill(look.theme.card)
+        .child(header(app, &look, if app.sidebar { 0.0 } else { lights }))
+        .child(main(app, &look, &mut layer));
+    let window = row()
+        .key("window")
+        .w_full()
+        .h_full()
+        .fill(look.theme.frame)
+        .motion(Spring::new(0.22, 0.0))
+        .child(sidebar::sidebar(app, &look, lights))
+        .child(
+            row()
+                .key("inset")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .pt(size::CARD_INSET)
+                .pr(size::CARD_INSET)
+                .pb(size::CARD_INSET)
+                .child(card),
+        );
+    let window = if glass { window.system_material(SystemMaterial::Sidebar) } else { window };
+    rune_kit::root(window, layer)
+}
+
+fn header(app: &App, look: &Look, lights: f32) -> El {
+    let theme = &look.theme;
+    let title =
+        app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
+    let place = app.thread().and_then(|it| app.state.projects.get(&it.project?)).map(|it| it.name.clone());
+    // The window's own buttons reach over the collapsed sidebar into the card.
+    let start = (lights - size::RAIL).max(0.0) + 16.0;
+    row()
+        .key("header")
+        .w_full()
+        .h(size::HEADER)
+        .pl(start)
+        .pr(16.0)
+        .gap(8.0)
+        .center_y()
+        .window_drag()
+        .border_sides([0.0, 0.0, if app.open.is_some() { 1.0 } else { 0.0 }, 0.0], theme.line)
+        .child(
+            text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
+        )
+        .children(place.map(|it| text(it).key("place").font(font::SMALL).color(theme.muted)))
+}
+
+fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let open = app.open.is_some();
+    let requests = app.open.into_iter().flat_map(|thread| app.state.requests_of(thread));
+    let dock = col()
+        .key("dock")
+        .w_full()
+        .max_w(size::CHAT)
+        .gap(8.0)
+        .children(requests.take(1).map(|it| request(&app.chat, it, look, CHAT, App::answer)))
+        .children(app.untrusted().map(|it| trust(it, look)))
+        .children(app.problem.as_deref().map(|it| problem(it, look)))
+        .child(composer::composer(app, look, layer));
+    let body = col().key("main").w_full().grow(1.0).min_h(0.0);
+    let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
+    if open {
+        return body.child(transcript(&app.chat, look, CHAT)).child(dock);
+    }
+    let texts = look.texts;
+    let missing = if app.connection != Connection::Connected {
+        None
+    } else if app.state.projects.is_empty() {
+        Some(texts.first_project)
+    } else if app.project().is_none() {
+        Some(texts.choose_project)
+    } else if app.account().is_none() {
+        Some(app.accounts.iter().find_map(|it| it.problem.as_deref()).unwrap_or(texts.no_agent))
+    } else {
+        None
+    };
+    let welcome = col()
+        .key("welcome")
+        .gap(6.0)
+        .pb(24.0)
+        .items_center()
+        .child(text(texts.start).font(font::TITLE).color(look.theme.text))
+        .children(
+            missing.map(|it| text(it.to_owned()).key("missing").font(font::UI).color(look.theme.muted)),
+        );
+    body.center().child(welcome).child(dock)
+}
+
+/// Asked once for each project before the first agent starts in it.
+fn trust(project: &Project, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let id = project.id;
+    col()
+        .key("trust")
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(size::MESSAGE_RADIUS)
+        .border(1.0, theme.line)
+        .child(text(texts.trust).font(font::UI_MEDIUM).color(theme.text).wrap())
+        .child(
+            row()
+                .key("folder")
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .radius(size::CONTROL_RADIUS)
+                .fill(theme.code)
+                .child(
+                    text(project.root.clone())
+                        .font(font::CODE)
+                        .color(theme.text)
+                        .wrap()
+                        .wrap_anywhere()
+                        .shrink(),
+                ),
+        )
+        .child(text(texts.trust_detail).font(font::UI).color(theme.muted).wrap())
+        .child(row().key("actions").w_full().justify_end().child(
+            button(look, texts.trust_yes, true, true, move |app: &mut App| app.trust(id)).key("trust-yes"),
+        ))
+}
+
+fn problem(problem: &str, look: &Look) -> El {
+    let theme = &look.theme;
+    row()
+        .key("problem")
+        .w_full()
+        .gap(8.0)
+        .px(4.0)
+        .role("alert")
+        .child(row().h(20.0).center_y().child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error)))
+        .child(
+            text(problem.to_owned())
+                .font(font::UI)
+                .color(theme.error)
+                .wrap()
+                .wrap_anywhere()
+                .shrink()
+                .selectable(true),
+        )
+}

@@ -1,0 +1,112 @@
+//! Every text of the interface, in each language. A missing one does not compile.
+
+/// `n` things, with the singular where it belongs.
+pub type Count = fn(usize) -> String;
+
+macro_rules! texts {
+    ($($name:ident: $de:literal, $en:literal;)* $(#counts $($count:ident: ($de1:literal, $den:literal), ($en1:literal, $enn:literal);)*)?) => {
+        #[derive(Debug)]
+        pub struct Texts {
+            $(pub $name: &'static str,)*
+            $($(pub $count: Count,)*)?
+        }
+
+        pub static GERMAN: Texts = Texts {
+            $($name: $de,)*
+            $($($count: |n| if n == 1 { $de1.into() } else { format!($den, n = n) },)*)?
+        };
+
+        pub static ENGLISH: Texts = Texts {
+            $($name: $en,)*
+            $($($count: |n| if n == 1 { $en1.into() } else { format!($enn, n = n) },)*)?
+        };
+    };
+}
+
+texts! {
+    new_thread: "Neuer Thread", "New thread";
+    add_project: "Projekt hinzufügen", "Add project";
+    projects: "Projekte", "Projects";
+    settings: "Einstellungen", "Settings";
+    toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";
+    no_threads: "Noch keine Threads", "No threads yet";
+    start: "Woran soll gearbeitet werden?", "What should we work on?";
+
+    first_project: "Füge zuerst ein Projekt hinzu, in dem der Agent arbeiten darf.", "Add a project first, where the agent may work.";
+    choose_project: "Wähle links mit + ein Projekt für den neuen Thread.", "Choose a project for the new thread with + on the left.";
+    trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";
+    trust_detail: "Er liest und ändert Dateien in diesem Ordner und übernimmt Einstellungen, die darin liegen. Vertraue nur Ordnern, deren Herkunft du kennst.", "It reads and changes files in this folder and uses the settings it finds there. Only trust folders whose origin you know.";
+    trust_yes: "Ordner vertrauen", "Trust this folder";
+    no_agent: "Es ist kein Agent bereit.", "No agent is ready.";
+
+    connecting: "Verbindung zum Daemon wird hergestellt", "Connecting to the daemon";
+    disconnected: "Verbindung getrennt, neuer Versuch läuft", "Connection lost, trying again";
+
+    thinking: "Denkt nach", "Thinking";
+    thought: "Gedacht", "Thought";
+    exploring: "Erkundet", "Exploring";
+    explored: "Erkundet", "Explored";
+    command: "Befehl", "Command";
+    task: "Subagent", "Subagent";
+    todo: "Aufgabenliste", "To-do list";
+    web: "Web", "Web";
+    changing: "Ändert", "Editing";
+    failed: "Fehlgeschlagen", "Failed";
+    cancelled: "Abgebrochen", "Cancelled";
+    no_output: "Keine Ausgabe", "No output";
+    turn_failed: "Der Durchlauf ist fehlgeschlagen", "The turn failed";
+    turn_stopped: "Gestoppt", "Stopped";
+    turn_interrupted: "Der Durchlauf wurde unterbrochen", "The turn was interrupted";
+    copy: "Kopieren", "Copy";
+
+    message: "Nachricht an den Agenten", "Message to the agent";
+    send: "Senden", "Send";
+    queue: "Einreihen", "Queue";
+    stop: "Stoppen", "Stop";
+    queued: "Wartet", "Queued";
+    remove: "Entfernen", "Remove";
+
+    permission: "Darf der Agent das ausführen?", "May the agent do this?";
+    allow: "Einmal erlauben", "Allow once";
+    deny: "Ablehnen", "Deny";
+    plan: "Vorgeschlagener Plan", "Proposed plan";
+    accept_plan: "Plan annehmen", "Accept plan";
+    reject_plan: "Weiter planen", "Keep planning";
+    answer: "Antworten", "Answer";
+
+    mode: "Rechte", "Permissions";
+    model: "Modell", "Model";
+    ask: "Nachfragen", "Ask";
+    accept_edits: "Änderungen erlauben", "Allow edits";
+    read_only: "Nur lesen", "Read only";
+    full_access: "Alles erlauben", "Full access";
+    automatic: "Automatisch", "Automatic";
+
+    #counts
+    files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("1 file read", "{n} files read");
+    searches: ("1 Suche", "{n} Suchen"), ("1 search", "{n} searches");
+    steps: ("1 Schritt", "{n} Schritte"), ("1 step", "{n} steps");
+}
+
+impl Texts {
+    /// The texts for a language tag such as `de-AT`.
+    pub fn of(locale: Option<&str>) -> &'static Self {
+        let german = locale
+            .is_some_and(|tag| tag.split(['-', '_']).next().is_some_and(|it| it.eq_ignore_ascii_case("de")));
+        if german { &GERMAN } else { &ENGLISH }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_decides_and_counts_agree() {
+        assert_eq!(Texts::of(Some("de-AT")).send, "Senden");
+        assert_eq!(Texts::of(Some("den")).send, "Send");
+        assert_eq!(Texts::of(None).send, "Send");
+        assert_eq!((GERMAN.files_read)(1), "1 Datei gelesen");
+        assert_eq!((GERMAN.files_read)(3), "3 Dateien gelesen");
+    }
+}

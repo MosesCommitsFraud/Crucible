@@ -1,0 +1,66 @@
+//! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
+
+mod app;
+mod composer;
+#[cfg(debug_assertions)]
+mod demo;
+mod link;
+mod sidebar;
+#[cfg(test)]
+mod tests;
+mod view;
+
+use crucible_client::{Profile, launch};
+use crucible_theme::fonts;
+use rune::{App as Window, AppSpec, Chrome, KeyEvent, Tx};
+
+use app::App;
+use link::Link;
+
+/// The window without a connection, as tests and stills use it.
+fn window() -> Window<App> {
+    let spec = AppSpec {
+        min_size: Some((720.0, 480.0)),
+        fonts: fonts::FILES,
+        families: fonts::FAMILIES,
+        on_key: Some(on_key),
+        #[cfg(debug_assertions)]
+        scenes: demo::SCENES,
+        ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
+    };
+    Window::new(spec).transparent(true).chrome(Chrome {
+        full_size_content: true,
+        traffic_lights: Some((18.0, 30.0)),
+        drag_regions: true,
+    })
+}
+
+fn on_key(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
+    if key.is_command('b') {
+        app.sidebar = !app.sidebar;
+    } else if key.is_command('n') {
+        app.new_thread(None);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn main() {
+    let window = window();
+    let handle = window.handle();
+    window
+        .on_ready(move |_| {
+            let news = handle.clone();
+            handle.update(move |app, _| {
+                let link = Profile::from_environment().and_then(|profile| {
+                    Link::start(profile, launch, move |it| news.update(move |app, _| app.hear(it)))
+                });
+                match link {
+                    Ok(link) => app.link = Some(link),
+                    Err(error) => app.problem = Some(format!("{error:#}")),
+                }
+            });
+        })
+        .run();
+}

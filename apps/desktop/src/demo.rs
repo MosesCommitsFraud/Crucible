@@ -1,0 +1,163 @@
+//! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
+
+use crucible_client::Update;
+use crucible_proto::*;
+use rune::TextEdit;
+
+use crate::app::{App, Connection};
+use crate::link::News;
+
+type Scene = (&'static str, fn(&mut App));
+
+pub const SCENES: &[Scene] = &[
+    ("conversation", |app| conversation(app, TurnState::Finished)),
+    ("working", |app| conversation(app, TurnState::Running)),
+    ("permission", |app| {
+        conversation(app, TurnState::Waiting);
+        request(
+            app,
+            RequestKind::Permission {
+                tool: "Bash".into(),
+                class: ToolClass::Command,
+                title: "cargo test --workspace --locked".into(),
+                input: Default::default(),
+            },
+        );
+    }),
+    ("question", |app| {
+        conversation(app, TurnState::Waiting);
+        let option =
+            |label: &str, description: &str| Choice { label: label.into(), description: description.into() };
+        request(
+            app,
+            RequestKind::Question {
+                questions: vec![Question {
+                    header: "Cache".into(),
+                    text: "Wo soll der Zwischenspeicher liegen?".into(),
+                    multiple: false,
+                    options: vec![
+                        option("Im Projekt", "Wird mit dem Arbeitsordner gelöscht"),
+                        option("Im Datenordner", "Gilt für alle Arbeitsordner"),
+                    ],
+                }],
+            },
+        );
+    }),
+    ("collapsed", |app| {
+        conversation(app, TurnState::Running);
+        app.sidebar = false;
+    }),
+    ("trust", |app| {
+        overview(app);
+        for project in app.state.projects.values_mut() {
+            project.trusted = false;
+        }
+    }),
+    ("new", overview),
+];
+
+fn overview(app: &mut App) {
+    app.connection = Connection::Connected;
+    let project = |name: &str| Project {
+        id: ProjectId::new(),
+        name: name.into(),
+        root: format!("/work/{name}"),
+        trusted: true,
+    };
+    let projects = vec![project("crucible"), project("website")];
+    let thread = |project: &Project, title: &str, unread| Thread {
+        id: ThreadId::new(),
+        project: Some(project.id),
+        title: title.into(),
+        account: "claude".into(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        workdir: project.root.clone(),
+        branch: None,
+        state: ThreadState::Active,
+        pinned: false,
+        snoozed_until: None,
+        unread,
+        queue: Vec::new(),
+        native: None,
+        generation: 1,
+        created: 0,
+        updated: 0,
+    };
+    let threads = vec![
+        thread(&projects[0], "Pufferung im Logger prüfen", false),
+        thread(&projects[0], "Seitenleiste lässt sich nicht verschieben", true),
+        thread(&projects[0], "Abhängigkeiten aktualisieren", false),
+        thread(&projects[1], "Startseite für Mobilgeräte anpassen", false),
+        thread(&projects[1], "Kontaktformular", false),
+    ];
+    let turns = vec![turn(threads[3].id, TurnState::Running)];
+    app.project = Some(projects[0].id);
+    app.hear(News::from(Update::Snapshot {
+        seq: 0,
+        overview: Overview { projects, threads, turns, requests: Vec::new() },
+    }));
+    app.accounts = vec![Account {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+        version: None,
+        problem: None,
+        capabilities: Capabilities {
+            steer: true,
+            resume: true,
+            modes: vec![Mode::Supervised, Mode::ReadOnly],
+            efforts: Vec::new(),
+        },
+        models: vec![Model { id: "default".into(), name: "Opus".into() }],
+    }];
+}
+
+fn turn(thread: ThreadId, state: TurnState) -> Turn {
+    Turn { id: TurnId::new(), thread, state, started: 0, ended: None, usage: None, error: None }
+}
+
+fn conversation(app: &mut App, state: TurnState) {
+    overview(app);
+    let id = app.state.threads.values().find(|it| it.title.starts_with("Pufferung")).expect("just made").id;
+    let turn = turn(id, state);
+    let item = |kind| Item { id: ItemId::new(), thread: id, turn: turn.id, kind };
+    let tool = |class, title: &str, output: &str| Tool {
+        call: title.into(),
+        name: "Tool".into(),
+        class,
+        title: title.into(),
+        input: Default::default(),
+        output: output.into(),
+        diff: None,
+        state: ToolState::Done,
+        parent: None,
+    };
+    let mut items = vec![
+        item(ItemKind::User { text: "Der Logger verliert beim Beenden die letzten Zeilen. Finde heraus, warum, und behebe es.".into() }),
+        item(ItemKind::Thinking { text: "**Suche nach dem Puffer**\n\nDer Logger schreibt in einen Puffer. Wird er beim Beenden geleert?".into(), done: true }),
+        item(ItemKind::Tool(tool(ToolClass::Read, "src/log/writer.rs", ""))),
+        item(ItemKind::Tool(tool(ToolClass::Read, "src/main.rs", ""))),
+        item(ItemKind::Tool(tool(ToolClass::Search, "flush", ""))),
+        item(ItemKind::Text { text: "Der Schreiber puffert 8 KiB und leert den Puffer nur, wenn er voll ist. `main` verlässt sich auf `Drop`, aber `std::process::exit` ruft keine Destruktoren auf:\n\n```rust\nfn main() {\n    let log = Writer::open(\"app.log\");\n    // Beendet sofort, ohne `Drop`\n    std::process::exit(run(&log));\n}\n```\n\nIch gebe den Code aus `main` zurück, statt den Prozess hart zu beenden.".into() }),
+        item(ItemKind::Tool(Tool {
+            diff: Some("--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,7 +1,8 @@\n use crate::log::Writer;\n+use std::process::ExitCode;\n \n-fn main() {\n+fn main() -> ExitCode {\n     let log = Writer::open(\"app.log\");\n-    std::process::exit(run(&log));\n+    ExitCode::from(run(&log))\n }\n".into()),
+            ..tool(ToolClass::Edit, "src/main.rs", "")
+        })),
+        item(ItemKind::Tool(tool(ToolClass::Command, "cargo test log", "test log::keeps_last_lines ... ok"))),
+        item(ItemKind::Tool(Tool { state: ToolState::Failed, ..tool(ToolClass::Command, "cargo clippy", "error: unused import: `std::io::Write`\n --> src/log/writer.rs:3:5") })),
+    ];
+    if state == TurnState::Finished {
+        items.push(item(ItemKind::Text { text: "Behoben. Der Logger schreibt jetzt auch die letzten Zeilen:\n\n- `main` gibt einen `ExitCode` zurück, dadurch läuft `Drop` und leert den Puffer.\n- Ein Test prüft, dass die letzte Zeile in der Datei steht.".into() }));
+    }
+    app.open(id);
+    app.hear(News::Conversation(id, Conversation { seq: 1, turns: vec![turn.clone()], items }));
+    app.hear(News::from(Update::Event { seq: 2, event: Event::Turn(turn) }));
+    *app.draft_mut() = TextEdit::new("");
+}
+
+fn request(app: &mut App, kind: RequestKind) {
+    let (thread, turn) = (app.open.expect("a conversation is open"), TurnId::new());
+    let request = Request { id: RequestId::new(), thread, turn, generation: 1, native: "1".into(), kind };
+    app.hear(News::from(Update::Event { seq: 3, event: Event::RequestOpened(request) }));
+}

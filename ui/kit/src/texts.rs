@@ -257,8 +257,13 @@ texts! {
     edit: "Bearbeiten", "Edit";
     remove: "Entfernen", "Remove";
 
+    instead: "Oder sag, was stattdessen passieren soll", "Or say what should happen instead";
+    own_answer: "Oder antworte mit eigenen Worten", "Or answer in your own words";
+    awaits_permission: "Wartet auf deine Freigabe", "Waits for your approval";
+    awaits_answer: "Wartet auf deine Antwort", "Waits for your answer";
+    one_of: "{} von {}", "{} of {}";
     permission: "Darf der Agent das ausführen?", "May the agent do this?";
-    allow: "Einmal erlauben", "Allow once";
+    allow: "Erlauben", "Allow";
     deny: "Ablehnen", "Deny";
     plan: "Vorgeschlagener Plan", "Proposed plan";
     accept_plan: "Plan annehmen", "Accept plan";

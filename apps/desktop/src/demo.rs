@@ -625,7 +625,7 @@ fn approval(app: &mut App) {
             tool: "Bash".into(),
             class: ToolClass::Command,
             title: "cargo test --workspace --locked".into(),
-            input: Default::default(),
+            input: serde_json::json!({ "description": "Alle Tests nach der Änderung ausführen" }),
         },
     );
 }

@@ -194,7 +194,7 @@ impl Window {
     }
 
     fn send(&mut self, text: &str) {
-        self.click("/composer/box/input");
+        self.click("/line/text/input");
         self.rt.key(KeyEvent::from(Key::Text(text.into())));
         self.frame();
         assert_eq!(self.rt.state.draft().text, text);
@@ -272,7 +272,7 @@ fn a_new_daemon_takes_over_once_nobody_works() {
         window.click("/outdated");
         assert!(window.rt.state.daemon.leaving, "an agent works");
         assert!(window.rt.state.connection == Connection::Connected);
-        window.click("/actions/stop");
+        window.click("/controls/stop");
         window.until(|app| app.connection == Connection::Lost);
 
         let next = profile.clone();
@@ -331,6 +331,14 @@ fn a_permission_is_asked_for_and_answered() {
         window.click("/yes");
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert_eq!(window.rt.state.problem, None);
+
+        // Words refuse it and say what to do instead.
+        window.send("ask make another thing");
+        window.until(|app| !app.state.requests.is_empty());
+        window.send("rather not");
+        window.until(|app| app.state.requests.is_empty() && !app.chat.working());
+        assert!(window.rt.state.draft().text.is_empty());
+        assert_eq!(window.rt.state.problem, None);
     });
 }
 
@@ -359,7 +367,7 @@ fn every_scene_fits_the_smallest_window() {
         rt.settle_all();
         rt.frame(1.0);
         let elements = rt.elements();
-        for key in ["/composer/box", "/actions/send", "/actions/stop", "/yes", "/trust-yes"] {
+        for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
             for element in elements.iter().filter(|it| it.path.ends_with(key)) {
                 let [x, y, width, height] = element.rect;
                 assert!(
@@ -712,7 +720,7 @@ fn several_models_get_the_same_task() {
         window.until(|app| app.repository().is_some());
         let models = ["one", "two", "three"].map(|it| Model { id: it.into(), name: it.into(), blind: false });
         window.rt.state.accounts[0].models = models.to_vec();
-        window.click("/composer/box/input");
+        window.click("/line/text/input");
         window.settle();
         window.click("/picker-trigger");
         window.settle();
@@ -793,7 +801,7 @@ fn a_waiting_message_can_be_changed_and_removed() {
         window.click("/bubble/actions/edit");
         window.until(|app| queue(app) == 0);
         assert_eq!(window.rt.state.draft().text, "say later");
-        window.click("/actions/send");
+        window.click("/controls/send");
         window.until(|app| queue(app) == 1);
         window.click("/bubble/actions/remove");
         window.until(|app| queue(app) == 0);
@@ -1118,7 +1126,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.repository().is_some_and(|it| it.branch.as_deref() == Some("main")));
         window.rt.state.apart = true;
         // Found by a part of its name.
-        window.click("/composer/box/input");
+        window.click("/line/text/input");
         window.settle();
         window.click("/base-trigger");
         window.settle();
@@ -1308,7 +1316,7 @@ fn a_narrow_chat_drops_words_before_buttons() {
             (thread.mode, thread.effort) = (Mode::Supervised, Some("high".to_owned()));
         });
         window.frame();
-        let [x, _, send, _] = window.rect("send", |it| it.path.ends_with("/actions/send"));
+        let [x, _, send, _] = window.rect("send", |it| it.path.ends_with("/controls/send"));
         assert!(x + send <= width, "{width}: sending has its place");
         let button = window.rect("mode", |it| it.path.ends_with("/modes-trigger"));
         assert!(button[0] + button[2] <= x, "{width}: nothing overlaps");
@@ -1389,6 +1397,47 @@ fn settings_take_effect_at_once_and_are_kept() {
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
     assert_eq!(next.list.grouping, Grouping::Status);
+}
+
+#[test]
+fn the_composer_is_one_line_until_something_is_written() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer/box"));
+    let [_, top, _, height] = box_of(&window);
+    assert!((43.0..=46.0).contains(&height), "{height}");
+    window.click("/line/text/input");
+    for word in ["Und", " weiter"] {
+        window.press(Key::Text(word.into()));
+        window.settle();
+    }
+    // The text stays focused while the rest moves below it.
+    assert_eq!(window.rt.state.draft().text, "Und weiter");
+    let [_, now, _, taller] = box_of(&window);
+    assert!(taller > height && now < top && (now + taller - top - height).abs() < 1.0);
+}
+
+#[test]
+fn a_question_is_answered_with_a_number_or_in_words() {
+    let chosen = |window: &Window| {
+        let app = &window.rt.state;
+        match app.chat.answers(app.asked().unwrap()) {
+            Some(Answer::Choices { choices }) => choices.concat(),
+            _ => Vec::new(),
+        }
+    };
+    let mut window = Window::new(|app| *app = scene("question"));
+    window.click("/line/text/input");
+    window.press(Key::Text("2".into()));
+    assert_eq!(chosen(&window), ["Im Datenordner"]);
+    assert!(window.rt.state.can_send() && window.rt.state.draft().text.is_empty());
+    window.press(Key::Text("1".into()));
+    assert_eq!(chosen(&window), ["Im Projekt"]);
+    // With something written, numbers are text.
+    window.press(Key::Text("In ".into()));
+    window.press(Key::Text("2".into()));
+    window.press(Key::Text(" Ordnern".into()));
+    window.press(Key::Enter);
+    assert_eq!(chosen(&window), ["In 2 Ordnern"]);
 }
 
 #[test]
@@ -1835,7 +1884,7 @@ fn files_and_images_go_along_with_a_message() {
         let fake = window.rt.state.attached().iter().position(|it| it.name == "b.PNG").unwrap();
         window.click(&format!("/attached/{fake}/remove"));
         assert_eq!(window.rt.state.attached().len(), 2);
-        window.click("/composer/box/actions/send");
+        window.click("/send");
         assert!(window.rt.state.attached().is_empty());
         for said in ["image/png", "Attached files:", "n.md"] {
             window.until_shown(said);
@@ -1848,7 +1897,7 @@ fn an_image_is_pasted_but_text_stays_text() {
     let clipboard = rune::clipboard::memory();
     let mut window = Window::new(|app| demo::SCENES.iter().find(|it| it.0 == "conversation").unwrap().1(app));
     window.rt.use_clipboard(&clipboard);
-    window.click("/composer/box/input");
+    window.click("/line/text/input");
     let paste = |window: &mut Window, content| {
         clipboard.set_content(content);
         window.rt.update(|_, tx| tx.request_paste());

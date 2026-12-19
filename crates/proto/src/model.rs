@@ -710,6 +710,10 @@ pub enum Command {
     MarkRead {
         thread: ThreadId,
     },
+    /// As a reminder to come back to it.
+    MarkUnread {
+        thread: ThreadId,
+    },
 }
 
 /// A change that happened. Records are sent whole, so applying an event twice is harmless; only `Append`

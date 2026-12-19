@@ -743,6 +743,23 @@ impl App {
         }
     }
 
+    /// As a reminder. An open thread is read, so this is for the others.
+    pub fn mark_unread(&mut self, thread: ThreadId) {
+        self.run(Command::MarkUnread { thread });
+    }
+
+    pub fn can_mark_unread(&self, thread: ThreadId) -> bool {
+        self.open != Some(thread) && self.state.threads.get(&thread).is_some_and(|it| !it.unread)
+    }
+
+    /// The conversation of the open thread, to be pasted elsewhere.
+    pub fn copy_thread(&self, texts: &Texts, tx: &mut Tx) {
+        let agent = self.account().map_or(texts.agents, |it| it.name.as_str());
+        if let Some(written) = self.chat.written(texts.you_said, agent) {
+            tx.copy(written);
+        }
+    }
+
     /// An open thread counts as read.
     fn read(&self) {
         if let Some(thread) = self.thread().filter(|it| it.unread) {

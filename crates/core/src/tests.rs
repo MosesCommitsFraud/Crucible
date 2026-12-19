@@ -118,6 +118,11 @@ fn a_message_becomes_a_turn_and_names_the_thread() {
     world.report(finished());
     assert_eq!(world.turn(), TurnState::Finished);
     assert!(world.record().unread);
+    let thread = world.record().id;
+    for (command, unread) in [(Command::MarkRead { thread }, false), (Command::MarkUnread { thread }, true)] {
+        world.run(command);
+        assert_eq!(world.record().unread, unread);
+    }
 }
 
 #[test]

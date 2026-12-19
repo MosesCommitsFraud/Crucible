@@ -58,5 +58,6 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 - **Schritte im Chat:** drei Stufen. Ein fertiger Turn zeigt seine Antwort und darüber „48 s gearbeitet“, auch der neueste. Aufgeklappt steht dort je Abschnitt ein ruhiger Satz ohne Zeichen: „main.rs bearbeitet, 2 Befehle ausgeführt“. Der öffnet sich zu den einzelnen Schritten mit Zeichen, Name und Ziel, und jeder davon zu Diff, Ausgabe oder Gedanken. Was gerade läuft, ist ein schimmernder Satz. Ein Turn ohne Antwort bleibt offen. Die Dauer und der Knopf zum Kopieren der Antwort erscheinen beim Zeigen. Lange Änderungen sind gekürzt, bis man sie ganz sehen will.
 - **Fenster:** Jedes System bekommt dieselbe Titelzeile. Unter Windows und Linux stehen die Fensterknöpfe rechts darin, und nichts liegt darunter. Durchscheinend ist nur macOS, die Farben tragen die Flächen auch ohne das.
 - **Palette:** Reiter für Alle, Threads, Projekte und Aktionen, mit Tab zu wechseln. Threads und Projekte tragen das Icon des Projekts, Tasten stehen als Kappen am rechten Rand und heißen unter Windows Strg, Alt und Umschalt.
-- **Nach einem Schrägstrich:** Zeichen und Name links, rechts, was der Befehl tut.
+- **Nach einem Schrägstrich:** Zeichen und Name links, rechts, was der Befehl tut. Was erst geht, wenn der Agent fertig ist, steht blass da und sagt das.
+- **Menü eines Threads:** auch als ungelesen markieren und, beim offenen, den Verlauf als Markdown kopieren.
 - **Einstellungen:** Der Name der Seite steht in der Titelzeile. Gruppen auf eigenen Flächen. An und Aus ist ein Schalter.

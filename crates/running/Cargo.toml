@@ -1,0 +1,16 @@
+[package]
+name = "crucible-running"
+description = "Which programs an agent has started that listen for connections, and ending them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+listeners.workspace = true
+sysinfo.workspace = true
+
+[lints]
+workspace = true

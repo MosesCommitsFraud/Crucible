@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{SharedAccount, start};
+use crucible_agent::process::{MARK, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
 use tokio::process::Command;
@@ -95,6 +95,7 @@ impl Provider for Codex {
         let program = self.program.as_deref().context("Codex is not installed")?;
         let mut command = Command::new(program);
         command.arg("app-server").current_dir(&spec.workdir).envs(self.environment());
+        command.env(MARK, &spec.thread);
         start(command, "Codex", Translator::new(spec.clone()), events, self.account.clone())
     }
 }

@@ -743,6 +743,15 @@ async fn what_goes_on_in_the_background_can_be_stopped_alone() {
     app.send("background npm run dev\nbackground tail log").await;
     let [first, second] = &background(&mut app, 2).await[..] else { panic!() };
     assert_eq!(first.title, "npm run dev");
+    assert!(first.since > 0);
+    // These are only names, nothing listens.
+    let Ok(Reply::Listening { programs }) = soon(app.client.call(Call::Listening { thread })).await else {
+        panic!("no answer");
+    };
+    assert_eq!(programs, []);
+    let (pid, since) = (std::process::id(), 0);
+    let end = soon(app.client.call(Call::EndProgram { thread, pid, since })).await;
+    assert!(end.is_err(), "it belongs to nobody here");
     app.turn(TurnState::Finished).await;
     soon(app.client.run(Command::StopBackground { thread, id: first.id.clone() })).await.unwrap();
     assert_eq!(background(&mut app, 1).await, std::slice::from_ref(second));

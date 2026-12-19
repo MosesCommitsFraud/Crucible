@@ -446,7 +446,8 @@ texts! {
     discard: "Verwerfen", "Discard";
 
     info: "Infos zum Thread", "About this thread";
-    in_background: "Im Hintergrund", "In the background";
+    in_background: "Läuft", "Running";
+    open_port: "Im Browser öffnen", "Open in the browser";
     subagents: "Subagenten", "Subagents";
     context: "Kontext", "Context";
     of: "von", "of";

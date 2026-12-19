@@ -8,7 +8,7 @@ mod translate;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use crucible_agent::process::{self, SharedAccount, ask, start};
+use crucible_agent::process::{self, MARK, SharedAccount, ask, start};
 use crucible_agent::{Events, Provider, Session, SessionSpec};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use tokio::process::Command;
@@ -51,7 +51,7 @@ impl Provider for OpenCode {
         let program = self.program.as_deref().context("OpenCode is not installed")?;
         let mut command = Command::new(program);
         command.arg("acp").arg("--cwd").arg(&spec.workdir).current_dir(&spec.workdir);
-        command.envs(rights::environment(spec.mode));
+        command.envs(rights::environment(spec.mode)).env(MARK, &spec.thread);
         start(command, "OpenCode", Translator::new(spec.clone()), events, self.account.clone())
     }
 }

@@ -1,11 +1,11 @@
 //! What there is to know about the open thread: where it works, what it changed, what is still to do and who
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
-use crucible_chat::{Agent, Mark, Todo};
+use crucible_chat::{Agent, Mark, Todo, duration};
 use crucible_kit::{Look, Texts, counts, icon_button, working};
-use crucible_proto::{Background, Context, ToolState};
+use crucible_proto::{Background, Context, Time, ToolState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
 use crate::app::App;
@@ -47,9 +47,9 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 fn sections(app: &App, look: &Look) -> El {
     let todos = app.chat.todos();
     let agents = app.chat.agents(app.now);
-    let background = app.thread().map_or(&[][..], |it| &it.background);
     let parts = [
         Some(place(app, look).key("place")),
+        running(app, look),
         (!todos.is_empty()).then(|| {
             let done = todos.iter().filter(|it| it.mark == Mark::Done).count();
             let count = format!("{done}/{}", todos.len());
@@ -61,11 +61,6 @@ fn sections(app: &App, look: &Look) -> El {
             let count = agents.len().to_string();
             let lines = agents.iter().map(|it| agent(it, look));
             section(look.texts.subagents, &count, look).key("agents").children(lines)
-        }),
-        (!background.is_empty()).then(|| {
-            let count = background.len().to_string();
-            let lines = background.iter().map(|it| going_on(it, look));
-            section(look.texts.in_background, &count, look).key("background").children(lines)
         }),
         app.chat.context().map(|it| context(it, look).key("context")),
     ];
@@ -238,10 +233,45 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
         )
 }
 
-/// Something in the background, which can be ended on its own.
-fn going_on(task: &Background, look: &Look) -> El {
+/// What goes on in the background, and servers that were started in another way.
+fn running(app: &App, look: &Look) -> Option<El> {
+    let tasks = app.thread().map_or(&[][..], |it| &it.background);
+    let owners: Vec<Option<usize>> = app.servers.iter().map(|it| started_by(tasks, it.since)).collect();
+    let tasks = tasks.iter().enumerate().map(|(index, task)| {
+        let own = app.servers.iter().zip(&owners).filter(|it| *it.1 == Some(index));
+        let ports: Vec<u16> = own.flat_map(|it| it.0.ports.iter().copied()).collect();
+        let time =
+            duration(app.now.saturating_sub(task.since)).filter(|_| ports.is_empty() && task.since > 0);
+        let id = task.id.clone();
+        going_on(&task.id, &task.title, &ports, time, look, move |app| app.stop_background(id.clone()))
+    });
+    let others = app.servers.iter().zip(&owners).filter(|it| it.1.is_none()).map(|(program, _)| {
+        let (key, it) = (format!("program-{}", program.pid), program.clone());
+        going_on(&key, &program.name, &program.ports, None, look, move |app| app.end_program(&it))
+    });
+    let lines: Vec<El> = tasks.chain(others).collect();
+    let count = lines.len().to_string();
+    (!lines.is_empty())
+        .then(|| section(look.texts.in_background, &count, look).key("background").children(lines))
+}
+
+/// The task that a program most likely belongs to: the one that began closest to it. Agents do not say it.
+fn started_by(tasks: &[Background], since: Time) -> Option<usize> {
+    let near = |it: &Background| since + 3_000 >= it.since && since <= it.since + 15_000;
+    let near = tasks.iter().enumerate().filter(|it| near(it.1));
+    near.min_by_key(|it| it.1.since.abs_diff(since)).map(|it| it.0)
+}
+
+/// Something that runs, where it can be reached, and a button that ends it.
+fn going_on(
+    key: &str,
+    name: &str,
+    ports: &[u16],
+    time: Option<String>,
+    look: &Look,
+    stop: impl Fn(&mut App) + 'static,
+) -> El {
     let theme = &look.theme;
-    let id = task.id.clone();
     let stop = row()
         .key("stop")
         .size(20.0, 20.0)
@@ -250,32 +280,56 @@ fn going_on(task: &Background, look: &Look) -> El {
         .hover(theme.raised)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("{}: {}", look.texts.stop, task.title))
+        .label(format!("{}: {name}", look.texts.stop))
         .help(look.texts.stop)
         .focusable(true)
         .child(icon(&icons::X, 14.0).color(theme.muted).a11y_hidden())
-        .on_press(move |app: &mut App| app.stop_background(id.clone()));
+        .on_press(stop);
+    let ports = ports.iter().map(|port| {
+        let port = *port;
+        row()
+            .key(format!("port-{port}"))
+            .h(20.0)
+            .px(4.0)
+            .center_y()
+            .radius(4.0)
+            .hover(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("link")
+            .label(format!("{}: {port}", look.texts.open_port))
+            .help(look.texts.open_port)
+            .focusable(true)
+            .child(text(format!(":{port}")).font(font::SMALL).color(theme.text))
+            .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&format!("http://localhost:{port}"))))
+    });
     row()
-        .key(task.id.clone())
+        .key(key.to_owned())
         .w_full()
         .gap(8.0)
+        .center_y()
         .role("listitem")
         .child(row().key("mark").size(size::ICON, 20.0).center().child(working(look, theme.text)))
         .child(
-            text(task.title.clone())
-                .key("title")
-                .font(font::UI)
-                .color(theme.text)
-                .truncate()
-                .grow(1.0)
-                .shrink(),
+            text(name.to_owned()).key("title").font(font::UI).color(theme.text).truncate().grow(1.0).shrink(),
         )
+        .children(ports)
+        .children(time.map(|it| text(it).key("time").font(font::SMALL).color(theme.muted)))
         .child(stop)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_belongs_to_the_task_that_began_with_it() {
+        let task = |since| Background { id: String::new(), title: String::new(), since };
+        let tasks = [task(10_500), task(13_000), task(90_000)];
+        // The start of a program is only known to the second.
+        assert_eq!(started_by(&tasks, 10_000), Some(0));
+        assert_eq!(started_by(&tasks, 14_000), Some(1));
+        assert_eq!(started_by(&tasks, 60_000), None);
+    }
 
     #[test]
     fn tokens_are_said_in_short() {

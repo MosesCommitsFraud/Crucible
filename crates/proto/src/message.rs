@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Kept, Measured, Outgoing, Overview, Program, Repository, Said, Section, Skill, Span,
-    Terminal, TerminalPlace, WorktreeSetup,
+    FoundSetup, Kept, Listening, Measured, Outgoing, Overview, Program, Repository, Said, Section, Skill,
+    Span, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +115,16 @@ pub enum Call {
     SaveWorktreeSetup {
         project: ProjectId,
         setup: WorktreeSetup,
+    },
+    /// The programs of a thread that listen for connections right now.
+    Listening {
+        thread: ThreadId,
+    },
+    /// Ends one of them. Refused if it is another one by now.
+    EndProgram {
+        thread: ThreadId,
+        pid: u32,
+        since: Time,
     },
     /// The skills this account's agent last reported for the project, or for threads without one.
     Skills {
@@ -341,6 +351,9 @@ pub enum Reply {
     },
     Skills {
         skills: Vec<Skill>,
+    },
+    Listening {
+        programs: Vec<Listening>,
     },
     Storage(Measured),
     Cleaned {

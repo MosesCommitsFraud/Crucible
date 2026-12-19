@@ -216,7 +216,11 @@ impl Actor {
                 }
                 "later" => self.later = Some(rest.into()),
                 "background" => {
-                    self.background.push(Background { id: ItemId::new().to_string(), title: rest.into() });
+                    self.background.push(Background {
+                        id: ItemId::new().to_string(),
+                        title: rest.into(),
+                        since: 0,
+                    });
                     self.emit(ProviderEvent::Background(self.background.clone())).await;
                 }
                 "skill" => {

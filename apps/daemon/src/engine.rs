@@ -7,14 +7,15 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
+use crucible_agent::process::MARK;
 use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Skill, Span,
-    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
+    Kept, Listening, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Skill,
+    Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -1340,6 +1341,7 @@ impl Worker {
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
         let spec = SessionSpec {
+            thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
             native: thread.native.clone(),
             model: thread.model.clone(),
@@ -1362,6 +1364,32 @@ impl Worker {
         let open = self.sessions.get_mut(&id).context("the session did not open")?;
         open.used = Instant::now();
         Ok(open.session.as_mut())
+    }
+}
+
+/// Agents that listen themselves, for their own windows.
+const AGENTS: [&str; 3] = ["claude", "codex", "opencode"];
+
+pub async fn listening(thread: ThreadId) -> Answered {
+    let look = move || crucible_running::listening((MARK, &thread.to_string()), &AGENTS);
+    let found = tokio::task::spawn_blocking(look).await.map_err(anyhow::Error::from).flatten();
+    let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+    let programs = found.into_iter().map(|it| Listening {
+        pid: it.pid,
+        name: it.name,
+        ports: it.ports,
+        since: it.since * 1000,
+    });
+    Ok(Reply::Listening { programs: programs.collect() })
+}
+
+pub async fn end_program(thread: ThreadId, pid: u32, since: Time) -> Answered {
+    let end = move || crucible_running::end((MARK, &thread.to_string()), pid, since / 1000);
+    let ended = tokio::task::spawn_blocking(end).await.map_err(anyhow::Error::from).flatten();
+    match ended {
+        Ok(true) => Ok(Reply::Done),
+        Ok(false) => Err(Failure::from(Reason::NothingRuns)),
+        Err(error) => Err(Failure::new(FailureKind::Internal, format!("{error:#}"))),
     }
 }
 

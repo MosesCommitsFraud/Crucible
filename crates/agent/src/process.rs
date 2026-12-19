@@ -107,6 +107,9 @@ pub fn ask(program: &Path, arguments: &[&str], environment: &Environment) -> Opt
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// The variable that says which thread a program belongs to.
+pub const MARK: &str = "CRUCIBLE_THREAD";
+
 enum Call {
     Send(Prompt),
     Steer(Prompt),

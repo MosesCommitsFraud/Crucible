@@ -5,7 +5,14 @@ use crucible_proto::{Mode, Skill, Tool, ToolState};
 use super::*;
 
 fn spec() -> SessionSpec {
-    SessionSpec { workdir: "/work".into(), native: None, model: None, effort: None, mode: Mode::Supervised }
+    SessionSpec {
+        thread: "t".into(),
+        workdir: "/work".into(),
+        native: None,
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+    }
 }
 
 fn read(codex: &mut Translator, line: Value) -> Step {

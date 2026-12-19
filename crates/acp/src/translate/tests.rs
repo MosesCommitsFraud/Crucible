@@ -6,7 +6,14 @@ use crucible_proto::Blob;
 use super::*;
 
 fn spec() -> SessionSpec {
-    SessionSpec { workdir: "/work".into(), native: None, model: None, effort: None, mode: Mode::Supervised }
+    SessionSpec {
+        thread: "t".into(),
+        workdir: "/work".into(),
+        native: None,
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+    }
 }
 
 fn read(agent: &mut Translator, line: Value) -> Step {

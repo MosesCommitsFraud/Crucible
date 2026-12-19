@@ -527,7 +527,8 @@ impl<S: 'static> Rows<'_, S> {
 }
 
 /// Two units at most, and nothing for less than a second.
-pub(crate) fn duration(time: Time) -> Option<String> {
+/// How long something took, or `None` if that is not worth saying.
+pub fn duration(time: Time) -> Option<String> {
     let seconds = time / 1000;
     let (minutes, hours) = (seconds / 60, seconds / 3600);
     let pair = |whole: u64, unit: &str, rest: u64, smaller: &str| match rest {

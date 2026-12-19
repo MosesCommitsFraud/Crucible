@@ -15,6 +15,8 @@ pub enum News {
     Repository(ProjectId, Option<Repository>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, String>),
+    /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
+    RemovedWorktree(ThreadId, Vec<String>),
     /// Something the user asked for did not work.
     Problem(String),
 }
@@ -31,6 +33,7 @@ enum Wish {
     Accounts,
     Repository(ProjectId),
     Changes(ThreadId),
+    RemoveWorktree(ThreadId, bool),
 }
 
 type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -75,6 +78,11 @@ impl Link {
         self.wish(Wish::Changes(thread));
     }
 
+    /// `discard` also removes what is not saved.
+    pub fn remove_worktree(&self, thread: ThreadId, discard: bool) {
+        self.wish(Wish::RemoveWorktree(thread, discard));
+    }
+
     fn wish(&self, wish: Wish) {
         // The thread only ends together with the window.
         let _ = self.0.send(wish);
@@ -111,6 +119,12 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
                     _ => None,
                 }),
+                Some(Wish::RemoveWorktree(thread, discard)) => {
+                    ask(&client, Call::RemoveWorktree { thread, discard }, &report, move |reply| match reply {
+                        Reply::RemovedWorktree { unsaved } => Some(News::RemovedWorktree(thread, unsaved)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::Repository(project)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {

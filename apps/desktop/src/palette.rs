@@ -49,6 +49,7 @@ enum Action {
     Pin,
     Settle,
     Archive,
+    RemoveWorktree,
 }
 
 impl App {
@@ -96,6 +97,7 @@ impl App {
             (Entry::Action(Action::Pin), Some(thread)) => self.pin(thread),
             (Entry::Action(Action::Settle), Some(thread)) => self.settle(thread, true),
             (Entry::Action(Action::Archive), Some(thread)) => self.archive(thread),
+            (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
             (Entry::Action(_), None) => {}
         }
     }
@@ -134,6 +136,9 @@ fn actions(app: &App) -> Vec<Action> {
                 actions.push(Action::Settle);
             }
             actions.push(Action::Archive);
+            if app.can_remove_worktree(thread.id) {
+                actions.push(Action::RemoveWorktree);
+            }
         }
     }
     actions
@@ -151,6 +156,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Pin => (&icons::PIN, texts.pin),
         Action::Settle => (&icons::CHECK, texts.settle),
         Action::Archive => (&icons::ARCHIVE, texts.archive),
+        Action::RemoveWorktree => (&icons::FOLDER, texts.worktree_remove),
     }
 }
 

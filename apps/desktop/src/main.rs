@@ -16,6 +16,7 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 mod view;
+mod worktree;
 
 use crucible_client::{Profile, launch};
 use crucible_theme::fonts;

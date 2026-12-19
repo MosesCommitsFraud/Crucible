@@ -58,6 +58,12 @@ texts! {
     settle: "Als erledigt ablegen", "Mark as done";
     archive: "Archivieren", "Archive";
     archived: "Archiviert", "Archived";
+    worktree_remove: "Worktree entfernen", "Remove worktree";
+    worktree_removed: "Worktree entfernt, Branch behalten", "Worktree removed, branch kept";
+    worktree_unsaved: "Nicht alles ist gesichert", "Not everything is saved";
+    worktree_lost: "Mit dem Worktree ginge das hier verloren. Der Branch bleibt mit allen Commits darauf erhalten.", "This would be lost with the worktree. The branch stays, with all commits on it.";
+    worktree_keep: "Behalten", "Keep";
+    worktree_discard: "Trotzdem entfernen", "Remove anyway";
     undo: "Rückgängig", "Undo";
     start: "Woran soll gearbeitet werden?", "What should we work on?";
 

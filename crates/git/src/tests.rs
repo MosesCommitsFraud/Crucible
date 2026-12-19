@@ -137,6 +137,20 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     assert!(!found.patch.contains("other"));
     assert_eq!(say(&tree, &["status", "--porcelain"]).await, before);
 
+    // The unchanged lines are there too, unless that is too much.
+    let lines =
+        |change: &str| (1..=200).map(|it| format!("{it}\n")).collect::<String>().replace("100\n", change);
+    std::fs::write(tree.join("long"), lines("100\n")).unwrap();
+    say(&tree, &["add", "long"]).await;
+    say(&tree, &["commit", "--quiet", "--message", "long"]).await;
+    let long = say(&tree, &["rev-parse", "HEAD"]).await;
+    std::fs::write(tree.join("long"), lines("hundred\n")).unwrap();
+    assert!(changes(&tree, &long, 10_000).await.unwrap().patch.contains("\n 1\n"));
+    let brief = changes(&tree, &long, 500).await.unwrap();
+    assert!(!brief.cut && brief.patch.contains("+hundred") && !brief.patch.contains("\n 1\n"));
+    std::fs::remove_file(tree.join("long")).unwrap();
+    say(&tree, &["reset", "--quiet", "--hard", "HEAD~1"]).await;
+
     // Too long: whole files only.
     let short = changes(&tree, &since, found.patch.len() - 1).await.unwrap();
     assert!(short.cut && short.patch.starts_with("diff --git a/file") && !short.patch.contains("größe"));

@@ -95,7 +95,8 @@ pub struct Changes {
 }
 
 /// Everything in `folder` that differs from the commit `since`: committed or not, new files included, ignored
-/// ones not. Changes nothing, not even Git's index.
+/// ones not. Changes nothing, not even Git's index. If `limit` allows it, the patch has the changed files as a
+/// whole, so that a reader can unfold what stayed the same.
 pub async fn changes(folder: &Path, since: &str, limit: usize) -> Result<Changes> {
     let index = run(folder, ["rev-parse", "--git-path", "index"]).await?;
     let index = folder.join(text(&index.stdout));
@@ -111,25 +112,33 @@ pub async fn changes(folder: &Path, since: &str, limit: usize) -> Result<Changes
         command
     };
     done(finished(with_copy(&["add", "--intent-to-add", "--", "."])).await?)?;
-    // The user's settings for diffs are meant for people, not for a program that reads them.
-    let output = finished(with_copy(&[
-        "-c",
-        "core.quotePath=false",
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--find-renames",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        since,
-        "--",
-        ".",
-    ]))
-    .await?;
-    let patch = String::from_utf8_lossy(&output.stdout).into_owned();
-    done(output)?;
-    Ok(clip(patch, limit))
+    let patch = async |context: &str| {
+        // The user's settings for diffs are meant for people, not for a program that reads them.
+        let output = finished(with_copy(&[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--find-renames",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            context,
+            since,
+            "--",
+            ".",
+        ]))
+        .await?;
+        let patch = String::from_utf8_lossy(&output.stdout).into_owned();
+        done(output)?;
+        anyhow::Ok(patch)
+    };
+    let whole = patch("--unified=1000000").await?;
+    if whole.len() <= limit {
+        return Ok(Changes { patch: whole, cut: false });
+    }
+    Ok(clip(patch("--unified=3").await?, limit))
 }
 
 fn clip(mut patch: String, limit: usize) -> Changes {

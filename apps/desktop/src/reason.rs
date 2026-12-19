@@ -1,0 +1,57 @@
+//! Says in the language of the app why something was refused.
+
+use crucible_kit::Texts;
+use crucible_proto::{Failure, FailureKind, Reason};
+
+/// What Git, a provider or the system said stays as it is.
+pub fn said(failure: &Failure, texts: &Texts) -> String {
+    let known = match failure.reason {
+        Some(Reason::NoThread) => texts.because_no_thread,
+        Some(Reason::NoProject) => texts.because_no_project,
+        Some(Reason::NoAccount) => texts.because_no_account,
+        Some(Reason::KnownProject) => texts.because_known_project,
+        Some(Reason::ThreadsLeft) => texts.because_threads_left,
+        Some(Reason::Closed) => texts.because_closed,
+        Some(Reason::SessionEnded) => texts.because_session_ended,
+        Some(Reason::NothingRuns) => texts.because_nothing_runs,
+        Some(Reason::Running) => texts.because_running,
+        Some(Reason::Untrusted) => texts.because_untrusted,
+        Some(Reason::NotKept) => texts.because_not_kept,
+        Some(Reason::NoWorktree) => texts.because_no_worktree,
+        Some(Reason::Placing) => texts.because_placing,
+        Some(Reason::NoFolder) => texts.because_no_folder,
+        Some(Reason::Stopping) => texts.because_stopping,
+        Some(Reason::Merging) => texts.because_merging,
+        Some(Reason::CreditsAgent) => texts.because_credits_agent,
+        Some(Reason::NoServer) => texts.because_no_server,
+        Some(Reason::NoBranch) => texts.because_no_branch,
+        Some(Reason::Working) => texts.because_working,
+        Some(Reason::Building) => texts.because_building,
+        Some(Reason::Mounted) => texts.because_mounted,
+        Some(Reason::Tracked) => texts.because_tracked,
+        Some(Reason::Unknown) | None => return failure.message.clone(),
+    };
+    known.to_owned()
+}
+
+/// Something that went wrong in the app itself.
+pub fn own(error: &impl std::fmt::Display) -> Failure {
+    Failure::new(FailureKind::Internal, format!("{error:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_reasons_are_said_in_the_language_of_the_app() {
+        let failure = Failure::from(Reason::Building);
+        assert_eq!(said(&failure, Texts::of(Some("de"))), "Dort läuft gerade ein Build.");
+        assert_eq!(said(&failure, Texts::of(None)), "A build is running.");
+        // Git's own words stay, and so do those of a newer daemon.
+        let mut failure = own(&"git: rejected");
+        assert_eq!(said(&failure, Texts::of(Some("de"))), "git: rejected");
+        failure.reason = Some(Reason::Unknown);
+        assert_eq!(said(&failure, Texts::of(Some("de"))), "git: rejected");
+    }
+}

@@ -5,10 +5,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, Profile, Update};
 use crucible_proto::{
-    Account, BuildFolder, Call, Changes, Command, Conversation, Kept, Outgoing, ProjectId, Reply, Repository,
-    ThreadId, TurnId,
+    Account, BuildFolder, Call, Changes, Command, Conversation, Failure, Kept, Outgoing, ProjectId, Reply,
+    Repository, ThreadId, TurnId,
 };
 use tokio::sync::mpsc;
+
+use crate::reason::own;
 
 /// What the window hears from the daemon.
 pub enum News {
@@ -17,16 +19,16 @@ pub enum News {
     Accounts(Vec<Account>),
     Repository(ProjectId, Option<Repository>),
     /// What a thread changed, or why that is not known.
-    Changes(ThreadId, Result<Option<Changes>, String>),
+    Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
     /// What of a thread's work has not left its folder yet.
     Outgoing(ThreadId, Option<Outgoing>),
     /// A commit or a push ended, and what is left after it.
-    Left(ThreadId, Result<Option<Outgoing>, String>),
-    Storage(Result<Vec<BuildFolder>, String>),
+    Left(ThreadId, Result<Option<Outgoing>, Failure>),
+    Storage(Result<Vec<BuildFolder>, Failure>),
     /// A build folder is gone, or why it is not.
-    Cleaned(String, Result<(), String>),
+    Cleaned(String, Result<(), Failure>),
     /// The files of a thread went back, and how they were before that.
     Restored(ThreadId, Kept),
     /// Only these files went back, or with a state that was kept for that, came back again.
@@ -39,7 +41,7 @@ pub enum News {
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
     RemovedWorktree(ThreadId, Vec<String>),
     /// Something the user asked for did not work.
-    Problem(String),
+    Problem(Failure),
 }
 
 impl From<Update> for News {
@@ -228,7 +230,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Storage(match client.call(Call::Storage).await {
                             Ok(Reply::Storage { folders }) => Ok(folders),
                             Ok(_) => Ok(Vec::new()),
-                            Err(error) => Err(error.to_string()),
+                            Err(error) => Err(error.into()),
                         }));
                     });
                 }
@@ -236,7 +238,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let cleaned = client.call(Call::CleanStorage { path: path.clone() }).await;
-                        report(News::Cleaned(path, cleaned.map(drop).map_err(|error| error.to_string())));
+                        report(News::Cleaned(path, cleaned.map(drop).map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Push(thread)) => {
@@ -267,7 +269,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Changes(thread, match client.call(Call::Changes { thread, turn }).await {
                             Ok(Reply::Changes { changes }) => Ok(changes),
                             Ok(_) => Ok(None),
-                            Err(error) => Err(error.to_string()),
+                            Err(error) => Err(error.into()),
                         }));
                     });
                 }
@@ -278,7 +280,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
 
 fn start_daemon(profile: &Profile, launch: Launch, report: &Report) {
     if let Err(error) = launch(profile) {
-        report(News::Problem(format!("{error:#}")));
+        report(News::Problem(own(&error)));
     }
 }
 
@@ -286,16 +288,16 @@ fn start_daemon(profile: &Profile, launch: Launch, report: &Report) {
 async fn run_in_order(client: Client, mut commands: mpsc::UnboundedReceiver<Command>, report: Report) {
     while let Some(command) = commands.recv().await {
         if let Err(error) = client.run(command).await {
-            report(News::Problem(error.to_string()));
+            report(News::Problem(error.into()));
         }
     }
 }
 
-async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, String> {
+async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure> {
     match client.call(call).await {
         Ok(Reply::Outgoing { outgoing }) => Ok(outgoing),
         Ok(_) => Ok(None),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -313,7 +315,7 @@ fn ask(
                     report(news);
                 }
             }
-            Err(error) => report(News::Problem(error.to_string())),
+            Err(error) => report(News::Problem(error.into())),
         }
     });
 }

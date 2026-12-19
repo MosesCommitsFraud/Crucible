@@ -207,7 +207,7 @@ fn build_folders(app: &mut App) {
             threads: vec![thread.id],
             bytes: 31_400_000_000 / (index as u64 + 1),
             used: Some(NOW - MINUTE * 700 * (index as Time + 1)),
-            kept: (index == 1).then(|| "a build is running".into()),
+            kept: (index == 1).then(|| Reason::Building.into()),
         });
     }
     folders.push(BuildFolder {

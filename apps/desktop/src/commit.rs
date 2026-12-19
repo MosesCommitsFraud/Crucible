@@ -1,7 +1,7 @@
 //! Committing and pushing what the open thread did, below its changes.
 
 use crucible_kit::{Look, button, working};
-use crucible_proto::{Outgoing, ThreadId};
+use crucible_proto::{Failure, Outgoing, ThreadId};
 use crucible_theme::{font, size};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::TextArea;
@@ -38,7 +38,7 @@ impl App {
     }
 
     /// A commit or a push ended.
-    pub fn left(&mut self, thread: ThreadId, result: Result<Option<Outgoing>, String>) {
+    pub fn left(&mut self, thread: ThreadId, result: Result<Option<Outgoing>, Failure>) {
         if self.open == Some(thread)
             && let Some(leaving) = &mut self.leaving
         {

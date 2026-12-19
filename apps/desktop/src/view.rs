@@ -9,6 +9,7 @@ use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
+use crate::reason::said;
 use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, worktree};
 
 const CHAT: Access<App> = Access {
@@ -168,7 +169,7 @@ fn main(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(8.0)
         .children(requests.take(1).map(|it| request(&app.chat, it, look, CHAT, App::answer)))
         .children(app.untrusted().map(|it| trust(it, look)))
-        .children(app.problem.as_deref().map(|it| problem(it, look)))
+        .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, layer));
     let body = col().key("main").w_full().grow(1.0).min_h(0.0);
     let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());

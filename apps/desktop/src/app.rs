@@ -10,7 +10,7 @@ use crucible_core::State;
 use crucible_diff::{Comment, Review, Source, message};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Changes, Command, Conversation, Delivery, Event, ItemKind, Kept, Mode, Project,
+    Account, Answer, Changes, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode, Project,
     ProjectId, Repository, RequestId, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
@@ -24,6 +24,7 @@ use crate::memory::{self, Memory};
 use crate::overview::{self, Grouping};
 use crate::palette::Palette;
 use crate::picker::Picker;
+use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::settings::{Page, Settings};
 use crate::storage::Storage;
@@ -139,7 +140,7 @@ pub struct App {
     pub settings: Settings,
     /// The page of the settings that is open.
     pub page: Option<Page>,
-    pub problem: Option<String>,
+    pub problem: Option<Failure>,
 }
 
 impl App {
@@ -230,7 +231,7 @@ impl App {
     pub fn save(&mut self) {
         let kept = self.kept();
         if let Some(Err(error)) = self.memory.as_mut().map(|it| it.save(kept)) {
-            self.problem = Some(format!("{error:#}"));
+            self.problem = Some(own(&error));
         }
     }
 
@@ -361,7 +362,7 @@ impl App {
         }
     }
 
-    fn changed(&mut self, thread: ThreadId, changes: Result<Option<Changes>, String>) {
+    fn changed(&mut self, thread: ThreadId, changes: Result<Option<Changes>, Failure>) {
         let Some(looking) = self.looking.take_if(|it| it.thread == thread) else { return };
         if self.open == Some(thread) {
             let asked = self.review.source() == Source::LastTurn;

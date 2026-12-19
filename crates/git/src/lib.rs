@@ -301,7 +301,7 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
         let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
         anyhow::Ok(found.status.success().then(|| text(&found.stdout)))
     };
-    ensure!(staged(before).await?.is_some(), MERGING);
+    ensure!(staged(before).await?.is_some(), Refusal::Merging);
     replace(folder, before, name).await?;
     if let Some(index) = staged(name).await? {
         done(run(folder, ["read-tree", &index]).await?)?;
@@ -317,7 +317,7 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
 pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str) -> Result<()> {
     checkpoint(folder, before).await?;
     let merging = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{before}^2")]).await?;
-    ensure!(merging.status.success(), MERGING);
+    ensure!(merging.status.success(), Refusal::Merging);
     let target = Scratch::new(folder).await?;
     done(target.run(&["read-tree", before]).await?)?;
     let changed =
@@ -352,7 +352,18 @@ pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str)
     done(run(folder, &unstage).await?)
 }
 
-const MERGING: &str = "finish or abort the merge in this folder first";
+/// What the user can do something about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("finish or abort the merge in this folder first")]
+    Merging,
+    #[error("the message names an agent as an author")]
+    CreditsAgent,
+    #[error("this repository has no server to push to")]
+    NoServer,
+    #[error("no branch is checked out")]
+    NoBranch,
+}
 
 /// One path from the top of the repository, whatever characters it has.
 fn at(path: &str) -> String {

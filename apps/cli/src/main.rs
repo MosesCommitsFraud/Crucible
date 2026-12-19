@@ -156,6 +156,8 @@ fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::{Failure, FailureKind};
+
     use super::*;
 
     fn parsed(line: &str) -> Result<Action> {
@@ -199,7 +201,7 @@ mod tests {
             threads: Vec::new(),
             bytes,
             used: None,
-            kept: kept.map(Into::into),
+            kept: kept.map(|it| Failure::new(FailureKind::Conflict, it)),
         };
         let folders =
             [folder("/a/target", 2_100_000_000, Some("a build is running")), folder("/b", 5_000_000, None)];

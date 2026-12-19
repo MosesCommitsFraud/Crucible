@@ -45,6 +45,15 @@ pub enum ClientError {
     Disconnected,
 }
 
+impl From<ClientError> for Failure {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Refused(failure) => failure,
+            ClientError::Disconnected => Self::new(FailureKind::Internal, error.to_string()),
+        }
+    }
+}
+
 struct Ask {
     call: Call,
     reply: oneshot::Sender<Result<Reply, ClientError>>,

@@ -13,7 +13,7 @@ const AGENTS: [&str; 8] =
 /// What has not left the folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outgoing {
-    /// Whether files differ from the last commit, new ones included.
+    /// Whether files in the folder differ from the last commit, new ones included.
     pub uncommitted: bool,
     /// Commits that are not on the server, the newest first.
     pub commits: Vec<Commit>,
@@ -30,7 +30,7 @@ pub struct Commit {
 }
 
 pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
-    let status = run(folder, ["status", "--porcelain=v1"]).await?;
+    let status = run(folder, ["status", "--porcelain=v1", "--", "."]).await?;
     let uncommitted = !status.stdout.is_empty();
     done(status)?;
     let Some(branch) = branch(folder).await? else {
@@ -47,12 +47,12 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await? })
 }
 
-/// Commits everything that is not ignored. The user's hooks run, and Git names the user as the author.
+/// Commits everything in the folder that is not ignored, and what was staged before. The user's hooks run, and Git names the user as the author.
 pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
     let message = message.trim();
     ensure!(!message.is_empty(), "a commit needs a message");
     ensure!(!credits_agent(message), "the message names an agent as an author");
-    done(run(folder, ["add", "--all"]).await?)?;
+    done(run(folder, ["add", "--all", "--", "."]).await?)?;
     done(run(folder, ["commit", "--quiet", "-m", message]).await?)
 }
 

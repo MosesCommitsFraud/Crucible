@@ -341,3 +341,18 @@ async fn nothing_on_the_server_is_overwritten() {
     assert!(push(&root).await.is_err());
     assert_eq!(say(&server, &["rev-parse", "main"]).await, pushed);
 }
+
+#[tokio::test]
+async fn a_commit_takes_nothing_from_beside_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, part) = (dir.path(), dir.path().join("part"));
+    std::fs::create_dir(&part).unwrap();
+    repository_in(root).await;
+    std::fs::write(root.join("beside"), "").unwrap();
+    assert!(!outgoing(&part).await.unwrap().uncommitted);
+    std::fs::write(part.join("new"), "").unwrap();
+    assert!(outgoing(&part).await.unwrap().uncommitted);
+    commit_all(&part, "Add a file").await.unwrap();
+    assert!(!outgoing(&part).await.unwrap().uncommitted);
+    assert_eq!(say(root, &["status", "--porcelain"]).await, "?? beside");
+}

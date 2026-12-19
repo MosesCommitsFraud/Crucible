@@ -257,6 +257,37 @@ pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
     Ok(())
 }
 
+/// A state of the files that was kept, with the reference to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub name: String,
+    pub commit: String,
+    /// When it was made, in seconds since 1970.
+    pub made: u64,
+}
+
+/// Everything that was kept in the repository of `folder` under `prefix`, the oldest first.
+pub async fn checkpoints(folder: &Path, prefix: &str) -> Result<Vec<Checkpoint>> {
+    let format = "--format=%(committerdate:unix) %(objectname) %(refname)";
+    let output = run(folder, ["for-each-ref", "--sort=committerdate", format, prefix]).await?;
+    let list = text(&output.stdout);
+    done(output)?;
+    let checkpoint = |line: &str| {
+        let mut parts = line.splitn(3, ' ');
+        let made = parts.next()?.parse().ok()?;
+        Some(Checkpoint { made, commit: parts.next()?.into(), name: parts.next()?.into() })
+    };
+    Ok(list.lines().filter_map(checkpoint).collect())
+}
+
+/// Removes the references, unless one means something else by now. Git gets rid of the files itself later.
+pub async fn forget(folder: &Path, checkpoints: &[Checkpoint]) -> Result<()> {
+    for it in checkpoints {
+        done(run(folder, ["update-ref", "-d", &it.name, &it.commit]).await?)?;
+    }
+    Ok(())
+}
+
 /// Whether a reference exists.
 pub async fn known(folder: &Path, name: &str) -> Result<bool> {
     Ok(run(folder, ["show-ref", "--verify", "--quiet", name]).await?.status.success())

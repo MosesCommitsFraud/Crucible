@@ -1,0 +1,122 @@
+//! Which checkpoints are no longer needed.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Result;
+use crucible_core::State;
+use crucible_git::Checkpoint;
+use crucible_proto::{ThreadId, ThreadState};
+use tokio::sync::Mutex;
+
+/// Where all checkpoints are, below that by thread.
+pub const PREFIX: &str = "refs/crucible/";
+
+/// How long a checkpoint is kept, in seconds.
+const KEPT: u64 = 30 * 24 * 60 * 60;
+
+/// What there is to tidy up, as of now.
+pub struct Tidying {
+    /// One folder for each repository that may have checkpoints.
+    folders: HashSet<PathBuf>,
+    threads: HashMap<ThreadId, Rest>,
+}
+
+/// How much of a thread has to stay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rest {
+    /// A turn is running.
+    Everything,
+    /// The thread is not done, so its user may want to see how it all began.
+    First,
+    Nothing,
+}
+
+impl Tidying {
+    pub fn new(state: &State) -> Self {
+        let mut folders = HashSet::new();
+        let mut threads = HashMap::new();
+        for thread in state.threads.values() {
+            // Worktrees share their checkpoints with the project they belong to.
+            let project = thread.project.and_then(|it| state.projects.get(&it));
+            folders.insert(PathBuf::from(project.map_or(&thread.workdir, |it| &it.root)));
+            let rest = if state.active_turn(thread.id).is_some() {
+                Rest::Everything
+            } else if thread.state == ThreadState::Active {
+                Rest::First
+            } else {
+                Rest::Nothing
+            };
+            threads.insert(thread.id, rest);
+        }
+        Self { folders, threads }
+    }
+
+    /// `placing` is held meanwhile, so that nobody goes back to a checkpoint that is just being removed.
+    pub async fn run(self, now: u64, placing: Arc<Mutex<()>>) {
+        for folder in &self.folders {
+            if !folder.exists() || !crucible_git::in_repository(folder) {
+                continue;
+            }
+            let _held = placing.lock().await;
+            match self.tidy(folder, now).await {
+                Ok(0) => {}
+                Ok(count) => log::info!("removed {count} old checkpoints"),
+                Err(error) => log::warn!("old checkpoints stay: {error:#}"),
+            }
+        }
+    }
+
+    async fn tidy(&self, folder: &std::path::Path, now: u64) -> Result<usize> {
+        let found = crucible_git::checkpoints(folder, PREFIX).await?;
+        let old = self.old(&found, now);
+        crucible_git::forget(folder, &old).await?;
+        Ok(old.len())
+    }
+
+    /// `found` has the oldest first. What belongs to a thread that is not known here stays, since another
+    /// Crucible may need it.
+    fn old(&self, found: &[Checkpoint], now: u64) -> Vec<Checkpoint> {
+        let mut seen = HashSet::new();
+        let old = found.iter().filter(|it| {
+            let thread = it.name.strip_prefix(PREFIX).and_then(|it| it.split('/').next()?.parse().ok());
+            let Some((thread, rest)) = thread.and_then(|it: ThreadId| Some((it, *self.threads.get(&it)?)))
+            else {
+                return false;
+            };
+            let first = seen.insert(thread);
+            let needed = match rest {
+                Rest::Everything => true,
+                Rest::First => first,
+                Rest::Nothing => false,
+            };
+            !needed && now.saturating_sub(it.made) > KEPT
+        });
+        old.cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_old_checkpoints_that_nobody_needs_go() {
+        let [running, active, done, unknown] = [(); 4].map(|()| ThreadId::new());
+        let threads = [(running, Rest::Everything), (active, Rest::First), (done, Rest::Nothing)];
+        let tidying = Tidying { folders: HashSet::new(), threads: threads.into() };
+        let now = 10 * KEPT;
+        let mut found = Vec::new();
+        for (name, age) in [("one", 3 * KEPT), ("two", 2 * KEPT), ("three", KEPT / 2)] {
+            for thread in [running, active, done, unknown] {
+                let name = format!("{PREFIX}{thread}/{name}/start");
+                found.push(Checkpoint { name, commit: String::new(), made: now - age });
+            }
+        }
+        found.push(Checkpoint { name: format!("{PREFIX}something/else"), commit: String::new(), made: 0 });
+        let old: Vec<String> = tidying.old(&found, now).into_iter().map(|it| it.name).collect();
+        let name = |thread: ThreadId, name: &str| format!("{PREFIX}{thread}/{name}/start");
+        assert_eq!(old, [name(done, "one"), name(active, "two"), name(done, "two")]);
+    }
+}

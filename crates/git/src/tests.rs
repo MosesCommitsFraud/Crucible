@@ -264,3 +264,25 @@ async fn nothing_is_restored_over_what_no_checkpoint_has() {
     assert!(error.to_string().contains("merge"), "{error}");
     assert_eq!(read("file"), before);
 }
+
+#[tokio::test]
+async fn only_the_checkpoints_that_were_meant_are_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    for name in ["refs/crucible/a", "refs/crucible/b"] {
+        checkpoint(root, name).await.unwrap();
+    }
+    let found = checkpoints(root, "refs/crucible/").await.unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|it| it.made > 1_700_000_000));
+    let first = found.iter().find(|it| it.name == "refs/crucible/a").unwrap().clone();
+    forget(root, std::slice::from_ref(&first)).await.unwrap();
+    let left = checkpoints(root, "refs/crucible/").await.unwrap();
+    assert_eq!(left.iter().map(|it| it.name.as_str()).collect::<Vec<_>>(), ["refs/crucible/b"]);
+    // It was made anew, so what was found before says nothing about it.
+    let other = Checkpoint { commit: say(root, &["rev-parse", "HEAD"]).await, ..left[0].clone() };
+    assert!(forget(root, &[other]).await.is_err());
+    assert!(known(root, "refs/crucible/b").await.unwrap());
+    assert_eq!(say(root, &["branch", "--list"]).await, "* main");
+}

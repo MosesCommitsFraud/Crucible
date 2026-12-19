@@ -17,6 +17,7 @@ const TERMINAL: crucible_terminal::Access<App> = crucible_terminal::Access {
     read: |app| app.pane.as_ref().map(|it| &it.1),
     write: |app| app.pane.as_mut().map(|it| &mut it.1),
     quote: App::quote,
+    follow: App::follow_link,
 };
 
 impl App {

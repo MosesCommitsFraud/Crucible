@@ -13,6 +13,7 @@ use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor, Rgb, Timeout};
 use alacritty_terminal::vte::{self, Params, Perform};
@@ -63,6 +64,13 @@ pub enum Select {
     Letters,
     Words,
     Lines,
+}
+
+/// Columns of one row in view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub row: u16,
+    pub columns: Range<u16>,
 }
 
 impl Screen {
@@ -152,6 +160,56 @@ impl Screen {
     pub fn row(&self, row: u16) -> Row {
         let line = viewport_to_point(self.scrolled(), Point::new(usize::from(row), Column(0))).line;
         row::read(&self.grid()[line])
+    }
+
+    /// Looks at the line that is in this place, also if it was broken to fit. `find` gets it with the byte of the
+    /// place, and says which bytes belong together. Returns the rows and columns of those in view.
+    pub fn find_at<T>(
+        &self,
+        column: u16,
+        row: u16,
+        find: impl FnOnce(&str, usize) -> Option<(Range<usize>, T)>,
+    ) -> Option<(Vec<Part>, T)> {
+        if column >= self.columns() || row >= self.rows() {
+            return None;
+        }
+        let (asked, _) = self.place(column, row, false);
+        let grid = self.grid();
+        let mut first = asked.line;
+        while first > grid.topmost_line() && row::wraps(&grid[first - 1]) {
+            first -= 1;
+        }
+        let (mut text, mut letters, mut at) = (String::new(), Vec::new(), None);
+        let mut line = first;
+        loop {
+            for column in 0..row::filled(&grid[line]) {
+                let cell = &grid[line][Column(column)];
+                if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                let wide = 1 + usize::from(cell.flags.contains(Flags::WIDE_CHAR));
+                if line == asked.line && (column..column + wide).contains(&asked.column.0) {
+                    at = Some(text.len());
+                }
+                letters.push((text.len(), line, column, column + wide));
+                text.push(cell.c);
+            }
+            if !row::wraps(&grid[line]) || line >= grid.bottommost_line() {
+                break;
+            }
+            line += 1;
+        }
+        let (bytes, found) = find(&text, at?)?;
+        let mut parts: Vec<Part> = Vec::new();
+        for (_, line, from, to) in letters.into_iter().filter(|it| bytes.contains(&it.0)) {
+            let row = line.0 + self.scrolled() as i32;
+            let Some(row) = u16::try_from(row).ok().filter(|it| *it < self.rows()) else { continue };
+            match parts.last_mut() {
+                Some(part) if part.row == row => part.columns.end = to as u16,
+                _ => parts.push(Part { row, columns: from as u16..to as u16 }),
+            }
+        }
+        Some((parts, found))
     }
 
     /// How many lines there are above the screen.

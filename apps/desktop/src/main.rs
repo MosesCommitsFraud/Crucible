@@ -54,7 +54,11 @@ fn window() -> Window<App> {
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
-    let window = Window::new(spec).on_ime(App::compose);
+    let window = Window::new(spec).on_ime(App::compose).on_modifiers(|app, mods, _| {
+        if let Some((_, pane)) = &mut app.pane {
+            pane.link_with(mods.cmd);
+        }
+    });
     let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
     window.transparent(true).chrome(Chrome {
         full_size_content: true,

@@ -164,3 +164,26 @@ fn the_mouse_goes_to_programs_that_ask_for_it() {
     assert_eq!(fills.wheel(2, 0, 0, none).unwrap(), b"\x1b[A\x1b[A");
     assert_eq!((plain.focus(true), screen("\x1b[?1004h").focus(false)), (None, Some(b"\x1b[O".to_vec())));
 }
+
+#[test]
+fn a_broken_line_is_searched_as_one() {
+    // Ten columns: the word goes on in the next row.
+    let screen = screen("one\r\nsee src/main.rs:7 x\r\nend");
+    let part = |row, columns| Part { row, columns };
+    let word = |line: &str, at: usize| {
+        let start = line[..at].rfind(' ').map_or(0, |it| it + 1);
+        let end = line[at..].find(' ').map_or(line.len(), |it| at + it);
+        (line.as_bytes()[at] != b' ').then(|| (start..end, line[start..end].to_owned()))
+    };
+    let found = Some((vec![part(1, 4..10), part(2, 0..7)], "src/main.rs:7".to_owned()));
+    assert_eq!(screen.find_at(5, 1, word), found);
+    assert_eq!(screen.find_at(0, 2, word), found);
+    assert_eq!(screen.find_at(1, 0, word), Some((vec![part(0, 0..3)], "one".to_owned())));
+    assert_eq!(screen.find_at(3, 1, word), None);
+    assert_eq!(screen.find_at(8, 0, word), None, "nothing is there");
+    assert_eq!(screen.find_at(10, 9, word), None);
+
+    let mut screen = Screen::new(10, 4);
+    screen.feed("日本 x".as_bytes());
+    assert_eq!(screen.find_at(3, 0, word), Some((vec![part(0, 0..4)], "日本".to_owned())));
+}

@@ -9,8 +9,9 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crucible_kit::{Link, link_at};
 use crucible_proto::TerminalData;
-use crucible_term::{Held, Key, Row, Screen};
+use crucible_term::{Held, Key, Part, Row, Screen};
 
 pub use view::{Access, terminal};
 
@@ -33,6 +34,12 @@ pub struct Pane {
     wheel: f32,
     /// The button that is held down for the program.
     pressed: bool,
+    /// The place under the pointer.
+    pointed: Option<(u16, u16)>,
+    /// Whether the key is held that makes links of what is mentioned.
+    linking: bool,
+    /// The button that is held down followed a link.
+    followed: bool,
     drawn: RefCell<draw::Drawn>,
 }
 
@@ -118,6 +125,16 @@ impl Pane {
 
     pub fn selected(&self) -> Option<String> {
         self.shared.with(|it| it.selected()).flatten()
+    }
+
+    /// Whether the command key is held, or Control where there is none.
+    pub fn link_with(&mut self, held: bool) {
+        self.linking = held;
+    }
+
+    /// A file or an address that is mentioned in this place, and where it stands.
+    fn link(&self, (column, row): (u16, u16)) -> Option<(Vec<Part>, Link)> {
+        self.shared.with(|it| it.find_at(column, row, link_at)).flatten()
     }
 
     /// What is on the screen, line by line.

@@ -109,6 +109,16 @@ impl Browser {
         self.tree = tree;
     }
 
+    /// The only file whose path ends like this, if it is not one itself.
+    pub fn named(&self, end: &str) -> Option<&str> {
+        let paths = || self.files.iter().flat_map(|it| &it.paths);
+        if paths().any(|it| it == end) {
+            return None;
+        }
+        let mut found = paths().filter(|it| it.strip_suffix(end).is_some_and(|it| it.ends_with('/')));
+        found.next().filter(|_| found.next().is_none()).map(String::as_str)
+    }
+
     /// The path of the open file.
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
@@ -293,6 +303,11 @@ mod tests {
         browser.tree.set_expanded("src", true);
         browser.list(files(&["src/a/one.rs", "src/b.rs", "src/c.rs"]));
         assert!(browser.tree.is_expanded("src") && !browser.tree.is_expanded("src/a"));
+        assert_eq!(
+            (browser.named("b.rs"), browser.named("a/one.rs")),
+            (Some("src/b.rs"), Some("src/a/one.rs"))
+        );
+        assert_eq!((browser.named("src/b.rs"), browser.named("ne.rs")), (None, None));
         browser.search = TextEdit::new("ONE src");
         browser.plant();
         assert!(browser.tree.contains("src/a/one.rs") && !browser.tree.contains("src/b.rs"));

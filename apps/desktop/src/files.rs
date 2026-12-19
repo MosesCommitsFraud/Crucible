@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crucible_files::{Access, browser};
-use crucible_kit::Look;
+use crucible_kit::{Link, Look, Place};
 use crucible_proto::{Content, Failure, Files, Reason, ThreadId};
 use rune::{El, Tx};
 
@@ -77,6 +77,26 @@ impl App {
         if let (Some(thread), Some(link)) = (self.open, &self.link) {
             link.file(thread, path.to_owned());
         }
+    }
+
+    /// Shows what is mentioned somewhere.
+    pub fn follow_link(&mut self, link: Link, tx: &mut Tx) {
+        match link {
+            Link::Web(address) => drop(tx.open_url(&address)),
+            Link::File(Place { path, line }) => {
+                let path = self.inside(&path);
+                self.open_file(&path, line, tx);
+            }
+        }
+    }
+
+    /// A path as the thread's files are listed. Others may name it in full, or from a folder in between.
+    fn inside(&self, path: &str) -> String {
+        let root = self.thread().map(|it| Path::new(&it.workdir));
+        let short = root.and_then(|it| Path::new(path).strip_prefix(it).ok()).unwrap_or(Path::new(path));
+        let short = short.to_string_lossy().replace('\\', "/");
+        let short = short.trim_start_matches("./");
+        self.files.named(short).unwrap_or(short).to_owned()
     }
 
     pub fn save_file(&mut self) {

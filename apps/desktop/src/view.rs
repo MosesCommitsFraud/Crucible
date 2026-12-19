@@ -18,7 +18,7 @@ const CHAT: Access<App> = Access {
     can_go_back: App::can_restore,
     go_back: App::go_back,
     picture: |app, path| app.pictures.get(path),
-    open_file: |app, path, tx| app.open_file(path, None, tx),
+    follow: App::follow_link,
 };
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {

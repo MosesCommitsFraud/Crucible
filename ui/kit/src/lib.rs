@@ -2,6 +2,7 @@
 
 mod attached;
 mod file;
+mod link;
 mod step;
 mod texts;
 
@@ -15,6 +16,7 @@ use rune_kit::Loader;
 
 pub use attached::{file, picture};
 pub use file::{counts, file_name, said_counts, split_path};
+pub use link::{Link, Place, is_web, link_at};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 

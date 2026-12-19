@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Step, block, counts, file, file_name, icon_button, picture, shimmer};
+use crucible_kit::{
+    Link, Look, Place, Step, block, counts, file, file_name, icon_button, is_web, picture, shimmer,
+};
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
@@ -130,15 +132,19 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     fn markdown(&self, id: ItemId, text: &str, streaming: bool) -> Markdown {
+        let follow = self.access.follow;
         Markdown::new(text)
             .key(format!("md-{id}"))
             .streaming(streaming)
             .selectable(true)
             .scroll_wide(true)
-            .on_link_tx(|_: &mut S, url, tx: &mut Tx| {
-                // Agents may quote anything, so only the web opens.
-                if url.starts_with("https://") || url.starts_with("http://") {
-                    let _ = tx.open_url(url);
+            // Agents may quote anything, so nothing else opens.
+            .link_targets(|url| mentioned(url).is_some())
+            .code_link(self.look.theme.text, |code| Place::read(code).map(|_| code.to_owned()))
+            .on_link_key(0)
+            .on_link_tx(move |state: &mut S, url, tx: &mut Tx| {
+                if let Some(link) = mentioned(url) {
+                    follow(state, link, tx);
                 }
             })
     }
@@ -228,7 +234,7 @@ impl<S: 'static> Rows<'_, S> {
 
     /// The name of a file that leads to it.
     fn opens(&self, name: El, path: &str) -> El {
-        let (open, path) = (self.access.open_file, path.to_owned());
+        let (follow, place) = (self.access.follow, Place { path: path.to_owned(), line: None });
         name.hover_group()
             .group_color(self.look.theme.text)
             .key("open-file")
@@ -237,7 +243,7 @@ impl<S: 'static> Rows<'_, S> {
             .help(self.look.texts.open_file)
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .on_press(move |state: &mut S, tx: &mut Tx| open(state, &path, tx))
+            .on_press(move |state: &mut S, tx: &mut Tx| follow(state, Link::File(place.clone()), tx))
     }
 
     fn step(&self, id: ItemId) -> El {
@@ -308,10 +314,10 @@ impl<S: 'static> Rows<'_, S> {
             .child(spacer())
             .children(counts(self.look, added, removed))
             .children(inside(&tool.title).map(|path| {
-                let (open, path) = (self.access.open_file, path.to_owned());
+                let (follow, place) = (self.access.follow, Place { path: path.to_owned(), line: None });
                 icon_button(self.look, &icons::EXTERNAL_LINK, self.look.texts.open_file)
                     .key("open-file")
-                    .on_press(move |state: &mut S, tx: &mut Tx| open(state, &path, tx))
+                    .on_press(move |state: &mut S, tx: &mut Tx| follow(state, Link::File(place.clone()), tx))
             }))
             .child(
                 icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, size::ICON)
@@ -509,4 +515,9 @@ pub(crate) fn end_of(text: &str, limit: usize) -> &str {
 fn inside(path: &str) -> Option<&str> {
     let elsewhere = path.is_empty() || path.starts_with(['/', '\\', '~']) || path.get(1..2) == Some(":");
     (!elsewhere).then_some(path)
+}
+
+/// Where a link of an agent leads.
+fn mentioned(url: &str) -> Option<Link> {
+    if is_web(url) { Some(Link::Web(url.into())) } else { Place::read(url).map(Link::File) }
 }

@@ -7,11 +7,16 @@ Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mi
 ## Was schon geht
 
 - Projekte hinzufügen und mehrere Threads nebeneinander laufen lassen
-- Verlauf mit Antworten, Gedanken, Befehlen, Suchen und Diffs
-- Freigaben und Fragen des Agenten beantworten, Rechte und Modell je Thread wählen
+- Verlauf mit Antworten, Gedanken, Befehlen, Suchen, Bildern und Diffs
+- Freigaben und Fragen des Agenten beantworten, Rechte und Modell je Thread wählen, mehrere Konten je Anbieter
+- Eigene Arbeitsordner je Thread, mit Dateistand vor jeder Runde und Wiederherstellen
+- Änderungen prüfen und kommentieren, committen und pushen
+- Dateien und Terminals neben dem Chat
+- Eine Aufgabe an mehrere Modelle geben und die Ergebnisse vergleichen
+- Themes, auch eigene
 - Weiterarbeiten ohne Fenster: Die Agenten laufen im Daemon `crucibled`. Schließt du das Fenster, arbeiten sie weiter.
 
-Noch nicht dabei sind unter anderem eigene Arbeitsordner je Thread, Terminals, Issues und Pull Requests.
+Noch nicht dabei sind unter anderem Issues und Pull Requests, Subagenten als eigene Threads und andere Rechner.
 
 ## Starten
 

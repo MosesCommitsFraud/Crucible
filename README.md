@@ -56,6 +56,7 @@ Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordn
 |---|---|
 | [Plan](docs/plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
 | [Entscheidungen](docs/entscheidungen/) | Schriften, Farben und Aufbau der Ansichten |
+| [Befunde](docs/befunde.md) | was vor dem Bau geprüft wurde und was noch offen ist |
 | [Übernahmeliste](docs/uebernahme.md) | welche Teile aus anderen Projekten infrage kommen |
 | [Markenassets](design/final/) | Logo, Schriftzug und Icons |
 

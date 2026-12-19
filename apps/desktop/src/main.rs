@@ -1,5 +1,6 @@
 //! The Crucible window. Everything it shows comes from the daemon, which keeps working without it.
 
+mod actions;
 mod app;
 mod attach;
 mod branch;
@@ -101,7 +102,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.is_command('k') {
         app.toggle_palette(tx);
     } else {
-        return false;
+        return app.action_key(key, tx);
     }
     true
 }

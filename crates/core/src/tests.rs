@@ -464,6 +464,13 @@ fn the_user_decides_when_crucible_tidies_up() {
     world.run(Command::KeepBuilds { project, keep: true });
     assert_eq!(unused(&world), 0);
     world.run(Command::KeepBuilds { project, keep: false });
+    let action = |name: &str, command: &str| ProjectAction { name: name.into(), command: command.into() };
+    let actions = vec![action("Test", "cargo test"), action("Start", "cargo run")];
+    world.run(Command::SetActions { project, actions: actions.clone() });
+    assert_eq!(world.state.projects[&project].actions, actions);
+    for actions in [vec![action("Test", " ")], vec![action("a", "b"), action("a", "c")]] {
+        assert_eq!(world.refused(Command::SetActions { project, actions }), FailureKind::Invalid);
+    }
     world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0 } });
     assert_eq!(unused(&world), 0);
 }

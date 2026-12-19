@@ -859,7 +859,15 @@ async fn a_terminal_goes_on_without_a_window() {
     let mut app = App::open(&profile).await;
     let place = project(&app, dir.path()).await;
     let id = TerminalId::new();
-    let open = Call::OpenTerminal { terminal: id, place, columns: 80, rows: 24, colors: None, program: None };
+    let open = Call::OpenTerminal {
+        terminal: id,
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+        action: None,
+    };
     for _ in 0..2 {
         assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
     }
@@ -905,6 +913,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         rows: 24,
         colors: None,
         program: Some(program.into()),
+        action: None,
     };
     let failure = soon(app.client.call(other("/bin/ls"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoProgram));
@@ -926,6 +935,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         rows: 24,
         colors: None,
         program: None,
+        action: None,
     };
     let id = TerminalId::new();
     soon(app.client.call(open(id, place))).await.unwrap();
@@ -976,6 +986,7 @@ async fn a_slow_window_starts_again_from_the_screen() {
         rows: 24,
         colors: None,
         program: None,
+        action: None,
     }))
     .await
     .unwrap();
@@ -1093,5 +1104,35 @@ async fn what_was_said_is_found_in_all_threads() {
     assert_eq!(lines.len(), 2);
     assert!(lines.iter().all(|it| it.thread == app.thread && it.text.ends_with("The Needle is in here")));
     assert_eq!(soon(search("haystack")).await.unwrap(), Reply::Said(Said::default()));
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_action_is_typed_into_a_shell() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let place = project(&app, dir.path()).await;
+    let TerminalPlace::Project { project } = place else { unreachable!() };
+    // Not what the shell only repeats.
+    let command = if cfg!(windows) { "echo one_42" } else { "echo one_$((40+2))" };
+    let actions = vec![ProjectAction { name: "Say".into(), command: command.into() }];
+    soon(app.client.run(Command::SetActions { project, actions })).await.unwrap();
+    let open = |action: &str| Call::OpenTerminal {
+        terminal: TerminalId::new(),
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+        action: Some(action.into()),
+    };
+    let failure = soon(app.client.call(open("Other"))).await.unwrap_err();
+    assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoAction));
+    let call = open("Say");
+    let Call::OpenTerminal { terminal, .. } = call else { unreachable!() };
+    soon(app.client.call(call)).await.unwrap();
+    let (shown, _watching) = Shown::watch(&app.client, terminal);
+    shown.until("the answer", |it| it.text().contains("one_42")).await;
     daemon.stop().await;
 }

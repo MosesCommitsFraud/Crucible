@@ -2,8 +2,8 @@
 
 use crucible_proto::{
     Answer, Attachment, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project,
-    Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState,
-    Usage,
+    ProjectAction, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId,
+    TurnState, Usage,
 };
 
 use serde::{Deserialize, Serialize};
@@ -171,6 +171,7 @@ impl State {
                     root,
                     trusted: false,
                     keep_builds: false,
+                    actions: Vec::new(),
                 })))
             }
             Command::TrustProject { project, trusted } => {
@@ -188,6 +189,13 @@ impl State {
             }
             Command::KeepBuilds { project, keep } => {
                 let project = Project { keep_builds: keep, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::SetActions { project, actions } => {
+                if !ProjectAction::are_usable(&actions) {
+                    return Err(invalid("an action needs a command and a name of its own"));
+                }
+                let project = Project { actions, ..self.project(project)?.clone() };
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),

@@ -98,7 +98,8 @@ enum Wish {
     Storage,
     LastStorage,
     CleanStorage(String),
-    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), Option<String>),
+    /// With a program, or one of the project's actions.
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), Option<String>, Option<String>),
     Programs,
     Clones,
     StopClone(ProjectId),
@@ -245,8 +246,9 @@ impl Link {
         place: TerminalPlace,
         room: (u16, u16),
         program: Option<String>,
+        action: Option<String>,
     ) {
-        self.wish(Wish::OpenTerminal(id, place, room, program));
+        self.wish(Wish::OpenTerminal(id, place, room, program, action));
     }
 
     pub fn close_terminal(&self, id: TerminalId) {
@@ -404,8 +406,8 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Programs { programs } => Some(News::Programs(programs)),
                     _ => None,
                 }),
-                Some(Wish::OpenTerminal(terminal, place, (columns, rows), program)) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program };
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows), program, action)) => {
+                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

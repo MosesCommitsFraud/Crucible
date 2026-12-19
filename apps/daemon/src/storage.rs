@@ -219,6 +219,7 @@ mod tests {
             root: path(&root),
             trusted: true,
             keep_builds: false,
+            actions: Vec::new(),
         };
         let thread = Thread {
             id: ThreadId::new(),

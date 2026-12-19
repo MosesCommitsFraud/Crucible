@@ -36,6 +36,8 @@ impl Palette {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Entry {
     Thread(ThreadId),
+    /// One of the project's, by its place.
+    Project(usize),
     Action(Action),
 }
 
@@ -94,6 +96,7 @@ impl App {
         };
         match (entry, self.open) {
             (Entry::Thread(thread), _) => self.open(thread),
+            (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Action(Action::NewThread), _) => self.new_thread(None),
             (Entry::Action(Action::AddProject), _) => pick_project(tx),
             (Entry::Action(Action::CloneProject), _) => self.make_project(Kind::Clone, tx),
@@ -131,7 +134,12 @@ fn entries(app: &App, search: &str) -> Vec<Entry> {
             words.iter().all(|word| name.contains(word))
         })
     });
-    threads.iter().map(|it| Entry::Thread(it.id)).chain(actions.map(Entry::Action)).collect()
+    let own = app.actions().iter().enumerate().filter(|(_, it)| {
+        let name = it.name.to_lowercase();
+        words.iter().all(|word| name.contains(word))
+    });
+    let own = own.map(|(index, _)| Entry::Project(index));
+    threads.iter().map(|it| Entry::Thread(it.id)).chain(own).chain(actions.map(Entry::Action)).collect()
 }
 
 fn actions(app: &App) -> Vec<Action> {
@@ -234,7 +242,7 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
     let mut lines = Vec::new();
     let mut in_actions = None;
     for (line, entry) in entries.iter().enumerate() {
-        let action = matches!(entry, Entry::Action(_));
+        let action = !matches!(entry, Entry::Thread(_));
         if in_actions != Some(action) {
             in_actions = Some(action);
             let (name, key) = if action { (texts.actions, "actions") } else { (texts.threads, "threads") };
@@ -267,6 +275,10 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
             let name = if thread.title.is_empty() { look.texts.new_thread } else { &thread.title };
             (&icons::MESSAGE, name, overview::project(app, thread).map(|it| it.name.clone()))
         }
+        Entry::Project(index) => {
+            let action = app.actions().get(index)?;
+            (&icons::TERMINAL_2, action.name.as_str(), Some(action.command.clone()))
+        }
         Entry::Action(action) => {
             let (glyph, name) = describe(action, app, look.texts);
             (glyph, name, None)
@@ -286,6 +298,8 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         .a11y_selected(pointed)
         .child(icon(glyph, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).truncate().shrink())
-        .children(detail.map(|it| text(it).key("detail").font(font::SMALL).color(theme.muted)));
+        .children(
+            detail.map(|it| text(it).key("detail").font(font::SMALL).color(theme.muted).truncate().shrink()),
+        );
     Some(if pointed { line.fill(theme.raised) } else { line })
 }

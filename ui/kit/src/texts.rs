@@ -36,6 +36,12 @@ texts! {
     clone: "Klonen", "Clone";
     create: "Anlegen", "Create";
     stop_clone: "Klonen abbrechen", "Stop cloning";
+    project_actions: "Projektaktionen", "Project actions";
+    edit_actions: "Aktionen bearbeiten", "Edit actions";
+    add_action: "Aktion hinzufügen", "Add an action";
+    action_name: "Name", "Name";
+    action_command: "Befehl", "Command";
+    actions_detail: "Befehle für dieses Projekt, zum Beispiel Tests oder Start. Sie laufen in einem Terminal im Ordner des Threads. Die ersten neun startest du auch mit Cmd oder Strg und ihrer Nummer.", "Commands for this project, such as tests or start. They run in a terminal in the thread's folder. The first nine also start with Cmd or Ctrl and their number.";
     open_folder: "Ordner öffnen", "Open the folder";
     remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
@@ -124,6 +130,7 @@ texts! {
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
     because_stopped: "Abgebrochen.", "It was stopped.";
     because_no_parent: "Den Ordner, in dem es liegen soll, gibt es nicht.", "The folder it should be in does not exist.";
+    because_no_action: "Diese Aktion gibt es im Projekt nicht mehr.", "The project does not have this action any more.";
     because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";
     because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";
     because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";

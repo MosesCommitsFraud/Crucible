@@ -124,10 +124,21 @@ impl App {
     }
 
     pub fn open_terminal_in(&mut self, place: TerminalPlace, program: Option<String>, tx: &mut Tx) {
+        self.start_in(place, program, None, tx);
+    }
+
+    /// With a program, one of the project's actions or the user's own shell.
+    pub fn start_in(
+        &mut self,
+        place: TerminalPlace,
+        program: Option<String>,
+        action: Option<String>,
+        tx: &mut Tx,
+    ) {
         let Some(link) = &self.link else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, place, room, program);
+        link.open_terminal(id, place, room, program, action);
         self.opening = Some(id);
         self.show_tab(Tab::Terminal(id), tx);
     }
@@ -143,7 +154,7 @@ impl App {
         let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
         let id = TerminalId::new();
         let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None);
+        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None, None);
         self.halves.insert(upper, id);
         self.opening = Some(id);
         tx.focus_when_shown_in(LOWER, SCREEN, false);

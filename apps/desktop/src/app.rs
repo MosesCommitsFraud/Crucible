@@ -12,13 +12,14 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, ItemKind, Kept, Mode,
-    Program, Project, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread, ThreadId,
-    ThreadState, Time, ToolClass, ToolState, TurnId,
+    Program, Project, ProjectAction, ProjectId, Queued, Reason, Repository, RequestId, Span, Terms, Thread,
+    ThreadId, ThreadState, Time, ToolClass, ToolState, TurnId,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::{ComboboxState, MenuState, SelectState};
 
+use crate::actions::Editing;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::commit::Leaving;
@@ -176,6 +177,8 @@ pub struct App {
     pub picker: Option<Picker>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
+    /// The actions of a project, while the user changes them.
+    pub editing: Option<Editing>,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -246,6 +249,7 @@ impl App {
             picker: None,
             palette: None,
             making: None,
+            editing: None,
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -928,6 +932,10 @@ impl App {
     /// Nothing in its folder changes. Only a project without threads can go.
     pub fn remove_project(&self, project: ProjectId) {
         self.run(Command::RemoveProject { project });
+    }
+
+    pub fn set_actions(&self, project: ProjectId, actions: Vec<ProjectAction>) {
+        self.run(Command::SetActions { project, actions });
     }
 
     pub fn keep_builds(&self, project: ProjectId, keep: bool) {

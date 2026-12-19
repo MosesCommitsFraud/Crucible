@@ -15,7 +15,7 @@ use crucible_proto::{
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
-use rune_kit::{MenuState, SelectState};
+use rune_kit::{ComboboxState, MenuState, SelectState};
 
 use crate::branch;
 use crate::commit::Leaving;
@@ -118,6 +118,9 @@ pub struct App {
     pub account: Option<String>,
     /// Whether it gets a worktree and a branch of its own.
     pub apart: bool,
+    /// The branch that one starts at, if not at what the project is on.
+    pub base: Option<String>,
+    pub bases: ComboboxState,
     pub spots: SelectState,
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
@@ -164,6 +167,8 @@ impl App {
             project: None,
             account: None,
             apart: false,
+            base: None,
+            bases: ComboboxState::default(),
             spots: SelectState::default(),
             repositories: HashMap::new(),
             setup: Setup::default(),
@@ -451,6 +456,9 @@ impl App {
     }
 
     pub fn choose_project(&mut self, project: ProjectId) {
+        if self.project() != Some(project) {
+            self.base = None;
+        }
         self.project = Some(project);
         self.look_at_project();
     }
@@ -470,6 +478,11 @@ impl App {
     /// The repository a new thread can branch off from.
     pub fn repository(&self) -> Option<&Repository> {
         self.repositories.get(&self.project()?)?.as_ref()
+    }
+
+    /// The chosen branch, unless it is gone by now.
+    pub fn base(&self) -> Option<&String> {
+        self.base.as_ref().filter(|it| self.repository().is_some_and(|found| found.branches.contains(it)))
     }
 
     pub fn draft(&self) -> &TextEdit {
@@ -573,7 +586,7 @@ impl App {
             effort: self.setup.effort.clone(),
             mode: self.setup.mode,
             branch: (self.apart && self.repository().is_some()).then(|| branch::name(text, id)),
-            base: None,
+            base: self.base().filter(|_| self.apart).cloned(),
         });
         Some(id)
     }

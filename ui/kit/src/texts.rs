@@ -260,6 +260,7 @@ texts! {
     find_file: "Datei suchen", "Find a file";
     all_files: "Alle Dateien", "All files";
     open_file: "Datei öffnen", "Open the file";
+    open_outside: "Im Bildprogramm öffnen", "Open in the image viewer";
     open_in: "Öffnen in …", "Open in …";
     usual_program: "Standardprogramm", "Default program";
     show_in_folder: "Im Ordner zeigen", "Show in its folder";

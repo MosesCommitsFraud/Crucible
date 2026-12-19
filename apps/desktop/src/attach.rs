@@ -4,10 +4,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crucible_kit::{Look, file, icon_button, picture, working};
+use crucible_kit::{Look, button, file, icon_button, picture, working};
 use crucible_proto::{Attachment, Failure, ThreadId};
 use crucible_theme::{font, icons, size};
-use rune::{ClipboardContent, El, FileDialogOptions, Image, ImageCache, Tx, Waker, row, text};
+use rune::{
+    ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageCache, Tx, Waker, col, row, spacer, text,
+};
+use rune_kit::Dialog;
 
 use crate::app::App;
 use crate::link::Given;
@@ -38,6 +41,8 @@ pub struct Pictures {
     shown: RefCell<HashMap<String, Image>>,
     /// The one in the file view, with its version.
     large: RefCell<Option<(PathBuf, String, Image)>>,
+    /// The one in full size.
+    enlarged: RefCell<Option<(String, Image)>>,
     /// How many of them had arrived when the window was last told.
     arrived: usize,
 }
@@ -63,17 +68,27 @@ impl Pictures {
         Some(large.get_or_insert_with(load).2.clone())
     }
 
+    pub fn enlarged(&self, path: &str) -> Option<Image> {
+        let cache = self.cache.as_ref()?;
+        let mut enlarged = self.enlarged.borrow_mut();
+        enlarged.take_if(|it| it.0 != path);
+        let load = || (path.to_owned(), cache.file_scaled(path, LARGE.0, LARGE.1));
+        Some(enlarged.get_or_insert_with(load).1.clone())
+    }
+
     /// Whether one has arrived since. Its size was not known before, so the window has to be laid out again.
     pub fn arrived(&mut self) -> bool {
         let shown = self.shown.get_mut().values();
         let large = self.large.get_mut().iter().map(|it| &it.2);
-        let arrived = shown.chain(large).filter(|it| it.is_ready()).count();
+        let enlarged = self.enlarged.get_mut().iter().map(|it| &it.1);
+        let arrived = shown.chain(large).chain(enlarged).filter(|it| it.is_ready()).count();
         std::mem::replace(&mut self.arrived, arrived) != arrived
     }
 
     pub fn forget(&mut self) {
         self.shown.get_mut().clear();
         self.large.get_mut().take();
+        self.enlarged.get_mut().take();
     }
 }
 
@@ -166,6 +181,16 @@ impl App {
     }
 }
 
+/// A press shows it in full size.
+fn opened(shown: El, it: &Attachment) -> El {
+    let image = it.clone();
+    shown
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .on_press(move |app: &mut App| app.enlarged = Some(image.clone()))
+}
+
 /// One of them, as in a message.
 pub fn shown(app: &App, look: &Look, it: &Attachment, height: f32) -> El {
     if it.image {
@@ -173,6 +198,45 @@ pub fn shown(app: &App, look: &Look, it: &Attachment, height: f32) -> El {
     } else {
         file(look, &it.path)
     }
+}
+
+/// How much of the window stays visible around an image in full size.
+const AROUND: (f32, f32) = (96.0, 200.0);
+
+pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
+    let Some(it) = &app.enlarged else { return };
+    let space = [width - AROUND.0, height - AROUND.1].map(|it| it.max(120.0));
+    let image = app.pictures.enlarged(&it.path);
+    let shown = match image.as_ref().filter(|it| it.error().is_none()) {
+        Some(image) => crucible_kit::full(look, &it.name, image, space),
+        None => file(look, &it.name),
+    };
+    let wide = image.and_then(|it| it.intrinsic_size()).map_or(320.0, |it| it[0]).clamp(320.0, space[0]);
+    let path = it.path.clone();
+    let close = |app: &mut App| app.enlarged = None;
+    let outside = icon_button(look, &icons::EXTERNAL_LINK, look.texts.open_outside)
+        .key("outside")
+        .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_path(&path)));
+    let buttons = row()
+        .key("buttons")
+        .w_full()
+        .gap(8.0)
+        .child(spacer())
+        .child(outside)
+        .child(button(look, look.texts.close, true, true, close).key("close"));
+    let body = col()
+        .w_full()
+        .gap(16.0)
+        .child(row().w_full().justify_center().child(shown.key("image")))
+        .child(buttons);
+    Dialog::new("enlarged", it.name.clone())
+        .open(true)
+        .width(wide + 40.0)
+        .fit()
+        .body_padded(true)
+        .on_close(close)
+        .child(body)
+        .build(&look.theme.kit, layer);
 }
 
 /// What the message being written has, each with a button to take it away.
@@ -192,7 +256,10 @@ pub fn attached(app: &App, look: &Look) -> Option<El> {
             .key(index.to_string())
             .gap(2.0)
             .center_y()
-            .child(shown(app, look, it, SMALL).key("shown"))
+            .child(
+                if it.image { opened(shown(app, look, it, SMALL), it) } else { shown(app, look, it, SMALL) }
+                    .key("shown"),
+            )
             .child(remove)
     });
     let pending = app.attaching().then(|| {

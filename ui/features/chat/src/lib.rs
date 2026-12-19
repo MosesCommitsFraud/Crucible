@@ -8,7 +8,9 @@ mod view;
 use std::collections::HashMap;
 
 use crucible_kit::Link;
-use crucible_proto::{Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId, TurnId};
+use crucible_proto::{
+    Attachment, Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId, TurnId,
+};
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
@@ -166,6 +168,8 @@ pub struct Access<S> {
     pub keep: fn(&mut S, TurnId),
     /// The image in this file, as soon as it is loaded.
     pub picture: fn(&S, &str) -> Option<Image>,
+    /// Shows it in full size.
+    pub enlarge: fn(&mut S, Attachment),
     /// Shows a file or an address that is mentioned.
     pub follow: fn(&mut S, Link, &mut Tx),
 }

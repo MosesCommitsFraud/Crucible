@@ -1583,6 +1583,12 @@ fn files_and_images_go_along_with_a_message() {
             let [_, _, width, height] = window.rect(&shown, |it| it.path.ends_with(&shown));
             width == 2.0 * height
         });
+        window.click(&format!("/attached/{shown}/shown"));
+        window.settle();
+        assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/image")));
+        window.press(Key::Escape);
+        assert!(window.rt.state.enlarged.is_none());
+        window.settle();
 
         // They are there again after a restart.
         let kept = tempfile::tempdir().unwrap();

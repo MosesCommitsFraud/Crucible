@@ -12,7 +12,19 @@ const WIDEST: f32 = 2.4;
 pub fn picture(look: &Look, name: &str, image: Option<&Image>, height: f32) -> El {
     let Some(image) = image.filter(|it| it.error().is_none()) else { return file(look, name) };
     let ratio = image.intrinsic_size().map_or(1.0, |[width, height]| width / height.max(1.0));
-    el().size(height * ratio.clamp(0.5, WIDEST), height)
+    let size = [height * ratio.clamp(0.5, WIDEST), height];
+    framed(look, name, image, size)
+}
+
+/// As large as it fits in this space, but no larger than it is.
+pub fn full(look: &Look, name: &str, image: &Image, [width, height]: [f32; 2]) -> El {
+    let [wide, high] = image.intrinsic_size().unwrap_or([width, height]).map(|it| it.max(1.0));
+    let scale = (width / wide).min(height / high).min(1.0);
+    framed(look, name, image, [wide * scale, high * scale])
+}
+
+fn framed(look: &Look, name: &str, image: &Image, [width, height]: [f32; 2]) -> El {
+    el().size(width, height)
         .radius(size::CONTROL_RADIUS)
         .clip_rounded(size::CONTROL_RADIUS)
         .fill(look.theme.code)

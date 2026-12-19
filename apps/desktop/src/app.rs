@@ -1,0 +1,302 @@
+//! What the window knows and what the user can do in it.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use crucible_chat::Chat;
+use crucible_client::Update;
+use crucible_core::State;
+use crucible_proto::{
+    Account, Answer, Command, Conversation, Delivery, Event, Mode, Project, ProjectId, RequestId, Thread,
+    ThreadId, TurnId,
+};
+use rune::{TextEdit, Tx};
+use rune_kit::SelectState;
+
+use crate::link::{Link, News};
+
+#[derive(Debug, PartialEq)]
+pub enum Connection {
+    Connecting,
+    Connected,
+    Lost,
+}
+
+/// A conversation that was asked for. Events that arrive before it may be newer than it is.
+struct Loading {
+    thread: ThreadId,
+    missed: Vec<(u64, Event)>,
+}
+
+pub struct App {
+    pub link: Option<Link>,
+    pub connection: Connection,
+    pub state: State,
+    pub accounts: Vec<Account>,
+    pub chat: Chat,
+    /// The open thread, or `None` while a new one is being written.
+    pub open: Option<ThreadId>,
+    loading: Option<Loading>,
+    /// What was typed but not sent, for each thread and for the new one.
+    drafts: HashMap<Option<ThreadId>, TextEdit>,
+    blank: TextEdit,
+    /// Where a new thread will work.
+    pub project: Option<ProjectId>,
+    pub account: Option<String>,
+    pub mode: Mode,
+    pub model: Option<String>,
+    pub picker: SelectState,
+    pub model_picker: SelectState,
+    pub sidebar: bool,
+    pub problem: Option<String>,
+}
+
+impl App {
+    pub fn new() -> Self {
+        Self {
+            link: None,
+            connection: Connection::Connecting,
+            state: State::default(),
+            accounts: Vec::new(),
+            chat: Chat::default(),
+            open: None,
+            loading: None,
+            drafts: HashMap::new(),
+            blank: TextEdit::new(""),
+            project: None,
+            account: None,
+            mode: Mode::default(),
+            model: None,
+            picker: SelectState::default(),
+            model_picker: SelectState::default(),
+            sidebar: true,
+            problem: None,
+        }
+    }
+
+    pub fn hear(&mut self, news: News) {
+        match news {
+            News::Update(update) => self.update(*update),
+            News::Conversation(thread, conversation) => self.loaded(thread, conversation),
+            News::Accounts(accounts) => self.accounts = accounts,
+            News::Problem(problem) => self.problem = Some(problem),
+        }
+    }
+
+    fn update(&mut self, update: Update) {
+        match update {
+            Update::Snapshot { overview, .. } => {
+                self.connection = Connection::Connected;
+                self.state = State::new(overview);
+                if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
+                    self.new_thread(None);
+                }
+                if let Some(link) = &self.link {
+                    link.accounts();
+                }
+                // Events were missed, so the open conversation may have moved on.
+                self.load();
+            }
+            Update::Resumed => self.connection = Connection::Connected,
+            Update::Disconnected { .. } => self.connection = Connection::Lost,
+            Update::Event { seq, event } => {
+                self.state.apply(&event);
+                if let Some(loading) = &mut self.loading {
+                    loading.missed.push((seq, event));
+                } else {
+                    self.chat.apply(seq, &event);
+                }
+                self.chat.keep_choices(self.state.requests.values());
+                self.read();
+            }
+        }
+    }
+
+    fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
+        let Some(loading) = self.loading.take_if(|it| it.thread == thread) else { return };
+        self.chat.show(thread, conversation);
+        for (seq, event) in loading.missed {
+            self.chat.apply(seq, &event);
+        }
+    }
+
+    fn load(&mut self) {
+        let Some(thread) = self.open else { return };
+        self.loading = Some(Loading { thread, missed: Vec::new() });
+        if let Some(link) = &self.link {
+            link.open(thread);
+        }
+    }
+
+    /// An open thread counts as read.
+    fn read(&self) {
+        if let Some(thread) = self.thread().filter(|it| it.unread) {
+            self.run(Command::MarkRead { thread: thread.id });
+        }
+    }
+
+    pub fn thread(&self) -> Option<&Thread> {
+        self.open.and_then(|it| self.state.threads.get(&it))
+    }
+
+    pub fn open(&mut self, thread: ThreadId) {
+        if self.open == Some(thread) {
+            return;
+        }
+        self.open = Some(thread);
+        self.chat.clear();
+        self.load();
+        self.read();
+    }
+
+    pub fn new_thread(&mut self, project: Option<ProjectId>) {
+        self.project = project.or(self.project).filter(|it| self.state.projects.contains_key(it));
+        self.open = None;
+        self.loading = None;
+        self.chat.clear();
+    }
+
+    pub fn draft(&self) -> &TextEdit {
+        self.drafts.get(&self.open).unwrap_or(&self.blank)
+    }
+
+    pub fn draft_mut(&mut self) -> &mut TextEdit {
+        self.drafts.entry(self.open).or_insert_with(|| TextEdit::new(""))
+    }
+
+    /// The open thread's account. For a new one the chosen one, or the first that works.
+    pub fn account(&self) -> Option<&Account> {
+        let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
+        match chosen {
+            Some(id) => self.accounts.iter().find(|it| it.id == id),
+            None => self.accounts.iter().find(|it| it.problem.is_none()),
+        }
+    }
+
+    pub fn current_mode(&self) -> Mode {
+        self.thread().map_or(self.mode, |it| it.mode)
+    }
+
+    pub fn current_model(&self) -> Option<&str> {
+        self.thread().map_or(self.model.as_deref(), |it| it.model.as_deref())
+    }
+
+    /// The project at hand, if no agent may work in it yet.
+    pub fn untrusted(&self) -> Option<&Project> {
+        let project = match self.open {
+            Some(_) => self.thread()?.project?,
+            None => self.project()?,
+        };
+        self.state.projects.get(&project).filter(|it| !it.trusted)
+    }
+
+    pub fn trust(&self, project: ProjectId) {
+        self.run(Command::TrustProject { project, trusted: true });
+    }
+
+    pub fn can_send(&self) -> bool {
+        let ready = match self.open {
+            Some(_) => self.thread().is_some(),
+            None => self.project().is_some() && self.account().is_some(),
+        };
+        ready && self.untrusted().is_none() && !self.draft().text.trim().is_empty()
+    }
+
+    /// The project a new thread starts in: the chosen one, or the only one.
+    pub fn project(&self) -> Option<ProjectId> {
+        self.project.filter(|it| self.state.projects.contains_key(it)).or_else(|| {
+            let mut projects = self.state.projects.keys();
+            projects.next().copied().filter(|_| projects.next().is_none())
+        })
+    }
+
+    pub fn send(&mut self) {
+        if !self.can_send() {
+            return;
+        }
+        let text = self.draft().text.trim().to_owned();
+        let thread = match self.open {
+            Some(thread) => thread,
+            None => match self.create() {
+                Some(thread) => thread,
+                None => return,
+            },
+        };
+        self.problem = None;
+        self.run(Command::Send { thread, text, delivery: Delivery::Queue });
+        self.drafts.remove(&self.open);
+        if self.open.is_none() {
+            self.open = Some(thread);
+            // Nothing to load: everything in it is still to come.
+            self.chat.show(thread, Conversation { seq: 0, turns: Vec::new(), items: Vec::new() });
+        }
+    }
+
+    fn create(&self) -> Option<ThreadId> {
+        let project = self.project()?;
+        let id = ThreadId::new();
+        self.run(Command::CreateThread {
+            id,
+            project: Some(project),
+            account: self.account()?.id.clone(),
+            workdir: self.state.projects.get(&project)?.root.clone(),
+            model: self.model.clone(),
+            effort: None,
+            mode: self.mode,
+            branch: None,
+        });
+        Some(id)
+    }
+
+    pub fn stop(&self) {
+        if let Some(thread) = self.open {
+            self.run(Command::Stop { thread });
+        }
+    }
+
+    pub fn unqueue(&self, turn: TurnId) {
+        if let Some(thread) = self.open {
+            self.run(Command::Unqueue { thread, turn });
+        }
+    }
+
+    pub fn answer(&mut self, request: RequestId, answer: Answer, _: &mut Tx) {
+        if let Some(thread) = self.open {
+            self.run(Command::Answer { thread, request, answer });
+        }
+    }
+
+    pub fn configure(&mut self, mode: Mode, model: Option<String>) {
+        match self.thread() {
+            Some(thread) => {
+                self.run(Command::Configure {
+                    thread: thread.id,
+                    model,
+                    effort: thread.effort.clone(),
+                    mode,
+                });
+            }
+            None => (self.mode, self.model) = (mode, model),
+        }
+    }
+
+    pub fn add_project(&mut self, root: &Path) {
+        let root = root.to_string_lossy().into_owned();
+        if let Some(known) = self.state.projects.values().find(|it| it.root == root) {
+            let known = known.id;
+            return self.new_thread(Some(known));
+        }
+        let id = ProjectId::new();
+        let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
+        self.run(Command::AddProject { id, name, root });
+        self.open = None;
+        self.chat.clear();
+        self.project = Some(id);
+    }
+
+    fn run(&self, command: Command) {
+        if let Some(link) = &self.link {
+            link.run(command);
+        }
+    }
+}

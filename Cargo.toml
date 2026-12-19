@@ -23,7 +23,7 @@ crucibled = { path = "apps/daemon" }
 crucible-store = { path = "crates/store" }
 crucible-theme = { path = "ui/theme" }
 log = { version = "0.4", features = ["std"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", features = ["woff2"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", features = ["native-file-dialog", "woff2"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false, features = ["markdown", "menu", "shell-layout", "syntax"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }

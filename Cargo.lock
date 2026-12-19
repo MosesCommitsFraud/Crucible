@@ -117,6 +117,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-desktop"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-agent",
+ "crucible-chat",
+ "crucible-client",
+ "crucible-core",
+ "crucible-kit",
+ "crucible-proto",
+ "crucible-theme",
+ "crucibled",
+ "rune",
+ "rune-kit",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-kit"
 version = "0.0.1"
 dependencies = [

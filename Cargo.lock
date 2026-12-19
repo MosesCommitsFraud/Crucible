@@ -175,6 +175,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-disk"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "tempfile",
+]
+
+[[package]]
 name = "crucible-git"
 version = "0.0.1"
 dependencies = [
@@ -1634,6 +1642,7 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "crucible-disk",
  "serde",
  "serde_json",
  "toml",

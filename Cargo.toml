@@ -20,6 +20,7 @@ crucible-client = { path = "crates/client" }
 crucible-codex = { path = "crates/codex" }
 crucible-core = { path = "crates/core" }
 crucible-diff = { path = "ui/features/diff" }
+crucible-disk = { path = "crates/disk" }
 crucible-git = { path = "crates/git" }
 crucible-kit = { path = "ui/kit" }
 crucible-proto = { path = "crates/proto" }

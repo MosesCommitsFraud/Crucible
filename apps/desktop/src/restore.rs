@@ -2,7 +2,7 @@
 
 use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
-use crucible_proto::{Changes, Kept, Section, ThreadId, TurnId};
+use crucible_proto::{Changes, Command, Kept, Section, ThreadId, TurnId};
 use rune::{El, row, spacer};
 
 use crate::app::{App, Notice};
@@ -19,6 +19,17 @@ impl App {
     /// Only in a worktree of its own, since nobody else works there, and only while its agent rests.
     pub fn can_restore(&self) -> bool {
         self.open.is_some_and(|it| self.can_remove_worktree(it))
+    }
+
+    pub fn is_kept(&self, turn: TurnId) -> bool {
+        self.thread().is_some_and(|it| it.kept.contains(&turn))
+    }
+
+    /// The files from before the turn stay for good, or expire like all others again.
+    pub fn keep_files(&mut self, turn: TurnId) {
+        if let Some(thread) = self.open {
+            self.run(Command::KeepFiles { thread, turn, keep: !self.is_kept(turn) });
+        }
     }
 
     /// Asks what has changed since the turn began. The answer opens the dialog.

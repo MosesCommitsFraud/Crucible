@@ -360,6 +360,16 @@ fn what_takes_time_says_when_it_began_and_ended() {
 }
 
 #[test]
+fn the_files_of_a_turn_are_kept_once_until_they_are_not() {
+    let mut world = World::new();
+    let (thread, turn) = (world.thread, TurnId::new());
+    for (keep, kept) in [(true, vec![turn]), (true, vec![turn]), (false, vec![]), (false, vec![])] {
+        world.run(Command::KeepFiles { thread, turn, keep });
+        assert_eq!(world.state.threads[&thread].kept, kept);
+    }
+}
+
+#[test]
 fn only_threads_that_nobody_needs_are_stale() {
     let stale = |prepare: &dyn Fn(&mut World)| {
         let mut world = World::new();

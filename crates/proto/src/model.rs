@@ -125,6 +125,9 @@ pub struct Thread {
     /// Its files went back to an earlier state, and the agent does not know yet.
     #[serde(default)]
     pub restored: bool,
+    /// Turns whose saved files the user wants to keep for good.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<TurnId>,
     /// Finished since the user last looked.
     #[serde(default)]
     pub unread: bool,
@@ -597,6 +600,12 @@ pub enum Command {
         thread: ThreadId,
         pinned: bool,
     },
+    /// Saved files of a kept turn do not expire.
+    KeepFiles {
+        thread: ThreadId,
+        turn: TurnId,
+        keep: bool,
+    },
     Snooze {
         thread: ThreadId,
         until: Option<Time>,
@@ -774,6 +783,9 @@ pub struct Measured {
 pub struct SavedStates {
     pub count: usize,
     pub oldest: Option<Time>,
+    /// Those that never expire, since the user wants to keep them.
+    #[serde(default)]
+    pub kept: usize,
 }
 
 /// A folder that nobody needed any more.

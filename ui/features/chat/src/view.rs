@@ -120,14 +120,23 @@ impl<S: 'static> Rows<'_, S> {
             .children((!said.is_empty()).then(|| {
                 text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true)
             }));
-        let (turn, go_back) = (*turn, self.access.go_back);
-        let back = (self.access.can_go_back)(state).then(|| {
+        let (turn, go_back, keep) = (*turn, self.access.go_back, self.access.keep);
+        let (can_go_back, kept) = ((self.access.can_go_back)(state), (self.access.is_kept)(state, turn));
+        let back = can_go_back.then(|| {
             icon_button(self.look, &icons::ARROW_BACK_UP, self.look.texts.restore)
                 .key("go-back")
                 .group_opacity(0.0, 1.0)
                 .on_press(move |state: &mut S| go_back(state, turn))
         });
-        row().hover_group().justify_end().center_y().gap(4.0).children(back).child(bubble)
+        let pin = (can_go_back || kept).then(|| {
+            let texts = self.look.texts;
+            let name = if kept { texts.forget_files } else { texts.keep_files };
+            icon_button(self.look, &icons::PIN, name)
+                .key("keep")
+                .group_opacity(if kept { 1.0 } else { 0.0 }, 1.0)
+                .on_press(move |state: &mut S| keep(state, turn))
+        });
+        row().hover_group().justify_end().center_y().gap(4.0).children(pin).children(back).child(bubble)
     }
 
     fn answer(&self, id: ItemId) -> El {

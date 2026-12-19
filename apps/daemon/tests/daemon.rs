@@ -522,7 +522,10 @@ async fn a_thread_moves_to_a_worktree_and_back_with_its_changes() {
         })
         .await
     };
-    let read = |folder: &std::path::Path, name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    // Git writes the line ends of the system.
+    let read = |folder: &std::path::Path, name: &str| {
+        std::fs::read_to_string(folder.join(name)).ok().map(|it| it.replace("\r\n", "\n"))
+    };
 
     app.send("wait").await;
     app.turn(TurnState::Running).await;

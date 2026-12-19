@@ -153,11 +153,11 @@ fn thread(app: &App, thread: &Thread, look: &Look) -> El {
     let failed = app.state.turns.get(&id).is_some_and(|it| it.state == TurnState::Failed) && thread.unread;
     let title = if thread.title.is_empty() { look.texts.new_thread } else { &thread.title };
     let status = if waits {
-        Some(icon(&icons::MESSAGE, 14.0).color(theme.frame_text).label(look.texts.permission))
+        Some(icon(&icons::MESSAGE, 14.0).color(theme.frame_attention).label(look.texts.permission))
     } else if active {
         Some(crucible_kit::working(look, look.theme.frame_text))
     } else if failed {
-        Some(icon(&icons::ALERT_TRIANGLE, 14.0).color(theme.error).label(look.texts.turn_failed))
+        Some(icon(&icons::ALERT_TRIANGLE, 14.0).color(theme.frame_error).label(look.texts.turn_failed))
     } else if thread.unread {
         Some(el().size(6.0, 6.0).radius(3.0).fill(theme.frame_text))
     } else {

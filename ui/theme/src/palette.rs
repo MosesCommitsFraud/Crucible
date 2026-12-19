@@ -22,6 +22,9 @@ pub(crate) struct Palette {
     pub primary: Rgb,
     pub on_primary: Rgb,
     pub error: Rgb,
+    pub attention: Rgb,
+    pub frame_error: Rgb,
+    pub frame_attention: Rgb,
 }
 
 pub(crate) struct Code {
@@ -39,6 +42,8 @@ pub(crate) struct Code {
     removed: Rgb,
     /// How much of `added` and `removed` tints a changed line.
     tint: (f32, f32),
+    /// The same for the words that changed in it.
+    word: (f32, f32),
 }
 
 /// An opaque colour as it is written down. [`Color`] holds linear light instead.
@@ -78,6 +83,9 @@ pub(crate) const MONOCHROME: Both<Palette> = Both {
         primary: rgb(0xebebeb),
         on_primary: rgb(0x161616),
         error: rgb(0xff8a8a),
+        attention: rgb(0xe0b060),
+        frame_error: rgb(0xffb3b3),
+        frame_attention: rgb(0xf0c67e),
     },
     light: Palette {
         frame: rgb(0xececec),
@@ -89,6 +97,9 @@ pub(crate) const MONOCHROME: Both<Palette> = Both {
         primary: rgb(0x1f1f1f),
         on_primary: rgb(0xffffff),
         error: rgb(0xb3261a),
+        attention: rgb(0x865800),
+        frame_error: rgb(0x9e1f15),
+        frame_attention: rgb(0x744c00),
     },
 };
 
@@ -107,7 +118,8 @@ pub(crate) const CODE: Both<Code> = Both {
         removed_number: rgb(0xff2e3f),
         added: rgb(0x0dbe4e),
         removed: rgb(0xff2e3f),
-        tint: (0.12, 0.12),
+        tint: (0.10, 0.10),
+        word: (0.25, 0.28),
     },
     light: Code {
         keyword: rgb(0xb12251),
@@ -122,7 +134,8 @@ pub(crate) const CODE: Both<Code> = Both {
         removed_number: rgb(0xd52c36),
         added: rgb(0x18a46c),
         removed: rgb(0xd52c36),
-        tint: (0.11, 0.10),
+        tint: (0.10, 0.08),
+        word: (0.24, 0.15),
     },
 };
 
@@ -135,6 +148,7 @@ impl Code {
             .with(Syntax::Type, self.kind.color())
             .with(Syntax::Number, self.number.color())
             .with(Syntax::Property, self.variable.color())
+            .with(Syntax::Variable, self.variable.color())
             .with(Syntax::Parameter, self.variable.color())
             .with(Syntax::Comment, self.comment.color())
             .with(Syntax::Punctuation, self.punctuation.color())
@@ -145,15 +159,15 @@ impl Code {
     pub(crate) fn diff(&self, kit: &Kit, card: Rgb, line: Color, header: Color) -> DiffLook {
         let added = card.under(self.added, self.tint.0).color();
         let removed = card.under(self.removed, self.tint.1).color();
-        let word = |ink: Rgb| card.under(ink, 0.30).color();
+        let word = |ink: Rgb, share: f32| card.under(ink, share).color();
         DiffLook::from_kit(kit)
             .border(line)
             .header(header)
-            .added(added, added, word(self.added))
+            .added(added, added, word(self.added, self.word.0))
             .added_bar(self.added.color())
             .added_number(self.added_number.color())
             .added_count(self.added_number.color())
-            .removed(removed, removed, word(self.removed))
+            .removed(removed, removed, word(self.removed, self.word.1))
             .removed_bar(self.removed.color())
             .removed_number(self.removed_number.color())
             .removed_count(self.removed_number.color())
@@ -173,7 +187,7 @@ mod tests {
     #[test]
     fn all_text_can_be_read() {
         for (palette, code) in [(&MONOCHROME.dark, &CODE.dark), (&MONOCHROME.light, &CODE.light)] {
-            for ink in [palette.text, palette.muted, palette.error] {
+            for ink in [palette.text, palette.muted, palette.error, palette.attention] {
                 assert!(contrast(ink, palette.card) >= 4.5);
             }
             assert!(contrast(palette.on_primary, palette.primary) >= 4.5);
@@ -192,8 +206,11 @@ mod tests {
             // The worst a wallpaper can do behind the glass.
             for behind in [WHITE, BLACK] {
                 let frame = behind.under(palette.frame, crate::FRAME_COVER);
-                assert!(contrast(palette.frame_text, frame) >= 4.5);
-                assert!(contrast(palette.frame_muted, frame) >= 4.5);
+                for ink in
+                    [palette.frame_text, palette.frame_muted, palette.frame_error, palette.frame_attention]
+                {
+                    assert!(contrast(ink, frame) >= 4.5, "{ink:?}");
+                }
             }
         }
     }

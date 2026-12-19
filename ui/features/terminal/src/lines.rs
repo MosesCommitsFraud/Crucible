@@ -25,6 +25,9 @@ pub fn draw(shape: Shape, letter: char, left: f32, (width, height): (f32, f32), 
         return Some(shape.rect(block, ink));
     }
     let (x, y) = (left + (width / 2.0).floor(), (height / 2.0).floor());
+    if ('═'..='╬').contains(&letter) {
+        return Some(double(shape, letter as u32 - '═' as u32, [left, x, left + width], [y, height], ink));
+    }
     let (middle, right) = ([x + LIGHT / 2.0, y + LIGHT / 2.0], left + width);
     // From one side to another, around the middle.
     let corner = |side: f32, end: f32| {
@@ -69,4 +72,91 @@ pub fn draw(shape: Shape, letter: char, left: f32, (width, height): (f32, f32), 
         shape = shape.rect([x, from, thickness, to - from], ink);
     }
     Some(shape)
+}
+
+/// Draws the line with this number, counted from `═`. Each one is double, at least in one direction: one thin line
+/// on each side of where a single one would be, which meet others within the 3 by 3 squares around the middle.
+fn double(
+    mut shape: Shape,
+    number: u32,
+    [left, x, right]: [f32; 3],
+    [y, bottom]: [f32; 2],
+    ink: Color,
+) -> Shape {
+    let ([to_left, up, to_right, down], across, along) = match number {
+        0 => ([true, false, true, false], true, false),
+        1 => ([false, true, false, true], false, true),
+        // Three of each, of which the last is double in both directions.
+        _ => {
+            let sides = match (number - 2) / 3 {
+                0 => [false, false, true, true],
+                1 => [true, false, false, true],
+                2 => [false, true, true, false],
+                3 => [true, true, false, false],
+                4 => [false, true, true, true],
+                5 => [true, true, false, true],
+                6 => [true, false, true, true],
+                7 => [true, true, true, false],
+                _ => [true; 4],
+            };
+            match (number - 2) % 3 {
+                0 => (sides, true, false),
+                1 => (sides, false, true),
+                _ => (sides, true, true),
+            }
+        }
+    };
+    let mut fill = |x: f32, y: f32, width: f32, height: f32| {
+        shape = std::mem::take(&mut shape).rect([x, y, width, height], ink);
+    };
+    let beside = |double: bool| if double { [-1.0, 1.0].as_slice() } else { [0.0].as_slice() };
+    // Up to the squares.
+    for at in beside(across) {
+        if to_left {
+            fill(left, y + at, x - 1.0 - left, 1.0);
+        }
+        if to_right {
+            fill(x + 2.0, y + at, right - x - 2.0, 1.0);
+        }
+    }
+    for at in beside(along) {
+        if up {
+            fill(x + at, 0.0, 1.0, y - 1.0);
+        }
+        if down {
+            fill(x + at, y + 2.0, 1.0, bottom - y - 2.0);
+        }
+    }
+    for row in [-1, 0, 1] {
+        for column in [-1, 0, 1] {
+            let side = match column {
+                -1 => to_left,
+                1 => to_right,
+                _ => false,
+            };
+            let end = match row {
+                -1 => up,
+                1 => down,
+                _ => false,
+            };
+            let filled = match (across, along, column, row) {
+                // Open towards each side it goes to.
+                (true, true, 0, 0) => false,
+                (true, true, 0, _) => !end,
+                (true, true, _, 0) => !side,
+                (true, true, ..) => true,
+                // A single line goes through a double one, or closes its end, but does not enter it from a side.
+                (true, false, 0, 0) => (up && down) || !(to_left && to_right),
+                (true, false, 0, _) => true,
+                (true, false, _, _) => row != 0 && side,
+                (_, _, 0, 0) => (to_left && to_right) || !(up && down),
+                (_, _, _, 0) => true,
+                (_, _, _, _) => column != 0 && end,
+            };
+            if filled {
+                fill(x + column as f32, y + row as f32, 1.0, 1.0);
+            }
+        }
+    }
+    shape
 }

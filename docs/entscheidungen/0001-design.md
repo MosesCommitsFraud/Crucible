@@ -8,6 +8,8 @@ Stand 19.12.2026. Grundlage sind die Antworten aus der Designbefragung. Logo und
 
 Alle px-Angaben sind logische Pixel bei 100 % Skalierung.
 
+Wie die einzelnen Ansichten aussehen, steht als Vorschlag in [0002](0002-ansichten.md). Dort sind auch die Balken und Flächen im Diff neu abgestimmt.
+
 ## Kurzfassung
 
 | Thema | Entscheidung |
@@ -291,7 +293,7 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris.
 5. **Fensterknöpfe.** Auf macOS brauchen sie in Originalgröße mehr als die 52 px der eingeklappten Leiste. Mögliche Lösungen: Knöpfe über den Anfang der Karte legen oder die Leiste dort breiter machen. Auf Windows und Linux ist die Lage im Rahmen oder in der Karte offen.
 6. **Umfang des Theme-Editors:** welche Rollen einstellbar sind, Dateiformat, Import und Export.
-7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern.
+7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorschlag in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).
 
 ## Auswirkungen auf den Plan
 

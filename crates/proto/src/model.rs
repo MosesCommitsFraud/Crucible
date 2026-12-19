@@ -582,6 +582,22 @@ pub struct Measured {
     /// How many bytes were free where the projects and worktrees are. With several drives, on the fullest.
     #[serde(default)]
     pub free: Option<u64>,
+    /// What Crucible did on its own since the daemon started, the latest first.
+    #[serde(default)]
+    pub tidied: Vec<Tidied>,
+}
+
+/// A folder that nobody needed any more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tidied {
+    pub at: Time,
+    pub path: String,
+    /// How much became free.
+    #[serde(default)]
+    pub bytes: u64,
+    /// Why it is still there.
+    #[serde(default)]
+    pub kept: Option<Failure>,
 }
 
 /// Which of a thread's changes are meant.

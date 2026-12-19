@@ -103,6 +103,8 @@ pub enum Refusal {
     Mounted,
     #[error("contains tracked files")]
     Tracked,
+    #[error("its packages were changed")]
+    Changed,
 }
 
 /// Fails with the reason why `target` must not be deleted. `owner` is the project or worktree it belongs to.

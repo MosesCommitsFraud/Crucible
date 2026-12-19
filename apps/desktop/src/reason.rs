@@ -30,6 +30,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Building) => texts.because_building,
         Some(Reason::Mounted) => texts.because_mounted,
         Some(Reason::Tracked) => texts.because_tracked,
+        Some(Reason::Changed) => texts.packages_changed,
         Some(Reason::Unknown) | None => return failure.message.clone(),
     };
     known.to_owned()

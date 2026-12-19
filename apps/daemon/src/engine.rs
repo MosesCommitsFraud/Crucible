@@ -12,7 +12,7 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId, Kept, Measured, Outgoing,
-    ProjectId, Reason, Reply, Repository, Section, Span, ThreadId, ThreadState, Time, Turn, TurnId,
+    ProjectId, Reason, Reply, Repository, Section, Span, ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -20,7 +20,7 @@ use tokio::time::Instant;
 
 use crate::Providers;
 use crate::expiry::{PREFIX, Tidying};
-use crate::storage::{Owners, refused};
+use crate::storage::{Owners, refused, remember};
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -70,6 +70,7 @@ enum Message {
         reply: oneshot::Sender<Result<Place, Failure>>,
     },
     Measured(Measured),
+    Tidied(Tidied),
     LastStorage {
         reply: oneshot::Sender<Answered>,
     },
@@ -266,8 +267,8 @@ impl Engine {
         let measured = tokio::task::spawn_blocking(move || owners.measure()).await;
         let measured = measured.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         let measured = Measured { at: Some(now()), ..measured };
-        let _ = self.inbox.send(Message::Measured(measured.clone())).await;
-        Ok(Reply::Storage(measured))
+        let _ = self.inbox.send(Message::Measured(measured)).await;
+        self.last_storage().await
     }
 
     pub async fn last_storage(&self) -> Answered {
@@ -280,9 +281,17 @@ impl Engine {
         for worktree in owners.unused.into_iter().filter(|it| it.is_dir()) {
             let found = tokio::task::spawn_blocking(move || crucible_disk::build_folders(&worktree)).await;
             for path in found.unwrap_or_default() {
-                if let Err(failure) = self.clean(path, true).await {
-                    log::info!("a build folder stays: {failure}");
-                }
+                let name = path.to_string_lossy().into_owned();
+                let (bytes, kept) = match self.clean(path, true).await {
+                    Ok(Reply::Cleaned { bytes }) => (bytes, None),
+                    Ok(_) => continue,
+                    Err(failure) => {
+                        log::info!("a build folder stays: {failure}");
+                        (0, Some(failure))
+                    }
+                };
+                let tidied = Tidied { at: now(), path: name, bytes, kept };
+                let _ = self.inbox.send(Message::Tidied(tidied)).await;
             }
         }
     }
@@ -514,7 +523,11 @@ impl Worker {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
-            Message::Measured(measured) => self.measured = measured,
+            Message::Measured(measured) => {
+                let tidied = std::mem::take(&mut self.measured.tidied);
+                self.measured = Measured { tidied, ..measured };
+            }
+            Message::Tidied(tidied) => remember(&mut self.measured.tidied, tidied),
             Message::LastStorage { reply } => {
                 let _ = reply.send(Ok(Reply::Storage(self.measured.clone())));
             }

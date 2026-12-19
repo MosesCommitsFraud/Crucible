@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, working};
-use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, Terms, ThreadState, Time};
+use crucible_proto::{BuildFolder, Failure, Measured, ProjectId, Terms, ThreadState, Tidied, Time};
 use crucible_theme::font;
 use rune::{El, Tx, col, el, row, spacer, text};
 use rune_kit::{Checkbox, Switch};
@@ -33,6 +33,8 @@ pub struct Storage {
     pub measured: Option<Time>,
     /// How many bytes are free on the fullest drive.
     pub free: Option<u64>,
+    /// What the daemon deleted on its own, or why it did not.
+    pub tidied: Vec<Tidied>,
     /// When the daemon was last asked what it knows.
     pub asked: Option<Time>,
     /// Paths of those the user wants to delete.
@@ -91,6 +93,7 @@ impl App {
         self.storage.folders = Some(found.folders);
         self.storage.measured = found.at;
         self.storage.free = found.free;
+        self.storage.tidied = found.tidied;
     }
 
     /// What the user should know about, if anything. A full drive matters more than a large project.
@@ -255,6 +258,19 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .on_toggle(move |app: &mut App| app.keep_builds(id, cleans))
             .build(&theme.kit);
         settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)
+    }));
+    if !app.storage.tidied.is_empty() {
+        rows.push(text(texts.tidied).key("tidied").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
+    }
+    rows.extend(app.storage.tidied.iter().enumerate().map(|(index, it)| {
+        let what = match &it.kept {
+            Some(kept) => format!("{}: {}", texts.stays, said(kept, texts)),
+            None => format!("{}: {}", texts.deleted, bytes(it.bytes, texts)),
+        };
+        let when = overview::span(it.at, app.now).unwrap_or_else(|| texts.now.into());
+        settings::line(look, &it.path, Some(&what))
+            .key(format!("tidied-{index}"))
+            .child(text(when).key("when").font(font::SMALL).color(theme.muted))
     }));
     rows
 }

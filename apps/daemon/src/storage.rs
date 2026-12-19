@@ -7,8 +7,13 @@ use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_core::State;
-use crucible_proto::{BuildFolder, Failure, FailureKind, Measured, ProjectId, Reason, ThreadId, Time};
+use crucible_proto::{
+    BuildFolder, Failure, FailureKind, Measured, ProjectId, Reason, ThreadId, Tidied, Time,
+};
 use tokio::sync::Mutex;
+
+/// How many folders that Crucible tidied up on its own can be looked up.
+const REMEMBERED: usize = 20;
 
 /// A project's folder or a worktree.
 #[derive(Clone, Debug, Default)]
@@ -107,7 +112,7 @@ impl Owners {
         folders.sort_by_key(|it| std::cmp::Reverse(it.bytes));
         let places = owners.folders.keys().chain([&owners.worktrees]);
         let free = places.filter_map(|it| crucible_disk::free(it)).min();
-        Measured { at: None, folders, free }
+        Measured { at: None, folders, free, tidied: Vec::new() }
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.
@@ -119,11 +124,18 @@ impl Owners {
             return Err(Failure::from(Reason::Working).into());
         }
         anyhow::ensure!(!on_its_own || owners.unused.contains(owner), "its worktree is needed again");
-        anyhow::ensure!(!on_its_own || !crucible_disk::changed(path), "its packages may have been changed");
+        anyhow::ensure!(!on_its_own || !crucible_disk::changed(path), crucible_disk::Refusal::Changed);
         let bytes = crucible_disk::size(path).bytes;
         crucible_disk::delete(owner, path)?;
         Ok(bytes)
     }
+}
+
+/// Puts it first. Of one folder, only the latest counts, and old news go.
+pub fn remember(tidied: &mut Vec<Tidied>, news: Tidied) {
+    tidied.retain(|it| it.path != news.path);
+    tidied.insert(0, news);
+    tidied.truncate(REMEMBERED);
 }
 
 /// What the other crates say, with the reasons that the app knows.
@@ -134,6 +146,7 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Disk::Building => Reason::Building,
         Disk::Mounted => Reason::Mounted,
         Disk::Tracked => Reason::Tracked,
+        Disk::Changed => Reason::Changed,
     });
     let git = error.downcast_ref().map(|it| match it {
         Git::Merging => Reason::Merging,
@@ -169,6 +182,18 @@ mod tests {
     use super::*;
 
     const DAY: Time = 24 * 60 * 60 * 1000;
+
+    #[test]
+    fn only_the_latest_of_each_folder_is_remembered() {
+        let news = |path: &str, at| Tidied { at, path: path.into(), bytes: 1, kept: None };
+        let mut tidied = Vec::new();
+        for (path, at) in [("a", 1), ("b", 2), ("a", 3)] {
+            remember(&mut tidied, news(path, at));
+        }
+        assert_eq!(tidied, [news("a", 3), news("b", 2)]);
+        (0..30).for_each(|at| remember(&mut tidied, news(&at.to_string(), at)));
+        assert_eq!((tidied.len(), tidied[0].at), (REMEMBERED, 29));
+    }
 
     #[test]
     fn on_its_own_only_unused_worktrees_are_cleaned() {

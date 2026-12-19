@@ -41,6 +41,7 @@ Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig
 | Speicherplatz | Einstellungsseite mit Größe aller Projekte, Worktrees, Build-Ordner und App-Daten, dort löschen, Automatik nach dem Erledigen | 2, 3 |
 | Terminal | echtes Terminal in der App, läuft ohne Fenster weiter | 4 |
 | Diffs | pro Turn, nicht committet, ganzer Branch, einzelne Commits; Zeilen kommentieren und an den Agenten geben | 4 |
+| Prüfung | andere Modelle lesen die Änderungen, Funde auswählen und beheben | 5 |
 | Subagenten | native der CLIs und von Crucible gestartete, auch mit anderem Anbieter | 5 |
 | Team | Orchestrator, Advisor und günstige Arbeiter mit einem Schalter | 5 |
 | Agent zu Agent | Nachrichten, Rückfragen, Aufgaben übergeben | 5 |
@@ -57,7 +58,7 @@ Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig
 
 ### Später
 
-Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugins, Zugriff vom Handy, macOS.
+Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugins, Zugriff vom Handy, macOS, Aufträge nach Zeitplan, das aktive Fenster per Tastenkürzel an einen Thread hängen.
 
 ### Nicht geplant
 
@@ -600,12 +601,18 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Suche über Titel und Inhalte, Filter nach Projekt, Anbieter, Rechner und PR.
 - Gleiche Aufgabe an mehrere Modelle: je ein Thread mit eigenem Worktree.
 - Projektaktionen: gespeicherte Befehle wie Start, Test und Build, mit Tastenkürzel.
+- Projektseite mit Eingabefeld, Threads, Issues, Pull Requests und Aktionen des Projekts. Sie ist zugleich der Anfang eines neuen Threads.
+- Worktree einrichten: Befehl nach dem Anlegen, ignorierte Dateien mitkopieren, Befehl vor dem Entfernen. Die Angaben liegen im Repo und laufen nur in vertrauten Ordnern, nach einer Änderung erst nach neuer Zustimmung (Abschnitt 10).
+- Thread zwischen Projektordner und eigenem Worktree verschieben, mit den offenen Änderungen oder sauber. Am alten Ort wird nichts gelöscht.
+- Beim ersten Start Projekte aus Claude Code und Codex übernehmen. Alte Threads nur, wenn eine Prüfung zeigt, dass sie sich zuverlässig lesen lassen.
 
 ### 7.2 Diffs und Dateien
 
 - Quellen: Turn, nicht committet, Branch gegen Basis, einzelner Commit.
 - Nebeneinander oder untereinander, Leerraum ausblenden, Suche, Dateibaum, große Diffs virtualisiert.
 - Zeilen markieren, kommentieren und gesammelt an den Agenten schicken.
+- Dateien als angesehen markieren. Eine spätere Änderung hebt das auf.
+- **Prüfung durch andere Modelle:** Ein oder mehrere Prüfer mit der Stufe „Nur lesen“ sehen die gewählten Änderungen durch. Funde haben Art, Stufe, Datei und Zeile. Behoben wird nur, was du auswählst. Die Prüfung gilt für den gelesenen Stand und wird bei Änderungen als veraltet gekennzeichnet.
 - Datei oder Abschnitt verwerfen. Das ist gesperrt, solange im Ordner ein Agent arbeitet.
 - Committen und pushen mit vorgeschlagener Nachricht.
 - Dateien ansehen und einfache Änderungen direkt machen. Kein vollständiger Editor, dafür „Öffnen in …“.
@@ -969,7 +976,7 @@ Für S2 zunächst das UI-Grundgerüst prüfen, für S5 zunächst den Daemon und 
 ### Phase 2: Ein Agent von Anfang bis Ende
 
 - Claude-Adapter aus 1B um das vollständige Ereignismodell erweitern.
-- Projekt öffnen, Thread starten, wahlweise im Worktree.
+- Projekt öffnen, Thread starten, wahlweise im Worktree. Einrichtung des Worktrees nach 7.1.
 - Verlauf live, Eingabe mit Dateien und Bildern, Einreihen, Steuern, Stopp.
 - Freigaben und Rückfragen, Modell und Aufwand.
 - Ausgangsstand und Checkpoints pro Turn nach 7.2, einschließlich Fehler und Abbruch.
@@ -998,6 +1005,7 @@ Für S2 zunächst das UI-Grundgerüst prüfen, für S5 zunächst den Daemon und 
 - `crucible-mcp`, Werkzeugverzeichnis, Rechte je Gruppe.
 - Subagenten und Nachrichten nach 6.5 und 6.6.
 - Verwaltung fremder MCP-Server, Karte für Geheimnisse.
+- Prüfung durch andere Modelle nach 7.2, auf Grundlage der Subagenten.
 - Team nach 6.8 mit eigenem Advisor, optionalem nativem Weg nach S6, geprüften Aufgaben, Modellklassen, Vorlagen, Teamübersicht in den Infos zum Thread und Budget auf Basis der Live-Nutzung aus Phase 3.
 
 **Abnahme.** Ein Claude-Thread gibt eine Aufgabe an Codex in einem eigenen Worktree, beantwortet eine Rückfrage und übernimmt das Ergebnis. Eine absichtliche Endlosschleife hält von selbst an. Ein Team erledigt drei unabhängige Teile mit den verfügbaren Konten und prüft das kombinierte Ergebnis. Ein eingeschränkter Arbeiter kann über einen Prüfbefehl keine zusätzlichen Rechte erhalten.
@@ -1141,6 +1149,7 @@ Ziele, noch nicht gemessen. S2 prüft die UI-Werte, ab Phase 1A folgt die Messun
 
 - **Gestaltung:** [0001](entscheidungen/0001-design.md) mit Schriften, Farben, Glas und Maßen, [0002](entscheidungen/0002-ansichten.md) mit allen Ansichten. Ersetzt das warme Rot für Hauptaktion und laufende Arbeit.
 - **Themes:** fünf mitgelieferte und ein Editor gehören zu 1.0.
+- **Ergänzungen zur Bedienung:** Unterthreads in der Seitenleiste, Projektseite, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees. Siehe [0002](entscheidungen/0002-ansichten.md). Ein „Immer erlauben“ bleibt ausgeschlossen (6.4).
 
 **Nach dem Blood-Release**
 

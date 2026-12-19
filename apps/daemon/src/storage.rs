@@ -166,6 +166,7 @@ mod tests {
             mode: Mode::default(),
             workdir: path(&tree),
             branch: Some("work".into()),
+            base: None,
             state: ThreadState::Settled,
             pinned: false,
             snoozed_until: None,

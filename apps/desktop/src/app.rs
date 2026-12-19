@@ -525,6 +525,7 @@ impl App {
             effort: self.setup.effort.clone(),
             mode: self.setup.mode,
             branch: (self.apart && self.repository().is_some()).then(|| branch::name(text, id)),
+            base: None,
         });
         Some(id)
     }

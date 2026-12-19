@@ -66,6 +66,9 @@ pub struct Thread {
     /// The branch of the thread's own worktree, if it has one.
     #[serde(default)]
     pub branch: Option<String>,
+    /// The branch that one starts at and is compared with. Without it, what the project is on.
+    #[serde(default)]
+    pub base: Option<String>,
     #[serde(default)]
     pub state: ThreadState,
     #[serde(default)]
@@ -354,6 +357,9 @@ pub enum Command {
         /// Gives the thread a worktree of its own on this branch. The daemon then chooses the folder.
         #[serde(default)]
         branch: Option<String>,
+        /// Where that branch starts, one of [`Repository::branches`]. Without it, at what the project is on.
+        #[serde(default)]
+        base: Option<String>,
         #[serde(default)]
         model: Option<String>,
         #[serde(default)]
@@ -550,6 +556,10 @@ pub struct Repository {
     /// `None` while no branch is checked out.
     #[serde(default)]
     pub branch: Option<String>,
+    /// The branches here and those last seen on servers, such as `origin/main`. The ones with the latest
+    /// commits come first, and old ones may be missing.
+    #[serde(default)]
+    pub branches: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

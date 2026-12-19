@@ -38,6 +38,7 @@ async fn waiting_turn(
         account: "scripted".into(),
         workdir: "/work".into(),
         branch: None,
+        base: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

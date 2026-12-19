@@ -242,6 +242,7 @@ async fn read(
                 }
                 removed
             }
+            Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
             Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login } => {
                 match engine.folder(place).await {
                     Ok(folder) => {

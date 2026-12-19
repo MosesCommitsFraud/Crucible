@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_kit::{Look, Texts, button, working};
+use crucible_kit::{Look, Texts, button, icon_button, working};
 use crucible_proto::{
-    BuildFolder, Failure, Measured, ProjectId, SavedStates, Terms, ThreadState, Tidied, Time,
+    BuildFolder, Failure, Measured, OwnData, ProjectId, SavedStates, Terms, ThreadId, ThreadState, Tidied,
+    Time, Worktree,
 };
-use crucible_theme::font;
+use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, el, row, spacer, text};
 use rune_kit::{Checkbox, Switch};
 
@@ -15,6 +16,7 @@ use crate::confirm::Confirm;
 use crate::overview;
 use crate::reason::said;
 use crate::settings::{self, Page, setting};
+use crate::worktree::Tree;
 
 /// How often to ask what the daemon has measured on its own.
 const PACE: Time = 60 * 60 * 1000;
@@ -31,6 +33,8 @@ const FORGET: [u32; 4] = [7, 30, 90, 0];
 pub struct Storage {
     /// `None` until they were measured for the first time.
     pub folders: Option<Vec<BuildFolder>>,
+    pub worktrees: Vec<Worktree>,
+    pub own: OwnData,
     pub measuring: bool,
     pub measured: Option<Time>,
     /// How many bytes are free on the fullest drive.
@@ -49,6 +53,19 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// Its build folders went with it.
+    pub fn worktree_gone(&mut self, path: &str) {
+        if let Some(gone) = self.worktrees.iter().find(|it| it.path == path)
+            && let Some(free) = &mut self.free
+        {
+            *free = free.saturating_add(gone.bytes);
+        }
+        self.worktrees.retain(|it| it.path != path);
+        for folder in self.folders.iter_mut().flat_map(|it| it.extract_if(.., |it| it.owner == path)) {
+            self.chosen.remove(&folder.path);
+        }
+    }
+
     fn picked(&self) -> impl Iterator<Item = &BuildFolder> {
         self.folders.iter().flatten().filter(|it| self.chosen.contains(&it.path))
     }
@@ -95,6 +112,8 @@ impl App {
         let unused = found.folders.iter().filter(|it| it.kept.is_none() && !it.changed && self.is_done(it));
         self.storage.chosen = unused.map(|it| it.path.clone()).collect();
         self.storage.folders = Some(found.folders);
+        self.storage.worktrees = found.worktrees;
+        self.storage.own = found.own;
         self.storage.measured = found.at;
         self.storage.free = found.free;
         self.storage.tidied = found.tidied;
@@ -153,6 +172,10 @@ impl App {
                 {
                     *free = free.saturating_add(gone.bytes);
                 }
+                for tree in &mut self.storage.worktrees {
+                    let inside = folders.iter().filter(|it| it.path == path && it.owner == tree.path);
+                    tree.bytes = tree.bytes.saturating_sub(inside.map(|it| it.bytes).sum());
+                }
                 folders.retain(|it| it.path != path);
             }
             Err(reason) => {
@@ -201,6 +224,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     }
     let largest = folders.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
     page.extend(folders.iter().map(|it| line(app, it, largest, look)));
+    page.extend(worktrees(app, look));
     page.push(text(texts.warnings).key("warnings").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
     let choices = choices.each_ref().map(String::as_str);
@@ -224,7 +248,64 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
     ));
     page.extend(tidying(app, look));
+    page.push(text(texts.own_data).key("own").font(font::UI_MEDIUM).color(theme.text).pt(28.0).pb(4.0));
+    let own = storage.own;
+    page.extend(
+        [
+            ("database", texts.own_database, own.database),
+            ("attachments", texts.own_attachments, own.attachments),
+            ("folders", texts.own_folders, own.folders),
+            ("logs", texts.own_logs, own.logs),
+        ]
+        .map(|(key, name, count)| {
+            let size = text(bytes(count, texts)).font(font::UI).color(theme.text);
+            settings::line(look, name, None).key(format!("own-{key}")).child(size)
+        }),
+    );
     page
+}
+
+/// All of them, also without build folders.
+fn worktrees(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let trees = &app.storage.worktrees;
+    if trees.is_empty() {
+        return Vec::new();
+    }
+    let heading = col()
+        .key("worktrees")
+        .w_full()
+        .pt(28.0)
+        .pb(4.0)
+        .gap(2.0)
+        .child(text(texts.worktrees).font(font::UI_MEDIUM).color(theme.text))
+        .child(text(texts.worktrees_detail).font(font::SMALL).color(theme.muted).wrap());
+    let lines = trees.iter().map(|it| {
+        let (name, state) = about(app, (it.project, &it.path, &it.threads), texts);
+        let name = state.map_or(name.clone(), |state| format!("{name} ({state})"));
+        let tree = match it.threads.first() {
+            Some(thread) => Tree::Of(*thread),
+            None => Tree::Left(it.path.clone()),
+        };
+        let free = it.threads.iter().all(|it| app.can_remove_worktree(*it));
+        let action = if app.storage.deleting.contains(&it.path) {
+            Some(working(look, theme.muted))
+        } else {
+            free.then(|| {
+                icon_button(look, &icons::X, texts.worktree_remove)
+                    .key("remove")
+                    .on_press(move |app: &mut App| app.remove_tree(tree.clone(), false))
+            })
+        };
+        let used = it.used.map(|it| overview::span(it, app.now).unwrap_or_else(|| texts.now.into()));
+        let used = used.map(|it| text(it).font(font::SMALL).color(theme.muted));
+        settings::line(look, &name, Some(&it.path))
+            .key(it.path.clone())
+            .child(text(bytes(it.bytes, texts)).key("size").font(font::UI).color(theme.text))
+            .child(row().key("used").w(56.0).child(spacer()).children(used))
+            .child(row().key("action").size(size::ROW, size::ROW).center().children(action))
+    });
+    std::iter::once(heading).chain(lines).collect()
 }
 
 /// What the daemon does on its own. It knows the same for every window.
@@ -307,7 +388,7 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
 
 fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
-    let (name, state) = about(app, folder, texts);
+    let (name, state) = about(app, (folder.project, &folder.owner, &folder.threads), texts);
     let deleting = storage.deleting.contains(&folder.path);
     let free = folder.kept.is_none() && !deleting;
     let path = folder.path.clone();
@@ -375,13 +456,17 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .child(row().key("used").w(56.0).child(spacer()).children(used.map(small)))
 }
 
-/// Whose build folder it is, and in which state that is.
-fn about(app: &App, folder: &BuildFolder, texts: &'static Texts) -> (String, Option<&'static str>) {
-    let project = folder.project.and_then(|it| app.state.projects.get(&it));
-    if let Some(project) = project.filter(|it| it.root == folder.owner) {
+/// Whose folder it is, and in which state that is.
+fn about(
+    app: &App,
+    (project, owner, threads): (Option<ProjectId>, &str, &[ThreadId]),
+    texts: &'static Texts,
+) -> (String, Option<&'static str>) {
+    let project = project.and_then(|it| app.state.projects.get(&it));
+    if let Some(project) = project.filter(|it| it.root == owner) {
         return (project.name.clone(), Some(texts.project_folder));
     }
-    let threads: Vec<_> = folder.threads.iter().filter_map(|it| app.state.threads.get(it)).collect();
+    let threads: Vec<_> = threads.iter().filter_map(|it| app.state.threads.get(it)).collect();
     let Some(thread) = threads.iter().find(|it| it.state == ThreadState::Active).or(threads.first()) else {
         return (texts.left_over.into(), None);
     };

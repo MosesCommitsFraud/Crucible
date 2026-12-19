@@ -399,7 +399,7 @@ impl App {
                 self.repositories.insert(project, repository);
             }
             News::Changes(thread, changes) => self.changed(thread, changes),
-            News::RemovedWorktree(thread, lost) => self.removed_worktree(thread, lost),
+            News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
             News::LastStorage(found) => self.storage_known(found),

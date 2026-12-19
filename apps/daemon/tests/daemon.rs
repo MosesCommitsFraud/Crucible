@@ -754,6 +754,10 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
     assert_eq!(last(&app).await, Default::default());
     let found = storage(&app).await;
     assert_eq!(last(&app).await.folders, found);
+    let trees = last(&app).await.worktrees;
+    let known: Vec<_> = trees.iter().map(|it| (std::path::Path::new(&it.path), it.threads.len())).collect();
+    assert_eq!(known, [(tree.as_path(), 1), (left.parent().unwrap(), 0)]);
+    assert!(trees[0].bytes >= found[0].bytes && last(&app).await.own.database > 0);
     let paths: Vec<_> = found.iter().map(|it| std::path::Path::new(&it.path)).collect();
     assert_eq!(paths, [own.as_path(), theirs.as_path(), left.as_path()]);
     assert_eq!((&found[0].threads, found[0].owner.as_str()), (&vec![app.thread], tree.to_str().unwrap()));
@@ -768,6 +772,23 @@ async fn build_folders_are_measured_and_deleted_only_at_rest() {
         assert!(other.exists());
     }
     assert!(matches!(clean(&app, &left).await, Ok(Reply::Cleaned { bytes }) if bytes >= 500_000));
+
+    // What no thread knows any more goes as a whole, but nothing else does.
+    let leave = async |path: &std::path::Path, discard| {
+        let path = path.to_string_lossy().into_owned();
+        soon(app.client.call(Call::RemoveLeftover { path, discard })).await
+    };
+    let left = left.parent().unwrap();
+    for other in [&tree, &root, &profile.worktrees(), &left.join("..").join("left-over/x")] {
+        assert!(matches!(leave(other, true).await, Err(ClientError::Refused(_))), "{other:?}");
+    }
+    std::fs::write(left.join("note"), "").unwrap();
+    let unsaved = |it: Result<Reply, ClientError>| match it.unwrap() {
+        Reply::RemovedWorktree { unsaved } => unsaved,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(unsaved(leave(left, false).await), ["note"]);
+    assert!(unsaved(leave(left, true).await).is_empty() && !left.exists() && tree.exists());
 
     soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;

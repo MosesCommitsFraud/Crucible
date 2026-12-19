@@ -174,6 +174,29 @@ pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) ->
     Ok(Vec::new())
 }
 
+/// The same for a worktree whose repository nobody knows any more, or that is gone itself. Without it, nobody can say
+/// what is saved, so everything in the folder counts as unsaved.
+pub async fn remove_leftover(folder: &Path, discard: bool) -> Result<Vec<String>> {
+    // Without its own link, Git would look for a repository around the folder.
+    let linked = folder.join(".git").is_file();
+    let found = run(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).await?;
+    if linked && found.status.success() {
+        return remove_worktree(Path::new(&text(&found.stdout)), folder, discard).await;
+    }
+    if !discard {
+        let entries = std::fs::read_dir(folder)?.flatten().map(|it| it.file_name());
+        let mut names: Vec<_> = entries.map(|it| it.to_string_lossy().into_owned()).collect();
+        names.retain(|it| it != ".git");
+        names.sort();
+        if !names.is_empty() {
+            return Ok(names);
+        }
+    }
+    std::fs::remove_dir_all(folder)
+        .with_context(|| format!("could not delete all of {}", folder.display()))?;
+    Ok(Vec::new())
+}
+
 /// What changed in a folder, as a patch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {

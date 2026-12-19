@@ -25,7 +25,7 @@ use crate::Providers;
 use crate::attachments::Attachments;
 use crate::expiry::{PREFIX, Tidying};
 use crate::logins::Logins;
-use crate::storage::{Owners, refused, remember};
+use crate::storage::{Owners, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
 
 /// How long a provider has to confirm a stop before its process is ended.
@@ -153,6 +153,7 @@ type Released = (Worktree, OwnedMutexGuard<()>, Vec<Arc<Mutex<()>>>);
 pub struct Engine {
     inbox: mpsc::Sender<Message>,
     terminals: Terminals,
+    profile: Profile,
 }
 
 impl Engine {
@@ -344,7 +345,9 @@ impl Engine {
 
     pub async fn storage(&self) -> Answered {
         let owners = self.ask(|reply| Message::Owners { reply }).await?;
-        let measured = tokio::task::spawn_blocking(move || owners.measure()).await;
+        let profile = self.profile.clone();
+        let measured =
+            tokio::task::spawn_blocking(move || Measured { own: own(&profile), ..owners.measure() }).await;
         let measured = measured.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         let states = self.ask(|reply| Message::Tidying { reply }).await?.count().await;
         let measured = Measured { at: Some(now()), states, ..measured };
@@ -444,6 +447,16 @@ impl Engine {
         Ok((worktree, guards))
     }
 
+    pub async fn remove_leftover(&self, path: &Path, discard: bool) -> Answered {
+        let placing = self.ask(|reply| Message::Owners { reply }).await?.placing;
+        let _placing = placing.try_lock_owned().map_err(|_| Failure::from(Reason::Placing))?;
+        if !self.ask(|reply| Message::Owners { reply }).await?.is_left_over(path) {
+            return Err(Failure::from(Reason::NoWorktree));
+        }
+        let removed = crucible_git::remove_leftover(path, discard).await;
+        removed.map(|unsaved| Reply::RemovedWorktree { unsaved }).map_err(refused)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
@@ -494,6 +507,7 @@ struct Worker {
     folders: PathBuf,
     attachments: Attachments,
     terminals: Terminals,
+    profile: Profile,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
@@ -546,6 +560,7 @@ pub fn start(
         folders: profile.folders(),
         attachments,
         terminals: terminals.clone(),
+        profile: profile.clone(),
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
@@ -580,7 +595,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone() }, stopped))
 }
 
 impl Worker {
@@ -1043,7 +1058,8 @@ impl Worker {
         }
         self.tidied = Some(Instant::now());
         let tidying = Tidying::new(&self.state).run(now() / 1000, self.placing.clone());
-        let engine = Engine { inbox: self.inbox.clone(), terminals: self.terminals.clone() };
+        let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
+        let engine = Engine { inbox, terminals, profile: self.profile.clone() };
         let used = self.store.attachments().map_err(anyhow::Error::from);
         let attachments = used.and_then(|it| self.attachments.tidy(&it));
         match attachments {

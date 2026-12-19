@@ -617,6 +617,7 @@ fn overview(app: &mut App) {
         name: name.into(),
         root: format!("/work/{name}"),
         trusted: true,
+        folder: None,
         keep_builds: name == "website",
         actions: vec![
             ProjectAction { name: "Test".into(), command: "cargo test".into() },

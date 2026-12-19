@@ -266,6 +266,7 @@ mod tests {
             name: "p".into(),
             root: path(&root),
             trusted: true,
+            folder: None,
             keep_builds: false,
             actions: Vec::new(),
         };

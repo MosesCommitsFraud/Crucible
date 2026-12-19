@@ -252,7 +252,25 @@ fn agents_only_work_in_trusted_projects() {
     assert_eq!(world.refused(send.clone()), FailureKind::NotAllowed);
     assert_eq!(world.refused(Command::RemoveProject { project }), FailureKind::Conflict);
     world.run(Command::TrustProject { project, trusted: true });
-    assert_eq!(world.run(send).effects.len(), 1);
+    let folder = |name: &str| Input::Folder { project, folder: name.into() };
+    world.input(folder("a")).unwrap();
+    assert!(world.input(folder("a")).unwrap().events.is_empty());
+    assert_eq!(world.run(send.clone()).effects.len(), 1);
+
+    // Trust ends at the user's wish, but not under a working agent, and with the folder it was given to.
+    let distrust = Command::TrustProject { project, trusted: false };
+    assert_eq!(world.refused(distrust.clone()), FailureKind::Conflict);
+    world.thread = thread;
+    world.report(finished());
+    world.input(folder("b")).unwrap();
+    assert_eq!(world.refused(send.clone()), FailureKind::NotAllowed);
+    world.input(folder("b")).unwrap();
+    assert!(!world.state.projects[&project].trusted);
+    world.run(Command::TrustProject { project, trusted: true });
+    world.input(folder("b")).unwrap();
+    assert!(world.state.projects[&project].trusted);
+    world.run(distrust);
+    assert_eq!(world.refused(send), FailureKind::NotAllowed);
 }
 
 #[test]

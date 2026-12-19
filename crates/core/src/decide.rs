@@ -2,8 +2,8 @@
 
 use crucible_proto::{
     Answer, Attachment, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind, Project,
-    ProjectAction, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnId,
-    TurnState, Usage,
+    ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState, Time,
+    Turn, TurnId, TurnState, Usage,
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,11 @@ pub enum Input {
     },
     /// The daemon started and finds what the last one left behind.
     Recover,
+    /// The folder of a project is this one now.
+    Folder {
+        project: ProjectId,
+        folder: String,
+    },
     /// The files of a thread at rest went back to an earlier state.
     Restored {
         thread: ThreadId,
@@ -158,6 +163,16 @@ impl State {
                 decision.events.extend(left.map(|it| Event::Thread(without_session(it))));
                 Ok(decision)
             }
+            Input::Folder { project, folder } => {
+                let project = self.project(project)?;
+                // The first one seen is the one that was trusted.
+                let trusted = project.folder.as_ref().is_none_or(|it| *it == folder);
+                if !project.trusted || trusted && project.folder.is_some() {
+                    return Ok(Decision::default());
+                }
+                let folder = trusted.then_some(folder);
+                Ok(Decision::event(Event::Project(Project { trusted, folder, ..project.clone() })))
+            }
             // An agent without a session has seen no files yet.
             Input::Restored { thread } => match self.thread(thread)? {
                 it if it.native.is_some() && !it.restored => self.change(thread, |it| it.restored = true),
@@ -199,14 +214,18 @@ impl State {
                     name,
                     root,
                     trusted: false,
+                    folder: None,
                     keep_builds: false,
                     actions: Vec::new(),
                 })))
             }
             Command::TrustProject { project, trusted } => {
-                let mut project = self.project(project)?.clone();
-                project.trusted = trusted;
-                Ok(Decision::event(Event::Project(project)))
+                let known = self.project(project)?;
+                let works = |it: &Thread| it.project == Some(project) && self.active_turn(it.id).is_some();
+                if !trusted && self.threads.values().any(works) {
+                    return Err(Failure::from(Reason::Running));
+                }
+                Ok(Decision::event(Event::Project(Project { trusted, folder: None, ..known.clone() })))
             }
             Command::RemoveProject { project } => {
                 self.project(project)?;
@@ -364,7 +383,7 @@ impl State {
         }
     }
 
-    fn project(&self, id: crucible_proto::ProjectId) -> Result<&Project, Failure> {
+    fn project(&self, id: ProjectId) -> Result<&Project, Failure> {
         self.projects.get(&id).ok_or_else(|| Failure::from(Reason::NoProject))
     }
 

@@ -947,6 +947,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         name: "p".into(),
         root: "/p".into(),
         trusted: true,
+        folder: None,
         keep_builds: false,
         actions: Vec::new(),
     };
@@ -2042,6 +2043,25 @@ fn a_thread_without_a_project_gets_an_empty_folder() {
         assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
         let listed = |it: &ElementInfo| it.path.contains("/projects/free/");
         assert!(window.rt.elements().iter().any(listed));
+    });
+}
+
+#[test]
+fn trust_can_be_taken_back_and_given_again() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| {
+            app.open.is_some_and(|it| app.state.turns.get(&it).is_some_and(|it| it.ended.is_some()))
+        });
+        let project = window.rt.state.thread().unwrap().project.unwrap();
+        window.click(&format!("/{project}/heading/more"));
+        window.settle();
+        window.click("/distrust");
+        window.until(|app| app.untrusted().is_some() && !app.can_send());
+        window.click("/trust-yes");
+        window.until(|app| app.untrusted().is_none());
     });
 }
 

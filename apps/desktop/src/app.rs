@@ -795,6 +795,11 @@ impl App {
         self.run(Command::TrustProject { project, trusted: true });
     }
 
+    /// No agent works in the project until the user trusts it again.
+    pub fn distrust(&self, project: ProjectId) {
+        self.run(Command::TrustProject { project, trusted: false });
+    }
+
     pub fn can_send(&self) -> bool {
         let ready = match self.open {
             Some(_) => self.thread().is_some(),

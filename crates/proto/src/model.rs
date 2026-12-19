@@ -681,6 +681,9 @@ pub struct Account {
     /// Can be signed in from here, and there can be more of its kind.
     #[serde(default)]
     pub signs_in: bool,
+    /// Set if Crucible was not checked with the installed version.
+    #[serde(default)]
+    pub unchecked: Option<Unchecked>,
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,
@@ -688,6 +691,14 @@ pub struct Account {
     pub capabilities: Capabilities,
     #[serde(default)]
     pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unchecked {
+    /// The version it was checked with.
+    pub checked: String,
+    /// The installed one is newer than that.
+    pub newer: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

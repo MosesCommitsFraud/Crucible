@@ -144,7 +144,12 @@ fn agent(app: &App, account: &Account, look: &Look) -> El {
         .map(|_| icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).label(texts.failed));
     let first = app.accounts.iter().find(|it| !it.own && it.provider == account.provider);
     let of = first.filter(|_| account.own).map(|it| it.name.as_str());
-    let about: Vec<&str> = of.into_iter().chain(account.problem.as_deref()).collect();
+    let unchecked = account.unchecked.as_ref().map(|it| {
+        let how = if it.newer { texts.version_newer } else { texts.version_older };
+        format!("{how} ({})", it.checked)
+    });
+    let about: Vec<&str> =
+        of.into_iter().chain(account.problem.as_deref()).chain(unchecked.as_deref()).collect();
     let about = about.join(" · ");
     let id = account.id.clone();
     let sign_in = (account.signs_in && account.problem.is_some()).then(|| {
@@ -170,7 +175,6 @@ fn agent(app: &App, account: &Account, look: &Look) -> El {
     });
     line(look, &account.name, Some(about.as_str()).filter(|it| !it.is_empty()))
         .key(account.id.clone())
-        .child(spacer())
         .children(state.map(|it| text(it.to_owned()).key("version").font(font::SMALL).color(theme.muted)))
         .children(problem)
         .children(sign_in)

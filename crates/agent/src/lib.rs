@@ -1,6 +1,7 @@
 //! What every provider of coding agents has to offer. Adapters translate a provider's own protocol into
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
+pub mod catalog;
 pub mod process;
 pub mod prompt;
 pub mod scripted;

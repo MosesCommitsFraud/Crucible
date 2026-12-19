@@ -1,50 +1,70 @@
 # Crucible
 
-Crucible ist eine geplante Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Projekte, Git-Änderungen, Terminals und Pull Requests sollen im selben Fenster erreichbar sein.
+Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex und OpenCode. Anmeldung, Einstellungen und Limits bleiben dort.
 
-**Stand 19. Dezember 2026** · Das Repository enthält die Planung, die Bewertung vorhandener Komponenten und die Markenentwürfe. Der Chatprototyp wurde verworfen. Es gibt noch keinen startbaren Crucible-Build.
+**Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch kein Installationspaket und keine stabile Version. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
 
-## Am MacBook weiterarbeiten
+## Was schon geht
 
-Öffne das Terminal und prüfe mit `git --version`, ob Git installiert ist. Falls es fehlt, starte mit `xcode-select --install` die Installation der [Command Line Tools von Apple](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/). Für die Dokumentation und die fertigen Grafikdateien brauchst du weder Rust noch Blood.
+- Projekte hinzufügen und mehrere Threads nebeneinander laufen lassen
+- Verlauf mit Antworten, Gedanken, Befehlen, Suchen und Diffs
+- Freigaben und Fragen des Agenten beantworten, Rechte und Modell je Thread wählen
+- Weiterarbeiten ohne Fenster: Die Agenten laufen im Daemon `crucibled`. Schließt du das Fenster, arbeiten sie weiter.
 
-### Beim ersten Mal
+Noch nicht dabei sind unter anderem eigene Arbeitsordner je Thread, Terminals, Issues und Pull Requests.
+
+## Starten
+
+Du brauchst [Rust über rustup](https://rustup.rs) und mindestens einen der drei Agenten, installiert und angemeldet. Die passende Rust-Version wählt das Repository selbst.
 
 ```sh
-mkdir -p ~/Developer
-cd ~/Developer
 git clone https://github.com/MosesCommitsFraud/Crucible.git
 cd Crucible
-open .
-open design/final/uebersicht.png
+cargo build
+./target/debug/crucible-desktop
 ```
 
-Der Finder zeigt den Projektordner. Öffne diesen Ordner in deinem Editor oder deiner Coding-App. Die Übersicht zeigt das ausgewählte Logo und den Schriftzug. Alle Angaben mit `docs/` und `design/` beziehen sich auf diesen Projektordner.
+`cargo build` baut App, Daemon und Kommandozeile zusammen. Die App startet den Daemon, der im selben Ordner liegt. Der erste Build dauert mehrere Minuten.
 
-### Beim Rechnerwechsel
+| Befehl | Wirkung |
+|---|---|
+| `./target/debug/crucible status` | zeigt, ob der Daemon läuft und was er tut |
+| `./target/debug/crucible logs` | zeigt das Ende seines Protokolls |
+| `./target/debug/crucible stop` | beendet ihn, laufende Agenten werden unterbrochen |
 
-Auf dem bisherigen Rechner die gewünschten Änderungen committen und pushen. Auf dem Mac im vorhandenen Projektordner zuerst den Status prüfen. Wenn er lokale Änderungen zeigt, sichere sie vor dem Pull.
+Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordner, zum Beispiel zum Ausprobieren.
 
-```sh
-cd ~/Developer/Crucible
-git status --short --branch
-git pull --ff-only
-```
+**Plattformen** · Ziel sind Windows und Linux. Die CI baut und testet auf Windows, Linux und macOS.
 
-Falls der Pull wegen auseinanderlaufender Branches abbricht, erst die unterschiedlichen Commits prüfen. Zum Pushen brauchst du ein GitHub-Konto mit Schreibzugriff.
+## Aufbau
 
-## Wo geht es weiter?
+| Ordner | Inhalt |
+|---|---|
+| `apps/` | das Fenster, der Daemon und die Kommandozeile |
+| `crates/` | Protokoll, Regeln, Speicher, Verbindung und je ein Adapter für Claude Code, Codex und OpenCode |
+| `ui/` | Theme, gemeinsame Bausteine und die Ansichten, gebaut mit [Rune](https://github.com/anomalyco/rune) |
+| `xtask/` | Prüfungen für das Repository |
+
+## Mitarbeiten
 
 | Datei | Inhalt |
 |---|---|
-| [Plan](docs/plan.md) | Produktumfang, Architektur, Anbieter, Sicherheit und Updates |
-| [Phase 0](docs/plan.md#phase-0-prüfungen) | Erste technische Prüfungen. Rune, Daemon, Wiederanlauf und Abhängigkeiten lassen sich vor dem Blood-Release untersuchen. |
-| [Übernahmeliste](docs/uebernahme.md) | Welche Teile aus DevBench und RuneBench infrage kommen. Enthält einen optionalen Referenzbuild für das macOS-Terminal. |
-| [Markenassets](design/final/) | Ausgewählte SVGs und fertige Icons. Die übrigen Designordner dokumentieren frühere Entwürfe. |
+| [Plan](docs/plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
+| [Entscheidungen](docs/entscheidungen/) | Schriften, Farben und Aufbau der Ansichten |
+| [Übernahmeliste](docs/uebernahme.md) | welche Teile aus anderen Projekten infrage kommen |
+| [Markenassets](design/final/) | Logo, Schriftzug und Icons |
 
-Für eine neue Arbeitssitzung zuerst den Plan und die Übernahmeliste lesen. Bei der Oberfläche sind die Markenassets gesetzt, das Chatlayout ist offen. Die ursprünglichen Grafikskripte setzen teilweise Windows und Edge voraus. Die fertigen PNGs und SVGs kannst du direkt auf dem Mac ansehen.
+Vor einem Pull Request:
 
-**Plattformen** · Das MacBook kann als Entwicklungsrechner dienen. Die ersten geplanten Zielplattformen für App und Daemon sind Windows und Linux. Ein nativer macOS-Build ist noch offen.
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo xtask deps verify
+cargo xtask beitraege
+```
+
+Die Tests verbrauchen kein Kontingent. Prüfungen mit einem echten Modell sind mit `ignored` markiert und starten nur von Hand.
 
 ## Lizenzen
 

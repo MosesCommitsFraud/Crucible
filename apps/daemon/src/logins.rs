@@ -51,15 +51,20 @@ impl Logins {
         providers.get(&known.provider)?.another(login)
     }
 
+    /// Without a name it is called like the first one of its provider, with a number.
     pub fn add(&mut self, providers: &mut Providers, provider: &str, name: &str) -> Result<(), Failure> {
-        let name = name.trim();
-        if name.is_empty() || providers.values().any(|it| it.account().name == name) {
-            return Err(Failure::new(FailureKind::Invalid, "an account needs a name of its own"));
+        let first = providers.get(provider).ok_or(Reason::NoAccount)?.account().name;
+        let name = match name.trim() {
+            "" => (2..).map(|it| format!("{first} {it}")).find(|it| free(providers, it)).unwrap_or(first),
+            name => name.to_owned(),
+        };
+        if !free(providers, &name) {
+            return Err(taken());
         }
         let random = ItemId::new().to_string();
         // The end of an id is random, its start is the time.
         let id = format!("{provider}-{}", &random[random.len() - 12..]);
-        let known = Known { id, provider: provider.into(), name: name.into() };
+        let known = Known { id, provider: provider.into(), name };
         let folder = self.folders.join(&known.id);
         // Its program is asked at once, and may insist on a folder that is there.
         std::fs::create_dir_all(&folder).map_err(failed)?;
@@ -74,6 +79,27 @@ impl Logins {
             return Err(failure);
         }
         providers.insert(id, added);
+        Ok(())
+    }
+
+    /// Only the name. Its folder, and so its login, stays the same.
+    pub fn rename(&mut self, providers: &mut Providers, id: &str, name: &str) -> Result<(), Failure> {
+        let at = self.known.iter().position(|it| it.id == id).ok_or(Reason::NoAccount)?;
+        let name = name.trim();
+        if name == self.known[at].name {
+            return Ok(());
+        }
+        if name.is_empty() || !free(providers, name) {
+            return Err(taken());
+        }
+        let before = std::mem::replace(&mut self.known[at].name, name.to_owned());
+        if let Err(failure) = self.save() {
+            self.known[at].name = before;
+            return Err(failure);
+        }
+        if let Some(provider) = self.provider(&self.known[at], providers) {
+            providers.insert(id.to_owned(), provider);
+        }
         Ok(())
     }
 
@@ -106,6 +132,14 @@ impl Logins {
     }
 }
 
+fn free(providers: &Providers, name: &str) -> bool {
+    providers.values().all(|it| it.account().name != name)
+}
+
+fn taken() -> Failure {
+    Failure::new(FailureKind::Invalid, "an account needs a name of its own")
+}
+
 #[expect(clippy::needless_pass_by_value, reason = "as map_err wants it")]
 fn failed(error: std::io::Error) -> Failure {
     Failure::new(FailureKind::Internal, format!("could not keep the account: {error}"))
@@ -124,9 +158,7 @@ mod tests {
         let scripted = || Providers::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
         let mut providers = scripted();
         let mut logins = Logins::open(&profile, &mut providers).unwrap();
-        for name in ["", " ", "Scripted"] {
-            assert!(logins.add(&mut providers, "scripted", name).is_err(), "{name:?}");
-        }
+        assert!(logins.add(&mut providers, "scripted", "Scripted").is_err());
         assert_eq!(logins.add(&mut providers, "other", "Work").unwrap_err().reason, Some(Reason::NoAccount));
         logins.add(&mut providers, "scripted", "Work").unwrap();
         assert!(logins.add(&mut providers, "scripted", "Work").is_err());
@@ -138,6 +170,24 @@ mod tests {
         let work = accounts.iter().find(|it| it.own).unwrap();
         assert_eq!((work.name.as_str(), work.provider.as_str()), ("Work", "scripted"));
         assert!(profile.accounts().join(&work.id).is_dir());
+
+        // Without a name it gets the next number, and any other later.
+        logins.add(&mut providers, "scripted", "").unwrap();
+        logins.add(&mut providers, "scripted", " ").unwrap();
+        let of = |providers: &Providers, name: &str| {
+            providers.values().map(|it| it.account()).find(|it| it.name == name).map(|it| it.id)
+        };
+        let third = of(&providers, "Scripted 3").unwrap();
+        for name in ["", "Work", "Scripted"] {
+            assert!(logins.rename(&mut providers, &third, name).is_err(), "{name:?}");
+        }
+        assert!(logins.rename(&mut providers, "scripted", "Mine").is_err());
+        logins.rename(&mut providers, &third, " Home ").unwrap();
+        assert_eq!(of(&providers, "Home"), Some(third.clone()));
+        let second = of(&providers, "Scripted 2").unwrap();
+        for id in [second, third] {
+            logins.remove(&mut providers, &id).unwrap();
+        }
 
         assert!(logins.remove(&mut providers, "scripted").is_err(), "that one is not Crucible's");
         logins.remove(&mut providers, &work.id).unwrap();

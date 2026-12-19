@@ -535,10 +535,10 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
     }),
-    ("add-account", |app| {
+    ("rename-account", |app| {
         overview(app);
         app.page = Some(Page::Agents);
-        app.agents.adding = Some(("codex".into(), TextEdit::new("Arbeit")));
+        app.agents.renaming = Some(("codex".into(), TextEdit::new("Arbeit")));
     }),
     ("sign-in", |app| {
         overview(app);
@@ -548,7 +548,13 @@ pub const SCENES: &[Scene] = &[
         let output = "Opening browser to sign in…\r\n\r\nPaste code here if prompted > ";
         pane.sink(|| {})(TerminalData::Start { columns: 80, rows: 20, output: output.as_bytes().to_vec() });
         let terminal = TerminalId::new();
-        app.agents.signing = Some(Signing { name: "Arbeit".into(), terminal, pane: Some((terminal, pane)) });
+        app.agents.signing = Some(Signing {
+            account: "claude-work".into(),
+            name: "Arbeit".into(),
+            fresh: false,
+            terminal,
+            pane: Some((terminal, pane)),
+        });
     }),
     ("storage", |app| {
         overview(app);

@@ -40,8 +40,12 @@ fn guide(provider: &str) -> Option<&'static str> {
 #[derive(Default)]
 pub struct Agents {
     pub checking: bool,
-    /// The agent that gets another account, and what it will be called.
-    pub adding: Option<(String, TextEdit)>,
+    /// The agent that gets another account. Signing in starts as soon as that is there.
+    pub adding: Option<String>,
+    /// An added account, and what it will be called.
+    pub renaming: Option<(String, TextEdit)>,
+    /// The account that was added and then not signed in to. It goes again, unless it is signed in after all.
+    pub given_up: Option<String>,
     /// The account that is about to be removed.
     pub removing: Option<String>,
     pub signing: Option<Signing>,
@@ -49,7 +53,10 @@ pub struct Agents {
 
 /// The agent's own program signs the user in.
 pub struct Signing {
+    pub account: String,
     pub name: String,
+    /// Whether the account was only added for this.
+    pub fresh: bool,
     pub terminal: TerminalId,
     /// `None` until the terminal is there.
     pub pane: Option<(TerminalId, Pane)>,
@@ -57,11 +64,27 @@ pub struct Signing {
 
 impl App {
     pub fn accounts_known(&mut self, accounts: Vec<Account>) {
-        self.agents.checking = false;
+        let checked = std::mem::take(&mut self.agents.checking);
         if self.account.as_ref().is_some_and(|it| accounts.iter().all(|known| known.id != *it)) {
             self.account = None;
         }
-        self.accounts = accounts;
+        let before = std::mem::replace(&mut self.accounts, accounts);
+        let added = self.agents.adding.as_ref().and_then(|provider| {
+            let new = |it: &&Account| {
+                it.own && it.provider == *provider && before.iter().all(|known| known.id != it.id)
+            };
+            self.accounts.iter().find(new).map(|it| it.id.clone())
+        });
+        if let Some(account) = added {
+            self.agents.adding = None;
+            self.sign_in(&account, true);
+        }
+        if checked && let Some(account) = self.agents.given_up.take() {
+            let open = self.accounts.iter().any(|it| it.id == account && it.problem.is_some());
+            if let Some(link) = self.link.as_ref().filter(|_| open) {
+                link.accounts(Call::RemoveAccount { account });
+            }
+        }
     }
 
     pub fn check_accounts(&mut self) {
@@ -71,12 +94,21 @@ impl App {
         }
     }
 
-    fn add_account(&mut self) {
-        let Some((provider, name)) = self.agents.adding.take_if(|it| !it.1.text.trim().is_empty()) else {
+    /// Its name can wait until after signing in.
+    fn add_account(&mut self, provider: &str, tx: &mut Tx) {
+        if let Some(link) = &self.link {
+            link.accounts(Call::AddAccount { provider: provider.to_owned(), name: String::new() });
+            self.agents.adding = Some(provider.to_owned());
+            tx.focus_when_shown_in(KEY, SCREEN, false);
+        }
+    }
+
+    fn rename_account(&mut self) {
+        let Some((account, name)) = self.agents.renaming.take_if(|it| !it.1.text.trim().is_empty()) else {
             return;
         };
         if let Some(link) = &self.link {
-            link.accounts(Call::AddAccount { provider, name: name.text.trim().to_owned() });
+            link.accounts(Call::RenameAccount { account, name: name.text.trim().to_owned() });
         }
     }
 
@@ -86,15 +118,15 @@ impl App {
         }
     }
 
-    fn sign_in(&mut self, account: &str, tx: &mut Tx) {
+    fn sign_in(&mut self, account: &str, fresh: bool) {
         let Some(name) = self.accounts.iter().find(|it| it.id == account).map(|it| it.name.clone()) else {
             return;
         };
         let Some(link) = &self.link else { return };
         let terminal = TerminalId::new();
         link.open_terminal(terminal, TerminalPlace::Machine, ROOM, None, None, Some(account.to_owned()));
-        self.agents.signing = Some(Signing { name, terminal, pane: None });
-        tx.focus_when_shown_in(KEY, SCREEN, false);
+        self.agents.signing =
+            Some(Signing { account: account.to_owned(), name, fresh, terminal, pane: None });
     }
 
     /// Once the program is done, the terminal goes away by itself.
@@ -114,9 +146,10 @@ impl App {
     }
 
     /// Also if the user gave up. Only the program knows how far they got.
-    fn end_signing(&mut self) {
+    pub fn end_signing(&mut self) {
         if let Some(signing) = self.agents.signing.take() {
             self.close_terminal(signing.terminal);
+            self.agents.given_up = signing.fresh.then_some(signing.account);
             self.check_accounts();
         }
     }
@@ -165,7 +198,8 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
     let sign_in = (account.signs_in && account.problem.is_some()).then(|| {
         let id = id.clone();
         button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-            app.sign_in(&id, tx);
+            app.sign_in(&id, false);
+            tx.focus_when_shown_in(KEY, SCREEN, false);
         })
         .key("sign-in")
     });
@@ -176,9 +210,15 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
     });
     let more = (account.signs_in && !account.own).then(|| {
         let provider = account.provider.clone();
-        icon_button(look, &icons::PLUS, texts.add_account).key("more").on_press(
+        icon_button(look, &icons::PLUS, texts.add_account)
+            .key("more")
+            .on_press(move |app: &mut App, tx: &mut Tx| app.add_account(&provider, tx))
+    });
+    let rename = account.own.then(|| {
+        let (id, name) = (id.clone(), account.name.clone());
+        icon_button(look, &icons::EDIT, texts.rename).key("rename").on_press(
             move |app: &mut App, tx: &mut Tx| {
-                app.agents.adding = Some((provider.clone(), TextEdit::default()));
+                app.agents.renaming = Some((id.clone(), TextEdit::new(name.clone())));
                 tx.focus_when_shown(FIELD, false);
             },
         )
@@ -195,13 +235,14 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
         .children(install)
         .children(sign_in)
         .children(more)
+        .children(rename)
         .children(remove)
 }
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
-    if let Some((provider, name)) = &app.agents.adding {
-        naming(app, provider, name, look, layer);
+    if let Some((_, name)) = &app.agents.renaming {
+        naming(name, look, layer);
     }
     if let Some(signing) = &app.agents.signing {
         sign_in(app, signing, look, layer);
@@ -221,37 +262,31 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     }
 }
 
-fn naming(app: &App, provider: &str, name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
+fn naming(name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
     let (theme, texts) = (&look.theme, look.texts);
-    let close = |app: &mut App| app.agents.adding = None;
+    let close = |app: &mut App| app.agents.renaming = None;
     let field = TextInput::new(name)
         .label(texts.account_name)
         .placeholder(texts.account_name)
         .width(None)
-        .on_edit(|app: &mut App| match &mut app.agents.adding {
+        .on_edit(|app: &mut App| match &mut app.agents.renaming {
             Some((_, name)) => name,
             None => &mut app.list.search,
         })
-        .on_submit(|app: &mut App, _| app.add_account())
+        .on_submit(|app: &mut App, _| app.rename_account())
         .build(&theme.kit)
         .key(FIELD);
-    let agent = app.accounts.iter().find(|it| it.id == provider).map_or(provider, |it| it.name.as_str());
     let ready = !name.text.trim().is_empty();
-    let body = col()
-        .w_full()
-        .gap(16.0)
-        .child(text(texts.account_detail).key("why").font(font::UI).color(theme.muted).wrap())
-        .child(field)
-        .child(
-            row()
-                .key("buttons")
-                .w_full()
-                .gap(8.0)
-                .child(spacer())
-                .child(button(look, texts.cancel, false, true, close).key("cancel"))
-                .child(button(look, texts.add_account, true, ready, App::add_account).key("act")),
-        );
-    Dialog::new("add-account", format!("{}: {agent}", texts.add_account))
+    let body = col().w_full().gap(16.0).child(field).child(
+        row()
+            .key("buttons")
+            .w_full()
+            .gap(8.0)
+            .child(spacer())
+            .child(button(look, texts.cancel, false, true, close).key("cancel"))
+            .child(button(look, texts.rename, true, ready, App::rename_account).key("act")),
+    );
+    Dialog::new("rename-account", texts.account_name)
         .open(true)
         .width(480.0)
         .fit()

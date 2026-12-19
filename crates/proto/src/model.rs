@@ -761,6 +761,25 @@ pub struct Section {
     pub added: Vec<String>,
 }
 
+/// Why the daemon does not use its database. It takes no work then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Broken {
+    pub cause: BrokenBy,
+    /// In English, for whoever looks into it.
+    pub detail: String,
+    /// When the copies were made that can take its place, the latest first.
+    #[serde(default)]
+    pub backups: Vec<Time>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrokenBy {
+    Damage,
+    /// A newer version wrote it. Nothing is wrong with it.
+    NewerVersion,
+}
+
 /// A worktree that Crucible made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Worktree {

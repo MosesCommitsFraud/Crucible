@@ -1222,3 +1222,69 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
     assert_eq!(accounts(remove()).await, Err(Some(Reason::NoAccount)));
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn a_backup_takes_the_place_of_a_damaged_database() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let status = async |client: &Client| soon(client.call(Call::Status)).await;
+    assert!(matches!(
+        soon(app.client.call(Call::RestoreDatabase { backup: None })).await,
+        Err(ClientError::Refused(_))
+    ));
+    daemon.stop().await;
+    let backup = profile.backups().join("daily-5.db");
+    std::fs::create_dir_all(profile.backups()).unwrap();
+    std::fs::rename(profile.database(), &backup).unwrap();
+    std::fs::write(profile.backups().join("daily-6.db"), "this one is damaged too").unwrap();
+    std::fs::write(profile.database(), "this is not a database".repeat(100)).unwrap();
+
+    let daemon = Daemon::start(&profile);
+    let (client, mut updates) = Client::start(&profile, "test");
+    let mut broken = async || loop {
+        if let Update::Broken(broken) = soon(updates.recv()).await.unwrap() {
+            return broken;
+        }
+    };
+    let found = broken().await;
+    assert_eq!((found.cause, found.backups), (BrokenBy::Damage, vec![5]));
+    assert!(
+        matches!(status(&client).await, Err(ClientError::Refused(it)) if it.reason == Some(Reason::Broken))
+    );
+    assert!(soon(client.call(Call::RestoreDatabase { backup: Some(4) })).await.is_err(), "there is none");
+    let restored = soon(client.call(Call::RestoreDatabase { backup: Some(5) })).await.unwrap();
+    assert_eq!(restored, Reply::RestoredDatabase);
+    let threads = loop {
+        if let Update::Snapshot { overview, .. } = soon(updates.recv()).await.unwrap() {
+            break overview.threads;
+        }
+    };
+    assert_eq!(threads.iter().map(|it| it.id).collect::<Vec<_>>(), [app.thread]);
+    assert!(status(&client).await.is_ok() && backup.exists());
+    let names = std::fs::read_dir(profile.backups()).unwrap().flatten().map(|it| it.file_name());
+    let damaged = names.filter(|it| it.to_string_lossy().starts_with("damaged-")).count();
+    assert_eq!(damaged, 1);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_database_of_a_newer_version_is_left_alone() {
+    let (_dir, profile) = profile();
+    Daemon::start(&profile).stop().await;
+    let mut bytes = std::fs::read(profile.database()).unwrap();
+    // Where SQLite keeps the version of the schema.
+    bytes[60..64].copy_from_slice(&99_u32.to_be_bytes());
+    std::fs::write(profile.database(), &bytes).unwrap();
+    let daemon = Daemon::start(&profile);
+    let (client, mut updates) = Client::start(&profile, "test");
+    let broken = loop {
+        if let Update::Broken(broken) = soon(updates.recv()).await.unwrap() {
+            break broken;
+        }
+    };
+    assert_eq!((broken.cause, broken.backups), (BrokenBy::NewerVersion, vec![]));
+    assert!(soon(client.call(Call::RestoreDatabase { backup: None })).await.is_err());
+    daemon.stop().await;
+    assert_eq!(std::fs::read(profile.database()).unwrap()[60..64], 99_u32.to_be_bytes());
+}

@@ -2,6 +2,7 @@
 
 mod attachments;
 mod backups;
+mod broken;
 mod clones;
 mod connection;
 mod engine;
@@ -23,12 +24,14 @@ use anyhow::{Context, Result, bail};
 use crucible_agent::Provider;
 use crucible_client::Profile;
 use crucible_client::transport::Listener;
+use crucible_core::State;
 use crucible_proto::{Event, TerminalPlace, ThreadState};
 use crucible_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
 
 use crate::attachments::Attachments;
+use crate::broken::Next;
 use crate::clones::Clones;
 use crate::connection::Common;
 use crate::engine::Engine;
@@ -71,13 +74,33 @@ impl Home {
 
 /// Serves clients until one asks for a shutdown or the system does.
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
-    backups::before_upgrade(&home.profile).context("could not back up the database before changing it")?;
-    let store = Store::open(&home.profile.database())?;
-    let mut listener = Listener::bind(&home.profile.endpoint()).context("could not open the local socket")?;
+    let mut listener = None;
+    let (store, state) = loop {
+        let error = match open(&home.profile) {
+            Ok(opened) => break opened,
+            Err(error) => error,
+        };
+        let broken = error.downcast_ref().and_then(|it| broken::broken(it, &home.profile));
+        let Some(broken) = broken else { return Err(error) };
+        log::error!("{error:#}");
+        let listener = match &mut listener {
+            Some(listener) => listener,
+            None => listener.insert(bind(&home.profile)?),
+        };
+        if broken::wait(listener, &home.profile, broken).await == Next::Stop {
+            #[cfg(unix)]
+            let _ = fs::remove_file(home.profile.endpoint());
+            return Ok(());
+        }
+    };
+    let mut listener = match listener {
+        Some(listener) => listener,
+        None => bind(&home.profile)?,
+    };
     let attachments = Attachments::new(home.profile.attachments());
     let terminals = Terminals::new();
     let (engine, mut stopped) =
-        engine::start(store, providers, &home.profile, attachments.clone(), terminals.clone())?;
+        engine::start((store, state), providers, &home.profile, attachments.clone(), terminals.clone())?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
     let common =
@@ -118,6 +141,18 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let _ = fs::remove_file(home.profile.endpoint());
     log::info!("stopped");
     Ok(())
+}
+
+/// Reads all of the state, because that also shows whether the database can be used.
+fn open(profile: &Profile) -> Result<(Store, State)> {
+    backups::before_upgrade(profile).context("could not back up the database before changing it")?;
+    let store = Store::open(&profile.database())?;
+    let state = store.load()?;
+    Ok((store, state))
+}
+
+fn bind(profile: &Profile) -> Result<Listener> {
+    Listener::bind(&profile.endpoint()).context("could not open the local socket")
 }
 
 /// Nobody can reach the terminals of an archived thread or of a removed project any more.

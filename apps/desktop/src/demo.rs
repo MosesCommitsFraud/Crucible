@@ -131,6 +131,12 @@ pub const SCENES: &[Scene] = &[
         app.hear(Update::Met { version: "0.0.0".into() }.into());
         app.daemon.leaving = true;
     }),
+    ("broken", |app| {
+        let now = (app.clock)();
+        let backups = vec![now - 5 * 3_600_000, now - 29 * 3_600_000, now - 53 * 3_600_000];
+        let detail = "the database is damaged: *** in database main ***".into();
+        app.hear(Update::Broken(Broken { cause: BrokenBy::Damage, detail, backups }).into());
+    }),
     ("marked", |app| {
         overview(app);
         let threads: Vec<_> = crate::overview::listed(app).iter().map(|it| it.id).collect();

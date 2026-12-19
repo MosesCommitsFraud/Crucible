@@ -36,6 +36,18 @@ pub enum StoreError {
     DifferentCommand,
 }
 
+impl StoreError {
+    /// Whether the file itself is the problem, and not for example a full drive.
+    pub fn is_damage(&self) -> bool {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        match self {
+            Self::Damaged(_) | Self::Json(_) => true,
+            Self::Sqlite(error) => matches!(error.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)),
+            _ => false,
+        }
+    }
+}
+
 type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 pub struct Store {
@@ -235,6 +247,14 @@ pub fn back_up(path: &Path, copy: &Path) -> Result<()> {
         let _ = std::fs::remove_file(&part);
     }
     written
+}
+
+/// Whether a copy is whole, and this version can read it. Leaves it as it is.
+pub fn is_usable(copy: &Path) -> bool {
+    let schema = |db: &Connection| db.pragma_query_value(None, "user_version", |row| row.get::<_, usize>(0));
+    reading(copy).is_ok_and(|db| {
+        check(&db).is_ok() && schema(&db).is_ok_and(|it| (1..=MIGRATIONS.len()).contains(&it))
+    })
 }
 
 fn write_copy(path: &Path, part: &Path) -> Result<()> {

@@ -537,7 +537,7 @@ fn internal(error: &StoreError) -> Failure {
 
 /// Recovers what the last daemon left behind and starts the engine. The receiver resolves when it stopped.
 pub fn start(
-    store: Store,
+    (store, state): (Store, State),
     mut providers: Providers,
     profile: &Profile,
     attachments: Attachments,
@@ -545,7 +545,6 @@ pub fn start(
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
-    let state = store.load()?;
     let logins = Logins::open(profile, &mut providers)?;
     let mut worker = Worker {
         store,

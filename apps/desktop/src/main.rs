@@ -8,6 +8,7 @@ mod agents;
 mod app;
 mod attach;
 mod branch;
+mod broken;
 mod commit;
 mod composer;
 mod confirm;

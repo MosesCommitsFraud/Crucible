@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Changes, Cloning, Command, Content, Conversation, Event, Files, Found, Kept,
+    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found, Kept,
     Measured, Outgoing, Overview, Program, Repository, Said, Section, Span, Terminal, TerminalPlace,
 };
 
@@ -216,6 +217,13 @@ pub enum Call {
         from: String,
         to: String,
     },
+    /// Puts a copy in the place of a damaged database, or an empty one. The damaged one is kept. Refused unless the
+    /// daemon said that it is [`Broken`](crate::Broken).
+    RestoreDatabase {
+        /// One of [`Broken::backups`](crate::Broken::backups).
+        #[serde(default)]
+        backup: Option<Time>,
+    },
     Status,
     Logs {
         lines: u32,
@@ -258,6 +266,10 @@ pub enum Reply {
         seq: u64,
         overview: Overview,
     },
+    /// Instead of a snapshot. Nothing follows, and the connection ends once the database is back.
+    Broken(Broken),
+    /// The daemon starts again with it.
+    RestoredDatabase,
     /// Events after the requested one follow.
     Resumed {
         seq: u64,
@@ -367,6 +379,8 @@ macro_rules! reasons {
 }
 
 reasons! {
+    Broken Conflict "the database cannot be used",
+    NotBroken Conflict "the database is fine",
     NoThread NotFound "this thread does not exist",
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
@@ -499,6 +513,7 @@ mod tests {
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },
+            Call::RestoreDatabase { backup: Some(3) },
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,

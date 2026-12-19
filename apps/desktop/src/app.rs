@@ -23,6 +23,7 @@ use crate::actions::Editing;
 use crate::agents::Agents;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
+use crate::broken::Breakage;
 use crate::commit::Leaving;
 use crate::daemon::Daemon;
 use crate::files::{Editor, Listing};
@@ -50,6 +51,8 @@ use crucible_terminal::Pane;
 pub enum Connection {
     Connecting,
     Connected,
+    /// The daemon is there, but cannot use its database.
+    Broken,
     Lost,
 }
 
@@ -126,6 +129,8 @@ pub struct App {
     memory: Option<Memory>,
     pub connection: Connection,
     pub daemon: Daemon,
+    /// Until its database can be used again.
+    pub breakage: Option<Breakage>,
     pub state: State,
     pub accounts: Vec<Account>,
     pub agents: Agents,
@@ -224,6 +229,7 @@ impl App {
             link: None,
             memory: None,
             connection: Connection::Connecting,
+            breakage: None,
             daemon: Daemon::default(),
             state: State::default(),
             accounts: Vec::new(),
@@ -427,6 +433,7 @@ impl App {
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
+            News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
             News::Drawn => {}
             News::Problem(problem) => {
@@ -444,6 +451,7 @@ impl App {
         match update {
             Update::Snapshot { overview, .. } => {
                 self.connection = Connection::Connected;
+                self.breakage = None;
                 self.state = State::new(overview);
                 if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
                     self.new_thread(None);
@@ -465,6 +473,10 @@ impl App {
                 self.look_at_project();
             }
             Update::Met { version } => self.daemon = Daemon { version: Some(version), leaving: false },
+            Update::Broken(broken) => {
+                self.connection = Connection::Broken;
+                self.breakage = Some(Breakage { broken, restoring: None });
+            }
             Update::Resumed => self.connection = Connection::Connected,
             Update::Terminals { terminals } => self.terminals_changed(terminals),
             Update::Disconnected { .. } => self.connection = Connection::Lost,

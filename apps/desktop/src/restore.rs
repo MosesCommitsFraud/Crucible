@@ -49,15 +49,19 @@ impl App {
     /// Whether the agent rests. The daemon also knows about others in the same folder.
     pub fn can_discard(&self) -> bool {
         let resting = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
-        // Going back means to the start of the thread or of a turn, not to a commit.
-        resting && matches!(self.review.source(), Source::Thread | Source::LastTurn)
+        // What a commit changed may have been changed again since.
+        resting && !matches!(self.review.source(), Source::Commit(_))
     }
 
     /// Asks nothing first, since it can be undone.
     pub fn discard(&mut self, paths: Vec<String>, section: Option<Section>) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
-        let turn = self.state.turns.get(&thread).filter(|_| self.review.source() == &Source::LastTurn);
-        link.discard(thread, turn.map(|it| Kept::Before { turn: it.id }), paths, section);
+        let since = match self.review.source() {
+            Source::LastTurn => self.state.turns.get(&thread).map(|it| Kept::Before { turn: it.id }),
+            Source::Uncommitted => Some(Kept::Committed),
+            Source::Thread | Source::Commit(_) => None,
+        };
+        link.discard(thread, since, paths, section);
     }
 
     pub fn discarded(&mut self, thread: ThreadId, paths: Vec<String>, since: Option<Kept>, before: Kept) {

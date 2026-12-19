@@ -644,6 +644,8 @@ pub enum Kept {
     Before { turn: TurnId },
     /// Before files were brought back to another state at this time.
     Restored { at: Time },
+    /// The last commit. Only single files go back to it.
+    Committed,
 }
 
 /// What changed in a folder.

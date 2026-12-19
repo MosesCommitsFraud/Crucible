@@ -745,6 +745,7 @@ fn work_is_committed_and_pushed_from_the_window() {
             git(folder.path(), &["config", key, value]);
         }
         git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(folder.path(), &["config", "core.autocrlf", "false"]);
         git(folder.path(), &["remote", "add", "origin", &server.path().to_string_lossy()]);
         git(folder.path(), &["push", "--quiet", "--set-upstream", "origin", "main"]);
         let mut window = Window::in_project(profile, folder.path());
@@ -774,7 +775,7 @@ fn work_is_committed_and_pushed_from_the_window() {
         let there = git(server.path(), &["log", "-1", "--format=%an: %s", "main"]);
         assert_eq!(there.trim(), format!("Test: {wanted}"));
 
-        // A commit can be looked at by itself, and so can what follows it. Nothing goes back from there.
+        // A commit can be looked at by itself, and so can what follows it, which can go back to it.
         std::fs::write(folder.path().join("idea"), "one\ntwo\nthree\n").unwrap();
         git(folder.path(), &["commit", "--quiet", "--all", "--message", "more"]);
         std::fs::write(folder.path().join("idea"), "one\ntwo\n").unwrap();
@@ -787,6 +788,10 @@ fn work_is_committed_and_pushed_from_the_window() {
         assert!(!window.rt.state.can_discard());
         window.rt.state.choose_changes(Source::Uncommitted);
         window.until(|app| app.review.totals() == Some((0, 1)));
+        assert!(window.rt.state.can_discard());
+        window.rt.state.discard(vec!["idea".into()], None);
+        window.until(|app| app.review.totals() == Some((0, 0)));
+        assert_eq!(std::fs::read_to_string(folder.path().join("idea")).unwrap(), "one\ntwo\nthree\n");
         assert_eq!(window.rt.state.problem, None);
     });
 }

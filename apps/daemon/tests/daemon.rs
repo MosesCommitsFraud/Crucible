@@ -605,6 +605,16 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     discard(Some(before), None).await.unwrap();
     assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
 
+    // Back to the last commit, which only goes for single files.
+    git(&tree, &["add", "mine"]);
+    git(&tree, &["commit", "--quiet", "--message", "mine"]);
+    std::fs::write(tree.join("mine"), "later").unwrap();
+    discard(Some(Kept::Committed), None).await.unwrap();
+    assert_eq!(std::fs::read_to_string(tree.join("mine")).unwrap(), "after");
+    let all = Call::Restore { thread: app.thread, to: Kept::Committed };
+    let Err(ClientError::Refused(failure)) = soon(app.client.call(all)).await else { panic!() };
+    assert_eq!(failure.reason, Some(Reason::NotKept));
+
     // The agent is told once, and the user's message stays as they wrote it.
     for (message, told) in [("say back", true), ("say again", false)] {
         app.send(message).await;

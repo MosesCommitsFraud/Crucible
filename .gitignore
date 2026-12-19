@@ -1,2 +1,12 @@
+# Build
 /target/
+**/*.rs.bk
+
+# Lokale Werkzeuge und Zugangsdaten
+.env
+.env.*
+.claude/
+*.log
 .DS_Store
+
+node_modules/

@@ -1,6 +1,7 @@
 //! What a thread changed, file by file.
 
 mod comments;
+mod find;
 mod view;
 
 use std::collections::{HashMap, HashSet};
@@ -13,6 +14,7 @@ use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatu
 
 use comments::Writing;
 pub use comments::{Comment, message};
+use find::Finding;
 pub use view::{Access, review};
 
 /// Unchanged lines around each change. The others are folded away.
@@ -90,6 +92,7 @@ pub struct Review {
     sources: MenuState,
     comments: Vec<Comment>,
     writing: Option<Writing>,
+    finding: Option<Finding>,
     nothing: TextEdit,
 }
 
@@ -128,6 +131,7 @@ impl Review {
     fn set_files(&mut self, files: Vec<FileDiff>) {
         self.sections = sections(&files);
         self.diff.set_files(files);
+        self.search();
     }
 
     /// The section that begins in this row.

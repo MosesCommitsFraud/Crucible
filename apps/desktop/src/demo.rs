@@ -133,6 +133,12 @@ pub const SCENES: &[Scene] = &[
             ..Comment::default()
         }]);
     }),
+    ("changes-find", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));
+        app.reviewing = true;
+        app.review.look_for("log");
+    }),
     ("changes-source", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false }));

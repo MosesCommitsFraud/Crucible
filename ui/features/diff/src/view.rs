@@ -3,11 +3,11 @@ use std::collections::BTreeSet;
 use crucible_kit::{Look, Texts, counts, file_name, icon_button};
 use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, col, icon, row, spacer, text};
+use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus, FoldRow};
 use rune_kit::{Menu, MenuItem};
 
-use crate::{Found, Review, Source, comments};
+use crate::{Found, Review, Source, comments, find};
 
 /// As high as a line of code.
 const LINE: f32 = font::CODE.line_height;
@@ -57,6 +57,11 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             text((texts.files)(files)).key("files").font(font::SMALL).color(theme.muted).truncate().shrink()
         }))
         .child(spacer())
+        .children((files > 0).then(|| {
+            icon_button(look, &icons::SEARCH, texts.find_changes)
+                .key("find")
+                .on_press(move |state: &mut S, tx: &mut Tx| (access.write)(state).find(tx))
+        }))
         .child(
             icon_button(look, &icons::COLUMNS, texts.side_by_side)
                 .key("split")
@@ -151,6 +156,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 }))
         })
     })
+    .marks(move |state: &S, file, line| (access.read)(state).marks(file, line))
     .on_comment(move |state: &mut S, lines, tx| (access.write)(state).comment_on(lines, tx))
     .annotation(move |state: &S, it| comments::note((access.read)(state), &it.id, &noted, access))
     .labels(move |label| {
@@ -182,6 +188,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
             .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
     });
+    let pane = pane.children(find::bar(review, look, access));
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }
 

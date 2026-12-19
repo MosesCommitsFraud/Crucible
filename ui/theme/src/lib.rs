@@ -12,8 +12,8 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use serde::{Deserialize, Serialize};
 
-use palette::{BLACK, Both, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, WHITE};
-pub use palette::{Colors, LEGIBLE, Rgb};
+use palette::{BLACK, CODE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, WHITE};
+pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.88;
@@ -86,7 +86,7 @@ impl Named {
             Self::Ember => &EMBER,
             Self::Iris => &IRIS,
         };
-        if dark { &both.dark } else { &both.light }
+        both.of(dark)
     }
 }
 

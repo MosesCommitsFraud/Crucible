@@ -10,7 +10,7 @@ use rune_kit::SplitPane;
 
 use crate::app::{App, Connection};
 use crate::reason::said;
-use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, worktree};
+use crate::{commit, composer, info, palette, restore, settings, sidebar, storage, themes, worktree};
 
 const CHAT: Access<App> = Access {
     read: |app| &app.chat,
@@ -35,7 +35,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency();
     cx.zoom(app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
-    let theme = Theme::new(app.settings.theme.colors(dark), dark, glass);
+    let theme = Theme::new(&app.colors(dark), dark, glass);
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     let lights = cx.titlebar_inset();
     let mut layer = Vec::new();
@@ -66,7 +66,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .clip_rounded(size::CARD_RADIUS)
         .fill(look.theme.card)
         .child(match app.page {
-            Some(page) => settings::page(app, page, &look),
+            Some(page) => settings::page(app, page, &look, &mut layer),
             None if app.reviewing && app.open.is_some() => beside(app, &look, chat, room, &mut layer),
             None => chat,
         });
@@ -74,6 +74,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
+    themes::dialog(app, &look, &mut layer);
     let window = row()
         .key("window")
         .w_full()

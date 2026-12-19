@@ -226,6 +226,8 @@ Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte min
 
 Das ist jeweils der Nebentext der Karte, so weit zur Textfarbe verschoben, dass er auch vor rein weißem und rein schwarzem Hintergrund mindestens 4,5:1 erreicht. Codefarben, Fehler und Hinweise sind in allen Themes gleich und werden nur dort genauso verschoben, wo sie auf einer Karte schlechter lesbar wären.
 
+**Editor (abgeleitet):** Ein eigenes Theme beginnt als Kopie des gewählten und hat wie jedes andere eine helle und eine dunkle Fassung. Einstellbar sind Rahmen, Karte, Text, Nebentext, Nebentext im Rahmen, Linien, Hauptaktion und deren Schrift. Alles Weitere ergibt sich daraus. Eine exportierte Datei ist JSON mit `version`, `name`, `dark` und `light`, die Farben stehen als `#rrggbb` darin. Eine Datei mit unbekannter Version oder ungültiger Farbe wird abgelehnt.
+
 Der Editor prüft den Kontrast und warnt unter 4,5:1 (abgeleitet). Alle Farben im Code laufen über benannte Rollen, nie über feste Werte.
 
 ## 5. Chat
@@ -301,7 +303,7 @@ Die Zeiten für „Ruhig“ und die 300 ms für „Lebendig“ sind entschieden,
 3. **Wirkung der 88 %.** Der Wert stammt aus einem gezeichneten Entwurf. Weil macOS und Windows selbst tönen, kann die Deckkraft dort angepasst werden müssen.
 4. **Nebentext auf Glas** für Grove, Ocean, Ember und Iris. Entschieden, siehe Abschnitt 4.
 5. **Fensterknöpfe.** Auf macOS brauchen sie in Originalgröße mehr als die 52 px der eingeklappten Leiste. Mögliche Lösungen: Knöpfe über den Anfang der Karte legen oder die Leiste dort breiter machen. Auf Windows und Linux ist die Lage im Rahmen oder in der Karte offen.
-6. **Umfang des Theme-Editors:** welche Rollen einstellbar sind, Dateiformat, Import und Export.
+6. **Umfang des Theme-Editors.** Entschieden, siehe Abschnitt 4.
 7. **Arbeitsfläche:** Mindest- und Startbreite, Verhalten in schmalen Fenstern. Vorläufige Werte in [0002, Abschnitt 14](0002-ansichten.md#14-platzmangel).
 
 ## Auswirkungen auf den Plan

@@ -12,7 +12,7 @@ use rune::{
 };
 use rune_kit::Loader;
 
-pub use file::{counts, file_name, split_path};
+pub use file::{counts, file_name, said_counts, split_path};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 

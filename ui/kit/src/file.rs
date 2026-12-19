@@ -19,6 +19,12 @@ pub fn file_name(look: &Look, path: &str) -> [El; 2] {
     ]
 }
 
+/// The same as plain text.
+pub fn said_counts(added: usize, removed: usize) -> String {
+    let said = [("+", added), ("−", removed)].into_iter().filter(|it| it.1 > 0);
+    said.map(|(sign, count)| format!("{sign}{count}")).collect::<Vec<_>>().join(" ")
+}
+
 /// Lines added and removed, without the zeros.
 pub fn counts(look: &Look, added: usize, removed: usize) -> impl Iterator<Item = El> {
     let theme = &look.theme;
@@ -37,5 +43,6 @@ mod tests {
         assert_eq!(split_path("src/a/b.rs"), ("src/a", "b.rs"));
         assert_eq!(split_path("src\\b.rs"), ("src", "b.rs"));
         assert_eq!(split_path("b.rs"), ("", "b.rs"));
+        assert_eq!((said_counts(3, 2), said_counts(0, 1)), ("+3 −2".into(), "−1".into()));
     }
 }

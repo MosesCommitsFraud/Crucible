@@ -90,6 +90,8 @@ pub struct Review {
     sections: HashMap<(usize, Side, u32), Place>,
     source: Source,
     sources: MenuState,
+    /// The menu with all files.
+    files: MenuState,
     comments: Vec<Comment>,
     writing: Option<Writing>,
     finding: Option<Finding>,
@@ -180,6 +182,11 @@ impl Review {
     /// Opens the menu to choose another.
     pub fn open_sources(&mut self) {
         self.sources.open();
+    }
+
+    /// Opens the menu to go to a file.
+    pub fn open_files(&mut self) {
+        self.files.open();
     }
 
     /// What was found so far says nothing about the new source.

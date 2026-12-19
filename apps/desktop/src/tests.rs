@@ -837,6 +837,15 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.settle();
         assert!(!window.shows("2 / 2") && window.rt.state.reviewing);
 
+        // The menu leads to a file.
+        window.rt.state.review.open_files();
+        window.click("/bar/split");
+        window.settle();
+        assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/file-0")));
+        window.press(Key::Escape);
+        window.settle();
+        window.rt.state.review.set_split(false);
+
         // A single section goes back, and comes back like a file.
         let notes = || std::fs::read_to_string(folder.path().join("notes")).unwrap();
         window.click("/discard-section");

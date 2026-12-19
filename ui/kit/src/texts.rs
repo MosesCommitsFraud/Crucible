@@ -171,6 +171,7 @@ texts! {
     changes: "Änderungen", "Changes";
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
+    go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";
     previous_hit: "Vorheriger Treffer", "Previous match";
     next_hit: "Nächster Treffer", "Next match";

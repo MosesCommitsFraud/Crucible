@@ -21,6 +21,8 @@ type Send = Box<dyn Fn(TerminalData)>;
 pub struct Pane {
     shared: Arc<Shared>,
     send: Option<Send>,
+    /// What was typed before there was a connection.
+    early: Vec<Vec<u8>>,
     /// Columns and rows there is room for.
     room: Option<(u16, u16)>,
     colors: Option<([u8; 3], [u8; 3])>,
@@ -61,6 +63,11 @@ impl Shared {
     }
 }
 
+/// Before the screen is here, keys mean what they do for a program that has just begun.
+fn blank() -> Screen {
+    Screen::new(80, 24)
+}
+
 impl Pane {
     /// Takes what the daemon sends, on any thread. `wake` is called when the window should draw again, and then
     /// not before it did.
@@ -85,6 +92,9 @@ impl Pane {
         }
         if let Some((columns, rows)) = self.room {
             self.pass(TerminalData::Size { columns, rows });
+        }
+        for bytes in std::mem::take(&mut self.early) {
+            self.pass(TerminalData::Bytes(bytes));
         }
     }
 
@@ -117,13 +127,14 @@ impl Pane {
     }
 
     fn paste(&mut self, text: &str) {
-        if let Some(bytes) = self.shared.with(|it| it.paste(text)) {
-            self.input(bytes);
-        }
+        let bytes = self.shared.with(|it| it.paste(text)).unwrap_or_else(|| blank().paste(text));
+        self.input(bytes);
     }
 
     fn key(&mut self, key: Key, held: Held) {
-        if let Some(bytes) = self.shared.with(|it| it.key(key, held)).flatten() {
+        if let Some(bytes) =
+            self.shared.with(|it| it.key(key, held)).unwrap_or_else(|| blank().key(key, held))
+        {
             self.input(bytes);
         }
     }
@@ -159,9 +170,34 @@ impl Pane {
         }
     }
 
-    fn pass(&self, data: TerminalData) {
-        if let Some(send) = &self.send {
-            send(data);
+    fn pass(&mut self, data: TerminalData) {
+        match (&self.send, data) {
+            (Some(send), data) => send(data),
+            (None, TerminalData::Bytes(bytes)) => self.early.push(bytes),
+            // What is known then is said with the connection.
+            (None, _) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn what_is_typed_before_the_connection_arrives_with_it() {
+        let mut pane = Pane::default();
+        pane.write("echo one");
+        pane.key(Key::Enter, Held::default());
+        pane.fit(90, 30);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        pane.connect(move |data| log.borrow_mut().push(data));
+        let typed = [TerminalData::Bytes(b"echo one".to_vec()), TerminalData::Bytes(b"\r".to_vec())];
+        let [first, second] = typed;
+        assert_eq!(*sent.borrow(), [TerminalData::Size { columns: 90, rows: 30 }, first, second]);
+        pane.connect(|data| assert!(!matches!(data, TerminalData::Bytes(_)), "not twice"));
     }
 }

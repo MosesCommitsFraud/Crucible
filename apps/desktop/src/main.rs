@@ -18,6 +18,7 @@ mod restore;
 mod settings;
 mod sidebar;
 mod storage;
+mod terminals;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -43,7 +44,8 @@ fn window() -> Window<App> {
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
-    let window = Window::new(spec).on_close(|app, _| app.save()).on_quit(|app, _| app.save());
+    let window = Window::new(spec).on_ime(App::compose);
+    let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
     window.transparent(true).chrome(Chrome {
         full_size_content: true,
         traffic_lights: Some((18.0, 30.0)),
@@ -57,7 +59,9 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.is_command('n') {
         app.new_thread(None);
     } else if key.is_command('d') && app.open.is_some() {
-        app.toggle_review();
+        app.toggle_changes();
+    } else if key.is_command('j') && app.open.is_some() {
+        app.toggle_terminal(tx);
     } else if key.is_command('f') && app.finds_changes() {
         app.review.find(tx);
     } else if key.is_command(',') {

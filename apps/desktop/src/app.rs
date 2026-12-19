@@ -31,6 +31,8 @@ use crate::settings::{Page, Settings};
 use crate::storage::Storage;
 use crate::themes::{Own, Themes};
 use crate::worktree::Unsaved;
+use crucible_proto::{Terminal, TerminalId};
+use crucible_terminal::Pane;
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -108,6 +110,12 @@ pub struct App {
     /// Whether the changes are beside the chat, and how wide.
     pub reviewing: bool,
     pub workspace: f32,
+    pub terminals: Vec<Terminal>,
+    /// The terminal that is shown there instead of the changes.
+    pub tab: Option<TerminalId>,
+    /// One that the daemon was asked for and does not list yet.
+    pub opening: Option<TerminalId>,
+    pub pane: Option<(TerminalId, Pane)>,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
     /// The open thread, or `None` while a new one is being written.
@@ -163,6 +171,10 @@ impl App {
             looking: None,
             reviewing: false,
             workspace: size::WORKSPACE,
+            terminals: Vec::new(),
+            tab: None,
+            opening: None,
+            pane: None,
             info: false,
             open: None,
             loading: None,
@@ -280,6 +292,17 @@ impl App {
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
+            News::Watching(id, watching) => {
+                if let Some((_, pane)) = self.pane.as_mut().filter(|it| it.0 == id) {
+                    pane.connect(move |data| watching.send(data));
+                }
+            }
+            News::NotOpened(id, problem) => {
+                self.terminal_failed(id);
+                self.problem = Some(problem);
+            }
+            // Being here is enough: the window is drawn again.
+            News::Drawn => {}
             News::Problem(problem) => {
                 // What is shown is old then.
                 if problem.reason == Some(Reason::Moved) {
@@ -309,7 +332,7 @@ impl App {
                 self.look_at_project();
             }
             Update::Resumed => self.connection = Connection::Connected,
-            Update::Terminals { .. } => {}
+            Update::Terminals { terminals } => self.terminals_changed(terminals),
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
                 self.state.apply(&event);
@@ -424,7 +447,11 @@ impl App {
 
     /// Whether the changes are there to look for something.
     pub fn finds_changes(&self) -> bool {
-        self.reviewing && self.open.is_some() && self.page.is_none() && self.palette.is_none()
+        self.reviewing
+            && self.tab.is_none()
+            && self.open.is_some()
+            && self.page.is_none()
+            && self.palette.is_none()
     }
 
     pub fn choose_changes(&mut self, source: Source) {
@@ -484,6 +511,8 @@ impl App {
         self.chat.clear();
         self.review.clear();
         self.leaving = None;
+        self.tab = None;
+        self.pane = None;
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {

@@ -71,6 +71,7 @@ impl Window {
     }
 
     /// Draws frames until the daemon's news make `done` true. Fails instead of hanging.
+    #[track_caller]
     fn until(&mut self, done: impl Fn(&App) -> bool) {
         let start = Instant::now();
         loop {
@@ -79,7 +80,8 @@ impl Window {
                 break;
             }
             let problem = self.rt.state.problem.as_ref();
-            assert!(start.elapsed() < Duration::from_secs(20), "it took too long, problem: {problem:?}");
+            // A busy machine needs long to start a shell.
+            assert!(start.elapsed() < Duration::from_secs(60), "it took too long, problem: {problem:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
         self.frame();
@@ -902,7 +904,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
 
         // What changes while nobody works is seen the next time the changes are opened.
         std::fs::write(folder.path().join("new"), "file\n").unwrap();
-        window.click("/bar/close");
+        window.click("/tabs/close");
         window.command('d');
         window.until(|app| app.review.totals() == Some((3, 0)));
         window.click("/bar/split");
@@ -960,7 +962,7 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
     assert!((400.0..500.0).contains(&beside), "{beside}");
     let (covered, mut window) = chat((1000.0, 700.0));
     assert!(covered > 700.0, "{covered}");
-    window.click("/bar/close");
+    window.click("/tabs/close");
     assert!(!window.rt.state.reviewing);
     window.command('d');
     assert!(window.rt.state.reviewing);
@@ -1100,4 +1102,70 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     assert!(narrow.rt.state.info && narrow.shows("2/4"));
     narrow.press(Key::Escape);
     assert!(!narrow.rt.state.info);
+}
+
+fn on_screen(app: &App, text: &str) -> bool {
+    app.pane.as_ref().is_some_and(|it| it.1.text().contains(text))
+}
+
+#[test]
+fn a_terminal_runs_beside_the_chat() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some());
+        window.command('j');
+        window.until(|app| {
+            app.shown_terminal().is_some() && app.pane.as_ref().is_some_and(|it| it.1.room().is_some())
+        });
+        window.settle();
+        assert!(window.rt.state.pane.as_ref().unwrap().1.is_focused());
+
+        // What is typed goes to the shell, and not into the message.
+        window.press(Key::Text("echo one".into()));
+        window.press(Key::Enter);
+        window.until(|app| on_screen(app, "\none\n"));
+        assert_eq!(window.rt.state.draft().text, "");
+
+        // It goes on while something else is shown.
+        window.command('d');
+        assert!(window.rt.state.tab.is_none() && window.rt.state.reviewing && window.rt.state.pane.is_none());
+        window.command('j');
+        window.until(|app| on_screen(app, "\none\n"));
+
+        // A second one has a screen of its own, and the first one comes back when it is closed.
+        let first = window.rt.state.tab;
+        window.click("/tabs/new-terminal");
+        window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
+        window.settle();
+        assert!(window.rt.state.tab != first && !on_screen(&window.rt.state, "\none\n"));
+        let second = window.rt.state.tab.unwrap();
+        window.click(&format!("/tab-{second}/close"));
+        window.until(|app| app.terminals.len() == 1);
+        assert_eq!(window.rt.state.tab, first);
+
+        // Its program decides when it ends.
+        window.settle();
+        window.click("/terminal/screen");
+        window.press(Key::Text("exit".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.terminals.is_empty());
+        assert!(window.rt.state.tab.is_none() && window.rt.state.reviewing);
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn selected_text_of_a_terminal_goes_into_the_message() {
+    let mut window = Window::new(|app| *app = scene("terminal"));
+    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/terminal/screen"));
+    // The second line.
+    window.rt.pointer_move(x + 1.0, y + 25.0);
+    window.rt.pointer_down(x + 1.0, y + 25.0);
+    window.rt.pointer_move(x + 900.0, y + 25.0);
+    window.rt.pointer_up(x + 900.0, y + 25.0);
+    window.settle();
+    window.click("/foot/quote");
+    assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\n");
 }

@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use crucible_client::{Client, Profile, Update};
+use crucible_client::{Client, Profile, Sink, Update, Watching};
 use crucible_proto::{
     Account, Call, Changes, Command, Conversation, Failure, Kept, Measured, Outgoing, ProjectId, Reply,
-    Repository, Section, Span, ThreadId,
+    Repository, Section, Span, TerminalData, TerminalId, TerminalPlace, ThreadId,
 };
 use tokio::sync::mpsc;
 
@@ -42,6 +42,12 @@ pub enum News {
     },
     /// What is not saved in a thread's worktree, so it is still there. Empty if it is gone.
     RemovedWorktree(ThreadId, Vec<String>),
+    /// A terminal is followed until this is dropped.
+    Watching(TerminalId, Watching),
+    /// There is no such terminal, and why.
+    NotOpened(TerminalId, Failure),
+    /// The terminal that is shown has something new.
+    Drawn,
     /// Something the user asked for did not work.
     Problem(Failure),
 }
@@ -69,14 +75,20 @@ enum Wish {
     Storage,
     LastStorage,
     CleanStorage(String),
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16)),
+    CloseTerminal(TerminalId),
+    Watch(TerminalId, Sink),
 }
 
-type Report = Arc<dyn Fn(News) + Send + Sync>;
+pub type Report = Arc<dyn Fn(News) + Send + Sync>;
 
 /// Starts a daemon, which ends by itself if one already runs.
 pub type Launch = fn(&Profile) -> Result<()>;
 
-pub struct Link(mpsc::UnboundedSender<Wish>);
+pub struct Link {
+    wishes: mpsc::UnboundedSender<Wish>,
+    report: Report,
+}
 
 impl Link {
     /// Starts the daemon if none runs, and stays connected to it.
@@ -86,11 +98,13 @@ impl Link {
         report: impl Fn(News) + Send + Sync + 'static,
     ) -> Result<Self> {
         let (wishes, inbox) = mpsc::unbounded_channel();
+        let report: Report = Arc::new(report);
+        let reports = report.clone();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new()
             .name("daemon link".into())
-            .spawn(move || runtime.block_on(serve(profile, launch, inbox, Arc::new(report))))?;
-        Ok(Self(wishes))
+            .spawn(move || runtime.block_on(serve(profile, launch, inbox, reports)))?;
+        Ok(Self { wishes, report })
     }
 
     pub fn run(&self, command: Command) {
@@ -160,9 +174,27 @@ impl Link {
         self.wish(Wish::RemoveWorktree(thread, discard));
     }
 
+    pub fn open_terminal(&self, id: TerminalId, place: TerminalPlace, room: (u16, u16)) {
+        self.wish(Wish::OpenTerminal(id, place, room));
+    }
+
+    pub fn close_terminal(&self, id: TerminalId) {
+        self.wish(Wish::CloseTerminal(id));
+    }
+
+    /// Answered with [`News::Watching`].
+    pub fn watch(&self, id: TerminalId, sink: impl FnMut(TerminalData) + Send + 'static) {
+        self.wish(Wish::Watch(id, Box::new(sink)));
+    }
+
+    /// For news that do not come from the daemon's answers.
+    pub fn report(&self) -> Report {
+        self.report.clone()
+    }
+
     fn wish(&self, wish: Wish) {
         // The thread only ends together with the window.
-        let _ = self.0.send(wish);
+        let _ = self.wishes.send(wish);
     }
 }
 
@@ -250,6 +282,19 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Storage(found) => Some(News::LastStorage(found)),
                     _ => None,
                 }),
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows))) => {
+                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None };
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(call).await {
+                            report(News::NotOpened(terminal, error.into()));
+                        }
+                    });
+                }
+                Some(Wish::CloseTerminal(terminal)) => {
+                    ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
+                }
+                Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
                 Some(Wish::CleanStorage(path)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {

@@ -783,18 +783,24 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
 
 #[test]
 fn a_low_window_keeps_what_a_popup_holds_inside_it() {
-    let cases: [(&str, &str, &[&str]); 4] = [
+    let cases: [(&str, &str, &[&str]); 6] = [
         ("picker", "picker-content", &["/model-list", "/search"]),
+        ("modes", "modes-menu", &[]),
         ("info-menu", "info-menu-content", &["/info"]),
+        ("palette", "palette-dialog", &["/entries"]),
         // The fields scroll, and what saves them stays in sight.
         ("setup-found", "setup-dialog-dialog", &["/fields", "/buttons"]),
         ("sign-in", "sign-in-dialog-dialog", &["/screen-place"]),
     ];
+    let (wide, high) = crate::settings::SMALLEST;
+    // Where Windows and Linux have the three buttons of the window. They lie above everything.
+    let buttons = wide - 3.0 * 46.0;
     for (name, content, parts) in cases {
-        let mut window = Window::sized(crate::settings::SMALLEST, |app| *app = scene(name));
+        let mut window = Window::sized((wide, high), |app| *app = scene(name));
         window.settle();
-        let [_, top, _, height] = window.rect("the popup", |it| it.path.ends_with(content));
-        assert!(top >= 0.0 && top + height <= crate::settings::SMALLEST.1, "{name}: {top} {height}");
+        let [left, top, width, height] = window.rect("the popup", |it| it.path.ends_with(content));
+        assert!(top >= 0.0 && top + height <= high, "{name}: {top} {height}");
+        assert!(top >= size::HEADER - 0.5 || left + width <= buttons, "{name}: {left} {top} {width}");
         for part in parts {
             let found = |it: &ElementInfo| it.path.contains(content) && it.path.ends_with(part);
             let [_, y, _, h] = window.rect(part, found);

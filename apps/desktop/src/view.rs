@@ -5,7 +5,7 @@ use crucible_diff::review;
 use crucible_kit::{Look, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
+use rune::{Cursor, Cx, El, SystemMaterial, col, el, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::App;
@@ -43,6 +43,10 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: App::open_file,
     send: App::send_comments,
 };
+
+/// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above
+/// everything, and a row of a menu that reached under them could not be pressed.
+pub const BELOW_BAR: &str = "below-bar";
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
@@ -107,6 +111,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     storage::dialog(app, &look, &mut layer);
     themes::dialog(app, &look, &mut layer);
     attach::dialog(app, &look, cx.window_size(), &mut layer);
+    let (wide, high) = cx.window_size();
+    let below = el().key(BELOW_BAR).absolute(0.0, size::HEADER).size(wide, (high - size::HEADER).max(0.0));
     let window = row()
         .key("window")
         .on_window_focus(|app: &mut App, focused, _| app.focus(focused))
@@ -114,6 +120,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(look.theme.frame)
         .motion(app.settings.motion())
+        .child(below)
         .child(sidebar::sidebar(app, &look, lights, &mut layer))
         .child(card);
     #[cfg(debug_assertions)]

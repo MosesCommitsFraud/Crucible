@@ -508,6 +508,7 @@ fn naming(name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
             .child(button(look, texts.rename, true, ready, App::rename_account).key("act")),
     );
     Dialog::new("rename-account", texts.account_name)
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(480.0)
         .fit()
@@ -539,6 +540,7 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 .child(crucible_terminal::terminal(app, look, SIGN_IN, ended)),
         );
     Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(700.0)
         .fit()

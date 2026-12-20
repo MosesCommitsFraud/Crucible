@@ -83,6 +83,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(text(texts.move_detail).key("what").font(font::UI).color(theme.muted).wrap())
         .child(buttons);
     Dialog::new("move", title)
+        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
         .open(true)
         .width(520.0)
         .fit()

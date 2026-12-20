@@ -229,6 +229,7 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .label(texts.model)
         .open(open)
         .placement(Placement::TopEnd)
+        .boundary(crate::view::BELOW_BAR)
         .padding(0.0)
         .width(WIDTH)
         .on_key(App::picker_key)
@@ -370,6 +371,7 @@ pub fn effort(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         .label(texts.effort)
         .trigger(trigger)
         .placement(Placement::TopEnd)
+        .boundary(crate::view::BELOW_BAR)
         .min_width(200.0)
         .open_state(&app.efforts, |app: &mut App| &mut app.efforts);
     let menu = efforts.into_iter().enumerate().fold(menu, |menu, (line, effort)| {

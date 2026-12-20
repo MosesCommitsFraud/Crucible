@@ -467,6 +467,7 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
         .label(name)
         .open(open)
         .placement(Placement::BottomStart)
+        .boundary(crate::view::BELOW_BAR)
         .padding(12.0)
         .close_on_escape(true)
         .on_close(|app: &mut App| app.themes.mixing = None);

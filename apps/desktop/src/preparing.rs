@@ -277,6 +277,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         ));
     let body = col().w_full().min_h(0.0).shrink().gap(16.0).child(fields).child(buttons);
     Dialog::new("setup-dialog", format!("{}: {}", texts.worktree_setup, project.name))
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(560.0)
         .fit()

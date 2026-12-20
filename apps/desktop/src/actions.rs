@@ -139,6 +139,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(col().key("list").w_full().max_h(280.0).gap(8.0).scroll(ScrollSpec::default()).children(rows))
         .child(buttons);
     Dialog::new("actions", texts.project_actions)
+        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
         .open(true)
         .width(620.0)
         .fit()

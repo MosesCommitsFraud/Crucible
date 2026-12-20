@@ -230,6 +230,7 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
         .child(row().w_full().justify_center().child(shown.key("image")))
         .child(buttons);
     Dialog::new("enlarged", it.name.clone())
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(wide + 40.0)
         .fit()

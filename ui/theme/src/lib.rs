@@ -35,6 +35,9 @@ pub mod size {
     /// The list of threads beside the rail.
     pub const SIDEBAR: f32 = 256.0;
     /// The projects, one below the other. It is always there and never wider.
+    /// How far a dialog stays from the edge of the window. The window's own buttons lie above everything, and a
+    /// dialog that reached under them would have its own button to close it below the one that minimizes.
+    pub const DIALOG_MARGIN: f32 = HEADER;
     pub const RAIL: f32 = 60.0;
     pub const RAIL_BUTTON: f32 = 40.0;
     pub const RAIL_RADIUS: f32 = 12.0;

@@ -24,6 +24,7 @@ mod machine;
 mod making;
 mod marks;
 mod memory;
+mod mention;
 mod moving;
 mod next;
 mod notices;

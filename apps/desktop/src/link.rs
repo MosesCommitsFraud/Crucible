@@ -80,6 +80,8 @@ pub enum News {
     /// A new project is there, or why not.
     Made(ProjectId, Result<(), Failure>),
     Files(ThreadId, Result<Files, Failure>),
+    /// The files that a message about this place can name.
+    Mentionable(TerminalPlace, Vec<String>),
     /// A file was made or moved, or could not be.
     FileChanged(ThreadId, Change, Result<(), Failure>),
     /// Where these words are.
@@ -146,6 +148,7 @@ enum Wish {
     Watch(TerminalId, Sink),
     Attach(Option<ThreadId>, Given),
     Files(ThreadId),
+    Mentionable(TerminalPlace),
     Search(ThreadId, String),
     /// In these threads, if it is limited.
     SearchThreads(String, Only, Option<Vec<ThreadId>>),
@@ -363,6 +366,10 @@ impl Link {
         self.wish(Wish::Attach(draft, given));
     }
 
+    pub fn mentionable(&self, place: TerminalPlace) {
+        self.wish(Wish::Mentionable(place));
+    }
+
     pub fn files(&self, thread: ThreadId) {
         self.wish(Wish::Files(thread));
     }
@@ -572,6 +579,20 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 Some(Wish::Attach(draft, given)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move { report(News::Attached(draft, attach(&client, given).await)) });
+                }
+                Some(Wish::Mentionable(place)) => {
+                    let call = match place {
+                        TerminalPlace::Thread { thread } => Call::Files { thread },
+                        TerminalPlace::Project { project } => Call::ProjectFiles { project },
+                        TerminalPlace::Machine => continue,
+                    };
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without the list, the path can still be written.
+                        if let Ok(Reply::Files(files)) = client.call(call).await {
+                            report(News::Mentionable(place, files.paths));
+                        }
+                    });
                 }
                 Some(Wish::Files(thread)) => {
                     let (client, report) = (client.clone(), report.clone());

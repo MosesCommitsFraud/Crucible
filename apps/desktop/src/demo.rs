@@ -460,6 +460,13 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.leaving = Some(Leaving { found: outgoing(true), ..Leaving::default() });
     }),
+    ("mention", |app| {
+        conversation(app, TurnState::Finished);
+        let place = app.open.map(|thread| TerminalPlace::Thread { thread });
+        let paths = ["docs/log.md", "src/log/mod.rs", "src/log/tests.rs", "src/log/writer.rs", "src/main.rs"];
+        app.mentionable(place.expect("a thread is open"), paths.map(str::to_owned).into());
+        app.draft_mut().insert("Warum leert @log");
+    }),
     ("slash", |app| {
         conversation(app, TurnState::Finished);
         let project = app.thread().and_then(|it| it.project);

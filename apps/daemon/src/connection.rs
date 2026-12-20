@@ -163,6 +163,13 @@ async fn read(
                 );
                 continue;
             }
+            Call::ProjectFiles { project } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::list(engine.folder(TerminalPlace::Project { project }).await?).await
+                });
+                continue;
+            }
             Call::Search { thread, words } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

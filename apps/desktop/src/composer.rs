@@ -10,7 +10,7 @@ use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
 use crate::settings::Page;
-use crate::{project, pull, slash};
+use crate::{mention, project, pull, slash};
 
 /// A box for what is written and which model gets it, and below it a quiet line with where and how it is worked on.
 /// `asks` is what the agent wants to know, in the same box.
@@ -21,7 +21,8 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
     let hint = match app.asked().map(|it| &it.kind) {
         Some(RequestKind::Question { .. }) => texts.own_answer,
         Some(_) => texts.instead,
-        None if app.open.is_none() => texts.start,
+        None if app.open.is_none() && app.can_mention() => texts.start,
+        None if app.open.is_none() => texts.start_free,
         None => app.next_step(texts).unwrap_or(texts.message_hint),
     };
     let input = TextArea::new(app.draft())
@@ -39,7 +40,11 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
             // The field would take the keys that decide a permission for its own, so they are asked first.
             let decides = app.decides().is_some() && app.shortcut_key(key, tx);
-            decides || takes || app.slash_key(key, texts, tx) || app.choose_by_key(key)
+            decides
+                || takes
+                || app.slash_key(key, texts, tx)
+                || app.mention_key(key, tx)
+                || app.choose_by_key(key)
         });
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")
@@ -83,6 +88,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .border(1.0, if app.dropping { theme.accent } else { theme.line })
         .children(asks)
         .children(slash::list(app, look))
+        .children(mention::list(app, look))
         .child(field);
     col().key("composer").w_full().gap(4.0).child(field).child(around(app, look, width, layer))
 }

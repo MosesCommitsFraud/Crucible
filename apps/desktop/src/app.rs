@@ -36,6 +36,7 @@ use crate::machine::Machine;
 use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
+use crate::mention::Mentions;
 use crate::notices::Teller;
 use crate::overview::{self, Grouping, Only, Shelf};
 use crate::palette::Palette;
@@ -255,6 +256,7 @@ pub struct App {
     pub listed: Listed,
     pub picker: Option<Picker>,
     pub slash: Slash,
+    pub mentions: Mentions,
     pub start: Start,
     /// What the open thread's agent has started and listens for connections.
     pub servers: Vec<Listening>,
@@ -367,6 +369,7 @@ impl App {
             listed: Listed::default(),
             picker: None,
             slash: Slash::default(),
+            mentions: Mentions::default(),
             start: Start::default(),
             servers: Vec::new(),
             palette: None,
@@ -582,6 +585,7 @@ impl App {
             News::Said(words, only, result) => self.said_found(words, only, result),
             News::Clones(clones) => self.clones = clones,
             News::Made(project, result) => self.made(project, result),
+            News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),

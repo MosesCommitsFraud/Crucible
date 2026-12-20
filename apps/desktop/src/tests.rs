@@ -427,6 +427,22 @@ fn every_scene_fits_the_smallest_window() {
 }
 
 #[test]
+fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
+    for (name, prepare) in demo::SCENES {
+        let mut rt = window().headless_runtime((1280.0, 820.0), Env::new(true, 1.0));
+        prepare(&mut rt.state);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        // A screen reader says the name. Without one it says only "button".
+        for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
+            let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
+            assert!(named, "{name}: {} ({}) has no name", element.path, element.role);
+        }
+    }
+}
+
+#[test]
 fn the_list_hides_and_the_rail_stays() {
     let mut window = Window::new(|app| demo::SCENES.iter().find(|it| it.0 == "new").unwrap().1(app));
     let width = |window: &Window| {

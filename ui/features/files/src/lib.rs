@@ -58,6 +58,8 @@ pub struct Browser {
     menu: MenuState,
     /// What the user looks for in the open file.
     finding: Option<find::Finding>,
+    /// Escape was pressed in the text, so the next Tab leaves it and indents nothing.
+    leaving: bool,
     contents: contents::Contents,
     managing: manage::Menu,
 }

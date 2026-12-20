@@ -2,7 +2,9 @@ use std::collections::HashSet;
 
 use crucible_kit::{Look, button, file_name, icon_button, split_path};
 use crucible_theme::{font, icons, size};
-use rune::{El, Image, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, spacer, text};
+use rune::{
+    El, Image, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, spacer, text,
+};
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
@@ -74,7 +76,7 @@ pub fn browser<S: 'static>(
         .children(find::bar(browser, look, access))
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
         .child(match (page, &browser.other) {
-            (Some(page), _) => code(path, page, browser.marks(look), look, access),
+            (Some(page), _) => code(path, page, browser.marks(look), browser.leaving, look, access),
             (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
                 .unwrap_or_else(|| note(look, look.texts.file_binary)),
             (None, Some(Other::Large(version))) => picture(state, look, access, path, version)
@@ -226,6 +228,13 @@ fn bar<S: 'static>(
         .children(back)
         .children(file_name(look, path))
         .child(spacer())
+        .children(browser.leaving.then(|| {
+            text(texts.tab_leaves)
+                .key("leaving")
+                .font(font::SMALL)
+                .color(theme.muted)
+                .live_region(rune::LiveRegion::Polite)
+        }))
         .children(quote)
         .children(save)
         .child(menu)
@@ -279,6 +288,7 @@ fn code<S: 'static>(
     path: &str,
     page: &Text,
     marks: Vec<TextHighlight>,
+    leaving: bool,
     look: &Look,
     access: Access<S>,
 ) -> El {
@@ -287,6 +297,20 @@ fn code<S: 'static>(
     let editor = CodeEditor::new(&page.edit)
         .plain()
         .key(CODE)
+        // Tab indents, so the keyboard needs another way out of the text: Escape, then Tab. The first Escape
+        // stays in the text and says so in the bar; a second one lets go of the keyboard as it always did.
+        .indent_with_tab(!leaving)
+        .on_key(move |state: &mut S, key: &KeyEvent, _: &mut Tx| {
+            let browser = write(state);
+            let armed = browser.leaving;
+            browser.leaving = match key.key {
+                Key::Escape => !armed,
+                Key::Tab => armed,
+                _ => false,
+            };
+            key.key == Key::Escape && !armed
+        })
+        .on_blur(move |state: &mut S, _: &mut Tx| write(state).leaving = false)
         .label(split_path(path).1)
         .language_opt(lang_for_path(path).map(str::to_owned))
         .syntax_theme(theme.syntax)

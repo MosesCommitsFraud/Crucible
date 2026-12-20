@@ -179,6 +179,7 @@ Tabs: Diff, Terminal, Browser, geöffnete Subagenten, Pull Request, Dateien, Bil
 - Neue Dateien stehen ohne grüne Fläche da, weil sonst alles grün wäre.
 - **Angesehen:** ein Kreis je Datei. Die Leiste zählt mit, zum Beispiel „1 von 3 angesehen“. Ändert sich eine angesehene Datei, ist sie wieder offen.
 - Kommentare an Zeilen werden gesammelt und gemeinsam an den Agenten geschickt.
+- **Dateien:** Im Text einer Datei rückt Tab ein. Esc, dann Tab oder Umschalt+Tab führt mit der Tastatur wieder hinaus; nach dem Esc sagt die Zeile über der Datei „Tab verlässt den Text“. Jede andere Taste nimmt das zurück, ein zweites Esc lässt die Tastatur los wie in jedem Feld.
 - **Terminal:** eigener Tab, teilbar, Auswahl lässt sich an den Agenten geben.
 - **Browser:** Solange der Agent bedient, steht unten, was er tut, daneben „Steuerung übernehmen“.
 

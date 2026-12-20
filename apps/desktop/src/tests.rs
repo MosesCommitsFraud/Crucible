@@ -692,6 +692,12 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
     assert!(in_rail(&first) && first != last, "{first:?}");
     assert_eq!(press(&mut window, Key::Up), first, "the list begins there");
     assert_eq!(window.rt.state.place().map(|it| it.to_string()), Some(chosen));
+
+    // The key for a menu opens the one of the project the keyboard is on.
+    let on = first.as_deref().and_then(|it| it.rsplit('/').next()).map(str::to_owned);
+    window.rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    assert_eq!(window.rt.state.list.project_menu.as_ref().map(|it| it.0.to_string()), on);
 }
 
 #[test]

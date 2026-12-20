@@ -850,6 +850,9 @@ fn git(folder: &Path) -> Command {
     command.env("LC_ALL", "C");
     // Nobody could answer.
     command.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).kill_on_drop(true);
+    // A look would otherwise lock the index to note what it saw, and a commit of the user or of an agent at the
+    // same moment would fail. What has to be locked still is.
+    command.env("GIT_OPTIONAL_LOCKS", "0");
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     command

@@ -776,3 +776,20 @@ async fn changes_are_carried_as_a_whole_or_not_at_all() {
     assert!(!tree.join("secret").exists());
     assert_eq!(say(&root, &["status", "--porcelain"]).await, before);
 }
+
+#[tokio::test]
+async fn a_look_does_not_write_the_index() {
+    let dir = tempfile::tempdir().unwrap();
+    repository_in(dir.path()).await;
+    // The file is as it was, only its time is another. Git would note that in the index, and hold its lock for
+    // it, so that a commit at the same moment fails.
+    let hour = std::time::Duration::from_secs(3600);
+    let file = std::fs::File::options().write(true).open(dir.path().join("file")).unwrap();
+    file.set_modified(std::time::SystemTime::now() - hour).unwrap();
+    drop(file);
+    let index = || std::fs::read(dir.path().join(".git/index")).unwrap();
+    let before = index();
+
+    assert!(!outgoing(dir.path()).await.unwrap().uncommitted);
+    assert!(before == index(), "the index was written");
+}

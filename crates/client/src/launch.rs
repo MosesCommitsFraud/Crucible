@@ -1,5 +1,6 @@
 //! Starting the daemon that belongs to this program.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -13,6 +14,11 @@ use crate::profile::fingerprint;
 /// Starts the daemon that came with this program, on its own: it outlives the program that started it. A second
 /// one for the same profile ends by itself.
 pub fn launch(profile: &Profile) -> Result<()> {
+    start(profile, None)
+}
+
+/// With `path` for finding the agents, if it is not the one of this program.
+pub(crate) fn start(profile: &Profile, path: Option<&OsStr>) -> Result<()> {
     let mut program = program()?;
     let mounted = std::env::var_os("APPDIR").and_then(|it| PathBuf::from(it).canonicalize().ok());
     if mounted.is_some_and(|it| program.starts_with(it)) {
@@ -23,6 +29,9 @@ pub fn launch(profile: &Profile) -> Result<()> {
     // What the agents start is not part of the AppImage.
     for name in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
         command.env_remove(name);
+    }
+    if let Some(path) = path {
+        command.env("PATH", path);
     }
     command.env(variable, data).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut command);
@@ -43,11 +52,15 @@ pub fn built(program: &Path) -> Option<Time> {
     Time::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
 }
 
-fn program() -> Result<PathBuf> {
-    let name = format!("crucibled{}", std::env::consts::EXE_SUFFIX);
+pub(crate) fn program() -> Result<PathBuf> {
+    shipped(&format!("crucibled{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Where a file is that came with this program.
+pub(crate) fn shipped(name: &str) -> Result<PathBuf> {
     // A package may have put a link to this program elsewhere.
     let own = std::env::current_exe()?;
-    Ok(beside(&own.canonicalize().unwrap_or(own), &name))
+    Ok(beside(&own.canonicalize().unwrap_or(own), name))
 }
 
 /// Where packages have it: next to this program, or with what else belongs to the app.

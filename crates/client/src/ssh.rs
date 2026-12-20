@@ -1,0 +1,408 @@
+//! Another computer over SSH: whether its key is known, what it brings along, and putting the daemon there. The
+//! user's own `ssh` does the talking, with their settings and keys. Nothing here asks for a password.
+
+use std::ffi::OsString;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::time::Duration;
+
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+use crate::launch;
+use crate::route::{Route, quiet};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+/// The daemon is some ten megabytes, and some lines are slow.
+const UPLOAD: Duration = Duration::from_secs(10 * 60);
+/// Where [`Host::install`] puts the daemon, below the user's home folder.
+const FOLDER: &str = ".local/share/Crucible/bin";
+
+/// `name`, `user@name` or either with `:port`. The name may be one from the user's SSH settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Host {
+    name: String,
+    port: Option<u16>,
+}
+
+/// Why another computer is not usable.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Trouble {
+    #[error("there is no ssh on this computer")]
+    NoSsh,
+    /// Nobody has confirmed its key yet.
+    #[error("the key of this computer is not known")]
+    Unknown,
+    /// It shows another key than before. It may be another computer.
+    #[error("the key of this computer has changed")]
+    Changed,
+    #[error("the computer does not let this user in with a key")]
+    Denied,
+    #[error("{0}")]
+    Other(String),
+}
+
+/// The keys that a computer shows before anyone trusts it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keys {
+    /// As they stand in a file of known hosts.
+    lines: String,
+    /// What the user compares, such as `SHA256:… (ED25519)`.
+    pub prints: Vec<String>,
+}
+
+/// What another computer brings along.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// As Rust names them: `linux` and `x86_64`.
+    pub system: String,
+    pub machine: String,
+    /// The version of the daemon that is there.
+    pub daemon: Option<String>,
+    /// Free bytes in the home folder.
+    pub free: Option<u64>,
+    pub root: bool,
+    /// The system ends what a user started when they sign out.
+    pub ends: bool,
+}
+
+impl Host {
+    /// Nothing that `ssh` or a shell would read as something else.
+    pub fn parse(said: &str) -> Option<Self> {
+        let said = said.trim().trim_start_matches("ssh://").trim_end_matches('/');
+        let (name, port) = match said.rsplit_once(':') {
+            Some((name, port)) => (name, Some(port.parse().ok().filter(|it| *it != 0)?)),
+            None => (said, None),
+        };
+        let allowed = |it: char| it.is_alphanumeric() || "._-@".contains(it);
+        let good = name.chars().all(allowed)
+            && name.matches('@').count() <= 1
+            && name.split('@').all(|it| !it.is_empty() && !it.starts_with('-'));
+        good.then(|| Self { name: name.to_owned(), port })
+    }
+
+    /// The call of `ssh` that runs `line` there. Keys that were confirmed in Crucible are in `known`.
+    fn ssh(&self, known: &Path, line: &str) -> Vec<OsString> {
+        // Backslashes would be read as something else inside of the quotes.
+        let known = known.to_string_lossy().replace('\\', "/");
+        let hosts = format!("UserKnownHostsFile=~/.ssh/known_hosts ~/.ssh/known_hosts2 \"{known}\"");
+        let mut call: Vec<OsString> = ["ssh", "-T", "-x"].map(Into::into).into();
+        for option in [
+            "BatchMode=yes",
+            "StrictHostKeyChecking=yes",
+            "ConnectTimeout=10",
+            "ServerAliveInterval=15",
+            "ServerAliveCountMax=3",
+            "ClearAllForwardings=yes",
+            "ForwardAgent=no",
+            &hosts,
+        ] {
+            call.extend(["-o".into(), option.into()]);
+        }
+        self.named(&mut call);
+        call.push(line.into());
+        call
+    }
+
+    fn named(&self, call: &mut Vec<OsString>) {
+        if let Some(port) = self.port {
+            call.extend(["-p".into(), port.to_string().into()]);
+        }
+        call.extend(["--".into(), self.name.clone().into()]);
+    }
+
+    /// To the daemon there, which is started if it does not run.
+    pub fn route(&self, known: &Path) -> Route {
+        Route::Through(self.ssh(known, &in_shell(&format!("{FIND}; exec \"$p\" relay"))))
+    }
+
+    pub async fn look(&self, known: &Path) -> Result<Found, Trouble> {
+        let said = run(&self.ssh(known, &in_shell(&probe())), None, PATIENCE).await?;
+        found(&said).ok_or_else(|| Trouble::Other(said.trim().to_owned()))
+    }
+
+    /// Puts this program there as the daemon, for this user alone. One that runs goes on with the old file.
+    pub async fn install(&self, known: &Path, program: &Path) -> Result<(), Trouble> {
+        let bytes = std::fs::read(program)
+            .map_err(|error| Trouble::Other(format!("could not read {}: {error}", program.display())))?;
+        run(&self.ssh(known, &in_shell(&upload())), Some(bytes), UPLOAD).await.map(drop)
+    }
+
+    /// Asks the computer for its keys. Who answers is not certain, so the user has to compare them.
+    pub async fn keys(&self) -> Result<Keys, Trouble> {
+        let mut call: Vec<OsString> = vec!["ssh".into(), "-G".into()];
+        self.named(&mut call);
+        let target = target(&run(&call, None, PATIENCE).await?);
+        if target.jumps {
+            // Only `ssh` itself finds the way there.
+            return Err(Trouble::Unknown);
+        }
+        let call = ["ssh-keyscan", "-T", "10", "-p", &target.port, "--", &target.name].map(Into::into);
+        let lines = run(&call, None, PATIENCE).await?;
+        let lines: String = lines.lines().filter_map(|it| target.known(it)).collect();
+        if lines.is_empty() {
+            return Err(Trouble::Other(format!("{} shows no key", target.name)));
+        }
+        let call = ["ssh-keygen", "-l", "-f", "-"].map(Into::into);
+        let said = run(&call, Some(lines.clone().into_bytes()), PATIENCE).await?;
+        Ok(Keys { lines, prints: said.lines().filter_map(print).collect() })
+    }
+}
+
+impl Keys {
+    /// From now on the computer has to show one of these.
+    pub fn trust(&self, known: &Path) -> io::Result<()> {
+        if let Some(folder) = known.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::File::options().create(true).append(true).open(known)?.write_all(self.lines.as_bytes())
+    }
+}
+
+/// The daemon that came with this program for such a computer.
+pub fn program_for(found: &Found) -> Option<PathBuf> {
+    let own = found.system == std::env::consts::OS && found.machine == std::env::consts::ARCH;
+    let name = format!("crucibled-{}-{}", found.system, found.machine);
+    let other = launch::shipped(&name).ok().filter(|it| it.is_file());
+    other.or_else(|| launch::program().ok().filter(|it| own && it.is_file()))
+}
+
+/// Whatever the user's own shell is, `sh` reads the line.
+fn in_shell(line: &str) -> String {
+    debug_assert!(!line.contains('\''));
+    format!("exec sh -c '{line}'")
+}
+
+/// The one that Crucible put there comes first, then one that a package brought.
+const FIND: &str = "p=; for c in \"$HOME/.local/share/Crucible/bin/crucibled\" \"$(command -v crucibled)\" \
+    /usr/share/crucible-desktop/crucibled /Applications/Crucible.app/Contents/Resources/crucibled; \
+    do if [ -x \"$c\" ]; then p=$c; break; fi; done";
+
+fn probe() -> String {
+    format!(
+        "{FIND}; echo crucible=1; echo system=$(uname -s); echo machine=$(uname -m); echo user=$(id -u); \
+         echo free=$(df -Pk \"$HOME\" | tail -n 1 | tr -s \" \" | cut -d \" \" -f 4); \
+         [ -n \"$p\" ] && echo daemon=$(\"$p\" --version); \
+         echo ends=$(loginctl show-session -p KillUserProcesses --value 2>/dev/null); \
+         echo stays=$(loginctl show-user \"$(id -u)\" -p Linger --value 2>/dev/null)"
+    )
+}
+
+/// The old file stays until the new one has shown that it runs there.
+fn upload() -> String {
+    format!(
+        "umask 077; cd \"$HOME\" && mkdir -p {FOLDER} && cd {FOLDER} && cat > part.$$ && chmod 700 part.$$ && \
+         ./part.$$ --version && mv -f part.$$ crucibled || {{ rm -f part.$$; exit 1; }}"
+    )
+}
+
+fn found(said: &str) -> Option<Found> {
+    // A shell may say something before.
+    let said = said.split_once("crucible=1")?.1;
+    let value = |name: &str| {
+        let value = said.lines().find_map(|it| it.strip_prefix(name)?.strip_prefix('='));
+        value.map(str::trim).filter(|it| !it.is_empty())
+    };
+    let system = match value("system")? {
+        "Darwin" => "macos".to_owned(),
+        other => other.to_lowercase(),
+    };
+    let machine = match value("machine")? {
+        "arm64" => "aarch64",
+        "amd64" => "x86_64",
+        other => other,
+    };
+    Some(Found {
+        system,
+        machine: machine.to_owned(),
+        daemon: value("daemon").and_then(|it| it.strip_prefix("crucibled ")).map(str::to_owned),
+        free: value("free").and_then(|it| it.parse::<u64>().ok()).map(|it| it * 1024),
+        root: value("user") == Some("0"),
+        ends: value("ends") == Some("yes") && value("stays") != Some("yes"),
+    })
+}
+
+/// Where `ssh` would really go.
+struct Target {
+    name: String,
+    port: String,
+    /// What stands in the file of known hosts.
+    alias: Option<String>,
+    jumps: bool,
+}
+
+impl Target {
+    /// A line of `ssh-keyscan` under the name that `ssh` will look for.
+    fn known(&self, line: &str) -> Option<String> {
+        let (name, key) = line.split_once(' ').filter(|_| !line.starts_with('#'))?;
+        Some(format!("{} {}\n", self.alias.as_deref().unwrap_or(name), key.trim()))
+    }
+}
+
+/// From what `ssh -G` says.
+fn target(said: &str) -> Target {
+    let value = |name: &str| {
+        let value = said.lines().find_map(|it| it.strip_prefix(name)?.strip_prefix(' '));
+        value.map(str::trim).filter(|it| !it.is_empty() && *it != "none")
+    };
+    Target {
+        name: value("hostname").unwrap_or_default().to_owned(),
+        port: value("port").unwrap_or("22").to_owned(),
+        alias: value("hostkeyalias").map(str::to_owned),
+        jumps: value("proxyjump").is_some() || value("proxycommand").is_some(),
+    }
+}
+
+/// `256 SHA256:abc host (ED25519)` without what does not have to be compared.
+fn print(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace();
+    let print = words.nth(1)?;
+    Some(format!("{print} {}", words.next_back()?))
+}
+
+async fn run(call: &[OsString], input: Option<Vec<u8>>, patience: Duration) -> Result<String, Trouble> {
+    match tokio::time::timeout(patience, output(call, input)).await {
+        Ok(Ok(output)) if output.status.success() => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Ok(Ok(output)) => Err(Trouble::said(&String::from_utf8_lossy(&output.stderr))),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => Err(Trouble::NoSsh),
+        Ok(Err(error)) => Err(Trouble::Other(error.to_string())),
+        Err(_) => Err(Trouble::Other("no answer in time".into())),
+    }
+}
+
+async fn output(call: &[OsString], input: Option<Vec<u8>>) -> io::Result<Output> {
+    let (program, arguments) = call.split_first().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut child = quiet(Command::new(program).args(arguments))
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let pipe = child.stdin.take();
+    let feed = async move {
+        if let (Some(mut pipe), Some(input)) = (pipe, input) {
+            // If it is not read to the end, the program says why.
+            let _ = pipe.write_all(&input).await;
+            let _ = pipe.shutdown().await;
+        }
+    };
+    tokio::join!(child.wait_with_output(), feed).0
+}
+
+impl Trouble {
+    /// From what `ssh` says, which is English everywhere.
+    pub fn said(complaint: &str) -> Self {
+        if complaint.contains("HOST IDENTIFICATION HAS CHANGED") {
+            Self::Changed
+        } else if complaint.contains("Host key verification failed") {
+            Self::Unknown
+        } else if complaint.contains("Permission denied (") || complaint.contains("Too many authentication") {
+            Self::Denied
+        } else {
+            let last = complaint.lines().map(str::trim).rfind(|it| !it.is_empty());
+            Self::Other(last.unwrap_or("ssh ended without a word").to_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_names_of_computers_reach_ssh() {
+        let host = Host::parse(" anna@server.lan:2222 ").unwrap();
+        assert_eq!((host.name.as_str(), host.port), ("anna@server.lan", Some(2222)));
+        assert!(Host::parse("build-1").is_some() && Host::parse("ssh://server/").is_some());
+        for bad in ["", "-oProxyCommand=x", "a@-b", "a b", "a;b", "a@b@c", "a:0", "a:x", "@a", "a'b", "$(a)"]
+        {
+            assert!(Host::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_call_never_asks_and_never_trusts_by_itself() {
+        let host = Host::parse("server:22").unwrap();
+        let Route::Through(call) = host.route(Path::new(r"C:\a b\known")) else { panic!("not over ssh") };
+        let call: Vec<_> = call.iter().map(|it| it.to_str().unwrap()).collect();
+        assert!(call.contains(&"BatchMode=yes") && call.contains(&"StrictHostKeyChecking=yes"));
+        assert!(call.iter().any(|it| it.ends_with("\"C:/a b/known\"")));
+        assert_eq!(call[call.len() - 3..][..2], ["--", "server"]);
+        assert!(call.last().unwrap().ends_with("exec \"$p\" relay'"));
+    }
+
+    #[test]
+    fn what_the_computer_says_about_itself_is_read() {
+        let said = "Welcome\ncrucible=1\nsystem=Linux\nmachine=aarch64\nuser=1000\nfree=2048\n\
+                    daemon=crucibled 0.1.0\nends=yes\nstays=no\n";
+        let server = found(said).unwrap();
+        assert_eq!((server.system.as_str(), server.machine.as_str()), ("linux", "aarch64"));
+        assert_eq!((server.daemon.as_deref(), server.free), (Some("0.1.0"), Some(2 * 1024 * 1024)));
+        assert!(server.ends && !server.root);
+        let mac = found("crucible=1\nsystem=Darwin\nmachine=arm64\nuser=0\nfree=\nends=\nstays=\n").unwrap();
+        assert_eq!((mac.system.as_str(), mac.machine.as_str()), ("macos", "aarch64"));
+        assert!(mac.daemon.is_none() && mac.root && !mac.ends && mac.free.is_none());
+        assert_eq!(found("This account is not available."), None);
+    }
+
+    #[test]
+    fn keys_are_kept_under_the_name_that_ssh_looks_for() {
+        let plain = target("hostname 10.0.0.2\nport 2222\nproxyjump none\n");
+        assert!(!plain.jumps && plain.port == "2222");
+        let line = "[10.0.0.2]:2222 ssh-ed25519 AAAA";
+        assert_eq!(plain.known(line).unwrap(), format!("{line}\n"));
+        assert_eq!(plain.known("# 10.0.0.2:2222 SSH-2.0"), None);
+        let named = target("hostname 10.0.0.2\nhostkeyalias box\nproxyjump gate\n");
+        assert!(named.jumps);
+        assert_eq!(named.known("10.0.0.2 ssh-ed25519 AAAA").unwrap(), "box ssh-ed25519 AAAA\n");
+        assert_eq!(print("256 SHA256:abc 10.0.0.2 (ED25519)").unwrap(), "SHA256:abc (ED25519)");
+    }
+
+    #[test]
+    fn confirmed_keys_are_added_to_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = dir.path().join("data").join("known_hosts");
+        for lines in ["a ssh-ed25519 A\n", "b ssh-ed25519 B\n"] {
+            Keys { lines: lines.into(), prints: Vec::new() }.trust(&known).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(known).unwrap(), "a ssh-ed25519 A\nb ssh-ed25519 B\n");
+    }
+
+    #[test]
+    fn complaints_are_told_apart() {
+        let changed = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.";
+        let late = "ssh: connect to host b port 22: timed out";
+        for (said, trouble) in [
+            ("No ED25519 host key is known for a.\nHost key verification failed.", Trouble::Unknown),
+            (changed, Trouble::Changed),
+            ("a@b: Permission denied (publickey).", Trouble::Denied),
+            (&format!("\n{late}\n"), Trouble::Other(late.into())),
+        ] {
+            assert_eq!(Trouble::said(said), trouble);
+        }
+    }
+
+    /// What runs on the other computer, here in the shell of this one and with an empty home folder.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_lines_work_in_a_shell() {
+        use std::env::consts::{ARCH, OS};
+        let home = tempfile::tempdir().unwrap();
+        let here = async |line: String, input: Option<&str>| {
+            let home = format!("HOME={}", home.path().display());
+            let call = ["env", &home, "sh", "-c", &line].map(OsString::from);
+            run(&call, input.map(|it| it.as_bytes().to_vec()), PATIENCE).await
+        };
+        let look = async || found(&here(in_shell(&probe()), None).await.unwrap()).unwrap();
+        let before = look().await;
+        assert_eq!((before.system.as_str(), before.machine.as_str()), (OS, ARCH));
+        assert!(before.free.is_some());
+        here(in_shell(&upload()), Some("#!/bin/sh\necho crucibled 1.2.3\n")).await.unwrap();
+        assert_eq!(look().await.daemon.as_deref(), Some("1.2.3"));
+        // One that does not run there leaves the old one alone, and nothing else behind.
+        here(in_shell(&upload()), Some("#!/bin/sh\nexit 1\n")).await.unwrap_err();
+        assert_eq!(look().await.daemon.as_deref(), Some("1.2.3"));
+        assert_eq!(std::fs::read_dir(home.path().join(FOLDER)).unwrap().count(), 1);
+    }
+}

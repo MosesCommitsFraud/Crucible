@@ -13,7 +13,7 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedLook};
 use serde::{Deserialize, Serialize};
 
 use palette::{BLACK, CODE, CRUCIBLE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, SIGNALS, TERMINAL, WHITE};
-pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
+pub use palette::{Both, CLEAR, Colors, LEGIBLE, Rgb, Role};
 
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.80;
@@ -258,6 +258,17 @@ fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
 impl Theme {
     /// `glass` says whether the system draws a backdrop behind the window.
     pub fn new(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
+        Self::held(p, dark, glass, ligatures, LEGIBLE)
+    }
+
+    /// The theme for a system that asks for more contrast. It keeps its colours and makes second lines, the
+    /// faintest writing and the edges stronger.
+    pub fn clearer(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
+        Self::held(&p.clearer(), dark, glass, ligatures, CLEAR)
+    }
+
+    /// `floor` is the contrast the faintest writing is held to.
+    fn held(p: &Colors, dark: bool, glass: bool, ligatures: bool, floor: f32) -> Self {
         let code_font = if ligatures { font::CODE_LIGATURES } else { font::CODE };
         let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
         let (error, attention) =
@@ -271,6 +282,10 @@ impl Theme {
             PaletteSeed { bg: p.card.color(), fg: p.text.grey().color(), accent: p.primary.color() },
             PaletteFocus::Ink,
         );
+        // The kit makes its own edges stronger and holds the colours of code to more, too.
+        if floor > LEGIBLE {
+            kit = kit.increased_contrast();
+        }
         kit.c.text_base = p.text.color();
         let line = p.line.color();
         let surface = on_card(if dark { 0.04 } else { 0.03 });
@@ -283,7 +298,7 @@ impl Theme {
         }
         // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
         // holds that to less than text needs. They are read like any other text.
-        kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), LEGIBLE);
+        kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), floor);
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
@@ -408,6 +423,38 @@ mod tests {
                     let reads = ratio(theme.kit.c.text_faint, on);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_system_that_asks_for_more_contrast_gets_it() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for named in Named::ALL {
+            for dark in [true, false] {
+                let colors = named.colors(dark);
+                let (plain, clear) =
+                    (Theme::new(colors, dark, false, false), Theme::clearer(colors, dark, false, false));
+                // The colours of the theme stay.
+                assert_eq!((clear.card, clear.text, clear.primary), (plain.card, plain.text, plain.primary));
+                for on in [clear.card, clear.field] {
+                    assert!(
+                        ratio(clear.muted, on) >= CLEAR,
+                        "{named:?} dark: {dark}, {}",
+                        ratio(clear.muted, on)
+                    );
+                }
+                for on in faint_grounds(&clear.kit, clear.code) {
+                    let reads = ratio(clear.kit.c.text_faint, on);
+                    assert!(reads >= CLEAR, "{named:?} dark: {dark}, {reads}");
+                }
+                assert!(
+                    ratio(clear.line, clear.card) > ratio(plain.line, plain.card) * 1.3,
+                    "{named:?} dark: {dark}"
+                );
             }
         }
     }

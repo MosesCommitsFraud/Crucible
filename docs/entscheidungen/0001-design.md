@@ -170,6 +170,8 @@ Kontrast auf der Karte: Text 15,2:1 und 16,5:1, Nebentext 6,6:1 und 5,3:1, Fehle
 
 Rune's Kit hat darunter noch eine blassere Schrift, in der es die Erklärzeile eines Menüeintrags, Tastenkürzel, Zeilennummern und „13 unveränderte Zeilen“ schreibt, und hält sie nur auf 3:1. Auf einem Menü waren das dunkel 3,7:1 und hell 3,0:1. Crucible hält auch sie auf 4,5:1, auf der Karte, auf dem, was sich öffnet, und auf Code (abgeleitet).
 
+**Mehr Kontrast auf Wunsch des Systems (abgeleitet):** Verlangt das System mehr Kontrast („Kontrast erhöhen“ unter macOS, ein Kontrast-Theme unter Windows, „Hoher Kontrast“ unter GNOME), behält das Theme seine Farben und macht drei Dinge stärker: Nebentext rückt halb zur Textfarbe, Linien rücken ein Drittel dorthin, und die blasseste Schrift wird auf 7:1 gehalten. Das Kit verstärkt seine eigenen Kanten und hält die Farben im Code ebenfalls höher. Die Farben eines Kontrast-Themes von Windows selbst übernimmt Crucible noch nicht.
+
 ### Code und Diff
 
 **Frage:** Wie bunt ist Code?

@@ -900,6 +900,25 @@ fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
     }
 }
 
+#[test]
+fn the_window_follows_a_system_that_asks_for_more_contrast() {
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    let colors = window.rt.state.colors(true);
+    let (plain, clear) = (colors.muted.color(), colors.clearer().muted.color());
+    let written = |window: &Window, color: rune::Color| {
+        window.rt.elements().iter().filter(|it| it.text.is_some() && it.text_color == Some(color)).count()
+    };
+    assert!(written(&window, plain) > 3 && written(&window, clear) == 0);
+    // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
+    window.rt.set_system_increased_contrast(true);
+    window.settle();
+    assert!(written(&window, clear) > 3 && written(&window, plain) == 0);
+    window.rt.set_system_increased_contrast(false);
+    window.settle();
+    assert!(written(&window, plain) > 3 && written(&window, clear) == 0);
+}
+
 /// Where a ring of the keyboard is drawn that an element asked for itself.
 fn rings(window: &Window) -> Vec<String> {
     let core = window.rt.core();

@@ -133,6 +133,9 @@ impl From<Rgb> for String {
 /// The contrast that text needs, after WCAG 2.2 at level AA.
 pub const LEGIBLE: f32 = 4.5;
 
+/// The contrast text gets where the system asks for more of it, after level AAA.
+pub const CLEAR: f32 = 7.0;
+
 pub(crate) const WHITE: Rgb = rgb(0xffffff);
 pub(crate) const BLACK: Rgb = rgb(0x000000);
 
@@ -212,6 +215,17 @@ impl Colors {
             Role::Frame | Role::Card | Role::Line | Role::Primary => return None,
         };
         grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
+    }
+
+    /// The same colours for a system that asks for more contrast: second lines halfway to the text, and lines a
+    /// third of the way, so that an edge is seen as one.
+    pub fn clearer(&self) -> Self {
+        Self {
+            muted: self.muted.under(self.text, 0.5),
+            frame_muted: self.frame_muted.under(self.text, 0.5),
+            line: self.line.under(self.text, 1.0 / 3.0),
+            ..*self
+        }
     }
 
     /// Whether the card is the dark one of a theme.

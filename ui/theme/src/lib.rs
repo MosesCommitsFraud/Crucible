@@ -4,7 +4,7 @@ pub mod fonts;
 pub mod icons;
 mod palette;
 
-use rune::{Color, TextStyle, oklch};
+use rune::{Color, Shadow, TextStyle, oklch};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
@@ -185,6 +185,9 @@ pub struct Relief {
     pub edge: Color,
     /// The shadow of a whole group, which lies lower than a button.
     pub soft: Color,
+    /// The long shadow of what opens above everything else, and the light on its upper edge.
+    pub deep: Color,
+    pub lit: Color,
 }
 
 impl Relief {
@@ -199,6 +202,8 @@ impl Relief {
                 glint: Color::WHITE.alpha(0.34),
                 edge: Color::BLACK.alpha(0.24),
                 soft: Color::BLACK.alpha(0.18),
+                deep: Color::BLACK.alpha(0.50),
+                lit: Color::WHITE.alpha(0.11),
             }
         } else {
             Self {
@@ -210,8 +215,23 @@ impl Relief {
                 glint: Color::WHITE.alpha(0.40),
                 edge: Color::BLACK.alpha(0.20),
                 soft: Color::BLACK.alpha(0.05),
+                deep: Color::BLACK.alpha(0.16),
+                lit: Color::WHITE.alpha(0.80),
             }
         }
+    }
+
+    /// The shadows of what opens `height` points above the rest: light on its upper edge, a line around
+    /// it, a short shadow that says where it lies and a long one that says how high.
+    fn above(&self, height: f32, line: Color) -> Vec<Shadow> {
+        let plain = Shadow::default();
+        vec![
+            // Not sharp, since the kit draws every sharp layer in the colour of its lines.
+            Shadow { y: 1.0, blur: 0.5, color: self.lit, inset: true, ..plain },
+            Shadow { spread: 0.5, color: line, ..plain },
+            Shadow { y: 1.0, blur: 3.0, color: self.shade, ..plain },
+            Shadow { y: height, blur: height * 2.5, color: self.deep, ..plain },
+        ]
     }
 }
 
@@ -265,6 +285,11 @@ impl Theme {
         kit.radius.md = size::CONTROL_RADIUS;
         kit.radius.lg = size::CONTROL_RADIUS;
         kit.radius.xl = size::CARD_RADIUS;
+        // A menu lies above the window, and a dialog above everything.
+        let relief = Relief::new(dark);
+        kit.elevation.floating = relief.above(8.0, line);
+        kit.elevation.md = relief.above(8.0, line);
+        kit.elevation.overlay = relief.above(22.0, line);
 
         let syntax = code.syntax(&kit, p);
         let diff = code.diff(&kit, p.card, line, surface).code_font(code_font);
@@ -278,7 +303,7 @@ impl Theme {
             frame: if glass { p.frame.color().alpha(FRAME_COVER) } else { p.frame.color() },
             rail: Color::BLACK.alpha(if dark { RAIL.0 } else { RAIL.1 }),
             rail_edge: p.frame.under(BLACK, if dark { RAIL.0 } else { RAIL.1 }).color(),
-            relief: Relief::new(dark),
+            relief,
             frame_text: p.text.color(),
             frame_muted: p.frame_muted.color(),
             frame_selected: Color::WHITE.alpha(if dark { 0.11 } else { 0.69 }),
@@ -349,5 +374,25 @@ impl Theme {
             .code_block_text(self.text)
             .syntax_theme(self.syntax)
             .diff(self.added, self.removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_opens_lies_higher_than_a_button_and_a_dialog_highest() {
+        for dark in [true, false] {
+            let relief = Relief::new(dark);
+            let line = Color::BLACK;
+            let (menu, dialog) = (relief.above(8.0, line), relief.above(22.0, line));
+            let long = |layers: &[Shadow]| layers.iter().map(|it| it.blur).fold(0.0, f32::max);
+            assert!(long(&dialog) > long(&menu) && long(&menu) > 3.0);
+            // The kit draws sharp layers in the colour of its lines, so only the line may be sharp.
+            let sharp: Vec<_> = menu.iter().filter(|it| it.blur == 0.0).collect();
+            assert!(matches!(sharp[..], [it] if it.color == line && !it.inset));
+            assert!(menu.iter().any(|it| it.inset && it.color == relief.lit));
+        }
     }
 }

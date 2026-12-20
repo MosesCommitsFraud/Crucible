@@ -29,7 +29,8 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 
 - Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
 - Crucible rechnet keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
-- Eine Anfrage meldet nicht, welches Modell geantwortet hat. Deshalb zählt ein Thread ganz zu dem Modell, das er zuletzt hatte. Die Seite sagt das dort, wo man nach Modell teilt.
+- Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
+- Anfragen von vor dieser Änderung kennen ihr Modell nicht. Sie zählen zu dem, das ihr Thread jetzt hat, und die Seite sagt das, solange solche im Zeitraum liegen.
 - Limits eines Abos melden die Agenten noch nicht. Die Seite sagt das, statt eine Restlaufzeit zu schätzen.
 - Verbrauch gelöschter Threads bleibt in der Summe und steht als „Gelöschte Threads“ in der Aufteilung.
 
@@ -43,6 +44,6 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 
 ## Offen
 
-- Das Modell je Anfrage festhalten, damit die Aufteilung nach Modell auch nach einem Wechsel mitten im Thread stimmt.
+- Aufteilung nach Aufwand. Er wird je Anfrage schon festgehalten.
 - Limits mit Fenster, Rücksetzung und Tempo, sobald ein Agent sie meldet.
 - Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

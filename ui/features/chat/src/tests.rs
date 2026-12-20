@@ -33,6 +33,7 @@ impl Talk {
             on_its_own: false,
             shared: false,
             compacts: false,
+            using: None,
         });
         id
     }

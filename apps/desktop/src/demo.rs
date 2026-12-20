@@ -829,6 +829,7 @@ fn spent(app: &mut App) {
                     cache_read: read,
                     cache_write: written,
                     cost: priced.then_some(cost),
+                    using: Some(Using { model: thread.model.clone(), effort: thread.effort.clone() }),
                 });
             }
         }
@@ -1121,6 +1122,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         on_its_own: false,
         shared: false,
         compacts: false,
+        using: None,
     }
 }
 

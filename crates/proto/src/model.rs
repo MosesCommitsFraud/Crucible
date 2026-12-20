@@ -349,6 +349,9 @@ pub struct SpentTurn {
     /// What the API would charge, in US dollars. Unknown if the provider does not say.
     #[serde(default)]
     pub cost: Option<f64>,
+    /// See [`Turn::using`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub using: Option<Using>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -463,6 +466,18 @@ pub struct Turn {
     /// Only sums up the conversation, see [`COMPACT`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compacts: bool,
+    /// What the thread was set to when the turn began. Unknown for a turn from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub using: Option<Using>,
+}
+
+/// The model and the effort a turn was asked with. `None` is what the agent takes by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Using {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

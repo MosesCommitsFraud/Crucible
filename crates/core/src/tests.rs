@@ -126,6 +126,27 @@ fn a_message_becomes_a_turn_and_names_the_thread() {
 }
 
 #[test]
+fn a_turn_keeps_what_its_thread_was_set_to_when_it_began() {
+    let mut world = World::new();
+    let using = |world: &World| world.state.turns[&world.thread].using.clone().unwrap();
+    world.send("first");
+    assert_eq!(using(&world), Using::default(), "what the agent takes by itself");
+    // A change while it runs is for the next one.
+    let thread = world.thread;
+    let (model, effort) = (Some("large".to_owned()), Some("high".to_owned()));
+    world.run(Command::Configure {
+        thread,
+        model: model.clone(),
+        effort: effort.clone(),
+        mode: Mode::Supervised,
+    });
+    assert_eq!(using(&world), Using::default());
+    world.report(finished());
+    world.send("second");
+    assert_eq!(using(&world), Using { model, effort });
+}
+
+#[test]
 fn messages_queue_while_a_turn_runs_and_start_when_it_finished() {
     let mut world = World::new();
     world.send("one");

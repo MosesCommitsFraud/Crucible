@@ -508,14 +508,18 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> Vec<El> 
         .look(theme.segmented())
         .on_pick(|app: &mut App, at, _| app.spending.cause = Cause::ALL[at])
         .build(&theme.kit);
-    // A turn does not say which model answered, so the thread's last one stands for all of its turns.
-    let detail = (cause == Cause::Model).then_some(texts.usage_by_model_detail);
+    // A turn from before its model was kept counts towards the one its thread has now.
+    let old = turns.iter().any(|it| it.using.is_none());
+    let detail = (cause == Cause::Model && old).then_some(texts.usage_by_model_detail);
     let by = line(look, texts.usage_by, detail).key("by").child(choice);
     let key = |turn: &SpentTurn| {
         let Some(thread) = app.state.threads.get(&turn.thread) else { return By::Gone };
         match cause {
             Cause::Agent => By::Account(thread.account.clone()),
-            Cause::Model => By::Model(thread.account.clone(), thread.model.clone()),
+            Cause::Model => {
+                let model = turn.using.as_ref().map_or(&thread.model, |it| &it.model);
+                By::Model(thread.account.clone(), model.clone())
+            }
             Cause::Project => By::Project(thread.project),
             Cause::Thread => By::Thread(thread.id),
         }
@@ -613,7 +617,7 @@ mod tests {
     use super::*;
 
     fn turn(thread: ThreadId, at: Time, tokens: u64, cost: Option<f64>) -> SpentTurn {
-        SpentTurn { thread, at, input: tokens, output: 0, cache_read: 0, cache_write: 0, cost }
+        SpentTurn { using: None, thread, at, input: tokens, output: 0, cache_read: 0, cache_write: 0, cost }
     }
 
     #[test]

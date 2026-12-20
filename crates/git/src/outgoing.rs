@@ -10,6 +10,9 @@ use crate::{Refusal, done, run, text};
 const AGENTS: [&str; 8] =
     ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
 
+/// What `commit` reads.
+const FORMAT: &str = "--format=%H%x1f%s%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e";
+
 /// What has not left the folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outgoing {
@@ -36,15 +39,42 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     let Some(branch) = branch(folder).await? else {
         return Ok(Outgoing { uncommitted, ..Outgoing::default() });
     };
-    let format = "--format=%H%x1f%s%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e";
     let log = match followed(folder).await? {
-        Some(upstream) => run(folder, ["log", format, &format!("{upstream}..HEAD")]).await?,
+        Some(upstream) => run(folder, ["log", FORMAT, &format!("{upstream}..HEAD")]).await?,
         // Nothing of this branch is known to be on the server, only what other branches share with it.
-        None => run(folder, ["log", format, "HEAD", "--not", "--remotes"]).await?,
+        None => run(folder, ["log", FORMAT, "HEAD", "--not", "--remotes"]).await?,
     };
     let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
     done(log)?;
     Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await? })
+}
+
+/// The branch on the server that this folder's branch is meant for, and what it does not have yet, the newest first:
+/// `base` if the server has it, otherwise the server's usual one. `None` if it is checked out itself.
+pub async fn beyond(
+    folder: &Path,
+    remote: &str,
+    base: Option<&str>,
+) -> Result<Option<(String, Vec<Commit>)>> {
+    const MOST: &str = "--max-count=100";
+    let usual = run(folder, ["symbolic-ref", "--quiet", &format!("refs/remotes/{remote}/HEAD")]).await?;
+    let usual = usual.status.success().then(|| text(&usual.stdout));
+    let usual = usual.as_deref().and_then(|it| it.strip_prefix(&format!("refs/remotes/{remote}/")));
+    let Some(branch) = branch(folder).await? else { return Ok(None) };
+    for name in [base, usual, Some("main"), Some("master")].into_iter().flatten() {
+        let there = format!("refs/remotes/{remote}/{name}");
+        if !run(folder, ["show-ref", "--verify", "--quiet", &there]).await?.status.success() {
+            continue;
+        }
+        if name == branch {
+            return Ok(None);
+        }
+        let log = run(folder, ["log", FORMAT, MOST, &format!("{there}..HEAD"), "--"]).await?;
+        let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
+        done(log)?;
+        return Ok(Some((name.to_owned(), commits)));
+    }
+    Ok(None)
 }
 
 /// Commits everything in the folder that is not ignored, and what was staged before. The user's hooks run, and Git names the user as the author.
@@ -118,7 +148,7 @@ fn names_agent(person: &str) -> bool {
 }
 
 /// Whether a message ends with a line that names an agent as an author. Writing about one is fine.
-fn credits_agent(message: &str) -> bool {
+pub fn credits_agent(message: &str) -> bool {
     message.lines().map(|line| line.trim().to_lowercase()).any(|line| {
         line.strip_prefix("co-authored-by:").is_some_and(names_agent)
             || (line.contains("generated with") && names_agent(&line))

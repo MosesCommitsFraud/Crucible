@@ -1,6 +1,7 @@
 //! Claude Code as a provider. Each session is one `claude -p` process that speaks stream-json in both
 //! directions; it keeps its own login, settings and limits.
 
+mod history;
 mod install;
 mod process;
 mod protocol;
@@ -12,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode, Model};
@@ -64,6 +66,7 @@ impl Claude {
             account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
+            account.who = found.who;
         }
     }
 }
@@ -91,6 +94,18 @@ impl Provider for Claude {
         read.map(|it| install::projects(&it)).unwrap_or_default()
     }
 
+    fn history(&self) -> Option<History> {
+        let folder = self.login.as_ref().map(|it| it.folder.clone());
+        let folder = folder
+            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".claude")))?;
+        Some(History {
+            folders: vec![folder.join("projects")],
+            reader: || Box::new(history::Claude::default()),
+            price: history::price,
+        })
+    }
+
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
         let claude = Self::new(self.program.clone(), Some(login));
         claude.check_later();
@@ -116,10 +131,13 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         missing: !installed,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: (!installed).then(|| "Claude Code is not installed".into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,
+            fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: ["low", "medium", "high", "xhigh", "max"].map(str::to_owned).to_vec(),
         },

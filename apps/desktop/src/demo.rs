@@ -5,7 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crucible_client::Update;
+use crucible_chat::Part;
+use crucible_client::ssh::{Found, Keys};
+use crucible_client::{Route, Update};
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_kit::Look;
@@ -17,9 +19,11 @@ use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
-use crate::commit::Leaving;
+use crate::commit::{Leaving, Writing};
+use crate::files::{Editor, EditorKind};
 use crate::link::News;
 use crate::making::Kind;
+use crate::others::{Browsing, Joining, Step};
 use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
 use crate::project::Listed;
@@ -352,7 +356,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("outdated", |app| {
         overview(app);
-        app.hear(Update::Met { version: "0.0.0".into() }.into());
+        app.hear(Update::Met { version: "0.0.0".into(), built: None }.into());
         app.daemon.leaving = true;
     }),
     ("no-git", |app| {
@@ -458,6 +462,41 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.leaving = Some(Leaving { found: outgoing(true), ..Leaving::default() });
     }),
+    ("rewound", |app| {
+        conversation(app, TurnState::Finished);
+        let Some(thread) = app.thread().cloned() else { return };
+        let next = turn(thread.id, TurnState::Finished);
+        let said = "Schreib noch einen Test, der den Puffer überfüllt.";
+        let kinds = [
+            ItemKind::User { text: said.into(), attachments: Vec::new() },
+            ItemKind::Text { text: "Der Test ist da und schlägt ohne die Korrektur fehl.".into() },
+        ];
+        let of = (thread.id, next.id);
+        let items = kinds.map(|kind| {
+            Event::Item(Item {
+                id: ItemId::new(),
+                thread: of.0,
+                turn: of.1,
+                started: None,
+                ended: None,
+                kind,
+            })
+        });
+        let rewound = Some(crucible_proto::Rewound { turn: next.id, to: None });
+        let events = [Event::Turn(next)].into_iter().chain(items);
+        let events = events.chain([Event::Thread(Thread { rewound, ..thread })]);
+        for (seq, event) in (20..).zip(events) {
+            app.hear(Update::Event { seq, event }.into());
+        }
+        *app.draft_mut() = TextEdit::new(said);
+    }),
+    ("mention", |app| {
+        conversation(app, TurnState::Finished);
+        let place = app.open.map(|thread| TerminalPlace::Thread { thread });
+        let paths = ["docs/log.md", "src/log/mod.rs", "src/log/tests.rs", "src/log/writer.rs", "src/main.rs"];
+        app.mentionable(place.expect("a thread is open"), paths.map(str::to_owned).into());
+        app.draft_mut().insert("Warum leert @log");
+    }),
     ("slash", |app| {
         conversation(app, TurnState::Finished);
         let project = app.thread().and_then(|it| it.project);
@@ -489,16 +528,37 @@ pub const SCENES: &[Scene] = &[
             ];
         }
     }),
+    ("context", |app| filled(app, Some(Part::Skills))),
+    ("changed-files", changed_files),
+    ("context-estimated", |app| {
+        conversation(app, TurnState::Finished);
+        app.toggle_context();
+        app.inspected.open = Some(Part::Files);
+    }),
+    ("context-codex", |app| {
+        filled(app, Some(Part::Rest));
+        bring(app, 31, Vec::new());
+    }),
     ("info", |app| {
         conversation(app, TurnState::Running);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         work(app);
+        app.editors =
+            [EditorKind::Zed, EditorKind::Code].map(|kind| Editor { kind, path: "editor".into() }).into();
+        app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
+        app.pull = app.open.map(|it| (it, pull()));
     }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         work(app);
         app.info = true;
+    }),
+    ("pull-request", |app| {
+        conversation(app, TurnState::Finished);
+        let thread = app.open.expect("a thread is open");
+        app.pull = Some((thread, pull()));
+        app.buttons = Some(BUTTONS);
     }),
     ("changes", |app| {
         conversation(app, TurnState::Finished);
@@ -607,7 +667,7 @@ pub const SCENES: &[Scene] = &[
             line("src/main.rs", 5, "let log = Writer::open(\"app.log\");"),
             line("src/main.rs", 6, "ExitCode::from(run(&log))"),
         ];
-        app.files.found("log".into(), Found { lines, cut: true });
+        app.files.found("log".into(), crucible_proto::Found { lines, cut: true });
     }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));
@@ -700,6 +760,21 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
     }),
+    ("same-login", |app| {
+        overview(app);
+        more_accounts(app);
+        let first = app.accounts[0].clone();
+        let name = "Claude Code 2".to_owned();
+        app.accounts.push(Account {
+            same_as: Some(first.id.clone()),
+            id: "claude-1".into(),
+            name,
+            own: true,
+            ..first
+        });
+        app.agents.listed = Some("claude-1".into());
+        app.page = Some(Page::Agents);
+    }),
     ("rename-account", |app| {
         overview(app);
         app.page = Some(Page::Agents);
@@ -763,7 +838,41 @@ pub const SCENES: &[Scene] = &[
             program("claude", "Claude Code", true),
         ];
         app.shell = Some("pwsh".into());
+        machines(app);
         app.page = Some(Page::Environments);
+    }),
+    ("elsewhere", |app| {
+        machines(app);
+        app.open = None;
+        app.project = app.state.projects.values().find(|it| it.name == "api").map(|it| it.id);
+    }),
+    ("machine-address", |app| {
+        joining(app, Step::Asking(true));
+    }),
+    ("machine-key", |app| {
+        let prints = vec![
+            "SHA256:uNiVztksCsDhcc0u9e8BrQXVUXXvOLxE1r3vLrQ5hV4 (ED25519)".into(),
+            "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8 (RSA)".into(),
+        ];
+        joining(app, Step::Unknown(Keys { lines: String::new(), prints }));
+    }),
+    ("machine-found", |app| {
+        let found = Found {
+            system: "linux".into(),
+            machine: "riscv64".into(),
+            free: Some(182_000_000_000),
+            ends: true,
+            ..Found::default()
+        };
+        joining(app, Step::Found(found));
+    }),
+    ("machine-folders", |app| {
+        machines(app);
+        app.others.browsing =
+            Some(Browsing { address: "anna@server".into(), asked: "~/code".into(), folder: None });
+        let folders = ["api", "infra", "notes", "website"].map(Into::into).into();
+        let folder = Folder { path: "/srv/code".into(), above: Some("/srv".into()), folders };
+        app.hear(News::Folder("~/code".into(), Ok(folder)));
     }),
     ("settings-changed", |app| {
         overview(app);
@@ -776,6 +885,19 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         spent(app);
         app.page = Some(Page::Usage);
+    }),
+    ("usage-ask", |app| {
+        overview(app);
+        spent(app);
+        elsewhere(app, None);
+        app.page = Some(Page::Usage);
+    }),
+    ("usage-elsewhere", |app| {
+        overview(app);
+        spent(app);
+        elsewhere(app, Some(true));
+        app.page = Some(Page::Usage);
+        app.spending.cause = Cause::Project;
     }),
     ("usage-effort", |app| {
         overview(app);
@@ -825,6 +947,36 @@ pub const SCENES: &[Scene] = &[
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
     }),
+    ("pulls", |app| {
+        overview(app);
+        pulls(app, None);
+    }),
+    ("pulls-detail", |app| {
+        overview(app);
+        pulls(app, Some(42));
+    }),
+    ("pulls-missing", |app| {
+        overview(app);
+        pulls(app, None);
+        app.pulls.known = Some(Err(Reason::NoForgeLogin.into()));
+    }),
+    ("pull-next", pushed),
+    ("pull-writing", |app| {
+        pushed(app);
+        let (title, body) =
+            ("Logger beim Beenden leeren", "Die letzten Zeilen gingen beim Beenden verloren.");
+        let writing = Writing { title: TextEdit::new(title), body: TextEdit::new(body), draft: false };
+        app.leaving.as_mut().expect("there is something").pull = Some(writing);
+    }),
+    ("pull-waiting", |app| {
+        pushed(app);
+        app.pull = app.open.map(|it| (it, pull()));
+    }),
+    ("pull-merging", |app| {
+        pushed(app);
+        app.pull = app.open.map(|it| (it, pull()));
+        app.leaving.as_mut().expect("there is something").merging = Some(Merging::Squash);
+    }),
     ("going-back", |app| {
         conversation(app, TurnState::Finished);
         let to = Kept::Before { turn: TurnId::new() };
@@ -850,6 +1002,36 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+/// Two other computers: a server with a project of its own, and one that sleeps.
+fn machines(app: &mut App) {
+    if app.state.projects.is_empty() {
+        overview(app);
+    }
+    let accounts = app.accounts.clone();
+    for address in ["anna@server", "laptop"] {
+        app.join_by(address, Route::Through(Vec::new()));
+    }
+    let (project, id) = (ProjectId::new(), ThreadId::new());
+    let some = (app.state.projects.values().next(), app.state.threads.values().next());
+    let (Some(mut place), Some(mut thread)) = (some.0.cloned(), some.1.cloned()) else { return };
+    (place.id, place.name, place.root) = (project, "api".into(), "/srv/code/api".into());
+    (thread.id, thread.project, thread.branch, thread.unread) = (id, Some(project), None, false);
+    (thread.title, thread.workdir) = ("Nachts die Last messen".into(), place.root.clone());
+    let overview = Overview { projects: vec![place], threads: vec![thread], ..Overview::default() };
+    let server: Arc<str> = "anna@server".into();
+    app.hear(News::Other(server.clone(), Box::new(Update::Met { version: "0.4.0".into(), built: None })));
+    app.hear(News::Other(server.clone(), Box::new(Update::Snapshot { seq: 1, overview })));
+    app.hear(News::OtherAccounts(server, accounts));
+    let reason = "ssh: connect to host laptop port 22: Connection timed out".into();
+    app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
+}
+
+fn joining(app: &mut App, step: Step) {
+    overview(app);
+    app.page = Some(Page::Environments);
+    app.others.joining = Some(Joining { said: TextEdit::new("anna@server"), step });
+}
 
 /// Three months of work, more of it lately. One agent does not say what it costs.
 fn spent(app: &mut App) {
@@ -924,6 +1106,39 @@ fn spent(app: &mut App) {
     app.hear(News::Spent(Ok(Spent { turns })));
 }
 
+/// What two agents did without Crucible, if their records may be read.
+fn elsewhere(app: &mut App, allowed: Option<bool>) {
+    let root =
+        app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").root.clone();
+    let records = [("claude", "~/.claude/projects"), ("codex", "~/.codex/sessions")];
+    let records = records.map(|(account, folder)| Records {
+        account: account.into(),
+        folders: vec![folder.into()],
+        allowed,
+    });
+    let one = |hours: Time, account: &str, model: &str, folder: &str, size: u64| Use {
+        account: account.into(),
+        at: NOW - hours * 60 * MINUTE,
+        model: model.into(),
+        effort: (account == "codex").then(|| "high".into()),
+        folder: Some(folder.into()),
+        turns: 3,
+        input: size * 2_000,
+        output: size * 900,
+        cache_read: size * 90_000,
+        cache_write: size * 5_000,
+        cost: Some(size as f64 * 0.7),
+    };
+    let uses = vec![
+        one(100, "claude", "claude-opus-5-5", &root, 30),
+        one(60, "codex", "gpt-6.2-sol", "/code/werkstatt", 14),
+        one(30, "claude", "claude-sonnet-5-5", "/code/werkstatt", 9),
+        one(4, "claude", "claude-opus-5-5", &root, 12),
+    ];
+    let uses = if allowed == Some(true) { uses } else { Vec::new() };
+    app.hear(News::Elsewhere(Ok(Elsewhere { records: records.to_vec(), uses })));
+}
+
 fn build_folders(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").clone();
     let threads = app.state.threads.values_mut().filter(|it| it.project == Some(project.id));
@@ -989,6 +1204,88 @@ fn build_folders(app: &mut App) {
     app.hear(News::Storage(Ok(measured)));
 }
 
+fn pull() -> Pull {
+    let checks = Checks { passed: 3, failed: 1, pending: 0 };
+    let url = "https://github.com/example/crucible/pull/42".into();
+    Pull {
+        number: 42,
+        title: "Show the pull request".into(),
+        url,
+        state: PullState::Open,
+        checks,
+        ended: None,
+        base: "main".into(),
+        head: "c0ffee".into(),
+        conflicts: false,
+        branch: "fix/logger-flush".into(),
+        author: "ada".into(),
+        updated: NOW - 12 * MINUTE,
+        added: 48,
+        removed: 9,
+        review: None,
+    }
+}
+
+/// The page of a project with its pull requests.
+fn pulls(app: &mut App, open: Option<u64>) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Pulls;
+    app.look_at_pulls();
+    let like = |number, title: &str, branch: &str| Pull {
+        number,
+        title: title.into(),
+        branch: branch.into(),
+        checks: Checks { passed: 5, ..Checks::default() },
+        ..pull()
+    };
+    let hours = |it: Time| NOW - it * 60 * MINUTE;
+    let all = vec![
+        pull(),
+        Pull {
+            review: Some(Reviewed::Approved),
+            updated: hours(3),
+            ..like(41, "Keep what was typed", "keep/typed")
+        },
+        Pull {
+            state: PullState::Draft,
+            checks: Checks { pending: 2, ..Checks::default() },
+            updated: hours(20),
+            ..like(39, "Read the records of Codex", "usage/codex")
+        },
+        Pull {
+            conflicts: true,
+            author: "bob".into(),
+            updated: hours(90),
+            ..like(31, "Fold long answers", "fold")
+        },
+    ];
+    app.hear(News::Pulls(project, false, Ok(all)));
+    let Some(number) = open else { return };
+    app.unfold_pull(number);
+    let check =
+        |name: &str, state| Check { name: name.into(), state, url: Some("https://example.org/1".into()) };
+    let remark = |author: &str, body: &str, hours_ago, review| Remark {
+        author: author.into(),
+        at: hours(hours_ago),
+        body: body.into(),
+        review,
+    };
+    let detail = PullDetail {
+        body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),
+        checks: vec![
+            check("Daemon and CLI (windows-latest)", CheckState::Failed),
+            check("Daemon and CLI (macos-latest)", CheckState::Passed),
+            check("Rules", CheckState::Passed),
+        ],
+        remarks: vec![
+            remark("bob", "Does this also hold if the disk is full?", 5, None),
+            remark("cleo", "", 2, Some(Reviewed::Approved)),
+        ],
+    };
+    app.hear(News::PullDetail(project, number, Ok(detail)));
+}
+
 fn outgoing(signed: bool) -> Outgoing {
     let commit = |title: &str, credits_agent| Commit { id: title.into(), title: title.into(), credits_agent };
     Outgoing {
@@ -999,13 +1296,133 @@ fn outgoing(signed: bool) -> Outgoing {
             commit("Logger beim Beenden leeren", false),
         ],
         remote: Some("origin".into()),
+        onto: Some("main".into()),
+        beyond: vec![commit("Logger beim Beenden leeren", false)],
     }
+}
+
+/// Everything is on the server.
+fn pushed(app: &mut App) {
+    conversation(app, TurnState::Finished);
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+    app.reviewing = true;
+    let found = Outgoing { uncommitted: false, commits: Vec::new(), ..outgoing(false) };
+    app.leaving = Some(Leaving { found, ..Leaving::default() });
+    app.no_pull = app.open;
 }
 
 const CHANGES: &str = include_str!("demo.patch");
 const SCREEN: &str = include_str!("demo.screen");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
+
+/// A long conversation whose agent says what it brought along.
+fn filled(app: &mut App, open: Option<Part>) {
+    conversation(app, TurnState::Finished);
+    let thread = app.open.expect("a conversation is open");
+    let turns: Vec<Turn> = (0..14)
+        .map(|at: u64| {
+            let used = 46_000 + at * 7_400 + (at % 3) * 4_100;
+            let used = if at > 9 { used - 40_000 } else { used };
+            let context = Some(Context { used, size: Some(200_000) });
+            let usage =
+                Usage { context, input: 900, cache_read: used, cache_write: 4_000, ..Usage::default() };
+            Turn { usage: Some(usage), ..turn(thread, TurnState::Finished) }
+        })
+        .collect();
+    let mut said: Vec<Item> = app.chat.items().to_vec();
+    let reading =
+        [("crates/store/src/lib.rs", 42_000), ("crates/core/src/decide.rs", 61_000), ("README.md", 6_000)];
+    let running = [("cargo test --workspace", 38_000), ("git log --stat", 9_000)];
+    let tool = |class, title: &str, length| Tool {
+        call: title.into(),
+        name: "Tool".into(),
+        class,
+        title: title.into(),
+        input: Default::default(),
+        output: "a".repeat(length),
+        diff: None,
+        state: ToolState::Done,
+        parent: None,
+    };
+    let reading = reading.map(|it| tool(ToolClass::Read, it.0, it.1));
+    let running = running.map(|it| tool(ToolClass::Command, it.0, it.1));
+    let asking = tool(ToolClass::Task, "Aufrufe von exit suchen", 7_000);
+    let tools = reading.into_iter().chain(running).chain([asking]).map(ItemKind::Tool);
+    let picture = Attachment { name: "Bildschirmfoto.png".into(), path: String::new(), image: true };
+    let asked = ItemKind::User { text: "So sieht es danach aus.".into(), attachments: vec![picture] };
+    let thought = ItemKind::Thinking { text: "Der Puffer wird nicht geleert. ".repeat(260), done: true };
+    for (at, kind) in tools.chain([asked, thought]).enumerate() {
+        let turn = turns[at].id;
+        said.push(Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind });
+    }
+    app.chat.show(thread, Conversation { seq: 5, turns, items: said });
+    let share = |kind, tokens, pieces: &[(&str, u64)]| Share {
+        kind,
+        tokens,
+        pieces: pieces.iter().map(|it| Piece { name: it.0.into(), tokens: it.1 }).collect(),
+    };
+    let skills = [("commit", 1_900), ("release-notes", 1_600), ("review", 1_300), ("docs", 800)];
+    let setup = vec![
+        share(ShareKind::System, 3_100, &[]),
+        share(ShareKind::Tools, 16_400, &[]),
+        share(ShareKind::Mcp, 4_200, &[("github: search", 2_400), ("github: issue", 1_800)]),
+        share(ShareKind::Agents, 300, &[("reviewer", 300)]),
+        share(ShareKind::Rules, 2_700, &[("CLAUDE.md", 1_900), ("docs/AGENTS.md", 800)]),
+        share(ShareKind::Skills, 5_600, &skills),
+    ];
+    bring(app, 30, setup);
+    app.toggle_context();
+    app.inspected.open = open;
+}
+
+/// A turn that changed many files, some of them new.
+fn changed_files(app: &mut App) {
+    conversation(app, TurnState::Finished);
+    let thread = app.open.expect("a conversation is open");
+    let turn = app.chat.last_turn().expect("just made").clone();
+    let mut items = app.chat.items().to_vec();
+    let answer = items.pop().expect("it ends with an answer");
+    let edits = [
+        ("apps/desktop/src/sidebar.rs", 141, 28, false),
+        ("docs/entscheidungen/0005-projekt-leiste.md", 64, 0, true),
+        ("docs/plan.md", 12, 5, false),
+        ("apps/desktop/src/tests.rs", 4, 1, false),
+        ("apps/desktop/src/speed.rs", 1, 1, false),
+    ];
+    for (path, added, removed, new) in edits {
+        let from = if new { "/dev/null".to_owned() } else { format!("a/{path}") };
+        let lines = "-old\n".repeat(removed) + &"+new\n".repeat(added);
+        let first = u8::from(!new);
+        let at = format!("@@ -{first},{removed} +1,{added} @@");
+        let tool = Tool {
+            call: path.into(),
+            name: "Edit".into(),
+            class: ToolClass::Edit,
+            title: path.into(),
+            input: Default::default(),
+            output: String::new(),
+            diff: Some(format!("--- {from}\n+++ b/{path}\n{at}\n{lines}")),
+            state: ToolState::Done,
+            parent: None,
+        };
+        let kind = ItemKind::Tool(tool);
+        items.push(Item { id: ItemId::new(), thread, turn: turn.id, started: None, ended: None, kind });
+    }
+    items.push(answer);
+    app.chat.show(thread, Conversation { seq: 3, turns: vec![turn], items });
+}
+
+/// What the agent of the last turn says it brought along.
+fn bring(app: &mut App, seq: u64, setup: Vec<Share>) {
+    let thread = app.open.expect("a conversation is open");
+    let mut turn = app.state.turns[&thread].clone();
+    if let Some(last) = app.chat.last_turn() {
+        turn = last.clone();
+    }
+    turn.usage = Some(Usage { setup, ..turn.usage.unwrap_or_default() });
+    app.hear(News::from(Update::Event { seq, event: Event::Turn(turn) }));
+}
 
 /// A list of things to do and two subagents.
 fn work(app: &mut App) {
@@ -1121,6 +1538,9 @@ fn overview(app: &mut App) {
         background: Vec::new(),
         unread: false,
         queue: Vec::new(),
+        from: None,
+        rewound: None,
+        ahead: false,
         native: None,
         generation: 1,
         created: 0,
@@ -1169,9 +1589,12 @@ fn overview(app: &mut App) {
         signs_in: id != "opencode",
         missing: false,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: None,
         capabilities: Capabilities {
             steer: true,
+            fork: true,
             resume: true,
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
@@ -1207,6 +1630,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         error: None,
         on_its_own: false,
         shared: false,
+        at: None,
         compacts: false,
         using: None,
     }

@@ -176,22 +176,7 @@ impl Shortcuts {
 
     /// The same, one by one and in the user's language.
     pub fn keycaps(&self, of: Shortcut, texts: &Texts) -> Option<Vec<String>> {
-        let keys = self.keys(of).chords().first()?.keycaps_on(KeyPlatform::current());
-        let named = |it: String| match it.as_str() {
-            "Ctrl" => texts.key_ctrl.to_owned(),
-            "Shift" => texts.key_shift.to_owned(),
-            "Enter" => texts.key_enter.to_owned(),
-            "Space" => texts.key_space.to_owned(),
-            "Backspace" => texts.key_backspace.to_owned(),
-            "Delete" => texts.key_delete.to_owned(),
-            "Insert" => texts.key_insert.to_owned(),
-            "Home" => texts.key_home.to_owned(),
-            "End" => texts.key_end.to_owned(),
-            "Page Up" => texts.key_page_up.to_owned(),
-            "Page Down" => texts.key_page_down.to_owned(),
-            _ => it,
-        };
-        Some(keys.into_iter().map(named).collect())
+        caps(&self.keys(of), texts)
     }
 
     /// In one piece and in the user's language. macOS writes signs, which need none.
@@ -308,6 +293,26 @@ impl App {
 }
 
 /// What can be looked for, with the keys of the lines.
+/// The keys of a shortcut, one by one and in the user's language.
+pub fn caps(keys: &Keybind, texts: &Texts) -> Option<Vec<String>> {
+    let keys = keys.chords().first()?.keycaps_on(KeyPlatform::current());
+    let named = |it: String| match it.as_str() {
+        "Ctrl" => texts.key_ctrl.to_owned(),
+        "Shift" => texts.key_shift.to_owned(),
+        "Enter" => texts.key_enter.to_owned(),
+        "Space" => texts.key_space.to_owned(),
+        "Backspace" => texts.key_backspace.to_owned(),
+        "Delete" => texts.key_delete.to_owned(),
+        "Insert" => texts.key_insert.to_owned(),
+        "Home" => texts.key_home.to_owned(),
+        "End" => texts.key_end.to_owned(),
+        "Page Up" => texts.key_page_up.to_owned(),
+        "Page Down" => texts.key_page_down.to_owned(),
+        _ => it,
+    };
+    Some(keys.into_iter().map(named).collect())
+}
+
 pub fn names(texts: &Texts) -> impl Iterator<Item = (String, &'static str)> {
     Shortcut::ALL.into_iter().map(|it| (format!("{it:?}"), it.name(texts)))
 }

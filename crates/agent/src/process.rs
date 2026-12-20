@@ -1,6 +1,7 @@
 //! One process of a provider that talks in lines, and the task that looks after it. An adapter only adds
 //! the [`Dialect`].
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,6 +116,13 @@ pub fn quiet(command: &mut std::process::Command) {
     std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
     #[cfg(not(windows))]
     let _ = command;
+}
+
+/// A number that stands for whoever a login names. `more` tells apart what one name is used for.
+pub fn who(name: Option<&str>, more: Option<&str>) -> Option<u64> {
+    let mut hash = DefaultHasher::new();
+    [name?, more.unwrap_or_default()].iter().for_each(|it| it.to_lowercase().hash(&mut hash));
+    Some(hash.finish())
 }
 
 /// Runs a program outside any project and returns what it prints, whether it succeeds or not.

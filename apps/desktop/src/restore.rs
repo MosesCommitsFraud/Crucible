@@ -2,7 +2,7 @@
 
 use crucible_diff::{Source, Touched, touched};
 use crucible_kit::{Look, counts, file_name};
-use crucible_proto::{Changes, Command, Item, ItemKind, Kept, Origin, Section, ThreadId, TurnId};
+use crucible_proto::{Changes, Command, Kept, Origin, Section, ThreadId, TurnId};
 use crucible_theme::font;
 use rune::{El, row, spacer, text};
 
@@ -45,12 +45,10 @@ impl App {
 
     /// A new thread that starts where this one was, with the same message to change.
     fn branch_off(&mut self, thread: ThreadId, turn: TurnId) {
-        let said = self.chat.items().iter().find_map(|it| match it {
-            &Item { turn: its, kind: ItemKind::User { ref text, ref attachments }, .. } if its == turn => {
-                Some((text.clone(), attachments.clone()))
-            }
-            _ => None,
-        });
+        if self.can_rewind(turn) {
+            return self.fork_apart(turn);
+        }
+        let said = self.chat.said(turn).map(|(text, files)| (text.to_owned(), files.to_vec()));
         self.new_thread(self.thread().and_then(|it| it.project));
         self.origin = Some(Origin { thread, turn });
         let (text, attachments) = said.unwrap_or_default();

@@ -62,6 +62,16 @@ pub struct FoundSetup {
     pub setup: WorktreeSetup,
 }
 
+/// A folder of the daemon's computer and the folders in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub path: String,
+    #[serde(default)]
+    pub above: Option<String>,
+    /// Their names, sorted.
+    pub folders: Vec<String>,
+}
+
 /// A folder that agents have worked in before Crucible.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnownProject {
@@ -82,6 +92,9 @@ pub struct Skill {
 
 /// The message that asks an agent to sum up the conversation so far, which frees most of its context.
 pub const COMPACT: &str = "/compact";
+
+/// What the notice says where an agent summed up the conversation. Nothing above it is in its memory any more.
+pub const COMPACTED: &str = "The conversation was compacted.";
 
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
@@ -207,6 +220,15 @@ pub struct Thread {
     /// The provider's own session, to resume it.
     #[serde(default)]
     pub native: Option<String>,
+    /// Where its next session branches off, as long as it has none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Point>,
+    /// The user went back to before this turn. It and all after it are gone once something is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewound: Option<Rewound>,
+    /// Its files may hold work from messages it does not know, and the agent was not told yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ahead: bool,
     /// Counts provider sessions. Answers and events of an earlier one no longer apply.
     #[serde(default)]
     pub generation: u64,
@@ -357,6 +379,47 @@ pub struct SpentTurn {
     pub limits: Vec<Limit>,
 }
 
+/// What the agents used outside Crucible, as their own records say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub records: Vec<Records>,
+    /// The oldest first.
+    pub uses: Vec<Use>,
+}
+
+/// The records of an account's own program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Records {
+    pub account: String,
+    pub folders: Vec<String>,
+    /// Whether they may be read, if the user decided. Until then they are not.
+    #[serde(default)]
+    pub allowed: Option<bool>,
+}
+
+/// What one model used in one folder within an hour.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Use {
+    pub account: String,
+    /// The time of the last answer.
+    pub at: Time,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// How many messages of the user were answered. None if an earlier hour counts them.
+    pub turns: u32,
+    /// As in [`SpentTurn`].
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// At the prices of the API, in US dollars. Unknown for a model without a known price.
+    #[serde(default)]
+    pub cost: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaidLine {
     pub thread: ThreadId,
@@ -439,6 +502,9 @@ pub struct Usage {
     /// The limits of the subscription as the agent last reported them. Empty where it reports none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<Limit>,
+    /// What the agent brings along into that memory before anyone said something, if the provider breaks it down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<Share>,
 }
 
 /// One window of a subscription's limits.
@@ -458,6 +524,38 @@ pub struct Limit {
     /// Used up until it starts over.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reached: bool,
+}
+
+/// A part of the model's memory that does not come from the conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Share {
+    pub kind: ShareKind,
+    pub tokens: u64,
+    /// What it is made of, as far as the provider says so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<Piece>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    pub name: String,
+    pub tokens: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareKind {
+    /// The provider's own instructions.
+    System,
+    Tools,
+    Mcp,
+    /// Descriptions of the subagents it can start.
+    Agents,
+    /// Files such as `AGENTS.md` and `CLAUDE.md`.
+    Rules,
+    Skills,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -494,6 +592,26 @@ pub struct Turn {
     /// What the thread was set to when the turn began. Unknown for a turn from before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
+    /// Where the conversation stood with the provider when it ended, if it can go on from there again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Point>,
+}
+
+/// A place in a conversation, as the provider knows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    /// Its session.
+    pub native: String,
+    /// The last message or turn in it that still counts.
+    pub at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rewound {
+    pub turn: TurnId,
+    /// What is left of the conversation ends here. `None` if nothing is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Point>,
 }
 
 /// The model and the effort a turn was asked with. `None` is what the agent takes by itself.
@@ -733,6 +851,22 @@ pub enum Command {
         #[serde(default)]
         delivery: Delivery,
     },
+    /// Takes back everything from this turn on, until it is undone with `None` or something is sent.
+    GoBack {
+        thread: ThreadId,
+        #[serde(default)]
+        turn: Option<TurnId>,
+    },
+    /// Starts a thread with what was said in another one before a turn, or with all of it.
+    Fork {
+        id: ThreadId,
+        thread: ThreadId,
+        #[serde(default)]
+        before: Option<TurnId>,
+        /// Gets a worktree of its own on this new branch, with the files from before that turn.
+        #[serde(default)]
+        branch: Option<String>,
+    },
     Unqueue {
         thread: ThreadId,
         turn: TurnId,
@@ -790,6 +924,7 @@ pub enum Command {
 
 /// A change that happened. Records are sent whole, so applying an event twice is harmless; only `Append`
 /// depends on what was there before.
+#[expect(clippy::large_enum_variant, reason = "there are never many of them at once")]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum Event {
@@ -804,6 +939,11 @@ pub enum Event {
         thread: ThreadId,
         item: ItemId,
         text: String,
+    },
+    /// This turn and all after it no longer belong to the conversation.
+    Cut {
+        thread: ThreadId,
+        turn: TurnId,
     },
     RequestOpened(Request),
     RequestClosed {
@@ -857,6 +997,12 @@ pub struct Account {
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Stands for whoever is signed in, only to tell whether two accounts are the same. It never leaves the daemon.
+    #[serde(skip)]
+    pub who: Option<u64>,
+    /// The account with the same login that comes before this one, which is then of no use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
     #[serde(default)]
     pub capabilities: Capabilities,
     #[serde(default)]
@@ -879,6 +1025,9 @@ pub struct Capabilities {
     /// Continues a session after its process ended.
     #[serde(default)]
     pub resume: bool,
+    /// Goes on from an earlier place in a session.
+    #[serde(default)]
+    pub fork: bool,
     #[serde(default)]
     pub modes: Vec<Mode>,
     #[serde(default)]
@@ -1082,6 +1231,12 @@ pub struct Outgoing {
     /// Where they would go. `None` without a branch or a server.
     #[serde(default)]
     pub remote: Option<String>,
+    /// The branch on the server that this one is meant for. `None` if it is that branch itself.
+    #[serde(default)]
+    pub onto: Option<String>,
+    /// Commits that `onto` does not have, on the server or not, the newest first.
+    #[serde(default)]
+    pub beyond: Vec<Commit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1091,6 +1246,118 @@ pub struct Commit {
     /// Names an agent as its author or co-author, so it is not pushed like this.
     #[serde(default)]
     pub credits_agent: bool,
+}
+
+/// The pull request of a branch, as its forge tells it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pull {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub state: PullState,
+    #[serde(default)]
+    pub checks: Checks,
+    /// When it was merged or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Time>,
+    /// The branch it goes into.
+    #[serde(default)]
+    pub base: String,
+    /// Its last commit. A merge names it, so that nothing is merged that nobody saw.
+    #[serde(default)]
+    pub head: String,
+    /// It cannot be merged before somebody resolves them.
+    #[serde(default)]
+    pub conflicts: bool,
+    /// The branch it comes from.
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub updated: Time,
+    #[serde(default)]
+    pub added: u64,
+    #[serde(default)]
+    pub removed: u64,
+    /// What the reviews come to, if the forge asks for any.
+    #[serde(default)]
+    pub review: Option<Reviewed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reviewed {
+    Approved,
+    /// Somebody wants changes first.
+    Refused,
+    /// Nobody has decided yet, but somebody must.
+    Needed,
+}
+
+/// What a pull request says beyond its line in a list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullDetail {
+    #[serde(default)]
+    pub body: String,
+    /// Those that failed first.
+    #[serde(default)]
+    pub checks: Vec<Check>,
+    /// Comments and reviews, the oldest first.
+    #[serde(default)]
+    pub remarks: Vec<Remark>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub name: String,
+    pub state: CheckState,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum CheckState {
+    Failed,
+    Pending,
+    Passed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remark {
+    pub author: String,
+    #[serde(default)]
+    pub at: Time,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub review: Option<Reviewed>,
+}
+
+/// How the commits of a pull request get into its base.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Merging {
+    /// As a single one.
+    #[default]
+    Squash,
+    Merge,
+    Rebase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+/// How the checks of a pull request's last commit went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checks {
+    pub passed: u32,
+    pub failed: u32,
+    /// Waiting or under way.
+    pub pending: u32,
 }
 
 /// A project that is being cloned.

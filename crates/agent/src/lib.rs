@@ -2,6 +2,7 @@
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
 pub mod catalog;
+pub mod history;
 pub mod process;
 pub mod prompt;
 pub mod scripted;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, Answer, Mode};
+use crucible_proto::{Account, Answer, Mode, Point};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -26,16 +27,18 @@ pub struct SessionSpec {
     pub workdir: PathBuf,
     /// The provider's session to continue.
     pub native: Option<String>,
+    /// Or the place in one to branch off from. That one stays as it is.
+    pub from: Option<Point>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Mode,
 }
 
 impl SessionSpec {
-    /// Whether a session opened with `self` can go on under `wanted`. The native id is not a setting: it
-    /// only appears once the session runs.
+    /// Whether a session opened with `self` can go on under `wanted`. Where it started is not a setting:
+    /// the native id only appears once the session runs.
     pub fn serves(&self, wanted: &Self) -> bool {
-        let settings = |spec: &Self| Self { native: None, ..spec.clone() };
+        let settings = |spec: &Self| Self { native: None, from: None, ..spec.clone() };
         settings(self) == settings(wanted)
     }
 }
@@ -74,6 +77,11 @@ pub trait Provider: Send + Sync {
     /// The folders it has worked in, as it notes them itself.
     fn projects(&self) -> Vec<PathBuf> {
         Vec::new()
+    }
+
+    /// Its own records of the conversations it had, if they can be read. Asking for them reads nothing.
+    fn history(&self) -> Option<history::History> {
+        None
     }
 
     /// The same program with another login, if it can have more than one.

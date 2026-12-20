@@ -8,6 +8,7 @@ use rune::{El, Tx, el, icon, text};
 use rune_kit::{Select, SelectOption, SelectState};
 
 use crate::app::{App, Connection};
+use crate::others;
 use crate::overview;
 use crate::reason;
 use crate::settings::{group, led, line};
@@ -148,13 +149,7 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
-    let sign = icon(&icons::SERVER, 18.0).key("sign").color(theme.muted).a11y_hidden();
-    let others =
-        led(sign, line(look, texts.no_other_machines, Some(texts.other_machines_detail))).key("state");
-    vec![
-        group(look, "here", Some(texts.this_machine), rows),
-        group(look, "others", Some(texts.other_machines), vec![others]),
-    ]
+    vec![group(look, "here", Some(texts.this_machine), rows), others::settings(app, look)]
 }
 
 /// What a new terminal starts here. Only shells: an agent has a terminal of its own.

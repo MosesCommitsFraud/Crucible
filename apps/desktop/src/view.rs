@@ -10,7 +10,9 @@ use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::attach;
+use crate::context;
 use crate::emblem::emblem;
+use crate::others;
 use crate::reason::said;
 use crate::shortcuts::Shortcut;
 use crate::{
@@ -25,6 +27,10 @@ const CHAT: Access<App> = Access {
     go_back: App::go_back,
     can_branch_off: App::can_branch_off,
     branch_off: App::go_back,
+    can_rewind: App::can_rewind,
+    rewind: App::rewind,
+    fork: |app, turn| app.fork(Some(turn)),
+    show_changes: App::show_changes_of,
     is_kept: App::is_kept,
     keep: App::keep_files,
     picture: |app, path| app.pictures.get(path),
@@ -99,7 +105,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .child(header(app, &look, lights, buttons, column, &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
-            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
+            let info = info::column(app, &look, &mut layer);
+            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
         } else {
             body
         });
@@ -115,6 +122,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     );
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
+    others::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
@@ -166,7 +174,7 @@ fn beside(app: &App, look: &Look, chat: El, room: f32, buttons: f32, layer: &mut
 /// How wide the chat gets on a card this wide.
 fn width(app: &App, room: f32, column: bool) -> f32 {
     if column {
-        room - size::INFO
+        room - size::INFO - size::INFO_GAP
     } else if app.reviewing && app.open.is_some() && room >= 2.0 * size::PANE_MIN {
         (room - app.workspace).clamp(size::PANE_MIN, room - size::PANE_MIN)
     } else {
@@ -218,6 +226,7 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
         .child(spacer())
+        .children(app.open.and_then(|_| context::ring(app, look)))
         .children((app.open.is_some() && !known).then(|| info::menu(app, look, layer)))
         .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look, !known)))
 }
@@ -261,14 +270,14 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, width, asks, layer));
     if open {
-        let dock = row().key("dock-place").w_full().px(24.0).pb(16.0).justify_center().child(dock.shrink());
+        let dock = row().key("dock-place").w_full().px(24.0).pb(8.0).justify_center().child(dock.shrink());
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
     }
-    project::page(app, look, dock, layer)
+    project::page(app, look, dock)
 }
 
 /// Asked once for each project before the first agent starts in it.

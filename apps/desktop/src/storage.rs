@@ -237,8 +237,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let when = when.map_or(texts.just_measured.to_owned(), |it| format!("{} {it}", texts.measured_before));
     let again = button(look, texts.measure, false, !storage.measuring, App::measure_storage).key("measure");
     let picked: u64 = storage.picked().map(|it| it.bytes).sum();
-    let delete =
-        button(look, texts.delete_builds, true, picked > 0, |app: &mut App| app.storage.asking = true);
+    let delete = button(look, texts.delete, true, picked > 0, |app: &mut App| app.storage.asking = true);
     let head = row()
         .key("head")
         .w_full()
@@ -605,7 +604,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 }
 
 /// As the system's file manager says it: `850 MB` or `2,1 GB`.
-fn bytes(count: u64, texts: &Texts) -> String {
+pub fn bytes(count: u64, texts: &Texts) -> String {
     if count < 999_500_000 {
         return format!("{} MB", (count + 500_000) / 1_000_000);
     }

@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
-use crucible_client::{Client, Profile, Update};
+use crucible_chat::Part;
+use crucible_client::ssh::{Found, Host, Keys, Trouble};
+use crucible_client::{Client, Profile, Route, Update};
 use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
 use crucible_proto::*;
@@ -23,10 +25,13 @@ use rune::{
 
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
+use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
+use crate::others::Thing;
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
-use crate::settings::{Brightness, Page, Settings};
+use crate::project::Listed;
+use crate::settings::{Brightness, Language, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::sorting::Row;
 use crate::tabs::Tab;
@@ -66,7 +71,7 @@ impl Window {
         let handle = app.handle();
         let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
-        rt.state.link = Some(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
+        rt.state.connect(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
         Self { rt }
     }
 
@@ -248,8 +253,11 @@ fn with_daemon(test: impl FnOnce(&Profile)) {
 }
 
 fn with_daemon_of(profile: Profile, test: impl FnOnce(&Profile)) {
+    with_agent(profile, Arc::new(Scripted), test);
+}
+
+fn with_agent(profile: Profile, scripted: Arc<dyn Provider>, test: impl FnOnce(&Profile)) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    let scripted: Arc<dyn Provider> = Arc::new(Scripted);
     let providers = Providers::from([("scripted".to_owned(), scripted)]);
     let home = Home::claim(profile.clone()).unwrap();
     let daemon = runtime.spawn(async move { serve(home, providers).await });
@@ -284,6 +292,21 @@ fn a_backup_is_chosen_when_the_database_is_damaged() {
     });
 }
 
+/// Takes over from the one of [`with_daemon`], which also ends it together with the test.
+fn next_daemon(profile: &Profile) {
+    let next = profile.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let home = loop {
+            match Home::claim(next.clone()) {
+                Ok(home) => break home,
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        runtime.block_on(serve(home, Providers::default())).unwrap();
+    });
+}
+
 #[test]
 fn a_new_daemon_takes_over_once_nobody_works() {
     with_daemon(|profile| {
@@ -302,21 +325,32 @@ fn a_new_daemon_takes_over_once_nobody_works() {
         window.click("/controls/stop");
         window.until(|app| app.connection == Connection::Lost);
 
-        let next = profile.clone();
-        // Ended together with the test, like the first.
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            let home = loop {
-                match Home::claim(next.clone()) {
-                    Ok(home) => break home,
-                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
-                }
-            };
-            runtime.block_on(serve(home, Providers::default())).unwrap();
-        });
+        next_daemon(profile);
         window.until(|app| app.connection == Connection::Connected);
         assert!(window.rt.state.daemon.version.as_deref() == Some(env!("CARGO_PKG_VERSION")));
         assert!(window.rt.state.thread().is_some());
+    });
+}
+
+#[test]
+fn an_older_build_is_replaced_by_itself_only_while_nothing_runs() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("wait");
+        window.until(|app| app.thread().is_some() && app.chat.working() && app.daemon.counted);
+        window.rt.state.daemon.ours = Some(Time::MAX);
+        window
+            .wait("the hint", |window| window.rt.elements().iter().any(|it| it.path.ends_with("/outdated")));
+        assert!(window.rt.state.connection == Connection::Connected, "an agent works");
+        assert!(!window.rt.state.daemon.replaced);
+        window.click("/controls/stop");
+        window.until(|app| app.connection == Connection::Lost);
+        next_daemon(profile);
+        window.until(|app| app.connection == Connection::Connected && app.daemon.counted);
+        // Still older than what it would start, but it does not go round in circles.
+        (0..30).for_each(|_| window.frame());
+        assert!(window.rt.state.daemon.replaced && window.rt.state.connection == Connection::Connected);
     });
 }
 
@@ -416,12 +450,15 @@ fn stopping_ends_the_turn() {
 #[test]
 fn every_scene_fits_the_smallest_window() {
     // The smallest window follows the size of the text, so the same room is there at each.
-    for size in [90, 100, 125] {
+    // Words are longer in one language here and in the other one there.
+    let ways = [90, 100, 125].map(|size| [Language::German, Language::English].map(|it| (size, it)));
+    for (size, language) in ways.into_iter().flatten() {
         for (name, prepare) in demo::SCENES {
             let smallest = Settings { size, ..Settings::default() }.smallest();
             let mut rt = window().headless_runtime(smallest, Env::new(true, 1.0));
             prepare(&mut rt.state);
             rt.state.settings.size = size;
+            rt.state.settings.language = language;
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(1.0);
@@ -433,7 +470,7 @@ fn every_scene_fits_the_smallest_window() {
                     let low = y + height > 480.5 && !element.path.contains("/project/");
                     assert!(
                         x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
-                        "{name} at {size} %: {key} reaches out of the window: {:?}",
+                        "{name} at {size} % in {language:?}: {key} reaches out of the window: {:?}",
                         element.rect
                     );
                 }
@@ -444,7 +481,7 @@ fn every_scene_fits_the_smallest_window() {
                 let [x, _, width, _] = element.rect;
                 assert!(
                     (x >= -0.5 && x + width <= 720.5) || scrolls(&element.path),
-                    "{name} at {size} %: {} reaches out of the window: {:?}",
+                    "{name} at {size} % in {language:?}: {} reaches out of the window: {:?}",
                     element.path,
                     element.rect
                 );
@@ -524,7 +561,7 @@ fn a_project_is_chosen_in_the_rail() {
     window.rt.state.open(other);
     assert_eq!(window.rt.state.place(), Some(website));
     window.frame();
-    window.click("/top/new");
+    window.click("/tools/new");
     assert_eq!((window.rt.state.open, window.rt.state.project()), (None, Some(website)));
 
     window.click("/home");
@@ -870,7 +907,6 @@ fn text_that_goes_on_in_new_lines_is_not_cut_off_at_an_edge() {
 
 #[test]
 fn what_the_old_daemon_waits_for_is_said_in_full() {
-    use crate::settings::Language;
     for language in [Language::German, Language::English] {
         let mut window = Window::new(|app| {
             *app = scene("outdated");
@@ -907,7 +943,6 @@ fn everything_to_press_has_a_name_to_read_out() {
 
 #[test]
 fn the_foot_of_the_list_says_what_the_day_used_without_cutting_a_word() {
-    use crate::settings::Language;
     for language in [Language::German, Language::English] {
         for priced in [true, false] {
             let mut window = Window::new(|app| {
@@ -988,7 +1023,6 @@ fn where_no_turn_names_a_price_the_usage_counts_tokens_until_cost_is_chosen() {
 
 #[test]
 fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
-    use crate::settings::Language;
     // The window takes the language of the system, so the test says which one it compares.
     for (language, turns) in [(Language::German, "49 Anfragen"), (Language::English, "49 requests")] {
         let mut window = Window::new(|app| {
@@ -1192,6 +1226,57 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
 }
 
 #[test]
+fn a_long_list_is_walked_to_its_end_and_shows_the_row_the_keyboard_is_on() {
+    let mut window = Window::new(|app| {
+        *app = scene("windows");
+        let one = app.thread().expect("a thread is open").clone();
+        for number in 0..300 {
+            let id = ThreadId::new();
+            app.state
+                .threads
+                .insert(id, Thread { id, title: format!("Faden {number}"), pinned: false, ..one.clone() });
+        }
+    });
+    window.settle();
+    let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused && !it.exiting);
+    let list = window.rect("list", |it| it.path.ends_with("/column/full/projects"));
+    // Rows out of sight are not built.
+    let laid = window
+        .rt
+        .elements()
+        .iter()
+        .filter(|it| it.text.as_deref().is_some_and(|it| it.starts_with("Faden ")))
+        .count();
+    assert!(laid < 100, "{laid}");
+    let open = window.rt.state.thread().expect("a thread is open").id;
+    for _ in 0..40 {
+        window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        window.frame();
+        if focused(&window).is_some_and(|it| it.path.ends_with(&open.to_string())) {
+            break;
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..400 {
+        window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        window.frame();
+        let at = focused(&window).expect("a row has the keyboard");
+        // The row the keyboard is on is in sight, however far down it is.
+        let [_, y, _, h] = at.rect;
+        assert!(
+            y >= list[1] - 0.5 && y + h <= list[1] + list[3] + 0.5,
+            "step {step}: {:?} outside {list:?}",
+            at.rect
+        );
+        if !seen.insert(at.path.clone()) {
+            break;
+        }
+    }
+    // It went through every thread of the project, those that were out of sight too.
+    assert!(seen.len() > 300, "{}", seen.len());
+}
+
+#[test]
 fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
     let mut window = Window::new(|app| *app = scene("windows"));
     window.settle();
@@ -1203,7 +1288,7 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
         focused(window).expect("something has the keyboard")
     };
     let open = window.rt.state.thread().expect("a thread is open").id;
-    // Tab comes to the list once, at the thread that is open, after the filter that lies in it.
+    // Tab comes to the list once, at the thread that is open.
     let mut stops = Vec::new();
     for _ in 0..40 {
         let at = press(&mut window, Key::Tab);
@@ -1213,16 +1298,15 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
             break;
         }
     }
-    assert_eq!(stops.len(), 2, "{stops:?}");
-    assert!(stops[0].ends_with("/filter-trigger/#0"), "{stops:?}");
-    assert!(stops[1].ends_with(&open.to_string()), "{stops:?}");
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert!(stops[0].ends_with(&open.to_string()), "{stops:?}");
 
     // Back in it, the arrows go from row to row and open nothing.
     window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
     window.frame();
-    assert_eq!(focused(&window).as_ref(), Some(&stops[1]));
+    assert_eq!(focused(&window).as_ref(), Some(&stops[0]));
     let below = press(&mut window, Key::Down);
-    assert!(below.contains("/column/full/projects/") && below != stops[1], "{below}");
+    assert!(below.contains("/column/full/projects/") && below != stops[0], "{below}");
     assert_eq!(window.rt.state.thread().map(|it| it.id), Some(open));
 
     // The key for a menu opens the one of the row the keyboard is on.
@@ -1308,6 +1392,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
     let mut app = scene("new");
     let thread = *app.state.threads.keys().next().unwrap();
     let turn = |state| Turn {
+        at: None,
         id: TurnId::new(),
         thread,
         state,
@@ -1356,6 +1441,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
     assert!(shelf(&app) == Shelf::Active);
     app.now = now;
     let turn = Turn {
+        at: None,
         id: TurnId::new(),
         thread: id,
         state: TurnState::Running,
@@ -1402,7 +1488,7 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
             app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
         });
         let id = window.rt.state.open.unwrap();
-        let more = format!("/{id}/text/top/state/actions/more");
+        let more = format!("/{id}/actions/buttons/more");
 
         window.click(&more);
         window.rt.settle_all();
@@ -1500,7 +1586,7 @@ fn settling_moves_on_and_can_be_undone() {
 
 #[test]
 fn a_long_shelf_shows_its_newest_first() {
-    let mut window = Window::new(|app| {
+    let mut window = Window::sized((1280.0, 1400.0), |app| {
         *app = scene("new");
         let mut settled =
             app.state.threads.values().find(|it| it.state == ThreadState::Settled).unwrap().clone();
@@ -1638,27 +1724,31 @@ fn listed_before(window: &Window, project: ProjectId) -> usize {
 fn model_and_effort_are_chosen_with_the_keyboard() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.click("/picker-trigger");
-    window.rt.settle_all();
-    window.frame();
+    window.settle();
     window.press(Key::Down);
     window.press(Key::Enter);
     assert!(window.rt.state.picker.is_none());
     assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
 
-    // The effort has a menu of its own.
+    // The efforts are in the same window, beside the models.
     window.settle();
-    window.click("/efforts-trigger");
+    window.click("/picker-trigger");
     window.settle();
-    window.click("/effort-medium");
+    window.press(Key::Right);
+    for _ in 0..3 {
+        window.press(Key::Down);
+    }
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("high"));
+    window.press(Key::Up);
+    window.press(Key::Enter);
     window.settle();
     assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
-    assert!(!window.rt.state.efforts.is_open());
+    assert!(window.rt.state.picker.is_none());
+    assert!(window.shows(texts().effort_medium));
 
-    window.rt.settle_all();
-    window.frame();
+    // A search goes through every agent.
     window.click("/picker-trigger");
-    window.rt.settle_all();
-    window.frame();
+    window.settle();
     window.press(Key::Text("pickle".into()));
     window.press(Key::Enter);
     let app = &window.rt.state;
@@ -1666,8 +1756,68 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     // This agent has no efforts, so the one chosen before is gone.
     assert_eq!(app.setup().effort, None);
     assert!(app.picker.is_none());
+    window.click("/picker-trigger");
     window.settle();
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/efforts-trigger")));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/effort-list")));
+}
+
+#[test]
+fn models_are_found_by_agent_star_and_number() {
+    let mut window = Window::new(|app| {
+        *app = scene("picker");
+        app.hidden.insert(("codex".into(), "gpt-6.2 sol".into()));
+    });
+    window.settle();
+    assert!(window.shows("Haiku 5.5") && !window.shows("GPT-6.3 Astra"));
+    window.click("/rail/at-starred");
+    window.settle();
+    assert!(window.shows(texts().none_starred));
+
+    // What the user left out comes back on request.
+    window.click("/rail/at-codex");
+    window.settle();
+    assert!(window.shows("GPT-6.3 Astra") && !window.shows("GPT-6.2 Sol"));
+    window.click("/model-list/more");
+    window.settle();
+    assert!(window.shows("GPT-6.2 Sol"));
+
+    // Looking around changes nothing. A model does, and the window stays for its effort.
+    assert_eq!(window.rt.state.account().unwrap().id, "claude");
+    window.click("/model-0/marks/star");
+    window.settle();
+    window.click("/rail/at-starred");
+    window.settle();
+    assert!(window.shows("GPT-6.3 Astra") && !window.shows("GPT-6.2 Sol"));
+    window.click("/model-0/name");
+    window.settle();
+    assert_eq!(window.rt.state.account().unwrap().id, "codex");
+    assert!(window.rt.state.picker.is_some());
+    window.click("/effort-list/effort-low");
+    window.settle();
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("low"));
+
+    // Tab goes on to the next agent, and a number takes the model in that line.
+    window.press(Key::Tab);
+    window.settle();
+    assert!(window.shows("Opus 5.5"));
+    let mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
+    window.rt.key(KeyEvent { key: Key::Text("2".into()), mods });
+    window.settle();
+    assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
+}
+
+#[test]
+fn a_thread_stays_with_its_agent() {
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        app.pick(&mut rune::Tx::default());
+    });
+    window.settle();
+    let place = window.rt.state.picker.as_ref().map(|it| it.place().clone());
+    window.click("/rail/at-codex");
+    window.settle();
+    assert_eq!(window.rt.state.picker.as_ref().map(|it| it.place().clone()), place);
+    assert!(!window.shows("GPT-6.3 Astra"));
 }
 
 #[test]
@@ -1779,11 +1929,11 @@ fn several_models_get_the_same_task() {
         window.click("/picker-trigger");
         window.settle();
         assert!(!window.rt.state.apart);
-        window.click("/model-1/also");
+        window.click("/model-1/marks/also");
         window.settle();
-        window.click("/model-2/also");
+        window.click("/model-2/marks/also");
         window.settle();
-        window.click("/model-1/also");
+        window.click("/model-1/marks/also");
         window.settle();
         assert!(window.rt.state.apart && window.rt.state.others().len() == 1);
         window.press(Key::Escape);
@@ -2254,7 +2404,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.thread().is_some_and(|it| it.kept.len() == 1));
         window.click("/keep");
         window.until(|app| app.thread().is_some_and(|it| it.kept.is_empty()));
-        window.click("/go-back");
+        window.click("/rewind");
+        window.until(|app| app.rewound().is_some());
+        window.settle();
+        window.click("/rewound/files");
         window.until(|app| app.going_back.is_some());
         assert!(window.shows("idea") && tree.join("idea").exists());
         window.click("/buttons/act");
@@ -2418,14 +2571,17 @@ fn a_narrow_chat_drops_words_before_buttons() {
         window.frame();
         let [x, _, send, _] = window.rect("send", |it| it.path.ends_with("/controls/send"));
         assert!(x + send <= width, "{width}: sending has its place");
-        let button = window.rect("mode", |it| it.path.ends_with("/modes-trigger"));
-        assert!(button[0] + button[2] <= x, "{width}: nothing overlaps");
+        let model = window.rect("model", |it| it.path.ends_with("/picker-trigger"));
+        assert!(model[0] + model[2] <= x, "{width}: nothing overlaps");
+        let [from, to] =
+            ["/around/where", "/around/how"].map(|end| window.rect(end, |it| it.path.ends_with(end)));
+        assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
-        (has("/header/place"), has("/modes-trigger/#0/word"), has("/efforts-trigger/#0/word"))
+        (has("/header/place"), has("/modes-trigger/#0/word"), has("/picker-trigger/#0/effort"))
     };
-    assert_eq!(shown(1000.0), (true, false, true));
-    assert_eq!(shown(760.0), (true, false, true));
+    assert_eq!(shown(1000.0), (true, true, true));
+    assert_eq!(shown(760.0), (true, true, true));
     assert_eq!(shown(680.0), (true, false, false));
 }
 
@@ -2527,18 +2683,21 @@ fn settings_take_effect_at_once_and_are_kept() {
 }
 
 #[test]
-fn the_composer_is_one_line_until_something_is_written() {
+fn the_composer_keeps_its_height_until_more_is_written() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer/box"));
     let [_, top, _, height] = box_of(&window);
-    assert!((46.0..=52.0).contains(&height), "{height}");
     window.click("/line/text/input");
     for word in ["Und", " weiter"] {
         window.press(Key::Text(word.into()));
         window.settle();
     }
-    // The text stays focused while the rest moves below it.
     assert_eq!(window.rt.state.draft().text, "Und weiter");
+    assert_eq!(box_of(&window)[3], height);
+    window.rt.state.draft_mut().replace_text("one\ntwo\nthree\nfour".to_owned());
+    window.press(Key::Text("!".into()));
+    window.settle();
+    // It grows upwards. The line below it stays.
     let [_, now, _, taller] = box_of(&window);
     assert!(taller > height && now < top && (now + taller - top - height).abs() < 1.0);
 }
@@ -2558,7 +2717,7 @@ fn a_thread_that_is_started_or_chosen_by_key_is_written_in_at_once() {
     window.command('1');
     assert!(window.rt.state.open.is_some() && writes(&mut window, "first"), "after its number");
     // A click on the button for a new one does the same.
-    window.click("/top/new");
+    window.click("/tools/new");
     assert!(writes(&mut window, "again"), "after the button");
 }
 
@@ -2608,10 +2767,12 @@ fn a_project_has_a_page_with_its_threads_and_actions() {
     window.settle();
     assert_eq!(window.rt.state.open, Some(thread.id));
 
-    // A click on another project opens its page, the arrow only folds it.
-    window.click(&format!("/{other}/heading/mark/fold"));
+    // A click on the heading of another project only folds it, its button opens the page.
+    window.click(&format!("/{other}/heading"));
     assert!(window.rt.state.list.closed.contains(&other) && window.rt.state.open.is_some());
     window.click(&format!("/{other}/heading"));
+    assert!(!window.rt.state.list.closed.contains(&other));
+    window.click(&format!("/{other}/heading/new"));
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(other));
     let listed = |id: ThreadId| {
@@ -2681,7 +2842,7 @@ fn older_turns_open_to_show_what_was_done() {
 }
 
 #[test]
-fn threads_take_one_line_and_open_with_their_number() {
+fn threads_have_a_second_line_and_open_with_their_number() {
     let mut window = Window::sized((1280.0, 1500.0), |app| *app = scene("permission"));
     let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();
     let height =
@@ -2689,7 +2850,12 @@ fn threads_take_one_line_and_open_with_their_number() {
     let has = |window: &Window, path: String| {
         window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&path))
     };
+    assert_eq!(height(&window, listed[0]), 50.0);
+    assert!(window.shows("ui/sidebar"));
+    window.rt.update(|app, _| app.settings.below = Below::Nothing);
+    window.settle();
     assert_eq!(height(&window, listed[0]), 30.0);
+    assert!(!window.shows("ui/sidebar"));
     let asking = window.rt.state.open.unwrap();
     assert!(has(&window, format!("/{asking}/text/top/state/symbol/glyph")));
     let unread = titled(&window.rt.state, "Seitenleiste").id;
@@ -2715,7 +2881,27 @@ fn threads_take_one_line_and_open_with_their_number() {
     window.press(Key::Escape);
     window.settle();
     assert_eq!(height(&window, listed[0]), 50.0);
-    assert!(window.shows("ui/sidebar"));
+}
+
+#[test]
+fn a_thread_under_the_pointer_shows_its_card() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    window.settle();
+    let id = titled(&window.rt.state, "Seitenleiste").id;
+    let card = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("thread-card"))
+    };
+    assert!(!card(&window));
+    let [x, y, width, height] = window.rect("thread", |it| it.path.ends_with(&format!("/{id}")));
+    window.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+    window.until(|app| app.list.pointed == Some(id));
+    window.frame();
+    assert!(card(&window));
+    // A menu has the place for itself.
+    let at = rune::PointerPress { x, y };
+    window.rt.update(|app, _| app.list.menu = Some((id, at)));
+    window.frame();
+    assert!(!card(&window));
 }
 
 #[test]
@@ -2840,7 +3026,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
-    let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
+    let column = wide.rect("the column", |it| it.path.ends_with("/info-side/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
     assert!(wide.shows("123k") && wide.shows("200k"));
@@ -2851,7 +3037,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/lines/where/changes");
+    wide.click("/git/changes");
     wide.settle();
     assert!(wide.rt.state.reviewing && !wide.shows("2/4"));
 
@@ -2920,6 +3106,123 @@ fn a_terminal_runs_beside_the_chat() {
         assert!(window.rt.state.tab == Tab::Changes && window.rt.state.reviewing);
         assert_eq!(window.rt.state.problem, None);
     });
+}
+
+/// Two daemons, as if the second one was on another computer.
+#[test]
+fn a_project_on_another_computer_works_in_the_same_window() {
+    with_daemon(|here| {
+        with_daemon(|there| {
+            let (folder, texts) = (tempfile::tempdir().unwrap(), texts());
+            std::fs::create_dir(folder.path().join("api")).unwrap();
+            let mut window = Window::connected(here);
+            let route = Route::from(there);
+            window.rt.update(|app, _| app.join_by("server", route.clone()));
+            window.until(|app| app.others.all.iter().all(|it| !it.accounts.is_empty()));
+
+            // Its folders are looked through in the window, because the system's dialog only knows this computer.
+            let root = folder.path().to_string_lossy().into_owned();
+            window.rt.update(|app, _| app.browse("server".into(), root.clone()));
+            let seen = |app: &App, name: &str| {
+                let folder = app.others.browsing.as_ref().and_then(|it| it.folder.as_ref()?.as_ref().ok());
+                folder.is_some_and(|it| it.path.ends_with(name))
+            };
+            let name = folder.path().file_name().unwrap().to_string_lossy().into_owned();
+            window.until(|app| seen(app, &name));
+            window.settle();
+            window.click("/folders/folder-0");
+            window.until(|app| seen(app, "api"));
+            window.settle();
+            window.click("/buttons/act");
+            window.until(|app| app.untrusted().is_some());
+            window.click("/trust-yes");
+            window.until(|app| app.project().is_some() && app.untrusted().is_none());
+            window.send("say done");
+            window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
+            let app = &window.rt.state;
+            let thread = app.open.unwrap();
+            assert_eq!(app.machine_of(Thing::Thread(thread)), Some("server"));
+            assert!(window.shows("server"));
+            assert!(app.state.projects.values().all(|it| it.name == "api"));
+            assert_eq!(app.problem, None);
+
+            // A terminal opens there, and files are read there.
+            window.command('j');
+            window.until(|app| app.shown_terminal().is_some());
+            let terminal = window.rt.state.shown_terminal().unwrap().id;
+            assert_eq!(window.rt.state.machine_of(Thing::Terminal(terminal)), Some("server"));
+
+            // The daemon of this computer knows nothing of it. What it says leaves the rest as it is.
+            let alone = Window::connected(here);
+            assert!(alone.rt.state.state.threads.is_empty() && alone.rt.state.state.projects.is_empty());
+            window.rt.update(|app, _| app.take_over(None, Overview::default()));
+            assert!(window.rt.state.state.threads.contains_key(&thread));
+
+            // Without the computer its things are gone from the window, and only from there.
+            window.rt.update(|app, _| app.page = Some(Page::Environments));
+            window.settle();
+            window.click("/machine-0/line/remove");
+            window.settle();
+            assert!(window.shows(texts.remove_machine_why));
+            window.click("/buttons/act");
+            window.until(|app| app.others.all.is_empty());
+            let app = &window.rt.state;
+            assert!(
+                app.state.threads.is_empty() && app.state.projects.is_empty() && app.terminals.is_empty()
+            );
+            assert!(app.open.is_none());
+            let kept = Window::connected(there);
+            assert!(kept.rt.state.state.threads.contains_key(&thread));
+        });
+    });
+}
+
+#[test]
+fn another_computer_is_added_step_by_step() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("machine-address"));
+    let host = Host::parse("anna@server").unwrap();
+    window.settle();
+    assert!(window.shows(texts.machine_address_wrong));
+    let found = |daemon: Option<&str>| Found { daemon: daemon.map(Into::into), ..Found::default() };
+    let hear = |window: &mut Window, news: News| {
+        window.rt.update(|app, _| app.hear(news));
+        window.settle();
+    };
+    // A key that changed is never passed over, and one that is not known is only confirmed by the user.
+    hear(&mut window, News::Looked(host.clone(), Err(Trouble::Changed)));
+    assert!(window.shows(texts.machine_key_changed) && !window.shows(texts.machine_trust));
+    let keys = Keys { lines: String::new(), prints: vec!["SHA256:abc (ED25519)".into()] };
+    hear(&mut window, News::Keys(host.clone(), Ok(keys)));
+    assert!(window.shows("SHA256:abc (ED25519)") && window.shows(texts.machine_trust));
+    hear(&mut window, News::Looked(host.clone(), Ok(found(None))));
+    assert!(window.shows(texts.machine_by_hand) && window.rt.state.others.all.is_empty());
+    // What is said about another address is too late.
+    hear(&mut window, News::Looked(Host::parse("other").unwrap(), Ok(found(Some("1.0.0")))));
+    assert!(window.rt.state.others.all.is_empty());
+    hear(&mut window, News::Looked(host, Ok(found(Some("1.0.0")))));
+    assert!(window.rt.state.others.joining.is_none());
+    assert_eq!(&*window.rt.state.others.all[0].address, "anna@server");
+}
+
+#[test]
+fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
+    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/place/open"));
+    let mut window = Window::new(|app| {
+        *app = scene("elsewhere");
+        app.open = app.state.threads.values().find(|it| it.workdir.starts_with("/srv")).map(|it| it.id);
+        app.info = true;
+    });
+    window.settle();
+    assert!(window.rt.state.elsewhere().is_some() && !there(&window));
+    window.rt.update(|app, _| app.attach_files(&["notes.txt".into()]));
+    let problem = window.rt.state.problem.take();
+    assert_eq!(problem.and_then(|it| it.reason), Some(Reason::OtherMachine));
+    window.rt.update(|app, _| {
+        app.open = app.state.threads.keys().copied().find(|it| app.machine_of(Thing::Thread(*it)).is_none())
+    });
+    window.settle();
+    assert!(window.rt.state.elsewhere().is_none() && there(&window));
 }
 
 #[test]
@@ -3203,7 +3506,9 @@ fn the_last_answer_can_be_copied() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.rt.use_clipboard(&clipboard);
     window.settle();
-    window.click("/copy");
+    window.click("/#0/copy");
+    assert!(clipboard.text().unwrap().starts_with("Der Logger verliert"));
+    window.click("/#1/copy");
     assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
 }
 
@@ -3221,8 +3526,9 @@ fn nothing_lies_under_the_buttons_of_a_window_on_windows() {
             .filter(|it| width > 2.0 * size::PANE_MIN || !it.path.contains("/split-first/"))
             .filter(|it| it.focusable || it.text.is_some())
             .filter(|it| {
-                let [x, y, wide, _] = it.rect;
-                x + wide > width - demo::BUTTONS && y < size::HEADER / 2.0
+                // What is scrolled out of sight lies under nothing.
+                let [x, y, wide, _] = it.visible;
+                wide > 0.5 && x + wide > width - demo::BUTTONS && y < size::HEADER / 2.0
             })
             .map(|it| (&it.path, it.rect))
             .collect();
@@ -3400,7 +3706,8 @@ fn the_keyboard_gets_out_of_the_text_of_a_file() {
 
 #[test]
 fn the_chat_and_the_changes_lead_to_a_file() {
-    let mut window = Window::new(|app| *app = scene("steps"));
+    // Everything fits, so nothing is scrolled away.
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("steps"));
     window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
@@ -3497,7 +3804,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         say(&mut window, "say something else");
         assert_ne!(window.rt.state.open, Some(first));
 
-        window.click("/top/find");
+        window.click("/search/text/sidebar-search");
         window.settle();
         window.press(Key::Text("needle".into()));
         let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");
@@ -4019,6 +4326,9 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         let (first, turn) = (window.rt.state.open.unwrap(), window.rt.state.chat.items()[0].turn);
         std::fs::write(&idea, "two").unwrap();
 
+        // An agent that can only go on from the end gets the files and the message, and a new conversation.
+        window.until(|app| !app.accounts.is_empty());
+        window.rt.update(|app, _| app.accounts.iter_mut().for_each(|it| it.capabilities.fork = false));
         // Nothing is brought back here.
         window.until(App::can_branch_off);
         assert!(!window.rt.state.can_restore());
@@ -4119,7 +4429,7 @@ fn a_thread_is_marked_as_unread_and_copied() {
             app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
         });
         let id = window.rt.state.open.unwrap();
-        let more = format!("/{id}/text/top/state/actions/more");
+        let more = format!("/{id}/actions/buttons/more");
         window.settle();
         window.click(&more);
         window.settle();
@@ -4670,4 +4980,495 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
         .update(|app, _| app.spending.known.as_mut().unwrap().1.iter_mut().for_each(|it| it.limits.clear()));
     window.settle();
     assert!(window.shows(texts.limits_unknown) && !window.shows(texts.limit_five_hours));
+}
+
+#[test]
+fn everything_to_press_is_big_enough_to_hit() {
+    use rune::A11yAuditRule::SmallTarget;
+    // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
+    // A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
+    // from the kit at a fixed height.
+    let spared = ["plus", "discard-section", "hue"];
+    let mut found = Vec::new();
+    for (name, _) in demo::SCENES {
+        let mut window = Window::new(|app| *app = scene(name));
+        for _ in 0..6 {
+            window.frame();
+        }
+        let small = window.rt.a11y_audit_with(&rune::A11yAuditOptions::new()).into_iter();
+        for it in small.filter(|it| {
+            it.rule == SmallTarget && !it.role.contains("input") && !it.role.contains("combo-box")
+        }) {
+            let key = it.key.as_deref().unwrap_or("-");
+            if !spared.contains(&key) {
+                found.push(format!("{name}: {} {key} {}", it.role, it.detail));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("pull-request"));
+    window.frame();
+    let pull =
+        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/around/how/pull"));
+    let label = pull(&window).and_then(|it| it.label).expect("the pull request is below the composer");
+    let said =
+        format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
+    assert!(label.ends_with(&said), "{label}");
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/around/how/pull/checks")));
+    // What is said about another thread, and what was said once another one is open, is not shown.
+    let open = window.rt.state.open.unwrap();
+    let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();
+    let merged = window.rt.state.pull.clone().map(|(_, it)| Pull { state: PullState::Merged, ..it });
+    window.rt.update(|app, _| app.pulled(other, merged.clone(), false));
+    window.frame();
+    assert!(pull(&window).and_then(|it| it.label).is_some_and(|it| it.contains(texts.pull_open)));
+    window.rt.update(|app, _| app.open(other));
+    window.frame();
+    assert!(pull(&window).is_none());
+    // Without one there is nothing.
+    window.rt.update(|app, _| app.pulled(other, None, false));
+    window.frame();
+    assert!(pull(&window).is_none());
+}
+
+#[test]
+fn the_palette_opens_the_pull_request_only_where_there_is_one() {
+    for (name, offered) in [("pull-request", true), ("windows", false)] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.frame();
+        window.command('k');
+        window.rt.settle_all();
+        window.frame();
+        window.press(Key::Text("pull request".into()));
+        window.frame();
+        let open_pull = texts().open_pull;
+        let found = window.rt.elements().iter().any(|it| it.text.as_deref() == Some(open_pull));
+        assert_eq!(found, offered, "{name}");
+    }
+}
+
+#[test]
+fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
+    let mut window = Window::sized((1400.0, 1300.0), |app| {
+        *app = scene("context");
+        app.toggle_context();
+        app.inspected.open = None;
+    });
+    assert!(!window.rt.state.reviewing);
+    window.click("header/context");
+    assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
+    assert!(window.shows(texts().outside_conversation));
+    assert!(!window.shows("release-notes"));
+
+    // A part lists what it is made of, and pressed again it does not.
+    window.click("lines/Skills");
+    assert!(window.shows("release-notes"));
+    window.click("lines/Skills");
+    assert!(!window.shows("release-notes"));
+
+    // What was read leads to where it was read, even in a turn that is folded up.
+    window.settle();
+    window.click("lines/Files");
+    window.settle();
+    assert_eq!(window.rt.state.inspected.open, Some(Part::Files));
+    let read = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.title == "crates/core/src/decide.rs");
+    let item = window.rt.state.chat.items().iter().find(read).unwrap().id.to_string();
+    let in_chat = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains(&item));
+    assert!(!in_chat(&window));
+    window.click("lines/piece-0");
+    window.settle();
+    assert!(in_chat(&window));
+
+    // The same for one of several steps that are folded into one line.
+    let ran = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.title == "cargo clippy");
+    let step = format!("in-{}", window.rt.state.chat.items().iter().find(ran).unwrap().id);
+    window.click("lines/Commands");
+    window.settle();
+    window.click_text("cargo clippy");
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains(&step)));
+
+    // Whoever looks at it in one thread sees it in the next one too.
+    let app = &mut window.rt.state;
+    let other = app.state.threads.keys().copied().find(|it| Some(*it) != app.open).unwrap();
+    app.open(other);
+    assert_eq!(app.tab, Tab::Context);
+    assert_eq!(app.inspected.open, None);
+    window.click("header/context");
+}
+
+#[test]
+fn a_finished_turn_lists_what_it_changed_and_leads_there() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("changed-files"));
+    window.settle();
+    assert!(window.shows(&(texts.files_changed)(6)));
+    assert!(window.shows("plan.md") && !window.shows("speed.rs"));
+    window.click("/lines/more");
+    window.settle();
+    assert!(window.shows("speed.rs"));
+    window.click("header/view");
+    let app = &mut window.rt.state;
+    assert!(app.reviewing && app.tab == Tab::Changes);
+    assert_eq!(app.review.source(), &Source::LastTurn);
+    // One file is shown among all that the thread changed.
+    app.toggle_review();
+    window.settle();
+    window.click("/lines/file-0");
+    assert!(window.rt.state.reviewing);
+    assert_eq!(window.rt.state.review.source(), &Source::Thread);
+}
+
+#[test]
+fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
+    let texts = texts();
+    let open = |editor| {
+        let mut window = Window::sized((1440.0, 900.0), |app| {
+            *app = scene("info");
+            app.state.turns.clear();
+            app.settings.editor = editor;
+        });
+        window.settle();
+        window
+    };
+    // The editor that was taken last. One that is gone leaves the first that is installed.
+    for (last, shown) in
+        [(None, "Zed"), (Some(EditorKind::Code), "Visual Studio Code"), (Some(EditorKind::Sublime), "Zed")]
+    {
+        assert!(open(last).shows(&texts.open_with.replace("{}", shown)));
+    }
+
+    let mut window = open(None);
+    assert!(window.shows("#42") && window.shows("Show the pull request"));
+    window.click("/git/commit");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.reviewing && app.tab == Tab::Changes);
+    assert!(app.leaving.as_ref().is_some_and(|it| it.message.is_some()));
+}
+
+#[test]
+fn files_are_named_in_a_message() {
+    let mut window = Window::new(|app| *app = scene("mention"));
+    window.settle();
+    let offered = |window: &Window| {
+        let line = |it: &&ElementInfo| it.role == "option" && it.path.contains("/mentions/");
+        window.rt.elements().iter().filter(line).filter_map(|it| it.label.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(offered(&window)[0], "docs/log.md");
+    assert_eq!(offered(&window).len(), 4, "not the one outside of that folder");
+    window.click("/line/text/input");
+    window.rt.state.draft_mut().set_caret("Warum leert @log".len());
+    window.press(Key::Text("/w".into()));
+    window.settle();
+    assert_eq!(offered(&window), ["src/log/writer.rs"]);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.draft().text, "Warum leert @src/log/writer.rs ");
+    assert!(offered(&window).is_empty());
+
+    // Escape leaves the word as it is, and the next sign offers files again.
+    window.press(Key::Text("@".into()));
+    window.settle();
+    assert_eq!(offered(&window).len(), 5);
+    window.press(Key::Down);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(offered(&window).is_empty());
+    for typed in [" ", "@", "main"] {
+        window.press(Key::Text(typed.into()));
+    }
+    window.settle();
+    window.click("/mentions/lines/mention-0");
+    assert!(window.rt.state.draft().text.ends_with(" @src/main.rs "));
+}
+
+/// All the agent said in the open thread. The scripted one also reads out what the app tells it.
+fn answers(app: &App) -> Vec<String> {
+    let said = app.chat.items().iter().filter_map(|it| match &it.kind {
+        ItemKind::Text { text } => Some(text.clone()),
+        _ => None,
+    });
+    said.collect()
+}
+
+#[test]
+fn a_conversation_goes_back_to_a_message_and_forks_there() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.until(|app| !app.accounts.is_empty());
+        window.rt.update(|app, _| app.free = true);
+        for text in ["say first answer", "say second answer"] {
+            window.send(text);
+            window
+                .until(|app| app.open.is_some() && app.chat.answer().as_deref() == text.strip_prefix("say "));
+        }
+        window.settle();
+        let reads = |window: &Window, words: &str| {
+            let said = |it: &ElementInfo| it.text.as_deref().is_some_and(|it| it.contains(words));
+            window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/transcript/") && said(it))
+        };
+        let first = window.rt.state.open.unwrap();
+        let said = window.rt.state.chat.items();
+        let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
+        let icon = |key: &str| format!("/{}/#0/{key}", last.id);
+
+        // What is taken back leaves the chat, and its words are there to be changed.
+        window.click(&icon("rewind"));
+        window.until(|app| app.rewound() == Some(last.turn));
+        window.settle();
+        assert!(reads(&window, "first answer") && !reads(&window, "second answer"));
+        assert_eq!(window.rt.state.draft().text, "say second answer");
+        assert!(window.shows(&(texts().taken_back)(1)));
+        window.click("/rewound/bring-back");
+        window.until(|app| app.rewound().is_none());
+        window.settle();
+        assert!(reads(&window, "second answer") && window.rt.state.draft().text.is_empty());
+
+        // A message sent there takes the place of what was taken back.
+        window.click(&icon("rewind"));
+        window.until(|app| app.rewound().is_some());
+        window.rt.update(|app, _| *app.draft_mut() = TextEdit::new("from"));
+        window.rt.state.send();
+        window
+            .until(|app| !app.chat.working() && answers(app).iter().any(|it| it == "after say first answer"));
+        window.settle();
+        assert!(window.rt.state.rewound().is_none() && !reads(&window, "second answer"));
+
+        // Another thread goes on from the same place, and this one stays as it is.
+        let said = window.rt.state.chat.items();
+        let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
+        window.click(&format!("/{}/#0/fork", last.id));
+        window.until(|app| app.open != Some(first) && app.chat.answer().as_deref() == Some("first answer"));
+        assert_eq!(window.rt.state.draft().text, "from");
+        assert_eq!(window.rt.state.thread().unwrap().title, "say first answer (2)");
+        assert!(window.rt.state.state.threads.contains_key(&first) && window.rt.state.problem.is_none());
+    });
+}
+
+#[test]
+fn files_from_before_a_message_go_along_with_the_conversation() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let idea = folder.path().join("idea");
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        std::fs::write(&idea, "one").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some() && !app.accounts.is_empty());
+        for text in ["say done", "say again"] {
+            window.send(text);
+            window
+                .until(|app| app.open.is_some() && app.chat.answer().as_deref() == text.strip_prefix("say "));
+        }
+        let first = window.rt.state.open.unwrap();
+        let turn = *window.rt.state.chat.asked().last().unwrap();
+        std::fs::write(&idea, "two").unwrap();
+        window.until(App::can_branch_off);
+        window.rt.state.go_back(turn);
+        window.until(|app| app.open != Some(first) && app.chat.answer().as_deref() == Some("done"));
+        assert_eq!(window.rt.state.draft().text, "say again");
+        window.rt.state.send();
+        window.until(|app| !app.chat.working() && answers(app).iter().any(|it| it == "again"));
+        let thread = window.rt.state.thread().unwrap().clone();
+        assert_eq!(thread.origin, Some(Origin { thread: first, turn }));
+        assert_eq!(std::fs::read_to_string(Path::new(&thread.workdir).join("idea")).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&idea).unwrap(), "two");
+    });
+}
+
+#[test]
+fn what_ran_without_crucible_is_counted_once_it_is_allowed() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage-ask"));
+    window.settle();
+    assert!(window.shows(texts.elsewhere_ask) && window.shows(texts.elsewhere_detail));
+    let top = |window: &Window, name: &str| window.rect(name, |it| it.path.ends_with(name))[1];
+    assert!(top(&window, "/elsewhere") < top(&window, "/overview"), "a question comes first");
+    window.rect("allow", |it| it.path.ends_with("/of-claude/line/answer/allow"));
+
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage-elsewhere"));
+    window.settle();
+    assert!(window.shows(texts.elsewhere) && !window.shows(texts.elsewhere_ask));
+    assert!(top(&window, "/elsewhere") > top(&window, "/overview"));
+    window.rect("outside", |it| it.path.ends_with("/summary/beside/outside"));
+    // A folder without a project stands for itself, and one in a project counts for it.
+    assert!(window.shows("werkstatt") && window.shows("crucible"));
+    for (cause, shown) in [(Cause::Model, "Opus 5.5"), (Cause::Thread, texts.elsewhere)] {
+        window.rt.update(|app, _| app.spending.cause = cause);
+        window.settle();
+        let rows = window.rt.elements();
+        let mut rows = rows.iter().filter(|it| it.path.contains("/causes/rows/cause-"));
+        assert!(rows.any(|it| it.text.as_deref() == Some(shown)), "{shown}");
+    }
+}
+
+/// The scripted agent with records of its own.
+struct Recorded(PathBuf);
+
+impl Provider for Recorded {
+    fn account(&self) -> crucible_proto::Account {
+        Scripted.account()
+    }
+
+    fn history(&self) -> Option<crucible_agent::history::History> {
+        use crucible_agent::history::{Answer, Found, History, Reader, Tokens, key};
+        struct Lines;
+        impl Reader for Lines {
+            fn marks(&self) -> &'static [&'static str] {
+                &["answer"]
+            }
+
+            fn read(&mut self, line: &str, found: &mut Found) {
+                let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 60_000;
+                let tokens = Tokens { output: 70, ..Tokens::default() };
+                let (session, model) = ("s".into(), "claude-opus-5-5".into());
+                let (effort, folder) = (None, Some("/code/elsewhere".into()));
+                found.add(Answer {
+                    key: key(line),
+                    session,
+                    at,
+                    model,
+                    effort,
+                    folder,
+                    tokens,
+                    fast: false,
+                    cost: None,
+                    asked: 1,
+                });
+            }
+        }
+        Some(History { folders: vec![self.0.clone()], reader: || Box::new(Lines), price: |_| Some(2.0) })
+    }
+
+    fn open(
+        &self,
+        spec: &crucible_agent::SessionSpec,
+        events: crucible_agent::Events,
+    ) -> anyhow::Result<Box<dyn crucible_agent::Session>> {
+        Scripted.open(spec, events)
+    }
+}
+
+#[test]
+fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("records");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("one.jsonl"), "answer 1\nanswer 2\n").unwrap();
+    with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
+        let mut window = Window::connected(profile);
+        window.click("/rail/usage");
+        window.until(|app| !app.accounts.is_empty() && app.spending.elsewhere.is_some());
+        window.settle();
+        let uses = |app: &App| app.spending.elsewhere.as_ref().map_or(0, |it| it.uses.len());
+        assert_eq!(uses(&window.rt.state), 0, "nobody allowed it");
+        window.click("/of-scripted/line/answer/allow");
+        window.until(|app| uses(app) == 1);
+        window.settle();
+        assert!(window.shows(texts().elsewhere));
+        let sum = &window.rt.state.spending.elsewhere.as_ref().unwrap().uses[0];
+        assert_eq!((sum.turns, sum.output, sum.cost), (2, 140, Some(4.0)));
+        // It stands at the end now, below what is in sight.
+        window.rt.update(|_, tx| tx.scroll_into_view("of-scripted"));
+        window.settle();
+        window.click("/of-scripted/line/choice");
+        window.until(|app| uses(app) == 0);
+        let records = &window.rt.state.spending.elsewhere.as_ref().unwrap().records;
+        assert_eq!(records[0].allowed, Some(false));
+    });
+}
+
+#[test]
+fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
+    let texts = texts();
+    let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    let mut window = Window::new(|app| *app = scene("pull-next"));
+    window.settle();
+    assert!(window.shows(&(texts.without_pull)(1)));
+    window.click("/commit/status/pull");
+    window.settle();
+    let title = |app: &App| app.leaving.as_ref()?.pull.as_ref().map(|it| it.title.text.clone());
+    let only = window.rt.state.leaving.as_ref().unwrap().found.beyond[0].title.clone();
+    assert_eq!(title(&window.rt.state), Some(only), "a single commit says what it is about");
+    window.press(Key::Text("Fix: ".into()));
+    assert!(title(&window.rt.state).unwrap().contains("Fix: "), "the title has the keyboard");
+    window.click("/actions/cancel");
+    window.settle();
+    assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
+
+    // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
+    window.rt.update(|app, _| app.no_pull = None);
+    window.settle();
+    assert!(!has(&window, "/commit/status/pull"));
+    window.rt.update(|app, _| {
+        app.no_pull = app.open;
+        app.leaving.as_mut().unwrap().found.beyond[0].credits_agent = true;
+    });
+    window.settle();
+    assert!(!has(&window, "/commit/status/pull"));
+
+    // An open one is merged after a question, a draft is made ready first.
+    let mut window = Window::new(|app| *app = scene("pull-waiting"));
+    window.settle();
+    window.click("/commit/status/merge");
+    window.settle();
+    assert!(window.shows(&(texts.checks_failed)(1)) && window.shows(texts.merge_squash));
+    window.click_text(texts.merge_rebase);
+    window.settle();
+    assert_eq!(window.rt.state.leaving.as_ref().unwrap().merging, Some(Merging::Rebase));
+    let thread = window.rt.state.open.unwrap();
+    let (_, pull) = window.rt.state.pull.clone().unwrap();
+    let merged = Pull { state: PullState::Merged, ..pull.clone() };
+    window.rt.update(|app, _| app.acted_on_pull(thread, Ok(Some(merged.clone()))));
+    window.settle();
+    assert!(!has(&window, "/commit") && window.rt.state.leaving.as_ref().unwrap().merging.is_none());
+    let draft = Pull { state: PullState::Draft, ..pull };
+    window.rt.update(|app, _| app.pulled(thread, Some(draft.clone()), false));
+    window.settle();
+    assert!(window.shows(texts.pull_ready) && !has(&window, "/commit/status/merge"));
+}
+
+#[test]
+fn the_pull_requests_of_a_project_are_listed_on_its_page() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
+    window.settle();
+    assert!(window.shows("Keep what was typed") && window.shows(texts.review_approved));
+    assert!(window.shows(&texts.pull_conflicts.replace("{}", "main")));
+    let project = window.rt.state.project().unwrap();
+    window.click("/pull-42/line");
+    assert_eq!(window.rt.state.pulls.open, Some(42));
+    let detail = |body: &str| PullDetail { body: body.into(), ..PullDetail::default() };
+    window.rt.update(|app, _| app.pull_detail_known(project, 41, Ok(detail("about another one"))));
+    window.settle();
+    assert!(!window.shows("about another one"));
+    window.rt.update(|app, _| app.pull_detail_known(project, 42, Ok(detail("why it is so"))));
+    window.settle();
+    assert!(window.shows("why it is so"));
+    window.click("/pull-42/line");
+    window.settle();
+    assert!(!window.shows("why it is so"));
+    // An answer for the other kind does not end up in this one.
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows("Keep what was typed"));
+    let [x, y, width, height] = window.rect("the kinds", |it| it.path.ends_with("/controls/state"));
+    window.press_at(x + width * 0.75, y + height / 2.0);
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));
+
+    // One button leads there from a conversation.
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    window.click("/top/pulls");
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
+    window.rect("the list", |it| it.path.ends_with("/below/pulls"));
 }

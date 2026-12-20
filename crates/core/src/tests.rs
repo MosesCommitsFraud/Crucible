@@ -497,6 +497,24 @@ fn a_running_turn_says_how_full_the_context_is() {
 }
 
 #[test]
+fn what_the_agent_brings_along_stays_with_the_turn() {
+    use crucible_proto::{Share, ShareKind};
+    let mut world = World::new();
+    let setup = vec![Share { kind: ShareKind::Skills, tokens: 900, pieces: Vec::new() }];
+    let event = || ProviderEvent::Setup(setup.clone());
+    assert_eq!(world.report(event()), Decision::default(), "there is no turn yet");
+    world.send("go");
+    world.report(event());
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(Usage::default()) });
+    let known = |world: &World| world.state.turns[&world.thread].usage.clone().unwrap_or_default().setup;
+    assert_eq!(known(&world), setup);
+    assert_eq!(world.report(event()), Decision::default(), "nothing new");
+    // An answer that comes late belongs to the turn it was asked in.
+    world.report(ProviderEvent::Setup(Vec::new()));
+    assert!(known(&world).is_empty());
+}
+
+#[test]
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
     let mut tasks = vec![Background { id: "b1".into(), title: "npm run dev".into(), since: 0 }];
@@ -732,4 +750,139 @@ fn turns_in_the_same_folder_at_the_same_time_share_their_changes() {
     assert!(shared(&world, first) && shared(&world, second));
     world.send("three");
     assert!(!shared(&world, second) && shared(&world, first));
+}
+
+#[test]
+fn only_a_resting_thread_on_its_own_branch_is_settled_by_its_pull_request() {
+    let settles = |prepare: &dyn Fn(&mut World)| {
+        let mut world = World::new();
+        world.state.threads.get_mut(&world.thread).unwrap().branch = Some("work".into());
+        prepare(&mut world);
+        let found: Vec<_> = world.state.may_settle_by_pull().iter().map(|it| it.id).collect();
+        found == [world.thread]
+    };
+    assert!(settles(&|_| {}));
+    // Without a branch of its own there is no pull request that is only its own.
+    assert!(!settles(&|it| it.state.threads.get_mut(&it.thread).unwrap().branch = None));
+    assert!(!settles(&|it| drop(it.send("go on"))));
+    assert!(!settles(&|it| drop(it.run(Command::Pin { thread: it.thread, pinned: true }))));
+    let later = Some(SETTLED_AFTER);
+    assert!(!settles(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))));
+    assert!(!settles(&|it| drop(
+        it.run(Command::SetState { thread: it.thread, state: ThreadState::Archived })
+    )));
+    // Settling on their own is switched off.
+    assert!(!settles(&|it| it.state.terms.settle = 0));
+}
+
+/// A thread with a finished turn for each of these messages, and its conversation.
+fn talked(messages: &[&str]) -> (World, Conversation) {
+    let mut world = World::new();
+    let mut conversation = Conversation { seq: 0, turns: Vec::new(), items: Vec::new() };
+    let mut seq = 0;
+    for text in messages {
+        let at = (*text).to_owned();
+        let sent = world.send(text);
+        let opened = world.report(ProviderEvent::Session { native: "s".into() });
+        let reached = world.report(ProviderEvent::Reached { at });
+        let used = Usage { input: 7, ..Usage::default() };
+        let ended = world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(used) });
+        for event in [sent, opened, reached, ended].into_iter().flat_map(|it| it.events) {
+            seq += 1;
+            crate::fold(&mut conversation, &[(seq, event)], world.thread);
+        }
+    }
+    (world, conversation)
+}
+
+fn within(command: Command, conversation: &Conversation) -> Input {
+    Input::InConversation { command, conversation: conversation.clone(), workdir: None }
+}
+
+#[test]
+fn going_back_is_undone_or_cuts_with_the_next_message() {
+    let (mut world, mut conversation) = talked(&["one", "two", "three"]);
+    let thread = world.thread;
+    let second = conversation.turns[1].id;
+    let back = Command::GoBack { thread, turn: Some(second) };
+    world.input(within(back.clone(), &conversation)).unwrap();
+    assert_eq!(world.record().rewound.as_ref().map(|it| it.turn), Some(second));
+    world.run(Command::GoBack { thread, turn: None });
+    assert_eq!((&world.record().rewound, world.record().native.as_deref()), (&None, Some("s")));
+
+    world.input(within(back, &conversation)).unwrap();
+    let generation = world.record().generation;
+    let sent = world.send("other");
+    assert!(matches!(sent.effects[..], [Effect::Close { .. }, Effect::Deliver { .. }]));
+    let record = world.record();
+    assert_eq!(record.from, Some(Point { native: "s".into(), at: "one".into() }));
+    assert!(record.native.is_none() && record.rewound.is_none() && record.ahead);
+    assert!(record.generation > generation, "nothing of the old session counts any more");
+    let seq = conversation.seq;
+    let events: Vec<_> = (seq + 1..).zip(sent.events).collect();
+    crate::fold(&mut conversation, &events, thread);
+    let said = conversation.items.iter().filter_map(|it| match &it.kind {
+        ItemKind::User { text, .. } => Some(text.as_str()),
+        _ => None,
+    });
+    assert_eq!(said.collect::<Vec<_>>(), ["one", "other"]);
+    assert_eq!(conversation.turns.len(), 2);
+
+    world.report(ProviderEvent::Session { native: "t".into() });
+    world.report(ProviderEvent::Working);
+    assert_eq!((world.record().from.as_ref(), world.record().native.as_deref()), (None, Some("t")));
+    assert!(!world.record().ahead, "it was told");
+    // Not while the agent works.
+    let back = Command::GoBack { thread, turn: Some(conversation.turns[0].id) };
+    let failure = world.input(within(back, &conversation)).unwrap_err();
+    assert_eq!(failure.reason, Some(Reason::Running));
+}
+
+#[test]
+fn nobody_goes_back_to_where_the_agent_cannot_go_on() {
+    let (mut world, mut conversation) = talked(&["one", "two"]);
+    let thread = world.thread;
+    let back = |turn| Command::GoBack { thread, turn: Some(turn) };
+    let (first, second) = (conversation.turns[0].id, conversation.turns[1].id);
+    conversation.turns[0].at = None;
+    let failure = world.input(within(back(second), &conversation)).unwrap_err();
+    assert_eq!(failure.reason, Some(Reason::NoWayBack));
+    assert!(!crate::can_go_on(&conversation.turns, second) && crate::can_go_on(&conversation.turns, first));
+    // Before the first message there is nothing to go on from, and one that failed left nothing.
+    world.input(within(back(first), &conversation)).unwrap();
+    assert_eq!(world.record().rewound.as_ref().unwrap().to, None);
+    conversation.turns[0].state = TurnState::Failed;
+    world.input(within(back(second), &conversation)).unwrap();
+    assert!(world.input(within(back(TurnId::new()), &conversation)).is_err());
+}
+
+#[test]
+fn a_fork_says_the_same_and_costs_nothing() {
+    let (mut world, conversation) = talked(&["one", "two"]);
+    let thread = world.thread;
+    let fork = |before| Command::Fork { id: ThreadId::new(), thread, before, branch: None };
+    let whole = world.input(within(fork(None), &conversation)).unwrap();
+    let [Event::Thread(copy), rest @ ..] = &whole.events[..] else { panic!() };
+    assert_eq!((copy.title.as_str(), copy.ahead), ("one (2)", false));
+    assert_eq!(copy.from, Some(Point { native: "s".into(), at: "two".into() }));
+    let turns: Vec<_> =
+        rest.iter().filter_map(|it| if let Event::Turn(it) = it { Some(it) } else { None }).collect();
+    assert_eq!(turns.len(), 2);
+    assert!(turns.iter().all(|it| it.thread == copy.id && it.usage.as_ref().unwrap().input == 0));
+    assert!(conversation.turns.iter().all(|old| turns.iter().all(|new| new.id != old.id)));
+
+    let before = world.input(within(fork(Some(conversation.turns[1].id)), &conversation)).unwrap();
+    let Event::Thread(copy) = &before.events[0] else { panic!() };
+    assert!(copy.ahead && copy.from.as_ref().is_some_and(|it| it.at == "one"));
+    let first = world.input(within(fork(Some(conversation.turns[0].id)), &conversation)).unwrap();
+    assert!(matches!(&first.events[..], [Event::Thread(it)] if it.title.is_empty() && it.from.is_none()));
+
+    let (id, branch) = (ThreadId::new(), Some("apart".to_owned()));
+    let turn = conversation.turns[1].id;
+    let command = Command::Fork { id, thread, before: Some(turn), branch };
+    let apart = Input::InConversation { command, conversation, workdir: Some("/tree".into()) };
+    world.input(apart).unwrap();
+    let copy = &world.state.threads[&id];
+    assert_eq!((copy.workdir.as_str(), copy.origin), ("/tree", Some(Origin { thread, turn })));
+    assert!(!copy.ahead && copy.moved);
 }

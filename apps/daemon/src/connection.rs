@@ -10,7 +10,7 @@ use crucible_client::transport::Server;
 use crucible_proto::hello::TERMINALS;
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
-    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reason, Reply, ServerMessage, Terminal,
+    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Reason, Reply, ServerMessage, Terminal,
     TerminalData, TerminalPlace,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -20,6 +20,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::attachments::Attachments;
 use crate::clones::Clones;
 use crate::engine::{self, Engine, Subscription};
+use crate::folders;
 use crate::terminals::{Starts, Terminals, View};
 use crate::{clones, files, logfile, programs, said, tools};
 
@@ -51,7 +52,7 @@ pub struct Common {
 
 /// Everything about the connection happens in this one future: once it is gone, so is the connection.
 pub async fn serve(stream: Server, common: Common) -> Result<(), ConnectionError> {
-    let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
+    let hello = crate::hello();
     let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
@@ -163,6 +164,13 @@ async fn read(
                 );
                 continue;
             }
+            Call::ProjectFiles { project } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::list(engine.folder(TerminalPlace::Project { project }).await?).await
+                });
+                continue;
+            }
             Call::Search { thread, words } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {
@@ -182,6 +190,19 @@ async fn read(
             Call::Spent { since } => {
                 let database = profile.database();
                 later(message.id, &outgoing, async move { said::spent(database, since).await });
+                continue;
+            }
+            Call::SpentElsewhere { since } => {
+                let engine = engine.clone();
+                // The first time this reads a lot.
+                later(message.id, &outgoing, async move { engine.spent_elsewhere(since, None).await });
+                continue;
+            }
+            Call::CountElsewhere { account, allowed, since } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    engine.spent_elsewhere(since, Some((account, allowed))).await
+                });
                 continue;
             }
             Call::File { thread, path } => {
@@ -225,6 +246,29 @@ async fn read(
             Call::Push { thread } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.push(thread).await });
+                continue;
+            }
+            Call::OpenPull { thread, title, body, draft } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { engine.open_pull(thread, &title, &body, draft).await },
+                );
+                continue;
+            }
+            Call::ReadyPull { thread, number } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.ready_pull(thread, number).await });
+                continue;
+            }
+            Call::MergePull { thread, number, head, how } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { engine.merge_pull(thread, number, &head, how).await },
+                );
                 continue;
             }
             Call::Subscribe { after } => engine.subscribe(after).await.map(|(reply, stream)| {
@@ -277,6 +321,26 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.outgoing(thread).await }));
                 continue;
             }
+            Call::Pull { thread } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
+                continue;
+            }
+            Call::Pulls { project, ended } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.pulls(project, ended).await },
+                ));
+                continue;
+            }
+            Call::PullDetail { project, number } => {
+                let engine = engine.clone();
+                let look = async move { engine.pull_detail(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {
@@ -293,6 +357,16 @@ async fn read(
                 continue;
             }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
+            Call::Folder { path } => {
+                later(message.id, &outgoing, async move {
+                    let home = std::env::home_dir();
+                    let work = tokio::task::spawn_blocking(move || folders::look(&path, home.as_deref()));
+                    work.await
+                        .map_err(|it| Failure::new(FailureKind::Internal, it.to_string()))?
+                        .map(Reply::Folder)
+                });
+                continue;
+            }
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,

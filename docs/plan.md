@@ -649,7 +649,7 @@ Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Beda
 
 - Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.
 - Ansichten: Kosten, Tokens, Limits über 24 Stunden, 7, 30 und 90 Tage; nach Anbieter, Modell, Projekt, Thread, Rolle im Team und Rechner.
-- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Limits, Rollen und Rechner fehlen noch.
+- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Limits, Rollen und Rechner fehlen noch.
 - Kosten sind API-Gegenwerte und so beschriftet, nicht deine Abrechnung.
 - Limits nach den vom Konto gemeldeten Fenstern, etwa fünf Stunden oder eine Woche, mit Rücksetzung und Verbrauchstempo. Fehlende Angaben ergeben keine erfundene Restlaufzeit.
 - Lokale Modelle zählen Tokens und GPU-Zeit, Kosten 0.
@@ -1158,8 +1158,9 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 
 - **Leiste:** Die Projekte stehen in einer schmalen Leiste ganz links, die sich nicht aufklappen lässt. Oben das Zeichen, unten Nutzung, Umgebungen und Einstellungen. Die Wahl eines Projekts zeigt daneben seine Threads. Siehe [0005](entscheidungen/0005-projekt-leiste.md).
 - **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
+- **Anheften:** Ein Thread wird angeheftet, indem man ihn über alle anderen zieht, auch wenn nur ein Projekt zu sehen ist.
 - **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
-- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Projekt und Thread. Sie erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
+- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
 - **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md).
 
 **Nach dem Blood-Release**

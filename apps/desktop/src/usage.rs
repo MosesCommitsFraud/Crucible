@@ -581,7 +581,7 @@ fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
     match by {
         By::Account(id) => {
             let name = account(id).map_or(id.as_str(), |it| it.name.as_str());
-            (emblem::agent(&provider(id), look, 18.0), name.to_owned())
+            (emblem::agent_tile(&provider(id), look, 24.0), name.to_owned())
         }
         By::Model(id, model) => {
             let models = account(id).map(|it| it.models.as_slice()).unwrap_or_default();
@@ -591,7 +591,7 @@ fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
                 (None, Some(model)) => model.clone(),
                 (None, None) => texts.usual_model.to_owned(),
             };
-            (emblem::agent(&provider(id), look, 18.0), name)
+            (emblem::agent_tile(&provider(id), look, 24.0), name)
         }
         By::Project(id) => match project(*id) {
             Some(project) => (emblem(app, project, look, 18.0), project.name.clone()),

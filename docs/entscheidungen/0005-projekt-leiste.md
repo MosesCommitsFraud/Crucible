@@ -63,6 +63,7 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Was sich über dem Fenster öffnet, liegt höher als ein Knopf: Menüs und Auswahllisten mit einem langen Schatten und Licht auf der oberen Kante, Dialoge noch höher. Die Maße stehen an einer Stelle im Theme.
 - Jede Kachel der Leiste liegt als eigenes Ding auf ihr: Licht auf der oberen Kante und ein kurzer Schatten. Die gewählte hebt sich stärker ab.
 - Ein Suchfeld liegt in seiner Fläche statt auf ihr: der Schatten steht innen an der oberen Kante. Der gewählte Reiter der Seitenleiste steht auf seiner Zeile wie ein Knopf.
+- Wo eine Zeile von einem Anbieter handelt, steht sein Zeichen weiß auf einer Kachel in seiner Farbe, gezeichnet wie ein Knopf. In engen Zeilen wie der Modellwahl bleibt es das bloße Zeichen.
 - Was sich gerade nicht drücken lässt, liegt flach.
 - Knöpfe, die nur ein Zeichen tragen, bleiben ohne Fläche, bis man auf sie zeigt.
 - Flächen, auf denen Text steht, bleiben einfarbig. Das Eingabefeld bleibt ohne Schatten. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
@@ -80,6 +81,7 @@ Der Befund: Die Vorlage ist flacher, als sie wirkt. Fast jede Fläche ist die Sc
 | --- | --- |
 | Aufbau des Knopfs zum Senden | die eine Vorgabe für alles, was sich abhebt: Knöpfe, Hauptaktion, Senden, Schalter, Umschalter |
 | Kacheln mit Rand und Glanz | jede Kachel der Leiste, die gewählte stärker |
+| Anbieter auf einer Kachel in ihrer Farbe | Anbieter in den Einstellungen und in der Nutzung; wer keine eigene Farbe hat, steht auf Schiefer |
 | Suchfeld mit eigener Kante und Schatten | Suchfelder liegen in ihrer Fläche |
 | Schatten von Menü und Dialog in zwei Höhen | Menüs und Auswahllisten, darüber Dialoge |
 | Gruppen der Einstellungen als Karte mit Titel darüber | Gruppen mit Rand und weichem Schatten |

@@ -93,6 +93,8 @@ pub mod font {
 
     pub const UI: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
+    /// The name of a group in a list.
+    pub const HEADING: TextStyle = TextStyle::new(13.0, 600.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);

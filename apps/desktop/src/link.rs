@@ -6,10 +6,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
+use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said,
-    Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply,
+    Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
+    WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -43,6 +45,8 @@ pub enum News {
     Storage(Result<Measured, Failure>),
     /// What the turns used.
     Spent(Result<Spent, Failure>),
+    /// The daemon about itself, and the programs for source control.
+    Machine(Result<(Status, Vec<Installed>), Failure>),
     /// What was measured last, without asking for it now.
     LastStorage(Measured),
     /// A build folder is gone, or why it is not.
@@ -123,6 +127,7 @@ enum Wish {
     Storage,
     /// Since then.
     Spent(Time),
+    Machine,
     LastStorage,
     CleanStorage(String),
     /// With a program, one of the project's actions or an account that signs in.
@@ -272,6 +277,10 @@ impl Link {
 
     pub fn last_storage(&self) {
         self.wish(Wish::LastStorage);
+    }
+
+    pub fn machine(&self) {
+        self.wish(Wish::Machine);
     }
 
     pub fn spent(&self, since: Time) {
@@ -461,6 +470,24 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Storage(match client.call(Call::Storage).await {
                             Ok(Reply::Storage(found)) => Ok(found),
                             Ok(_) => Ok(Measured::default()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Machine) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let known = async {
+                            let Reply::Status(status) = client.call(Call::Status).await? else {
+                                return Ok(Err(Reason::Unknown.into()));
+                            };
+                            let Reply::Tools { tools } = client.call(Call::Tools).await? else {
+                                return Ok(Err(Reason::Unknown.into()));
+                            };
+                            Ok::<_, ClientError>(Ok((status, tools)))
+                        };
+                        report(News::Machine(match known.await {
+                            Ok(known) => known,
                             Err(error) => Err(error.into()),
                         }));
                     });

@@ -229,6 +229,15 @@ pub struct Terminal {
     pub code: Option<u32>,
 }
 
+/// A program of the system that Crucible works through, such as Git.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installed {
+    pub id: String,
+    /// `None` if it is not installed or does not answer.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
 /// Something that can run in a terminal instead of the user's own shell.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {

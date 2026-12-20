@@ -107,22 +107,38 @@ impl App {
 
 /// Which of them the user wants.
 pub fn page(app: &App, look: &Look) -> Vec<El> {
-    let (texts, now) = (look.texts, app.settings.notices);
+    let (texts, now, usual) = (look.texts, app.settings.notices, Wanted::default());
     let choices = [texts.off, texts.on];
     let rows = vec![
-        setting(look, "done", texts.notice_done, None, &choices, Some(now.done.into()), |app, choice, _| {
-            app.settings.notices.done = choice == 1;
-        }),
-        setting(look, "asks", texts.notices_ask, None, &choices, Some(now.asks.into()), |app, choice, _| {
-            app.settings.notices.asks = choice == 1;
-        }),
+        setting(
+            look,
+            "done",
+            texts.notice_done,
+            None,
+            &choices,
+            (Some(now.done.into()), Some(usual.done.into())),
+            |app, choice, _| {
+                app.settings.notices.done = choice == 1;
+            },
+        ),
+        setting(
+            look,
+            "asks",
+            texts.notices_ask,
+            None,
+            &choices,
+            (Some(now.asks.into()), Some(usual.asks.into())),
+            |app, choice, _| {
+                app.settings.notices.asks = choice == 1;
+            },
+        ),
         setting(
             look,
             "failed",
             texts.notices_failed,
             None,
             &choices,
-            Some(now.failed.into()),
+            (Some(now.failed.into()), Some(usual.failed.into())),
             |app, choice, _| {
                 app.settings.notices.failed = choice == 1;
             },

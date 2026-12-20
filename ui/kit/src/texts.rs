@@ -583,6 +583,32 @@ texts! {
     thousands: " Tsd.", "k";
     millions: " Mio.", "M";
     billions: " Mrd.", "B";
+    general: "Allgemein", "General";
+    code: "Code", "Code";
+    connections: "Verbindungen", "Connections";
+    providers: "Anbieter", "Providers";
+    source_control: "Versionsverwaltung", "Source control";
+    environments: "Umgebungen", "Environments";
+    reset: "Zurücksetzen", "Reset";
+    programs: "Programme", "Programs";
+    git_detail: "Commits, Branches und Worktrees gehen über das installierte Git, mit deinen Hooks, Einstellungen und Anmeldungen.", "Commits, branches and worktrees go through the installed Git, with your hooks, settings and sign-ins.";
+    gh_detail: "Das Programm von GitHub für Issues und Pull Requests. Agenten nutzen es im Thread.", "GitHub's own program for issues and pull requests. Agents use it in a thread.";
+    not_installed: "Nicht gefunden", "Not found";
+    issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
+    hosting_unknown: "Crucible liest Issues und Pull Requests noch nicht", "Crucible does not read issues and pull requests yet";
+    hosting_detail: "Bis dahin erledigt das der Agent im Thread, mit den Programmen oben. Einen Commit schreiben und pushen geht schon aus den Änderungen.", "Until then the agent does that in a thread, with the programs above. Writing a commit and pushing already works from the changes.";
+    this_machine: "Dieser Rechner", "This computer";
+    this_machine_detail: "Hier laufen der Daemon, die Agenten und die Terminals.", "The daemon, the agents and the terminals run here.";
+    connected: "Verbunden", "Connected";
+    database_broken: "Die Datenbank ist nicht lesbar", "The database cannot be read";
+    daemon: "Daemon", "Daemon";
+    version: "Version", "Version";
+    running_for: "läuft seit {}", "running for {}";
+    just_started: "gerade gestartet", "just started";
+    right_now: "Gerade", "Right now";
+    other_machines: "Weitere Rechner", "Other computers";
+    no_other_machines: "Noch nicht möglich", "Not possible yet";
+    other_machines_detail: "Ein Server als Umgebung folgt. Der Daemon arbeitet dann dort weiter, auch wenn dieses Fenster zu ist.", "A server as an environment will follow. The daemon then goes on working there, also while this window is closed.";
 
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
@@ -601,6 +627,9 @@ texts! {
     searches: ("1 Suche", "{n} Suchen"), ("searched once", "searched {n} times");
     steps: ("1 Schritt", "{n} Schritte"), ("1 step", "{n} steps");
     turns: ("1 Anfrage", "{n} Anfragen"), ("1 request", "{n} requests");
+    threads_known: ("1 Thread", "{n} Threads"), ("1 thread", "{n} threads");
+    turns_running: ("1 Agent arbeitet", "{n} Agenten arbeiten"), ("1 agent at work", "{n} agents at work");
+    terminals_open: ("1 Terminal", "{n} Terminals"), ("1 terminal", "{n} terminals");
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");

@@ -1364,6 +1364,20 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
 }
 
 #[tokio::test]
+async fn the_programs_for_source_control_are_named() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let Reply::Tools { tools } = soon(app.client.call(Call::Tools)).await.unwrap() else {
+        panic!("another answer");
+    };
+    assert_eq!(tools.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["git", "gh"]);
+    // The tests themselves need Git.
+    assert!(tools[0].version.is_some());
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn what_the_turns_used_is_told() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

@@ -1,0 +1,162 @@
+//! What this computer brings along: the programs that source control goes through, and the daemon that does the work.
+
+use crucible_kit::{Look, Texts, button, working};
+use crucible_proto::message::Status;
+use crucible_proto::{Failure, Installed, Time};
+use crucible_theme::{font, icons};
+use rune::{El, Tx, el, icon, text};
+
+use crate::app::{App, Connection};
+use crate::overview;
+use crate::reason;
+use crate::settings::{group, led, line};
+
+/// What the daemon said last about itself and the programs around it.
+#[derive(Default)]
+pub struct Machine {
+    pub known: Option<(Status, Vec<Installed>)>,
+    asking: bool,
+    failed: Option<Failure>,
+}
+
+impl App {
+    /// Asks every time, because a program may have been installed since.
+    pub fn ask_machine(&mut self) {
+        if let Some(link) = &self.link
+            && !self.machine.asking
+        {
+            self.machine.asking = true;
+            link.machine();
+        }
+    }
+
+    pub fn machine_known(&mut self, result: Result<(Status, Vec<Installed>), Failure>) {
+        self.machine.asking = false;
+        match result {
+            Ok(known) => {
+                self.machine.known = Some(known);
+                self.machine.failed = None;
+            }
+            Err(failure) => self.machine.failed = Some(failure),
+        }
+    }
+}
+
+/// A program the page knows about, and where its own instructions for installing it are.
+struct Known {
+    id: &'static str,
+    name: &'static str,
+    detail: fn(&Texts) -> &'static str,
+    guide: &'static str,
+}
+
+const PROGRAMS: [Known; 2] = [
+    Known {
+        id: "git",
+        name: "Git",
+        detail: |texts| texts.git_detail,
+        guide: "https://git-scm.com/downloads",
+    },
+    Known { id: "gh", name: "GitHub CLI", detail: |texts| texts.gh_detail, guide: "https://cli.github.com/" },
+];
+
+pub fn source_control(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let machine = &app.machine;
+    let programs = PROGRAMS.iter().map(|known| {
+        let found = machine.known.as_ref().map(|it| it.1.iter().find(|it| it.id == known.id));
+        let version = found.map(|it| it.and_then(|it| it.version.as_deref()));
+        let about = line(look, known.name, Some((known.detail)(texts)));
+        let about = match version {
+            // Not asked yet, or the answer is on its way.
+            None => about.children(machine.asking.then(|| working(look, theme.muted))),
+            Some(Some(version)) => {
+                about.child(text(version.to_owned()).key("version").font(font::SMALL).color(theme.muted))
+            }
+            Some(None) => {
+                let guide = known.guide;
+                let missing =
+                    text(texts.not_installed).key("missing").font(font::SMALL).color(theme.attention);
+                let install = button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| {
+                    drop(tx.open_url(guide));
+                });
+                about.child(missing).child(install.key("install").help(guide))
+            }
+        };
+        let sign = if known.id == "git" { &icons::GIT_BRANCH } else { &icons::TERMINAL_2 };
+        led(icon(sign, 18.0).key("sign").color(theme.muted).a11y_hidden(), about).key(known.id)
+    });
+    let failed =
+        machine.failed.as_ref().map(|failure| line(look, &reason::said(failure, texts), None).key("failed"));
+    let programs = programs.chain(failed).collect();
+    vec![
+        group(look, "programs", Some(texts.programs), programs),
+        group(
+            look,
+            "hosting",
+            Some(texts.issues_and_pulls),
+            vec![line(look, texts.hosting_unknown, Some(texts.hosting_detail)).key("state")],
+        ),
+    ]
+}
+
+/// What the system calls itself.
+fn system() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
+fn connection(app: &App, texts: &Texts) -> &'static str {
+    match app.connection {
+        Connection::Connected => texts.connected,
+        Connection::Connecting => texts.connecting,
+        Connection::Broken => texts.database_broken,
+        Connection::Lost => texts.disconnected,
+    }
+}
+
+pub fn environments(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let connected = app.connection == Connection::Connected;
+    let color = if connected { theme.accent } else { theme.attention };
+    let state = text(connection(app, texts)).key("state").font(font::SMALL).color(color);
+    let sign = icon(&icons::DEVICE_DESKTOP, 18.0).key("sign").color(theme.muted).a11y_hidden();
+    let here = led(sign, line(look, system(), Some(texts.this_machine_detail)).child(state)).key("system");
+    let mut rows = vec![here];
+    if let Some((status, _)) = &app.machine.known {
+        let since = running(status.started, app.now, texts);
+        let about = format!("{} {}", texts.version, status.version);
+        // They stand below the computer they belong to, in line with its name.
+        let below = || el().key("none").size(18.0, 18.0);
+        let since = text(since).key("since").font(font::SMALL).color(theme.muted);
+        let daemon = led(below(), line(look, texts.daemon, Some(&about)).child(since)).key("daemon");
+        let doing = [
+            (texts.threads_known)(status.threads as usize),
+            (texts.turns_running)(status.active_turns as usize),
+            (texts.terminals_open)(status.terminals as usize),
+        ];
+        let work = led(below(), line(look, texts.right_now, Some(&doing.join(" · ")))).key("work");
+        rows.extend([daemon, work]);
+    } else if let Some(failure) = &app.machine.failed {
+        rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
+    }
+    let sign = icon(&icons::SERVER, 18.0).key("sign").color(theme.muted).a11y_hidden();
+    let others =
+        led(sign, line(look, texts.no_other_machines, Some(texts.other_machines_detail))).key("state");
+    vec![
+        group(look, "here", Some(texts.this_machine), rows),
+        group(look, "others", Some(texts.other_machines), vec![others]),
+    ]
+}
+
+/// Since when the daemon runs, in words.
+fn running(started: Time, now: Time, texts: &Texts) -> String {
+    match overview::span(started, now) {
+        Some(span) => texts.running_for.replacen("{}", &span, 1),
+        None => texts.just_started.to_owned(),
+    }
+}

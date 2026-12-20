@@ -1,6 +1,6 @@
 //! What the user can set about the window, and the page for it. Its navigation takes the sidebar's place.
 
-use crucible_kit::{Look, Texts, panel};
+use crucible_kit::{Look, Texts, icon_button, panel};
 use crucible_theme::{font, icons, size};
 use rune::{
     ColorScheme, El, Icon, Key, KeyEvent, ScrollSpec, Spring, TextEdit, Tx, col, el, icon, row, text,
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents;
 use crate::app::App;
+use crate::machine;
 use crate::notices::{self, Wanted};
 use crate::overview::{self, Below, Grouping};
 use crate::preparing;
@@ -118,29 +119,67 @@ impl Settings {
 pub enum Page {
     #[default]
     Appearance,
+    Notices,
+    Shortcuts,
     Agents,
     Usage,
     Projects,
-    Notices,
-    Shortcuts,
+    SourceControl,
     Storage,
+    Environments,
+}
+
+/// What the pages are sorted by in the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    General,
+    Agents,
+    Code,
+    Connections,
+}
+
+impl Kind {
+    const ALL: [Self; 4] = [Self::General, Self::Agents, Self::Code, Self::Connections];
+
+    fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::General => texts.general,
+            Self::Agents => texts.agents,
+            Self::Code => texts.code,
+            Self::Connections => texts.connections,
+        }
+    }
 }
 
 impl Page {
-    pub const ALL: [Self; 7] = [
+    /// In the order of the list.
+    pub const ALL: [Self; 9] = [
         Self::Appearance,
+        Self::Notices,
+        Self::Shortcuts,
         Self::Agents,
         Self::Usage,
         Self::Projects,
-        Self::Notices,
-        Self::Shortcuts,
+        Self::SourceControl,
         Self::Storage,
+        Self::Environments,
     ];
+
+    fn kind(self) -> Kind {
+        match self {
+            Self::Appearance | Self::Notices | Self::Shortcuts => Kind::General,
+            Self::Agents | Self::Usage => Kind::Agents,
+            Self::Projects | Self::SourceControl | Self::Storage => Kind::Code,
+            Self::Environments => Kind::Connections,
+        }
+    }
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
-            Self::Agents => texts.agents,
+            Self::Agents => texts.providers,
+            Self::SourceControl => texts.source_control,
+            Self::Environments => texts.environments,
             Self::Usage => texts.usage,
             Self::Projects => texts.projects,
             Self::Notices => texts.notices,
@@ -154,6 +193,8 @@ impl Page {
         match self {
             Self::Appearance => 300.0,
             Self::Agents => 50.0,
+            Self::SourceControl => 15.0,
+            Self::Environments => 205.0,
             Self::Usage => 265.0,
             Self::Projects => 235.0,
             Self::Notices => 25.0,
@@ -166,6 +207,8 @@ impl Page {
         match self {
             Self::Appearance => &icons::PALETTE,
             Self::Agents => &icons::ROBOT,
+            Self::SourceControl => &icons::GIT_BRANCH,
+            Self::Environments => &icons::SERVER,
             Self::Usage => &icons::CHART_BAR,
             Self::Projects => &icons::FOLDER,
             Self::Notices => &icons::BELL,
@@ -187,6 +230,7 @@ impl App {
         match page {
             Page::Storage => self.measure_storage(),
             Page::Usage => self.ask_spent(),
+            Page::SourceControl | Page::Environments => self.ask_machine(),
             _ => {}
         }
     }
@@ -221,6 +265,11 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
         (Page::Storage, "tidying", texts.tidying),
         (Page::Storage, "own", texts.own_data),
+        (Page::SourceControl, "programs/rows/git", "Git"),
+        (Page::SourceControl, "programs/rows/gh", "GitHub CLI"),
+        (Page::SourceControl, "hosting", texts.issues_and_pulls),
+        (Page::Environments, "here", texts.this_machine),
+        (Page::Environments, "others", texts.other_machines),
     ];
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
@@ -284,10 +333,22 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
         crate::sidebar::signed(it.sign(), look.theme.hue(it.hue()), name, chosen, look)
     };
     let searching = !app.page_search.text.trim().is_empty();
-    let pages = Page::ALL.into_iter().filter(|_| !searching).map(|it| {
-        signed(it, it.name(texts), it == page)
-            .key(format!("{it:?}"))
-            .on_press(move |app: &mut App| app.show_page(it))
+    let pages = Kind::ALL.into_iter().filter(|_| !searching).flat_map(|kind| {
+        let heading = row()
+            .key(format!("kind-{kind:?}"))
+            .w_full()
+            .h(size::ROW)
+            .px(10.0)
+            .pt(6.0)
+            .center_y()
+            .child(text(kind.name(texts)).font(font::SMALL_MEDIUM).color(look.theme.frame_muted));
+        let pages = Page::ALL.into_iter().filter(move |it| it.kind() == kind).map(|it| {
+            signed(it, it.name(texts), it == page)
+                .key(format!("{it:?}"))
+                .on_press(move |app: &mut App| app.show_page(it))
+        });
+        // The first kind needs no word above it: it follows the search directly.
+        (kind != Kind::General).then_some(heading).into_iter().chain(pages).collect::<Vec<_>>()
     });
     let found = found(app, texts);
     let nothing = (searching && found.is_empty()).then(|| {
@@ -334,6 +395,8 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look),
         Page::Usage => usage::page(app, look),
+        Page::SourceControl => machine::source_control(app, look),
+        Page::Environments => machine::environments(app, look),
         Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),
@@ -369,7 +432,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
 }
 
 fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let (texts, now) = (look.texts, app.settings);
+    let (texts, now, usual) = (look.texts, app.settings, Settings::default());
     let sizes = SIZES.map(|it| format!("{it} %"));
     vec![
         group(
@@ -383,7 +446,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.brightness,
                     None,
                     &[texts.like_system, texts.light, texts.dark],
-                    Some(now.brightness as usize),
+                    (Some(now.brightness as usize), Some(0)),
                     |app, choice, tx| {
                         app.settings.brightness =
                             [Brightness::System, Brightness::Light, Brightness::Dark][choice.min(2)];
@@ -404,7 +467,10 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.size,
                     None,
                     &sizes.each_ref().map(String::as_str),
-                    SIZES.iter().position(|it| *it == now.size),
+                    (
+                        SIZES.iter().position(|it| *it == now.size),
+                        SIZES.iter().position(|it| *it == usual.size),
+                    ),
                     |app, choice, _| app.settings.size = SIZES[choice.min(SIZES.len() - 1)],
                 ),
                 setting(
@@ -413,7 +479,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.chat_width,
                     None,
                     &[texts.normal, texts.wide],
-                    Some(now.wide.into()),
+                    (Some(now.wide.into()), Some(usual.wide.into())),
                     |app, choice, _| app.settings.wide = choice == 1,
                 ),
                 setting(
@@ -422,7 +488,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.ligatures,
                     Some(texts.ligatures_detail),
                     &[texts.off, texts.on],
-                    Some(now.ligatures.into()),
+                    (Some(now.ligatures.into()), Some(usual.ligatures.into())),
                     |app, choice, _| app.settings.ligatures = choice == 1,
                 ),
             ],
@@ -438,7 +504,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.motion,
                     Some(texts.motion_detail),
                     &[texts.calm, texts.lively],
-                    Some(now.lively.into()),
+                    (Some(now.lively.into()), Some(usual.lively.into())),
                     |app, choice, _| app.settings.lively = choice == 1,
                 ),
                 setting(
@@ -447,7 +513,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.next_step,
                     Some(texts.next_step_detail),
                     &[texts.off, texts.on],
-                    Some(now.suggests.into()),
+                    (Some(now.suggests.into()), Some(usual.suggests.into())),
                     |app, choice, _| app.settings.suggests = choice == 1,
                 ),
             ],
@@ -463,7 +529,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.group_threads,
                     None,
                     &[texts.by_project, texts.by_status],
-                    Some((app.list.grouping == Grouping::Status).into()),
+                    (Some((app.list.grouping == Grouping::Status).into()), Some(0)),
                     |app, choice, _| {
                         app.list.grouping = if choice == 1 { Grouping::Status } else { Grouping::Project };
                     },
@@ -474,7 +540,10 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                     texts.second_line,
                     None,
                     &[texts.nothing_below, texts.branch_below, texts.last_step],
-                    BELOW.iter().position(|it| *it == now.below),
+                    (
+                        BELOW.iter().position(|it| *it == now.below),
+                        BELOW.iter().position(|it| *it == usual.below),
+                    ),
                     |app, choice, _| app.settings.below = BELOW[choice.min(BELOW.len() - 1)],
                 ),
             ],
@@ -506,9 +575,15 @@ pub fn setting(
     name: &str,
     detail: Option<&str>,
     choices: &[&str],
-    chosen: Option<usize>,
+    (chosen, usual): (Option<usize>, Option<usize>),
     choose: fn(&mut App, usize, &mut Tx),
 ) -> El {
+    // What was changed can be put back with one press.
+    let reset = usual.filter(|it| chosen.is_some_and(|chosen| chosen != *it)).map(|usual| {
+        icon_button(look, &icons::ARROW_BACK_UP, look.texts.reset)
+            .key("reset")
+            .on_press(move |app: &mut App, tx: &mut Tx| choose(app, usual, tx))
+    });
     // Nobody reads two words to see whether something is on.
     if *choices == [look.texts.off, look.texts.on] {
         let on = chosen == Some(1);
@@ -518,7 +593,7 @@ pub fn setting(
             .hide_label()
             .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
             .build(&look.theme.kit);
-        return line(look, name, detail).key(key.to_owned()).child(switch);
+        return line(look, name, detail).key(key.to_owned()).children(reset).child(switch);
     }
     let control = SegmentedControl::new(choices, chosen)
         .key("choice")
@@ -527,7 +602,7 @@ pub fn setting(
         .look(look.theme.segmented())
         .on_pick(choose)
         .build(&look.theme.kit);
-    line(look, name, detail).key(key.to_owned()).child(control)
+    line(look, name, detail).key(key.to_owned()).children(reset).child(control)
 }
 
 /// The same behind a picture.

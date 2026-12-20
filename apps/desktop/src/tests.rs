@@ -3132,6 +3132,54 @@ fn a_thread_is_marked_as_unread_and_copied() {
 }
 
 #[test]
+fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("settings-changed"));
+    window.settle();
+    // Every page stands below the word for its kind, the first kind needs none.
+    let top =
+        |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(&format!("/pages/{key}")))[1];
+    let order = ["Appearance", "kind-Agents", "Agents", "Usage", "kind-Code", "Projects", "SourceControl"];
+    let places: Vec<_> = order.iter().map(|it| top(&window, it)).collect();
+    assert!(places.windows(2).all(|it| it[0] < it[1]), "{places:?}");
+    assert!(top(&window, "kind-Connections") < top(&window, "Environments"));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/pages/kind-General")));
+
+    // Only what differs from the usual offers to be put back.
+    let offered = |window: &Window, line: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/{line}/reset")))
+    };
+    assert!(offered(&window, "size") && offered(&window, "chat-width") && offered(&window, "motion"));
+    assert!(!offered(&window, "brightness") && !offered(&window, "ligatures"));
+    window.click("/size/reset");
+    window.click("/motion/reset");
+    window.settle();
+    let settings = window.rt.state.settings;
+    assert_eq!((settings.size, settings.lively, settings.wide), (100, false, true));
+    assert!(!offered(&window, "size") && offered(&window, "chat-width"));
+}
+
+#[test]
+fn the_computer_says_what_it_brings_along() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.show_page(Page::SourceControl);
+        window.until(|app| app.machine.known.is_some());
+        window.settle();
+        let (status, tools) = window.rt.state.machine.known.clone().unwrap();
+        // The tests themselves need Git.
+        let git = tools.iter().find(|it| it.id == "git").and_then(|it| it.version.clone()).unwrap();
+        assert!(window.shows("Git") && window.shows(&git));
+        window.rt.state.page = None;
+        window.frame();
+        window.click("/rail/environments");
+        window.settle();
+        assert_eq!(window.rt.state.page, Some(Page::Environments));
+        assert!(window.shows(&status.version) && window.shows(texts().connected));
+    });
+}
+
+#[test]
 fn usage_is_split_by_what_caused_it() {
     let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage"));
     window.settle();

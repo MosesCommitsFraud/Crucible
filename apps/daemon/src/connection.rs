@@ -21,7 +21,7 @@ use crate::attachments::Attachments;
 use crate::clones::Clones;
 use crate::engine::{self, Engine, Subscription};
 use crate::terminals::{Starts, Terminals, View};
-use crate::{clones, files, logfile, programs, said};
+use crate::{clones, files, logfile, programs, said, tools};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -166,6 +166,10 @@ async fn read(
             Call::SearchThreads { words, among } => {
                 let database = profile.database();
                 later(message.id, &outgoing, async move { said::search(database, &words, among).await });
+                continue;
+            }
+            Call::Tools => {
+                later(message.id, &outgoing, async move { Ok(Reply::Tools { tools: tools::all().await }) });
                 continue;
             }
             Call::Spent { since } => {

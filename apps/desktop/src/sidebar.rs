@@ -423,9 +423,18 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let usage = quiet(&icons::CHART_BAR, texts.usage, "usage")
         .on_press(move |app: &mut App| if counted { app.page = None } else { app.show_page(Page::Usage) });
     let usage = if counted { usage.fill(theme.frame_selected) } else { usage };
+    let around = app.page == Some(Page::Environments);
+    let machines =
+        quiet(&icons::SERVER, texts.environments, "environments").on_press(move |app: &mut App| {
+            if around { app.page = None } else { app.show_page(Page::Environments) }
+        });
+    let machines = if around { machines.fill(theme.frame_selected) } else { machines };
     let settings = quiet(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings);
-    let settings =
-        if app.page.is_some() && !counted { settings.fill(theme.frame_selected) } else { settings };
+    let settings = if app.page.is_some() && !counted && !around {
+        settings.fill(theme.frame_selected)
+    } else {
+        settings
+    };
     let line = el().key("line").size(24.0, 1.0).fill(theme.frame_hover);
     col()
         .key("rail")
@@ -454,6 +463,7 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         )
         .children(working)
         .child(usage)
+        .child(machines)
         .child(settings)
 }
 

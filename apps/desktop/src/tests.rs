@@ -1191,6 +1191,57 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
 }
 
 #[test]
+fn a_long_list_is_walked_to_its_end_and_shows_the_row_the_keyboard_is_on() {
+    let mut window = Window::new(|app| {
+        *app = scene("windows");
+        let one = app.thread().expect("a thread is open").clone();
+        for number in 0..300 {
+            let id = ThreadId::new();
+            app.state
+                .threads
+                .insert(id, Thread { id, title: format!("Faden {number}"), pinned: false, ..one.clone() });
+        }
+    });
+    window.settle();
+    let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused && !it.exiting);
+    let list = window.rect("list", |it| it.path.ends_with("/column/full/projects"));
+    // Rows out of sight are not laid out.
+    let laid = window
+        .rt
+        .elements()
+        .iter()
+        .filter(|it| it.text.as_deref().is_some_and(|it| it.starts_with("Faden ")))
+        .count();
+    assert!(laid < 100, "{laid}");
+    let open = window.rt.state.thread().expect("a thread is open").id;
+    for _ in 0..40 {
+        window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        window.frame();
+        if focused(&window).is_some_and(|it| it.path.ends_with(&open.to_string())) {
+            break;
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..400 {
+        window.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        window.frame();
+        let at = focused(&window).expect("a row has the keyboard");
+        // The row the keyboard is on is in sight, however far down it is.
+        let [_, y, _, h] = at.rect;
+        assert!(
+            y >= list[1] - 0.5 && y + h <= list[1] + list[3] + 0.5,
+            "step {step}: {:?} outside {list:?}",
+            at.rect
+        );
+        if !seen.insert(at.path.clone()) {
+            break;
+        }
+    }
+    // It went through every thread of the project, those that were out of sight too.
+    assert!(seen.len() > 300, "{}", seen.len());
+}
+
+#[test]
 fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
     let mut window = Window::new(|app| *app = scene("windows"));
     window.settle();
@@ -1518,7 +1569,7 @@ fn a_long_shelf_shows_its_newest_first() {
     };
     assert_eq!(rows(&window), 10);
     assert!(window.shows(&(texts().more_threads)(5)));
-    window.click("/settled/more");
+    window.click("/settled/rows/more");
     window.settle();
     assert_eq!(rows(&window), 14);
 }

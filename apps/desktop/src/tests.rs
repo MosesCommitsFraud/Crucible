@@ -3026,6 +3026,26 @@ fn a_hidden_model_is_not_offered_unless_it_is_in_use() {
 }
 
 #[test]
+fn words_are_found_in_the_conversation_also_where_it_is_folded() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.command('f');
+    window.settle();
+    window.press(Key::Text("puffer".into()));
+    window.settle();
+    // The answer at the end comes first, then what is further up.
+    assert!(window.shows("2 / 2") && !window.shows("Der Schreiber puffert"));
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.shows("1 / 2") && window.shows("Der Schreiber puffert"));
+    window.press(Key::Text("xyz".into()));
+    window.settle();
+    assert!(window.shows(texts().nothing_found));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.shows(texts().nothing_found));
+}
+
+#[test]
 fn a_skill_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("slash"));
     let written = |window: &Window| window.rt.state.draft().text.clone();

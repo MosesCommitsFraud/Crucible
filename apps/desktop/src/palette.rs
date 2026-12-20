@@ -92,6 +92,7 @@ impl Entry {
 enum Action {
     CopyAnswer,
     CopyThread,
+    Find,
     Rename,
     Model,
     Effort,
@@ -165,6 +166,7 @@ impl App {
                 }
             }
             (Entry::Action(Action::CopyThread), _) => self.copy_thread(texts, tx),
+            (Entry::Action(Action::Find), _) => self.chat.find(tx),
             (Entry::Action(Action::Model), _) => self.pick(tx),
             (Entry::Action(Action::Effort), _) => self.efforts.open(),
             (Entry::Action(Action::Rename), Some(thread)) => self.rename_in_sidebar(thread, tx),
@@ -230,7 +232,7 @@ fn actions(app: &App) -> Vec<Action> {
             actions.push(Action::CopyAnswer);
         }
         if !app.chat.items().is_empty() {
-            actions.push(Action::CopyThread);
+            actions.extend([Action::Find, Action::CopyThread]);
         }
         actions.push(Action::Rename);
         // A working thread can only be stopped, not put away.
@@ -277,6 +279,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
         Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
+        Action::Find => (&icons::SEARCH, texts.find_in_thread),
         Action::Rename => (&icons::PENCIL, texts.rename),
         Action::Model => (&icons::ROBOT, texts.slash_model_detail),
         Action::Effort => (&icons::BRAIN, texts.change_effort),

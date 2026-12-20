@@ -276,6 +276,7 @@ texts! {
     search_settings: "Einstellungen suchen", "Search settings";
     models: "Modelle in der Auswahl", "Models to choose from";
     models_offered: "{} von {}", "{} of {}";
+    find_in_thread: "Im Verlauf suchen", "Search the conversation";
     copy_thread: "Verlauf kopieren", "Copy the conversation";
     mark_unread: "Als ungelesen markieren", "Mark as unread";
     once_done: "Erst wenn der Agent fertig ist", "Once the agent is done";
@@ -420,7 +421,7 @@ texts! {
     on: "An", "On";
     off: "Aus", "Off";
     shortcuts: "Tastenkürzel", "Shortcuts";
-    find_beside: "In der Arbeitsfläche suchen", "Search beside the chat";
+    find_beside: "Im Chat oder daneben suchen", "Search the chat or beside it";
     save_file: "Datei speichern", "Save the file";
     larger: "Alles größer", "Make everything larger";
     smaller: "Alles kleiner", "Make everything smaller";

@@ -27,12 +27,24 @@ pub enum Offer {
     Mode,
     Worktree,
     Compact,
+    Undo,
+    Redo,
+    Fork,
     /// One of [`App::known_skills`].
     Skill(usize),
 }
 
 impl Offer {
-    const ALL: [Self; 5] = [Self::Model, Self::Effort, Self::Mode, Self::Worktree, Self::Compact];
+    const ALL: [Self; 8] = [
+        Self::Model,
+        Self::Effort,
+        Self::Mode,
+        Self::Undo,
+        Self::Redo,
+        Self::Fork,
+        Self::Worktree,
+        Self::Compact,
+    ];
 
     /// Works in every language.
     fn english(self) -> &'static str {
@@ -43,6 +55,9 @@ impl Offer {
             Self::Mode => "permissions",
             Self::Worktree => "worktree",
             Self::Compact => "compact",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::Fork => "fork",
         }
     }
 
@@ -56,6 +71,9 @@ impl Offer {
             Self::Mode => texts.slash_mode,
             Self::Worktree => texts.slash_worktree,
             Self::Compact => texts.slash_compact,
+            Self::Undo => texts.slash_undo,
+            Self::Redo => texts.slash_redo,
+            Self::Fork => texts.slash_fork,
         };
         format!("/{name}")
     }
@@ -68,6 +86,9 @@ impl Offer {
             Self::Mode => &icons::SHIELD,
             Self::Worktree => &icons::ARROWS_EXCHANGE,
             Self::Compact => &icons::LIST_DETAILS,
+            Self::Undo => &icons::ARROW_BACK_UP,
+            Self::Redo => &icons::REFRESH,
+            Self::Fork => &icons::GIT_FORK,
         }
     }
 
@@ -80,6 +101,9 @@ impl Offer {
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
             Self::Compact => texts.slash_compact_detail,
+            Self::Undo => texts.slash_undo_detail,
+            Self::Redo => texts.slash_redo_detail,
+            Self::Fork => texts.slash_fork_detail,
         };
         detail.lines().next().unwrap_or_default().to_owned()
     }
@@ -127,6 +151,9 @@ impl App {
             Offer::Effort => self.account().is_some_and(|it| !it.capabilities.efforts.is_empty()),
             Offer::Mode => self.account().is_some(),
             Offer::Worktree => self.open.is_some_and(|it| self.has_other_place(it)),
+            Offer::Undo => self.takes_back().is_some(),
+            Offer::Redo => self.rewound().is_some(),
+            Offer::Fork => self.forks() && !self.chat.asked().is_empty(),
             Offer::Skill(index) => index < self.known_skills().len(),
             // Without a session there is nothing to shorten.
             Offer::Compact => {
@@ -137,7 +164,7 @@ impl App {
 
     /// Whether this only works once the agent is done. It is shown nevertheless, so that nobody looks for it.
     fn waits(&self, offer: Offer) -> bool {
-        matches!(offer, Offer::Worktree | Offer::Compact)
+        matches!(offer, Offer::Worktree | Offer::Compact | Offer::Undo | Offer::Fork)
             && self.open.is_some_and(|it| self.state.active_turn(it).is_some())
     }
 
@@ -188,6 +215,13 @@ impl App {
                 let (text, attachments) = (COMPACT.to_owned(), Vec::new());
                 self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
             }
+            (Offer::Undo, _) => {
+                if let Some(turn) = self.takes_back() {
+                    self.rewind(turn, tx);
+                }
+            }
+            (Offer::Redo, _) => self.bring_back(),
+            (Offer::Fork, _) => self.fork(None),
             (Offer::Worktree | Offer::Compact, None) | (Offer::Skill(_), _) => {}
         }
     }

@@ -34,6 +34,10 @@ pub enum ProviderEvent {
     Context(Context),
     /// What of that does not come from the conversation.
     Setup(Vec<Share>),
+    /// The session can go on from here later, by this name of the provider.
+    Reached {
+        at: String,
+    },
     TurnEnded {
         how: Ended,
         usage: Option<Usage>,

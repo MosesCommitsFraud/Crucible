@@ -42,6 +42,8 @@ pub struct Chat {
     chosen: HashMap<RequestId, Vec<Vec<String>>>,
     /// What the user looked for and where, and whether it was already scrolled to.
     sought: Option<(ThreadId, ItemId, bool)>,
+    /// The turn the user went back to. It and all after it are not shown.
+    rewound: Option<TurnId>,
     finding: Option<find::Finding>,
 }
 
@@ -110,6 +112,7 @@ impl Chat {
                 self.sought = None;
                 None
             }
+            Event::Cut { thread: of, .. } if of == thread => None,
             Event::Item(item) if item.thread == *thread => Some(item.id),
             Event::Append { thread: of, item, .. } if of == thread => Some(*item),
             _ => return false,
@@ -153,12 +156,49 @@ impl Chat {
     }
 
     fn arrange(&mut self) {
-        let Some((_, conversation)) = &self.conversation else { return };
+        let Some((_, whole)) = &self.conversation else { return };
+        let mut left = None;
+        if let Some(turn) = self.rewound {
+            crucible_core::cut(left.insert(whole.clone()), turn);
+        }
+        let conversation = left.as_ref().unwrap_or(whole);
         self.changed = changed::changed(conversation, &self.diffs);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
         let opened = |turn| self.is_open(&rows::worked(turn), false);
         let changed = |turn| self.changed.contains_key(&turn);
         self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened, changed);
+    }
+
+    /// Hides everything from this turn on, or nothing.
+    pub fn rewind(&mut self, to: Option<TurnId>) {
+        if self.rewound != to {
+            self.rewound = to;
+            self.arrange();
+            self.search();
+        }
+    }
+
+    pub fn rewound(&self) -> Option<TurnId> {
+        self.rewound
+    }
+
+    /// The message a turn began with.
+    pub fn said(&self, turn: TurnId) -> Option<(&str, &[Attachment])> {
+        self.items().iter().filter(|it| it.turn == turn).find_map(|it| match &it.kind {
+            ItemKind::User { text, attachments } => Some((text.as_str(), attachments.as_slice())),
+            _ => None,
+        })
+    }
+
+    /// The turns that began with a message, the oldest first.
+    pub fn asked(&self) -> Vec<TurnId> {
+        let turns = self.conversation.as_ref().map_or(&[][..], |it| &it.1.turns);
+        turns.iter().filter(|it| !it.on_its_own).map(|it| it.id).collect()
+    }
+
+    /// Whether the agent can go on from before this turn.
+    pub fn can_go_on(&self, turn: TurnId) -> bool {
+        self.conversation.as_ref().is_some_and(|it| crucible_core::can_go_on(&it.1.turns, turn))
     }
 
     pub fn items(&self) -> &[Item] {
@@ -245,6 +285,10 @@ pub struct Access<S> {
     /// Whether a new thread can go on from the files before a turn, where they cannot be brought back.
     pub can_branch_off: fn(&S) -> bool,
     pub branch_off: fn(&mut S, TurnId),
+    /// Whether the conversation can go back to before a turn, or go on from there in another thread.
+    pub can_rewind: fn(&S, TurnId) -> bool,
+    pub rewind: fn(&mut S, TurnId, &mut Tx),
+    pub fork: fn(&mut S, TurnId),
     /// Shows what a turn changed, or one file of it.
     pub show_changes: fn(&mut S, TurnId, Option<&str>, &mut Tx),
     /// Whether the files from before a turn never expire.

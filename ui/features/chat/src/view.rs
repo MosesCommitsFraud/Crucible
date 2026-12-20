@@ -158,7 +158,28 @@ impl<S: 'static> Rows<'_, S> {
             }));
         let (turn, go_back, keep) = (*turn, self.access.go_back, self.access.keep);
         let (can_go_back, kept) = ((self.access.can_go_back)(state), (self.access.is_kept)(state, turn));
-        let back = can_go_back.then(|| {
+        // What was added to a turn under way has no place of its own to go back to.
+        let begins = self.chat.items().iter().find(|it| it.turn == turn).is_some_and(|it| it.id == id);
+        let rewinds = begins && (self.access.can_rewind)(state, turn);
+        let hidden = |glyph, name: &str, key: &str| {
+            icon_button(self.look, glyph, name).key(key).group_opacity(0.0, 1.0)
+        };
+        let (rewind, fork) = (self.access.rewind, self.access.fork);
+        let texts = self.look.texts;
+        let ways = rewinds.then(|| {
+            [
+                hidden(&icons::GIT_FORK, texts.fork, "fork").on_press(move |state: &mut S| fork(state, turn)),
+                hidden(&icons::ARROW_BACK_UP, texts.rewind, "rewind")
+                    .on_press(move |state: &mut S, tx: &mut Tx| rewind(state, turn, tx)),
+            ]
+        });
+        let words = said.clone();
+        let copy = (!words.is_empty()).then(|| {
+            hidden(&icons::COPY, texts.copy_message, "copy")
+                .on_press(move |_: &mut S, tx: &mut Tx| tx.copy(words.clone()))
+        });
+        // Going back offers the files as well.
+        let back = (can_go_back && !rewinds).then(|| {
             icon_button(self.look, &icons::ARROW_BACK_UP, self.look.texts.restore)
                 .key("go-back")
                 .group_opacity(0.0, 1.0)
@@ -188,6 +209,8 @@ impl<S: 'static> Rows<'_, S> {
             .children(pin)
             .children(back)
             .children(off)
+            .children(ways.into_iter().flatten())
+            .children(copy)
             .child(bubble)
     }
 

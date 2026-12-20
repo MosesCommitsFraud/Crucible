@@ -62,6 +62,7 @@ impl Provider for Scripted {
             capabilities: Capabilities {
                 steer: false,
                 resume: true,
+                fork: true,
                 modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::Full],
                 efforts: Vec::new(),
             },
@@ -76,7 +77,8 @@ impl Provider for Scripted {
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let (calls, inbox) = mpsc::unbounded_channel();
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
-        let actor = Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None };
+        let from = spec.native.is_none().then(|| spec.from.clone()).flatten().map(|it| it.at);
+        let actor = Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None, from };
         tokio::spawn(actor.run(native));
         Ok(Box::new(Handle { calls }))
     }
@@ -136,6 +138,8 @@ struct Actor {
     background: Vec<Background>,
     /// What it does on its own once the turn has ended.
     later: Option<String>,
+    /// The place in another session it branched off from.
+    from: Option<String>,
 }
 
 /// Why a turn's steps stopped early.
@@ -156,6 +160,7 @@ impl Actor {
             match self.inbox.recv().await {
                 Some(Call::Send(Prompt { text, images })) => {
                     self.emit(ProviderEvent::Working).await;
+                    self.emit(ProviderEvent::Reached { at: format!("after {text}") }).await;
                     for image in images {
                         self.say(
                             &format!("sees {}, {} bytes", image.media, image.data.0.len()),
@@ -194,6 +199,10 @@ impl Actor {
         for line in text.lines() {
             let (step, rest) = line.split_once(' ').unwrap_or((line, ""));
             match step {
+                "from" => {
+                    let from = self.from.clone().unwrap_or_else(|| "the start".into());
+                    self.say(&from, Duration::ZERO).await;
+                }
                 "think" => {
                     let id = ItemId::new();
                     let thought = |done| ItemKind::Thinking { text: rest.into(), done };

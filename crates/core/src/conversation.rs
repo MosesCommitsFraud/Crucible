@@ -1,15 +1,14 @@
 //! Keeping an open conversation up to date.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Conversation, Event, ThreadId};
+use crucible_proto::{Conversation, Event, ItemId, ThreadId, TurnId};
 
 use crate::state::append;
 
 /// A conversation put together from its events, for clients that keep one open.
 pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: ThreadId) {
-    let mut items: BTreeMap<_, usize> =
-        conversation.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect();
+    let mut items = places(conversation);
     for (seq, event) in events {
         if *seq <= conversation.seq {
             continue;
@@ -34,7 +33,22 @@ pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: Th
                     append(&mut conversation.items[*index].kind, text);
                 }
             }
+            Event::Cut { thread: of, turn } if *of == thread => {
+                cut(conversation, *turn);
+                items = places(conversation);
+            }
             _ => {}
         }
     }
+}
+
+fn places(conversation: &Conversation) -> BTreeMap<ItemId, usize> {
+    conversation.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect()
+}
+
+/// Leaves what was before this turn.
+pub fn cut(conversation: &mut Conversation, turn: TurnId) {
+    let Some(first) = conversation.turns.iter().position(|it| it.id == turn) else { return };
+    let gone: BTreeSet<TurnId> = conversation.turns.drain(first..).map(|it| it.id).collect();
+    conversation.items.retain(|it| !gone.contains(&it.turn));
 }

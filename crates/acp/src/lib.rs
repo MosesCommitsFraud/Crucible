@@ -97,6 +97,7 @@ fn undetected(installed: bool) -> Account {
         problem: (!installed).then(|| "OpenCode is not installed".into()),
         capabilities: Capabilities {
             steer: false,
+            fork: false,
             resume: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Full],
             efforts: Vec::new(),

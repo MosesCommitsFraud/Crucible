@@ -135,6 +135,21 @@ pub fn button<M>(
         .on_press(on_press)
 }
 
+/// A quiet word that does something.
+pub fn word(look: &Look, said: &str) -> El {
+    row()
+        .h(crucible_theme::size::TARGET)
+        .px(6.0)
+        .center_y()
+        .radius(4.0)
+        .hover_fill(look.theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said.to_owned())
+        .focusable(true)
+        .child(text(said.to_owned()).font(font::UI).color(look.theme.muted))
+}
+
 /// A button with only a picture on it, on the card.
 pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
     row()

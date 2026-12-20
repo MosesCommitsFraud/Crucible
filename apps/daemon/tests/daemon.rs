@@ -1799,3 +1799,44 @@ async fn what_an_agent_can_do_is_kept_for_its_project() {
     assert!(skills(&app, "another", None).await.is_empty());
     drop(daemon);
 }
+
+#[tokio::test]
+async fn a_conversation_goes_back_and_goes_on_in_another_thread() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    for text in ["say one", "say two"] {
+        app.send(text).await;
+        app.turn(TurnState::Finished).await;
+    }
+    let heard = |conversation: &Conversation| {
+        let texts = conversation.items.iter().filter_map(|it| match &it.kind {
+            ItemKind::Text { text } => Some(text.clone()),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    let thread = app.thread;
+    let turns = app.conversation().await.turns;
+    let fork = ThreadId::new();
+    soon(app.client.run(Command::Fork { id: fork, thread, before: None, branch: None })).await.unwrap();
+    soon(app.client.run(Command::GoBack { thread, turn: Some(turns[1].id) })).await.unwrap();
+    assert_eq!(app.conversation().await.turns.len(), 2, "until something is sent");
+    app.send("from").await;
+    app.turn(TurnState::Finished).await;
+    let here = heard(&app.conversation().await);
+    // The session branched off there, and the agent was told about the files.
+    assert_eq!(here[..2], ["one", "after say one"]);
+    assert!(here.iter().any(|it| it.contains("gone back to this point")), "{here:?}");
+
+    app.thread = fork;
+    app.send("from").await;
+    app.turn(TurnState::Finished).await;
+    let there = heard(&app.conversation().await);
+    assert_eq!(there, ["one", "two", "after say two"], "nothing to tell there");
+    let Reply::Spent(Spent { turns }) = soon(app.client.call(Call::Spent { since: 0 })).await.unwrap() else {
+        panic!("another answer");
+    };
+    assert_eq!(turns.len(), 4, "copies are not counted");
+    daemon.stop().await;
+}

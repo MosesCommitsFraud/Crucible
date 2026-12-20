@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crucible_kit::{change_bars, counts, file_name, said_counts};
+use crucible_kit::{change_bars, counts, file_name, said_counts, word};
 use crucible_proto::{Conversation, ItemId, ItemKind, ToolState, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, IntoPressHandler, Tx, col, icon, row, spacer, text};
@@ -124,18 +124,7 @@ impl<S: 'static> Rows<'_, S> {
 
     /// A word to press that takes no more room than it needs.
     fn word<M>(&self, said: &str, press: impl IntoPressHandler<M>) -> El {
-        row()
-            .h(size::TARGET)
-            .px(6.0)
-            .center_y()
-            .radius(4.0)
-            .hover_fill(self.look.theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(said.to_owned())
-            .focusable(true)
-            .child(text(said.to_owned()).font(font::UI).color(self.look.theme.muted))
-            .on_press(press)
+        word(self.look, said).on_press(press)
     }
 
     fn file(&self, turn: TurnId, at: usize, file: &Changed) -> El {

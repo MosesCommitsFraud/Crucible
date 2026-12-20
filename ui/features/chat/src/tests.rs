@@ -32,6 +32,7 @@ impl Talk {
             error: None,
             on_its_own: false,
             shared: false,
+            at: None,
             compacts: false,
             using: None,
         });

@@ -14,6 +14,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Closed) => texts.because_closed,
         Some(Reason::SessionEnded) => texts.because_session_ended,
         Some(Reason::NothingRuns) => texts.because_nothing_runs,
+        Some(Reason::NoWayBack) => texts.because_no_way_back,
         Some(Reason::Running) => texts.because_running,
         Some(Reason::Untrusted) => texts.because_untrusted,
         Some(Reason::NotKept) => texts.because_not_kept,

@@ -476,6 +476,7 @@ reasons! {
     Closed Conflict "this request is no longer open",
     SessionEnded Conflict "the session that asked has ended",
     NothingRuns Conflict "nothing is running",
+    NoWayBack Conflict "the agent cannot go on from this place",
     Running Conflict "stop the running turn first",
     Untrusted NotAllowed "trust this project first",
     NotKept NotFound "this state of the files was not kept",

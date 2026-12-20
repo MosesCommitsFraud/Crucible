@@ -57,6 +57,11 @@ const RESTORED: &str = "(Note from the app: since your last turn, the user has s
 back to an earlier state. Your later changes may be gone. Read a file again before you rely on what you \
 remember of it.)";
 
+/// The same after the user took back a part of the conversation.
+const AHEAD: &str = "(Note from the app: the user has gone back to this point of the conversation. The files in \
+this folder may already hold work from messages that you no longer see. Read a file before you rely on what you \
+remember of it.)";
+
 /// The same after the thread moved, with the new folder in between.
 const MOVED: [&str; 2] = [
     "(Note from the app: since your last turn, the user has moved this conversation to another folder. From now \
@@ -961,7 +966,23 @@ impl Worker {
             Command::TrustProject { project, trusted } => Some((*project, *trusted)),
             _ => None,
         };
-        let seq = self.step(Some((id, command)), Input::Command(placed))?;
+        let input = match &placed {
+            Command::GoBack { thread, turn: Some(_) } | Command::Fork { thread, .. } => {
+                if !self.can_fork(*thread)? {
+                    return Err(Failure::from(Reason::NoWayBack));
+                }
+                let conversation = self.store.conversation(*thread).map_err(|error| internal(&error))?;
+                let workdir = match &placed {
+                    Command::Fork { id, thread, branch: Some(_), .. } => {
+                        Some(self.tree_beside(*id, *thread)?)
+                    }
+                    _ => None,
+                };
+                Input::InConversation { command: placed, conversation, workdir }
+            }
+            _ => Input::Command(placed),
+        };
+        let seq = self.step(Some((id, command)), input)?;
         match trust {
             Some((project, true)) => self.look_at(project)?,
             Some((project, false)) => {
@@ -1084,6 +1105,18 @@ impl Worker {
             }
         }
         Ok(seq)
+    }
+
+    /// Where a new thread in the project of another one gets its worktree.
+    fn tree_beside(&self, new: ThreadId, thread: ThreadId) -> Result<String, Failure> {
+        let project = self.state.threads.get(&thread).and_then(|it| self.state.projects.get(&it.project?));
+        let project = project.ok_or_else(|| Failure::from(Reason::NoWorktree))?;
+        Ok(self.tree_of(new, Path::new(&project.root)).to_string_lossy().into_owned())
+    }
+
+    fn can_fork(&self, thread: ThreadId) -> Result<bool, Failure> {
+        let thread = self.state.threads.get(&thread).ok_or_else(|| Failure::from(Reason::NoThread))?;
+        Ok(self.providers.get(&thread.account).is_some_and(|it| it.account().capabilities.fork))
     }
 
     fn can_steer(&self, input: &Input) -> bool {
@@ -1245,6 +1278,7 @@ impl Worker {
         let known = self.state.threads.get(&thread);
         let restored = known.is_some_and(|it| it.restored);
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
+        let ahead = known.is_some_and(|it| it.ahead);
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
@@ -1253,6 +1287,9 @@ impl Worker {
             }
             if restored {
                 it.text = format!("{}\n\n{RESTORED}", it.text);
+            }
+            if ahead {
+                it.text = format!("{}\n\n{AHEAD}", it.text);
             }
             if let Some(folder) = moved {
                 let [before, after] = MOVED;
@@ -1458,6 +1495,7 @@ impl Worker {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
             native: thread.native.clone(),
+            from: thread.from.clone(),
             model: thread.model.clone(),
             effort: thread.effort.clone(),
             mode: thread.mode,

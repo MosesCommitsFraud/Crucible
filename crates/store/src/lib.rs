@@ -7,14 +7,19 @@ use std::path::Path;
 use crucible_core::{Decision, Effect, State};
 use crucible_proto::{
     Command, CommandId, Conversation, Event, Item, ItemId, ItemKind, Overview, Thread, ThreadId, Time, Turn,
+    Usage,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// Each entry brings the schema one version further. Released entries never change.
-const MIGRATIONS: &[&str] =
-    &[include_str!("schema.sql"), "CREATE TABLE terms (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;"];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    "CREATE TABLE terms (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;",
+    // Turns the user went back from. They are no longer shown, but what they used stays counted.
+    "ALTER TABLE turns ADD COLUMN cut INTEGER NOT NULL DEFAULT 0;",
+];
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
 /// How long a command can be repeated and still gets its first answer.
@@ -95,7 +100,7 @@ impl Store {
             projects: self.all("SELECT data FROM projects ORDER BY id")?,
             threads: self.all("SELECT data FROM threads ORDER BY id")?,
             turns: self.all(
-                "SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns GROUP BY thread)",
+                "SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns WHERE cut = 0 GROUP BY thread)",
             )?,
             requests: self.all("SELECT data FROM requests ORDER BY id")?,
             terms: self.all("SELECT data FROM terms")?.pop().unwrap_or_default(),
@@ -198,7 +203,7 @@ impl Store {
 
     pub fn conversation(&self, thread: ThreadId) -> Result<Conversation> {
         let turns: Vec<Turn> =
-            self.of_thread("SELECT data FROM turns WHERE thread = ?1 ORDER BY position", thread)?;
+            self.of_thread("SELECT data FROM turns WHERE thread = ?1 AND cut = 0 ORDER BY position", thread)?;
         Ok(Conversation { seq: self.last_seq()?, turns, items: self.items(thread)? })
     }
 
@@ -340,7 +345,11 @@ pub fn spent(path: &Path, since: Time) -> Result<Vec<Turn>> {
          WHERE data ->> 'started' >= ?1 AND data ->> 'usage' IS NOT NULL ORDER BY position",
     )?;
     let since = i64::try_from(since).unwrap_or(i64::MAX);
-    read(query.query_map([since], |row| row.get(0))?)
+    let mut turns: Vec<Turn> = read(query.query_map([since], |row| row.get(0))?)?;
+    // A thread that goes on from another one begins with copies, which cost nothing.
+    let used = |it: &Usage| it.cost.is_some() || it.input + it.output + it.cache_read + it.cache_write > 0;
+    turns.retain(|it| it.usage.as_ref().is_some_and(used));
+    Ok(turns)
 }
 
 /// An id as it is in a column.
@@ -390,6 +399,20 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
                 tx.prepare_cached("UPDATE items SET data = ?2 WHERE id = ?1")?
                     .execute(params![item.to_string(), json(&record)?])?;
             }
+            Ok(())
+        }
+        Event::Cut { thread, turn } => {
+            let (thread, turn) = (thread.to_string(), turn.to_string());
+            tx.prepare_cached(
+                "UPDATE turns SET cut = 1 WHERE thread = ?1
+                 AND position >= (SELECT position FROM turns WHERE id = ?2 AND thread = ?1)",
+            )?
+            .execute([&thread, &turn])?;
+            tx.prepare_cached(
+                "DELETE FROM items WHERE thread = ?1
+                 AND data ->> 'turn' IN (SELECT id FROM turns WHERE thread = ?1 AND cut = 1)",
+            )?
+            .execute([&thread])?;
             Ok(())
         }
         Event::RequestOpened(request) => upsert(tx, "requests", &request.id.to_string(), request),

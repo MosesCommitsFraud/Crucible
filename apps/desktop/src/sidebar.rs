@@ -4,8 +4,8 @@ use crucible_kit::{Look, raised};
 use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, FileDialogOptions, Icon, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, Tx, col,
-    el, icon, row, spacer, text,
+    Color, Cursor, El, FileDialogOptions, GrowthSpec, Icon, Key, KeyEvent, PointerPress, ScrollSpec,
+    TextEdit, Tx, col, el, icon, row, spacer, text,
 };
 use rune_kit::TextInput;
 
@@ -377,7 +377,16 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn section(key: &str, rows: impl Iterator<Item = El>, heading: Option<El>) -> El {
-    col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(rows)
+    col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(threads(rows))
+}
+
+/// The rows of a group. Those out of sight are not laid out or drawn, so a long list costs little more than a short one.
+/// A folded group has none: rows that leave it go at once, as they do elsewhere, instead of fading in its place.
+fn threads(rows: impl Iterator<Item = El>) -> Option<El> {
+    let rows: Vec<El> = rows.collect();
+    (!rows.is_empty()).then(|| {
+        col().key("rows").w_full().gap(1.0).growth(GrowthSpec::default()).virtualize(size::ROW).children(rows)
+    })
 }
 
 fn heading(name: &str, count: usize, look: &Look) -> El {
@@ -684,7 +693,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         }
         sortable(app, Row::Thread(it.id), row, look)
     });
-    let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads);
+    let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(self::threads(threads));
     sortable(app, Row::Project(id), group, look)
 }
 

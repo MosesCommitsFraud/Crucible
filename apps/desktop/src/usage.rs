@@ -1,13 +1,16 @@
 //! What the agents used: how much, when, of what kind, and what caused it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::path::Path;
 
-use crucible_kit::{Look, Texts, icon_button, meter};
-use crucible_proto::{Failure, ProjectId, Spent, SpentTurn, ThreadId, Time};
-use crucible_theme::{font, icons};
-use rune::{Cursor, El, Tx, col, el, row, spacer, text};
-use rune_kit::SegmentedControl;
+use crucible_kit::{Look, Texts, button, icon_button, meter, working};
+use crucible_proto::{
+    Account, Elsewhere, Failure, ProjectId, Records, Spent, SpentTurn, ThreadId, Time, Use,
+};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
+use rune_kit::{SegmentedControl, Switch};
 
 use crate::app::App;
 use crate::emblem::{self, emblem};
@@ -101,6 +104,11 @@ pub struct Spending {
     /// When it was asked, and every turn of the longest period until then.
     pub known: Option<(Time, Vec<SpentTurn>)>,
     asking: bool,
+    /// What ran without Crucible, and whose records the person allowed to read.
+    pub elsewhere: Option<Elsewhere>,
+    /// The first time, this takes a while.
+    reading: bool,
+    unread: Option<Failure>,
     /// When the window last asked on its own, so that it does not ask all the time.
     pub recalled: Option<Time>,
     failed: Option<Failure>,
@@ -115,6 +123,35 @@ impl App {
             self.spending.asking = true;
             link.spent((self.clock)().saturating_sub(KNOWN));
         }
+        if !self.spending.reading {
+            self.ask_elsewhere(None);
+        }
+    }
+
+    /// Before that allows or forbids to read the records of an account, if it is named.
+    fn ask_elsewhere(&mut self, allow: Option<(String, bool)>) {
+        if let Some(link) = &self.link {
+            self.spending.reading = true;
+            link.elsewhere((self.clock)().saturating_sub(KNOWN), allow);
+        }
+    }
+
+    pub fn elsewhere_known(&mut self, result: Result<Elsewhere, Failure>) {
+        self.spending.reading = false;
+        match result {
+            Ok(found) => {
+                self.spending.elsewhere = Some(found);
+                self.spending.unread = None;
+            }
+            Err(failure) => self.spending.unread = Some(failure),
+        }
+    }
+
+    /// What was used during a period that ends now, wherever it was.
+    fn used(&self, period: Period) -> Vec<Used<'_>> {
+        let Some((now, turns)) = &self.spending.known else { return Vec::new() };
+        let elsewhere = self.spending.elsewhere.iter().flat_map(|it| &it.uses);
+        within(turns.iter().map(Used::from).chain(elsewhere.map(Used::from)), *now, period)
     }
 
     /// Asks once in a while, and soon after a turn ended.
@@ -130,21 +167,18 @@ impl App {
     /// the cost would be a page of "unknown", and tokens say more.
     pub fn measure(&self) -> Measure {
         let unpriced = || {
-            self.spending.known.as_ref().is_some_and(|(now, turns)| {
-                let shown = within(turns, *now, self.spending.period);
-                !shown.is_empty() && shown.iter().all(|it| it.cost.is_none())
-            })
+            let shown = self.used(self.spending.period);
+            !shown.is_empty() && shown.iter().all(|it| it.cost.is_none())
         };
         self.spending.measure.unwrap_or_else(|| if unpriced() { Measure::Tokens } else { Measure::Cost })
     }
 
     /// What the last 24 hours used, if anything, in the words of the list, and whether that is a price.
     pub fn spent_lately(&self, texts: &Texts) -> Option<(String, bool)> {
-        let (now, turns) = self.spending.known.as_ref()?;
-        let day = Sum::of(within(turns, *now, Period::Day));
-        (day.turns > 0).then(|| {
+        let day = Sum::of(&self.used(Period::Day));
+        (!day.is_empty()).then(|| {
             // Tokens say more than a price nobody named.
-            let measure = if day.unpriced == day.turns { Measure::Tokens } else { Measure::Cost };
+            let measure = if day.priced { Measure::Cost } else { Measure::Tokens };
             match measure {
                 Measure::Cost => (day.said(measure, texts), true),
                 Measure::Tokens => (format!("{} {}", day.said(measure, texts), texts.tokens_unit), false),
@@ -164,6 +198,41 @@ impl App {
     }
 }
 
+/// Where something was used.
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    Here(&'a SpentTurn),
+    Elsewhere(&'a Use),
+}
+
+/// What was used at a time, by one turn or in one hour without Crucible.
+#[derive(Clone, Copy)]
+struct Used<'a> {
+    at: Time,
+    turns: usize,
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    cache_write: u64,
+    cost: Option<f64>,
+    place: Place<'a>,
+}
+
+impl<'a> From<&'a SpentTurn> for Used<'a> {
+    fn from(it: &'a SpentTurn) -> Self {
+        let SpentTurn { at, input, output, cache_read, cache_write, cost, .. } = *it;
+        Self { at, turns: 1, input, output, cache_read, cache_write, cost, place: Place::Here(it) }
+    }
+}
+
+impl<'a> From<&'a Use> for Used<'a> {
+    fn from(it: &'a Use) -> Self {
+        let Use { at, input, output, cache_read, cache_write, cost, .. } = *it;
+        let (turns, place) = (it.turns as usize, Place::Elsewhere(it));
+        Self { at, turns, input, output, cache_read, cache_write, cost, place }
+    }
+}
+
 /// What a number of turns used together.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sum {
@@ -175,22 +244,31 @@ pub struct Sum {
     pub cost: f64,
     /// Turns that do not say what they cost.
     pub unpriced: usize,
+    /// Whether anything says it.
+    pub priced: bool,
 }
 
 impl Sum {
-    fn add(&mut self, turn: &SpentTurn) {
-        self.turns += 1;
+    fn add(&mut self, turn: &Used) {
+        self.turns += turn.turns;
         self.input += turn.input;
         self.output += turn.output;
         self.cache_read += turn.cache_read;
         self.cache_write += turn.cache_write;
         match turn.cost {
-            Some(cost) => self.cost += cost,
-            None => self.unpriced += 1,
+            Some(cost) => {
+                self.cost += cost;
+                self.priced = true;
+            }
+            None => self.unpriced += turn.turns,
         }
     }
 
-    fn of<'a>(turns: impl IntoIterator<Item = &'a SpentTurn>) -> Self {
+    fn is_empty(&self) -> bool {
+        self.turns == 0 && self.tokens() == 0
+    }
+
+    fn of<'a>(turns: impl IntoIterator<Item = &'a Used<'a>>) -> Self {
         let mut sum = Self::default();
         turns.into_iter().for_each(|it| sum.add(it));
         sum
@@ -202,7 +280,7 @@ impl Sum {
 
     /// The same, unless nobody knows it.
     fn known(&self, measure: Measure) -> Option<f64> {
-        let unknown = measure == Measure::Cost && self.turns > 0 && self.unpriced == self.turns;
+        let unknown = measure == Measure::Cost && !self.is_empty() && !self.priced;
         (!unknown).then(|| self.amount(measure))
     }
 
@@ -215,7 +293,7 @@ impl Sum {
 
     /// What they cost, if any of them says so.
     fn price(&self, texts: &Texts) -> String {
-        if self.turns > 0 && self.unpriced == self.turns {
+        if !self.is_empty() && !self.priced {
             return texts.price_unknown.to_owned();
         }
         money(self.cost, texts)
@@ -238,13 +316,13 @@ impl Sum {
 }
 
 /// The turns of a period that ends at `now`.
-fn within(turns: &[SpentTurn], now: Time, period: Period) -> Vec<&SpentTurn> {
+fn within<'a>(turns: impl Iterator<Item = Used<'a>>, now: Time, period: Period) -> Vec<Used<'a>> {
     let since = now.saturating_sub(period.span());
-    turns.iter().filter(|it| it.at >= since && it.at <= now).collect()
+    turns.filter(|it| it.at >= since && it.at <= now).collect()
 }
 
 /// One sum for each bar of the chart, the oldest first.
-fn bars(turns: &[&SpentTurn], now: Time, period: Period) -> Vec<Sum> {
+fn bars(turns: &[Used], now: Time, period: Period) -> Vec<Sum> {
     let (each, count) = period.bars();
     let mut bars = vec![Sum::default(); count];
     for turn in turns {
@@ -257,11 +335,7 @@ fn bars(turns: &[&SpentTurn], now: Time, period: Period) -> Vec<Sum> {
 }
 
 /// Each cause with what it used, the largest first. Equal ones stay in the order in which they first worked.
-fn caused<K: Eq + Hash + Clone>(
-    turns: &[&SpentTurn],
-    measure: Measure,
-    key: impl Fn(&SpentTurn) -> K,
-) -> Vec<(K, Sum)> {
+fn caused<K: Eq + Hash + Clone>(turns: &[Used], measure: Measure, key: impl Fn(&Used) -> K) -> Vec<(K, Sum)> {
     let mut places: HashMap<K, usize> = HashMap::new();
     let mut sums: Vec<(K, Sum)> = Vec::new();
     for turn in turns {
@@ -355,16 +429,22 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     if let Some(failure) = &spending.failed {
         return vec![controls, group(look, "failed", None, vec![note("why", reason::said(failure, texts))])];
     }
-    let Some((now, turns)) = &spending.known else {
+    let Some((now, _)) = &spending.known else {
         return vec![controls, group(look, "waiting", None, vec![note("why", texts.usage_asking.into())])];
     };
-    let turns = within(turns, *now, spending.period);
+    // A question comes first. Once it is answered, the choice stands at the end.
+    let undecided = |it: &Elsewhere| it.records.iter().any(|it| it.allowed.is_none());
+    let (question, choice) = match elsewhere(app, look) {
+        Some(it) if spending.elsewhere.as_ref().is_some_and(undecided) => (Some(it), None),
+        it => (None, it),
+    };
+    let turns = app.used(spending.period);
     if turns.is_empty() {
-        return vec![controls, group(look, "nothing", None, vec![note("why", texts.usage_none.into())])];
+        let nothing = group(look, "nothing", None, vec![note("why", texts.usage_none.into())]);
+        return [controls].into_iter().chain(question).chain([nothing]).chain(choice).collect();
     }
-    let total = Sum::of(turns.iter().copied());
-    vec![
-        controls,
+    let total = Sum::of(&turns);
+    let sections = [
         group(
             look,
             "overview",
@@ -379,16 +459,77 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
             Some(texts.limits),
             vec![line(look, texts.limits_unknown, Some(texts.limits_detail))],
         ),
-    ]
+    ];
+    [controls].into_iter().chain(question).chain(sections).chain(choice).collect()
+}
+
+/// Whose records are read to count what ran without Crucible.
+fn elsewhere(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let spending = &app.spending;
+    let records = spending.elsewhere.iter().flat_map(|it| &it.records);
+    let records = records.filter_map(|it| Some((it, app.accounts.iter().find(|one| one.id == it.account)?)));
+    let mut rows: Vec<El> =
+        records.map(|(it, account)| record(it, account, spending.reading, look)).collect();
+    if let Some(failure) = &spending.unread {
+        rows.push(line(look, &reason::said(failure, texts), None).key("unread"));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    let undecided = spending.elsewhere.iter().flat_map(|it| &it.records).any(|it| it.allowed.is_none());
+    let title = if undecided { texts.elsewhere_ask } else { texts.elsewhere };
+    let detail = text(texts.elsewhere_detail).key("detail").font(font::SMALL).color(theme.muted).wrap();
+    let about = row().key("about").w_full().px(14.0).py(10.0).gap(12.0).center_y();
+    let about = about.child(detail.w(0.0).grow(1.0));
+    rows.insert(0, about.children(spending.reading.then(|| working(look, theme.muted))));
+    Some(group(look, "elsewhere", Some(title), rows))
+}
+
+/// One account, with a question until it is answered and a switch from then on.
+fn record(records: &Records, account: &Account, reading: bool, look: &Look) -> El {
+    let texts = look.texts;
+    let id = account.id.clone();
+    let choose = move |allowed: bool| {
+        let id = id.clone();
+        move |app: &mut App| app.ask_elsewhere(Some((id.clone(), allowed)))
+    };
+    let answer = match records.allowed {
+        Some(allowed) => Switch::new(allowed)
+            .key("choice")
+            .label(account.name.clone())
+            .hide_label()
+            .on_toggle(choose(!allowed))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y(),
+        None => row()
+            .key("answer")
+            .gap(8.0)
+            .child(button(look, texts.deny, false, !reading, choose(false)).key("deny"))
+            .child(button(look, texts.allow, true, !reading, choose(true)).key("allow")),
+    };
+    let about = line(look, &account.name, records.folders.first().map(String::as_str)).child(answer);
+    led(emblem::agent_tile(&account.provider, look, 24.0), about).key(format!("of-{}", account.id))
 }
 
 /// The one number, and what it counts.
 /// `narrow` puts what stands beside the sum below it.
-fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bool) -> El {
+fn summary(app: &App, turns: &[Used], total: &Sum, look: &Look, narrow: bool) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let measure = app.measure();
-    let threads = caused(turns, measure, |it| it.thread).len();
-    let about = format!("{} {}", (texts.turns)(total.turns), (texts.across_threads)(threads));
+    let threads: HashSet<_> = turns
+        .iter()
+        .filter_map(|it| if let Place::Here(it) = it.place { Some(it.thread) } else { None })
+        .collect();
+    let outside = Sum::of(turns.iter().filter(|it| matches!(it.place, Place::Elsewhere(_))));
+    // What ran without Crucible is in no thread.
+    let about = match outside.is_empty() {
+        true => format!("{} {}", (texts.turns)(total.turns), (texts.across_threads)(threads.len())),
+        false => (texts.turns)(total.turns),
+    };
+    let outside =
+        (!outside.is_empty()).then(|| texts.elsewhere_part.replacen("{}", &outside.said(measure, texts), 1));
     let other = total.also(measure, texts);
     // A price that leaves turns out says so right below it: below the sum where the price is the sum, beside it
     // where tokens are. Where no turn names a price, "price unknown" has said it all.
@@ -414,7 +555,8 @@ fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bo
         .gap(2.0)
         .child(text(other).key("other").font(font::UI_MEDIUM).color(theme.text))
         .children(beside_price)
-        .child(small("about", about));
+        .child(small("about", about))
+        .children(outside.map(|it| small("outside", it)));
     let estimate = (measure == Measure::Cost).then(|| small("estimate", texts.cost_estimate.into()));
     let sum = col().key("sum").gap(2.0).child(number).children(estimate).children(below);
     if narrow {
@@ -425,7 +567,7 @@ fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bo
 }
 
 /// One bar for each hour or day, the latest at the right.
-fn chart(app: &App, turns: &[&SpentTurn], now: Time, look: &Look) -> El {
+fn chart(app: &App, turns: &[Used], now: Time, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let (period, measure) = (app.spending.period, app.measure());
     let bars = bars(turns, now, period);
@@ -517,13 +659,18 @@ fn parts(total: &Sum, look: &Look) -> Vec<El> {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum By {
     Account(String),
-    Model(String, Option<String>),
+    /// By its name, because the same model is called differently in and outside Crucible.
+    Model(String, String),
     /// How hard the model was asked to think, whichever it was.
     Effort(Option<String>),
     Project(Option<ProjectId>),
+    /// Where somebody worked without a project.
+    Folder(String),
     Thread(ThreadId),
     /// Its thread is deleted, so nobody knows more about it.
     Gone,
+    /// It ran without Crucible, and nobody knows more about it.
+    Elsewhere,
 }
 
 /// How wide a group has to be for the choice of the cause to stand beside its name.
@@ -532,7 +679,7 @@ const BESIDE: f32 = 520.0;
 /// The efforts the agents know, from the least. Another one has a name but no place among them.
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) -> Vec<El> {
+fn causes(app: &App, turns: &[Used], total: &Sum, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let (measure, cause) = (app.measure(), app.spending.cause);
     let names = [texts.agent, texts.model, texts.effort, texts.project, texts.thread];
@@ -544,7 +691,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
         .on_pick(|app: &mut App, at, _| app.spending.cause = Cause::ALL[at])
         .build(&theme.kit);
     // A turn from before its model and effort were kept counts towards what its thread has now.
-    let old = turns.iter().any(|it| it.using.is_none());
+    let old = turns.iter().any(|it| matches!(it.place, Place::Here(it) if it.using.is_none()));
     let detail = match cause {
         Cause::Model if old => Some(texts.usage_by_model_detail),
         Cause::Effort if old => Some(texts.usage_by_effort_detail),
@@ -557,13 +704,34 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
     } else {
         line(look, texts.usage_by, detail).key("by").child(choice)
     };
-    let key = |turn: &SpentTurn| {
+    let account = |id: &str| app.accounts.iter().find(|it| it.id == id);
+    let key = |used: &Used| {
+        let turn = match used.place {
+            Place::Here(turn) => turn,
+            Place::Elsewhere(it) => {
+                return match cause {
+                    Cause::Agent => By::Account(it.account.clone()),
+                    Cause::Model => {
+                        let name = model_name(account(&it.account), Some(&it.model), texts);
+                        By::Model(it.account.clone(), name)
+                    }
+                    Cause::Effort if it.effort.is_some() => By::Effort(it.effort.clone()),
+                    Cause::Project => match &it.folder {
+                        Some(folder) => project_at(app, folder)
+                            .map_or_else(|| By::Folder(folder.clone()), |it| By::Project(Some(it))),
+                        None => By::Elsewhere,
+                    },
+                    Cause::Effort | Cause::Thread => By::Elsewhere,
+                };
+            }
+        };
         let Some(thread) = app.state.threads.get(&turn.thread) else { return By::Gone };
         match cause {
             Cause::Agent => By::Account(thread.account.clone()),
             Cause::Model => {
                 let model = turn.using.as_ref().map_or(&thread.model, |it| &it.model);
-                By::Model(thread.account.clone(), model.clone())
+                let name = model_name(account(&thread.account), model.as_deref(), texts);
+                By::Model(thread.account.clone(), name)
             }
             Cause::Effort => By::Effort(turn.using.as_ref().map_or(&thread.effort, |it| &it.effort).clone()),
             Cause::Project => By::Project(thread.project),
@@ -597,8 +765,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
         share(look, row_, sum.said(measure, texts), sum.known(measure), whole)
     });
     let rest = (!rest.is_empty()).then(|| {
-        let sum = Sum::of([]);
-        let sum = rest.iter().fold(sum, |all, (_, it)| Sum {
+        let sum = rest.iter().fold(Sum::default(), |all, (_, it)| Sum {
             turns: all.turns + it.turns,
             input: all.input + it.input,
             output: all.output + it.output,
@@ -606,6 +773,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
             cache_write: all.cache_write + it.cache_write,
             cost: all.cost + it.cost,
             unpriced: all.unpriced + it.unpriced,
+            priced: all.priced || it.priced,
         });
         let name = (texts.others)(rest.len());
         let picture = el().key("none").size(18.0, 18.0);
@@ -620,6 +788,37 @@ fn pressed(row_: El, said: &str, look: &Look) -> El {
     row_.cursor(Cursor::Pointer).role("button").label(said).focusable(true).hover(look.theme.raised)
 }
 
+/// The project somebody worked in, the innermost if there are several.
+fn project_at(app: &App, folder: &str) -> Option<ProjectId> {
+    let around = app.state.projects.values().filter(|it| Path::new(folder).starts_with(&it.root));
+    around.max_by_key(|it| it.root.len()).map(|it| it.id)
+}
+
+/// What a model is called. Claude Code's own records name it like `claude-opus-5-5-20261001`.
+fn model_name(account: Option<&Account>, model: Option<&str>, texts: &Texts) -> String {
+    let Some(model) = model else { return texts.usual_model.to_owned() };
+    if let Some(known) = account.and_then(|it| it.models.iter().find(|it| it.id == model)) {
+        return known.name.clone();
+    }
+    let Some(name) = model.split('[').next().and_then(|it| it.strip_prefix("claude-")) else {
+        return model.to_owned();
+    };
+    let (mut words, mut version) = (Vec::new(), Vec::new());
+    for part in name.split('-') {
+        match part.parse::<u32>() {
+            // A date.
+            Ok(number) if number > 9_999 => {}
+            Ok(_) => version.push(part),
+            Err(_) => {
+                let (first, rest) = part.split_at(part.len().min(1));
+                words.push(format!("{}{rest}", first.to_uppercase()));
+            }
+        }
+    }
+    words.extend((!version.is_empty()).then(|| version.join(".")));
+    words.join(" ")
+}
+
 /// The sign and the name of a cause.
 fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
     let texts = look.texts;
@@ -632,16 +831,7 @@ fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
             let name = account(id).map_or(id.as_str(), |it| it.name.as_str());
             (emblem::agent_tile(&provider(id), look, 24.0), name.to_owned())
         }
-        By::Model(id, model) => {
-            let models = account(id).map(|it| it.models.as_slice()).unwrap_or_default();
-            let known = model.as_ref().and_then(|model| models.iter().find(|it| it.id == *model));
-            let name = match (known, model) {
-                (Some(known), _) => known.name.clone(),
-                (None, Some(model)) => model.clone(),
-                (None, None) => texts.usual_model.to_owned(),
-            };
-            (emblem::agent_tile(&provider(id), look, 24.0), name)
-        }
+        By::Model(id, name) => (emblem::agent_tile(&provider(id), look, 24.0), name.clone()),
         By::Effort(effort) => {
             let level = EFFORTS.iter().position(|it| Some(*it) == effort.as_deref()).map_or(0, |it| it + 1);
             let sign = picker::strength(level, EFFORTS.len(), look).key("effort");
@@ -660,7 +850,13 @@ fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
             };
             (picture, title.unwrap_or(texts.new_thread).to_owned())
         }
+        By::Folder(folder) => {
+            let name = folder.rsplit(['/', '\\']).find(|it| !it.is_empty()).unwrap_or(folder);
+            let sign = icon(&icons::FOLDER, size::ICON).color(look.theme.muted).a11y_hidden();
+            (row().key("folder").size(18.0, 18.0).center().child(sign), name.to_owned())
+        }
         By::Gone => (none(), texts.deleted_threads.to_owned()),
+        By::Elsewhere => (none(), texts.elsewhere.to_owned()),
     }
 }
 
@@ -690,6 +886,15 @@ mod tests {
     }
 
     #[test]
+    fn models_have_the_same_name_wherever_they_ran() {
+        let name = |it: &str| model_name(None, Some(it), &ENGLISH);
+        assert_eq!(name("claude-opus-4-5-20251101"), "Opus 4.5");
+        assert_eq!(name("claude-fable-5-2[1m]"), "Fable 5.2");
+        assert_eq!(name("gpt-6.2-sol"), "gpt-6.2-sol");
+        assert_eq!(model_name(None, None, &ENGLISH), ENGLISH.usual_model);
+    }
+
+    #[test]
     fn turns_are_summed_by_time_and_by_cause() {
         let (one, other) = (ThreadId::new(), ThreadId::new());
         let now = 100 * DAY;
@@ -699,24 +904,26 @@ mod tests {
             turn(other, now - 2 * DAY - 2 * HOUR, 50, None),
             turn(other, now - HOUR / 2, 400, Some(0.5)),
         ];
-        let week = within(&turns, now, Period::Week);
+        let within = |period| within(turns.iter().map(Used::from), now, period);
+        let week = within(Period::Week);
         assert_eq!(week.len(), 3, "the oldest is before the week");
-        let total = Sum::of(week.iter().copied());
+        let total = Sum::of(&week);
         assert_eq!((total.turns, total.tokens(), total.cost, total.unpriced), (3, 550, 1.5, 1));
 
         // The latest bar is the last one.
         let days = bars(&week, now, Period::Week);
         let tokens: Vec<_> = days.iter().map(Sum::tokens).collect();
         assert_eq!(tokens, [0, 0, 0, 0, 150, 0, 400]);
-        let hours = bars(&within(&turns, now, Period::Day), now, Period::Day);
+        let hours = bars(&within(Period::Day), now, Period::Day);
         assert_eq!(hours.len(), 24);
         assert_eq!(hours.iter().map(|it| it.turns).sum::<usize>(), 1);
         assert_eq!(hours[23].tokens(), 400);
 
         // The largest first, by what is counted.
-        let by_cost = caused(&week, Measure::Cost, |it| it.thread);
+        let thread = |it: &Used| if let Place::Here(it) = it.place { it.thread } else { panic!() };
+        let by_cost = caused(&week, Measure::Cost, thread);
         assert_eq!(by_cost.iter().map(|it| it.0).collect::<Vec<_>>(), [one, other]);
-        let by_tokens = caused(&week, Measure::Tokens, |it| it.thread);
+        let by_tokens = caused(&week, Measure::Tokens, thread);
         assert_eq!(by_tokens.iter().map(|it| it.0).collect::<Vec<_>>(), [other, one]);
         assert_eq!(by_tokens[0].1.unpriced, 1);
     }

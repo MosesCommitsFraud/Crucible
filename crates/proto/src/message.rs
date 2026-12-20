@@ -6,8 +6,8 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Pull,
+    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
+    Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Pull,
     Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
 };
 
@@ -246,6 +246,17 @@ pub enum Call {
     Spent {
         since: Time,
     },
+    /// What the agents used outside Crucible since then, from their own records. Only reads those of the accounts
+    /// the user allowed.
+    SpentElsewhere {
+        since: Time,
+    },
+    /// Allows or forbids to read an account's records, and then answers like [`Call::SpentElsewhere`].
+    CountElsewhere {
+        account: String,
+        allowed: bool,
+        since: Time,
+    },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
         thread: ThreadId,
@@ -405,6 +416,7 @@ pub enum Reply {
     Found(Found),
     Said(Said),
     Spent(Spent),
+    SpentElsewhere(Elsewhere),
     File(Content),
     Saved {
         version: String,
@@ -603,6 +615,8 @@ mod tests {
             Call::ProjectFiles { project: ProjectId::new() },
             Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
             Call::Spent { since: 7 },
+            Call::SpentElsewhere { since: 7 },
+            Call::CountElsewhere { account: "a".into(), allowed: true, since: 7 },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

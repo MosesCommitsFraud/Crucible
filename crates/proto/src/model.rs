@@ -366,6 +366,47 @@ pub struct SpentTurn {
     pub using: Option<Using>,
 }
 
+/// What the agents used outside Crucible, as their own records say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub records: Vec<Records>,
+    /// The oldest first.
+    pub uses: Vec<Use>,
+}
+
+/// The records of an account's own program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Records {
+    pub account: String,
+    pub folders: Vec<String>,
+    /// Whether they may be read, if the user decided. Until then they are not.
+    #[serde(default)]
+    pub allowed: Option<bool>,
+}
+
+/// What one model used in one folder within an hour.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Use {
+    pub account: String,
+    /// The time of the last answer.
+    pub at: Time,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// How many messages of the user were answered. None if an earlier hour counts them.
+    pub turns: u32,
+    /// As in [`SpentTurn`].
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// At the prices of the API, in US dollars. Unknown for a model without a known price.
+    #[serde(default)]
+    pub cost: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaidLine {
     pub thread: ThreadId,

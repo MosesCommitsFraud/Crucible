@@ -8,10 +8,10 @@ use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Pull, Reason, Reply,
-    Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
-    WorktreeSetup,
+    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
+    Files, Found, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Pull,
+    Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
+    ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -47,6 +47,8 @@ pub enum News {
     Storage(Result<Measured, Failure>),
     /// What the turns used.
     Spent(Result<Spent, Failure>),
+    /// The same for what ran without Crucible.
+    Elsewhere(Result<Elsewhere, Failure>),
     /// The daemon about itself, and the programs for source control.
     Machine(Result<(Status, Vec<Installed>), Failure>),
     /// What was measured last, without asking for it now.
@@ -132,6 +134,7 @@ enum Wish {
     Storage,
     /// Since then.
     Spent(Time),
+    Elsewhere(Time, Option<(String, bool)>),
     Machine,
     LastStorage,
     CleanStorage(String),
@@ -295,6 +298,11 @@ impl Link {
 
     pub fn spent(&self, since: Time) {
         self.wish(Wish::Spent(since));
+    }
+
+    /// Before that allows or forbids to read the records of an account, if it is named.
+    pub fn elsewhere(&self, since: Time, allow: Option<(String, bool)>) {
+        self.wish(Wish::Elsewhere(since, allow));
     }
 
     pub fn clean_storage(&self, path: String) {
@@ -521,6 +529,20 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     tokio::spawn(async move {
                         report(News::Spent(match client.call(Call::Spent { since }).await {
                             Ok(Reply::Spent(spent)) => Ok(spent),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Elsewhere(since, allow)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let call = match allow {
+                        Some((account, allowed)) => Call::CountElsewhere { account, allowed, since },
+                        None => Call::SpentElsewhere { since },
+                    };
+                    tokio::spawn(async move {
+                        report(News::Elsewhere(match client.call(call).await {
+                            Ok(Reply::SpentElsewhere(spent)) => Ok(spent),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));

@@ -850,6 +850,19 @@ pub const SCENES: &[Scene] = &[
         spent(app);
         app.page = Some(Page::Usage);
     }),
+    ("usage-ask", |app| {
+        overview(app);
+        spent(app);
+        elsewhere(app, None);
+        app.page = Some(Page::Usage);
+    }),
+    ("usage-elsewhere", |app| {
+        overview(app);
+        spent(app);
+        elsewhere(app, Some(true));
+        app.page = Some(Page::Usage);
+        app.spending.cause = Cause::Project;
+    }),
     ("usage-effort", |app| {
         overview(app);
         spent(app);
@@ -977,6 +990,39 @@ fn spent(app: &mut App) {
     }
     turns.sort_by_key(|it| it.at);
     app.hear(News::Spent(Ok(Spent { turns })));
+}
+
+/// What two agents did without Crucible, if their records may be read.
+fn elsewhere(app: &mut App, allowed: Option<bool>) {
+    let root =
+        app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").root.clone();
+    let records = [("claude", "~/.claude/projects"), ("codex", "~/.codex/sessions")];
+    let records = records.map(|(account, folder)| Records {
+        account: account.into(),
+        folders: vec![folder.into()],
+        allowed,
+    });
+    let one = |hours: Time, account: &str, model: &str, folder: &str, size: u64| Use {
+        account: account.into(),
+        at: NOW - hours * 60 * MINUTE,
+        model: model.into(),
+        effort: (account == "codex").then(|| "high".into()),
+        folder: Some(folder.into()),
+        turns: 3,
+        input: size * 2_000,
+        output: size * 900,
+        cache_read: size * 90_000,
+        cache_write: size * 5_000,
+        cost: Some(size as f64 * 0.7),
+    };
+    let uses = vec![
+        one(100, "claude", "claude-opus-5-5", &root, 30),
+        one(60, "codex", "gpt-6.2-sol", "/code/werkstatt", 14),
+        one(30, "claude", "claude-sonnet-5-5", "/code/werkstatt", 9),
+        one(4, "claude", "claude-opus-5-5", &root, 12),
+    ];
+    let uses = if allowed == Some(true) { uses } else { Vec::new() };
+    app.hear(News::Elsewhere(Ok(Elsewhere { records: records.to_vec(), uses })));
 }
 
 fn build_folders(app: &mut App) {

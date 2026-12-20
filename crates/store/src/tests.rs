@@ -272,6 +272,7 @@ fn what_was_taken_back_is_gone_but_stays_counted() {
     let left = world.store.conversation(thread).unwrap();
     assert_eq!((left.turns.len(), left.items.len()), (2, 2));
     assert!(matches!(&left.items[1].kind, ItemKind::User { text, .. } if text == "three"));
+    assert_eq!(crate::natives(&path).unwrap(), std::collections::HashSet::from(["s".to_owned()]));
     assert_eq!(spent(&path, 0).unwrap().len(), 2, "both were paid for");
     assert_eq!(Store::open(&path).unwrap().load().unwrap(), world.state);
 }

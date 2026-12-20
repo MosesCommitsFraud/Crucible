@@ -565,6 +565,7 @@ impl App {
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
             News::Spent(result) => self.spent_known(result),
+            News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),

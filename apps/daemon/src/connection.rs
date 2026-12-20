@@ -191,6 +191,19 @@ async fn read(
                 later(message.id, &outgoing, async move { said::spent(database, since).await });
                 continue;
             }
+            Call::SpentElsewhere { since } => {
+                let engine = engine.clone();
+                // The first time this reads a lot.
+                later(message.id, &outgoing, async move { engine.spent_elsewhere(since, None).await });
+                continue;
+            }
+            Call::CountElsewhere { account, allowed, since } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    engine.spent_elsewhere(since, Some((account, allowed))).await
+                });
+                continue;
+            }
             Call::File { thread, path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

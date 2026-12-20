@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
@@ -25,6 +25,7 @@ use tokio::time::Instant;
 use crate::Providers;
 use crate::attachments::Attachments;
 use crate::backups;
+use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
 use crate::known;
 use crate::logins::Logins;
@@ -218,6 +219,7 @@ pub struct Engine {
     inbox: mpsc::Sender<Message>,
     terminals: Terminals,
     profile: Profile,
+    elsewhere: elsewhere::Shared,
 }
 
 impl Engine {
@@ -308,6 +310,31 @@ impl Engine {
         let projects = tokio::task::spawn_blocking(look).await;
         let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         Ok(Reply::KnownProjects { projects })
+    }
+
+    /// What the agents used without Crucible. Accounts that only Crucible uses have nothing to say about that.
+    pub async fn spent_elsewhere(&self, since: Time, allow: Option<(String, bool)>) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let (reading, database) = (self.elsewhere.clone(), self.profile.database());
+        let look = move || {
+            let others = providers.into_values().map(|it| (it.account(), it));
+            let others = others.filter(|(account, _)| !account.own && !account.missing);
+            let sources = others.filter_map(|(it, provider)| {
+                Some(elsewhere::Source { account: it.id, history: provider.history()? })
+            });
+            let sources: Vec<_> = sources.collect();
+            let own = crucible_store::natives(&database).map_err(|it| internal(&it))?;
+            let mut reading = reading.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((account, allowed)) = allow {
+                if !sources.iter().any(|it| it.account == account) {
+                    return Err(Reason::NoAccount.into());
+                }
+                reading.allow(&account, allowed)?;
+            }
+            Ok(Reply::SpentElsewhere(reading.spent(&sources, &own, since)))
+        };
+        let spent = tokio::task::spawn_blocking(look).await;
+        spent.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
     }
 
     pub async fn sign_in(&self, account: String) -> Result<Starts, Failure> {
@@ -648,6 +675,7 @@ struct Worker {
     attachments: Attachments,
     terminals: Terminals,
     profile: Profile,
+    elsewhere: elsewhere::Shared,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
@@ -712,6 +740,7 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
+    let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile)?));
     let mut worker = Worker {
         store,
         state,
@@ -727,6 +756,7 @@ pub fn start(
         attachments,
         terminals: terminals.clone(),
         profile: profile.clone(),
+        elsewhere: elsewhere.clone(),
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
@@ -764,7 +794,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone() }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere }, stopped))
 }
 
 impl Worker {
@@ -1464,7 +1494,7 @@ impl Worker {
 
     fn engine(&self) -> Engine {
         let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
-        Engine { inbox, terminals, profile: self.profile.clone() }
+        Engine { inbox, terminals, profile: self.profile.clone(), elsewhere: self.elsewhere.clone() }
     }
 
     /// Ends sessions that only take up memory.

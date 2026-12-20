@@ -178,12 +178,24 @@ pub struct Theme {
     pub frame_attention: Color,
     pub added: Color,
     pub removed: Color,
+    pub hues: Hues,
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
     pub terminal: Terminal,
     /// For code that is read: blocks in answers, changes and files. Commands and terminals use [`font::CODE`],
     /// where every character has to be seen as it is.
     pub code_font: TextStyle,
+}
+
+/// Tells kinds of things apart where there are many beside each other. The same colours as in code.
+#[derive(Clone, Copy, Debug)]
+pub struct Hues {
+    pub red: Color,
+    pub orange: Color,
+    pub green: Color,
+    pub blue: Color,
+    pub violet: Color,
+    pub pink: Color,
 }
 
 /// What makes a surface stand out from the one below it: lighter at the top than at the bottom, a rim that
@@ -417,6 +429,7 @@ impl Theme {
             frame_attention: on_frame(signals.frame_attention),
             added: code.added_number.legible(&in_tab, p.text).color(),
             removed: code.removed_number.legible(&in_tab, p.text).color(),
+            hues: code.hues(),
             syntax,
             diff,
             code_font,

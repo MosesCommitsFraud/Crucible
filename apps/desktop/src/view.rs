@@ -10,6 +10,7 @@ use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::attach;
+use crate::context;
 use crate::emblem::emblem;
 use crate::pull;
 use crate::reason::said;
@@ -220,6 +221,7 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
         )
         .child(spacer())
         .children(app.open.and_then(|_| pull::chip(app, look)))
+        .children(app.open.and_then(|_| context::ring(app, look)))
         .children((app.open.is_some() && !known).then(|| info::menu(app, look, layer)))
         .children((app.open.is_some() && !app.reviewing).then(|| changes(app, look, !known)))
 }

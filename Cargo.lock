@@ -199,6 +199,7 @@ dependencies = [
  "crucible-theme",
  "rune",
  "rune-kit",
+ "serde_json",
 ]
 
 [[package]]

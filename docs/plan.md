@@ -606,6 +606,8 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Thread zwischen Projektordner und eigenem Worktree verschieben, mit den offenen Änderungen oder sauber. Am alten Ort wird nichts gelöscht.
 - Beim ersten Start Projekte aus Claude Code und Codex übernehmen. Alte Threads nur, wenn eine Prüfung zeigt, dass sie sich zuverlässig lesen lassen.
 
+**Kontext.** Ein Reiter neben dem Chat schlüsselt auf, was den Kontext füllt: nach Art, über die Runden und bis zum einzelnen Eintrag, mit Sprung zur Stelle im Chat. Gemessenes und Geschätztes ist unterscheidbar. Herkunft der Angaben und Vorbilder in [0009](entscheidungen/0009-vorbilder.md).
+
 ### 7.2 Diffs und Dateien
 
 - Quellen: Turn, nicht committet, Branch gegen Basis, einzelner Commit.

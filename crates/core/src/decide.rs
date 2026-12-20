@@ -558,6 +558,15 @@ impl State {
                     decision.events.push(Event::Turn(Turn { usage, ..turn.clone() }));
                 }
             }
+            // It may come a little after the turn it was asked in.
+            ProviderEvent::Setup(setup) => {
+                let Some(turn) = turn.or_else(|| self.turns.get(&id)) else { return decision };
+                let usage = turn.usage.clone().unwrap_or_default();
+                if usage.setup != setup {
+                    let usage = Some(Usage { setup, ..usage });
+                    decision.events.push(Event::Turn(Turn { usage, ..turn.clone() }));
+                }
+            }
             ProviderEvent::TurnEnded { how, usage } => {
                 let Some(turn) = turn else { return decision };
                 let (state, error) = outcome(turn, how);
@@ -622,7 +631,10 @@ impl State {
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
         decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
-        let usage = usage.or_else(|| turn.usage.clone());
+        let usage = match (usage, turn.usage.clone()) {
+            (Some(usage), Some(old)) if usage.setup.is_empty() => Some(Usage { setup: old.setup, ..usage }),
+            (usage, old) => usage.or(old),
+        };
         decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
         thread.unread = true;
         thread.updated = now;

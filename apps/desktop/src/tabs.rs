@@ -17,6 +17,7 @@ pub enum Tab {
     #[default]
     Changes,
     Files,
+    Context,
     Terminal(TerminalId),
 }
 
@@ -28,7 +29,7 @@ impl App {
             match tab {
                 Tab::Changes => self.look_at_changes(),
                 Tab::Files => self.look_at_files(),
-                Tab::Terminal(_) => {}
+                Tab::Context | Tab::Terminal(_) => {}
             }
         }
         self.look_at_terminal();
@@ -79,6 +80,10 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
         .child(icon(&icons::FOLDER, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.files_tab).font(font::UI).color(theme.text));
+    let context = tab(look, "context-tab", texts.context, app.tab == Tab::Context)
+        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Context, tx))
+        .child(icon(&icons::LIST_DETAILS, size::ICON).color(theme.muted).a11y_hidden())
+        .child(text(texts.context).font(font::UI).color(theme.text));
     let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
         let id = it.id;
         let name =
@@ -125,6 +130,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .role("tablist")
                 .child(changes)
                 .child(files)
+                .child(context)
                 .children(terminals),
         )
         .child(more(app, look, layer))
@@ -223,6 +229,7 @@ pub fn beside(
     let shown = match app.tab {
         Tab::Changes => changes(layer),
         Tab::Files => crate::files::files(app, look, layer),
+        Tab::Context => crate::context::context(app, look),
         Tab::Terminal(_) => terminal(app, look),
     };
     let tabs = tabs(app, look, layer).pr(buttons.max(8.0));

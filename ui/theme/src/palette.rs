@@ -518,6 +518,17 @@ impl Code {
             .with(Syntax::Deleted, ink(self.removed_number))
     }
 
+    pub(crate) fn hues(&self) -> crate::Hues {
+        crate::Hues {
+            red: self.keyword.color(),
+            orange: self.variable.color(),
+            green: self.string.color(),
+            blue: self.number.color(),
+            violet: self.function.color(),
+            pink: self.kind.color(),
+        }
+    }
+
     pub(crate) fn diff(&self, kit: &Kit, card: Rgb, line: Color, header: Color) -> DiffLook {
         let added = card.under(self.added, self.tint.0).color();
         let removed = card.under(self.removed, self.tint.1).color();

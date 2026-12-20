@@ -497,6 +497,24 @@ fn a_running_turn_says_how_full_the_context_is() {
 }
 
 #[test]
+fn what_the_agent_brings_along_stays_with_the_turn() {
+    use crucible_proto::{Share, ShareKind};
+    let mut world = World::new();
+    let setup = vec![Share { kind: ShareKind::Skills, tokens: 900, pieces: Vec::new() }];
+    let event = || ProviderEvent::Setup(setup.clone());
+    assert_eq!(world.report(event()), Decision::default(), "there is no turn yet");
+    world.send("go");
+    world.report(event());
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(Usage::default()) });
+    let known = |world: &World| world.state.turns[&world.thread].usage.clone().unwrap_or_default().setup;
+    assert_eq!(known(&world), setup);
+    assert_eq!(world.report(event()), Decision::default(), "nothing new");
+    // An answer that comes late belongs to the turn it was asked in.
+    world.report(ProviderEvent::Setup(Vec::new()));
+    assert!(known(&world).is_empty());
+}
+
+#[test]
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
     let mut tasks = vec![Background { id: "b1".into(), title: "npm run dev".into(), since: 0 }];

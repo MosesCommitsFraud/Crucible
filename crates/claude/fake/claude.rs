@@ -42,7 +42,14 @@ fn main() {
                 let response = json!({ "subtype": "success", "request_id": line["request_id"], "response": { "models": models } });
                 say(json!({ "type": "control_response", "response": response }));
             }
-            "control_request" => result(true, "aborted_streaming"),
+            "control_request" if line["request"]["subtype"] == "interrupt" => {
+                result(true, "aborted_streaming")
+            }
+            "control_request" => {
+                let response =
+                    json!({ "subtype": "error", "request_id": line["request_id"], "error": "unknown" });
+                say(json!({ "type": "control_response", "response": response }));
+            }
             "control_response" => {
                 text(line["response"]["response"]["behavior"].as_str().unwrap());
                 result(false, "completed");

@@ -34,6 +34,16 @@ impl Row {
         }
     }
 
+    /// Whether this item is shown there, be it folded up.
+    pub(crate) fn holds(&self, item: ItemId) -> bool {
+        match self {
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) => *id == item,
+            Self::Steps(ids) => ids.contains(&item),
+            Self::Task(id, children) => *id == item || children.contains(&item),
+            Self::OnItsOwn(_) | Self::Worked(_) | Self::Working(_) | Self::Ended(_) => false,
+        }
+    }
+
     fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
         match self {
             Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => of(*id),

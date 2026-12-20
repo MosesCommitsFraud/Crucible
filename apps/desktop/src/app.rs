@@ -275,6 +275,8 @@ pub struct App {
     pub sidebar: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
+    /// See [`Kept::shell`].
+    pub shell: Option<String>,
     pub waiting_shortcut: Option<Waiting>,
     pub themes: Themes,
     /// The page of the settings that is open.
@@ -373,6 +375,7 @@ impl App {
             sidebar: true,
             settings: Settings::default(),
             shortcuts: Shortcuts::default(),
+            shell: None,
             waiting_shortcut: None,
             themes: Themes::default(),
             page: None,
@@ -406,6 +409,7 @@ impl App {
         self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
         self.shortcuts = kept.shortcuts;
+        self.shell = kept.shell;
         self.hidden = kept.hidden;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
@@ -437,6 +441,7 @@ impl App {
             ignore_space: self.review.ignores_space(),
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
+            shell: self.shell.clone(),
             hidden: self.hidden.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {

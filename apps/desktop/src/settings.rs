@@ -479,7 +479,7 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         Page::Agents => agents::page(app, look, room.min(WIDE) - 48.0),
         Page::Usage => usage::page(app, look, room.min(WIDTH) - 48.0),
         Page::SourceControl => machine::source_control(app, look),
-        Page::Environments => machine::environments(app, look),
+        Page::Environments => machine::environments(app, look, layer),
         Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),

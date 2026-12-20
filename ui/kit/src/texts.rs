@@ -634,6 +634,9 @@ texts! {
     hosting_detail: "Bis dahin erledigt das der Agent im Thread, mit den Programmen oben. Einen Commit schreiben und pushen geht schon aus den Änderungen.", "Until then the agent does that in a thread, with the programs above. Writing a commit and pushing already works from the changes.";
     this_machine: "Dieser Rechner", "This computer";
     this_machine_detail: "Hier laufen der Daemon, die Agenten und die Terminals.", "The daemon, the agents and the terminals run here.";
+    shell: "Shell", "Shell";
+    shell_detail: "Was ein neues Terminal startet. Aktionen der Projekte laufen in der Shell des Systems.", "What a new terminal starts. Actions of the projects run in the shell of the system.";
+    shell_of_system: "Die des Systems", "The system's";
     connected: "Verbunden", "Connected";
     database_broken: "Die Datenbank ist nicht lesbar", "The database cannot be read";
     daemon: "Daemon", "Daemon";

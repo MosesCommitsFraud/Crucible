@@ -5,6 +5,7 @@ use crucible_proto::message::Status;
 use crucible_proto::{Failure, Installed, Time};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
+use rune_kit::{Select, SelectOption, SelectState};
 
 use crate::app::{App, Connection};
 use crate::overview;
@@ -15,6 +16,8 @@ use crate::settings::{group, led, line};
 #[derive(Default)]
 pub struct Machine {
     pub known: Option<(Status, Vec<Installed>)>,
+    /// The choice of the shell.
+    pub shells: SelectState,
     asking: bool,
     failed: Option<Failure>,
 }
@@ -27,6 +30,7 @@ impl App {
         {
             self.machine.asking = true;
             link.machine();
+            link.programs();
         }
     }
 
@@ -119,7 +123,7 @@ fn connection(app: &App, texts: &Texts) -> &'static str {
     }
 }
 
-pub fn environments(app: &App, look: &Look) -> Vec<El> {
+pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let connected = app.connection == Connection::Connected;
     let color = if connected { theme.accent } else { theme.attention };
@@ -140,7 +144,7 @@ pub fn environments(app: &App, look: &Look) -> Vec<El> {
             (texts.terminals_open)(status.terminals as usize),
         ];
         let work = led(below(), line(look, texts.right_now, Some(&doing.join(" · ")))).key("work");
-        rows.extend([daemon, work]);
+        rows.extend([daemon, work, led(below(), shell(app, look, layer)).key("shell")]);
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
@@ -151,6 +155,24 @@ pub fn environments(app: &App, look: &Look) -> Vec<El> {
         group(look, "here", Some(texts.this_machine), rows),
         group(look, "others", Some(texts.other_machines), vec![others]),
     ]
+}
+
+/// What a new terminal starts here. Only shells: an agent has a terminal of its own.
+fn shell(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    /// Instead of the id of a program.
+    const SYSTEM: &str = "system";
+    let texts = look.texts;
+    let shells = app.programs.iter().filter(|it| !it.agent);
+    let mut options = vec![SelectOption::new(SYSTEM, texts.shell_of_system)];
+    options.extend(shells.map(|it| SelectOption::new(it.id.clone(), it.name.clone())));
+    let chosen = app.own_shell().unwrap_or_else(|| SYSTEM.to_owned());
+    let choice = Select::options("choice", options)
+        .label(texts.shell)
+        .current(Some(&chosen))
+        .open_state(&app.machine.shells, |app: &mut App| &mut app.machine.shells)
+        .on_choose(|app: &mut App, id, _| app.shell = (id != SYSTEM).then(|| id.to_owned()))
+        .build(&look.theme.kit, layer);
+    line(look, texts.shell, Some(texts.shell_detail)).child(choice)
 }
 
 /// Since when the daemon runs, in words.

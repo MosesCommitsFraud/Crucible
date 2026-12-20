@@ -812,6 +812,50 @@ fn a_low_window_keeps_what_a_popup_holds_inside_it() {
     }
 }
 
+#[test]
+fn text_that_goes_on_in_new_lines_is_not_cut_off_at_an_edge() {
+    let mut cut = Vec::new();
+    let (wide, _) = crate::settings::SMALLEST;
+    // In the language with the longer words, and in every scene there is.
+    for (name, _) in demo::SCENES {
+        let mut window = Window::sized(crate::settings::SMALLEST, |app| {
+            *app = scene(name);
+            app.settings.language = crate::settings::Language::German;
+        });
+        for _ in 0..6 {
+            window.frame();
+        }
+        // Laid out wider than what is to be seen of it, or past the edge of the window: it had no width to break at.
+        let wider = |it: &&ElementInfo| {
+            it.wrap
+                && it.visible[2] > 0.5
+                && (it.visible[2] < it.rect[2] - 1.0 || it.rect[0] + it.rect[2] > wide + 1.0)
+        };
+        for it in
+            window.rt.elements().iter().filter(|it| it.opacity > 0.01 && it.visible[3] > 0.5).filter(wider)
+        {
+            cut.push(format!("{name}: {:?}", it.text.as_deref().unwrap_or_default()));
+        }
+    }
+    assert!(cut.is_empty(), "{cut:#?}");
+}
+
+#[test]
+fn what_the_old_daemon_waits_for_is_said_in_full() {
+    use crate::settings::Language;
+    for language in [Language::German, Language::English] {
+        let mut window = Window::new(|app| {
+            *app = scene("outdated");
+            app.settings.language = language;
+        });
+        window.settle();
+        let said =
+            window.rt.elements().into_iter().find(|it| it.text.is_some() && it.path.contains("/outdated/"));
+        let said = said.expect("it says what it waits for");
+        assert!(!said.text_cut && said.visible[2] >= said.rect[2] - 0.5, "{language:?}: {:?}", said.text);
+    }
+}
+
 /// Where a ring of the keyboard is drawn that an element asked for itself.
 fn rings(window: &Window) -> Vec<String> {
     let core = window.rt.core();

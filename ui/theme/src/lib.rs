@@ -373,6 +373,11 @@ impl Theme {
         kit.radius.md = size::CONTROL_RADIUS;
         kit.radius.lg = size::CONTROL_RADIUS;
         kit.radius.xl = size::CARD_RADIUS;
+        // The kit makes the close button of a dialog 20 points wide. Like every other button it needs 24 to be hit.
+        kit.metrics.dialog = Some(rune_kit::DialogMetrics {
+            close_button_size: Some(rune_kit::ControlSize::Regular),
+            ..rune_kit::DialogMetrics::kit(&kit)
+        });
         // A menu lies above the window, and a dialog above everything.
         let relief = Relief::new(dark);
         kit.elevation.floating = relief.above(8.0, line);

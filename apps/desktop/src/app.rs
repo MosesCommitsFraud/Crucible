@@ -34,7 +34,7 @@ use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
 use crate::notices::Teller;
-use crate::overview::{self, Grouping, Only};
+use crate::overview::{self, Grouping, Only, Shelf};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
@@ -136,6 +136,8 @@ pub struct Sidebar {
     pub numbered: Vec<ThreadId>,
     /// What each agent did last, as far as this window saw it.
     pub steps: HashMap<ThreadId, String>,
+    /// The thread that was last open in each project.
+    pub last: HashMap<ProjectId, ThreadId>,
 }
 
 pub struct App {
@@ -372,6 +374,7 @@ impl App {
         self.list.closed = kept.closed.into_iter().collect();
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
+        self.list.only.project = kept.place;
         self.sidebar = !kept.narrow;
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
@@ -401,6 +404,7 @@ impl App {
             closed: self.list.closed.iter().copied().collect(),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
+            place: self.list.only.project,
             narrow: !self.sidebar,
             started: !self.start.wanted,
             reviewing: self.reviewing,
@@ -789,6 +793,28 @@ impl App {
         self.open.and_then(|it| self.state.threads.get(&it))
     }
 
+    /// The project whose threads the list shows, or `None` for those of all.
+    pub fn place(&self) -> Option<ProjectId> {
+        self.list.only.project.filter(|it| self.state.projects.contains_key(it))
+    }
+
+    /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs
+    /// there. Otherwise the thread that was last open in the project comes back, or its page.
+    pub fn show_project(&mut self, project: Option<ProjectId>) {
+        (self.page, self.sidebar) = (None, true);
+        self.limit(Only { project, ..self.list.only.clone() });
+        let Some(project) = project else { return };
+        if self.thread().is_some_and(|it| it.project == Some(project)) {
+            return;
+        }
+        let last = self.list.last.get(&project).and_then(|it| self.state.threads.get(it));
+        match last.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id) {
+            Some(thread) => self.open(thread),
+            None if self.open.is_some() || self.project() != Some(project) => self.new_thread(Some(project)),
+            None => {}
+        }
+    }
+
     pub fn open(&mut self, thread: ThreadId) {
         self.page = None;
         if self.open == Some(thread) {
@@ -796,6 +822,14 @@ impl App {
         }
         self.leave();
         self.open = Some(thread);
+        let project = self.thread().and_then(|it| it.project);
+        if let Some(project) = project {
+            self.list.last.insert(project, thread);
+        }
+        // The list goes along to where the thread is.
+        if self.list.only.project.is_some() && self.list.only.project != project {
+            self.limit(Only { project, ..self.list.only.clone() });
+        }
         self.info = false;
         self.review.set_comments(self.comments.remove(&thread).unwrap_or_default());
         self.review.set_viewed(self.viewed.remove(&thread).unwrap_or_default());
@@ -842,7 +876,8 @@ impl App {
         self.free &= project.is_none();
         // Without a wish it is the one that was worked in last.
         let last = self.thread().and_then(|it| it.project);
-        self.project = project.or(last).or(self.project).filter(|it| self.state.projects.contains_key(it));
+        let wanted = project.or(self.place()).or(last).or(self.project);
+        self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         self.leave();
         self.open = None;
         self.origin = None;
@@ -857,6 +892,10 @@ impl App {
         }
         self.free = project.is_none();
         self.project = project;
+        // The list of one project goes along to the other.
+        if self.list.only.project.is_some() && project.is_some() {
+            self.limit(Only { project, ..self.list.only.clone() });
+        }
         self.look_at_project();
     }
 

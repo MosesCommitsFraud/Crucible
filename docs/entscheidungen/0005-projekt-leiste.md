@@ -1,0 +1,51 @@
+# 0005: Projekt-Leiste und Tiefe
+
+Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwischen denen man wechselt, und die Oberfläche soll nicht länger völlig flach sein. Wo dieses Dokument [0001](0001-design.md), [0002](0002-ansichten.md) oder [0004](0004-tiefe-und-farbe.md) widerspricht, gilt dieses.
+
+- **Entschieden** heißt: ausdrücklich gewünscht.
+- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+
+## Leiste
+
+**Entschieden:**
+
+- Ganz links steht eine schmale Leiste mit den Projekten. Sie ist immer schmal und lässt sich nicht aufklappen.
+- Oben links steht das Zeichen von Crucible, ohne Kachel darum.
+- Darunter stehen die Projekte mit ihrem Icon. Die Wahl eines Projekts zeigt daneben seine Threads.
+- Unten links stehen die Einstellungen und alles, was sonst keinen eigenen Platz braucht.
+- Das gilt auf jedem System gleich. Windows und Linux sind keine Nachzügler von macOS.
+
+**Abgeleitet:**
+
+- Die Leiste ist 60 px breit, eine Kachel 40 px mit 12 px Rundung. Sie ist etwas dunkler als die Liste daneben.
+- Das Zeichen von Crucible führt zu allen Projekten. Dort stehen die Threads wie bisher unter dem Namen ihres Projekts.
+- Das gewählte Projekt hebt sich aus der Leiste und trägt einen Strich am Fensterrand.
+- An der Ecke einer Kachel steht der wichtigste Zustand der Threads dieses Projekts: runder Punkt in Bernstein für „wartet auf dich“, Quadrat in Rot für „fehlgeschlagen“, Punkt in der Akzentfarbe für Ungelesenes, die Funken für laufende Arbeit. Ein wartender Thread eines anderen Projekts steht deshalb nicht mehr in der Liste des gewählten.
+- Ein Rechtsklick auf eine Kachel öffnet das Menü des Projekts. Kacheln lassen sich durch Ziehen ordnen. Unter den Projekten steht das Plus für ein neues.
+- Die Liste daneben ist 256 px breit und lässt sich ausblenden. Die Leiste bleibt. Der Knopf dafür steht in der Titelzeile des Chats.
+- Über der Liste steht der Name des Projekts, daneben Suche und „Neuer Thread“. Ein neuer Thread gehört zum gewählten Projekt.
+- Wer ein Projekt wählt, kommt zu dem Thread, den er dort zuletzt offen hatte, sonst zur Seite des Projekts. Wer einen Thread eines anderen Projekts öffnet, etwa über die Palette, dem folgt die Leiste.
+- Der Filter kennt nur noch den Agenten. Welches Projekt gezeigt wird, sagt die Leiste. Die Wahl bleibt über einen Neustart erhalten.
+- Unter macOS stehen die Fensterknöpfe über der Leiste, das Zeichen von Crucible rückt darunter.
+- Zurückgestelltes, Erledigtes und Archiviertes ruht weiter am unteren Rand der Liste, je Projekt.
+
+## Icons
+
+**Entschieden:** Ohne eigenes Icon bekommt ein Projekt ein erzeugtes. Das ersetzt das Linienzeichen für die Art des Projekts aus 0004.
+
+**Abgeleitet:**
+
+- Das erzeugte Icon ist eine Kachel mit zwei Zeichen in einer Farbe, die zum Namen gehört, auf derselben Farbe mit 17 % Deckung. In der Leiste füllt sie die ganze Kachel.
+- Die Zeichen sind der Anfang des Namens und danach die Ziffer darin, sonst der Anfang des letzten Worts, sonst das Ende des einzigen Worts. `website` und `webapp` bleiben so verschieden. Worte trennen sich an allem, was weder Buchstabe noch Ziffer ist, und an einem Großbuchstaben nach einem kleinen.
+- „Ohne Kachel“ aus 0004 gilt weiter für alle Zeichen, die keine Projekte sind.
+
+## Tiefe
+
+**Entschieden:** Weg vom völlig flachen Aussehen, vor allem bei Knöpfen. Das hebt „keine Farbverläufe, keine hellen Kanten“ aus 0004 auf.
+
+**Abgeleitet:**
+
+- Was sich drücken lässt und gewählt ist, darf sich abheben: ein Verlauf von oben nach unten, eine helle Kante oben, eine dunkle unten und ein kurzer Schatten. Das ist eine einzige Vorgabe im Theme, für Dunkel und Hell je eine.
+- Die erste Stelle ist die gewählte Kachel der Leiste. Knöpfe, Schalter, Tastenkappen, Menüs und das Eingabefeld folgen in eigenen Schritten.
+- Flächen, auf denen Text steht, bleiben einfarbig. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
+- Die Tiefe trägt keine Bedeutung allein. Auswahl hat weiter eine zweite Form, hier den Strich am Rand.

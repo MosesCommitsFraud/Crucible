@@ -104,9 +104,12 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
     }
 }
 
-/// Pinned ones first, as the user put them, then by their last work. What waits for the user is always there.
+/// Pinned ones first, as the user put them, then by their last work. What waits for the user is there whichever
+/// agent the list is limited to, but not from another project: the rail says that.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
-    let wanted = |it: &&Thread| app.list.only.has(it) || status(app, it).waits();
+    let only = &app.list.only;
+    let here = |it: &&Thread| only.project.is_none_or(|project| it.project == Some(project));
+    let wanted = |it: &&Thread| here(it) && (only.has(it) || status(app, it).waits());
     let all = app.state.threads.values().filter(wanted);
     sorted(app, all.filter(|it| shelf(app, it) == shelf_).collect())
 }

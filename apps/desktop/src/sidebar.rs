@@ -1,6 +1,6 @@
-//! Projects and their threads, or only icons while it is collapsed.
+//! The rail with the projects, and beside it the threads of the one that is chosen.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, raised};
 use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
@@ -11,7 +11,7 @@ use rune_kit::TextInput;
 
 use crate::app::{App, Connection, Notice};
 use crate::daemon;
-use crate::emblem::emblem;
+use crate::emblem::{self, emblem};
 use crate::making;
 use crate::marks;
 use crate::overview::{self, Below, Grouping, Shelf, Status};
@@ -27,34 +27,61 @@ const SEARCH: &str = "sidebar-search";
 const NESTED: f32 = 34.0;
 
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
-    let width = if app.spread() { size::SIDEBAR } else { size::RAIL };
-    let (key, body) = match app.page {
-        Some(page) => ("settings", settings::navigation(app, page, look)),
-        None if app.sidebar => ("full", full(app, look, layer)),
-        None => ("rail", rail(app, look, layer)),
-    };
-    col()
-        .key("sidebar")
-        .w(width)
-        .h_full()
-        .clip_rounded(0.0)
-        .child(top(app, look, lights))
-        .child(body.key(key).w_full().grow(1.0).min_h(0.0).px(size::INSET).pb(size::INSET))
+    let column = app.spread().then(|| {
+        let (key, body) = match app.page {
+            Some(page) => ("settings", settings::navigation(app, page, look)),
+            None => ("full", full(app, look, layer)),
+        };
+        col()
+            .key("column")
+            .w(size::SIDEBAR)
+            .h_full()
+            .clip_rounded(0.0)
+            .child(top(app, look, lights))
+            .child(body.key(key).w_full().grow(1.0).min_h(0.0).px(size::INSET).pb(size::INSET))
+    });
+    layer.extend(menu::project_menu(app, look));
+    row().key("sidebar").h_full().child(rail(app, look, lights, layer)).children(column)
 }
 
-/// The window's own buttons, what collapses the sidebar, and what starts a thread, in one line.
+/// How much of the window the rail and the list beside it take.
+pub fn width(app: &App) -> f32 {
+    if app.spread() { size::RAIL + size::SIDEBAR } else { size::RAIL }
+}
+
+/// What the list is about, and what searches it and starts a thread, in one line.
 fn top(app: &App, look: &Look, lights: f32) -> El {
-    let bar = row().key("top").w_full().h(size::HEADER).px(size::INSET).center_y().window_drag();
+    let theme = &look.theme;
+    // The window's own buttons reach over the rail.
+    let start = (lights - size::RAIL).max(0.0) + size::INSET;
+    let bar = row().key("top").w_full().h(size::HEADER).pl(start).pr(size::INSET).gap(2.0).center_y();
+    let bar = bar.window_drag();
     if app.page.is_some() {
         return bar;
     }
-    if !app.sidebar {
-        return if lights == 0.0 { bar.justify_center().child(toggle(look)) } else { bar };
-    }
+    let place = app.place().and_then(|it| app.state.projects.get(&it));
+    let name = place.map_or(look.texts.all_projects, |it| it.name.as_str());
+    let name = text(name.to_owned()).key("name").font(font::TITLE_SMALL).color(theme.frame_text).truncate();
+    // It leads to the page of the project, where a thread starts.
+    let name = row()
+        .key("place")
+        .h(size::ROW)
+        .px(8.0)
+        .min_w(0.0)
+        .shrink()
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover(theme.frame_hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(name_of(app, look))
+        .focusable(true)
+        .child(name.shrink())
+        .on_press(|app: &mut App| app.new_thread(app.place()))
+        .on_secondary_press(|app: &mut App, at, _| app.list.project_menu = app.place().map(|it| (it, at)));
     let find = button(&icons::SEARCH, look.texts.search, look, size::ROW, size::ICON);
     let new = button(&icons::EDIT, look.texts.new_thread, look, size::ROW, size::ICON);
-    bar.pl(if lights > 0.0 { lights + 4.0 } else { size::INSET })
-        .child(toggle(look))
+    bar.child(name)
         .child(spacer())
         .child(find.key("find").expanded(searches(app)).on_press(|app: &mut App, tx: &mut Tx| {
             if searches(app) {
@@ -64,10 +91,16 @@ fn top(app: &App, look: &Look, lights: f32) -> El {
                 tx.focus_when_shown(SEARCH, false);
             }
         }))
-        .child(new.key("new").on_press(|app: &mut App| app.new_thread(None)))
+        .child(new.key("new").on_press(|app: &mut App| app.new_thread(app.place())))
 }
 
-fn toggle(look: &Look) -> El {
+fn name_of(app: &App, look: &Look) -> String {
+    let place = app.place().and_then(|it| app.state.projects.get(&it));
+    place.map_or(look.texts.all_projects, |it| it.name.as_str()).to_owned()
+}
+
+/// Hides the list beside the rail and brings it back.
+pub fn toggle(look: &Look) -> El {
     button(&icons::LAYOUT_SIDEBAR, look.texts.toggle_sidebar, look, size::ROW, size::ICON)
         .key("toggle")
         .on_press(|app: &mut App| app.sidebar = !app.sidebar)
@@ -90,9 +123,7 @@ pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let search = app.list.search.text.trim();
     let list = if search.is_empty() { overview(app, look, layer) } else { results(app, search, look) };
-    let foot = foot(app, look, layer);
     layer.extend(menu::thread_menu(app, look));
-    layer.extend(menu::project_menu(app, look));
     col()
         .children(
             searches(app).then(|| row().key("tools").w_full().center_y().pb(4.0).child(find(app, look))),
@@ -109,7 +140,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .gap(8.0)
                 .scroll(ScrollSpec::default())
                 .role("tree")
-                .label(look.texts.projects)
+                .label(look.texts.threads)
                 .children(list)
                 .children(making::clones(app, look).filter(|_| search.is_empty())),
         )
@@ -123,42 +154,15 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
-        .child(foot)
 }
 
-/// The way to the settings, and how many agents are at work right now.
-fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let theme = &look.theme;
-    let working = overview::working(app).count();
-    let working = (working > 0).then(|| {
-        row()
-            .key("working")
-            .px(10.0)
-            .gap(7.0)
-            .center_y()
-            .label(format!("{}: {working}", look.texts.works))
-            .child(crucible_kit::working(look, theme.frame_accent))
-            .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
-    });
-    let settings = line(&icons::SETTINGS, look.texts.settings, false, look);
-    row()
-        .key("foot")
-        .w_full()
-        .pt(size::INSET)
-        .center_y()
-        .child(settings.key("settings").min_w(0.0).shrink().on_press(App::toggle_settings))
-        .children(working)
-        .child(menu::filter(app, look, layer))
-}
-
-/// What the list shows, how it is sorted, and what adds to it.
+/// What the list shows, and what groups and limits it.
 fn shown(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let name = match app.list.grouping {
-        Grouping::Project => texts.projects,
-        Grouping::Status => texts.threads,
+        Grouping::Project if app.place().is_none() => texts.projects,
+        _ => texts.threads,
     };
-    let add = button(&icons::PLUS, texts.add_project, look, 24.0, 15.0).key("add");
     row()
         .key("shown")
         .w_full()
@@ -169,7 +173,7 @@ fn shown(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .center_y()
         .child(text(name).font(font::SMALL_MEDIUM).color(look.theme.frame_muted).truncate().shrink())
         .child(spacer())
-        .child(making::menu(app, add, look, layer))
+        .child(menu::filter(app, look, layer))
 }
 
 fn find(app: &App, look: &Look) -> El {
@@ -233,9 +237,11 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         let empty = connected.then(|| hint(texts.no_threads, look).key("empty"));
         return std::iter::once(shown).chain(empty).collect();
     }
+    let place = app.place();
     let mut list = Vec::new();
-    if app.list.grouping == Grouping::Project {
-        let waiting: Vec<_> = overview::waiting(app).collect();
+    if place.is_some() || app.list.grouping == Grouping::Project {
+        let waiting = overview::waiting(app).filter(|(_, thread)| place.is_none() || thread.project == place);
+        let waiting: Vec<_> = waiting.collect();
         if !waiting.is_empty() {
             let heading = heading(texts.needs_you, waiting.len(), look);
             let rows = waiting.into_iter().map(|(request, thread)| asks(app, request, thread, look));
@@ -249,14 +255,28 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             list.push(section(key, threads.into_iter().map(|it| thread(app, it, true, look)), Some(heading)));
         }
     };
-    match app.list.grouping {
-        Grouping::Status => {
+    match (place, app.list.grouping) {
+        (_, Grouping::Status) => {
             let [waiting, working, resting] = overview::by_status(app);
             group("needs-you", texts.needs_you, waiting);
             group("works", texts.works, working);
             group("rests", texts.rests, resting);
         }
-        Grouping::Project => {
+        (Some(project), Grouping::Project) => {
+            let threads = overview::of_project(app, project);
+            if threads.is_empty() {
+                list.push(hint(texts.no_threads, look).key("none"));
+            }
+            let rows = threads.into_iter().map(|it| {
+                let row = thread(app, it, true, look);
+                if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == it.id) {
+                    return row;
+                }
+                sortable(app, Row::Thread(it.id), row, look)
+            });
+            list.push(section("threads", rows, None));
+        }
+        (None, Grouping::Project) => {
             list.extend(overview::shown_projects(app).into_iter().map(|it| project(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
@@ -324,75 +344,161 @@ fn fold(name: &str, count: usize, open: bool, look: &Look) -> El {
         .child(icon(chevron, 14.0).color(look.theme.frame_muted).a11y_hidden())
 }
 
-fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let action =
-        |glyph, label, key: &str| button(glyph, label, look, size::RAIL_BUTTON, size::RAIL_ICON).key(key);
-    let working = overview::working(app).count();
+/// The projects, one below the other, and at its foot what concerns all of them. It is always there.
+fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    // None of them is chosen while the settings are open.
+    let place = app.page.is_none().then(|| app.place());
+    // The mark stands for itself, without a tile around it.
+    let all = place == Some(None);
+    let sign = icon(&icons::CRUCIBLE, 26.0).color(theme.frame_text).a11y_hidden();
+    let sign = if all { sign } else { sign.group_opacity(0.62, 1.0) };
+    let home = tile(look, texts.all_projects, all, Face::Bare, sign)
+        .key("home")
+        .on_press(|app: &mut App| app.show_project(None));
+    // The window's own buttons stand there on macOS.
+    let (above, below) = if lights > 0.0 { (None, Some(home)) } else { (Some(home), None) };
     let projects = overview::projects(app).into_iter().map(|project| {
         let id = project.id;
-        let waits = overview::waiting(app).any(|(_, thread)| thread.project == Some(id));
-        let label =
-            if waits { format!("{}: {}", project.name, look.texts.needs_you) } else { project.name.clone() };
-        el().key(id.to_string())
-            .size(size::RAIL_BUTTON, size::RAIL_BUTTON)
-            .child(
-                row()
-                    .key("button")
-                    .w_full()
-                    .h_full()
-                    .center()
-                    .radius(size::CONTROL_RADIUS)
-                    .hover(look.theme.frame_hover)
-                    .cursor(Cursor::Pointer)
-                    .role("button")
-                    .label(label.clone())
-                    .help(label)
-                    .focusable(true)
-                    .child(emblem(app, project, look, 20.0))
-                    .on_press(move |app: &mut App| app.new_thread(Some(id))),
-            )
-            .children(waits.then(|| {
-                el().key("waits")
-                    .absolute(size::RAIL_BUTTON - 11.0, 5.0)
-                    .size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(look.theme.frame_attention)
-            }))
+        let state = strongest(app, &overview::all_of(app, Some(id), Shelf::Active));
+        let label = match state {
+            Some((status, unread)) => {
+                format!("{}: {}", project.name, describe(status, unread, app.now, look))
+            }
+            None => project.name.clone(),
+        };
+        // Its own picture lies on the tile, its letters take the whole of it.
+        let (face, sign) = if emblem::pictured(app, project) {
+            (Face::Plain, emblem(app, project, look, 26.0))
+        } else {
+            let color = theme.named(&project.name);
+            (Face::Tinted(color), emblem::monogram(&project.name, color, 32.0))
+        };
+        let it = tile(look, &label, place == Some(Some(id)), face, sign)
+            .key(id.to_string())
+            .children(state.and_then(|(status, unread)| badge(status, unread, look)))
+            .on_press(move |app: &mut App| app.show_project(Some(id)))
+            .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
+        sortable(app, Row::Project(id), it, look).drag_payload(Row::Project(id))
     });
+    let quiet = |glyph, label, key: &str| {
+        button(glyph, label, look, size::RAIL_BUTTON, size::RAIL_ICON).key(key).radius(size::RAIL_RADIUS)
+    };
+    let working = overview::working(app).count();
+    let working = (working > 0).then(|| {
+        col()
+            .key("working")
+            .w_full()
+            .py(6.0)
+            .gap(4.0)
+            .items_center()
+            .label(format!("{}: {working}", texts.works))
+            .child(crucible_kit::working(look, theme.frame_accent))
+            .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
+    });
+    let settings = quiet(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings);
+    let settings = if app.page.is_some() { settings.fill(theme.frame_selected) } else { settings };
+    let line = el().key("line").size(24.0, 1.0).fill(theme.frame_hover);
     col()
-        .gap(4.0)
+        .key("rail")
+        .w(size::RAIL)
+        .h_full()
+        .pb(size::INSET + 2.0)
         .items_center()
-        .child(
-            action(&icons::LAYOUT_SIDEBAR, look.texts.toggle_sidebar, "toggle")
-                .on_press(|app: &mut App| app.sidebar = true),
-        )
-        .child(
-            action(&icons::EDIT, look.texts.new_thread, "new").on_press(|app: &mut App| app.new_thread(None)),
-        )
+        .fill(theme.rail)
+        .child(row().key("head").w_full().h(size::HEADER).center().window_drag().children(above))
+        .children(below)
+        .child(row().key("rule").w_full().h(9.0).center().child(line))
         .child(
             col()
                 .key("projects")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .pt(8.0)
-                .gap(4.0)
+                .py(4.0)
+                .gap(8.0)
                 .items_center()
                 .scroll(ScrollSpec::default())
-                .children(projects),
+                .role("list")
+                .label(texts.projects)
+                .children(projects)
+                .child(making::menu(app, quiet(&icons::PLUS, texts.add_project, "add"), look, layer)),
         )
-        .children((working > 0).then(|| {
-            row()
-                .key("working")
-                .size(size::RAIL_BUTTON, size::RAIL_BUTTON)
-                .center()
-                .gap(4.0)
-                .child(crucible_kit::working(look, look.theme.frame_text))
-                .child(text(working.to_string()).font(font::SMALL).color(look.theme.frame_muted))
-        }))
-        .child(making::menu(app, action(&icons::FOLDER_PLUS, look.texts.add_project, "add"), look, layer))
-        .child(spacer())
-        .child(action(&icons::SETTINGS, look.texts.settings, "settings").on_press(App::toggle_settings))
+        .children(working)
+        .child(settings)
+}
+
+/// What lies below the sign of a tile.
+enum Face {
+    /// Nothing. The sign is enough.
+    Bare,
+    Plain,
+    /// The colour of a project that has only letters.
+    Tinted(Color),
+}
+
+/// A place in the rail with the sign of what it leads to. The chosen one stands out of the rail and has a bar at
+/// the window's edge.
+fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
+    let theme = &look.theme;
+    let side = size::RAIL_BUTTON;
+    let bar = el()
+        .key("bar")
+        .absolute(0.0, (side - 20.0) / 2.0)
+        .size(3.0, 20.0)
+        .corners([0.0, 2.0, 2.0, 0.0])
+        .fill(theme.frame_text);
+    let face = row().key("face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
+    let face = match (chosen, below) {
+        (_, Face::Bare) => face,
+        (true, Face::Plain) => raised(look, face),
+        (true, Face::Tinted(tint)) => raised(look, face).gradient(tint.alpha(0.36), tint.alpha(0.24)),
+        (false, Face::Plain) => face.fill(theme.frame_hover).group_fill(theme.frame_selected),
+        (false, Face::Tinted(tint)) => face.fill(tint.alpha(emblem::TINT)).group_fill(tint.alpha(0.27)),
+    };
+    row()
+        .w_full()
+        .h(side)
+        .justify_center()
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .help(label)
+        .a11y_selected(chosen)
+        .focusable(true)
+        .children(chosen.then_some(bar))
+        .child(face)
+}
+
+/// What the threads of a project say together, at the corner of its tile. Each has a shape of its own.
+fn badge(status: Status, unread: bool, look: &Look) -> Option<El> {
+    let theme = &look.theme;
+    let (side, round, color) = match status {
+        Status::Permission | Status::Question => (10.0, 5.0, theme.frame_attention),
+        Status::Failed => (9.0, 2.0, theme.frame_error),
+        Status::Idle(_) if unread => (8.0, 4.0, theme.frame_accent),
+        Status::Idle(_) => return None,
+        Status::Working(_) => {
+            let field = crucible_kit::working(look, theme.frame_accent);
+            return Some(chip(16.0, look).child(field));
+        }
+    };
+    let dot = el().key("dot").size(side, side).radius(round).fill(color);
+    Some(chip(side + 4.0, look).child(dot))
+}
+
+/// Keeps a badge apart from the tile below it.
+fn chip(side: f32, look: &Look) -> El {
+    let from = (size::RAIL + size::RAIL_BUTTON) / 2.0;
+    row()
+        .key("badge")
+        .absolute(from - side + 4.0, -4.0)
+        .size(side, side)
+        .center()
+        .radius(side / 2.0)
+        .fill(look.theme.rail_edge)
+        .a11y_hidden()
 }
 
 fn project(app: &App, project: &Project, look: &Look) -> El {
@@ -499,7 +605,9 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let selected = app.open == Some(id);
     let status = overview::status(app, thread);
     let title = if thread.title.is_empty() { look.texts.new_thread } else { &thread.title };
-    let project = overview::project(app, thread).filter(|_| placed).map(|it| it.name.as_str());
+    // The list of one project says which one at its top.
+    let project = overview::project(app, thread).filter(|_| placed && app.place().is_none());
+    let project = project.map(|it| it.name.as_str());
     let fresh = selected || thread.unread || status.waits();
     let color = if fresh { theme.frame_text } else { theme.frame_muted };
     let font = if thread.unread { font::UI_MEDIUM } else { font::UI };

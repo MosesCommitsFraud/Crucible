@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use crucible_kit::Look;
-use crucible_proto::{ProjectId, ThreadId, ThreadState};
+use crucible_proto::{ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextEdit, Tx, el, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, context_menu};
 
 use super::button;
 use crate::app::App;
-use crate::overview::{self, Grouping, Only, Shelf, shelf};
+use crate::overview::{Grouping, Only, Shelf, shelf};
 
 /// The field a thread is renamed in.
 pub const RENAME: &str = "rename-field";
@@ -38,21 +38,11 @@ pub fn filter(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             })
     };
     let only = &app.list.only;
-    let of_project = |name: &str, key: String, project: Option<ProjectId>| {
-        MenuItem::new(name)
-            .key(key)
-            .radio(only.project == project)
-            .on_select(move |app: &mut App| app.limit(Only { project, ..app.list.only.clone() }))
-    };
     let of_account = |name: &str, key: String, account: Option<String>| {
         MenuItem::new(name).key(key).radio(only.account == account).on_select(move |app: &mut App| {
             app.limit(Only { account: account.clone(), ..app.list.only.clone() });
         })
     };
-    let projects = overview::projects(app).into_iter();
-    let projects = projects.map(|it| of_project(&it.name, format!("only-{}", it.id), Some(it.id)));
-    let projects =
-        std::iter::once(of_project(texts.all_projects, "all-projects".into(), None)).chain(projects);
     let accounts = app.accounts.iter();
     let accounts = accounts.map(|it| of_account(&it.name, format!("only-{}", it.id), Some(it.id.clone())));
     let accounts = std::iter::once(of_account(texts.all_agents, "all-agents".into(), None)).chain(accounts);
@@ -63,7 +53,6 @@ pub fn filter(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .item(choice(texts.by_project, "by-project", Grouping::Project))
         .item(choice(texts.by_status, "by-status", Grouping::Status))
         .separator()
-        .item(part(texts.project, "of-project", projects.collect()))
         .item(part(texts.agent, "of-agent", accounts.collect()))
         .build(&look.theme.kit, layer)
 }
@@ -75,15 +64,13 @@ impl App {
     }
 }
 
-/// What the list is limited to, and the way back to everything.
+/// The agent the list is limited to, and the way back to all of them. The rail says which project it is.
 pub fn limits(app: &App, look: &Look) -> Option<El> {
     let (only, texts) = (&app.list.only, look.texts);
-    let project = only.project.and_then(|it| app.state.projects.get(&it)).map(|it| it.name.as_str());
-    let account =
-        app.accounts.iter().find(|it| Some(&it.id) == only.account.as_ref()).map(|it| it.name.as_str());
-    let names: Vec<_> = project.into_iter().chain(account).collect();
-    only.any().then(|| {
-        let said = format!("{} {}", texts.only, names.join(" · "));
+    let account = app.accounts.iter().find(|it| Some(&it.id) == only.account.as_ref())?;
+    let said = format!("{} {}", texts.only, account.name);
+    let all = |app: &mut App| app.limit(Only { account: None, ..app.list.only.clone() });
+    Some(
         row()
             .key("limits")
             .w_full()
@@ -93,12 +80,8 @@ pub fn limits(app: &App, look: &Look) -> Option<El> {
             .center_y()
             .child(text(said).font(font::SMALL).color(look.theme.frame_text).truncate().shrink())
             .child(spacer())
-            .child(
-                button(&icons::X, texts.show_all, look, 24.0, 14.0)
-                    .key("show-all")
-                    .on_press(|app: &mut App| app.limit(Only::default())),
-            )
-    })
+            .child(button(&icons::X, texts.show_all, look, 24.0, 14.0).key("show-all").on_press(all)),
+    )
 }
 
 impl App {

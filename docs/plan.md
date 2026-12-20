@@ -1,6 +1,6 @@
 # Crucible: Plan
 
-Stand 19.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht.
+Stand 20.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht (zuletzt geprüft am 20.12.2026).
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
 Was sich durch Blood noch ändern kann, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans funktioniert auch ohne Blood.
 
@@ -590,7 +590,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 ### 7.1 Projekte und Threads
 
 - Projekt hinzufügen über Ordner, Klonen oder Neuanlage. Neue Arbeitsordner starten eingeschränkt (Abschnitt 10). Auch Threads ohne Projekt sind möglich.
-- Seitenleiste nach Projekten gruppiert, Projekte und Threads per Ziehen sortierbar.
+- Eine schmale Leiste mit den Projekten, daneben die Threads des gewählten. Projekte und Threads per Ziehen sortierbar. Ein Projekt ohne eigenes Icon bekommt eine Kachel mit zwei Zeichen seines Namens.
 - Zustände auf einen Blick: arbeitet, wartet auf dich, fertig und ungelesen, Fehler.
 - Anheften, zurückstellen bis Zeitpunkt, erledigen, archivieren, alles rückgängig machbar.
 - **Erledigen** setzt den Thread auf inaktiv. Er bleibt lesbar und durchsuchbar. Leere Terminals können geschlossen werden. Eine neue Nachricht aktiviert den Thread wieder. Das Wiederöffnen stellt bereits bereinigte Build-Daten nicht wieder her.
@@ -800,29 +800,31 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 ## 8. Oberfläche
 
-Aufbau mit Seitenleiste, Unterhaltung in der Mitte und Arbeitsfläche rechts. Die Seitenleiste lässt sich auf Symbole einklappen. Die Gestaltung ist nativ, ruhig und dicht.
+Aufbau mit einer schmalen Leiste für die Projekte, daneben die Threads des gewählten Projekts, die Unterhaltung in der Mitte und die Arbeitsfläche rechts. Die Leiste ist immer schmal, die Liste der Threads lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
+Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
 ```text
-┌──────────────┬───────────────────────────────┬──────────────────────────┐
-│ Neuer Thread │ Titel         Branch  Rechner │ Diff │ PR │ Browser │ +   │
-│ Suche        ├───────────────────────────────┤                          │
-│              │                               │                          │
-│ ▾ Projekt A  │   Unterhaltung                │   Arbeitsfläche          │
-│   ● Thread 1 │   Werkzeuge eingeklappt       │   (teilbar, abtrennbar)  │
-│   ◐ Thread 2 │                               │                          │
-│ ▾ Projekt B  │                               │                          │
-│   ○ Thread 3 ├───────────────────────────────┤                          │
-│              │ Eingabe                       │                          │
-│ Issues · PRs │ Modell · Aufwand · Rechte     ├──────────────────────────┤
-│ Nutzung      │ Arbeiten auf                  │ Terminal                 │
-│ Maschinen    │                               │                          │
-└──────────────┴───────────────────────────────┴──────────────────────────┘
+┌────┬──────────────┬───────────────────────────────┬──────────────────────────┐
+│ ◉  │ Projekt A  ＋ │ Titel         Branch  Rechner │ Diff │ PR │ Browser │ +   │
+│ ── │ Suche        ├───────────────────────────────┤                          │
+│ A ●│              │                               │                          │
+│ B  │ ● Thread 1   │   Unterhaltung                │   Arbeitsfläche          │
+│ C  │ ◐ Thread 2   │   Werkzeuge eingeklappt       │   (teilbar, abtrennbar)  │
+│ ＋ │ ○ Thread 3   │                               │                          │
+│    │              │                               │                          │
+│    │              ├───────────────────────────────┤                          │
+│    │              │ Eingabe                       │                          │
+│ ▦  │ Issues · PRs │ Modell · Aufwand · Rechte     ├──────────────────────────┤
+│ ◔  │ Zurückgest.  │ Arbeiten auf                  │ Terminal                 │
+│ ⚙  │ Erledigt     │                               │                          │
+└────┴──────────────┴───────────────────────────────┴──────────────────────────┘
 ```
 
+Links oben steht das Zeichen von Crucible und führt zu allen Projekten. Links unten stehen laufende Arbeit, Nutzung, Maschinen und die Einstellungen.
+
 - **Farbe** nur für Zustände: Bernstein heißt „du bist dran“, Rot heißt Fehler, immer mit Symbol oder Text. Die Hauptaktion hebt sich durch Helligkeit ab. Alles andere bleibt neutral. Durchscheinend ist nur der Rahmen.
-- **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als Dekoration, Status-Pillen überall.
+- **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als reine Dekoration, Status-Pillen überall.
 - **Diagramme** schlicht: dünne Linien, feines Raster, kleine Beschriftung.
 - Befehlspalette mit Strg+K, alles per Tastatur, Kürzel änderbar.
 - Hell und dunkel, Schriftgröße, reduzierte Bewegung.

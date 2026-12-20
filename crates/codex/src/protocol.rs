@@ -2,7 +2,7 @@
 //! add kinds and fields.
 
 use crucible_agent::{Prompt, SessionSpec};
-use crucible_proto::{Mode, Model, Skill};
+use crucible_proto::{Mode, Model, Server, ServerState, Skill};
 use serde_json::{Value, json};
 
 /// Ids of the requests every session starts with. Later ones count up from [`FIRST_ID`].
@@ -12,6 +12,7 @@ pub const ACCOUNT: u64 = 2;
 pub const THREAD: u64 = 3;
 pub const SKILLS: u64 = 4;
 pub const LIMITS: u64 = 5;
+pub const SERVERS: u64 = 6;
 pub const FIRST_ID: u64 = 10;
 
 pub fn request(id: u64, method: &str, params: &Value) -> String {
@@ -53,6 +54,50 @@ pub fn skills(result: &Value) -> Vec<Skill> {
         Some(Skill { name: name.into(), detail, text: format!("${name}") })
     });
     skills.collect()
+}
+
+/// Asks for the MCP servers and their tools. Later changes of their state come as
+/// `mcpServer/startupStatus/updated`.
+pub fn list_servers() -> String {
+    request(SERVERS, "mcpServerStatus/list", &json!({ "detail": "toolsAndAuthOnly" }))
+}
+
+pub fn servers(result: &Value) -> Vec<Server> {
+    let listed = result["data"].as_array().into_iter().flatten();
+    let servers = listed.filter_map(|it| {
+        let name = it["name"].as_str()?.to_owned();
+        let signed_out = it["authStatus"] == "notLoggedIn";
+        let state = match it["runtimeStatus"].as_str() {
+            _ if signed_out => ServerState::SignIn,
+            Some("authenticationRequired") => ServerState::SignIn,
+            Some("connected") => ServerState::Ready,
+            Some("notStarted" | "starting") => ServerState::Starting,
+            Some("failed" | "cancelled") => ServerState::Failed,
+            Some("disabled") => ServerState::Off,
+            // Before a thread runs it is known only whether the tools could be listed.
+            _ if it["toolsError"].is_string() => ServerState::Failed,
+            _ => ServerState::Ready,
+        };
+        let mut tools: Vec<String> =
+            it["tools"].as_object().into_iter().flat_map(|it| it.keys().cloned()).collect();
+        tools.sort_unstable();
+        let problem = it["toolsError"].as_str().map(str::to_owned);
+        Some(Server { name, state, tools, problem })
+    });
+    servers.collect()
+}
+
+/// A change of one server's state.
+pub fn server_state(params: &Value, servers: &mut [Server]) -> bool {
+    let Some(server) = servers.iter_mut().find(|it| params["name"] == it.name.as_str()) else { return false };
+    server.state = match params["status"].as_str() {
+        Some("starting") => ServerState::Starting,
+        Some("ready") => ServerState::Ready,
+        _ if params["failureReason"] == "reauthenticationRequired" => ServerState::SignIn,
+        _ => ServerState::Failed,
+    };
+    server.problem = params["error"].as_str().map(str::to_owned);
+    true
 }
 
 /// Asks how much of the subscription is used. Later changes come as `account/rateLimits/updated`.

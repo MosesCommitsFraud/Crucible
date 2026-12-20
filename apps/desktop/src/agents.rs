@@ -1,7 +1,9 @@
 //! The settings page about the agents' accounts: which there are, signing in, and more of the same agent.
 
 use crucible_kit::{Look, button, icon_button, panel, working};
-use crucible_proto::{Account, Call, TerminalId, TerminalPlace};
+use std::collections::HashMap;
+
+use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
@@ -253,7 +255,10 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look) -> El {
         .label(format!("{}, {state}", account.name))
         .a11y_selected(chosen)
         .focusable(true)
-        .on_press(move |app: &mut App| app.agents.listed = Some(id.clone()))
+        .on_press(move |app: &mut App| {
+            app.agents.listed = Some(id.clone());
+            app.look_at_extensions();
+        })
         .child(emblem::agent_tile(&account.provider, look, 28.0))
         .child(
             col()
@@ -381,7 +386,88 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
     if !account.models.is_empty() {
         all.push(group(look, "models", Some(&offered(app, account, look)), models(app, account, look)));
     }
+    all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
+    all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
     all
+}
+
+/// Each of a kind once, from the project in front first, then from the others.
+fn reported<'a, T>(
+    app: &'a App,
+    account: &Account,
+    known: &'a HashMap<(String, Option<ProjectId>), Vec<T>>,
+    name: impl Fn(&T) -> &str,
+) -> Vec<&'a T> {
+    let here = app.project();
+    let mut lists: Vec<_> = known.iter().filter(|it| it.0.0 == account.id).collect();
+    lists.sort_by_key(|it| (it.0.1 != here, it.0.1.is_some(), it.0.1));
+    let mut all: Vec<&T> = Vec::new();
+    for it in lists.into_iter().flat_map(|it| it.1) {
+        if !all.iter().any(|known| name(known) == name(it)) {
+            all.push(it);
+        }
+    }
+    all
+}
+
+/// The MCP servers the agent named last, with their state.
+fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let found = reported(app, account, &app.mcp, |it| &it.name);
+    if found.is_empty() {
+        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
+    }
+    let rows = found.into_iter().enumerate().map(|(at, server)| {
+        let (said, color) = match server.state {
+            ServerState::Ready => (texts.server_ready, theme.accent),
+            ServerState::Starting => (texts.server_starting, theme.muted),
+            ServerState::SignIn => (texts.server_sign_in, theme.attention),
+            ServerState::Failed => (texts.failed, theme.error),
+            ServerState::Off => (texts.server_off, theme.muted),
+            ServerState::Unknown => (texts.version_unknown, theme.muted),
+        };
+        let tools = (!server.tools.is_empty()).then(|| (texts.tools_count)(server.tools.len()));
+        let detail = match (&server.problem, tools) {
+            (Some(problem), _) => problem.clone(),
+            (None, Some(tools)) => format!("{tools}: {}", server.tools.join(", ")),
+            (None, None) => String::new(),
+        };
+        let state = row()
+            .key("state")
+            .gap(6.0)
+            .center_y()
+            .child(el().key("light").size(7.0, 7.0).radius(4.0).fill(color).a11y_hidden())
+            .child(text(said).font(font::SMALL).color(theme.muted));
+        line(look, &server.name, (!detail.is_empty()).then_some(detail.as_str()))
+            .key(format!("server-{at}"))
+            .child(state)
+    });
+    rows.collect()
+}
+
+/// The skills the agent named last.
+fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    let found = reported(app, account, &app.skills, |it| &it.name);
+    if found.is_empty() {
+        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
+    }
+    let rows = found.into_iter().enumerate().map(|(at, skill)| {
+        let detail = (!skill.detail.is_empty()).then_some(skill.detail.as_str());
+        line(look, &skill.text, detail).key(format!("skill-{at}"))
+    });
+    rows.collect()
+}
+
+impl App {
+    /// What the daemon knows of the agent's servers and skills, everywhere it ran.
+    pub fn look_at_extensions(&self) {
+        let (Some(link), Some(account)) = (&self.link, chosen(self)) else { return };
+        let places = std::iter::once(None).chain(self.state.projects.keys().copied().map(Some));
+        for project in places {
+            link.skills(account.id.clone(), project);
+        }
+    }
 }
 
 /// How many of an account's models are in the choice.

@@ -2,6 +2,7 @@ use crucible_agent::prompt::Image;
 use crucible_proto::Blob;
 
 use super::*;
+use crucible_proto::ServerState;
 
 struct Run(Translator);
 
@@ -481,6 +482,31 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
     // The next turn knows them still, until they are reported anew.
     run.0.send("m3", &"again".into());
     assert_eq!(ended(&run.result(json!({}))).1.limits.len(), 2);
+}
+
+#[test]
+fn the_mcp_servers_come_with_their_state_and_tools() {
+    let mut run = Run::new();
+    let init = json!({
+        "type": "system", "subtype": "init", "session_id": "s",
+        "tools": ["Read", "mcp__docs__search", "mcp__docs__read", "mcp__other__x"],
+        "mcp_servers": [{ "name": "docs", "status": "connected" }, { "name": "mail", "status": "needs-auth" }],
+    });
+    let servers = |events: &[ProviderEvent]| {
+        events.iter().find_map(|it| match it {
+            ProviderEvent::Servers(it) => Some(it.clone()),
+            _ => None,
+        })
+    };
+    let found = servers(&run.read(init.clone()).events).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        (found[0].state, found[0].tools.clone()),
+        (ServerState::Ready, vec!["search".into(), "read".into()])
+    );
+    assert_eq!((found[1].state, found[1].tools.len()), (ServerState::SignIn, 0));
+    // The same again says nothing new.
+    assert_eq!(servers(&run.read(init).events), None);
 }
 
 #[test]

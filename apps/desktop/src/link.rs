@@ -12,8 +12,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
     Files, Folder, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program,
-    ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData,
-    TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill, Span, Spent,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -41,7 +41,7 @@ pub enum News {
     MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
-    Skills((String, Option<ProjectId>), Vec<Skill>),
+    Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -1045,7 +1045,7 @@ async fn serve(
                 Some(Wish::Skills(account, project)) => {
                     let call = Call::Skills { account: account.clone(), project };
                     ask(&client, call, &report, move |reply| match reply {
-                        Reply::Skills { skills } => Some(News::Skills((account, project), skills)),
+                        Reply::Skills { skills, servers } => Some(News::Skills((account, project), skills, servers)),
                         _ => None,
                     });
                 }

@@ -8,7 +8,7 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing,
-    Overview, Program, Pull, PullDetail, Repository, Said, Section, Skill, Span, Spent, Terminal,
+    Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
     TerminalPlace, WorktreeSetup,
 };
 
@@ -435,6 +435,9 @@ pub enum Reply {
     },
     Skills {
         skills: Vec<Skill>,
+        /// Its MCP servers.
+        #[serde(default)]
+        servers: Vec<Server>,
     },
     Listening {
         programs: Vec<Listening>,

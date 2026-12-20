@@ -3178,6 +3178,20 @@ fn a_project_on_another_computer_works_in_the_same_window() {
 }
 
 #[test]
+fn a_provider_shows_its_mcp_servers_and_skills() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("agents"));
+    window.settle();
+    assert!(window.shows("docs") && window.shows("spawn npx ENOENT") && window.shows(texts.server_sign_in));
+    assert!(window.shows(&(texts.tools_count)(2)) && window.shows("/release-notes"));
+    // Another agent has said nothing yet.
+    let other = window.rt.state.accounts[1].id.clone();
+    window.rt.update(|app, _| app.agents.listed = Some(other));
+    window.settle();
+    assert!(!window.shows("docs") && window.shows(texts.none_reported));
+}
+
+#[test]
 fn another_computer_is_added_step_by_step() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("machine-address"));

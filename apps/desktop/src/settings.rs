@@ -292,6 +292,7 @@ impl App {
         self.waiting_shortcut = None;
         match page {
             Page::Storage => self.measure_storage(),
+            Page::Agents => self.look_at_extensions(),
             Page::Usage => self.ask_spent(),
             Page::SourceControl | Page::Environments => self.ask_machine(),
             _ => {}

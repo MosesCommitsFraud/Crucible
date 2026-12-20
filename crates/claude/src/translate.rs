@@ -7,7 +7,8 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Piece, Question, RequestId,
-    RequestKind, Share, ShareKind, Skill, Time, Tool, ToolClass, ToolState, TurnId, Usage,
+    RequestKind, Server, ServerState, Share, ShareKind, Skill, Time, Tool, ToolClass, ToolState, TurnId,
+    Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -74,6 +75,7 @@ pub struct Translator {
     commands: HashMap<String, Skill>,
     /// What was reported last.
     skills: Vec<Skill>,
+    servers: Vec<Server>,
     /// Whether it was asked what fills the context. What Claude brings along stays the same for a session.
     asked: bool,
     /// What the process has cost so far.
@@ -253,6 +255,11 @@ impl Translator {
                 if !skills.is_empty() && skills != self.skills {
                     self.skills.clone_from(&skills);
                     step.events.push(ProviderEvent::Skills(skills));
+                }
+                let servers = servers(line);
+                if servers != self.servers {
+                    self.servers.clone_from(&servers);
+                    step.events.push(ProviderEvent::Servers(servers));
                 }
             }
             // Always the whole list of what is under way.
@@ -580,6 +587,28 @@ fn setup(said: &Value, workdir: &Path) -> Vec<Share> {
             Some(Share { kind, tokens, pieces })
         })
         .collect()
+}
+
+/// The MCP servers that the first line of a turn names, with the tools that belong to each.
+fn servers(init: &Value) -> Vec<Server> {
+    let tools: Vec<&str> = init["tools"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let listed = init["mcp_servers"].as_array().into_iter().flatten();
+    let servers = listed.filter_map(|it| {
+        let name = it["name"].as_str()?;
+        let state = match text(&it["status"]) {
+            "connected" => ServerState::Ready,
+            "pending" => ServerState::Starting,
+            "needs-auth" => ServerState::SignIn,
+            "failed" => ServerState::Failed,
+            "disabled" => ServerState::Off,
+            _ => ServerState::Unknown,
+        };
+        let prefix = format!("mcp__{name}__");
+        let tools = tools.iter().filter_map(|it| it.strip_prefix(&prefix)).map(str::to_owned).collect();
+        let problem = it["error"].as_str().map(str::to_owned);
+        Some(Server { name: name.to_owned(), state, tools, problem })
+    });
+    servers.collect()
 }
 
 /// An MCP tool without its server, which Claude writes in front of it.

@@ -1,7 +1,7 @@
 //! What a provider's session reports, in the same terms for every provider.
 
 use crucible_proto::{
-    Background, Context, ItemId, ItemKind, RequestId, RequestKind, Share, Skill, TurnId, Usage,
+    Background, Context, ItemId, ItemKind, RequestId, RequestKind, Server, Share, Skill, TurnId, Usage,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +56,8 @@ pub enum ProviderEvent {
     Background(Vec<Background>),
     /// All skills that can be used in the session. The daemon keeps them, they change no thread.
     Skills(Vec<Skill>),
+    /// The whole list of its MCP servers.
+    Servers(Vec<Server>),
     /// The session's process is gone.
     Exited {
         error: Option<String>,

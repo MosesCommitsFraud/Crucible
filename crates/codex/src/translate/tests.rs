@@ -3,6 +3,7 @@
 use crucible_proto::{Mode, Skill, Tool, ToolState};
 
 use super::*;
+use crucible_proto::ServerState;
 
 fn spec() -> SessionSpec {
     SessionSpec {
@@ -71,7 +72,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 #[test]
 fn a_message_waits_for_the_thread() {
     let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
-    assert_eq!(codex.start().len(), 6);
+    assert_eq!(codex.start().len(), 7);
     assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
@@ -395,6 +396,29 @@ fn the_limits_are_asked_for_at_the_start_in_every_bucket() {
     let mut old = Translator::new(spec());
     read(&mut old, json!({ "id": protocol::LIMITS, "error": { "code": -32601, "message": "unknown" } }));
     assert!(old.limits.is_empty());
+}
+
+#[test]
+fn the_mcp_servers_are_asked_for_and_follow_their_state() {
+    let mut codex = Translator::new(spec());
+    assert!(codex.start().iter().any(|it| asked(it).0 == "mcpServerStatus/list"));
+    let result = json!({ "data": [
+        { "name": "docs", "authStatus": "unsupported", "tools": { "search": {}, "read": {} }, "resources": [], "resourceTemplates": [] },
+        { "name": "mail", "authStatus": "notLoggedIn", "tools": {}, "resources": [], "resourceTemplates": [] },
+    ] });
+    let step = read(&mut codex, json!({ "id": protocol::SERVERS, "result": result }));
+    let [ProviderEvent::Servers(servers)] = step.events.as_slice() else { panic!("{step:?}") };
+    assert_eq!(servers[0].tools, ["read", "search"]);
+    assert_eq!((servers[0].state, servers[1].state), (ServerState::Ready, ServerState::SignIn));
+    let failed = json!({ "method": "mcpServer/startupStatus/updated", "params": { "name": "docs", "status": "failed", "error": "no such program" } });
+    let step = read(&mut codex, failed);
+    let [ProviderEvent::Servers(servers)] = step.events.as_slice() else { panic!("{step:?}") };
+    assert_eq!(
+        (servers[0].state, servers[0].problem.as_deref()),
+        (ServerState::Failed, Some("no such program"))
+    );
+    let unknown = json!({ "method": "mcpServer/startupStatus/updated", "params": { "name": "else", "status": "ready" } });
+    assert!(read(&mut codex, unknown).events.is_empty());
 }
 
 #[test]

@@ -90,6 +90,33 @@ pub struct Skill {
     pub text: String,
 }
 
+/// An MCP server of an agent, as the agent last said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Server {
+    pub name: String,
+    pub state: ServerState,
+    /// The names of its tools, where the agent says them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// What went wrong, in the agent's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerState {
+    Ready,
+    Starting,
+    /// Somebody has to sign in first.
+    SignIn,
+    Failed,
+    /// Switched off in the agent's settings.
+    Off,
+    #[serde(other)]
+    Unknown,
+}
+
 /// The message that asks an agent to sum up the conversation so far, which frees most of its context.
 pub const COMPACT: &str = "/compact";
 

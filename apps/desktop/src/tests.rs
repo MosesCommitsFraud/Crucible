@@ -4895,7 +4895,7 @@ fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
     assert!(!window.rt.state.reviewing);
     window.click("header/context");
     assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
-    assert!(window.shows("Außerhalb des Gesprächs"));
+    assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
 
     // A part lists what it is made of, and pressed again it does not.

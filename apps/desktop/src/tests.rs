@@ -783,14 +783,20 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
 
 #[test]
 fn a_low_window_keeps_what_a_popup_holds_inside_it() {
-    for (name, parts) in [("picker", &["/model-list", "/search"][..]), ("info-menu", &["/info"][..])] {
+    let cases: [(&str, &str, &[&str]); 4] = [
+        ("picker", "picker-content", &["/model-list", "/search"]),
+        ("info-menu", "info-menu-content", &["/info"]),
+        // The fields scroll, and what saves them stays in sight.
+        ("setup-found", "setup-dialog-dialog", &["/fields", "/buttons"]),
+        ("sign-in", "sign-in-dialog-dialog", &["/screen-place"]),
+    ];
+    for (name, content, parts) in cases {
         let mut window = Window::sized(crate::settings::SMALLEST, |app| *app = scene(name));
         window.settle();
-        let content = format!("{name}-content");
-        let [_, top, _, height] = window.rect("the popup", |it| it.path.ends_with(&content));
+        let [_, top, _, height] = window.rect("the popup", |it| it.path.ends_with(content));
         assert!(top >= 0.0 && top + height <= crate::settings::SMALLEST.1, "{name}: {top} {height}");
         for part in parts {
-            let found = |it: &ElementInfo| it.path.contains(&content) && it.path.ends_with(part);
+            let found = |it: &ElementInfo| it.path.contains(content) && it.path.ends_with(part);
             let [_, y, _, h] = window.rect(part, found);
             // What is longer scrolls inside it.
             assert!(y >= top - 0.5 && y + h <= top + height + 0.5, "{name}{part}: {y} {h} in {top} {height}");

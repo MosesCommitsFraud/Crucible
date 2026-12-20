@@ -523,6 +523,8 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
     let ended = known.filter(|it| it.ended).map(|it| it.code);
     let body = col()
         .w_full()
+        .min_h(0.0)
+        .shrink()
         .child(
             text(texts.sign_in_detail).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0),
         )
@@ -531,6 +533,9 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 .key("screen-place")
                 .w_full()
                 .h(380.0)
+                // Lower in a low window, where the dialog has less room than that.
+                .min_h(120.0)
+                .shrink()
                 .child(crucible_terminal::terminal(app, look, SIGN_IN, ended)),
         );
     Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))

@@ -621,7 +621,7 @@ impl App {
                 self.look_at_files();
                 self.look_at_project();
             }
-            Update::Met { version } => self.daemon = Daemon { version: Some(version), leaving: false },
+            Update::Met { version, built } => self.daemon.met(version, built),
             Update::Broken(broken) => {
                 self.connection = Connection::Broken;
                 self.breakage = Some(Breakage { broken, restoring: None });
@@ -634,7 +634,10 @@ impl App {
                     self.load();
                 }
             }
-            Update::Terminals { terminals } => self.terminals_changed(terminals),
+            Update::Terminals { terminals } => {
+                self.daemon.counted = true;
+                self.terminals_changed(terminals);
+            }
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => {
                 self.tell(&event);

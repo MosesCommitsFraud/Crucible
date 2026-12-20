@@ -183,6 +183,7 @@ fn main() {
                     app.fit_window(tx);
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
+                app.daemon.ours = crucible_client::ours();
                 app.teller = Some(Box::new(tell));
                 app.editors = files::editors();
                 match link {

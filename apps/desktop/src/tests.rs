@@ -284,6 +284,21 @@ fn a_backup_is_chosen_when_the_database_is_damaged() {
     });
 }
 
+/// Takes over from the one of [`with_daemon`], which also ends it together with the test.
+fn next_daemon(profile: &Profile) {
+    let next = profile.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let home = loop {
+            match Home::claim(next.clone()) {
+                Ok(home) => break home,
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        runtime.block_on(serve(home, Providers::default())).unwrap();
+    });
+}
+
 #[test]
 fn a_new_daemon_takes_over_once_nobody_works() {
     with_daemon(|profile| {
@@ -302,21 +317,32 @@ fn a_new_daemon_takes_over_once_nobody_works() {
         window.click("/controls/stop");
         window.until(|app| app.connection == Connection::Lost);
 
-        let next = profile.clone();
-        // Ended together with the test, like the first.
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            let home = loop {
-                match Home::claim(next.clone()) {
-                    Ok(home) => break home,
-                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
-                }
-            };
-            runtime.block_on(serve(home, Providers::default())).unwrap();
-        });
+        next_daemon(profile);
         window.until(|app| app.connection == Connection::Connected);
         assert!(window.rt.state.daemon.version.as_deref() == Some(env!("CARGO_PKG_VERSION")));
         assert!(window.rt.state.thread().is_some());
+    });
+}
+
+#[test]
+fn an_older_build_is_replaced_by_itself_only_while_nothing_runs() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("wait");
+        window.until(|app| app.thread().is_some() && app.chat.working() && app.daemon.counted);
+        window.rt.state.daemon.ours = Some(Time::MAX);
+        window
+            .wait("the hint", |window| window.rt.elements().iter().any(|it| it.path.ends_with("/outdated")));
+        assert!(window.rt.state.connection == Connection::Connected, "an agent works");
+        assert!(!window.rt.state.daemon.replaced);
+        window.click("/controls/stop");
+        window.until(|app| app.connection == Connection::Lost);
+        next_daemon(profile);
+        window.until(|app| app.connection == Connection::Connected && app.daemon.counted);
+        // Still older than what it would start, but it does not go round in circles.
+        (0..30).for_each(|_| window.frame());
+        assert!(window.rt.state.daemon.replaced && window.rt.state.connection == Connection::Connected);
     });
 }
 

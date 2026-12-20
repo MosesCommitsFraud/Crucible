@@ -9,7 +9,7 @@ use std::time::Duration;
 use crucible_proto::message::Outcome;
 use crucible_proto::{
     Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, FrameError,
-    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId,
+    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId, Time,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -26,6 +26,8 @@ pub enum Update {
     /// Reached a daemon of this version. The others follow.
     Met {
         version: String,
+        /// From when its program is. Daemons from before this was said do not know.
+        built: Option<Time>,
     },
     /// The complete state. Replaces everything received before.
     Snapshot {
@@ -229,7 +231,7 @@ impl Task {
     async fn connected(&mut self) -> Result<(), ConnectionError> {
         let stream = transport::connect(&self.endpoint).await?;
         let (mut reader, mut writer, theirs, _) = greet(stream, &self.hello, true).await?;
-        let _ = self.updates.send(Update::Met { version: theirs.version });
+        let _ = self.updates.send(Update::Met { version: theirs.version, built: theirs.built });
         self.subscribe(&mut writer).await?;
         for (id, ask) in &self.waiting {
             if let Sent::Ask(ask) = ask {

@@ -9,5 +9,5 @@ mod profile;
 pub mod transport;
 
 pub use client::{Client, ClientError, Sink, Update, Watching};
-pub use launch::launch;
+pub use launch::{built, launch, ours};
 pub use profile::Profile;

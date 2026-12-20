@@ -5,6 +5,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 
+use crucible_proto::Time;
+
 use crate::Profile;
 use crate::profile::fingerprint;
 
@@ -28,6 +30,17 @@ pub fn launch(profile: &Profile) -> Result<()> {
     // Collect the exit status if it ends while we still run.
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// From when the daemon is that [`launch`] would start.
+pub fn ours() -> Option<Time> {
+    built(&program().ok()?)
+}
+
+/// From when the file of a program is.
+pub fn built(program: &Path) -> Option<Time> {
+    let changed = std::fs::metadata(program).ok()?.modified().ok()?;
+    Time::try_from(changed.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
 }
 
 fn program() -> Result<PathBuf> {

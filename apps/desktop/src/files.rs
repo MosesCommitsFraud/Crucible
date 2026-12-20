@@ -32,6 +32,9 @@ const FILES: Access<App> = Access {
     },
     trash: App::trash_file,
     picture: |app, path, version| {
+        if app.elsewhere().is_some() {
+            return None;
+        }
         let path = Path::new(&app.thread()?.workdir).join(path);
         if is_image(&path) { app.pictures.large(&path, version) } else { None }
     },
@@ -126,6 +129,11 @@ impl App {
 
     /// The system keeps it, so nobody has to be asked before.
     fn trash_file(&mut self, path: &str, tx: &mut Tx) {
+        if self.elsewhere().is_some() {
+            // The trash is the one of this computer.
+            self.problem = Some(Reason::OtherMachine.into());
+            return;
+        }
         let (Some(thread), Some(folder)) = (self.open, self.thread().map(|it| &it.workdir)) else { return };
         let (place, path) = (Path::new(folder).join(path), path.to_owned());
         let asked = tx.trash_paths([place], move |app: &mut App, result, _| {
@@ -253,7 +261,7 @@ impl App {
 
 pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let editors: Vec<_> = app.editors.iter().map(|it| it.kind.name()).collect();
-    browser(app, look, FILES, app.workspace, &editors, layer)
+    browser(app, look, FILES, app.workspace, app.elsewhere().is_none().then_some(&editors), layer)
 }
 
 /// The editors that are installed, where their installers put them.

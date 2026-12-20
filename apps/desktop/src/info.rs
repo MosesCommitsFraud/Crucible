@@ -310,7 +310,7 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .key("place")
         .w_full()
         .child(folder.key("folder"))
-        .child(opener(app, look, layer))
+        .children(app.elsewhere().is_none().then(|| opener(app, look, layer)))
         .children(app.acts_in().map(|_| acts(app, look, layer)))
 }
 
@@ -505,10 +505,12 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
 /// What goes on in the background, and servers that were started in another way.
 fn running(app: &App, look: &Look) -> Option<El> {
     let tasks = app.thread().map_or(&[][..], |it| &it.background);
+    // A server on another computer is not reached by an address of this one.
+    let far = app.elsewhere().is_some();
     let owners: Vec<Option<usize>> = app.servers.iter().map(|it| started_by(tasks, it.since)).collect();
     let tasks = tasks.iter().enumerate().map(|(index, task)| {
         let own = app.servers.iter().zip(&owners).filter(|it| *it.1 == Some(index));
-        let ports: Vec<u16> = own.flat_map(|it| it.0.ports.iter().copied()).collect();
+        let ports: Vec<u16> = own.flat_map(|it| it.0.ports.iter().copied()).filter(|_| !far).collect();
         let time =
             duration(app.now.saturating_sub(task.since)).filter(|_| ports.is_empty() && task.since > 0);
         let id = task.id.clone();
@@ -516,7 +518,8 @@ fn running(app: &App, look: &Look) -> Option<El> {
     });
     let others = app.servers.iter().zip(&owners).filter(|it| it.1.is_none()).map(|(program, _)| {
         let (key, it) = (format!("program-{}", program.pid), program.clone());
-        going_on(&key, &program.name, &program.ports, None, look, move |app| app.end_program(&it))
+        let ports = if far { &[][..] } else { &program.ports };
+        going_on(&key, &program.name, ports, None, look, move |app| app.end_program(&it))
     });
     let lines: Vec<El> = tasks.chain(others).collect();
     let count = lines.len().to_string();

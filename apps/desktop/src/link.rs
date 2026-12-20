@@ -1,21 +1,24 @@
 //! The connection to the daemon, on a thread of its own so that the window never waits for it.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
-use crucible_client::{Client, ClientError, Profile, Sink, Update, Watching};
+use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble};
+use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
 use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program, ProjectId,
-    Pull, PullDetail, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId,
-    TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Files, Folder, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program,
+    ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData,
+    TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
 use crate::attach::plain;
+use crate::others::{Homes, Thing};
 use crate::overview::Only;
 use crate::preparing::Known;
 use crate::reason::own;
@@ -26,6 +29,13 @@ pub enum News {
     Update(Box<Update>),
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
+    /// From the daemon of another computer, by its address.
+    Other(Arc<str>, Box<Update>),
+    OtherAccounts(Arc<str>, Vec<Account>),
+    Looked(Host, Result<Brought, Trouble>),
+    Keys(Host, Result<Keys, Trouble>),
+    /// For the path that was asked for.
+    Folder(String, Result<Folder, Failure>),
     Repository(ProjectId, Option<Repository>),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
@@ -113,6 +123,15 @@ impl From<Update> for News {
 }
 
 enum Wish {
+    /// Also connects to this computer, and does there what comes in.
+    Join(Arc<str>, Route, mpsc::UnboundedReceiver<Wish>),
+    Look(Host),
+    Keys(Host),
+    /// From now on its keys are these. Then looks at it.
+    Trust(Host, Keys),
+    /// Puts this program there. Then looks at it.
+    Install(Host, PathBuf),
+    Folder(String),
     RestoreDatabase(Option<Time>),
     Run(Command),
     Open(ThreadId),
@@ -159,7 +178,8 @@ enum Wish {
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
-    Attach(Option<ThreadId>, Given),
+    /// The last is where the new thread will be.
+    Attach(Option<ThreadId>, Given, Option<Thing>),
     Files(ThreadId),
     Mentionable(TerminalPlace),
     Search(ThreadId, String),
@@ -186,7 +206,103 @@ pub type Launch = fn(&Profile) -> Result<()>;
 
 pub struct Link {
     wishes: mpsc::UnboundedSender<Wish>,
+    /// Those of the other computers, by their address.
+    others: Mutex<BTreeMap<Arc<str>, mpsc::UnboundedSender<Wish>>>,
+    pub homes: Homes,
+    known_hosts: PathBuf,
     report: Report,
+}
+
+impl Wish {
+    /// What this is about, which says on which computer it has to be done.
+    fn thing(&self) -> Option<Thing> {
+        match self {
+            Self::Run(command) | Self::SkipSetup(_, command) => about(command),
+            Self::Open(it)
+            | Self::Listening(it)
+            | Self::EndProgram(it, ..)
+            | Self::MoveThread(it, ..)
+            | Self::Changes(it, ..)
+            | Self::RemoveWorktree(Tree::Of(it), _)
+            | Self::ChangesSince(it, _)
+            | Self::Discard(it, ..)
+            | Self::Restore(it, _)
+            | Self::Outgoing(it)
+            | Self::Pull(it)
+            | Self::ActOnPull(it, _)
+            | Self::Commit(it, ..)
+            | Self::Push(it)
+            | Self::Files(it)
+            | Self::Search(it, _)
+            | Self::ChangeFile(it, _)
+            | Self::File(it, _)
+            | Self::SaveFile(it, _)
+            | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
+            Self::Repository(it)
+            | Self::Setup(it)
+            | Self::Skills(_, Some(it))
+            | Self::SaveSetup(it, _)
+            | Self::Pulls(it, _)
+            | Self::PullDetail(it, _) => Some(Thing::Project(*it)),
+            Self::Attach(None, _, place) => *place,
+            Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
+            Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
+            // Everything else is about this computer.
+            _ => None,
+        }
+    }
+
+    /// What there is after this that was not there before.
+    fn makes(&self) -> Option<Thing> {
+        match self {
+            Self::Run(Command::CreateThread { id, .. } | Command::Fork { id, .. }) => {
+                Some(Thing::Thread(*id))
+            }
+            Self::OpenTerminal(id, ..) => Some(Thing::Terminal(*id)),
+            _ => None,
+        }
+    }
+}
+
+fn about(command: &Command) -> Option<Thing> {
+    use Command as C;
+    Some(match command {
+        C::AddProject { id: project, .. }
+        | C::TrustProject { project, .. }
+        | C::RemoveProject { project }
+        | C::KeepBuilds { project, .. }
+        | C::SetActions { project, .. }
+        | C::AgreeToSetup { project, .. } => Thing::Project(*project),
+        C::CreateThread { project, .. } => Thing::Project((*project)?),
+        C::SetTerms { .. } => return None,
+        C::Send { thread, .. }
+        | C::GoBack { thread, .. }
+        | C::Fork { thread, .. }
+        | C::Unqueue { thread, .. }
+        | C::Answer { thread, .. }
+        | C::Stop { thread }
+        | C::StopBackground { thread, .. }
+        | C::Rename { thread, .. }
+        | C::Configure { thread, .. }
+        | C::Pin { thread, .. }
+        | C::KeepFiles { thread, .. }
+        | C::Snooze { thread, .. }
+        | C::SetState { thread, .. }
+        | C::MarkRead { thread }
+        | C::MarkUnread { thread } => Thing::Thread(*thread),
+    })
+}
+
+/// What every daemon says about itself is told apart by its computer. Everything else names a thing that is only in
+/// one place.
+fn from_other(address: Arc<str>, report: Report) -> Report {
+    Arc::new(move |news| {
+        report(match news {
+            News::Update(update) => News::Other(address.clone(), update),
+            News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
+            news => news,
+        });
+    })
 }
 
 impl Link {
@@ -198,12 +314,68 @@ impl Link {
     ) -> Result<Self> {
         let (wishes, inbox) = mpsc::unbounded_channel();
         let report: Report = Arc::new(report);
-        let reports = report.clone();
+        let (reports, known_hosts) = (report.clone(), profile.known_hosts());
+        let (route, known) = (Route::from(&profile), known_hosts.clone());
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new()
             .name("daemon link".into())
-            .spawn(move || runtime.block_on(serve(profile, launch, inbox, reports)))?;
-        Ok(Self { wishes, report })
+            .spawn(move || runtime.block_on(serve(route, Some((profile, launch)), known, inbox, reports)))?;
+        let (others, homes) = (Mutex::default(), Homes::default());
+        Ok(Self { wishes, others, homes, known_hosts, report })
+    }
+
+    /// Keys that the user confirmed here.
+    pub fn known_hosts(&self) -> &Path {
+        &self.known_hosts
+    }
+
+    /// Stays connected to another computer as well, until [`Link::leave`].
+    pub fn join(&self, address: &Arc<str>, route: Route) {
+        let (wishes, inbox) = mpsc::unbounded_channel();
+        self.others().insert(address.clone(), wishes);
+        let _ = self.wishes.send(Wish::Join(address.clone(), route, inbox));
+    }
+
+    pub fn leave(&self, address: &str) {
+        self.others().remove(address);
+    }
+
+    fn others(&self) -> std::sync::MutexGuard<'_, BTreeMap<Arc<str>, mpsc::UnboundedSender<Wish>>> {
+        self.others.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Answered with [`News::Looked`].
+    pub fn look(&self, host: Host) {
+        self.wish(Wish::Look(host));
+    }
+
+    /// Answered with [`News::Keys`].
+    pub fn keys(&self, host: Host) {
+        self.wish(Wish::Keys(host));
+    }
+
+    pub fn trust(&self, host: Host, keys: Keys) {
+        self.wish(Wish::Trust(host, keys));
+    }
+
+    pub fn install(&self, host: Host, program: PathBuf) {
+        self.wish(Wish::Install(host, program));
+    }
+
+    /// Answered with [`News::Folder`].
+    pub fn folder(&self, address: &str, path: String) {
+        self.wish_of(address, Wish::Folder(path));
+    }
+
+    pub fn accounts_of(&self, address: &str) {
+        self.wish_of(address, Wish::Accounts(Call::Accounts));
+    }
+
+    fn wish_of(&self, address: &str, wish: Wish) {
+        // It may have been removed since.
+        if let Some(wishes) = self.others().get(address) {
+            let _ = wishes.send(wish);
+        }
     }
 
     pub fn run(&self, command: Command) {
@@ -401,8 +573,9 @@ impl Link {
     }
 
     /// Answered with [`News::Attached`].
-    pub fn attach(&self, draft: Option<ThreadId>, given: Given) {
-        self.wish(Wish::Attach(draft, given));
+    /// A new thread will be at `place`.
+    pub fn attach(&self, draft: Option<ThreadId>, given: Given, place: Option<Thing>) {
+        self.wish(Wish::Attach(draft, given, place));
     }
 
     pub fn mentionable(&self, place: TerminalPlace) {
@@ -439,14 +612,33 @@ impl Link {
     }
 
     fn wish(&self, wish: Wish) {
+        if let Some(address) = wish.thing().and_then(|it| self.homes.of(it)) {
+            if let Some(made) = wish.makes() {
+                self.homes.put(made, &address);
+            }
+            return self.wish_of(&address, wish);
+        }
         // The thread only ends together with the window.
         let _ = self.wishes.send(wish);
     }
 }
 
-async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedReceiver<Wish>, report: Report) {
-    start_daemon(&profile, launch, &report);
-    let (client, mut updates) = Client::start(&profile, "crucible-desktop");
+/// Does what is wished on one computer. `own` starts its daemon, if it is this one.
+async fn serve(
+    route: Route,
+    own: Option<(Profile, Launch)>,
+    known_hosts: PathBuf,
+    mut wishes: mpsc::UnboundedReceiver<Wish>,
+    report: Report,
+) {
+    let far = own.is_none();
+    let start = |report: &Report| {
+        if let Some((profile, launch)) = &own {
+            start_daemon(profile, *launch, report);
+        }
+    };
+    start(&report);
+    let (client, mut updates) = Client::start(route, "crucible-desktop");
     let (commands, queue) = mpsc::unbounded_channel();
     tokio::spawn(run_in_order(client.clone(), queue, report.clone()));
     let (accounts, asked) = mpsc::unbounded_channel();
@@ -462,7 +654,7 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 replacing &= lost;
                 report(update.into());
                 if lost && (connected || replacing) {
-                    start_daemon(&profile, launch, &report);
+                    start(&report);
                 }
                 connected = !lost;
             }
@@ -470,6 +662,55 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                 None => return,
                 Some(Wish::Run(command)) => {
                     let _ = commands.send(command);
+                }
+                Some(Wish::Join(address, route, inbox)) => {
+                    let report = from_other(address, report.clone());
+                    tokio::spawn(serve_other(route, known_hosts.clone(), inbox, report));
+                }
+                Some(Wish::Look(host)) => {
+                    let (report, known) = (report.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        let found = host.look(&known).await;
+                        report(News::Looked(host, found));
+                    });
+                }
+                Some(Wish::Keys(host)) => {
+                    let report = report.clone();
+                    tokio::spawn(async move {
+                        let keys = host.keys().await;
+                        report(News::Keys(host, keys));
+                    });
+                }
+                Some(Wish::Trust(host, keys)) => {
+                    let (report, known) = (report.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        let found = match keys.trust(&known) {
+                            Ok(()) => host.look(&known).await,
+                            Err(error) => Err(Trouble::Other(error.to_string())),
+                        };
+                        report(News::Looked(host, found));
+                    });
+                }
+                Some(Wish::Install(host, program)) => {
+                    let (report, known) = (report.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        let found = match host.install(&known, &program).await {
+                            Ok(()) => host.look(&known).await,
+                            Err(trouble) => Err(trouble),
+                        };
+                        report(News::Looked(host, found));
+                    });
+                }
+                Some(Wish::Folder(path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Folder { path: path.clone() }).await {
+                            Ok(Reply::Folder(folder)) => Ok(folder),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Folder(path, found));
+                    });
                 }
                 Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread }, &report, move |reply| match reply {
                     Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
@@ -660,9 +901,9 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
-                Some(Wish::Attach(draft, given)) => {
+                Some(Wish::Attach(draft, given, _)) => {
                     let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given).await)) });
+                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, far).await)) });
                 }
                 Some(Wish::Mentionable(place)) => {
                     let call = match place {
@@ -850,6 +1091,16 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
     }
 }
 
+/// In a box, because the one for this computer contains it.
+fn serve_other(
+    route: Route,
+    known_hosts: PathBuf,
+    wishes: mpsc::UnboundedReceiver<Wish>,
+    report: Report,
+) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(serve(route, None, known_hosts, wishes, report))
+}
+
 fn start_daemon(profile: &Profile, launch: Launch, report: &Report) {
     if let Err(error) = launch(profile) {
         report(News::Problem(own(&error)));
@@ -881,7 +1132,7 @@ async fn accounts_in_order(client: Client, mut calls: mpsc::UnboundedReceiver<Ca
 }
 
 /// A file that is no image the daemon can take is still one that the agent can read.
-async fn attach(client: &Client, given: Given) -> Result<Attachment, Failure> {
+async fn attach(client: &Client, given: Given, far: bool) -> Result<Attachment, Failure> {
     let (file, data) = match given {
         Given::Pasted(data) => (None, data),
         Given::File(path) => {
@@ -890,9 +1141,11 @@ async fn attach(client: &Client, given: Given) -> Result<Attachment, Failure> {
             (Some(path), data.map_err(|error| own(&error))?.map_err(|error| own(&error))?)
         }
     };
+    // An agent elsewhere has no use for a path of this computer.
     let file = file.as_deref().map(plain);
+    let readable = |it: Option<Attachment>| it.filter(|_| !far);
     if data.len() > LARGEST {
-        return file.ok_or_else(|| Reason::TooLarge.into());
+        return readable(file).ok_or_else(|| Reason::TooLarge.into());
     }
     let name = file.as_ref().map_or_else(|| "image.png".to_owned(), |it| it.name.clone());
     match client.call(Call::Attach { name, data: Blob(data) }).await {
@@ -900,7 +1153,7 @@ async fn attach(client: &Client, given: Given) -> Result<Attachment, Failure> {
         Ok(_) => Err(Reason::NoImage.into()),
         Err(error) => {
             let failure = Failure::from(error);
-            file.filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
+            readable(file).filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
         }
     }
 }

@@ -18,6 +18,7 @@ use crate::daemon;
 use crate::emblem::{self, emblem};
 use crate::making;
 use crate::marks;
+use crate::others::Thing;
 use crate::overview::{self, Below, Grouping, Shelf, Status};
 use crate::picker::effort_name;
 use crate::reason::own;
@@ -479,6 +480,10 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
             }
             None => project.name.clone(),
         };
+        let label = match app.machine_of(Thing::Project(id)) {
+            Some(machine) => format!("{label} · {machine}"),
+            None => label,
+        };
         // Its own picture lies on the tile, its letters take the whole of it.
         let (face, sign) = if emblem::pictured(app, project) {
             (Face::Plain, emblem(app, project, look, 26.0))
@@ -688,6 +693,11 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .truncate()
                 .shrink(),
         )
+        // The name says which project it is, and this that it is not here.
+        .children(app.machine_of(Thing::Project(id)).map(|it| {
+            let sign = icon(&icons::SERVER, 13.0).color(theme.frame_muted);
+            row().key("machine").center_y().label(it.to_owned()).help(it.to_owned()).child(sign)
+        }))
         .child(
             row()
                 .key("fold")
@@ -831,7 +841,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let said = describe(status, thread.unread, app.now, look);
     let below = below(app, thread, look).map(|(sign, it)| {
         let said = project.into_iter().chain([it]).collect::<Vec<_>>().join(" · ");
-        let agent = app.accounts.iter().find(|it| it.id == thread.account);
+        let agent = app.account_of(thread);
         second_line(Some(sign), said, look)
             .child(spacer())
             .children(agent.map(|it| emblem::agent(&it.provider, look, 13.0).opacity(0.8)))
@@ -889,9 +899,13 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
 /// What the user wants below the title, or `None` for a single line: the branch of its own, what it did last, or else
 /// the computer it works on.
 fn below<'a>(app: &'a App, thread: &'a Thread, look: &Look) -> Option<(&'static Icon, &'a str)> {
+    let other = app.machine_of(Thing::Thread(thread.id));
     let place = || match &thread.branch {
         Some(branch) => (&icons::GIT_BRANCH, branch.as_str()),
-        None => (&icons::DEVICE_DESKTOP, look.texts.this_machine),
+        None => match other {
+            Some(other) => (&icons::SERVER, other),
+            None => (&icons::DEVICE_DESKTOP, look.texts.this_machine),
+        },
     };
     let step = || app.list.steps.get(&thread.id).map(|it| (&icons::LIST_DETAILS, it.as_str()));
     match app.settings.below {
@@ -949,7 +963,7 @@ fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     let project = overview::project(app, thread);
     let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
     let branch = thread.branch.clone().or_else(shared);
-    let account = app.accounts.iter().find(|it| it.id == thread.account);
+    let account = app.account_of(thread);
     let model = account.map(|of| {
         let model = thread.model.as_ref().and_then(|id| of.models.iter().find(|it| it.id == *id));
         let model = model.or(of.models.first()).map_or(of.name.as_str(), |it| it.name.as_str());
@@ -958,6 +972,10 @@ fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         line("model", emblem::agent(&of.provider, look, 14.0), said)
     });
     let place = if thread.branch.is_some() { texts.own_worktree } else { texts.project_folder };
+    let (machine, of) = match app.machine_of(Thing::Thread(thread.id)) {
+        Some(other) => (&icons::SERVER, other),
+        None => (&icons::DEVICE_DESKTOP, texts.this_machine),
+    };
     let body = col()
         .w_full()
         .px(8.0)
@@ -966,7 +984,7 @@ fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).wrap())
         .child(text(status).key("status").font(font::SMALL).color(theme.muted).pb(3.0))
         .children(project.map(|it| line("project", emblem(app, it, look, 14.0), it.name.clone())))
-        .child(line("machine", sign(&icons::DEVICE_DESKTOP), texts.this_machine.to_owned()))
+        .child(line("machine", sign(machine), of.to_owned()))
         .child(line("folder", sign(&icons::FOLDER), place.to_owned()))
         .children(branch.map(|it| line("branch", sign(&icons::GIT_BRANCH), it)))
         .children(model);

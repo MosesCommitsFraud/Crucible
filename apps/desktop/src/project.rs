@@ -8,6 +8,7 @@ use rune_kit::{Checkbox, Combobox, ComboboxOption};
 
 use crate::app::{App, Connection};
 use crate::emblem::emblem;
+use crate::others;
 use crate::overview::{self, Shelf};
 use crate::pulls;
 use crate::sidebar::{describe, symbol};
@@ -36,9 +37,11 @@ pub fn page(app: &App, look: &Look, dock: El) -> El {
         .w_full()
         .gap(4.0)
         .child(row().w_full().justify_center().pb(20.0).child(question))
-        .children(missing(app, look).map(|it| {
-            text(it.to_owned()).key("missing").font(font::UI).color(look.theme.muted).wrap().px(8.0)
-        }));
+        .children(
+            others::missing(app, look.texts)
+                .or(missing(app, look).map(str::to_owned))
+                .map(|it| text(it).key("missing").font(font::UI).color(look.theme.muted).wrap().px(8.0)),
+        );
     let body = col()
         .key("project")
         .w_full()
@@ -66,7 +69,7 @@ fn missing<'a>(app: &'a App, look: &Look) -> Option<&'a str> {
     } else if app.project().is_none() && !app.free {
         Some(texts.choose_project)
     } else if app.account().is_none() {
-        Some(app.accounts.iter().find_map(|it| it.problem.as_deref()).unwrap_or(texts.no_agent))
+        Some(app.accounts_here().iter().find_map(|it| it.problem.as_deref()).unwrap_or(texts.no_agent))
     } else {
         None
     }

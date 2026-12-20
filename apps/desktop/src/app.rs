@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crucible_chat::Chat;
@@ -38,6 +39,7 @@ use crate::marks::Marks;
 use crate::memory::{self, Memory};
 use crate::mention::Mentions;
 use crate::notices::Teller;
+use crate::others::{Others, Thing};
 use crate::overview::{self, Grouping, Only, Shelf};
 use crate::palette::Palette;
 use crate::picker::Picker;
@@ -163,12 +165,16 @@ pub struct App {
     pub list: Sidebar,
     pub link: Option<Link>,
     memory: Option<Memory>,
+    /// Those of last time, until there is a link.
+    machines: Vec<String>,
     pub connection: Connection,
     pub daemon: Daemon,
     /// Until its database can be used again.
     pub breakage: Option<Breakage>,
     pub state: State,
+    /// The agents of this computer.
     pub accounts: Vec<Account>,
+    pub others: Others,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -315,11 +321,13 @@ impl App {
             list: Sidebar::default(),
             link: None,
             memory: None,
+            machines: Vec::new(),
             connection: Connection::Connecting,
             breakage: None,
             daemon: Daemon::default(),
             state: State::default(),
             accounts: Vec::new(),
+            others: Others::default(),
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::default(),
@@ -444,6 +452,7 @@ impl App {
         self.edits.extend(kept.edits);
         self.start.wanted = !kept.started;
         self.memory = Some(memory);
+        self.machines = kept.machines;
         Ok(())
     }
 
@@ -469,6 +478,7 @@ impl App {
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
+            machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
@@ -554,6 +564,11 @@ impl App {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             News::Accounts(accounts) => self.accounts_known(accounts),
+            News::Other(address, update) => self.hear_other(&address, *update),
+            News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
+            News::Looked(host, found) => self.looked(&host, found),
+            News::Keys(host, keys) => self.keys_known(&host, keys),
+            News::Folder(path, folder) => self.folder_known(&path, folder),
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
@@ -618,6 +633,14 @@ impl App {
         }
     }
 
+    /// From now on everything goes through this, also to the other computers of last time.
+    pub fn connect(&mut self, link: Link) {
+        self.others.homes = link.homes.clone();
+        self.link = Some(link);
+        let machines = std::mem::take(&mut self.machines);
+        self.join(machines);
+    }
+
     /// Asks for what the daemon only says when it is asked.
     fn look_up(&mut self) {
         if let Some(link) = &self.link {
@@ -636,20 +659,10 @@ impl App {
             Update::Snapshot { overview, .. } => {
                 self.connection = Connection::Connected;
                 self.breakage = None;
-                self.state = State::new(overview);
-                if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
-                    self.new_thread(None);
-                }
+                self.take_over(None, overview);
                 self.look_up();
                 self.look_at_start();
-                // Events were missed, so the open conversation may have moved on.
-                self.load();
-                self.look_at_changes();
-                self.listing = Listing::default();
-                self.files.contents_lost();
-                self.said_lost();
-                self.look_at_files();
-                self.look_at_project();
+                self.refreshed(None);
             }
             Update::Met { version, built } => self.daemon.met(version, built),
             Update::Broken(broken) => {
@@ -660,46 +673,76 @@ impl App {
                 self.connection = Connection::Connected;
                 // Answers that were on their way are lost.
                 self.look_up();
-                if self.loading.is_some() {
-                    self.load();
-                }
+                self.resumed(None);
             }
             Update::Terminals { terminals } => {
                 self.daemon.counted = true;
-                self.terminals_changed(terminals);
+                self.terminals_of(None, terminals);
             }
             Update::Disconnected { .. } => self.connection = Connection::Lost,
-            Update::Event { seq, event } => {
-                self.tell(&event);
-                if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
-                    self.list.steps.insert(*thread, tool.title.clone());
-                }
-                self.state.apply(&event);
-                // What it used is known now, and the list says so at its next look.
-                if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
-                    self.spending.recalled = None;
-                }
-                if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
-                    self.look_at_project();
-                }
-                if self.may_change_files(&event) {
-                    self.look_at_programs();
-                    self.look_at_changes();
-                    self.look_at_files();
-                    if matches!(event, Event::Turn(_)) {
-                        self.look_at_project();
-                    }
-                }
-                if let Some(loading) = &mut self.loading {
-                    loading.missed.push((seq, event));
-                } else {
-                    self.chat.apply(seq, &event);
-                }
-                self.chat.keep_choices(self.state.requests.values());
-                self.arrived();
-                self.read();
+            Update::Event { seq, event } => self.happened(seq, event),
+        }
+    }
+
+    /// Whether what is open belongs to this computer, `None` for the one of the window.
+    fn is_at(&self, machine: Option<&Arc<str>>) -> bool {
+        self.open.is_none_or(|it| self.others.homes.of(Thing::Thread(it)).as_ref() == machine)
+    }
+
+    /// The connection is there again, and nothing was missed but answers.
+    pub fn resumed(&mut self, machine: Option<&Arc<str>>) {
+        if self.loading.is_some() && self.is_at(machine) {
+            self.load();
+        }
+    }
+
+    /// Everything about a computer was said anew.
+    pub fn refreshed(&mut self, machine: Option<&Arc<str>>) {
+        if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) && self.is_at(machine) {
+            self.new_thread(None);
+        }
+        if self.is_at(machine) {
+            // Events were missed, so the open conversation may have moved on.
+            self.load();
+            self.look_at_changes();
+            self.listing = Listing::default();
+            self.files.contents_lost();
+            self.said_lost();
+            self.look_at_files();
+            self.look_at_project();
+        }
+    }
+
+    /// Something happened on one of the computers.
+    pub fn happened(&mut self, seq: u64, event: Event) {
+        self.tell(&event);
+        if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
+            self.list.steps.insert(*thread, tool.title.clone());
+        }
+        self.state.apply(&event);
+        // What it used is known now, and the list says so at its next look.
+        if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
+            self.spending.recalled = None;
+        }
+        if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
+            self.look_at_project();
+        }
+        if self.may_change_files(&event) {
+            self.look_at_programs();
+            self.look_at_changes();
+            self.look_at_files();
+            if matches!(event, Event::Turn(_)) {
+                self.look_at_project();
             }
         }
+        if let Some(loading) = &mut self.loading {
+            loading.missed.push((seq, event));
+        } else {
+            self.chat.apply(seq, &event);
+        }
+        self.chat.keep_choices(self.state.requests.values());
+        self.arrived();
+        self.read();
     }
 
     fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
@@ -1084,10 +1127,11 @@ impl App {
     /// The open thread's account. For a new one the chosen one, or the first that works.
     pub fn account(&self) -> Option<&Account> {
         let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
-        match chosen {
-            Some(id) => self.accounts.iter().find(|it| it.id == id),
-            None => self.accounts.iter().find(|it| it.problem.is_none()),
-        }
+        let accounts = self.accounts_here();
+        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id));
+        // The one that was chosen for a new thread may only be on another computer.
+        let any = chosen.is_none() || (self.open.is_none() && self.elsewhere().is_some());
+        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none()))
     }
 
     /// What the open thread or a new one works with.
@@ -1338,14 +1382,25 @@ impl App {
     }
 
     pub fn add_project(&mut self, root: &Path) {
-        let root = root.to_string_lossy().into_owned();
-        if let Some(known) = self.state.projects.values().find(|it| it.root == root) {
+        self.add_project_at(&root.to_string_lossy(), None);
+    }
+
+    /// With the address of another computer, if it is there.
+    pub fn add_project_at(&mut self, root: &str, machine: Option<&Arc<str>>) {
+        let root = root.to_owned();
+        let here = |it: ProjectId| self.others.homes.of(Thing::Project(it)).as_ref() == machine;
+        if let Some(known) = self.state.projects.values().find(|it| it.root == root && here(it.id)) {
             let known = known.id;
             return self.new_thread(Some(known));
         }
         self.start.wanted = false;
         let id = ProjectId::new();
-        let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
+        if let Some(machine) = machine {
+            self.others.homes.put(Thing::Project(id), machine);
+        }
+        // The other computer may write paths in another way.
+        let last = root.rsplit(['/', '\\']).find(|it| !it.is_empty());
+        let name = last.unwrap_or(&root).to_owned();
         self.run(Command::AddProject { id, name, root });
         self.page = None;
         self.leave();

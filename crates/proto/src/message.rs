@@ -7,9 +7,9 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Overview,
-    Program, Pull, PullDetail, Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace,
-    WorktreeSetup,
+    Folder, Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing,
+    Overview, Program, Pull, PullDetail, Repository, Said, Section, Skill, Span, Spent, Terminal,
+    TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -171,6 +171,10 @@ pub enum Call {
     },
     /// Folders the installed agents have worked in. Nothing is read from the conversations.
     KnownProjects,
+    /// The folders in this one, or in the home folder if it is empty. For whoever sits at another computer.
+    Folder {
+        path: String,
+    },
     /// The skills this account's agent last reported for the project, or for threads without one.
     Skills {
         account: String,
@@ -438,6 +442,7 @@ pub enum Reply {
     KnownProjects {
         projects: Vec<KnownProject>,
     },
+    Folder(Folder),
     Storage(Measured),
     Cleaned {
         bytes: u64,
@@ -555,6 +560,7 @@ reasons! {
     Changed Conflict "its packages were changed",
     Unsaved Conflict "not everything in it is saved",
     Open Conflict "a terminal is open there",
+    OtherMachine Invalid "the file is on another computer",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",
@@ -654,6 +660,7 @@ mod tests {
                 login: Some("codex".into()),
             },
             Call::Programs,
+            Call::Folder { path: "~/code".into() },
             Call::Tools,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
             Call::StopClone { project: ProjectId::new() },

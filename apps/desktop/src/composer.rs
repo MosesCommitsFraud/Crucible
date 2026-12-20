@@ -99,10 +99,13 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
 fn around(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let machine = (width >= size::CHAT_TIGHT).then(|| {
-        quiet(&icons::DEVICE_DESKTOP, texts.this_machine, look)
-            .key("machine")
-            .help(texts.environments)
-            .on_press(|app: &mut App| app.page = Some(Page::Environments))
+        match app.elsewhere() {
+            Some(other) => quiet(&icons::SERVER, &other.address, look),
+            None => quiet(&icons::DEVICE_DESKTOP, texts.this_machine, look),
+        }
+        .key("machine")
+        .help(texts.environments)
+        .on_press(|app: &mut App| app.page = Some(Page::Environments))
     });
     let (folder, branch) = match app.thread() {
         Some(thread) => (Some(folder(app, thread, look)), branch(app, thread, look)),

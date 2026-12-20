@@ -9,6 +9,7 @@ use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::link::News;
+use crate::others::Thing;
 use crate::tabs::Tab;
 
 const UPPER: &str = "terminal";
@@ -142,7 +143,10 @@ impl App {
         tx: &mut Tx,
     ) {
         // An action is written for the shell of the system, wherever the project is.
-        let program = program.or_else(|| action.is_none().then(|| self.own_shell()).flatten());
+        // The one that was chosen is of this computer.
+        let here = Thing::at(place).is_none_or(|it| self.others.homes.of(it).is_none());
+        let shell = || (here && action.is_none()).then(|| self.own_shell()).flatten();
+        let program = program.or_else(shell);
         let Some(link) = &self.link else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
@@ -168,7 +172,8 @@ impl App {
         let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
         let id = TerminalId::new();
         let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        let shell = self.own_shell();
+        let here = Thing::at(place).is_none_or(|it| self.others.homes.of(it).is_none());
+        let shell = self.own_shell().filter(|_| here);
         link.open_terminal(id, place, (columns, (rows / 2).max(1)), shell, None, None);
         self.halves.insert(upper, id);
         self.opening = Some(id);

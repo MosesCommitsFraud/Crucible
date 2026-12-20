@@ -11,6 +11,7 @@ use crucible_theme::{icons, size};
 use rune::{Color, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
 
 use crate::app::App;
+use crate::others::Thing;
 
 /// Says which one it is, where the others would be wrong.
 const OWN: [&str; 2] = [".crucible/icon.svg", ".crucible/icon.png"];
@@ -197,7 +198,9 @@ pub fn pictured(app: &App, project: &Project) -> bool {
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
-    if let Some(image) = app.emblems.get(project) {
+    // Its folder is not on this computer.
+    let here = app.others.homes.of(Thing::Project(project.id)).is_none();
+    if let Some(image) = app.emblems.get(project).filter(|_| here) {
         return place.clip_rounded(side * size::EMBLEM_ROUND).pixels_fit(image.pixels(), SurfaceFit::Fit);
     }
     let color = look.theme.named(&project.name);

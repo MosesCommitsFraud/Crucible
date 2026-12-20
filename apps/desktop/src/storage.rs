@@ -604,7 +604,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 }
 
 /// As the system's file manager says it: `850 MB` or `2,1 GB`.
-fn bytes(count: u64, texts: &Texts) -> String {
+pub fn bytes(count: u64, texts: &Texts) -> String {
     if count < 999_500_000 {
         return format!("{} MB", (count + 500_000) / 1_000_000);
     }

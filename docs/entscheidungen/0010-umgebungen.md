@@ -34,7 +34,23 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Er kommt nach `~/.local/share/Crucible/bin`. Die neue Datei ersetzt die alte erst, wenn sie dort ihre Version nennen konnte.
 - Crucible kann nur Programme hinlegen, die es dabei hat: für denselben Bautyp das eigene, für andere eine Datei wie `crucibled-linux-x86_64` neben dem Programm. Fehlt sie, sagt die Seite, dass man Crucible dort selbst installiert.
 
+## Im Fenster
+
+**Entschieden** (Plan 7.8): Projekte und Threads des anderen Rechners stehen in derselben Seitenleiste, mit dem Symbol eines Rechners.
+
+**Abgeleitet:**
+
+- Das Fenster spricht mit jedem Daemon einzeln und setzt alles zu einer Liste zusammen. Kein Daemon weiß etwas von einem anderen.
+- Projekte, Threads und Terminals haben überall eindeutige Kennungen. Daran erkennt das Fenster, welcher Daemon gemeint ist.
+- Anbieter, Konten und Modelle sind die des Rechners, auf dem gearbeitet wird. Die Seiten „Anbieter“, „Nutzung“ und „Speicher“ zeigen nur diesen Rechner.
+- Was nur hier geht, wird dort nicht angeboten: Ordner und Dateien in anderen Programmen öffnen, der Papierkorb, lokale Ports. Bilder lassen sich anhängen, andere Dateien von hier nicht.
+- Einen Ordner dort sucht man im Fenster aus, weil der Dialog des Systems ihn nicht kennt.
+- Einen Rechner zu entfernen trennt nur die Verbindung. Dort bleibt alles, wie es ist.
+
 ## Offen
+
+- Threads eines Rechners lesen, der nicht erreichbar ist, nachdem das Fenster neu gestartet wurde.
+- Suche in Nachrichten und fremden Projekten auf anderen Rechnern.
 
 - Pakete, die den Daemon für Linux mitbringen.
 - Wecken, Herunterfahren und Übergabe eines Threads an einen anderen Rechner.

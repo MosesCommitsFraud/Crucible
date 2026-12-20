@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_chat::Part;
-use crucible_client::{Client, Profile, Update};
+use crucible_client::ssh::{Found, Host, Keys, Trouble};
+use crucible_client::{Client, Profile, Route, Update};
 use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
 use crucible_proto::*;
@@ -27,6 +28,7 @@ use crate::attach::plain;
 use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
+use crate::others::Thing;
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::project::Listed;
 use crate::settings::{Brightness, Language, Page, Settings};
@@ -69,7 +71,7 @@ impl Window {
         let handle = app.handle();
         let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
-        rt.state.link = Some(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
+        rt.state.connect(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
         Self { rt }
     }
 
@@ -3103,6 +3105,123 @@ fn a_terminal_runs_beside_the_chat() {
         assert!(window.rt.state.tab == Tab::Changes && window.rt.state.reviewing);
         assert_eq!(window.rt.state.problem, None);
     });
+}
+
+/// Two daemons, as if the second one was on another computer.
+#[test]
+fn a_project_on_another_computer_works_in_the_same_window() {
+    with_daemon(|here| {
+        with_daemon(|there| {
+            let (folder, texts) = (tempfile::tempdir().unwrap(), texts());
+            std::fs::create_dir(folder.path().join("api")).unwrap();
+            let mut window = Window::connected(here);
+            let route = Route::from(there);
+            window.rt.update(|app, _| app.join_by("server", route.clone()));
+            window.until(|app| app.others.all.iter().all(|it| !it.accounts.is_empty()));
+
+            // Its folders are looked through in the window, because the system's dialog only knows this computer.
+            let root = folder.path().to_string_lossy().into_owned();
+            window.rt.update(|app, _| app.browse("server".into(), root.clone()));
+            let seen = |app: &App, name: &str| {
+                let folder = app.others.browsing.as_ref().and_then(|it| it.folder.as_ref()?.as_ref().ok());
+                folder.is_some_and(|it| it.path.ends_with(name))
+            };
+            let name = folder.path().file_name().unwrap().to_string_lossy().into_owned();
+            window.until(|app| seen(app, &name));
+            window.settle();
+            window.click("/folders/folder-0");
+            window.until(|app| seen(app, "api"));
+            window.settle();
+            window.click("/buttons/act");
+            window.until(|app| app.untrusted().is_some());
+            window.click("/trust-yes");
+            window.until(|app| app.project().is_some() && app.untrusted().is_none());
+            window.send("say done");
+            window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
+            let app = &window.rt.state;
+            let thread = app.open.unwrap();
+            assert_eq!(app.machine_of(Thing::Thread(thread)), Some("server"));
+            assert!(window.shows("server"));
+            assert!(app.state.projects.values().all(|it| it.name == "api"));
+            assert_eq!(app.problem, None);
+
+            // A terminal opens there, and files are read there.
+            window.command('j');
+            window.until(|app| app.shown_terminal().is_some());
+            let terminal = window.rt.state.shown_terminal().unwrap().id;
+            assert_eq!(window.rt.state.machine_of(Thing::Terminal(terminal)), Some("server"));
+
+            // The daemon of this computer knows nothing of it. What it says leaves the rest as it is.
+            let alone = Window::connected(here);
+            assert!(alone.rt.state.state.threads.is_empty() && alone.rt.state.state.projects.is_empty());
+            window.rt.update(|app, _| app.take_over(None, Overview::default()));
+            assert!(window.rt.state.state.threads.contains_key(&thread));
+
+            // Without the computer its things are gone from the window, and only from there.
+            window.rt.update(|app, _| app.page = Some(Page::Environments));
+            window.settle();
+            window.click("/machine-0/line/remove");
+            window.settle();
+            assert!(window.shows(texts.remove_machine_why));
+            window.click("/buttons/act");
+            window.until(|app| app.others.all.is_empty());
+            let app = &window.rt.state;
+            assert!(
+                app.state.threads.is_empty() && app.state.projects.is_empty() && app.terminals.is_empty()
+            );
+            assert!(app.open.is_none());
+            let kept = Window::connected(there);
+            assert!(kept.rt.state.state.threads.contains_key(&thread));
+        });
+    });
+}
+
+#[test]
+fn another_computer_is_added_step_by_step() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("machine-address"));
+    let host = Host::parse("anna@server").unwrap();
+    window.settle();
+    assert!(window.shows(texts.machine_address_wrong));
+    let found = |daemon: Option<&str>| Found { daemon: daemon.map(Into::into), ..Found::default() };
+    let hear = |window: &mut Window, news: News| {
+        window.rt.update(|app, _| app.hear(news));
+        window.settle();
+    };
+    // A key that changed is never passed over, and one that is not known is only confirmed by the user.
+    hear(&mut window, News::Looked(host.clone(), Err(Trouble::Changed)));
+    assert!(window.shows(texts.machine_key_changed) && !window.shows(texts.machine_trust));
+    let keys = Keys { lines: String::new(), prints: vec!["SHA256:abc (ED25519)".into()] };
+    hear(&mut window, News::Keys(host.clone(), Ok(keys)));
+    assert!(window.shows("SHA256:abc (ED25519)") && window.shows(texts.machine_trust));
+    hear(&mut window, News::Looked(host.clone(), Ok(found(None))));
+    assert!(window.shows(texts.machine_by_hand) && window.rt.state.others.all.is_empty());
+    // What is said about another address is too late.
+    hear(&mut window, News::Looked(Host::parse("other").unwrap(), Ok(found(Some("1.0.0")))));
+    assert!(window.rt.state.others.all.is_empty());
+    hear(&mut window, News::Looked(host, Ok(found(Some("1.0.0")))));
+    assert!(window.rt.state.others.joining.is_none());
+    assert_eq!(&*window.rt.state.others.all[0].address, "anna@server");
+}
+
+#[test]
+fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
+    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/place/open"));
+    let mut window = Window::new(|app| {
+        *app = scene("elsewhere");
+        app.open = app.state.threads.values().find(|it| it.workdir.starts_with("/srv")).map(|it| it.id);
+        app.info = true;
+    });
+    window.settle();
+    assert!(window.rt.state.elsewhere().is_some() && !there(&window));
+    window.rt.update(|app, _| app.attach_files(&["notes.txt".into()]));
+    let problem = window.rt.state.problem.take();
+    assert_eq!(problem.and_then(|it| it.reason), Some(Reason::OtherMachine));
+    window.rt.update(|app, _| {
+        app.open = app.state.threads.keys().copied().find(|it| app.machine_of(Thing::Thread(*it)).is_none())
+    });
+    window.settle();
+    assert!(window.rt.state.elsewhere().is_none() && there(&window));
 }
 
 #[test]

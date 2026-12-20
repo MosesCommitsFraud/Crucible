@@ -47,7 +47,7 @@ pub enum Trouble {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keys {
     /// As they stand in a file of known hosts.
-    lines: String,
+    pub lines: String,
     /// What the user compares, such as `SHA256:… (ED25519)`.
     pub prints: Vec<String>,
 }
@@ -65,6 +65,13 @@ pub struct Found {
     pub root: bool,
     /// The system ends what a user started when they sign out.
     pub ends: bool,
+}
+
+impl std::fmt::Display for Host {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)?;
+        self.port.map_or(Ok(()), |it| write!(f, ":{it}"))
+    }
 }
 
 impl Host {
@@ -314,6 +321,7 @@ mod tests {
     fn only_names_of_computers_reach_ssh() {
         let host = Host::parse(" anna@server.lan:2222 ").unwrap();
         assert_eq!((host.name.as_str(), host.port), ("anna@server.lan", Some(2222)));
+        assert_eq!(host.to_string(), "anna@server.lan:2222");
         assert!(Host::parse("build-1").is_some() && Host::parse("ssh://server/").is_some());
         for bad in ["", "-oProxyCommand=x", "a@-b", "a b", "a;b", "a@b@c", "a:0", "a:x", "@a", "a'b", "$(a)"]
         {

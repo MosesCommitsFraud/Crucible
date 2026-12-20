@@ -1,5 +1,6 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
+mod changed;
 mod filling;
 mod find;
 mod progress;
@@ -32,6 +33,7 @@ pub struct Chat {
     /// Where each item is in the conversation.
     places: HashMap<ItemId, usize>,
     rows: Vec<Row>,
+    changed: HashMap<TurnId, Vec<changed::Changed>>,
     /// What the user opened or closed by hand. It stays that way.
     toggled: HashMap<String, bool>,
     diffs: HashMap<ItemId, DiffState>,
@@ -152,9 +154,11 @@ impl Chat {
 
     fn arrange(&mut self) {
         let Some((_, conversation)) = &self.conversation else { return };
+        self.changed = changed::changed(conversation, &self.diffs);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
         let opened = |turn| self.is_open(&rows::worked(turn), false);
-        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened);
+        let changed = |turn| self.changed.contains_key(&turn);
+        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened, changed);
     }
 
     pub fn items(&self) -> &[Item] {
@@ -241,6 +245,8 @@ pub struct Access<S> {
     /// Whether a new thread can go on from the files before a turn, where they cannot be brought back.
     pub can_branch_off: fn(&S) -> bool,
     pub branch_off: fn(&mut S, TurnId),
+    /// Shows what a turn changed, or one file of it.
+    pub show_changes: fn(&mut S, TurnId, Option<&str>, &mut Tx),
     /// Whether the files from before a turn never expire.
     pub is_kept: fn(&S, TurnId) -> bool,
     /// Changes that.

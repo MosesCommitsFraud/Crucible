@@ -2,7 +2,7 @@
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
 use crucible_chat::{Agent, Mark, Todo, duration};
-use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, working};
+use crucible_kit::{Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
 use crucible_proto::{Background, Context, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -183,6 +183,7 @@ fn files(app: &App, look: &Look) -> Option<El> {
                 .label(format!("{path} +{added} −{removed}"))
                 .help(path.to_owned())
                 .focusable(true)
+                .hover_group()
                 .on_press(move |app: &mut App, tx: &mut Tx| {
                     app.info = false;
                     if !app.reviewing {
@@ -192,7 +193,7 @@ fn files(app: &App, look: &Look) -> Option<El> {
                 })
                 .children(file_name(look, path))
                 .child(spacer())
-                .children(counts(look, added, removed))
+                .child(change_bars(look, added, removed))
         })
         .collect();
     if count > MOST {

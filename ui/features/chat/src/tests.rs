@@ -124,7 +124,7 @@ fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
     let shown = |talk: &Talk, opened: bool| {
         let items = &talk.conversation.items;
         let of = |id| items.iter().find(|it| it.id == id).map(|it| it.turn);
-        fold(talk.rows(), &talk.conversation.turns, of, |_| opened)
+        fold(talk.rows(), &talk.conversation.turns, of, |_| opened, |_| false)
     };
     let folded = [Row::User(asked), Row::Worked(old), Row::User(steered), Row::Answer(answered)];
     assert_eq!(shown(&talk, false), folded);
@@ -314,4 +314,36 @@ fn an_answer_is_found_only_by_what_it_shows() {
     assert_eq!(found(&mut chat, "example.org"), [false, false]);
     assert_eq!(found(&mut chat, "**bold"), [false, false]);
     assert_eq!(found(&mut chat, "bold words"), [false, true]);
+}
+
+#[test]
+fn a_turn_that_is_over_ends_with_what_it_changed() {
+    let mut talk = Talk::new();
+    let turn = talk.turn(TurnState::Running);
+    let edit = |title: &str, patch: &str, state| {
+        ItemKind::Tool(Tool {
+            title: title.into(),
+            diff: Some(patch.into()),
+            ..tool(title, ToolClass::Edit, state)
+        })
+    };
+    let small = "--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    let new = "--- /dev/null\n+++ b/b.rs\n@@ -0,0 +1,4 @@\n+1\n+2\n+3\n+4\n";
+    talk.add(edit("a.rs", small, ToolState::Done));
+    talk.add(edit("b.rs", new, ToolState::Done));
+    talk.add(edit("a.rs", small, ToolState::Done));
+    talk.add(edit("c.rs", small, ToolState::Failed));
+    talk.add(answer("done"));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    // While it works there is more to come.
+    assert!(!chat.rows.contains(&Row::Changed(turn)));
+
+    talk.conversation.turns[0].state = TurnState::Finished;
+    chat.show(talk.thread, talk.conversation.clone());
+    assert_eq!(chat.rows.last(), Some(&Row::Changed(turn)));
+    let files: Vec<_> =
+        chat.changed[&turn].iter().map(|it| (it.path.as_str(), it.added, it.removed)).collect();
+    // The same file twice is one, and a refused edit changed nothing. With the same size, the first comes first.
+    assert_eq!(files, [("a.rs", 2, 2), ("b.rs", 4, 0)]);
 }

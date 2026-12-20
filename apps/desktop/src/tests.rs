@@ -3478,7 +3478,8 @@ fn the_keyboard_gets_out_of_the_text_of_a_file() {
 
 #[test]
 fn the_chat_and_the_changes_lead_to_a_file() {
-    let mut window = Window::new(|app| *app = scene("steps"));
+    // Everything fits, so nothing is scrolled away.
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("steps"));
     window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
@@ -4822,4 +4823,26 @@ fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
     assert_eq!(app.tab, Tab::Context);
     assert_eq!(app.inspected.open, None);
     window.click("header/context");
+}
+
+#[test]
+fn a_finished_turn_lists_what_it_changed_and_leads_there() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("changed-files"));
+    window.settle();
+    assert!(window.shows(&(texts.files_changed)(6)));
+    assert!(window.shows("plan.md") && !window.shows("speed.rs"));
+    window.click("/lines/more");
+    window.settle();
+    assert!(window.shows("speed.rs"));
+    window.click("header/view");
+    let app = &mut window.rt.state;
+    assert!(app.reviewing && app.tab == Tab::Changes);
+    assert_eq!(app.review.source(), &Source::LastTurn);
+    // One file is shown among all that the thread changed.
+    app.toggle_review();
+    window.settle();
+    window.click("/lines/file-0");
+    assert!(window.rt.state.reviewing);
+    assert_eq!(window.rt.state.review.source(), &Source::Thread);
 }

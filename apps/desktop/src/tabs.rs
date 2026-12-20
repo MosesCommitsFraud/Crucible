@@ -1,8 +1,9 @@
 //! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread and
 //! its project.
 
+use crucible_diff::Source;
 use crucible_kit::{Look, counts, icon_button};
-use crucible_proto::{TerminalId, TerminalPlace};
+use crucible_proto::{TerminalId, TerminalPlace, TurnId};
 use crucible_terminal::SCREEN;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -57,6 +58,29 @@ impl App {
             self.toggle_review();
         }
         self.turn_to(Tab::Changes);
+    }
+
+    /// What a turn changed, or the same file among all changes of the thread: an older turn's may be gone by now.
+    pub fn show_changes_of(&mut self, turn: TurnId, path: Option<&str>, tx: &mut Tx) {
+        if !self.reviewing {
+            self.toggle_review();
+        }
+        self.turn_to(Tab::Changes);
+        if let Some(path) = path {
+            if self.review.source() != &Source::Thread {
+                self.choose_changes(Source::Thread);
+            }
+            let file = self.review.files().position(|it| it.0 == path);
+            if let Some(file) = file {
+                self.review.go_to(file, tx);
+            }
+            return;
+        }
+        let newest = self.chat.last_turn().is_some_and(|it| it.id == turn);
+        let source = if newest { Source::LastTurn } else { Source::Thread };
+        if self.review.source() != &source {
+            self.choose_changes(source);
+        }
     }
 
     pub fn toggle_files(&mut self) {

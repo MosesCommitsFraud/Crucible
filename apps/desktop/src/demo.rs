@@ -999,6 +999,18 @@ pub const SCENES: &[Scene] = &[
             app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
         }
     }),
+    ("pull-review", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.pulls.tab = crate::pulls::PullTab::Files;
+        if let Some(project) = app.pulls_project() {
+            app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
+        }
+        app.pulls.files.set_comments(vec![remark_on_line()]);
+        app.pulls.summary = TextEdit::new("Flushing on every line is fine, but say why in the code.");
+        app.pulls.verdict = crucible_proto::Verdict::RequestChanges;
+    }),
     ("pulls-missing", |app| {
         overview(app);
         pulls(app, None);
@@ -1272,6 +1284,17 @@ fn pull() -> Pull {
 }
 
 /// The page of a project with its pull requests.
+pub fn remark_on_line() -> crucible_diff::Comment {
+    crucible_diff::Comment {
+        path: "src/log/writer.rs".into(),
+        removed: false,
+        from: 17,
+        to: 17,
+        code: "let _ = writeln!(self.file, \"{text}\").and_then(|()| self.file.flush());".into(),
+        text: "Does this slow down long logs?".into(),
+    }
+}
+
 /// The address of a job of GitHub Actions, and the end of what it wrote.
 const JOB: &str = "https://github.com/example/fetchd/actions/runs/101/job/202";
 const LOG: &str = "── Run cargo test

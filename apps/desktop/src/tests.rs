@@ -5485,6 +5485,37 @@ fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
 }
 
 #[test]
+fn a_review_of_a_pull_request_is_written_beside_its_changes() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("pull-files"));
+    window.settle();
+    // With nothing said only an approval can be sent.
+    assert!(window.shows(texts.review_send) && !window.rt.state.can_send_review());
+    window.rt.update(|app, _| app.pulls.verdict = Verdict::Approve);
+    assert!(window.rt.state.can_send_review());
+    window.rt.update(|app, _| {
+        app.pulls.verdict = Verdict::Comment;
+        app.pulls.files.set_comments(vec![crate::demo::remark_on_line()]);
+    });
+    window.settle();
+    assert!(window.rt.state.can_send_review() && window.shows(&(texts.comments)(1)));
+    // Without a link to the daemon nothing goes out.
+    window.click("/review/line/send");
+    window.settle();
+    assert!(!window.rt.state.pulls.sending);
+    let project = window.rt.state.pulls_project().unwrap();
+    window.rt.update(|app, _| app.reviewed(project, 41, Ok(())));
+    window.settle();
+    assert!(!window.shows(texts.review_sent));
+    window.rt.update(|app, _| app.reviewed(project, 42, Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.files.comments().len(), 1);
+    window.rt.update(|app, _| app.reviewed(project, 42, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.review_sent) && window.rt.state.pulls.files.comments().is_empty());
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

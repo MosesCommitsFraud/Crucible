@@ -347,6 +347,13 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::ReviewPull { project, number, head, verdict, body, remarks } => {
+                let engine = engine.clone();
+                let send =
+                    async move { engine.review_pull(project, number, head, verdict, body, remarks).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::CheckLog { project, url } => {
                 let engine = engine.clone();
                 let look = async move { engine.check_log(project, url).await };

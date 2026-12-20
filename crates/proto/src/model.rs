@@ -62,6 +62,16 @@ pub struct FoundSetup {
     pub setup: WorktreeSetup,
 }
 
+/// A folder of the daemon's computer and the folders in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub path: String,
+    #[serde(default)]
+    pub above: Option<String>,
+    /// Their names, sorted.
+    pub folders: Vec<String>,
+}
+
 /// A folder that agents have worked in before Crucible.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnownProject {

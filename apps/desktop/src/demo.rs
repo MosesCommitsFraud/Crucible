@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crucible_chat::Part;
-use crucible_client::Update;
+use crucible_client::ssh::{Found, Keys};
+use crucible_client::{Route, Update};
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_kit::Look;
@@ -22,6 +23,7 @@ use crate::commit::{Leaving, Writing};
 use crate::files::{Editor, EditorKind};
 use crate::link::News;
 use crate::making::Kind;
+use crate::others::{Browsing, Joining, Step};
 use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
 use crate::project::Listed;
@@ -665,7 +667,7 @@ pub const SCENES: &[Scene] = &[
             line("src/main.rs", 5, "let log = Writer::open(\"app.log\");"),
             line("src/main.rs", 6, "ExitCode::from(run(&log))"),
         ];
-        app.files.found("log".into(), Found { lines, cut: true });
+        app.files.found("log".into(), crucible_proto::Found { lines, cut: true });
     }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));
@@ -836,7 +838,41 @@ pub const SCENES: &[Scene] = &[
             program("claude", "Claude Code", true),
         ];
         app.shell = Some("pwsh".into());
+        machines(app);
         app.page = Some(Page::Environments);
+    }),
+    ("elsewhere", |app| {
+        machines(app);
+        app.open = None;
+        app.project = app.state.projects.values().find(|it| it.name == "api").map(|it| it.id);
+    }),
+    ("machine-address", |app| {
+        joining(app, Step::Asking(true));
+    }),
+    ("machine-key", |app| {
+        let prints = vec![
+            "SHA256:uNiVztksCsDhcc0u9e8BrQXVUXXvOLxE1r3vLrQ5hV4 (ED25519)".into(),
+            "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8 (RSA)".into(),
+        ];
+        joining(app, Step::Unknown(Keys { lines: String::new(), prints }));
+    }),
+    ("machine-found", |app| {
+        let found = Found {
+            system: "linux".into(),
+            machine: "riscv64".into(),
+            free: Some(182_000_000_000),
+            ends: true,
+            ..Found::default()
+        };
+        joining(app, Step::Found(found));
+    }),
+    ("machine-folders", |app| {
+        machines(app);
+        app.others.browsing =
+            Some(Browsing { address: "anna@server".into(), asked: "~/code".into(), folder: None });
+        let folders = ["api", "infra", "notes", "website"].map(Into::into).into();
+        let folder = Folder { path: "/srv/code".into(), above: Some("/srv".into()), folders };
+        app.hear(News::Folder("~/code".into(), Ok(folder)));
     }),
     ("settings-changed", |app| {
         overview(app);
@@ -966,6 +1002,36 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+/// Two other computers: a server with a project of its own, and one that sleeps.
+fn machines(app: &mut App) {
+    if app.state.projects.is_empty() {
+        overview(app);
+    }
+    let accounts = app.accounts.clone();
+    for address in ["anna@server", "laptop"] {
+        app.join_by(address, Route::Through(Vec::new()));
+    }
+    let (project, id) = (ProjectId::new(), ThreadId::new());
+    let some = (app.state.projects.values().next(), app.state.threads.values().next());
+    let (Some(mut place), Some(mut thread)) = (some.0.cloned(), some.1.cloned()) else { return };
+    (place.id, place.name, place.root) = (project, "api".into(), "/srv/code/api".into());
+    (thread.id, thread.project, thread.branch, thread.unread) = (id, Some(project), None, false);
+    (thread.title, thread.workdir) = ("Nachts die Last messen".into(), place.root.clone());
+    let overview = Overview { projects: vec![place], threads: vec![thread], ..Overview::default() };
+    let server: Arc<str> = "anna@server".into();
+    app.hear(News::Other(server.clone(), Box::new(Update::Met { version: "0.4.0".into(), built: None })));
+    app.hear(News::Other(server.clone(), Box::new(Update::Snapshot { seq: 1, overview })));
+    app.hear(News::OtherAccounts(server, accounts));
+    let reason = "ssh: connect to host laptop port 22: Connection timed out".into();
+    app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
+}
+
+fn joining(app: &mut App, step: Step) {
+    overview(app);
+    app.page = Some(Page::Environments);
+    app.others.joining = Some(Joining { said: TextEdit::new("anna@server"), step });
+}
 
 /// Three months of work, more of it lately. One agent does not say what it costs.
 fn spent(app: &mut App) {

@@ -252,6 +252,7 @@ texts! {
     because_building: "Dort läuft gerade ein Build.", "A build is running.";
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";
     because_tracked: "Darin liegen Dateien, die Git verfolgt.", "It contains files that Git tracks.";
+    because_other_machine: "Die Datei liegt auf einem anderen Rechner.", "The file is on another computer.";
     because_no_image: "Das ist kein Bild, das Agenten sehen können", "This is not an image that agents can see";
     because_too_large: "Dieses Bild ist zu groß", "This image is too large";
     because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
@@ -737,8 +738,33 @@ texts! {
     just_started: "gerade gestartet", "just started";
     right_now: "Gerade", "Right now";
     other_machines: "Weitere Rechner", "Other computers";
-    no_other_machines: "Noch nicht möglich", "Not possible yet";
-    other_machines_detail: "Ein Server als Umgebung folgt. Der Daemon arbeitet dann dort weiter, auch wenn dieses Fenster zu ist.", "A server as an environment will follow. The daemon then goes on working there, also while this window is closed.";
+    add_machine: "Rechner hinzufügen", "Add a computer";
+    add_machine_detail: "Agenten arbeiten dort weiter, auch wenn dieses Fenster zu ist.", "Agents go on working there, also while this window is closed.";
+    machine_connecting: "Wird verbunden", "Connecting";
+    machine_lost: "Nicht erreichbar", "Not reachable";
+    machine_address: "Name oder Adresse, etwa anna@server", "Name or address, such as anna@server";
+    machine_address_wrong: "Das ist keine Adresse. Möglich sind server, anna@server und server:2222.", "This is not an address. It can be server, anna@server or server:2222.";
+    machine_how: "Crucible verbindet sich über SSH, mit deinen Schlüsseln und Einstellungen.", "Crucible connects over SSH, with your keys and settings.";
+    connect: "Verbinden", "Connect";
+    machine_looking: "Der Rechner wird geprüft", "Looking at the computer";
+    machine_installing: "Crucible wird dort eingerichtet", "Setting up Crucible there";
+    machine_key_why: "Crucible kennt diesen Rechner noch nicht. Vergleiche den Fingerabdruck mit dem, den er selbst nennt.", "Crucible does not know this computer yet. Compare the fingerprint with the one it names itself.";
+    machine_trust: "Stimmt überein", "It matches";
+    machine_key_far: "Der Weg führt über einen weiteren Rechner. Verbinde dich einmal im Terminal mit ssh, dann kennt ihn auch Crucible.", "The way leads over yet another computer. Connect once with ssh in a terminal, then Crucible knows it too.";
+    machine_key_changed: "Der Rechner zeigt einen anderen Schlüssel als früher. Es könnte ein anderer sein, deshalb verbindet sich Crucible nicht.", "The computer shows another key than before. It may be another one, so Crucible does not connect.";
+    machine_no_ssh: "Auf diesem Rechner fehlt ssh.", "There is no ssh on this computer.";
+    machine_denied: "Der Rechner lässt dich nicht ohne Passwort hinein. Hinterlege dort zuerst deinen SSH-Schlüssel.", "The computer does not let you in without a password. Put your SSH key there first.";
+    machine_free: "{} frei", "{} free";
+    machine_root: "Du bist dort als Root angemeldet. Agenten dürften alles.", "You are signed in as root there. Agents could do anything.";
+    machine_ends: "Der Rechner beendet beim Abmelden alles, auch Agenten. Das verhindert dort: loginctl enable-linger", "The computer ends everything when you sign out, agents too. This prevents it there: loginctl enable-linger";
+    machine_install: "Einrichten", "Set up";
+    machine_install_why: "Crucible ist dort noch nicht. Es kommt in deinen Benutzerordner, ohne Root und ohne offenen Port.", "Crucible is not there yet. It goes into your home folder, without root and without an open port.";
+    machine_by_hand: "Für dieses System hat Crucible hier kein Programm dabei. Installiere Crucible dort und prüfe dann neu.", "Crucible has no program for this system here. Install Crucible there, then check again.";
+    remove_machine: "Rechner entfernen", "Remove computer";
+    remove_machine_why: "Er verschwindet nur aus diesem Fenster. Seine Projekte, Threads und Agenten bleiben, wie sie sind.", "It only leaves this window. Its projects, threads and agents stay as they are.";
+    project_on: "Projekt auf {}", "Project on {}";
+    folder_above: "Eine Ebene höher", "One level up";
+    no_folders: "Keine Ordner", "No folders";
 
     #counts
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");

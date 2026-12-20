@@ -20,6 +20,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::attachments::Attachments;
 use crate::clones::Clones;
 use crate::engine::{self, Engine, Subscription};
+use crate::folders;
 use crate::terminals::{Starts, Terminals, View};
 use crate::{clones, files, logfile, programs, said, tools};
 
@@ -356,6 +357,16 @@ async fn read(
                 continue;
             }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
+            Call::Folder { path } => {
+                later(message.id, &outgoing, async move {
+                    let home = std::env::home_dir();
+                    let work = tokio::task::spawn_blocking(move || folders::look(&path, home.as_deref()));
+                    work.await
+                        .map_err(|it| Failure::new(FailureKind::Internal, it.to_string()))?
+                        .map(Reply::Folder)
+                });
+                continue;
+            }
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,

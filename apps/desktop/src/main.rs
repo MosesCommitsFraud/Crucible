@@ -28,6 +28,7 @@ mod mention;
 mod moving;
 mod next;
 mod notices;
+mod others;
 mod overview;
 mod palette;
 mod picker;
@@ -191,7 +192,7 @@ fn main() {
                 app.teller = Some(Box::new(tell));
                 app.editors = files::editors();
                 match link {
-                    Ok(link) => app.link = Some(link),
+                    Ok(link) => app.connect(link),
                     Err(error) => app.problem = Some(reason::own(&error)),
                 }
             });

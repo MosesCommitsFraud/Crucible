@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::attach;
 use crate::context;
 use crate::emblem::emblem;
+use crate::others;
 use crate::reason::said;
 use crate::shortcuts::Shortcut;
 use crate::{
@@ -121,6 +122,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     );
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
+    others::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);

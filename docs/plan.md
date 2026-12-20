@@ -684,7 +684,7 @@ Fühlt sich das lokal zu träge an, kann eine eingebettete Engine den lokalen Fa
 ### 7.8 Umgebungen: der Linux-Server
 
 - **Einrichten** über SSH mit bestätigtem Hostschlüssel. Crucible installiert `crucibled` unter deinem Benutzer. Vorher Architektur, freien Speicher, Benutzerverwaltung und Weiterbetrieb nach SSH-Abmeldung prüfen, etwa [systemd-Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Nach Trennung und erneutem Verbinden testen. Fehlen Voraussetzungen, den eingeschränkten Betrieb und nötige Einrichtung anzeigen. Kein stiller Wechsel zu Root, kein zusätzlicher öffentlicher Port.
-- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist.
+- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist. Was dort anders ist, steht in [0010](entscheidungen/0010-umgebungen.md).
 - **Server schläft:** Threads bleiben aus dem letzten Stand lesbar. Beim Senden bietet Crucible „Aufwecken und senden“ an, wartet auf die Verbindung und schickt dann ab.
 - **Verwalten:** Wecken per Wake-on-LAN, Herunterfahren, Neustart, CPU, Speicher, GPU, Platten, Terminal.
 - **Vor dem Herunterfahren** warnt Crucible bei laufenden Agenten, Modellen und VMs.

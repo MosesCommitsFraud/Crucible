@@ -9,6 +9,7 @@ mod elsewhere;
 mod engine;
 mod expiry;
 mod files;
+mod folders;
 mod forge;
 mod known;
 pub mod logfile;

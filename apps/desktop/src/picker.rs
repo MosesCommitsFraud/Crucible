@@ -92,7 +92,10 @@ impl App {
         let Some(picker) = &self.picker else { return };
         let mut places = vec![Place::Starred];
         places.extend(
-            self.accounts.iter().filter(|it| can_work(self, it)).map(|it| Place::Account(it.id.clone())),
+            self.accounts_here()
+                .iter()
+                .filter(|it| can_work(self, it))
+                .map(|it| Place::Account(it.id.clone())),
         );
         let at = places.iter().position(|it| *it == picker.place).unwrap_or(0);
         let next = if back { at + places.len() - 1 } else { at + 1 };
@@ -257,7 +260,7 @@ fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
 /// All of them, also those the user left out.
 fn found<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-    let accounts = app.accounts.iter().filter(|it| can_work(app, it));
+    let accounts = app.accounts_here().iter().filter(|it| can_work(app, it));
     let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
     models
         .filter(|(account, model)| {
@@ -429,20 +432,22 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         }
     };
     let star = icon(&icons::STAR_FILLED, 18.0).color(theme.text).a11y_hidden();
-    let accounts = app.accounts.iter().map(|it| {
+    let accounts = app.accounts_here().iter().map(|it| {
         let ready = can_work(app, it);
         let label = match (&it.problem, app.thread()) {
             (Some(problem), _) => format!("{}: {problem}", it.name),
             (None, Some(_)) if !ready => format!("{}\n{}", it.name, texts.stays_with_agent),
             (None, None) if !ready => {
-                let with = it.same_as.as_ref().and_then(|id| app.accounts.iter().find(|it| it.id == *id));
+                let with =
+                    it.same_as.as_ref().and_then(|id| app.accounts_here().iter().find(|it| it.id == *id));
                 let with = with.map(|it| texts.same_login.replace("{}", &it.name)).unwrap_or_default();
                 format!("{}\n{with}", it.name)
             }
             _ => it.name.clone(),
         };
         // Several accounts of one agent have the same logo.
-        let twin = app.accounts.iter().filter(|other| other.provider == it.provider).count() > 1 && it.own;
+        let twin =
+            app.accounts_here().iter().filter(|other| other.provider == it.provider).count() > 1 && it.own;
         let initial = it.name.chars().next().filter(|_| twin).map(|it| {
             row()
                 .key("initial")
@@ -512,7 +517,7 @@ fn models(app: &App, picker: &Picker, look: &Look) -> El {
     }
     let left_out = match &picker.place {
         Place::Account(id) if !picker.all && !searches => {
-            let account = app.accounts.iter().find(|it| it.id == *id);
+            let account = app.accounts_here().iter().find(|it| it.id == *id);
             account.map_or(0, |of| {
                 of.models.iter().filter(|it| is_hidden(app, of, it) && !is_chosen(app, of, it)).count()
             })
@@ -616,7 +621,8 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         },
     );
     // Two accounts of one agent may have the same models.
-    let twins = app.accounts.iter().filter(|it| it.provider == account.provider && can_work(app, it)).count();
+    let twins =
+        app.accounts_here().iter().filter(|it| it.provider == account.provider && can_work(app, it)).count();
     let of = (twins > 1).then(|| {
         text(account.name.clone()).key("of").font(font::SMALL).color(theme.muted).truncate().shrink()
     });

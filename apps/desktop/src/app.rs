@@ -964,6 +964,11 @@ impl App {
         self.look_at_project();
     }
 
+    /// Puts the keyboard where a message is written, once it is shown.
+    pub fn write(&self, tx: &mut Tx) {
+        tx.focus_when_shown_in("composer", "input", false);
+    }
+
     /// `None` for an empty folder of its own.
     pub fn choose_project(&mut self, project: Option<ProjectId>) {
         if self.project() != project {

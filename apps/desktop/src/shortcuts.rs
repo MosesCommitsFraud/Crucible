@@ -127,7 +127,10 @@ impl Shortcut {
     fn run(self, app: &mut App, tx: &mut Tx) {
         match self {
             Self::Palette => app.toggle_palette(tx),
-            Self::NewThread => app.new_thread(None),
+            Self::NewThread => {
+                app.new_thread(None);
+                app.write(tx);
+            }
             Self::Settle => app.settle_open(),
             Self::Settings => app.toggle_settings(),
             Self::Sidebar => app.sidebar = !app.sidebar,

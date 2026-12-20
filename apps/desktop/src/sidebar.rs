@@ -79,7 +79,10 @@ fn top(app: &App, look: &Look, lights: f32) -> El {
         .label(name_of(app, look))
         .focusable(true)
         .child(name.shrink())
-        .on_press(|app: &mut App| app.new_thread(app.place()))
+        .on_press(|app: &mut App, tx: &mut Tx| {
+            app.new_thread(app.place());
+            app.write(tx);
+        })
         .on_secondary_press(|app: &mut App, at, _| app.list.project_menu = app.place().map(|it| (it, at)));
     let find = button(&icons::SEARCH, look.texts.search, look, size::ROW, size::ICON);
     let new = button(&icons::EDIT, look.texts.new_thread, look, size::ROW, size::ICON);
@@ -93,7 +96,10 @@ fn top(app: &App, look: &Look, lights: f32) -> El {
                 tx.focus_when_shown(SEARCH, false);
             }
         }))
-        .child(new.key("new").on_press(|app: &mut App| app.new_thread(app.place())))
+        .child(new.key("new").on_press(|app: &mut App, tx: &mut Tx| {
+            app.new_thread(app.place());
+            app.write(tx);
+        }))
 }
 
 fn name_of(app: &App, look: &Look) -> String {

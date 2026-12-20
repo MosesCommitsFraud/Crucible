@@ -369,6 +369,7 @@ texts! {
     find_in_file: "In der Datei suchen", "Search in the file";
     find_file: "Datei suchen", "Find a file";
     all_files: "Alle Dateien", "All files";
+    tab_leaves: "Tab verlässt den Text", "Tab leaves the text";
     open_file: "Datei öffnen", "Open the file";
     open_outside: "Im Bildprogramm öffnen", "Open in the image viewer";
     open_in: "Öffnen in …", "Open in …";

@@ -2753,6 +2753,61 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
 }
 
 #[test]
+fn the_keyboard_gets_out_of_the_text_of_a_file() {
+    let mut window = Window::new(|app| *app = scene("file"));
+    window.settle();
+    let focused =
+        |window: &Window| window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone());
+    let press = |window: &mut Window, key: Key, shift: bool| {
+        window.rt.key(KeyEvent { key, mods: Mods { shift, ..Mods::default() } });
+        window.frame();
+        focused(window).unwrap_or_default()
+    };
+    let in_text = |path: &str| path.ends_with("/code-pane/input");
+    let changed = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/file-bar/save"));
+    let mut before = String::new();
+    for _ in 0..60 {
+        let at = press(&mut window, Key::Tab, false);
+        if in_text(&at) {
+            break;
+        }
+        before = at;
+    }
+    assert!(!changed(&window));
+
+    // In the text Tab indents, as it does wherever code is written, and stays there.
+    assert!(in_text(&press(&mut window, Key::Tab, false)));
+    assert!(changed(&window));
+    assert!(!window.shows(texts().tab_leaves));
+
+    // After Escape the next Tab goes on to what follows, and the bar says so in between.
+    assert!(in_text(&press(&mut window, Key::Escape, false)));
+    assert!(window.shows(texts().tab_leaves));
+    let after = press(&mut window, Key::Tab, false);
+    assert!(!in_text(&after) && after != before, "{after}");
+    assert!(!window.shows(texts().tab_leaves));
+
+    // It is the same backwards, and a key in between takes the way out back.
+    assert!(in_text(&press(&mut window, Key::Tab, true)));
+    press(&mut window, Key::Escape, false);
+    press(&mut window, Key::Down, false);
+    assert!(!window.shows(texts().tab_leaves));
+    assert!(in_text(&press(&mut window, Key::Tab, true)));
+    press(&mut window, Key::Escape, false);
+    assert_eq!(press(&mut window, Key::Tab, true), before);
+
+    // A second Escape lets go of the keyboard, as Escape does in every field.
+    for _ in 0..60 {
+        if in_text(&press(&mut window, Key::Tab, false)) {
+            break;
+        }
+    }
+    press(&mut window, Key::Escape, false);
+    assert_eq!(press(&mut window, Key::Escape, false), "");
+    assert!(!window.shows(texts().tab_leaves));
+}
+
+#[test]
 fn the_chat_and_the_changes_lead_to_a_file() {
     let mut window = Window::new(|app| *app = scene("steps"));
     window.settle();

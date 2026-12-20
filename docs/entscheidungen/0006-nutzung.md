@@ -15,6 +15,8 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 **Abgeleitet:**
 
 - Die Seite steht in den Einstellungen und hat in der Leiste unten links einen eigenen Knopf.
+- Am Fuß der Thread-Liste steht, was die letzten 24 Stunden gekostet haben. Die Zeile führt zur Seite. Hat in dieser Zeit kein Agent gearbeitet, steht dort nichts. Nennt kein Agent einen Preis, stehen dort Tokens.
+- Das Fenster fragt dafür alle fünf Minuten nach, und sobald eine Anfrage endet.
 - Oben wählt man den Zeitraum (24 Stunden, 7, 30 oder 90 Tage) und was gezählt wird (Kosten oder Tokens).
 - Darunter steht eine Zahl: die Summe des Zeitraums. Daneben steht das jeweils andere Maß, die Zahl der Anfragen und der Threads.
 - Ein Verlauf zeigt einen Balken je Stunde oder Tag, der neueste rechts. Ein leerer Zeitraum behält seinen Platz als Linie.

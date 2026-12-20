@@ -4945,3 +4945,39 @@ fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
     assert!(app.reviewing && app.tab == Tab::Changes);
     assert!(app.leaving.as_ref().is_some_and(|it| it.message.is_some()));
 }
+
+#[test]
+fn files_are_named_in_a_message() {
+    let mut window = Window::new(|app| *app = scene("mention"));
+    window.settle();
+    let offered = |window: &Window| {
+        let line = |it: &&ElementInfo| it.role == "option" && it.path.contains("/mentions/");
+        window.rt.elements().iter().filter(line).filter_map(|it| it.label.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(offered(&window)[0], "docs/log.md");
+    assert_eq!(offered(&window).len(), 4, "not the one outside of that folder");
+    window.click("/line/text/input");
+    window.rt.state.draft_mut().set_caret("Warum leert @log".len());
+    window.press(Key::Text("/w".into()));
+    window.settle();
+    assert_eq!(offered(&window), ["src/log/writer.rs"]);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.draft().text, "Warum leert @src/log/writer.rs ");
+    assert!(offered(&window).is_empty());
+
+    // Escape leaves the word as it is, and the next sign offers files again.
+    window.press(Key::Text("@".into()));
+    window.settle();
+    assert_eq!(offered(&window).len(), 5);
+    window.press(Key::Down);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(offered(&window).is_empty());
+    for typed in [" ", "@", "main"] {
+        window.press(Key::Text(typed.into()));
+    }
+    window.settle();
+    window.click("/mentions/lines/mention-0");
+    assert!(window.rt.state.draft().text.ends_with(" @src/main.rs "));
+}

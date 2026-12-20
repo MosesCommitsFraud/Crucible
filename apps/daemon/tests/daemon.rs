@@ -1539,7 +1539,8 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
     git(&root, &["commit", "--quiet", "--message", "first"]);
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
-    let worktree = on_a_branch(&mut app, &root).await;
+    let project = ProjectId::new();
+    let worktree = branch_in(&mut app, &root, project).await;
     let thread = app.thread;
     let refused = |result: Result<Reply, ClientError>| match result {
         Err(ClientError::Refused(failure)) => failure.reason,
@@ -1547,6 +1548,8 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
     };
     // Its worktree is only made with the first message.
     assert_eq!(refused(soon(app.client.call(Call::Files { thread })).await), Some(Reason::NoFolder));
+    let of_project = soon(app.client.call(Call::ProjectFiles { project })).await.unwrap();
+    assert_eq!(of_project, Reply::Files(Files { paths: vec!["a.txt".into()], cut: false }));
     app.send("say done").await;
     app.turn(TurnState::Finished).await;
 

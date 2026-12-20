@@ -250,6 +250,10 @@ pub enum Call {
     Files {
         thread: ThreadId,
     },
+    /// The same of a project's folder, for a thread that does not exist yet.
+    ProjectFiles {
+        project: ProjectId,
+    },
     /// What is in one of the [`Files`].
     File {
         thread: ThreadId,
@@ -595,6 +599,7 @@ mod tests {
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
+            Call::ProjectFiles { project: ProjectId::new() },
             Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
             Call::Spent { since: 7 },
             Call::CloseTerminal { terminal: TerminalId::new() },

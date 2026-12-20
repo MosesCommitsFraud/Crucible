@@ -207,7 +207,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .w_full()
             .px(16.0)
             .py(8.0)
-            .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap())
+            .child(text(texts.changes_cut).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0))
     });
     let shared = (access.shared)(state).then(|| {
         row()
@@ -215,7 +215,8 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .w_full()
             .px(16.0)
             .py(8.0)
-            .child(text(texts.changes_shared).font(font::SMALL).color(theme.muted).wrap())
+            // As wide as the row and no wider, or it goes on past the edge of the pane instead of in a new line.
+            .child(text(texts.changes_shared).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0))
     });
     let pane = pane.children(find::bar(review, look, access)).children(shared);
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)

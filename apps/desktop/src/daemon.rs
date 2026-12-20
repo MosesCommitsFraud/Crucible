@@ -6,7 +6,7 @@ use rune::El;
 
 use crate::app::{App, Connection};
 use crate::overview;
-use crate::sidebar::line;
+use crate::sidebar::sentence;
 
 /// The one this window talks to.
 #[derive(Default)]
@@ -45,7 +45,7 @@ pub fn outdated(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let said = if app.daemon.leaving { texts.starts_new } else { texts.start_new };
     (app.daemon_is_old() && app.connection == Connection::Connected).then(|| {
-        line(&icons::REFRESH, said, false, look).key("outdated").help(texts.start_new_why).on_press(
+        sentence(&icons::REFRESH, said, look).key("outdated").help(texts.start_new_why).on_press(
             |app: &mut App| {
                 app.daemon.leaving = !app.daemon.leaving;
                 app.replace_daemon();

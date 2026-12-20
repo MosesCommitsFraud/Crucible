@@ -987,6 +987,28 @@ pub fn signed(glyph: &'static Icon, color: Color, label: &str, selected: bool, l
     surface(selected, look).role("button").label(label).child(glyph).child(name(label, look))
 }
 
+/// A row for a sentence. It goes on in a second line where a name would be cut.
+pub fn sentence(glyph: &'static Icon, said: &str, look: &Look) -> El {
+    let theme = &look.theme;
+    let glyph = icon(glyph, size::ICON).color(theme.frame_text).a11y_hidden();
+    let words = text(said.to_owned()).font(font::UI).color(theme.frame_text).wrap().w(0.0).grow(1.0);
+    row()
+        .w_full()
+        .min_h(size::ROW)
+        .px(10.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .hover(theme.frame_hover)
+        .role("button")
+        .label(said)
+        .focusable(true)
+        .child(glyph)
+        .child(words)
+}
+
 fn name(label: &str, look: &Look) -> El {
     text(label.to_owned()).font(font::UI).color(look.theme.frame_text).truncate().shrink()
 }

@@ -1,5 +1,7 @@
 //! The rail with the projects, and beside it the threads of the one that is chosen.
 
+use std::rc::Rc;
+
 use crucible_kit::{Look, raised};
 use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
@@ -293,7 +295,9 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let mut group = |key: &str, name: &str, threads: Vec<&Thread>| {
         if !threads.is_empty() {
             let heading = heading(name, threads.len(), look);
-            list.push(section(key, threads.into_iter().map(|it| thread(app, it, true, look)), Some(heading)));
+            list.push(group_of(key, threads, Some(heading), look, |app, it, look| {
+                thread(app, it, true, look)
+            }));
         }
     };
     match (place, app.list.grouping) {
@@ -308,25 +312,16 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             if threads.is_empty() {
                 list.push(hint(texts.no_threads, look).key("none"));
             }
-            let rows = threads.into_iter().map(|it| {
-                let row = thread(app, it, true, look);
-                if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == it.id) {
-                    return row;
-                }
-                sortable(app, Row::Thread(it.id), row, look)
-            });
-            list.push(section("threads", rows, None));
+            list.push(group_of("threads", threads, None, look, |app, it, look| placed(app, it, true, look)));
         }
         (None, Grouping::Project) => {
             list.extend(overview::shown_projects(app).into_iter().map(|it| project(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
                 let heading = heading(texts.without_project, free.len(), look);
-                list.push(section(
-                    "free",
-                    free.into_iter().map(|it| thread(app, it, false, look)),
-                    Some(heading),
-                ));
+                list.push(group_of("free", free, Some(heading), look, |app, it, look| {
+                    thread(app, it, false, look)
+                }));
             }
         }
     }
@@ -370,14 +365,56 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                 .child(text(label).font(font::SMALL).color(look.theme.frame_muted))
                 .on_press(move |app: &mut App| app.list.whole = Some(shelf))
         });
-        let threads = threads.into_iter().filter(|_| open).take(shown).map(|it| thread(app, it, true, look));
-        list.push(section(key, threads.chain(more), Some(heading)));
+        let threads = threads.into_iter().filter(|_| open).take(shown).collect();
+        list.push(
+            group_of(key, threads, Some(heading), look, |app, it, look| thread(app, it, true, look))
+                .children(more),
+        );
     }
     list
 }
 
 fn section(key: &str, rows: impl Iterator<Item = El>, heading: Option<El>) -> El {
     col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(threads(rows))
+}
+
+/// A group of threads with its heading.
+fn group_of(
+    key: &str,
+    threads: Vec<&Thread>,
+    heading: Option<El>,
+    look: &Look,
+    row: impl Fn(&App, &Thread, &Look) -> El + 'static,
+) -> El {
+    col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(on_demand(threads, look, row))
+}
+
+/// A thread that can be dragged to another place, unless it is being renamed.
+fn placed(app: &App, it: &Thread, project: bool, look: &Look) -> El {
+    let row = thread(app, it, project, look);
+    if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == it.id) {
+        return row;
+    }
+    sortable(app, Row::Thread(it.id), row, look)
+}
+
+/// The rows of threads. Only those in sight are built at all, so a long list costs no more than a short one.
+/// Like [`threads`], a group without any has none.
+fn on_demand(
+    threads: Vec<&Thread>,
+    look: &Look,
+    row: impl Fn(&App, &Thread, &Look) -> El + 'static,
+) -> Option<El> {
+    (!threads.is_empty()).then(|| {
+        let ids: Rc<[ThreadId]> = threads.iter().map(|it| it.id).collect();
+        let (keys, look) = (ids.clone(), look.clone());
+        col().key("rows").w_full().gap(1.0).growth(GrowthSpec::default()).virtual_rows(
+            ids.len(),
+            size::ROW,
+            move |_: &App, i| keys[i].to_string().into(),
+            move |app: &App, i| app.state.threads.get(&ids[i]).map_or_else(el, |it| row(app, it, &look)),
+        )
+    })
 }
 
 /// The rows of a group. Those out of sight are not laid out or drawn, so a long list costs little more than a short one.
@@ -686,14 +723,9 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         })
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     let heading = sortable(app, Row::Top(id), heading, look);
-    let threads = threads.into_iter().filter(|_| open).map(|it| {
-        let row = thread(app, it, false, look);
-        if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == it.id) {
-            return row;
-        }
-        sortable(app, Row::Thread(it.id), row, look)
-    });
-    let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(self::threads(threads));
+    let threads = if open { threads } else { Vec::new() };
+    let threads = on_demand(threads, look, |app, it, look| placed(app, it, false, look));
+    let group = col().key(id.to_string()).w_full().gap(1.0).child(heading).children(threads);
     sortable(app, Row::Project(id), group, look)
 }
 

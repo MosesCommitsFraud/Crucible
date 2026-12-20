@@ -154,8 +154,8 @@ fn measures_what_the_window_does_all_the_time() {
         print(&format!("scrolling in changes, {what}"), (0..300).map(&mut scroll).collect());
     }
 
-    // The list lays out and draws only the rows in sight, but it still builds them all, so a frame costs more with
-    // every thread.
+    // The list builds, lays out and draws only the rows in sight. What still grows with every thread is sorting and
+    // counting them.
     for threads in [0, 100, 400, 1600] {
         let mut window = Window::new(|app| {
             *app = scene("windows");

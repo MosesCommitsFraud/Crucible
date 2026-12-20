@@ -224,9 +224,12 @@ impl App {
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let note = |said: String| text(said).font(font::UI).color(theme.muted).wrap();
+    // What can be set does not depend on what is found.
     let Some(folders) = &storage.folders else {
-        let wait = row().key("wait").gap(8.0).center_y().child(working(look, theme.muted));
-        return vec![wait.child(note(texts.measuring.into()))];
+        let wait = row().key("wait").pb(24.0).gap(8.0).center_y().child(working(look, theme.muted));
+        let mut page = vec![wait.child(note(texts.measuring.into()))];
+        page.extend(rules(app, look));
+        return page;
     };
     let shown = storage.shown();
     let total: u64 = shown.iter().map(|it| it.bytes).sum();
@@ -265,6 +268,13 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         page.push(settings::group(look, "builds", None, lines));
     }
     page.extend(worktrees(app, look));
+    page.extend(rules(app, look));
+    page
+}
+
+/// When to warn, what to tidy up, and what Crucible itself takes.
+fn rules(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
     let choices = choices.each_ref().map(String::as_str);
     let chosen = |limit: u64| LIMITS.iter().position(|it| *it == limit);
@@ -286,7 +296,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         chosen(app.settings.most_builds),
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
     );
-    page.push(settings::group(look, "warnings", Some(texts.warnings), vec![least, most]));
+    let mut page = vec![settings::group(look, "warnings", Some(texts.warnings), vec![least, most])];
     page.extend(tidying(app, look));
     let own = storage.own;
     let own = [

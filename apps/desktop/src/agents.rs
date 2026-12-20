@@ -4,8 +4,8 @@ use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Account, Call, TerminalId, TerminalPlace};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{Dialog, TextInput};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::{Dialog, Switch, TextInput};
 
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -45,6 +45,8 @@ pub struct Agents {
     pub adding: Option<String>,
     /// An added account, and what it will be called.
     pub renaming: Option<(String, TextEdit)>,
+    /// Whose models are listed.
+    pub listed: Option<String>,
     /// The account that was added and then not signed in to. It goes again, unless it is signed in after all.
     pub given_up: Option<String>,
     /// The account that is about to be removed.
@@ -172,7 +174,58 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
             button(look, texts.check_again, false, !app.agents.checking, App::check_accounts).key("check"),
         );
     let rows = app.accounts.iter().map(|it| agent(app, it, look)).collect();
-    vec![head, group(look, "all", None, rows)]
+    let mut page = vec![head, group(look, "all", None, rows)];
+    let choices: Vec<_> = app.accounts.iter().filter(|it| it.models.len() > 1).collect();
+    if !choices.is_empty() {
+        let rows = choices.into_iter().flat_map(|it| models(app, it, look)).collect();
+        page.push(group(look, "models", Some(texts.models), rows));
+    }
+    page
+}
+
+/// How many models of an account are offered, and which once that is opened.
+fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let open = app.agents.listed.as_ref() == Some(&account.id);
+    let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
+    let shown = account.models.iter().filter(|it| !is_hidden(&it.id)).count();
+    let said = texts.models_offered.replacen("{}", &shown.to_string(), 1);
+    let said = said.replacen("{}", &account.models.len().to_string(), 1);
+    let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+    let id = account.id.clone();
+    let head = line(look, &account.name, None)
+        .child(text(said.clone()).key("count").font(font::SMALL).color(theme.muted))
+        .child(icon(chevron, 14.0).color(theme.muted).a11y_hidden());
+    let head = led(emblem::agent(&account.provider, look, 22.0), head)
+        .key(format!("models-{id}"))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}, {said}", account.name))
+        .expanded(open)
+        .focusable(true)
+        .on_press(move |app: &mut App| {
+            app.agents.listed = (app.agents.listed.as_ref() != Some(&id)).then(|| id.clone());
+        });
+    let list = account.models.iter().filter(|_| open).map(|model| {
+        let (offered, of) = (!is_hidden(&model.id), (account.id.clone(), model.id.clone()));
+        let switch = Switch::new(offered)
+            .key("choice")
+            .label(model.name.clone())
+            .hide_label()
+            .flat()
+            .on_toggle_tx(move |app: &mut App, _: &mut Tx| {
+                if !app.hidden.remove(&of) {
+                    app.hidden.insert(of.clone());
+                }
+            })
+            .build(&theme.kit);
+        row()
+            .key(format!("model-{}-{}", account.id, model.id))
+            .w_full()
+            .pl(38.0)
+            .child(line(look, &model.name, None).w(0.0).grow(1.0).child(switch))
+    });
+    std::iter::once(head).chain(list).collect()
 }
 
 /// An agent's program as the daemon found it, with one of its logins.

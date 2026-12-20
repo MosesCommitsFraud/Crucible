@@ -2,14 +2,16 @@
 
 use crucible_kit::{Look, Texts, panel};
 use crucible_theme::{font, icons, size};
-use rune::{ColorScheme, El, Icon, ScrollSpec, Spring, Tx, col, el, row, text};
-use rune_kit::{SegmentedControl, Switch};
+use rune::{
+    ColorScheme, El, Icon, Key, KeyEvent, ScrollSpec, Spring, TextEdit, Tx, col, el, icon, row, text,
+};
+use rune_kit::{SegmentedControl, Switch, TextInput};
 use serde::{Deserialize, Serialize};
 
 use crate::agents;
 use crate::app::App;
 use crate::notices::{self, Wanted};
-use crate::overview::{Below, Grouping};
+use crate::overview::{self, Below, Grouping};
 use crate::preparing;
 use crate::shortcuts;
 use crate::storage;
@@ -123,7 +125,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 6] =
+    pub const ALL: [Self; 6] =
         [Self::Appearance, Self::Agents, Self::Projects, Self::Notices, Self::Shortcuts, Self::Storage];
 
     fn name(self, texts: &Texts) -> &'static str {
@@ -164,6 +166,7 @@ impl Page {
 impl App {
     pub fn toggle_settings(&mut self) {
         self.page = if self.page.is_some() { None } else { Some(Page::default()) };
+        self.page_search = TextEdit::new("");
     }
 
     pub fn show_page(&mut self, page: Page) {
@@ -175,17 +178,140 @@ impl App {
     }
 }
 
+/// The field that looks through all pages.
+const SEARCH: &str = "settings-search";
+
+/// Something that can be set, with the page it is on and the key of its line there, if it has one.
+struct Place {
+    page: Page,
+    name: String,
+    line: Option<String>,
+}
+
+/// Everything the search knows.
+fn places(app: &App, texts: &Texts) -> Vec<Place> {
+    let fixed = [
+        (Page::Appearance, "looks/rows/brightness", texts.brightness),
+        (Page::Appearance, "looks/rows/theme", texts.theme),
+        (Page::Appearance, "text/rows/size", texts.size),
+        (Page::Appearance, "text/rows/chat-width", texts.chat_width),
+        (Page::Appearance, "text/rows/ligatures", texts.ligatures),
+        (Page::Appearance, "behaviour/rows/motion", texts.motion),
+        (Page::Appearance, "behaviour/rows/suggests", texts.next_step),
+        (Page::Appearance, "list/rows/grouping", texts.group_threads),
+        (Page::Appearance, "list/rows/below", texts.second_line),
+        (Page::Notices, "wanted/rows/done", texts.notice_done),
+        (Page::Notices, "wanted/rows/asks", texts.notices_ask),
+        (Page::Notices, "wanted/rows/failed", texts.notices_failed),
+        (Page::Storage, "warnings/rows/least-free", texts.warn_free),
+        (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
+        (Page::Storage, "tidying", texts.tidying),
+        (Page::Storage, "own", texts.own_data),
+    ];
+    let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
+    let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
+    let fixed = fixed.map(|(page, line, name)| at(page, name, Some(line.to_owned())));
+    let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("rows/{}", it.id))));
+    let projects = overview::projects(app).into_iter();
+    let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
+    let keys =
+        shortcuts::names(texts).map(|(key, name)| at(Page::Shortcuts, name, Some(format!("rows/{key}"))));
+    pages.into_iter().chain(fixed).chain(accounts).chain(projects).chain(keys).collect()
+}
+
+/// Where the search leads to.
+#[cfg(test)]
+pub fn lines(app: &App, texts: &Texts) -> Vec<(Page, String)> {
+    places(app, texts).into_iter().filter_map(|it| Some((it.page, it.line?))).collect()
+}
+
+/// What fits the words, or nothing while there are none.
+fn found(app: &App, texts: &Texts) -> Vec<Place> {
+    let search = app.page_search.text.to_lowercase();
+    let words: Vec<_> = search.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut places = places(app, texts);
+    places.retain(|it| {
+        let name = it.name.to_lowercase();
+        words.iter().all(|word| name.contains(word))
+    });
+    places
+}
+
+impl App {
+    fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
+        self.show_page(page);
+        if let Some(line) = line {
+            tx.scroll_into_view(line);
+        }
+    }
+
+    fn search_key(&mut self, key: &KeyEvent, texts: &Texts, tx: &mut Tx) -> bool {
+        match key.key {
+            Key::Escape if !self.page_search.text.is_empty() => self.page_search = TextEdit::new(""),
+            Key::Enter => {
+                if let Some(it) = found(self, texts).into_iter().next() {
+                    self.go_to_setting(it.page, it.line, tx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// Stands where the sidebar's lists are otherwise.
-pub fn navigation(page: Page, look: &Look) -> El {
+pub fn navigation(app: &App, page: Page, look: &Look) -> El {
+    let texts = look.texts;
     let back = crate::sidebar::line(&icons::ARROW_LEFT, look.texts.back, false, look);
-    let pages = Page::ALL.into_iter().map(|it| {
-        crate::sidebar::signed(it.sign(), look.theme.hue(it.hue()), it.name(look.texts), it == page, look)
+    let signed = |it: Page, name: &str, chosen| {
+        crate::sidebar::signed(it.sign(), look.theme.hue(it.hue()), name, chosen, look)
+    };
+    let searching = !app.page_search.text.trim().is_empty();
+    let pages = Page::ALL.into_iter().filter(|_| !searching).map(|it| {
+        signed(it, it.name(texts), it == page)
             .key(format!("{it:?}"))
             .on_press(move |app: &mut App| app.show_page(it))
     });
-    col()
-        .child(back.key("back").on_press(|app: &mut App| app.page = None))
-        .child(col().key("pages").w_full().pt(12.0).gap(2.0).children(pages))
+    let found = found(app, texts);
+    let nothing = (searching && found.is_empty()).then(|| {
+        row()
+            .key("nothing")
+            .h(size::ROW)
+            .px(10.0)
+            .center_y()
+            .child(text(texts.nothing_found).font(font::UI).color(look.theme.frame_muted))
+    });
+    let hits = found.into_iter().enumerate().map(|(at, it)| {
+        let Place { page, name, line } = it;
+        signed(page, &name, false)
+            .key(format!("hit-{at}"))
+            .help(page.name(texts))
+            .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_setting(page, line.clone(), tx))
+    });
+    let field = TextInput::new(&app.page_search)
+        .plain()
+        .label(texts.search_settings)
+        .placeholder(texts.search_settings)
+        .width(None)
+        .on_edit(|app: &mut App| &mut app.page_search)
+        .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| app.search_key(key, texts, tx))
+        .build(&look.theme.kit)
+        .key(SEARCH);
+    let field = row()
+        .key("search")
+        .w_full()
+        .h(size::ROW)
+        .pl(10.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .fill(look.theme.frame_hover)
+        .child(icon(&icons::SEARCH, 14.0).color(look.theme.frame_muted).a11y_hidden())
+        .child(row().key("text").grow(1.0).min_w(0.0).child(field));
+    let list = col().key("pages").w_full().gap(2.0).children(pages).children(hits).children(nothing);
+    col().gap(10.0).child(back.key("back").on_press(|app: &mut App| app.page = None)).child(field).child(list)
 }
 
 pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {

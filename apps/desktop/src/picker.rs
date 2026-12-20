@@ -144,7 +144,11 @@ fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
         None => it.problem.is_none(),
     });
     let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
+    let hidden =
+        |account: &Account, model: &Model| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model.id);
     models
+        // What is in use is always there.
+        .filter(|(account, model)| !hidden(account, model) || is_chosen(app, account, model))
         .filter(|(account, model)| {
             let text = format!("{} {}", account.name, model.name).to_lowercase();
             words.iter().all(|word| text.contains(word))

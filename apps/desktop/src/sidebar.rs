@@ -29,7 +29,7 @@ const NESTED: f32 = 34.0;
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let width = if app.spread() { size::SIDEBAR } else { size::RAIL };
     let (key, body) = match app.page {
-        Some(page) => ("settings", settings::navigation(page, look)),
+        Some(page) => ("settings", settings::navigation(app, page, look)),
         None if app.sidebar => ("full", full(app, look, layer)),
         None => ("rail", rail(app, look, layer)),
     };

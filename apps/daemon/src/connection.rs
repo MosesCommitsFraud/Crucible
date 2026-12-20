@@ -10,7 +10,7 @@ use crucible_client::transport::Server;
 use crucible_proto::hello::TERMINALS;
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
-    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Hello, Reason, Reply, ServerMessage, Terminal,
+    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Reason, Reply, ServerMessage, Terminal,
     TerminalData, TerminalPlace,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -51,7 +51,7 @@ pub struct Common {
 
 /// Everything about the connection happens in this one future: once it is gone, so is the connection.
 pub async fn serve(stream: Server, common: Common) -> Result<(), ConnectionError> {
-    let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
+    let hello = crate::hello();
     let (reader, writer, client, agreed) = greet(stream, &hello, false).await?;
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);

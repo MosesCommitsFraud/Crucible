@@ -251,7 +251,7 @@ Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die A
 - **Frames:** Länge, Kanal, Inhalt. Steuerung ist JSON, weil das leicht zu prüfen ist. Terminal, Bildschirm und Browserbilder sind binär.
 - **Arten:** Anfrage/Antwort, Abo, Datenstrom mit Rückstau.
 - **Abos** liefern einen Schnappschuss samt atomar zugehöriger Sequenznummer und danach alle neueren Ereignisse. Duplikate verwerfen, bei Lücken nachladen, bei abgelaufenem Fenster neu laden. Eine Wiederverbindung stellt Abos wieder her. Schreibbefehle folgen ausschließlich den Regeln für den Wiederanlauf.
-- **Version:** `Hello` nennt Protokollversion und Fähigkeiten. App und Daemon müssen mit der jeweils vorherigen Version zusammenarbeiten, sonst scheitern Updates entfernter Rechner.
+- **Version:** `Hello` nennt Protokollversion und Fähigkeiten. App und Daemon müssen mit der jeweils vorherigen Version zusammenarbeiten, sonst scheitern Updates entfernter Rechner. `Hello` nennt auch, von wann das Programm ist. Ein älterer Build des lokalen Daemons wird ersetzt, sobald weder ein Agent arbeitet noch ein Terminal offen ist.
 - **Grenzen** je Kanal beim Verbindungsaufbau vereinbaren und vor der Speicherreservierung prüfen. Befehle haben Zeitlimit und Abbruch-ID. Eingabe, Stopp und Freigaben haben Vorrang. Langsame Empfänger bekommen bei Bildern den neuesten Stand, bei verlustfreien Strömen greift Rückstau oder eine erneute Synchronisierung.
 - **Änderungen** sind additiv. Neue optionale Felder haben Standardwerte. Unbekannte Anzeigen als „nicht unterstützt“ darstellen. Unbekannte Rechte, erforderliche Befehle und inkompatible Versionen ablehnen. Bei größerem Versionsabstand bleibt ein separater Updateweg über SSH verfügbar (7.11).
 

@@ -352,7 +352,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("outdated", |app| {
         overview(app);
-        app.hear(Update::Met { version: "0.0.0".into() }.into());
+        app.hear(Update::Met { version: "0.0.0".into(), built: None }.into());
         app.daemon.leaving = true;
     }),
     ("no-git", |app| {

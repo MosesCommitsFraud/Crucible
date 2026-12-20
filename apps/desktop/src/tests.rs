@@ -459,7 +459,7 @@ fn a_project_is_chosen_in_the_rail() {
     window.click("/top/new");
     assert_eq!((window.rt.state.open, window.rt.state.project()), (None, Some(website)));
 
-    window.click("/rail/head/home");
+    window.click("/home");
     window.settle();
     assert_eq!(window.rt.state.place(), None);
     assert!(has(&window, format!("/{crucible}/heading")));
@@ -799,7 +799,7 @@ fn the_list_is_limited_to_a_project_and_an_agent() {
     // The project stays, it is chosen elsewhere.
     assert_eq!(window.rt.state.list.only, Only { project: Some(website), account: None });
     assert_eq!(overview::listed(&window.rt.state).len(), listed_before(&window, website));
-    window.click("/rail/head/home");
+    window.click("/home");
     assert_eq!(overview::listed(&window.rt.state).len(), all);
 }
 

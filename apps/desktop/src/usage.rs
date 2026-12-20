@@ -555,17 +555,20 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
     let rows = named.iter().enumerate().map(|(at, (by, sum))| {
         let (picture, name) = named_cause(app, by, look);
         let row_ = led(picture, line(look, &name, Some(&about(sum)))).key(format!("cause-{at}")).pr(14.0);
+        // Read out with what it caused, as the row shows it.
+        let said = format!("{name}, {}, {}", about(sum), sum.said(measure, texts));
         let row_ = match by {
             By::Thread(thread) => {
                 let thread = *thread;
-                pressed(row_, look).on_press(move |app: &mut App| {
+                pressed(row_, &said, look).on_press(move |app: &mut App| {
                     app.page = None;
                     app.go_to(thread);
                 })
             }
             By::Project(Some(project)) => {
                 let project = *project;
-                pressed(row_, look).on_press(move |app: &mut App, tx: &mut Tx| app.go_to_project(project, tx))
+                pressed(row_, &said, look)
+                    .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_project(project, tx))
             }
             _ => row_,
         };
@@ -591,8 +594,8 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
 }
 
 /// Leads to what it names.
-fn pressed(row_: El, look: &Look) -> El {
-    row_.cursor(Cursor::Pointer).role("button").focusable(true).hover(look.theme.raised)
+fn pressed(row_: El, said: &str, look: &Look) -> El {
+    row_.cursor(Cursor::Pointer).role("button").label(said).focusable(true).hover(look.theme.raised)
 }
 
 /// The sign and the name of a cause.

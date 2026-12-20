@@ -856,6 +856,50 @@ fn what_the_old_daemon_waits_for_is_said_in_full() {
     }
 }
 
+#[test]
+fn everything_to_press_has_a_name_to_read_out() {
+    use rune::A11yAuditRule::{FocusRoleMismatch, LabelInNameMismatch, SmallTarget};
+    // What is left: a control or a picture without a name, and two beside each other with the same one.
+    let rules = rune::A11yAuditOptions::new()
+        .disable(FocusRoleMismatch)
+        .disable(LabelInNameMismatch)
+        .disable(SmallTarget);
+    let mut found = Vec::new();
+    for (name, _) in demo::SCENES {
+        let mut window = Window::new(|app| *app = scene(name));
+        for _ in 0..6 {
+            window.frame();
+        }
+        for it in window.rt.a11y_audit_with(&rules) {
+            found.push(format!("{name}: {} {} {}", it.role, it.key.as_deref().unwrap_or("-"), it.detail));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
+    use crate::settings::Language;
+    // The window takes the language of the system, so the test says which one it compares.
+    for (language, turns) in [(Language::German, "49 Anfragen"), (Language::English, "49 requests")] {
+        let mut window = Window::new(|app| {
+            *app = scene("usage-threads");
+            app.settings.language = language;
+        });
+        window.settle();
+        let rows =
+            window.rt.elements().into_iter().filter(|it| it.role == "button" && it.path.contains("/cause-"));
+        let said: Vec<_> = rows.map(|it| it.label.unwrap_or_default()).collect();
+        assert!(said.len() > 3, "{said:?}");
+        // The name first, as it stands there, then the turns and what they came to.
+        assert!(said.iter().all(|it| it.split(", ").count() >= 3), "{said:?}");
+        assert!(
+            said[0].starts_with(&format!("Seitenleiste lässt sich nicht verschieben, {turns}")),
+            "{said:?}"
+        );
+    }
+}
+
 /// Where a ring of the keyboard is drawn that an element asked for itself.
 fn rings(window: &Window) -> Vec<String> {
     let core = window.rt.core();

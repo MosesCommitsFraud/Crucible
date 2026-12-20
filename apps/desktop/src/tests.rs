@@ -920,6 +920,29 @@ fn the_window_follows_a_system_that_asks_for_more_contrast() {
 }
 
 #[test]
+fn the_window_takes_the_colours_of_a_contrast_theme_of_the_system() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.settle();
+    let own = window.rt.state.colors(true);
+    // "Night sky" of Windows 11.
+    let asks = demo::contrast(0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0xffee32);
+    let written = |window: &Window, color: rune::Color| {
+        window.rt.elements().iter().filter(|it| it.text.is_some() && it.text_color == Some(color)).count()
+    };
+    let own_text = |window: &Window| written(window, own.text.color()) + written(window, own.muted.color());
+    assert!(own_text(&window) > 10 && written(&window, asks.text) == 0);
+    window.rt.set_system_contrast(Some(asks));
+    window.settle();
+    // Everything is written in the colour of the system, second lines too.
+    assert!(written(&window, asks.text) > 10 && own_text(&window) == 0);
+    let card = window.rt.elements().into_iter().find(|it| it.path.ends_with("window/card")).map(|it| it.fill);
+    assert_eq!(card, Some(asks.window), "the card is the window of the system");
+    window.rt.set_system_contrast(None);
+    window.settle();
+    assert!(own_text(&window) > 10 && written(&window, asks.text) == 0);
+}
+
+#[test]
 fn the_window_follows_the_size_of_text_of_the_system_as_far_as_it_has_room() {
     let wide = |window: &Window| window.rect("the window", |it| it.path.ends_with("window"))[2];
     let mut window = Window::new(|app| *app = scene("windows-project"));

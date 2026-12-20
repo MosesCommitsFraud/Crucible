@@ -36,6 +36,27 @@ type Scene = (&'static str, fn(&mut App));
 /// What the three buttons of a window take on Windows.
 pub const BUTTONS: f32 = 3.0 * rune::Titlebar::CAPTION_BUTTON_WIDTH;
 
+/// What a contrast theme asks for: window, text, the selection and the writing on it, and the edge of a button.
+pub fn contrast(
+    window: u32,
+    text: u32,
+    highlight: u32,
+    on_highlight: u32,
+    edge: u32,
+) -> rune::SystemContrast {
+    let color = rune::Color::srgb;
+    rune::SystemContrast {
+        window: color(window),
+        text: color(text),
+        highlight: color(highlight),
+        highlight_text: color(on_highlight),
+        disabled: color(text).mix(color(window), 0.4),
+        button: color(window),
+        button_text: color(edge),
+        link: color(highlight),
+    }
+}
+
 /// Stands in for the buttons that only Windows itself draws.
 pub fn caption(width: f32, look: &Look) -> El {
     let line = || el().size(10.0, 1.0).fill(look.theme.text);
@@ -632,6 +653,15 @@ pub const SCENES: &[Scene] = &[
     ("theme-ember", |app| {
         conversation(app, TurnState::Finished);
         app.settings.theme = themes::Choice::Named(Named::Ember);
+    }),
+    // Two of the contrast themes of Windows 11: "Night sky" and "Desert".
+    ("contrast-night", |app| {
+        conversation(app, TurnState::Finished);
+        app.contrast = Some(contrast(0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0xffee32));
+    }),
+    ("contrast-desert", |app| {
+        conversation(app, TurnState::Finished);
+        app.contrast = Some(contrast(0xfffaef, 0x3d3d3d, 0x903909, 0xfff5e3, 0x202020));
     }),
     ("theme-own", |app| {
         overview(app);

@@ -62,12 +62,17 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let dark = app.settings.dark(cx.system_dark());
     // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
-    let theme = build(&app.colors(dark), dark, glass, app.settings.ligatures);
+    // A contrast theme of Windows brings its own colours, and every app is to draw with them.
+    let asked = app.contrast.or(cx.system_contrast());
+    let theme = match &asked {
+        Some(asks) => Theme::forced(asks, app.settings.ligatures),
+        None => build(&app.colors(dark), dark, glass, app.settings.ligatures),
+    };
     let look = Look {
         theme: Rc::new(theme),
         texts: app.settings.texts(cx.locale()),
         chat: app.settings.chat(),
-        focus: cx.focus_color(),
+        focus: asked.map_or(cx.focus_color(), |it| it.highlight),
     };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();

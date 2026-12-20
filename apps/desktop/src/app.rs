@@ -235,6 +235,8 @@ pub struct App {
     pub buttons: Option<f32>,
     /// The same at the left, where a still imitates macOS.
     pub lights: Option<f32>,
+    /// The colours of a contrast theme, where a still imitates a system that has one.
+    pub contrast: Option<rune::SystemContrast>,
     /// What is looked for in the settings.
     pub page_search: TextEdit,
     /// Models that are not offered, by their account.
@@ -342,6 +344,7 @@ impl App {
             setup: Setup::default(),
             buttons: None,
             lights: None,
+            contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
             modes: MenuState::new(),

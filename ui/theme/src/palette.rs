@@ -153,6 +153,11 @@ impl Rgb {
         Color::srgb(self.0)
     }
 
+    /// The same the other way round, for a colour the system hands over.
+    pub fn of(color: Color) -> Self {
+        Self(u32::from_str_radix(&color.hex()[1..7], 16).unwrap_or(0))
+    }
+
     /// `ink` painted over this colour at `share`, mixed the way design tools and browsers do.
     pub(crate) fn under(self, ink: Rgb, share: f32) -> Rgb {
         let mix = |shift: u32| {
@@ -180,6 +185,22 @@ impl Rgb {
 }
 
 impl Colors {
+    /// The colours of a contrast theme of the system. It knows one ground and one colour to write with, so frame
+    /// and card are the same and second lines are written like the first.
+    pub fn forced(asks: &rune::SystemContrast) -> Self {
+        let text = Rgb::of(asks.text);
+        Self {
+            frame: Rgb::of(asks.window),
+            card: Rgb::of(asks.window),
+            text,
+            muted: text,
+            frame_muted: text,
+            line: Rgb::of(asks.button_text),
+            primary: Rgb::of(asks.highlight),
+            on_primary: Rgb::of(asks.highlight_text),
+        }
+    }
+
     pub fn get(&self, role: Role) -> Rgb {
         let mut colors = *self;
         *colors.at(role)

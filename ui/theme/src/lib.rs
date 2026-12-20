@@ -276,6 +276,52 @@ impl Theme {
         Self::held(&p.clearer(), dark, glass, ligatures, CLEAR)
     }
 
+    /// The theme for a system that brings its own colours: a contrast theme of Windows. Nothing of the chosen
+    /// theme remains. What is raised, chosen or pointed at is the window with some of the text in it, edges are
+    /// drawn in the colour the system gives to the edge of a button, and there is neither glass nor shadow.
+    pub fn forced(asks: &rune::SystemContrast, ligatures: bool) -> Self {
+        let dark = asks.window.luminance() < asks.text.luminance();
+        let mut theme = Self::held(&Colors::forced(asks), dark, false, ligatures, CLEAR);
+        let (clear, edge) = (Color::TRANSPARENT, asks.button_text);
+        let kit = &mut theme.kit;
+        kit.forced = Some(asks.highlight);
+        // Every edge of the kit is the edge of a button, and a switch gets one, so that it shows while it is off.
+        let c = &mut kit.c;
+        (c.border_muted, c.border_weak, c.border_base, c.border_strong, c.border_hover) =
+            (edge, edge, edge, edge, edge);
+        c.knob = asks.text;
+        c.layer_04 = asks.window;
+        kit.metrics.switch_look = Some(rune_kit::SwitchLook {
+            sheen: false,
+            knob_depth: false,
+            track_border: 1.0,
+            track_border_off: edge,
+            track_border_on: edge,
+        });
+        theme.frame_selected = asks.text.alpha(0.24);
+        theme.frame_hover = asks.text.alpha(0.12);
+        theme.rail = clear;
+        theme.rail_edge = asks.window;
+        theme.relief = Relief {
+            top: asks.text.alpha(0.16),
+            bottom: asks.text.alpha(0.16),
+            rim_top: edge,
+            rim_bottom: edge,
+            shade: clear,
+            glint: clear,
+            edge,
+            soft: clear,
+            deep: clear,
+            lit: clear,
+        };
+        // What opens keeps its edge and loses its shadow.
+        let line = theme.line;
+        theme.kit.elevation.floating = theme.relief.above(8.0, line);
+        theme.kit.elevation.md = theme.relief.above(8.0, line);
+        theme.kit.elevation.overlay = theme.relief.above(22.0, line);
+        theme
+    }
+
     /// `floor` is the contrast the faintest writing is held to.
     fn held(p: &Colors, dark: bool, glass: bool, ligatures: bool, floor: f32) -> Self {
         let code_font = if ligatures { font::CODE_LIGATURES } else { font::CODE };
@@ -485,6 +531,51 @@ mod tests {
                         assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {what}: {reads}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_contrast_theme_of_the_system_brings_its_colours() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        // "Night sky" and "Desert" of Windows 11: window, text, selection, writing on it, edge of a button.
+        let themes = [
+            (0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0xffee32),
+            (0xfffaef, 0x3d3d3d, 0x903909, 0xfff5e3, 0x202020),
+        ];
+        for (window, text, highlight, on_highlight, edge) in
+            themes.map(|it| <[u32; 5]>::from(it).map(Color::srgb).into())
+        {
+            let asks = rune::SystemContrast {
+                window,
+                text,
+                highlight,
+                highlight_text: on_highlight,
+                disabled: text,
+                button: window,
+                button_text: edge,
+                link: highlight,
+            };
+            let theme = Theme::forced(&asks, false);
+            // One ground and one colour to write with, and the selection for the main action.
+            assert_eq!((theme.frame, theme.card), (window, window));
+            assert_eq!((theme.text, theme.muted, theme.frame_muted), (text, text, text));
+            assert_eq!((theme.primary, theme.on_primary, theme.line), (highlight, on_highlight, edge));
+            assert_eq!(theme.kit.forced, Some(highlight));
+            // Neither shadow nor light, and every edge of the kit is the edge of a button.
+            let relief = &theme.relief;
+            assert!(
+                [relief.shade, relief.soft, relief.deep, relief.glint, relief.lit]
+                    .iter()
+                    .all(|it| it.a == 0.0)
+            );
+            assert_eq!((relief.rim_top, theme.kit.c.border_base), (edge, edge));
+            // What says something is still told apart, and it reads on the window.
+            for said in [theme.accent, theme.error, theme.attention, theme.added, theme.removed] {
+                assert!(ratio(said, window) >= LEGIBLE, "{}", ratio(said, window));
             }
         }
     }

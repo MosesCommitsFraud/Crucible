@@ -199,7 +199,7 @@ fn find(app: &App, look: &Look) -> El {
         .on_change(|app: &mut App, _| app.search_said())
         .build(&theme.kit)
         .key(SEARCH);
-    row()
+    let well = row()
         .key("search")
         .grow(1.0)
         .min_w(0.0)
@@ -207,7 +207,8 @@ fn find(app: &App, look: &Look) -> El {
         .pl(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .fill(theme.frame_hover)
+        .fill(theme.frame_hover);
+    crucible_kit::sunken(look, well)
         .child(icon(&icons::SEARCH, 14.0).color(theme.frame_muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field))
         .on_escape(|app: &mut App, _| app.stop_search())

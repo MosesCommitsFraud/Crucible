@@ -202,7 +202,8 @@ fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
         return tab.hover_fill(look.theme.raised);
     }
     let key = key.to_owned();
-    tab.fill(look.theme.raised).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
+    // The chosen one stands on the bar like a button that is held down.
+    crucible_kit::raised(look, tab).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
         // Not whenever it moves, because the user may want to see the others.
         if app.tab_seen.replace((app.tab, width)) != Some((app.tab, width)) {
             tx.scroll_into_view(key.clone());

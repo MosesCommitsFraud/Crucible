@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crucible_theme::{Theme, font};
 use rune::{
-    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
+    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, Shadow, TextStyle, col, el, icon, row, text,
 };
 
 pub use attached::{file, full, picture};
@@ -61,6 +61,14 @@ pub fn raised(look: &Look, surface: El) -> El {
         .gradient(relief.top, relief.bottom)
         .border_gradient(1.0, relief.rim_top, relief.rim_bottom)
         .shadow(1.0, 3.0, relief.shade)
+}
+
+/// The other way round, for a field to write in: it lies in the surface around it, with the shade at its upper
+/// edge. It keeps its own colour.
+pub fn sunken(look: &Look, surface: El) -> El {
+    let relief = &look.theme.relief;
+    let shade = Shadow { y: 1.0, blur: 2.0, color: relief.shade, inset: true, ..Shadow::default() };
+    surface.border_gradient(1.0, relief.edge, relief.rim_bottom).box_shadow(shade)
 }
 
 /// The same for the one thing most people want here: it keeps the strongest colour.

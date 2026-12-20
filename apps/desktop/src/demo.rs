@@ -729,6 +729,12 @@ pub const SCENES: &[Scene] = &[
         spent(app);
         app.page = Some(Page::Usage);
     }),
+    ("usage-effort", |app| {
+        overview(app);
+        spent(app);
+        app.spending.cause = Cause::Effort;
+        app.page = Some(Page::Usage);
+    }),
     ("windows-usage", |app| {
         overview(app);
         spent(app);
@@ -837,7 +843,13 @@ fn spent(app: &mut App) {
                     cache_read: read,
                     cache_write: written,
                     cost: priced.then_some(cost),
-                    using: Some(Using { model: thread.model.clone(), effort: thread.effort.clone() }),
+                    // Mostly as the thread is set, now and then harder.
+                    using: Some(Using {
+                        model: thread.model.clone(),
+                        effort: [None, None, Some("medium"), Some("high"), Some("xhigh")][next(5) as usize]
+                            .map(str::to_owned)
+                            .or_else(|| thread.effort.clone()),
+                    }),
                 });
             }
         }

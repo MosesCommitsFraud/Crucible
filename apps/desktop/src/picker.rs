@@ -383,7 +383,7 @@ pub fn effort(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
 }
 
 /// Bars that fill up with the effort. None of them does where it is left to the agent.
-fn strength(level: usize, most: usize, look: &Look) -> El {
+pub fn strength(level: usize, most: usize, look: &Look) -> El {
     let theme = &look.theme;
     let bars = (1..=most).map(|bar| {
         let high = 4.0 + 8.0 * bar as f32 / most as f32;

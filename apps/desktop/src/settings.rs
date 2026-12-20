@@ -398,7 +398,7 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look, room.min(WIDE) - 48.0),
-        Page::Usage => usage::page(app, look),
+        Page::Usage => usage::page(app, look, room.min(WIDTH) - 48.0),
         Page::SourceControl => machine::source_control(app, look),
         Page::Environments => machine::environments(app, look),
         Page::Projects => preparing::page(app, look),

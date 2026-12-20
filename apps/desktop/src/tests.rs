@@ -3301,7 +3301,7 @@ fn usage_is_split_by_what_caused_it() {
 
     // A thread that used something leads to itself.
     pick(&mut window, "/controls/period", 4.0, 3.0);
-    pick(&mut window, "/by/cause", 4.0, 3.0);
+    pick(&mut window, "/by/cause", 5.0, 4.0);
     assert_eq!(window.rt.state.spending.cause, Cause::Thread);
     assert_eq!(causes(&window), window.rt.state.state.threads.len());
     window.click("/causes/rows/cause-0");
@@ -3338,6 +3338,28 @@ fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
     set(&mut window, None);
     assert_eq!(rows(&window), before);
     assert!(window.shows(texts.usage_by_model_detail));
+
+    // The same goes for how hard it was asked to think.
+    window.rt.update(|app, _| app.spending.cause = Cause::Effort);
+    window.settle();
+    let before = rows(&window);
+    assert!(window.shows(texts.usage_by_effort_detail) && !window.shows(texts.usage_by_model_detail));
+    set(&mut window, Some(Using { model: None, effort: Some("unheard".to_owned()) }));
+    assert_eq!(rows(&window), before + 1);
+    assert!(window.shows("unheard") && !window.shows(texts.usage_by_effort_detail));
+}
+
+#[test]
+fn the_choice_of_a_cause_goes_below_its_name_in_a_narrow_window() {
+    for (width, below) in [(1280.0, false), (820.0, true)] {
+        let mut window = Window::sized((width, 2400.0), |app| *app = scene("usage"));
+        window.settle();
+        let name = window.rect("name", |it| it.path.contains("/by/") && it.path.ends_with("/about/name"));
+        let choice = window.rect("choice", |it| it.path.ends_with("/by/cause"));
+        assert_eq!(choice[1] >= name[1] + name[3], below, "{width}: {name:?} {choice:?}");
+        // Beside each other, neither covers the other.
+        assert!(below || choice[0] >= name[0] + name[2], "{width}: {name:?} {choice:?}");
+    }
 }
 
 #[test]

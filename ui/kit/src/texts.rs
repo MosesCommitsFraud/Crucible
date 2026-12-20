@@ -162,6 +162,17 @@ texts! {
     pull_closed: "geschlossen", "closed";
     pull_open_in_browser: "Im Browser öffnen", "Open in the browser";
     open_pull: "Pull Request im Browser öffnen", "Open the pull request in the browser";
+    create_pull: "Pull Request erstellen", "Create pull request";
+    pull_title: "Titel", "Title";
+    pull_body: "Beschreibung", "Description";
+    as_draft: "Als Entwurf", "As a draft";
+    pull_ready: "Bereit zum Review", "Ready for review";
+    pull_conflicts: "Konflikte mit {}", "Conflicts with {}";
+    merge: "Mergen", "Merge";
+    merge_into: "{} in {} mergen?", "Merge {} into {}?";
+    merge_squash: "Squash", "Squash";
+    merge_commit: "Merge-Commit", "Merge commit";
+    merge_rebase: "Rebase", "Rebase";
     commit_message: "Nachricht zum Commit", "Commit message";
     commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
     push: "Pushen", "Push";
@@ -691,8 +702,8 @@ texts! {
     gh_detail: "Das Programm von GitHub für Issues und Pull Requests. Agenten nutzen es im Thread.", "GitHub's own program for issues and pull requests. Agents use it in a thread.";
     not_installed: "Nicht gefunden", "Not found";
     issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
-    hosting_unknown: "Crucible liest Issues und Pull Requests noch nicht", "Crucible does not read issues and pull requests yet";
-    hosting_detail: "Bis dahin erledigt das der Agent im Thread, mit den Programmen oben. Einen Commit schreiben und pushen geht schon aus den Änderungen.", "Until then the agent does that in a thread, with the programs above. Writing a commit and pushing already works from the changes.";
+    hosting_unknown: "Issues fehlen noch", "Issues are still missing";
+    hosting_detail: "Committen, pushen, einen Pull Request erstellen und mergen geht unter den Änderungen eines Threads. Issues bearbeitet der Agent mit den Programmen oben.", "Commit, push, create a pull request and merge it below the changes of a thread. For issues the agent uses the programs above.";
     this_machine: "Dieser Rechner", "This computer";
     this_machine_detail: "Hier laufen der Daemon, die Agenten und die Terminals.", "The daemon, the agents and the terminals run here.";
     shell: "Shell", "Shell";
@@ -713,6 +724,7 @@ texts! {
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
     more_models: ("1 weiteres anzeigen", "{n} weitere anzeigen"), ("Show 1 more", "Show {n} more");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
+    without_pull: ("1 Commit ohne Pull Request", "{n} Commits ohne Pull Request"), ("1 commit without a pull request", "{n} commits without a pull request");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     checks_failed: ("1 Check fehlgeschlagen", "{n} Checks fehlgeschlagen"), ("1 check failed", "{n} checks failed");
     checks_pending: ("1 Check läuft", "{n} Checks laufen"), ("1 check running", "{n} checks running");

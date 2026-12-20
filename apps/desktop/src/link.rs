@@ -9,9 +9,9 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Found, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Pull,
-    Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, WorktreeSetup,
+    Files, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program, ProjectId,
+    Pull, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -41,7 +41,10 @@ pub enum News {
     /// What of a thread's work has not left its folder yet.
     Outgoing(ThreadId, Option<Outgoing>),
     /// The pull request of a thread's branch, if there is one the forge knows.
-    Pull(ThreadId, Option<Pull>),
+    /// And whether the forge says that there is none.
+    Pull(ThreadId, Option<Pull>, bool),
+    /// A pull request was opened, merged or made ready, or that was refused.
+    Pulled(ThreadId, Result<Option<Pull>, Failure>),
     /// A commit or a push ended, and what is left after it.
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
@@ -128,6 +131,8 @@ enum Wish {
     Restore(ThreadId, Kept),
     Outgoing(ThreadId),
     Pull(ThreadId),
+    /// One of the calls that do something with a pull request.
+    ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
     Commit(ThreadId, String, bool),
     Push(ThreadId),
@@ -278,6 +283,19 @@ impl Link {
 
     pub fn pull(&self, thread: ThreadId) {
         self.wish(Wish::Pull(thread));
+    }
+
+    pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool) {
+        self.wish(Wish::ActOnPull(thread, Call::OpenPull { thread, title, body, draft }));
+    }
+
+    pub fn ready_pull(&self, thread: ThreadId, number: u64) {
+        self.wish(Wish::ActOnPull(thread, Call::ReadyPull { thread, number }));
+    }
+
+    /// `head` is the last commit that the person saw.
+    pub fn merge_pull(&self, thread: ThreadId, number: u64, head: String, how: Merging) {
+        self.wish(Wish::ActOnPull(thread, Call::MergePull { thread, number, head, how }));
     }
 
     pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
@@ -479,9 +497,19 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Without an answer it stays as it was.
-                        if let Ok(Reply::Pull { pull }) = client.call(Call::Pull { thread }).await {
-                            report(News::Pull(thread, pull));
+                        if let Ok(Reply::Pull { pull, missing }) = client.call(Call::Pull { thread }).await {
+                            report(News::Pull(thread, pull, missing));
                         }
+                    });
+                }
+                Some(Wish::ActOnPull(thread, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Pulled(thread, match client.call(call).await {
+                            Ok(Reply::Pull { pull, .. }) => Ok(pull),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::Commit(thread, message, push)) => {

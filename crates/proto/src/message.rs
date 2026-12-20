@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Pull,
-    Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
+    Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Overview,
+    Program, Pull, Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,6 +99,27 @@ pub enum Call {
     /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
     Pull {
         thread: ThreadId,
+    },
+    /// Pushes the branch of the thread's folder and opens a pull request for it.
+    OpenPull {
+        thread: ThreadId,
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        draft: bool,
+    },
+    /// A draft is ready for others to look at.
+    ReadyPull {
+        thread: ThreadId,
+        number: u64,
+    },
+    /// Merges the pull request if `head` is still its last commit.
+    MergePull {
+        thread: ThreadId,
+        number: u64,
+        head: String,
+        how: Merging,
     },
     /// Commits everything in the thread's folder that is not ignored, with the user as the only author. Refused
     /// while a thread works in there.
@@ -370,10 +391,14 @@ pub enum Reply {
         #[serde(default)]
         outgoing: Option<Outgoing>,
     },
-    /// `None` without one, without the forge's program or without a sign-in there.
+    /// `None` without one, without the forge's program or without a sign-in there. Also the answer to what is done
+    /// with one, as it is after that.
     Pull {
         #[serde(default)]
         pull: Option<Pull>,
+        /// The forge knows the repository and says that there is none.
+        #[serde(default)]
+        missing: bool,
     },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
@@ -586,6 +611,9 @@ mod tests {
             },
             Call::Outgoing { thread },
             Call::Pull { thread },
+            Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
+            Call::ReadyPull { thread, number: 7 },
+            Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },

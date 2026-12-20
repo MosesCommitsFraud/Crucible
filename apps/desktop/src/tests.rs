@@ -4857,14 +4857,14 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();
     let merged = window.rt.state.pull.clone().map(|(_, it)| Pull { state: PullState::Merged, ..it });
-    window.rt.update(|app, _| app.pulled(other, merged.clone()));
+    window.rt.update(|app, _| app.pulled(other, merged.clone(), false));
     window.frame();
     assert!(pull(&window).and_then(|it| it.label).is_some_and(|it| it.contains(texts.pull_open)));
     window.rt.update(|app, _| app.open(other));
     window.frame();
     assert!(pull(&window).is_none());
     // Without one there is nothing.
-    window.rt.update(|app, _| app.pulled(other, None));
+    window.rt.update(|app, _| app.pulled(other, None, false));
     window.frame();
     assert!(pull(&window).is_none());
 }
@@ -5215,4 +5215,54 @@ fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
         let records = &window.rt.state.spending.elsewhere.as_ref().unwrap().records;
         assert_eq!(records[0].allowed, Some(false));
     });
+}
+
+#[test]
+fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
+    let texts = texts();
+    let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    let mut window = Window::new(|app| *app = scene("pull-next"));
+    window.settle();
+    assert!(window.shows(&(texts.without_pull)(1)));
+    window.click("/commit/status/pull");
+    window.settle();
+    let title = |app: &App| app.leaving.as_ref()?.pull.as_ref().map(|it| it.title.text.clone());
+    let only = window.rt.state.leaving.as_ref().unwrap().found.beyond[0].title.clone();
+    assert_eq!(title(&window.rt.state), Some(only), "a single commit says what it is about");
+    window.press(Key::Text("Fix: ".into()));
+    assert!(title(&window.rt.state).unwrap().contains("Fix: "), "the title has the keyboard");
+    window.click("/actions/cancel");
+    window.settle();
+    assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
+
+    // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
+    window.rt.update(|app, _| app.no_pull = None);
+    window.settle();
+    assert!(!has(&window, "/commit/status/pull"));
+    window.rt.update(|app, _| {
+        app.no_pull = app.open;
+        app.leaving.as_mut().unwrap().found.beyond[0].credits_agent = true;
+    });
+    window.settle();
+    assert!(!has(&window, "/commit/status/pull"));
+
+    // An open one is merged after a question, a draft is made ready first.
+    let mut window = Window::new(|app| *app = scene("pull-waiting"));
+    window.settle();
+    window.click("/commit/status/merge");
+    window.settle();
+    assert!(window.shows(&(texts.checks_failed)(1)) && window.shows(texts.merge_squash));
+    window.click_text(texts.merge_rebase);
+    window.settle();
+    assert_eq!(window.rt.state.leaving.as_ref().unwrap().merging, Some(Merging::Rebase));
+    let thread = window.rt.state.open.unwrap();
+    let (_, pull) = window.rt.state.pull.clone().unwrap();
+    let merged = Pull { state: PullState::Merged, ..pull.clone() };
+    window.rt.update(|app, _| app.acted_on_pull(thread, Ok(Some(merged.clone()))));
+    window.settle();
+    assert!(!has(&window, "/commit") && window.rt.state.leaving.as_ref().unwrap().merging.is_none());
+    let draft = Pull { state: PullState::Draft, ..pull };
+    window.rt.update(|app, _| app.pulled(thread, Some(draft.clone()), false));
+    window.settle();
+    assert!(window.shows(texts.pull_ready) && !has(&window, "/commit/status/merge"));
 }

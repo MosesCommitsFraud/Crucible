@@ -168,7 +168,7 @@ async fn pulls_are_shown_and_a_merged_one_settles_its_thread() {
             threads.push(thread);
         }
         for (thread, state) in threads.iter().zip([PullState::Open, PullState::Merged]) {
-            let Reply::Pull { pull } = client.call(Call::Pull { thread: *thread }).await.unwrap() else {
+            let Reply::Pull { pull, .. } = client.call(Call::Pull { thread: *thread }).await.unwrap() else {
                 panic!("another answer");
             };
             let pull = pull.expect("the branch has a pull request");

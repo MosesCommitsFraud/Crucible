@@ -283,6 +283,8 @@ pub struct App {
     pub leaving: Option<Leaving>,
     /// The pull request of a thread's branch, as the forge said last.
     pub pull: Option<(ThreadId, Pull)>,
+    /// The forge says that this thread's branch has none.
+    pub no_pull: Option<ThreadId>,
     pub storage: Storage,
     pub spending: Spending,
     pub machine: Machine,
@@ -389,6 +391,7 @@ impl App {
             going_back: None,
             leaving: None,
             pull: None,
+            no_pull: None,
             storage: Storage::default(),
             spending: Spending::default(),
             machine: Machine::default(),
@@ -570,7 +573,8 @@ impl App {
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
-            News::Pull(thread, pull) => self.pulled(thread, pull),
+            News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
+            News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),

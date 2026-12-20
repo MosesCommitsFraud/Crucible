@@ -1070,7 +1070,23 @@ async fn work_is_committed_at_rest_and_pushed() {
         std::fs::write(&go, "").unwrap();
     };
     let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);
-    assert!(pushed.unwrap().unwrap().commits.is_empty());
+    let pushed = pushed.unwrap().unwrap();
+    assert!(pushed.commits.is_empty());
+    // It is on the server, but not in its main branch.
+    assert_eq!((pushed.onto.as_deref(), pushed.beyond.len()), (Some("main"), 1));
+    // This server is no forge, so nothing is said about a pull request.
+    let said = soon(app.client.call(Call::Pull { thread })).await.unwrap();
+    assert!(matches!(said, Reply::Pull { pull: None, missing: false }), "{said:?}");
+    let open = |title: &str, body: &str| Call::OpenPull {
+        thread,
+        title: title.into(),
+        body: body.into(),
+        draft: false,
+    };
+    assert!(soon(app.client.call(open(" ", ""))).await.is_err());
+    let signed = open("Add a file", "Co-Authored-By: Claude <noreply@example.invalid>");
+    let refused = soon(app.client.call(signed)).await;
+    assert!(matches!(refused, Err(ClientError::Refused(it)) if it.reason == Some(Reason::CreditsAgent)));
     assert_eq!(git(&server, &["log", "-1", "--format=%an: %s", "crucible/work"]), "Test: Add a file");
     daemon.stop().await;
 }

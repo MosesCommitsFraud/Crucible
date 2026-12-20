@@ -56,7 +56,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let taken = cx.chrome_insets();
     let (lights, buttons) = app.buttons.map_or((taken.leading, taken.trailing), |it| (0.0, it));
     let mut layer = Vec::new();
-    let room = cx.window_size().0 - if app.spread() { size::SIDEBAR } else { size::RAIL } - 1.0;
+    let room = cx.window_size().0 - sidebar::width(app) - 1.0;
     let column = info::fits(app, room);
     let width = width(app, room, column);
     let body = main(app, &look, width, &mut layer);
@@ -69,7 +69,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .child(header(app, &look, if app.spread() { 0.0 } else { lights }, buttons, column, &mut layer))
+        .child(header(app, &look, lights, buttons, column, &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
@@ -167,8 +167,8 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
             .child(emblem(app, it, look, 16.0))
             .on_press(move |app: &mut App| app.new_thread(Some(id)))
     });
-    // The window's own buttons reach over the collapsed sidebar into the card.
-    let start = (lights - size::RAIL).max(0.0) + 16.0;
+    // The window's own buttons reach over the rail into the card, unless the list is in between.
+    let start = (lights - sidebar::width(app)).max(0.0) + 10.0;
     // What is beside the chat has them instead.
     let end = if app.reviewing && app.open.is_some() { 16.0 } else { buttons.max(16.0) };
     row()
@@ -180,6 +180,7 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
         .gap(5.0)
         .center_y()
         .window_drag()
+        .child(sidebar::toggle(look).mr(3.0))
         .children(place)
         .child(
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),

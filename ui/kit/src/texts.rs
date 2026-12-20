@@ -65,7 +65,7 @@ texts! {
     remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";
-    toggle_sidebar: "Seitenleiste ein- oder ausblenden", "Show or hide the sidebar";
+    toggle_sidebar: "Liste der Threads ein- oder ausblenden", "Show or hide the list of threads";
     no_threads: "Noch keine Threads", "No threads yet";
     search: "Suchen", "Search";
     palette: "Threads, Projekte und Aktionen suchen", "Search threads, projects and actions";

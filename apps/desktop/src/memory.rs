@@ -33,6 +33,8 @@ pub struct Kept {
     /// In the order the user dragged them to.
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
+    /// The project whose threads the list shows.
+    pub place: Option<ProjectId>,
     pub narrow: bool,
     /// The page for the first start was left.
     pub started: bool,

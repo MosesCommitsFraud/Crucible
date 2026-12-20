@@ -54,6 +54,15 @@ pub fn shimmer(look: &Look, label: &str, font: TextStyle) -> El {
     row().child(text(label.to_owned()).key("label").font(font).color(theme.muted)).child(light)
 }
 
+/// Makes a surface stand out from the one below it. It keeps its own shape and what is on it.
+pub fn raised(look: &Look, surface: El) -> El {
+    let relief = &look.theme.relief;
+    surface
+        .gradient(relief.top, relief.bottom)
+        .border_gradient(1.0, relief.rim_top, relief.rim_bottom)
+        .shadow(1.0, 3.0, relief.shade)
+}
+
 /// A block with its own header, such as a change to a file.
 pub fn block(look: &Look, header: El, body: Option<El>) -> El {
     let theme = &look.theme;

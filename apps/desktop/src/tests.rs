@@ -25,7 +25,7 @@ use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
-use crate::overview::{self, Below, Grouping, Shelf, Status};
+use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
@@ -402,16 +402,78 @@ fn every_scene_fits_the_smallest_window() {
 }
 
 #[test]
-fn the_sidebar_collapses_to_icons() {
+fn the_list_hides_and_the_rail_stays() {
     let mut window = Window::new(|app| demo::SCENES.iter().find(|it| it.0 == "new").unwrap().1(app));
     let width = |window: &Window| {
         window.rect("sidebar", |it| it.path.ends_with("/window/sidebar")).map(f32::round)[2]
     };
-    assert_eq!(width(&window), 284.0);
+    assert_eq!(width(&window), size::RAIL + size::SIDEBAR);
     window.command('b');
     window.rt.settle_all();
     window.frame();
-    assert_eq!(width(&window), 52.0);
+    assert_eq!(width(&window), size::RAIL);
+    // A project is still chosen there, and that brings its threads back.
+    let website = overview::projects(&window.rt.state).iter().find(|it| it.name == "website").unwrap().id;
+    window.click(&format!("/rail/projects/{website}"));
+    window.rt.settle_all();
+    window.frame();
+    assert_eq!(width(&window), size::RAIL + size::SIDEBAR);
+    assert_eq!(window.rt.state.place(), Some(website));
+}
+
+#[test]
+fn a_project_is_chosen_in_the_rail() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    let id = |window: &Window, name: &str| {
+        overview::projects(&window.rt.state).iter().find(|it| it.name == name).unwrap().id
+    };
+    let (crucible, website) = (id(&window, "crucible"), id(&window, "website"));
+    let asking = window.rt.state.open.unwrap();
+    let has = |window: &Window, path: String| window.rt.elements().iter().any(|it| it.path.ends_with(&path));
+    assert_eq!(window.rt.state.place(), None);
+    assert!(has(&window, format!("/{crucible}/heading")));
+
+    window.click(&format!("/rail/projects/{website}"));
+    window.settle();
+    let app = &window.rt.state;
+    assert_eq!((app.place(), app.project(), app.open), (Some(website), Some(website), None));
+    // Only its threads, without the name of the project above them.
+    assert!(overview::listed(app).iter().all(|it| it.project == Some(website)));
+    assert!(!has(&window, format!("/{website}/heading")));
+    // What waits elsewhere is said at the tile of that project.
+    assert!(has(&window, format!("/rail/projects/{crucible}/badge")));
+    assert!(window.rt.elements().iter().any(|it| {
+        it.path.ends_with(&format!("/rail/projects/{crucible}"))
+            && it.label.as_deref().is_some_and(|it| it.contains(texts().status_permission))
+    }));
+
+    // Back to where the user was in that project.
+    window.click(&format!("/rail/projects/{crucible}"));
+    window.settle();
+    assert_eq!((window.rt.state.place(), window.rt.state.open), (Some(crucible), Some(asking)));
+    // The rail follows a thread that is opened from elsewhere.
+    let other = overview::all_of(&window.rt.state, Some(website), Shelf::Active)[0].id;
+    window.rt.state.open(other);
+    assert_eq!(window.rt.state.place(), Some(website));
+    window.frame();
+    window.click("/top/new");
+    assert_eq!((window.rt.state.open, window.rt.state.project()), (None, Some(website)));
+
+    window.click("/rail/head/home");
+    window.settle();
+    assert_eq!(window.rt.state.place(), None);
+    assert!(has(&window, format!("/{crucible}/heading")));
+}
+
+#[test]
+fn projects_are_put_in_order_in_the_rail() {
+    let names = |app: &App| overview::projects(app).iter().map(|it| it.name.clone()).collect::<Vec<_>>();
+    let mut window = Window::new(|app| *app = scene("new"));
+    let before = names(&window.rt.state);
+    let [first, second] = [0, 1].map(|it| overview::projects(&window.rt.state)[it].id);
+    window.drag(&format!("/rail/projects/{first}"), &format!("/rail/projects/{second}"), 0.9);
+    assert_eq!(names(&window.rt.state), [before[1].as_str(), before[0].as_str()]);
+    assert_eq!(window.rt.state.list.over, None);
 }
 
 #[test]
@@ -632,31 +694,36 @@ fn the_list_is_limited_to_a_project_and_an_agent() {
     let mut window = Window::new(|app| *app = scene("permission"));
     let all = overview::listed(&window.rt.state).len();
     let website = overview::projects(&window.rt.state).iter().find(|it| it.name == "website").unwrap().id;
-    let choose = |window: &mut Window, part: &str, item: &str| {
-        window.click("/filter-trigger");
-        window.settle();
-        window.click(part);
-        window.settle();
-        window.click(item);
-        window.press(Key::Escape);
-        window.press(Key::Escape);
-        window.settle();
-    };
-    choose(&mut window, "/of-project", &format!("/only-{website}"));
+    window.click(&format!("/rail/projects/{website}"));
+    window.settle();
     let app = &window.rt.state;
-    let waits = |it: &&Thread| overview::status(app, it).waits();
     let (listed, waiting) = (overview::listed(app), overview::waiting(app).count());
-    assert!(listed.len() < all && waiting > 0);
-    // What waits for the user stays, wherever it is.
-    assert!(listed.iter().all(|it| it.project == Some(website) || waits(it)));
-    assert_eq!(listed.iter().filter(|it| waits(it)).count(), waiting);
+    assert!(!listed.is_empty() && listed.len() < all && waiting > 0);
+    // What waits elsewhere is said in the rail, not in this list.
+    assert!(listed.iter().all(|it| it.project == Some(website)));
     // A search finds only what is within the limits.
     assert!(overview::matching(app, "").iter().all(|it| it.project == Some(website)));
 
-    choose(&mut window, "/of-agent", "/only-codex");
+    window.click("/filter-trigger");
+    window.settle();
+    window.click("/of-agent");
+    window.settle();
+    window.click("/only-codex");
+    window.press(Key::Escape);
+    window.press(Key::Escape);
+    window.settle();
     assert_eq!(window.rt.state.list.only.account.as_deref(), Some("codex"));
+    assert!(overview::listed(&window.rt.state).is_empty());
     window.click("/limits/show-all");
+    // The project stays, it is chosen elsewhere.
+    assert_eq!(window.rt.state.list.only, Only { project: Some(website), account: None });
+    assert_eq!(overview::listed(&window.rt.state).len(), listed_before(&window, website));
+    window.click("/rail/head/home");
     assert_eq!(overview::listed(&window.rt.state).len(), all);
+}
+
+fn listed_before(window: &Window, project: ProjectId) -> usize {
+    overview::all_of(&window.rt.state, Some(project), Shelf::Active).len()
 }
 
 #[test]
@@ -887,6 +954,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     *window.rt.state.draft_mut() = TextEdit::new("for this one");
     window.rt.state.list.closed.insert(project);
     window.rt.state.list.grouping = Grouping::Status;
+    window.rt.state.list.only.project = Some(project);
     window.rt.state.sidebar = false;
     // Saved on its own, without closing the window.
     let start = Instant::now();
@@ -901,6 +969,9 @@ fn what_was_typed_is_there_again_after_a_restart() {
     assert_eq!(window.rt.state.draft().text, "for a new thread");
     assert!(window.rt.state.list.closed.contains(&project));
     assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+    // The scene makes its projects anew, so this one is no place to be in any more.
+    assert_eq!(window.rt.state.list.only.project, Some(project));
+    assert_eq!(window.rt.state.place(), None);
     assert!(!window.rt.state.sidebar);
     window.rt.state.open(thread);
     assert_eq!(window.rt.state.draft().text, "for this one");
@@ -1437,7 +1508,7 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
     let (beside, _) = chat((1280.0, 820.0));
     assert!((400.0..500.0).contains(&beside), "{beside}");
     let (covered, mut window) = chat((1000.0, 700.0));
-    assert!(covered > 700.0, "{covered}");
+    assert!(covered > 650.0, "{covered}");
     window.click("/tabs/close");
     assert!(!window.rt.state.reviewing);
     window.command('d');

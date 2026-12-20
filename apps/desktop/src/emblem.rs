@@ -1,4 +1,4 @@
-//! What a project is recognised by: its own icon, or a picture of what kind of project it is.
+//! What a project is recognised by: its own icon, or two letters of its name in a colour of its own.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use crucible_kit::Look;
 use crucible_proto::Project;
 use crucible_theme::{icons, size};
-use rune::{Color, El, Icon, Image, ImageCache, SurfaceFit, Waker, icon, row};
+use rune::{Color, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
 
 use crate::app::App;
 
@@ -54,29 +54,24 @@ const KEPT: f32 = 64.0;
 /// Readable on dark and on light.
 const CLAUDE: u32 = 0xd97757;
 
-/// The folder of a project, the icon in it, and what stands for it without one.
-type Found = (String, Option<PathBuf>, &'static Icon);
+/// How much of a project's colour lies behind its letters.
+pub const TINT: f32 = 0.17;
+
+/// The folder of a project and the icon in it.
+type Found = (String, Option<PathBuf>);
 
 /// The icons of the projects. Each is looked for once, away from the window's thread.
 pub struct Emblems {
     start: Option<(ImageCache, Waker)>,
     asked: RefCell<HashSet<String>>,
     images: HashMap<String, Image>,
-    kinds: HashMap<String, &'static Icon>,
     found: (Sender<Found>, Receiver<Found>),
     ready: usize,
 }
 
 impl Default for Emblems {
     fn default() -> Self {
-        Self {
-            start: None,
-            asked: RefCell::default(),
-            images: HashMap::new(),
-            kinds: HashMap::new(),
-            found: channel(),
-            ready: 0,
-        }
+        Self { start: None, asked: RefCell::default(), images: HashMap::new(), found: channel(), ready: 0 }
     }
 }
 
@@ -92,9 +87,8 @@ impl Emblems {
             let (root, found, waker) = (project.root.clone(), self.found.0.clone(), waker.clone());
             std::thread::spawn(move || {
                 let folder = Path::new(&root);
-                if folder.is_dir() {
-                    let (path, kind) = (find(folder), kind(folder));
-                    let _ = found.send((root, path, kind));
+                if let Some(path) = find(folder) {
+                    let _ = found.send((root, Some(path)));
                     waker();
                 }
             });
@@ -104,40 +98,47 @@ impl Emblems {
 
     /// Whether there is one more to show.
     pub fn arrived(&mut self) -> bool {
-        let before = self.kinds.len();
         if let Some((cache, _)) = &self.start {
-            for (root, path, kind) in self.found.1.try_iter() {
+            for (root, path) in self.found.1.try_iter() {
                 if let Some(path) = path {
-                    self.images.insert(root.clone(), cache.file_scaled(&path, KEPT, 1.0));
+                    self.images.insert(root, cache.file_scaled(&path, KEPT, 1.0));
                 }
-                self.kinds.insert(root, kind);
             }
         }
         let ready = self.images.values().filter(|it| it.is_ready()).count();
-        std::mem::replace(&mut self.ready, ready) != ready || self.kinds.len() != before
+        std::mem::replace(&mut self.ready, ready) != ready
     }
 
     /// For the made up projects of the demos, as if it had been found.
     #[cfg(debug_assertions)]
-    pub fn show(&mut self, root: &str, path: Option<PathBuf>, kind: &'static Icon) {
-        let _ = self.found.0.send((root.to_owned(), path, kind));
-        self.kinds.insert(root.to_owned(), kind);
+    pub fn show(&mut self, root: &str, path: Option<PathBuf>) {
+        let _ = self.found.0.send((root.to_owned(), path));
     }
 }
 
-/// What a folder holds, going by the files with which such projects begin.
-fn kind(root: &Path) -> &'static Icon {
-    let has = |names: &[&str]| names.iter().any(|it| root.join(it).is_file());
-    let app = |it: PathBuf| it.extension().is_some_and(|it| it == "xcodeproj" || it == "xcworkspace");
-    if has(&["settings.gradle", "settings.gradle.kts"]) || entries(root).into_iter().any(app) {
-        &icons::DEVICE_MOBILE
-    } else if has(&["Cargo.toml", "go.mod", "CMakeLists.txt", "pyproject.toml", "Package.swift"]) {
-        &icons::PACKAGE
-    } else if has(&["package.json", "index.html", "composer.json"]) {
-        &icons::WORLD
-    } else {
-        &icons::FOLDER
+/// Two signs that stand for a name: where it begins, and the number in it or where its last word begins. A name
+/// of one word ends them, so that `website` and `webapp` are told apart.
+pub fn letters(name: &str) -> String {
+    let mut words: Vec<Vec<char>> = Vec::new();
+    let mut before: Option<char> = None;
+    for sign in name.chars() {
+        if !sign.is_alphanumeric() {
+            before = None;
+            continue;
+        }
+        let goes_on = before.is_some_and(|it| !(it.is_lowercase() && sign.is_uppercase()));
+        match words.last_mut().filter(|_| goes_on) {
+            Some(word) => word.push(sign),
+            None => words.push(vec![sign]),
+        }
+        before = Some(sign);
     }
+    let Some(first) = words.first().map(|it| it[0]) else { return "?".into() };
+    let digit = name.chars().skip_while(|it| *it != first).skip(1).find(|it| it.is_numeric());
+    let last = words.last().filter(|_| words.len() > 1).map(|it| it[0]);
+    let end = words[0].last().copied().filter(|_| words[0].len() > 1);
+    let second = digit.or(last).or(end);
+    [Some(first), second].into_iter().flatten().flat_map(char::to_uppercase).collect()
 }
 
 /// Never outside of the project, not even through a link.
@@ -188,14 +189,29 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
     entries(folder).into_iter().filter(|it| it.is_dir()).collect()
 }
 
+/// Whether a project came with an icon of its own, and that is ready to be shown.
+pub fn pictured(app: &App, project: &Project) -> bool {
+    app.emblems.get(project).is_some()
+}
+
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
     if let Some(image) = app.emblems.get(project) {
         return place.clip_rounded(side * size::EMBLEM_ROUND).pixels_fit(image.pixels(), SurfaceFit::Fit);
     }
-    let kind = app.emblems.kinds.get(&project.root).copied().unwrap_or(&icons::FOLDER);
-    place.child(icon(kind, side).color(look.theme.named(&project.name)))
+    let color = look.theme.named(&project.name);
+    place.radius(side * size::EMBLEM_ROUND).fill(color.alpha(TINT)).child(monogram(
+        &project.name,
+        color,
+        side,
+    ))
+}
+
+/// The letters of a project in its colour, for a place `side` points wide.
+pub fn monogram(name: &str, color: Color, side: f32) -> El {
+    let height = (side * 0.44).max(7.5);
+    text(letters(name)).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
 }
 
 /// The logo of an agent.
@@ -240,15 +256,23 @@ mod tests {
     }
 
     #[test]
-    fn a_project_without_an_icon_shows_what_it_is() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(kind(dir.path()).name, "tabler-folder");
-        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
-        assert_eq!(kind(dir.path()).name, "tabler-world");
-        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
-        assert_eq!(kind(dir.path()).name, "tabler-package");
-        std::fs::create_dir(dir.path().join("Notes.xcodeproj")).unwrap();
-        assert_eq!(kind(dir.path()).name, "tabler-device-mobile");
+    fn a_project_without_an_icon_gets_two_letters() {
+        let cases = [
+            ("crucible", "CE"),
+            ("website", "WE"),
+            ("webapp", "WP"),
+            ("t3code", "T3"),
+            ("my-app", "MA"),
+            ("rune_kit", "RK"),
+            ("openCode", "OC"),
+            ("Mein Projekt 2", "M2"),
+            ("x", "X"),
+            ("über uns", "ÜU"),
+            ("--", "?"),
+        ];
+        for (name, letters) in cases {
+            assert_eq!(super::letters(name), letters, "{name}");
+        }
     }
 
     #[test]

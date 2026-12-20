@@ -18,6 +18,9 @@ pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.80;
 
+/// How much darker the rail with the projects is than the list beside it, dark and light.
+const RAIL: (f32, f32) = (0.24, 0.05);
+
 /// The hues that projects without an icon get.
 const HUES: [f32; 8] = [25.0, 50.0, 150.0, 185.0, 235.0, 265.0, 300.0, 350.0];
 
@@ -29,9 +32,12 @@ pub mod size {
     pub const CARD_RADIUS: f32 = 12.0;
     pub const CONTROL_RADIUS: f32 = 8.0;
     pub const MESSAGE_RADIUS: f32 = 16.0;
-    pub const SIDEBAR: f32 = 284.0;
-    pub const RAIL: f32 = 52.0;
-    pub const RAIL_BUTTON: f32 = 36.0;
+    /// The list of threads beside the rail.
+    pub const SIDEBAR: f32 = 256.0;
+    /// The projects, one below the other. It is always there and never wider.
+    pub const RAIL: f32 = 60.0;
+    pub const RAIL_BUTTON: f32 = 40.0;
+    pub const RAIL_RADIUS: f32 = 12.0;
     /// The row at the top of every column, next to the window's own buttons.
     pub const HEADER: f32 = 48.0;
     pub const ROW: f32 = 30.0;
@@ -51,7 +57,7 @@ pub mod size {
     /// What there is to know about a thread, beside its chat.
     pub const INFO: f32 = 280.0;
     /// On a narrower card it is a menu.
-    pub const INFO_FROM: f32 = 980.0;
+    pub const INFO_FROM: f32 = 960.0;
     /// On a narrower chat the word of the permission mode gives way,
     pub const CHAT_TIGHT: f32 = 520.0;
     /// and here that of the effort too.
@@ -72,6 +78,8 @@ pub mod font {
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
+    /// What a list is about, at its top.
+    pub const TITLE_SMALL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
     /// The question on the page of a project.
     pub const QUESTION: TextStyle = TextStyle::new(28.0, 600.0).lh(36.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
@@ -120,6 +128,11 @@ pub struct Theme {
     pub frame: Color,
     pub frame_text: Color,
     pub frame_muted: Color,
+    /// Lies over the frame where the projects are, so that the list beside them stands out.
+    pub rail: Color,
+    /// The same as one colour, for what has to cover something there.
+    pub rail_edge: Color,
+    pub relief: Relief,
     /// A selected row on the frame.
     pub frame_selected: Color,
     pub frame_hover: Color,
@@ -156,6 +169,39 @@ pub struct Theme {
     /// For code that is read: blocks in answers, changes and files. Commands and terminals use [`font::CODE`],
     /// where every character has to be seen as it is.
     pub code_font: TextStyle,
+}
+
+/// What makes a surface stand out from the one below it: lighter at the top than at the bottom, a rim that
+/// catches the light, and a short shadow.
+#[derive(Clone, Copy)]
+pub struct Relief {
+    pub top: Color,
+    pub bottom: Color,
+    pub rim_top: Color,
+    pub rim_bottom: Color,
+    pub shade: Color,
+}
+
+impl Relief {
+    fn new(dark: bool) -> Self {
+        if dark {
+            Self {
+                top: Color::WHITE.alpha(0.15),
+                bottom: Color::WHITE.alpha(0.09),
+                rim_top: Color::WHITE.alpha(0.20),
+                rim_bottom: Color::WHITE.alpha(0.06),
+                shade: Color::BLACK.alpha(0.35),
+            }
+        } else {
+            Self {
+                top: Color::WHITE,
+                bottom: Color::WHITE.alpha(0.78),
+                rim_top: Color::BLACK.alpha(0.09),
+                rim_bottom: Color::BLACK.alpha(0.17),
+                shade: Color::BLACK.alpha(0.10),
+            }
+        }
+    }
 }
 
 /// What a terminal is drawn with, apart from the colours of text and card.
@@ -219,6 +265,9 @@ impl Theme {
             },
             dark,
             frame: if glass { p.frame.color().alpha(FRAME_COVER) } else { p.frame.color() },
+            rail: Color::BLACK.alpha(if dark { RAIL.0 } else { RAIL.1 }),
+            rail_edge: p.frame.under(BLACK, if dark { RAIL.0 } else { RAIL.1 }).color(),
+            relief: Relief::new(dark),
             frame_text: p.text.color(),
             frame_muted: p.frame_muted.color(),
             frame_selected: Color::WHITE.alpha(if dark { 0.11 } else { 0.69 }),

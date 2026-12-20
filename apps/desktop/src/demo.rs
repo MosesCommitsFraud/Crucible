@@ -51,6 +51,17 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.buttons = Some(BUTTONS);
     }),
+    ("windows-project", |app| {
+        conversation(app, TurnState::Finished);
+        app.show_project(app.project());
+        app.buttons = Some(BUTTONS);
+    }),
+    ("project", |app| {
+        conversation(app, TurnState::Waiting);
+        approval(app);
+        let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.show_project(website);
+    }),
     ("windows-settings", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
@@ -285,6 +296,7 @@ pub const SCENES: &[Scene] = &[
     ("limited", |app| {
         overview(app);
         let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.show_project(website);
         app.limit(Only { project: website, account: Some("claude".into()) });
     }),
     ("picker", |app| {
@@ -839,8 +851,7 @@ fn overview(app: &mut App) {
     };
     let projects = vec![project("crucible"), project("website")];
     let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.crucible/icon.svg");
-    app.emblems.show(&projects[0].root, Some(own.into()), &icons::PACKAGE);
-    app.emblems.show(&projects[1].root, None, &icons::WORLD);
+    app.emblems.show(&projects[0].root, Some(own.into()));
     let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {
         id: ThreadId::new(),
         project: Some(project.id),

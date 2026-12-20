@@ -56,7 +56,7 @@ texts! {
     setup_changed: "Die Einrichtung neuer Worktrees hat sich geändert", "The setup of new worktrees has changed";
     setup_ask_detail: "Die Befehle laufen auf deinem Rechner, bevor der Agent beginnt. Ändern sie sich, wirst du wieder gefragt.", "The commands run on your computer before the agent starts. You are asked again if they change.";
     setup_allow: "Erlauben", "Allow";
-    setup_without: "Ohne Einrichtung", "Without setup";
+    setup_without: "Überspringen", "Skip";
     setup_failed: "Die Einrichtung des Worktrees ist fehlgeschlagen. Der Agent hat noch nicht begonnen.", "The setup of the worktree failed. The agent has not started yet.";
     try_again: "Erneut versuchen", "Try again";
     go_on_without_setup: "Ohne Einrichtung weiterarbeiten", "Go on without the setup";
@@ -154,12 +154,13 @@ texts! {
     discard_file: "Änderungen an dieser Datei verwerfen", "Discard the changes to this file";
     discarded: "Änderungen verworfen", "Changes discarded";
     commit: "Committen", "Commit";
-    commit_and_push: "Committen und pushen", "Commit and push";
+    commit_and_push: "Commit & Push", "Commit & push";
     pull_request: "Pull Request", "Pull request";
     pull_open: "offen", "open";
     pull_draft: "Entwurf", "draft";
     pull_merged: "gemergt", "merged";
     pull_closed: "geschlossen", "closed";
+    in_browser: "Im Browser", "In browser";
     pull_open_in_browser: "Im Browser öffnen", "Open in the browser";
     open_pull: "Pull Request im Browser öffnen", "Open the pull request in the browser";
     pull_requests: "Pull Requests", "Pull requests";
@@ -181,7 +182,7 @@ texts! {
     because_no_forge_program: "Für Pull Requests braucht Crucible die GitHub CLI (gh). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the GitHub CLI (gh) for pull requests. Settings, Source control says how to install it.";
     because_no_forge_login: "Melde dich zuerst mit „gh auth login“ im Terminal bei GitHub an.", "Sign in to GitHub with “gh auth login” in a terminal first.";
     because_no_forge: "Dieses Projekt hat keinen Server bei GitHub.", "This project has no server on GitHub.";
-    create_pull: "Pull Request erstellen", "Create pull request";
+    create_pull: "PR erstellen", "Create PR";
     pull_title: "Titel", "Title";
     pull_body: "Beschreibung", "Description";
     as_draft: "Als Entwurf", "As a draft";
@@ -301,7 +302,7 @@ texts! {
     choose_project: "Wähle ein Projekt für den neuen Thread.", "Choose a project for the new thread.";
     trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";
     trust_detail: "Er liest und ändert Dateien in diesem Ordner und übernimmt Einstellungen, die darin liegen. Vertraue nur Ordnern, deren Herkunft du kennst.", "It reads and changes files in this folder and uses the settings it finds there. Only trust folders whose origin you know.";
-    trust_yes: "Ordner vertrauen", "Trust this folder";
+    trust_yes: "Vertrauen", "Trust";
     no_agent: "Es ist kein Agent bereit.", "No agent is ready.";
 
     start_new: "Neue Version starten", "Start the new version";
@@ -388,7 +389,7 @@ texts! {
     answer: "Antworten", "Answer";
 
     changes: "Änderungen", "Changes";
-    view_changes: "Änderungen ansehen", "View changes";
+    view_changes: "Ansehen", "View";
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
     changes_uncommitted: "Nicht committet", "Not committed";
@@ -407,7 +408,7 @@ texts! {
     new_terminal: "Neues Terminal", "New terminal";
     toggle_terminal: "Terminal ein- oder ausblenden", "Show or hide the terminal";
     terminal_ended: "Das Programm hat sich gleich wieder beendet", "The program ended right away";
-    to_the_agent: "In die Nachricht", "Add to the message";
+    to_the_agent: "Einfügen", "Insert";
     to_the_end: "Zum Ende", "To the end";
     toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";
     files_tab: "Dateien", "Files";
@@ -435,7 +436,7 @@ texts! {
     file_binary: "Diese Datei enthält keinen Text.", "This file contains no text.";
     file_large: "Diese Datei ist zu groß, um sie hier zu zeigen.", "This file is too large to show here.";
     save: "Speichern", "Save";
-    take_theirs: "Neue Fassung laden", "Load the new version";
+    take_theirs: "Neu laden", "Reload";
     keep_mine: "Meine behalten", "Keep mine";
     changes_loading: "Änderungen werden gelesen", "Reading the changes";
     no_changes: "Keine Änderungen", "No changes";
@@ -506,7 +507,7 @@ texts! {
     ready: "Bereit", "Ready";
     brightness: "Hell oder dunkel", "Light or dark";
     like_system: "System", "System";
-    language: "Sprache", "Language";
+    any_language: "Sprache (Language)", "Language (Sprache)";
     // Each in its own language, so that it is found by whoever reads no other.
     german: "Deutsch", "Deutsch";
     english: "English", "English";
@@ -550,7 +551,7 @@ texts! {
     comment: "Kommentieren", "Comment";
     comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";
     comment_hint: "Was soll der Agent dazu wissen?", "What should the agent know about this?";
-    send_comments: "An den Agenten senden", "Send to the agent";
+    send_comments: "Abschicken", "Send";
     comments_lead: "Anmerkungen zu den Änderungen:", "Notes on the changes:";
     line: "Zeile", "line";
     lines: "Zeilen", "lines";

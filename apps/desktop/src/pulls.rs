@@ -204,7 +204,7 @@ fn line(app: &App, pull: &Pull, open: bool, look: &Look) -> El {
 fn detail(app: &App, pull: &Pull, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let url = pull.url.clone();
-    let browse = button(look, texts.pull_open_in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
+    let browse = button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
         drop(tx.open_url(&url));
     });
     let thread = app.thread_on(&pull.branch).map(|id| {

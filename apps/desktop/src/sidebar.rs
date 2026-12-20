@@ -536,7 +536,8 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         .fill(theme.rail)
         .child(row().key("head").w_full().h(size::HEADER).center().window_drag().children(above))
         .children(below)
-        .child(row().key("rule").w_full().h(9.0).center().child(line))
+        // The mark has the same room above and below it.
+        .child(row().key("rule").w_full().h(9.0).justify_center().child(line))
         .child(
             col()
                 .key("projects")
@@ -1129,12 +1130,7 @@ fn notice(notice: &Notice, look: &Look) -> El {
 }
 
 pub fn line(glyph: &'static Icon, label: &str, selected: bool, look: &Look) -> El {
-    signed(glyph, look.theme.frame_text, label, selected, look)
-}
-
-/// The same with the sign in a colour of its own.
-pub fn signed(glyph: &'static Icon, color: Color, label: &str, selected: bool, look: &Look) -> El {
-    let glyph = icon(glyph, size::ICON).color(color).a11y_hidden();
+    let glyph = icon(glyph, size::ICON).color(look.theme.frame_text).a11y_hidden();
     surface(selected, look).role("button").label(label).child(glyph).child(name(label, look))
 }
 

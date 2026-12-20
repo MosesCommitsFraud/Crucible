@@ -61,6 +61,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 **Abgeleitet:**
 
 - „Dieser Rechner“ zeigt das System, den Zustand der Verbindung, die Version des Daemons, seit wann er läuft und was er gerade tut.
+- „Dieser Rechner“ hat eine Zeile „Shell“: was ein neues Terminal dort startet. Zur Wahl stehen die Shell des Systems und die Shells, die der Daemon auf dem Rechner findet, keine Agenten. Unter Windows ist die des Systems `cmd`, wer PowerShell will, wählt sie hier. Aktionen der Projekte laufen weiter in der Shell des Systems, weil sie für alle geschrieben sind, die am Projekt arbeiten. Findet der Daemon die gewählte Shell nicht mehr, startet die des Systems. Die Wahl gehört zum Rechner; mit weiteren Rechnern bekommt jeder seine eigene.
 - „Weitere Rechner“ sagt, dass ein Server als Umgebung noch folgt.
 - Die Seite hat unten links in der Leiste einen eigenen Knopf, neben Nutzung und Einstellungen.
 

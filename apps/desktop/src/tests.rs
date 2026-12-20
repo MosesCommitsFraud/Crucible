@@ -2903,6 +2903,45 @@ fn a_terminal_runs_beside_the_chat() {
 }
 
 #[test]
+fn the_shell_of_the_terminals_is_chosen_where_the_computer_is() {
+    let mut window = Window::new(|app| *app = scene("environments"));
+    window.settle();
+    assert_eq!(window.rt.state.own_shell().as_deref(), Some("pwsh"));
+    window.click("/shell/line/choice-trigger");
+    window.settle();
+    // Shells only: an agent has a terminal of its own.
+    let offered =
+        |id: &str| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/choice-option-{id}")));
+    assert!(offered("system") && offered("pwsh") && offered("cmd") && !offered("claude"));
+    window.click("/choice-option-system");
+    window.settle();
+    assert_eq!(window.rt.state.shell, None);
+    window.click("/shell/line/choice-trigger");
+    window.settle();
+    window.click("/choice-option-cmd");
+    assert_eq!(window.rt.state.own_shell().as_deref(), Some("cmd"));
+    // One that is gone is not asked for, and the shell of the system starts.
+    window.rt.state.programs.retain(|it| it.id != "cmd");
+    assert_eq!(window.rt.state.own_shell(), None);
+}
+
+#[test]
+fn a_terminal_starts_the_shell_that_was_chosen() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some() && app.programs.iter().any(|it| !it.agent));
+        let chosen = window.rt.state.programs.iter().find(|it| !it.agent).unwrap().id.clone();
+        window.rt.state.shell = Some(chosen.clone());
+        window.command('j');
+        window.until(|app| app.shown_terminal().is_some());
+        let shown = window.rt.state.shown_terminal().unwrap().clone();
+        assert!(!shown.ended && window.rt.state.problem.is_none(), "{chosen}: {shown:?}");
+    });
+}
+
+#[test]
 fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
     let mut window = Window::new(|app| {
         *app = scene("terminal");

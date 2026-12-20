@@ -660,7 +660,7 @@ Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Beda
 
 - Mehrere Terminals je Thread als Tabs und geteilt, dazu freie Terminals je Projekt oder Maschine.
 - Der Daemon verarbeitet die Terminalausgabe und beantwortet Terminalanfragen auch ohne Fenster. Beim Verbinden liefert er Bildschirm, Cursor, Modi, Größe und Verlauf (Standard 5.000 Zeilen), danach nur neue Ausgabe. Genau ein Client hat die Eingabehoheit. Die PTY-Schnittstelle erlaubt später den Halter aus Abschnitt 3.
-- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish.
+- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Umgebungen“, siehe [0007](entscheidungen/0007-einstellungen.md).
 - Links auf Dateien und Zeilen öffnen in Crucible, erkannte lokale Ports als Vorschlag für den Browser.
 - Auswahl an den Agenten schicken.
 - Die CLI eines Anbieters lässt sich auch roh im Terminal starten.

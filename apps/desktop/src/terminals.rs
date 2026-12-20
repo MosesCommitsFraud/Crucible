@@ -141,12 +141,20 @@ impl App {
         action: Option<String>,
         tx: &mut Tx,
     ) {
+        // An action is written for the shell of the system, wherever the project is.
+        let program = program.or_else(|| action.is_none().then(|| self.own_shell()).flatten());
         let Some(link) = &self.link else { return };
         let id = TerminalId::new();
         let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
         link.open_terminal(id, place, room, program, action, None);
         self.opening = Some(id);
         self.show_tab(Tab::Terminal(id), tx);
+    }
+
+    /// The shell the user chose, while the daemon still knows it. Until it says what there is, it is tried.
+    pub fn own_shell(&self) -> Option<String> {
+        let known = |id: &String| self.programs.iter().any(|it| !it.agent && it.id == *id);
+        self.shell.clone().filter(|id| self.programs.is_empty() || known(id))
     }
 
     /// Whether there is room for another one in this tab.
@@ -160,7 +168,8 @@ impl App {
         let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
         let id = TerminalId::new();
         let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        link.open_terminal(id, place, (columns, (rows / 2).max(1)), None, None, None);
+        let shell = self.own_shell();
+        link.open_terminal(id, place, (columns, (rows / 2).max(1)), shell, None, None);
         self.halves.insert(upper, id);
         self.opening = Some(id);
         tx.focus_when_shown_in(LOWER, SCREEN, false);

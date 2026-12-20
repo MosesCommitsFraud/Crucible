@@ -45,6 +45,8 @@ pub struct Kept {
     pub ignore_space: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
+    /// What a terminal of this computer starts instead of the shell of the system, by the id of the program.
+    pub shell: Option<String>,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     /// The user's own.

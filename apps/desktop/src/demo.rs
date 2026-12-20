@@ -756,6 +756,13 @@ pub const SCENES: &[Scene] = &[
             terminals: 2,
         };
         app.hear(News::Machine(Ok((status, Vec::new()))));
+        let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
+        app.programs = vec![
+            program("pwsh", "PowerShell 7", false),
+            program("cmd", "CMD", false),
+            program("claude", "Claude Code", true),
+        ];
+        app.shell = Some("pwsh".into());
         app.page = Some(Page::Environments);
     }),
     ("settings-changed", |app| {

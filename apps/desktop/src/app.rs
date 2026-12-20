@@ -247,8 +247,9 @@ pub struct App {
     pub page_search: TextEdit,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
+    /// Models the user marked with a star, by their account.
+    pub starred: BTreeSet<(String, String)>,
     pub modes: MenuState,
-    pub efforts: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
     pub listed: Listed,
@@ -360,8 +361,8 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
+            starred: BTreeSet::new(),
             modes: MenuState::new(),
-            efforts: MenuState::new(),
             places: ComboboxState::default(),
             listed: Listed::default(),
             picker: None,
@@ -423,6 +424,7 @@ impl App {
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
+        self.starred = kept.starred;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
@@ -455,6 +457,7 @@ impl App {
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
             hidden: self.hidden.clone(),
+            starred: self.starred.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));

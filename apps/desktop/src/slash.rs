@@ -181,7 +181,7 @@ impl App {
         self.slash = Slash::default();
         match (offer, self.open) {
             (Offer::Model, _) => self.pick(tx),
-            (Offer::Effort, _) => self.efforts.open(),
+            (Offer::Effort, _) => self.pick_effort(tx),
             (Offer::Mode, _) => self.modes.open(),
             (Offer::Worktree, Some(thread)) => self.ask_to_move(thread),
             (Offer::Compact, Some(thread)) => {

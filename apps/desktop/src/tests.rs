@@ -28,6 +28,7 @@ use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
+use crate::project::Listed;
 use crate::settings::{Brightness, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::sorting::Row;
@@ -5265,4 +5266,42 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.rt.update(|app, _| app.pulled(thread, Some(draft.clone()), false));
     window.settle();
     assert!(window.shows(texts.pull_ready) && !has(&window, "/commit/status/merge"));
+}
+
+#[test]
+fn the_pull_requests_of_a_project_are_listed_on_its_page() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
+    window.settle();
+    assert!(window.shows("Keep what was typed") && window.shows(texts.review_approved));
+    assert!(window.shows(&texts.pull_conflicts.replace("{}", "main")));
+    let project = window.rt.state.project().unwrap();
+    window.click("/pull-42/line");
+    assert_eq!(window.rt.state.pulls.open, Some(42));
+    let detail = |body: &str| PullDetail { body: body.into(), ..PullDetail::default() };
+    window.rt.update(|app, _| app.pull_detail_known(project, 41, Ok(detail("about another one"))));
+    window.settle();
+    assert!(!window.shows("about another one"));
+    window.rt.update(|app, _| app.pull_detail_known(project, 42, Ok(detail("why it is so"))));
+    window.settle();
+    assert!(window.shows("why it is so"));
+    window.click("/pull-42/line");
+    window.settle();
+    assert!(!window.shows("why it is so"));
+    // An answer for the other kind does not end up in this one.
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows("Keep what was typed"));
+    window.click_text(texts.pulls_ended);
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));
+
+    // One button leads there from a conversation.
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    window.click("/top/pulls");
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
+    window.rect("the list", |it| it.path.ends_with("/below/pulls"));
 }

@@ -10,7 +10,7 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
     Files, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program, ProjectId,
-    Pull, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId,
+    Pull, PullDetail, Reason, Reply, Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId,
     TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
@@ -43,6 +43,9 @@ pub enum News {
     /// The pull request of a thread's branch, if there is one the forge knows.
     /// And whether the forge says that there is none.
     Pull(ThreadId, Option<Pull>, bool),
+    /// Those of a project that wait, or with `true` those that ended.
+    Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
+    PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
     Pulled(ThreadId, Result<Option<Pull>, Failure>),
     /// A commit or a push ended, and what is left after it.
@@ -131,6 +134,8 @@ enum Wish {
     Restore(ThreadId, Kept),
     Outgoing(ThreadId),
     Pull(ThreadId),
+    Pulls(ProjectId, bool),
+    PullDetail(ProjectId, u64),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -283,6 +288,14 @@ impl Link {
 
     pub fn pull(&self, thread: ThreadId) {
         self.wish(Wish::Pull(thread));
+    }
+
+    pub fn pulls(&self, project: ProjectId, ended: bool) {
+        self.wish(Wish::Pulls(project, ended));
+    }
+
+    pub fn pull_detail(&self, project: ProjectId, number: u64) {
+        self.wish(Wish::PullDetail(project, number));
     }
 
     pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool) {
@@ -500,6 +513,27 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         if let Ok(Reply::Pull { pull, missing }) = client.call(Call::Pull { thread }).await {
                             report(News::Pull(thread, pull, missing));
                         }
+                    });
+                }
+                Some(Wish::Pulls(project, ended)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Pulls(project, ended, match client.call(Call::Pulls { project, ended }).await {
+                            Ok(Reply::Pulls { pulls }) => Ok(pulls),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::PullDetail(project, number)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::PullDetail { project, number }).await {
+                            Ok(Reply::PullDetail(detail)) => Ok(detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullDetail(project, number, found));
                     });
                 }
                 Some(Wish::ActOnPull(thread, call)) => {

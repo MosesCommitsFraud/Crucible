@@ -1234,6 +1234,68 @@ pub struct Pull {
     /// It cannot be merged before somebody resolves them.
     #[serde(default)]
     pub conflicts: bool,
+    /// The branch it comes from.
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub updated: Time,
+    #[serde(default)]
+    pub added: u64,
+    #[serde(default)]
+    pub removed: u64,
+    /// What the reviews come to, if the forge asks for any.
+    #[serde(default)]
+    pub review: Option<Reviewed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reviewed {
+    Approved,
+    /// Somebody wants changes first.
+    Refused,
+    /// Nobody has decided yet, but somebody must.
+    Needed,
+}
+
+/// What a pull request says beyond its line in a list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullDetail {
+    #[serde(default)]
+    pub body: String,
+    /// Those that failed first.
+    #[serde(default)]
+    pub checks: Vec<Check>,
+    /// Comments and reviews, the oldest first.
+    #[serde(default)]
+    pub remarks: Vec<Remark>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub name: String,
+    pub state: CheckState,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum CheckState {
+    Failed,
+    Pending,
+    Passed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remark {
+    pub author: String,
+    #[serde(default)]
+    pub at: Time,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub review: Option<Reviewed>,
 }
 
 /// How the commits of a pull request get into its base.

@@ -911,6 +911,19 @@ pub const SCENES: &[Scene] = &[
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
     }),
+    ("pulls", |app| {
+        overview(app);
+        pulls(app, None);
+    }),
+    ("pulls-detail", |app| {
+        overview(app);
+        pulls(app, Some(42));
+    }),
+    ("pulls-missing", |app| {
+        overview(app);
+        pulls(app, None);
+        app.pulls.known = Some(Err(Reason::NoForgeLogin.into()));
+    }),
     ("pull-next", pushed),
     ("pull-writing", |app| {
         pushed(app);
@@ -1120,7 +1133,73 @@ fn pull() -> Pull {
         base: "main".into(),
         head: "c0ffee".into(),
         conflicts: false,
+        branch: "fix/logger-flush".into(),
+        author: "ada".into(),
+        updated: NOW - 12 * MINUTE,
+        added: 48,
+        removed: 9,
+        review: None,
     }
+}
+
+/// The page of a project with its pull requests.
+fn pulls(app: &mut App, open: Option<u64>) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Pulls;
+    app.look_at_pulls();
+    let like = |number, title: &str, branch: &str| Pull {
+        number,
+        title: title.into(),
+        branch: branch.into(),
+        checks: Checks { passed: 5, ..Checks::default() },
+        ..pull()
+    };
+    let hours = |it: Time| NOW - it * 60 * MINUTE;
+    let all = vec![
+        pull(),
+        Pull {
+            review: Some(Reviewed::Approved),
+            updated: hours(3),
+            ..like(41, "Keep what was typed", "keep/typed")
+        },
+        Pull {
+            state: PullState::Draft,
+            checks: Checks { pending: 2, ..Checks::default() },
+            updated: hours(20),
+            ..like(39, "Read the records of Codex", "usage/codex")
+        },
+        Pull {
+            conflicts: true,
+            author: "bob".into(),
+            updated: hours(90),
+            ..like(31, "Fold long answers", "fold")
+        },
+    ];
+    app.hear(News::Pulls(project, false, Ok(all)));
+    let Some(number) = open else { return };
+    app.unfold_pull(number);
+    let check =
+        |name: &str, state| Check { name: name.into(), state, url: Some("https://example.org/1".into()) };
+    let remark = |author: &str, body: &str, hours_ago, review| Remark {
+        author: author.into(),
+        at: hours(hours_ago),
+        body: body.into(),
+        review,
+    };
+    let detail = PullDetail {
+        body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),
+        checks: vec![
+            check("Daemon and CLI (windows-latest)", CheckState::Failed),
+            check("Daemon and CLI (macos-latest)", CheckState::Passed),
+            check("Rules", CheckState::Passed),
+        ],
+        remarks: vec![
+            remark("bob", "Does this also hold if the disk is full?", 5, None),
+            remark("cleo", "", 2, Some(Reviewed::Approved)),
+        ],
+    };
+    app.hear(News::PullDetail(project, number, Ok(detail)));
 }
 
 fn outgoing(signed: bool) -> Outgoing {

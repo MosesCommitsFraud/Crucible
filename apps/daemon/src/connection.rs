@@ -325,6 +325,21 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
                 continue;
             }
+            Call::Pulls { project, ended } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.pulls(project, ended).await },
+                ));
+                continue;
+            }
+            Call::PullDetail { project, number } => {
+                let engine = engine.clone();
+                let look = async move { engine.pull_detail(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {

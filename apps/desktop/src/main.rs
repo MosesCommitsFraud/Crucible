@@ -34,6 +34,7 @@ mod picker;
 mod preparing;
 mod project;
 mod pull;
+mod pulls;
 mod reason;
 mod restore;
 mod rewind;

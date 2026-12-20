@@ -8,7 +8,8 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Overview,
-    Program, Pull, Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
+    Program, Pull, PullDetail, Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace,
+    WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,6 +100,17 @@ pub enum Call {
     /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
     Pull {
         thread: ThreadId,
+    },
+    /// The pull requests of a project's repository that wait, or with `ended` those that do not any more, the newest
+    /// first.
+    Pulls {
+        project: ProjectId,
+        #[serde(default)]
+        ended: bool,
+    },
+    PullDetail {
+        project: ProjectId,
+        number: u64,
     },
     /// Pushes the branch of the thread's folder and opens a pull request for it.
     OpenPull {
@@ -400,6 +412,11 @@ pub enum Reply {
         #[serde(default)]
         missing: bool,
     },
+    Pulls {
+        #[serde(default)]
+        pulls: Vec<Pull>,
+    },
+    PullDetail(PullDetail),
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
         #[serde(default)]
@@ -523,6 +540,9 @@ reasons! {
     Stopping Internal "the daemon is stopping",
     Merging Conflict "finish or abort the merge in this folder first",
     CreditsAgent Conflict "the message names an agent as an author",
+    NoForgeProgram NotFound "the GitHub CLI (gh) is not installed",
+    NoForgeLogin NotAllowed "sign in to GitHub with `gh auth login` first",
+    NoForge NotFound "this repository has no server on GitHub",
     NoServer Conflict "this repository has no server to push to",
     NoBranch Conflict "no branch is checked out",
     NoFile NotFound "this file does not exist",
@@ -613,6 +633,8 @@ mod tests {
             Call::Pull { thread },
             Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
             Call::ReadyPull { thread, number: 7 },
+            Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },

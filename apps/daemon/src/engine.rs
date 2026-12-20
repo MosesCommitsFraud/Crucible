@@ -448,6 +448,16 @@ impl Engine {
         Ok(seen(&place).await)
     }
 
+    pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+    }
+
+    pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
+    }
+
     /// Pushes first, because the forge can only show what it has.
     pub async fn open_pull(&self, thread: ThreadId, title: &str, body: &str, draft: bool) -> Answered {
         let title = title.trim();
@@ -1634,7 +1644,7 @@ async fn seen(place: &Place) -> Reply {
     use crate::forge::Seen;
     let seen = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { Seen::Unknown };
     match seen {
-        Seen::Pull(pull) => Reply::Pull { pull: Some(pull), missing: false },
+        Seen::Pull(pull) => Reply::Pull { pull: Some(*pull), missing: false },
         Seen::Missing => Reply::Pull { pull: None, missing: true },
         Seen::Unknown => Reply::Pull { pull: None, missing: false },
     }

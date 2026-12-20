@@ -8,7 +8,10 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use crucible_proto::{Checks, Merging, Pull, PullState, Time};
+use crucible_proto::{
+    Check, CheckState, Checks, Failure, FailureKind, Merging, Pull, PullDetail, PullState, Reason, Remark,
+    Reviewed, Time,
+};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -16,11 +19,15 @@ use tokio::process::Command;
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);
 const FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup,mergedAt,closedAt,\
-                      baseRefName,headRefOid,mergeable";
+                      baseRefName,headRefOid,mergeable,headRefName,author,updatedAt,additions,deletions,reviewDecision";
+/// More than anybody scrolls through. The rest is on the forge.
+const MOST: &str = "50";
+/// Nobody reads more than this of one text here, and it is sent to a window.
+const LONGEST: usize = 60_000;
 
 /// What is known about the pull request of a branch.
 pub enum Seen {
-    Pull(Pull),
+    Pull(Box<Pull>),
     /// The forge says there is none, so one can be opened.
     Missing,
     /// Without the program, without a sign-in, or with a server that is not this forge's.
@@ -33,12 +40,56 @@ pub async fn pull(folder: &Path) -> Seen {
     if !output.status.success() {
         return missing(&String::from_utf8_lossy(&output.stderr));
     }
-    serde_json::from_slice(&output.stdout).ok().and_then(|it| read(&it)).map_or(Seen::Unknown, Seen::Pull)
+    serde_json::from_slice(&output.stdout)
+        .ok()
+        .and_then(|it| read(&it))
+        .map_or(Seen::Unknown, |it| Seen::Pull(Box::new(it)))
 }
 
 /// The program speaks English whatever the system speaks.
 fn missing(said: &str) -> Seen {
     if said.contains("no pull requests found for branch") { Seen::Missing } else { Seen::Unknown }
+}
+
+/// Those of the repository of `folder` that wait, or that do not any more.
+pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
+    // Asking for both in one go would show only open ones where there are many.
+    let search = if ended { "is:closed sort:updated-desc" } else { "is:open sort:updated-desc" };
+    let all = ["pr", "list", "--state", "all", "--search", search, "--limit", MOST, "--json", FIELDS];
+    let said = ask(folder, &all).await?;
+    Ok(said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect())
+}
+
+pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    let fields = "body,statusCheckRollup,comments,reviews";
+    Ok(read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?))
+}
+
+async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
+    let failed = |said: String| Failure::new(FailureKind::Internal, said);
+    let output = match gh(folder, arguments, "").await {
+        Ok(output) => output,
+        Err(error) => {
+            let missing = error.downcast_ref::<std::io::Error>();
+            let missing = missing.is_some_and(|it| it.kind() == std::io::ErrorKind::NotFound);
+            return Err(if missing { Reason::NoForgeProgram.into() } else { failed(format!("{error:#}")) });
+        }
+    };
+    if !output.status.success() {
+        return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| failed(format!("gh: {error}")))
+}
+
+fn refusal(said: &str) -> Failure {
+    if said.contains("gh auth login") {
+        return Reason::NoForgeLogin.into();
+    }
+    let foreign = ["known GitHub host", "no git remotes found", "not a git repository"];
+    if foreign.iter().any(|it| said.contains(it)) {
+        return Reason::NoForge.into();
+    }
+    Failure::new(FailureKind::Internal, format!("gh: {}", said.trim()))
 }
 
 /// Opens one for `branch`, which is on the server already.
@@ -137,6 +188,54 @@ fn read(said: &Value) -> Option<Pull> {
         base: said["baseRefName"].as_str().unwrap_or_default().to_owned(),
         head: said["headRefOid"].as_str().unwrap_or_default().to_owned(),
         conflicts: said["mergeable"].as_str() == Some("CONFLICTING"),
+        branch: said["headRefName"].as_str().unwrap_or_default().to_owned(),
+        author: author(said),
+        updated: said["updatedAt"].as_str().and_then(instant).unwrap_or_default(),
+        added: said["additions"].as_u64().unwrap_or_default(),
+        removed: said["deletions"].as_u64().unwrap_or_default(),
+        review: said["reviewDecision"].as_str().and_then(reviewed),
+    })
+}
+
+fn author(said: &Value) -> String {
+    said["author"]["login"].as_str().unwrap_or_default().to_owned()
+}
+
+fn reviewed(said: &str) -> Option<Reviewed> {
+    match said {
+        "APPROVED" => Some(Reviewed::Approved),
+        "CHANGES_REQUESTED" => Some(Reviewed::Refused),
+        "REVIEW_REQUIRED" => Some(Reviewed::Needed),
+        _ => None,
+    }
+}
+
+fn read_detail(said: &Value) -> PullDetail {
+    let list = |name: &str| said[name].as_array().map_or(&[][..], Vec::as_slice);
+    let cut = |it: &Value| it.as_str().unwrap_or_default().chars().take(LONGEST).collect::<String>();
+    let mut checks: Vec<_> = list("statusCheckRollup").iter().filter_map(check).collect();
+    checks.sort_by_key(|it| it.state);
+    let comments = list("comments").iter().map(|it| (it, "createdAt"));
+    let reviews = list("reviews").iter().map(|it| (it, "submittedAt"));
+    let remarks = comments.chain(reviews).map(|(it, at)| Remark {
+        author: author(it),
+        at: it[at].as_str().and_then(instant).unwrap_or_default(),
+        body: cut(&it["body"]),
+        review: it["state"].as_str().and_then(reviewed),
+    });
+    // A review that only holds comments on lines says nothing here.
+    let mut remarks: Vec<_> =
+        remarks.filter(|it| !it.body.trim().is_empty() || it.review.is_some()).collect();
+    remarks.sort_by_key(|it| it.at);
+    PullDetail { body: cut(&said["body"]), checks, remarks }
+}
+
+fn check(said: &Value) -> Option<Check> {
+    let url = ["detailsUrl", "targetUrl"].into_iter().find_map(|it| said[it].as_str());
+    Some(Check {
+        name: ["name", "context"].into_iter().find_map(|it| said[it].as_str())?.to_owned(),
+        state: outcome(said),
+        url: url.filter(|it| it.starts_with("https://")).map(str::to_owned),
     })
 }
 
@@ -163,22 +262,30 @@ fn instant(said: &str) -> Option<Time> {
     Time::try_from(seconds * 1000).ok()
 }
 
-/// A check run says how it ended once it is done; a status of a commit says only its state.
 fn checks(all: &[Value]) -> Checks {
     let mut checks = Checks::default();
     for it in all {
-        let said = match it["conclusion"].as_str().filter(|it| !it.is_empty()) {
-            Some(conclusion) => conclusion,
-            None if it["status"].as_str().is_some_and(|it| it != "COMPLETED") => "PENDING",
-            None => it["state"].as_str().unwrap_or("PENDING"),
-        };
-        match said {
-            "SUCCESS" | "NEUTRAL" | "SKIPPED" => checks.passed += 1,
-            "PENDING" | "EXPECTED" | "QUEUED" | "IN_PROGRESS" => checks.pending += 1,
-            _ => checks.failed += 1,
+        match outcome(it) {
+            CheckState::Passed => checks.passed += 1,
+            CheckState::Pending => checks.pending += 1,
+            CheckState::Failed => checks.failed += 1,
         }
     }
     checks
+}
+
+/// A check run says how it ended once it is done; a status of a commit says only its state.
+fn outcome(check: &Value) -> CheckState {
+    let said = match check["conclusion"].as_str().filter(|it| !it.is_empty()) {
+        Some(conclusion) => conclusion,
+        None if check["status"].as_str().is_some_and(|it| it != "COMPLETED") => "PENDING",
+        None => check["state"].as_str().unwrap_or("PENDING"),
+    };
+    match said {
+        "SUCCESS" | "NEUTRAL" | "SKIPPED" => CheckState::Passed,
+        "PENDING" | "EXPECTED" | "QUEUED" | "IN_PROGRESS" => CheckState::Pending,
+        _ => CheckState::Failed,
+    }
 }
 
 #[cfg(test)]
@@ -215,6 +322,40 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_request_tells_its_checks_and_what_was_said_about_it() {
+        let by = |login: &str| json!({ "login": login });
+        let detail = read_detail(&json!({
+            "body": "Why",
+            "statusCheckRollup": [
+                { "name": "Rules", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://a.example/1" },
+                { "context": "deploy", "state": "PENDING", "targetUrl": "file:///etc/passwd" },
+                { "name": "Tests", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "" },
+            ],
+            "comments": [{ "author": by("ada"), "body": "Later", "createdAt": "1970-01-01T00:00:09Z" }],
+            "reviews": [
+                { "author": by("bob"), "body": "", "state": "APPROVED", "submittedAt": "1970-01-01T00:00:05Z" },
+                { "author": by("bob"), "body": "", "state": "COMMENTED", "submittedAt": "1970-01-01T00:00:06Z" },
+            ],
+        }));
+        assert_eq!(detail.body, "Why");
+        let checks: Vec<_> = detail.checks.iter().map(|it| (it.name.as_str(), it.url.as_deref())).collect();
+        assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
+        let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
+        assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn why_the_forge_does_not_answer_is_known() {
+        let why = |said: &str| refusal(said).reason;
+        let login = "To get started with GitHub CLI, please run:  gh auth login";
+        assert_eq!(why(login), Some(Reason::NoForgeLogin));
+        assert_eq!(why("no git remotes found"), Some(Reason::NoForge));
+        let foreign = "none of the git remotes configured for this repository point to a known GitHub host.";
+        assert_eq!(why(foreign), Some(Reason::NoForge));
+        assert_eq!(refusal("HTTP 502\n").message, "gh: HTTP 502");
+    }
+
+    #[test]
     fn only_a_branch_the_forge_knows_about_is_without_one() {
         let none = "no pull requests found for branch \"fix/logger\"";
         assert!(matches!(missing(none), Seen::Missing));
@@ -235,6 +376,10 @@ mod tests {
         let Seen::Pull(pull) = pull(here).await else { panic!("this branch has a pull request") };
         println!("{pull:?}");
         assert!(pull.url.contains(&format!("/pull/{}", pull.number)));
+        let all = pulls(here, false).await.unwrap();
+        assert!(all.iter().any(|it| it.number == pull.number), "{all:?}");
+        assert!(pulls(here, true).await.unwrap().iter().all(|it| it.ended.is_some()));
+        println!("{:?}", detail(here, pull.number).await.unwrap().checks);
     }
 
     #[test]

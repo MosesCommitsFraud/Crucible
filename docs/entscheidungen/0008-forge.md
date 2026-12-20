@@ -23,6 +23,16 @@ Stand 20.12.2026. Anlass: Ein Thread arbeitet meist auf einem Branch, und zu dem
 - In der Kopfzeile des Threads, rechts neben dem Titel, steht ein Zeichen für den Zustand (offen, Entwurf, gemergt, geschlossen) mit der Nummer. Daneben steht, wie die Checks des letzten Commits stehen: das Schlechteste von fehlgeschlagen, laufend und bestanden. Die Beschriftung für Screenreader nennt alle drei Zahlen.
 - Ein Klick öffnet den Pull Request im Browser. Der Titel steht im Hinweis.
 
+## Die Liste eines Projekts
+
+**Abgeleitet:**
+
+- Sie steht auf der Seite des Projekts neben Threads und Aktionen: offene oder abgeschlossene, die neuesten zuerst, höchstens 50. Ein Knopf in der Seitenleiste und die Befehlspalette führen dorthin.
+- Gefragt wird, wenn die Liste zu sehen ist, und auf Knopfdruck. Nichts fragt im Hintergrund.
+- Beschreibung, Checks und Kommentare kommen erst, wenn einer aufgeklappt wird.
+- Hier sagt Crucible, warum es nichts zeigen kann: kein `gh`, keine Anmeldung, kein Server bei GitHub.
+- Was dort steht, haben womöglich Fremde geschrieben. Aus dem Text öffnen sich nur Webseiten, und nur auf Klick.
+
 ## Erstellen und mergen
 
 **Entschieden** (Plan, 2 und 7.4): Kein Beitrag nennt einen Agenten als Autor. Ein Merge ist an den geprüften Commit gebunden.
@@ -51,4 +61,4 @@ Stand 20.12.2026. Anlass: Ein Thread arbeitet meist auf einem Branch, und zu dem
 
 ## Offen
 
-- Liste, Detail, Review und Checks mit Logs aus Abschnitt 7.4. Reviewer, Labels und Auto-Merge. Beiträge aus einem Fork. Issues aus Abschnitt 7.3.
+- Review, Dateien, Filter und Checks mit Logs aus Abschnitt 7.4. Reviewer, Labels und Auto-Merge. Beiträge aus einem Fork. Issues aus Abschnitt 7.3.

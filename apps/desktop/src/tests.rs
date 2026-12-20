@@ -371,11 +371,11 @@ fn a_permission_is_asked_for_and_answered() {
         let mods = |shift: bool| Mods { cmd: true, shift, ..Mods::default() };
         // How the last call of a tool ended says what the answer was.
         let ended = |window: &Window| {
-            let tools = window.rt.state.chat.items().iter().filter_map(|it| match &it.kind {
+            let mut tools = window.rt.state.chat.items().iter().filter_map(|it| match &it.kind {
                 ItemKind::Tool(it) => Some(it.state),
                 _ => None,
             });
-            tools.last()
+            tools.next_back()
         };
         window.send("ask make a third thing");
         window.until(|app| !app.state.requests.is_empty());

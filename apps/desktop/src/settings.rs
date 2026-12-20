@@ -1,5 +1,7 @@
 //! What the user can set about the window, and the page for it. Its navigation takes the sidebar's place.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use crucible_kit::{Look, Texts, icon_button, panel};
 use crucible_theme::{font, icons, size};
 use rune::{
@@ -28,6 +30,7 @@ const WIDE: f32 = 920.0;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Language,
     pub brightness: Brightness,
     pub theme: Choice,
     /// How large everything is, in percent.
@@ -49,6 +52,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             brightness: Brightness::System,
             theme: Choice::default(),
             size: 100,
@@ -64,6 +68,37 @@ impl Default for Settings {
     }
 }
 
+/// What the interface is written in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    /// The first language of the system that there are texts for, else English.
+    #[default]
+    System,
+    German,
+    English,
+}
+
+const LANGUAGES: [Language; 3] = [Language::System, Language::German, Language::English];
+
+/// The language the window was last drawn in, for what is said outside of it.
+static SPOKEN: AtomicU8 = AtomicU8::new(0);
+
+/// The texts for a notification or a button of the window's frame, where no window is at hand to ask.
+pub fn spoken(system: Option<&str>) -> &'static Texts {
+    LANGUAGES[usize::from(SPOKEN.load(Ordering::Relaxed)).min(2)].texts(system)
+}
+
+impl Language {
+    fn texts(self, system: Option<&str>) -> &'static Texts {
+        match self {
+            Self::System => Texts::of(system),
+            Self::German => Texts::of(Some("de")),
+            Self::English => Texts::of(None),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Brightness {
@@ -74,6 +109,12 @@ pub enum Brightness {
 }
 
 impl Settings {
+    /// The texts of the chosen language. `system` is the one the system asks for.
+    pub fn texts(&self, system: Option<&str>) -> &'static Texts {
+        SPOKEN.store(self.language as u8, Ordering::Relaxed);
+        self.language.texts(system)
+    }
+
     pub fn dark(&self, system: bool) -> bool {
         match self.brightness {
             Brightness::System => system,
@@ -252,6 +293,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let fixed = [
         (Page::Appearance, "looks/rows/brightness", texts.brightness),
         (Page::Appearance, "looks/rows/theme", texts.theme),
+        (Page::Appearance, "text/rows/language", texts.language),
         (Page::Appearance, "text/rows/size", texts.size),
         (Page::Appearance, "text/rows/chat-width", texts.chat_width),
         (Page::Appearance, "text/rows/ligatures", texts.ligatures),
@@ -467,6 +509,15 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             "text",
             Some(texts.writing_and_size),
             vec![
+                setting(
+                    look,
+                    "language",
+                    texts.language,
+                    None,
+                    &[texts.like_system, texts.german, texts.english],
+                    (Some(now.language as usize), Some(0)),
+                    |app, choice, _| app.settings.language = LANGUAGES[choice.min(2)],
+                ),
                 setting(
                     look,
                     "size",

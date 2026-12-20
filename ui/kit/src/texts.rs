@@ -447,6 +447,10 @@ texts! {
     ready: "Bereit", "Ready";
     brightness: "Hell oder dunkel", "Light or dark";
     like_system: "System", "System";
+    language: "Sprache", "Language";
+    // Each in its own language, so that it is found by whoever reads no other.
+    german: "Deutsch", "Deutsch";
+    english: "English", "English";
     light: "Hell", "Light";
     dark: "Dunkel", "Dark";
     theme: "Theme", "Theme";

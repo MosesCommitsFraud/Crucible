@@ -190,8 +190,20 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.as_file().set_permissions(fs::metadata(path)?.permissions())?;
     file.as_file().sync_all()?;
-    file.persist(path)?;
-    Ok(())
+    // Windows does not replace a file while another program reads it: Git, a scanner, an editor. They are done
+    // in a moment, so it is tried again for half a second.
+    let mut tries = if cfg!(windows) { 20 } else { 0 };
+    loop {
+        match file.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(failed) if tries > 0 && failed.error.kind() == ErrorKind::PermissionDenied => {
+                tries -= 1;
+                file = failed.file;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(failed) => return Err(failed.error.into()),
+        }
+    }
 }
 
 /// Those nearest first. Links are not followed, because they may lead in circles.
@@ -231,6 +243,26 @@ mod tests {
             Reply::File(Content::Text { text, version }) => (text, version),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_is_replaced_once_nobody_reads_it_any_more() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a");
+        fs::write(&path, "one").unwrap();
+        // As a program that reads it and lets nobody move it meanwhile.
+        const SHARE_READ: u32 = 1;
+        let read = fs::File::options().read(true).share_mode(SHARE_READ).open(&path).unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(read);
+        });
+        replace(&path, b"two").unwrap();
+        reader.join().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     }
 
     #[tokio::test]

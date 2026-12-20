@@ -924,6 +924,40 @@ fn the_foot_of_the_list_says_what_the_day_used_without_cutting_a_word() {
 }
 
 #[test]
+fn where_no_turn_names_a_price_the_usage_counts_tokens_until_cost_is_chosen() {
+    let unpriced = |app: &mut App| {
+        *app = scene("usage");
+        let (now, mut turns) = app.spending.known.clone().unwrap();
+        turns.iter_mut().for_each(|it| it.cost = None);
+        app.spending.known = Some((now, turns));
+    };
+    let mut window = Window::sized((1280.0, 2400.0), unpriced);
+    window.settle();
+    let texts = texts();
+    assert_eq!((window.rt.state.spending.measure, window.rt.state.measure()), (None, Measure::Tokens));
+    let total = |window: &Window| {
+        let elements = window.rt.elements();
+        let total = elements.iter().find(|it| !it.exiting && it.path.ends_with("/summary/sum/total"));
+        total.and_then(|it| it.text.clone()).unwrap()
+    };
+    assert!(total(&window).ends_with(texts.tokens_unit), "{}", total(&window));
+    // "Price unknown" stands beside the sum once and needs no second line that says so.
+    assert!(window.shows(texts.price_unknown));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/unpriced")));
+    // Who asks for the cost gets it, with what it leaves out.
+    let [x, y, width, height] = window.rect("measure", |it| it.path.ends_with("/controls/measure"));
+    window.press_at(x + width / 4.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.measure(), Measure::Cost);
+    assert_eq!(total(&window), texts.price_unknown);
+    assert!(window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/summary/sum/unpriced")));
+    // One turn with a price, and the cost is what the page counts by itself.
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage"));
+    window.settle();
+    assert_eq!(window.rt.state.measure(), Measure::Cost);
+}
+
+#[test]
 fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
     use crate::settings::Language;
     // The window takes the language of the system, so the test says which one it compares.
@@ -4134,8 +4168,14 @@ fn usage_is_split_by_what_caused_it() {
     assert_eq!((window.rt.state.spending.period, bars(&window)), (Period::Day, 24));
 
     pick(&mut window, "/controls/measure", 2.0, 1.0);
-    assert_eq!(window.rt.state.spending.measure, Measure::Tokens);
+    assert_eq!(window.rt.state.spending.measure, Some(Measure::Tokens));
     assert!(!window.shows(texts.cost_estimate));
+    // Tokens count every turn. What is left out belongs to the price beside them.
+    let noted = |window: &Window, part: &str| {
+        let ends = format!("/summary/{part}/unpriced");
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&ends))
+    };
+    assert!(noted(&window, "beside") && !noted(&window, "sum"));
 
     // A thread that used something leads to itself.
     pick(&mut window, "/controls/period", 4.0, 3.0);

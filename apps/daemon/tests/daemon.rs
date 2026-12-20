@@ -951,7 +951,7 @@ async fn work_is_committed_at_rest_and_pushed() {
 }
 
 #[tokio::test]
-async fn a_look_at_a_repository_keeps_nothing_else_waiting() {
+async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");
     std::fs::create_dir(&root).unwrap();
@@ -959,11 +959,20 @@ async fn a_look_at_a_repository_keeps_nothing_else_waiting() {
     git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
-    on_a_branch(&mut app, &root).await;
+    let tree = on_a_branch(&mut app, &root).await;
     let thread = app.thread;
-    // Its folder is made for the first turn.
+    // Its folder is made for the first turn. How the turn left it is kept after that, and nothing here is to
+    // wait for that.
     app.send("say done").await;
     app.turn(TurnState::Finished).await;
+    let turn = app.conversation().await.turns.last().unwrap().id;
+    let name = format!("refs/crucible/{thread}/{turn}/end");
+    soon(async {
+        while git(&root, &["for-each-ref", &name]).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
 
     // Git asks this program what has changed. It answers when the test says so, and gives up by itself, so that
     // nothing is left running if the test fails.
@@ -992,6 +1001,34 @@ async fn a_look_at_a_repository_keeps_nothing_else_waiting() {
     };
     let (outgoing, ()) = tokio::join!(soon(app.client.call(Call::Outgoing { thread })), meanwhile);
     assert!(matches!(outgoing, Ok(Reply::Outgoing { .. })), "{outgoing:?}");
+
+    // What puts files back waits until nobody looks at the folder any more.
+    for file in [&asked, &go] {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::write(tree.join("mine"), "").unwrap();
+    let discarding = async {
+        let waits = async {
+            while !asked.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        soon(waits).await;
+        // Only the look that is at it already is held up.
+        git(&root, &["config", "--unset", "core.fsmonitor"]);
+        let call = Call::Discard { thread, since: None, paths: vec!["mine".into()], section: None };
+        let discarding = app.client.call(call);
+        tokio::pin!(discarding);
+        // Long enough to do it, were it not waiting.
+        let early = tokio::time::timeout(Duration::from_secs(2), &mut discarding).await;
+        std::fs::write(&go, "").unwrap();
+        assert!(early.is_err(), "{early:?}");
+        soon(discarding).await
+    };
+    let (outgoing, discarded) = tokio::join!(soon(app.client.call(Call::Outgoing { thread })), discarding);
+    assert!(matches!(outgoing, Ok(Reply::Outgoing { .. })), "{outgoing:?}");
+    assert!(matches!(discarded, Ok(Reply::Restored { .. })), "{discarded:?}");
+    assert!(!tree.join("mine").exists());
     daemon.stop().await;
 }
 

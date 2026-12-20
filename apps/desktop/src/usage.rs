@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use crucible_kit::{Look, Texts, icon_button, meter};
-use crucible_proto::{Failure, ProjectId, Spent, SpentTurn, ThreadId, Time};
+use crucible_proto::{Failure, Limit, ProjectId, Spent, SpentTurn, ThreadId, Time};
 use crucible_theme::{font, icons};
 use rune::{Cursor, El, Tx, col, el, row, spacer, text};
 use rune_kit::SegmentedControl;
@@ -355,12 +355,18 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     if let Some(failure) = &spending.failed {
         return vec![controls, group(look, "failed", None, vec![note("why", reason::said(failure, texts))])];
     }
-    let Some((now, turns)) = &spending.known else {
+    let Some((now, all)) = &spending.known else {
         return vec![controls, group(look, "waiting", None, vec![note("why", texts.usage_asking.into())])];
     };
-    let turns = within(turns, *now, spending.period);
+    let turns = within(all, *now, spending.period);
+    // The limits are about now, whatever time the page looks at.
+    let limits = group(look, "limits", Some(texts.limits), limits(app, all, *now, look));
     if turns.is_empty() {
-        return vec![controls, group(look, "nothing", None, vec![note("why", texts.usage_none.into())])];
+        return vec![
+            controls,
+            group(look, "nothing", None, vec![note("why", texts.usage_none.into())]),
+            limits,
+        ];
     }
     let total = Sum::of(turns.iter().copied());
     vec![
@@ -373,13 +379,118 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         ),
         group(look, "parts", Some(texts.usage_parts), parts(&total, look)),
         group(look, "causes", Some(texts.usage_causes), causes(app, &turns, &total, look, room)),
-        group(
-            look,
-            "limits",
-            Some(texts.limits),
-            vec![line(look, texts.limits_unknown, Some(texts.limits_detail))],
-        ),
+        limits,
     ]
+}
+
+/// What each subscription reported last about its limits. Where none did, the page says so and guesses nothing.
+fn limits(app: &App, turns: &[SpentTurn], now: Time, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    let mut last: Vec<(&str, &SpentTurn)> = Vec::new();
+    for turn in turns.iter().filter(|it| !it.limits.is_empty()) {
+        let Some(account) = app.state.threads.get(&turn.thread).map(|it| it.account.as_str()) else {
+            continue;
+        };
+        match last.iter_mut().find(|it| it.0 == account) {
+            Some(it) if it.1.at <= turn.at => it.1 = turn,
+            Some(_) => {}
+            None => last.push((account, turn)),
+        }
+    }
+    if last.is_empty() {
+        return vec![line(look, texts.limits_unknown, Some(texts.limits_detail))];
+    }
+    let mut rows = Vec::new();
+    for (account, turn) in last {
+        let name = app.accounts.iter().find(|it| it.id == account).map_or(account, |it| it.name.as_str());
+        rows.push(line(look, name, None).key(format!("account-{account}")));
+        rows.extend(
+            turn.limits.iter().map(|it| window(it, now, look).key(format!("{account}-{}", it.window))),
+        );
+    }
+    rows
+}
+
+/// How long a window lasts, where its name says so.
+fn length(window: &str) -> Option<Time> {
+    const HOUR: Time = 60 * 60 * 1000;
+    match window {
+        "five_hour" => Some(5 * HOUR),
+        _ if window.starts_with("seven_day") => Some(7 * 24 * HOUR),
+        _ => None,
+    }
+}
+
+/// Whether what was used so far, kept up, uses the window up before it starts over.
+fn too_fast(limit: &Limit, now: Time) -> bool {
+    let (Some(used), Some(resets), Some(length)) = (limit.used, limit.resets, length(&limit.window)) else {
+        return false;
+    };
+    let gone = length.saturating_sub(resets.saturating_sub(now));
+    // Right after it began, a few requests say nothing about the pace.
+    gone > length / 10 && used * length as f64 / gone as f64 > 1.0
+}
+
+fn from_now(time: Time, texts: &Texts) -> String {
+    let minutes = time.div_ceil(60_000).max(1) as usize;
+    if minutes < 60 {
+        (texts.in_minutes)(minutes)
+    } else if minutes < 2880 {
+        (texts.in_hours)((minutes + 30) / 60)
+    } else {
+        (texts.in_days)((minutes + 720) / 1440)
+    }
+}
+
+/// One window of a subscription: how much of it is used, and when it starts over.
+fn window(limit: &Limit, now: Time, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let name = match limit.window.as_str() {
+        "five_hour" => texts.limit_five_hours.to_owned(),
+        "seven_day" => texts.limit_week.to_owned(),
+        other => match other.strip_prefix("seven_day_") {
+            Some(model) => {
+                let mut letters = model.chars();
+                let model: String =
+                    letters.next().map(|it| it.to_uppercase().chain(letters).collect()).unwrap_or_default();
+                texts.limit_week_of.replace("{}", &model)
+            }
+            None => other.to_owned(),
+        },
+    };
+    // What was reported before it started over says nothing about now.
+    let over = limit.resets.is_some_and(|it| it <= now);
+    let fast = !over && !limit.reached && too_fast(limit, now);
+    let again = limit
+        .resets
+        .filter(|_| !over)
+        .map(|it| texts.limit_starts_over.replace("{}", &from_now(it - now, texts)));
+    let detail = if over {
+        Some(texts.limit_old.to_owned())
+    } else {
+        let first = (limit.reached).then_some(texts.limit_used_up.to_owned());
+        let said: Vec<String> =
+            first.into_iter().chain(again).chain(fast.then(|| texts.limit_pace.to_owned())).collect();
+        (!said.is_empty()).then(|| said.join(". "))
+    };
+    let color = if limit.reached {
+        theme.error
+    } else if limit.warned || fast {
+        theme.attention
+    } else {
+        theme.accent
+    };
+    let used = limit.used.filter(|_| !over);
+    let value = used.map(|used| {
+        let percent = format!("{} %", (used * 100.0).round());
+        col()
+            .key("value")
+            .gap(4.0)
+            .items_end()
+            .child(text(percent).key("percent").font(font::UI_MEDIUM).color(theme.text))
+            .child(el().key("share").w(96.0).child(meter(look, (used as f32).clamp(0.0, 1.0), color)))
+    });
+    line(look, &name, detail.as_deref()).children(value)
 }
 
 /// The one number, and what it counts.
@@ -671,7 +782,46 @@ mod tests {
     use super::*;
 
     fn turn(thread: ThreadId, at: Time, tokens: u64, cost: Option<f64>) -> SpentTurn {
-        SpentTurn { using: None, thread, at, input: tokens, output: 0, cache_read: 0, cache_write: 0, cost }
+        let limits = Vec::new();
+        SpentTurn {
+            using: None,
+            thread,
+            at,
+            input: tokens,
+            output: 0,
+            cache_read: 0,
+            cache_write: 0,
+            cost,
+            limits,
+        }
+    }
+
+    #[test]
+    fn a_window_used_faster_than_it_lasts_is_said_to_run_out_and_nothing_is_guessed() {
+        const HOUR: Time = 60 * 60 * 1000;
+        let limit = |window: &str, used: Option<f64>, resets: Option<Time>| Limit {
+            window: window.into(),
+            used,
+            resets,
+            warned: false,
+            reached: false,
+        };
+        let now = 100 * HOUR;
+        // Half of five hours is gone and 60 % is used: that is too fast. 40 % is not.
+        assert!(too_fast(&limit("five_hour", Some(0.6), Some(now + 5 * HOUR / 2)), now));
+        assert!(!too_fast(&limit("five_hour", Some(0.4), Some(now + 5 * HOUR / 2)), now));
+        // Right after it began, a few requests say nothing about the pace.
+        assert!(!too_fast(&limit("five_hour", Some(0.05), Some(now + 5 * HOUR - 60_000)), now));
+        // Without the part used, the time it starts over or a known length, no pace is made up.
+        assert!(!too_fast(&limit("five_hour", None, Some(now + HOUR)), now));
+        assert!(!too_fast(&limit("five_hour", Some(0.9), None), now));
+        assert!(!too_fast(&limit("monthly", Some(0.9), Some(now + HOUR)), now));
+        assert!(too_fast(&limit("seven_day_opus", Some(0.9), Some(now + 3 * 24 * HOUR)), now));
+
+        assert_eq!(from_now(30_000, &GERMAN), "in 1 Minute");
+        assert_eq!(from_now(45 * 60_000, &ENGLISH), "in 45 minutes");
+        assert_eq!(from_now(150 * 60_000, &ENGLISH), "in 3 hours");
+        assert_eq!(from_now(3 * 24 * HOUR, &GERMAN), "in 3 Tagen");
     }
 
     #[test]

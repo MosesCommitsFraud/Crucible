@@ -925,6 +925,7 @@ fn the_foot_of_the_list_says_what_the_day_used_without_cutting_a_word() {
                         cache_write: 900_000,
                         cost: None,
                         using: None,
+                        limits: Vec::new(),
                     };
                     app.hear(News::Spent(Ok(Spent { turns: vec![turn] })));
                 }
@@ -4649,4 +4650,24 @@ fn what_is_pressed_is_large_enough_to_hit() {
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn the_usage_shows_the_limits_a_subscription_reported_last() {
+    let mut window = Window::new(|app| *app = scene("usage"));
+    window.settle();
+    let texts = texts();
+    assert!(window.shows(texts.limit_five_hours) && window.shows("84 %") && window.shows(texts.limit_pace));
+    assert!(window.shows(&texts.limit_week_of.replace("{}", "Opus")));
+    assert!(!window.shows(texts.limits_unknown));
+    // Long after, the windows have started over, and what was reported then is not shown as now.
+    window.rt.update(|app, _| app.spending.known.as_mut().unwrap().0 += 4 * 24 * 60 * 60 * 1000);
+    window.settle();
+    assert!(window.shows(texts.limit_old) && !window.shows("84 %"));
+    // Where no agent reported any, the page says so.
+    window
+        .rt
+        .update(|app, _| app.spending.known.as_mut().unwrap().1.iter_mut().for_each(|it| it.limits.clear()));
+    window.settle();
+    assert!(window.shows(texts.limits_unknown) && !window.shows(texts.limit_five_hours));
 }

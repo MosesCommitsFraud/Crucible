@@ -396,3 +396,41 @@ fn skills_are_told_from_commands_for_the_terminal() {
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);
 }
+
+#[test]
+fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
+    let mut run = Run::new();
+    // Nothing reported: nothing is made up.
+    assert!(ended(&run.result(json!({}))).1.limits.is_empty());
+
+    run.0.send("m2", &"again".into());
+    let event = |info: Value| json!({ "type": "rate_limit_event", "rate_limit_info": info, "uuid": "r" });
+    run.read(event(json!({
+        "status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.82, "resetsAt": 1_800_000_000,
+        // Every window it knows, under some name of its own.
+        "windows": { "seven_day": { "status": "allowed", "utilization": 0.31, "resetsAt": 1_800_400_000 } },
+    })));
+    // Later the five hours are used up and say nothing new about when they start over.
+    run.read(event(json!({ "status": "rejected", "rateLimitType": "five_hour", "utilization": 1.0 })));
+    run.read(event(json!({ "status": "allowed", "rateLimitType": "overage" })));
+    let limits = ended(&run.result(json!({}))).1.limits.clone();
+    let five = Limit {
+        window: "five_hour".into(),
+        used: Some(1.0),
+        resets: Some(1_800_000_000_000),
+        warned: false,
+        reached: true,
+    };
+    let week = Limit {
+        window: "seven_day".into(),
+        used: Some(0.31),
+        resets: Some(1_800_400_000_000),
+        warned: false,
+        reached: false,
+    };
+    assert_eq!(limits, [five, week]);
+
+    // The next turn knows them still, until they are reported anew.
+    run.0.send("m3", &"again".into());
+    assert_eq!(ended(&run.result(json!({}))).1.limits.len(), 2);
+}

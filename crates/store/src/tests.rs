@@ -238,7 +238,16 @@ fn what_was_used_is_known_for_each_turn() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
-    let usage = Usage { input: 30, output: 4, cache_read: 200, cost: Some(0.25), ..Usage::default() };
+    let five =
+        Limit { window: "five_hour".into(), used: Some(0.5), resets: Some(9), warned: false, reached: false };
+    let usage = Usage {
+        input: 30,
+        output: 4,
+        cache_read: 200,
+        cost: Some(0.25),
+        limits: vec![five],
+        ..Usage::default()
+    };
     world.send("one");
     world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage.clone()) });
     // One that does not say it counts for nothing.

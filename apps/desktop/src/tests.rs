@@ -3471,6 +3471,38 @@ fn usage_is_split_by_what_caused_it() {
 }
 
 #[test]
+fn a_project_gone_to_from_its_usage_is_in_sight_in_the_rail() {
+    let mut window = Window::sized((1280.0, 620.0), |app| {
+        *app = scene("usage");
+        // Many projects, and those that used something stand last, below what the rail shows.
+        let known: Vec<ProjectId> = overview::projects(app).iter().map(|it| it.id).collect();
+        let one = app.state.projects[&known[0]].clone();
+        let mut order = Vec::new();
+        for number in 0..24 {
+            let id = ProjectId::new();
+            let name = format!("project {number}");
+            app.state.projects.insert(id, crucible_proto::Project { id, name, ..one.clone() });
+            order.push(id);
+        }
+        order.extend(known);
+        app.list.projects = order;
+        app.spending.cause = Cause::Project;
+    });
+    window.settle();
+    window.rt.update(|_, tx| tx.scroll_into_view("cause-0"));
+    window.settle();
+    window.click("/causes/rows/cause-0");
+    window.settle();
+    let chosen = window.rt.state.place().expect("the row led to its project");
+    let place = overview::projects(&window.rt.state).iter().position(|it| it.id == chosen);
+    assert!(place.is_some_and(|it| it >= 24), "{place:?}");
+    let room = window.rect("projects", |it| it.path.ends_with("/rail/projects"));
+    let tile = window
+        .rect("tile", |it| it.path.contains("/rail/projects/") && it.path.ends_with(&chosen.to_string()));
+    assert!(tile[1] >= room[1] && tile[1] + tile[3] <= room[1] + room[3], "{tile:?} in {room:?}");
+}
+
+#[test]
 fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
     let mut window = Window::sized((1280.0, 2400.0), |app| {
         *app = scene("usage");

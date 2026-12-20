@@ -4701,3 +4701,31 @@ fn what_is_pressed_is_large_enough_to_hit() {
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+#[test]
+fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("pull-request"));
+    window.frame();
+    let pull =
+        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/header/pull"));
+    let label = pull(&window).and_then(|it| it.label).expect("the pull request is beside the title");
+    let said =
+        format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
+    assert!(label.ends_with(&said), "{label}");
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/header/pull/checks")));
+    // What is said about another thread, and what was said once another one is open, is not shown.
+    let open = window.rt.state.open.unwrap();
+    let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();
+    let merged = window.rt.state.pull.clone().map(|(_, it)| Pull { state: PullState::Merged, ..it });
+    window.rt.update(|app, _| app.pulled(other, merged.clone()));
+    window.frame();
+    assert!(pull(&window).and_then(|it| it.label).is_some_and(|it| it.contains(texts.pull_open)));
+    window.rt.update(|app, _| app.open(other));
+    window.frame();
+    assert!(pull(&window).is_none());
+    // Without one there is nothing.
+    window.rt.update(|app, _| app.pulled(other, None));
+    window.frame();
+    assert!(pull(&window).is_none());
+}

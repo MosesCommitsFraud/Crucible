@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository,
-    Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
+    FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Pull,
+    Repository, Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,6 +94,10 @@ pub enum Call {
     },
     /// What of a thread's folder is not committed or not on the server yet. Asks no server.
     Outgoing {
+        thread: ThreadId,
+    },
+    /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
+    Pull {
         thread: ThreadId,
     },
     /// Commits everything in the thread's folder that is not ignored, with the user as the only author. Refused
@@ -351,6 +355,11 @@ pub enum Reply {
         #[serde(default)]
         outgoing: Option<Outgoing>,
     },
+    /// `None` without one, without the forge's program or without a sign-in there.
+    Pull {
+        #[serde(default)]
+        pull: Option<Pull>,
+    },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
         #[serde(default)]
@@ -559,6 +568,7 @@ mod tests {
                 section: Some(Section::default()),
             },
             Call::Outgoing { thread },
+            Call::Pull { thread },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },

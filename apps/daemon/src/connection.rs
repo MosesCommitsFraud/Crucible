@@ -277,6 +277,11 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.outgoing(thread).await }));
                 continue;
             }
+            Call::Pull { thread } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {

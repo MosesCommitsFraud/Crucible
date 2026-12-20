@@ -45,6 +45,10 @@ impl App {
         {
             leaving.busy = false;
         }
+        // A push may have opened its pull request or run its checks again.
+        if result.is_ok() {
+            self.look_at_pull();
+        }
         match result {
             Ok(found) => self.outgoing(thread, found),
             Err(problem) => self.problem = Some(problem),

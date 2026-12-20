@@ -118,6 +118,7 @@ texts! {
     snooze_week: "Eine Woche zurückstellen", "Snooze for a week";
     bring_back: "Zurückholen", "Bring back";
     settle: "Als erledigt ablegen", "Mark as done";
+    settle_read: "Gelesenes erledigen", "Settle what is read";
     archive: "Archivieren", "Archive";
     marked: "markiert", "selected";
     unmark: "Auswahl aufheben", "Clear the selection";

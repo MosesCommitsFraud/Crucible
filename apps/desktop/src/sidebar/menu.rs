@@ -199,13 +199,25 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.distrust(id);
         })
     });
+    // Clears the list of what is done with, in one go. The notice at its foot takes it back.
+    let read = app.read_of(id);
+    let settle = (!read.is_empty()).then(|| {
+        let name = format!("{} ({})", texts.settle_read, read.len());
+        MenuItem::new(name).key("settle-read").on_select(move |app: &mut App| {
+            app.list.project_menu = None;
+            app.settle_all(app.read_of(id));
+        })
+    });
     let menu = context_menu("project-menu", el(), Some(at))
         .label(texts.more)
         .on_close(|app: &mut App| app.list.project_menu = None)
         .item(MenuItem::new(texts.new_thread).key("new").on_select(move |app: &mut App| {
             app.list.project_menu = None;
             app.new_thread(Some(id));
-        }))
+        }));
+    let menu = settle
+        .into_iter()
+        .fold(menu, |menu, it| menu.item(it))
         .item(MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {
             app.list.project_menu = None;
             let _ = tx.open_path(&root);

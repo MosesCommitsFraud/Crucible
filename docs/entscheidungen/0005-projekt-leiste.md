@@ -40,6 +40,7 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Wird der offene Thread erledigt, öffnet sich der nächste der Liste, sonst der davor, sonst ein neuer Thread des Projekts.
 - Am Fuß der Liste steht danach „Erledigt“ mit „Rückgängig“. Das holt alle zurück, die zusammen erledigt wurden, und öffnet den, der offen war.
 - Strg+Umschalt+S, unter macOS ⌘⇧S, erledigt den offenen Thread. Das Kürzel lässt sich ändern.
+- Das Menü eines Projekts bietet „Gelesenes erledigen“ mit der Zahl dahinter. Es nimmt alle Threads des Projekts, die gelesen sind und ruhen. Angeheftetes, Ungelesenes, Fehlgeschlagenes und alles, was arbeitet oder wartet, bleibt. „Rückgängig“ holt sie zusammen zurück. Gibt es keinen solchen Thread, fehlt der Eintrag.
 - Zurückgestelltes, Erledigtes und Archiviertes zeigt aufgeklappt die zehn neuesten, den Rest auf Wunsch.
 - Selbsttätiges Erledigen nach Tagen oder nach einem gemergten Pull Request bleibt ein eigener Schritt.
 

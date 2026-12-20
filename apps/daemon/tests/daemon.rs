@@ -253,6 +253,131 @@ async fn a_stop_and_a_crash_end_only_their_own_turn() {
 }
 
 #[tokio::test]
+async fn eight_threads_work_at_once_and_stopping_one_leaves_the_others() {
+    const THREADS: usize = 8;
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let words = |of: usize| (0..40).map(|at| format!("t{of}w{at}")).collect::<Vec<_>>().join(" ");
+    let mut apps = Vec::new();
+    for of in 0..THREADS {
+        let app = App::open(&profile).await;
+        // Each asks first, so that all eight turns are open at the same moment, whatever the machine is busy with.
+        app.send(&format!("ask make {of}\nslowly {}", words(of))).await;
+        apps.push(app);
+    }
+    let state = |thread: ThreadId, wanted: TurnState| {
+        move |update: &Update| match update {
+            Update::Event { event: Event::Turn(turn), .. } if turn.thread == thread => {
+                (turn.state == wanted).then_some(())
+            }
+            _ => None,
+        }
+    };
+    for app in &mut apps {
+        app.until(state(app.thread, TurnState::Waiting)).await;
+    }
+    // Someone who looks now sees eight turns that wait, each with its own question.
+    let (client, mut updates) = Client::start(&profile, "looks");
+    let overview = soon(async {
+        loop {
+            if let Some(Update::Snapshot { overview, .. }) = updates.recv().await {
+                return overview;
+            }
+        }
+    })
+    .await;
+    let waiting = overview.turns.iter().filter(|it| it.state == TurnState::Waiting).count();
+    assert_eq!((waiting, overview.requests.len()), (THREADS, THREADS));
+
+    // One is stopped, the others are allowed to go on, and they all write at once.
+    let stopped = apps[0].thread;
+    soon(client.run(Command::Stop { thread: stopped })).await.unwrap();
+    for request in overview.requests.iter().filter(|it| it.thread != stopped) {
+        let answer = Command::Answer { thread: request.thread, request: request.id, answer: Answer::Allow };
+        soon(client.run(answer)).await.unwrap();
+    }
+    for (of, app) in apps.iter_mut().enumerate() {
+        let ends = if of == 0 { TurnState::Stopped } else { TurnState::Finished };
+        app.until(state(app.thread, ends)).await;
+        let conversation = app.conversation().await;
+        assert_eq!(conversation.turns[0].state, ends, "thread {of}");
+        let said: Vec<_> = conversation
+            .items
+            .iter()
+            .filter_map(|it| match &it.kind {
+                ItemKind::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        // Nobody's words end up with someone else, and none are lost on the way.
+        if of == 0 {
+            assert!(said.is_empty(), "thread {of}: {said:?}");
+        } else {
+            assert_eq!(said, [words(of).as_str()], "thread {of}");
+        }
+    }
+    daemon.stop().await;
+}
+
+/// Fills the data folder named in `CRUCIBLE_FILL` with a project of ten threads that have talked, so that the
+/// app can be measured with them by hand (`docs/messungen.md`). `CRUCIBLE_FILL_ROOT` names the project's folder.
+#[tokio::test]
+#[ignore = "fills a data folder for a measurement by hand"]
+async fn fill_a_data_folder_with_ten_threads() {
+    let (Ok(data), Ok(root)) = (std::env::var("CRUCIBLE_FILL"), std::env::var("CRUCIBLE_FILL_ROOT")) else {
+        panic!("name the data folder in CRUCIBLE_FILL and the project's folder in CRUCIBLE_FILL_ROOT");
+    };
+    let profile = Profile::new(data);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let add = Command::AddProject { id: project, name: "measured".into(), root: root.clone() };
+    soon(app.client.run(add)).await.unwrap();
+    soon(app.client.run(Command::TrustProject { project, trusted: true })).await.unwrap();
+    let said = "say The writer kept its lines in a buffer and dropped them when the program ended. \
+                It now flushes on drop, and a test reads the last line back from the file.";
+    for of in 0..10 {
+        app.thread = ThreadId::new();
+        let Command::CreateThread { account, model, effort, mode, .. } = create(app.thread) else {
+            unreachable!()
+        };
+        let create = Command::CreateThread {
+            id: app.thread,
+            project: Some(project),
+            account,
+            workdir: root.clone(),
+            branch: None,
+            base: None,
+            origin: None,
+            model,
+            effort,
+            mode,
+        };
+        soon(app.client.run(create)).await.unwrap();
+        // Three turns each, with thoughts, tools and answers: about what a short piece of work leaves behind.
+        for turn in 0..3 {
+            let steps = [
+                format!("think about part {turn} of task {of}"),
+                "tool cargo test".into(),
+                said.to_owned(),
+                "tool git status".into(),
+                said.to_owned(),
+            ];
+            app.send(&steps.join("\n")).await;
+            let thread = app.thread;
+            app.until(|update| match update {
+                Update::Event { event: Event::Turn(turn), .. } if turn.thread == thread => {
+                    (turn.state == TurnState::Finished).then_some(())
+                }
+                _ => None,
+            })
+            .await;
+        }
+    }
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn only_one_daemon_runs_per_profile() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

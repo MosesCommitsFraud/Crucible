@@ -102,7 +102,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .child(header(app, &look, lights, buttons, column, &mut layer))
         .child(if column {
             let body = body.grow(1.0).min_w(0.0).h_full();
-            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info::column(app, &look))
+            let info = info::column(app, &look, &mut layer);
+            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
         } else {
             body
         });
@@ -169,7 +170,7 @@ fn beside(app: &App, look: &Look, chat: El, room: f32, buttons: f32, layer: &mut
 /// How wide the chat gets on a card this wide.
 fn width(app: &App, room: f32, column: bool) -> f32 {
     if column {
-        room - size::INFO
+        room - size::INFO - size::INFO_GAP
     } else if app.reviewing && app.open.is_some() && room >= 2.0 * size::PANE_MIN {
         (room - app.workspace).clamp(size::PANE_MIN, room - size::PANE_MIN)
     } else {

@@ -7,6 +7,7 @@ use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::TextArea;
 
 use crate::app::App;
+use crate::tabs::Tab;
 
 const FIELD: &str = "commit-message";
 
@@ -82,7 +83,17 @@ impl App {
         }
     }
 
-    fn push(&mut self) {
+    /// Shows the changes with the field for the message below them.
+    pub fn start_commit(&mut self, tx: &mut Tx) {
+        self.info = false;
+        if !self.reviewing {
+            self.toggle_review();
+        }
+        self.turn_to(Tab::Changes);
+        self.write_message(tx);
+    }
+
+    pub fn push(&mut self) {
         if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
             && !leaving.busy
         {
@@ -92,7 +103,7 @@ impl App {
     }
 
     /// Nothing half done is committed.
-    fn can_commit(&self) -> bool {
+    pub fn can_commit(&self) -> bool {
         let rests = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
         rests && self.leaving.as_ref().is_some_and(|it| !it.busy)
     }

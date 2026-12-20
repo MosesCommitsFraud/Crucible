@@ -6,6 +6,7 @@ use crucible_files::{Access, Change, Quote, browser};
 use crucible_kit::{Link, Look, Place};
 use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::attach::is_image;
@@ -44,8 +45,31 @@ const FILES: Access<App> = Access {
 /// Another program for files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Editor {
-    pub name: &'static str,
-    path: PathBuf,
+    pub kind: EditorKind,
+    pub path: PathBuf,
+}
+
+/// The editors that are looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorKind {
+    Code,
+    Cursor,
+    Zed,
+    Sublime,
+    Xcode,
+}
+
+impl EditorKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Code => "Visual Studio Code",
+            Self::Cursor => "Cursor",
+            Self::Zed => "Zed",
+            Self::Sublime => "Sublime Text",
+            Self::Xcode => "Xcode",
+        }
+    }
 }
 
 impl App {
@@ -202,6 +226,22 @@ impl App {
         Some(Path::new(&self.thread()?.workdir).join(self.files.opened()?))
     }
 
+    /// The editor the user took last, or else the first that is installed.
+    pub fn editor(&self) -> Option<&Editor> {
+        let wanted = self.settings.editor;
+        self.editors.iter().find(|it| Some(it.kind) == wanted).or(self.editors.first())
+    }
+
+    /// Opens the thread's folder in an editor, or without one as the system shows folders.
+    pub fn open_folder(&mut self, editor: Option<EditorKind>, tx: &mut Tx) {
+        let Some(folder) = self.thread().map(|it| PathBuf::from(&it.workdir)) else { return };
+        let _ = match self.editors.iter().find(|it| Some(it.kind) == editor) {
+            Some(it) => tx.open_paths_with(&it.path, [folder]),
+            None => tx.open_path(folder),
+        };
+        self.settings.editor = editor.or(self.settings.editor);
+    }
+
     fn open_with(&mut self, editor: Option<usize>, tx: &mut Tx) {
         let Some(path) = self.opened_file() else { return };
         let _ = match editor.and_then(|it| self.editors.get(it)) {
@@ -212,26 +252,26 @@ impl App {
 }
 
 pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let editors: Vec<_> = app.editors.iter().map(|it| it.name).collect();
+    let editors: Vec<_> = app.editors.iter().map(|it| it.kind.name()).collect();
     browser(app, look, FILES, app.workspace, &editors, layer)
 }
 
 /// The editors that are installed, where their installers put them.
 pub fn editors() -> Vec<Editor> {
     let home = std::env::home_dir().unwrap_or_default();
-    let known = |name, places: &[PathBuf]| {
-        places.iter().find(|it| it.exists()).map(|path| Editor { name, path: path.clone() })
+    let known = |kind, places: &[PathBuf]| {
+        places.iter().find(|it| it.exists()).map(|path| Editor { kind, path: path.clone() })
     };
-    EDITORS.iter().filter_map(|(name, file)| known(name, &places(file, &home))).collect()
+    EDITORS.iter().filter_map(|(kind, file)| known(*kind, &places(file, &home))).collect()
 }
 
 #[cfg(target_os = "macos")]
-const EDITORS: &[(&str, &str)] = &[
-    ("Visual Studio Code", "Visual Studio Code.app"),
-    ("Cursor", "Cursor.app"),
-    ("Zed", "Zed.app"),
-    ("Sublime Text", "Sublime Text.app"),
-    ("Xcode", "Xcode.app"),
+const EDITORS: &[(EditorKind, &str)] = &[
+    (EditorKind::Code, "Visual Studio Code.app"),
+    (EditorKind::Cursor, "Cursor.app"),
+    (EditorKind::Zed, "Zed.app"),
+    (EditorKind::Sublime, "Sublime Text.app"),
+    (EditorKind::Xcode, "Xcode.app"),
 ];
 
 #[cfg(target_os = "macos")]
@@ -240,11 +280,11 @@ fn places(app: &str, home: &Path) -> Vec<PathBuf> {
 }
 
 #[cfg(windows)]
-const EDITORS: &[(&str, &str)] = &[
-    ("Visual Studio Code", r"Microsoft VS Code\Code.exe"),
-    ("Cursor", r"cursor\Cursor.exe"),
-    ("Zed", r"Zed\Zed.exe"),
-    ("Sublime Text", r"Sublime Text\sublime_text.exe"),
+const EDITORS: &[(EditorKind, &str)] = &[
+    (EditorKind::Code, r"Microsoft VS Code\Code.exe"),
+    (EditorKind::Cursor, r"cursor\Cursor.exe"),
+    (EditorKind::Zed, r"Zed\Zed.exe"),
+    (EditorKind::Sublime, r"Sublime Text\sublime_text.exe"),
 ];
 
 #[cfg(windows)]
@@ -255,8 +295,12 @@ fn places(program: &str, home: &Path) -> Vec<PathBuf> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-const EDITORS: &[(&str, &str)] =
-    &[("Visual Studio Code", "code"), ("Cursor", "cursor"), ("Zed", "zed"), ("Sublime Text", "subl")];
+const EDITORS: &[(EditorKind, &str)] = &[
+    (EditorKind::Code, "code"),
+    (EditorKind::Cursor, "cursor"),
+    (EditorKind::Zed, "zed"),
+    (EditorKind::Sublime, "subl"),
+];
 
 #[cfg(not(any(target_os = "macos", windows)))]
 fn places(program: &str, _: &Path) -> Vec<PathBuf> {

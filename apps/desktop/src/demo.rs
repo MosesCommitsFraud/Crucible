@@ -19,6 +19,7 @@ use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
+use crate::files::{Editor, EditorKind};
 use crate::link::News;
 use crate::making::Kind;
 use crate::overview::{self, Below, Grouping, Only};
@@ -505,6 +506,10 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Running);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         work(app);
+        app.editors =
+            [EditorKind::Zed, EditorKind::Code].map(|kind| Editor { kind, path: "editor".into() }).into();
+        app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
+        app.pull = app.open.map(|it| (it, pull()));
     }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);
@@ -515,17 +520,7 @@ pub const SCENES: &[Scene] = &[
     ("pull-request", |app| {
         conversation(app, TurnState::Finished);
         let thread = app.open.expect("a thread is open");
-        let checks = Checks { passed: 3, failed: 1, pending: 0 };
-        let url = "https://github.com/example/crucible/pull/42".into();
-        let pull = Pull {
-            number: 42,
-            title: "Show the pull request".into(),
-            url,
-            state: PullState::Open,
-            checks,
-            ended: None,
-        };
-        app.pull = Some((thread, pull));
+        app.pull = Some((thread, pull()));
         app.buttons = Some(BUTTONS);
     }),
     ("changes", |app| {
@@ -1012,6 +1007,19 @@ fn build_folders(app: &mut App) {
     let (at, free) = (Some((app.clock)()), Some(212_000_000_000));
     let measured = Measured { at, folders, worktrees, own, free, tidied, states };
     app.hear(News::Storage(Ok(measured)));
+}
+
+fn pull() -> Pull {
+    let checks = Checks { passed: 3, failed: 1, pending: 0 };
+    let url = "https://github.com/example/crucible/pull/42".into();
+    Pull {
+        number: 42,
+        title: "Show the pull request".into(),
+        url,
+        state: PullState::Open,
+        checks,
+        ended: None,
+    }
 }
 
 fn outgoing(signed: bool) -> Outgoing {

@@ -65,6 +65,11 @@ pub mod size {
     pub const PANE_MIN: f32 = 400.0;
     /// What there is to know about a thread, beside its chat.
     pub const INFO: f32 = 280.0;
+    /// Between that box and the edge of the window.
+    pub const INFO_GAP: f32 = 12.0;
+    pub const BOX_RADIUS: f32 = 16.0;
+    /// A line in it.
+    pub const DETAIL: f32 = 32.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 960.0;
     /// On a narrower chat the word of the permission mode gives way,

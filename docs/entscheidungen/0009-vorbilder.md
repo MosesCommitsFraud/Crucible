@@ -6,13 +6,18 @@ Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Auspr
 
 | Bereich | Vorbild |
 |---|---|
-| Chat, Abzweigen, Zurückgehen, Eingabefeld | OpenCode Desktop |
+| Chat, Abzweigen, Zurückgehen, Funktionen des Eingabefelds | OpenCode Desktop |
+| Seitenleiste, Modellauswahl, Aussehen des Eingabefelds, Infos zum Thread, Karte der Änderungen | DevBench |
 | Aufschlüsselung des Kontexts | OpenCode Desktop, möglichst genau |
 | Skills, Plugins, MCP, Browser, Seite „Über Crucible“ | OpenCode Desktop |
 | Konten der Anbieter, Nutzung, Quellcodeverwaltung, Pull Requests, Umgebungen | DevBench |
 | Knöpfe, Schalter, Einstellungen | Raycast, DevBench, T3 Code |
 
-Zuerst kommen die Funktionen, danach das Aussehen. Die Projektleiste bleibt, wie sie ist.
+Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
+
+## Infos zum Thread
+
+Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr Inhalt. Oben steht, wo gearbeitet wird: Ordner, Editor und Projektaktionen. Darunter folgen Branch, Pull Request, der nächste Schritt zum Server und die Änderungen. Erst dann kommen Agent, Aufgaben, Subagenten und Dateien. In einem schmalen Fenster ist dieselbe Liste ein Menü.
 
 ## Regeln dafür
 

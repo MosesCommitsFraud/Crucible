@@ -88,7 +88,16 @@ impl App {
     /// The name of a thread becomes a field, wherever it stands in the list.
     pub fn rename_in_sidebar(&mut self, id: ThreadId, tx: &mut Tx) {
         let Some(thread) = self.state.threads.get(&id) else { return };
+        let title = TextEdit::new(&thread.title);
         self.sidebar = true;
+        self.unfold(id);
+        self.list.renaming = Some((id, title));
+        tx.focus_when_shown(RENAME, true);
+    }
+
+    /// Opens up what hides the row of a thread: its project in the list, or the shelf it lies on.
+    pub fn unfold(&mut self, id: ThreadId) {
+        let Some(thread) = self.state.threads.get(&id) else { return };
         match shelf(self, thread) {
             Shelf::Active => {
                 if let Some(project) = thread.project {
@@ -99,8 +108,13 @@ impl App {
             Shelf::Settled => self.list.settled = true,
             Shelf::Archived => self.list.archived = true,
         }
-        self.list.renaming = Some((id, TextEdit::new(&thread.title)));
-        tx.focus_when_shown(RENAME, true);
+    }
+
+    /// Opens a thread from somewhere else than its row. The list shows the row then, also where the user had
+    /// folded it away, so that one sees where one is.
+    pub fn go_to(&mut self, id: ThreadId) {
+        self.unfold(id);
+        self.open(id);
     }
 }
 

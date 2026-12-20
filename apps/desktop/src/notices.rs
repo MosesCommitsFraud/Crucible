@@ -68,7 +68,7 @@ impl App {
     /// It may have been deleted since.
     pub fn open_told(&mut self, thread: ThreadId) {
         if self.state.threads.contains_key(&thread) {
-            self.open(thread);
+            self.go_to(thread);
         }
     }
 

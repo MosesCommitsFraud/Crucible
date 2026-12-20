@@ -285,7 +285,7 @@ fn thread(app: &App, thread: &Thread, look: &Look) -> El {
             overview::span(thread.updated, app.now).map(|it| text(it).font(font::SMALL).color(theme.muted)),
         )
         .child(row().w(size::ICON).justify_end().children(symbol(status, thread.unread, false, look)))
-        .on_press(move |app: &mut App| app.open(id))
+        .on_press(move |app: &mut App| app.go_to(id))
 }
 
 fn actions(project: &Project, look: &Look) -> El {

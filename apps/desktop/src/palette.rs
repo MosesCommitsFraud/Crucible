@@ -157,7 +157,7 @@ impl App {
             return;
         };
         match (entry, self.open) {
-            (Entry::Thread(thread), _) => self.open(thread),
+            (Entry::Thread(thread), _) => self.go_to(thread),
             (Entry::Place(project), _) => self.new_thread(Some(project)),
             (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Action(Action::CopyAnswer), _) => {

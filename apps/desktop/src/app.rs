@@ -823,6 +823,11 @@ impl App {
     }
 
     /// Goes down or up the rail by one. All projects stand above the first, and after the last it starts again.
+    /// Tells the window how small it may get at the size of text that is set.
+    pub fn fit_window(&self, tx: &mut Tx) {
+        tx.set_window_size_limits(Some(self.settings.smallest()), None);
+    }
+
     pub fn step_project(&mut self, down: bool) {
         let all = std::iter::once(None).chain(overview::projects(self).into_iter().map(|it| Some(it.id)));
         let all: Vec<_> = all.collect();

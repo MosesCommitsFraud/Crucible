@@ -25,6 +25,8 @@ use crate::usage;
 const SIZES: [u16; 4] = [90, 100, 110, 125];
 const BELOW: [Below; 3] = [Below::Nothing, Below::Branch, Below::Step];
 const WIDTH: f32 = 680.0;
+/// The smallest window at the usual size of text. Every view is made to fit into it.
+pub const SMALLEST: (f32, f32) = (720.0, 480.0);
 const WIDE: f32 = 920.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +137,11 @@ impl Settings {
     /// The file may have been edited, and with a size of zero nobody could change it back.
     pub fn zoom(&self) -> f32 {
         f32::from(self.size.clamp(SIZES[0], SIZES[SIZES.len() - 1])) / 100.0
+    }
+
+    /// The smallest window grows and shrinks with the text, so that the same fits into it at every size.
+    pub fn smallest(&self) -> (f32, f32) {
+        (SMALLEST.0 * self.zoom(), SMALLEST.1 * self.zoom())
     }
 
     pub fn chat(&self) -> f32 {
@@ -528,7 +535,10 @@ fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El>
                         SIZES.iter().position(|it| *it == now.size),
                         SIZES.iter().position(|it| *it == usual.size),
                     ),
-                    |app, choice, _| app.settings.size = SIZES[choice.min(SIZES.len() - 1)],
+                    |app, choice, tx| {
+                        app.settings.size = SIZES[choice.min(SIZES.len() - 1)];
+                        app.fit_window(tx);
+                    },
                 ),
                 setting(
                     look,

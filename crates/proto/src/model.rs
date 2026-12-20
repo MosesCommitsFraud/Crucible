@@ -83,6 +83,9 @@ pub struct Skill {
 /// The message that asks an agent to sum up the conversation so far, which frees most of its context.
 pub const COMPACT: &str = "/compact";
 
+/// What the notice says where an agent summed up the conversation. Nothing above it is in its memory any more.
+pub const COMPACTED: &str = "The conversation was compacted.";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
@@ -433,6 +436,41 @@ pub struct Usage {
     /// How full the model's memory of the conversation was at the end.
     #[serde(default)]
     pub context: Option<Context>,
+    /// What the agent brings along into that memory before anyone said something, if the provider breaks it down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<Share>,
+}
+
+/// A part of the model's memory that does not come from the conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Share {
+    pub kind: ShareKind,
+    pub tokens: u64,
+    /// What it is made of, as far as the provider says so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<Piece>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    pub name: String,
+    pub tokens: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareKind {
+    /// The provider's own instructions.
+    System,
+    Tools,
+    Mcp,
+    /// Descriptions of the subagents it can start.
+    Agents,
+    /// Files such as `AGENTS.md` and `CLAUDE.md`.
+    Rules,
+    Skills,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -136,9 +136,19 @@ fn context(context: Context, look: &Look) -> El {
     col()
         .w_full()
         .px(8.0)
-        .pt(2.0)
+        .pt(4.0)
         .pb(8.0)
         .gap(6.0)
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {said}", texts.context))
+        .focusable(true)
+        .on_press(|app: &mut App| {
+            app.info = false;
+            app.toggle_context();
+        })
         .child(
             row()
                 .key("said")
@@ -194,10 +204,17 @@ fn files(app: &App, look: &Look) -> Option<El> {
 }
 
 /// As short as it can be said: `950`, `123k` or `1.2M`.
-fn tokens(count: u64, texts: &Texts) -> String {
+pub fn tokens(count: u64, texts: &Texts) -> String {
     match count {
         0..1_000 => count.to_string(),
-        1_000..999_500 => format!("{}k", (count + 500) / 1_000),
+        1_000..9_950 => {
+            let tenths = (count + 50) / 100;
+            match tenths % 10 {
+                0 => format!("{}k", tenths / 10),
+                rest => format!("{}{}{rest}k", tenths / 10, texts.decimal_point),
+            }
+        }
+        9_950..999_500 => format!("{}k", (count + 500) / 1_000),
         _ => {
             let tenths = (count + 50_000) / 100_000;
             match tenths % 10 {
@@ -433,7 +450,15 @@ mod tests {
     #[test]
     fn tokens_are_said_in_short() {
         let german = Texts::of(Some("de"));
-        let cases = [(950, "950"), (1_499, "1k"), (123_456, "123k"), (999_500, "1M"), (1_240_000, "1,2M")];
+        let cases = [
+            (950, "950"),
+            (1_499, "1,5k"),
+            (1_020, "1k"),
+            (9_960, "10k"),
+            (123_456, "123k"),
+            (999_500, "1M"),
+            (1_240_000, "1,2M"),
+        ];
         for (count, said) in cases {
             assert_eq!(tokens(count, german), said);
         }

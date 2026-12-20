@@ -12,6 +12,7 @@ mod broken;
 mod commit;
 mod composer;
 mod confirm;
+mod context;
 mod daemon;
 #[cfg(debug_assertions)]
 mod demo;

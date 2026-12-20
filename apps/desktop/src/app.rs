@@ -27,6 +27,7 @@ use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::broken::Breakage;
 use crate::commit::Leaving;
+use crate::context::Inspected;
 use crate::daemon::Daemon;
 use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
@@ -179,6 +180,7 @@ pub struct App {
     pub terminals: Vec<Terminal>,
     /// What is shown there.
     pub tab: Tab,
+    pub inspected: Inspected,
     /// The tab that was last brought into view, and how wide it was.
     pub tab_seen: Option<(Tab, f32)>,
     pub files: Browser,
@@ -315,6 +317,7 @@ impl App {
             workspace: size::WORKSPACE,
             terminals: Vec::new(),
             tab: Tab::default(),
+            inspected: Inspected::default(),
             tab_seen: None,
             files: Browser::default(),
             listing: Listing::default(),
@@ -764,7 +767,11 @@ impl App {
     /// Whether there is something beside the chat that can be searched.
     pub fn looks_beside(&self) -> bool {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
-        let something = self.tab != Tab::Changes || self.review.can_find();
+        let something = match self.tab {
+            Tab::Changes => self.review.can_find(),
+            Tab::Context => false,
+            Tab::Files | Tab::Terminal(_) => true,
+        };
         self.reviewing
             && something
             && (self.pane.is_some() || !matches!(self.tab, Tab::Terminal(_)))
@@ -782,6 +789,7 @@ impl App {
         match self.tab {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
+            Tab::Context => {}
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }
@@ -958,7 +966,11 @@ impl App {
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;
-        self.tab = Tab::Changes;
+        // The ring stays where it is, and whoever compares threads by it wants to see the next one too.
+        if self.tab != Tab::Context {
+            self.tab = Tab::Changes;
+        }
+        self.inspected = Inspected::default();
         self.files.clear();
         (self.pane, self.below) = (None, None);
     }

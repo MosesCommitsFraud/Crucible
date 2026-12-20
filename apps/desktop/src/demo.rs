@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crucible_chat::Part;
 use crucible_client::Update;
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
@@ -488,6 +489,16 @@ pub const SCENES: &[Scene] = &[
                 ),
             ];
         }
+    }),
+    ("context", |app| filled(app, Some(Part::Skills))),
+    ("context-estimated", |app| {
+        conversation(app, TurnState::Finished);
+        app.toggle_context();
+        app.inspected.open = Some(Part::Files);
+    }),
+    ("context-codex", |app| {
+        filled(app, Some(Part::Rest));
+        bring(app, 31, Vec::new());
     }),
     ("info", |app| {
         conversation(app, TurnState::Running);
@@ -1019,6 +1030,77 @@ const CHANGES: &str = include_str!("demo.patch");
 const SCREEN: &str = include_str!("demo.screen");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
+
+/// A long conversation whose agent says what it brought along.
+fn filled(app: &mut App, open: Option<Part>) {
+    conversation(app, TurnState::Finished);
+    let thread = app.open.expect("a conversation is open");
+    let turns: Vec<Turn> = (0..14)
+        .map(|at: u64| {
+            let used = 46_000 + at * 7_400 + (at % 3) * 4_100;
+            let used = if at > 9 { used - 40_000 } else { used };
+            let context = Some(Context { used, size: Some(200_000) });
+            let usage =
+                Usage { context, input: 900, cache_read: used, cache_write: 4_000, ..Usage::default() };
+            Turn { usage: Some(usage), ..turn(thread, TurnState::Finished) }
+        })
+        .collect();
+    let mut said: Vec<Item> = app.chat.items().to_vec();
+    let reading =
+        [("crates/store/src/lib.rs", 42_000), ("crates/core/src/decide.rs", 61_000), ("README.md", 6_000)];
+    let running = [("cargo test --workspace", 38_000), ("git log --stat", 9_000)];
+    let tool = |class, title: &str, length| Tool {
+        call: title.into(),
+        name: "Tool".into(),
+        class,
+        title: title.into(),
+        input: Default::default(),
+        output: "a".repeat(length),
+        diff: None,
+        state: ToolState::Done,
+        parent: None,
+    };
+    let reading = reading.map(|it| tool(ToolClass::Read, it.0, it.1));
+    let running = running.map(|it| tool(ToolClass::Command, it.0, it.1));
+    let asking = tool(ToolClass::Task, "Aufrufe von exit suchen", 7_000);
+    let tools = reading.into_iter().chain(running).chain([asking]).map(ItemKind::Tool);
+    let picture = Attachment { name: "Bildschirmfoto.png".into(), path: String::new(), image: true };
+    let asked = ItemKind::User { text: "So sieht es danach aus.".into(), attachments: vec![picture] };
+    let thought = ItemKind::Thinking { text: "Der Puffer wird nicht geleert. ".repeat(260), done: true };
+    for (at, kind) in tools.chain([asked, thought]).enumerate() {
+        let turn = turns[at].id;
+        said.push(Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind });
+    }
+    app.chat.show(thread, Conversation { seq: 5, turns, items: said });
+    let share = |kind, tokens, pieces: &[(&str, u64)]| Share {
+        kind,
+        tokens,
+        pieces: pieces.iter().map(|it| Piece { name: it.0.into(), tokens: it.1 }).collect(),
+    };
+    let skills = [("commit", 1_900), ("release-notes", 1_600), ("review", 1_300), ("docs", 800)];
+    let setup = vec![
+        share(ShareKind::System, 3_100, &[]),
+        share(ShareKind::Tools, 16_400, &[]),
+        share(ShareKind::Mcp, 4_200, &[("github: search", 2_400), ("github: issue", 1_800)]),
+        share(ShareKind::Agents, 300, &[("reviewer", 300)]),
+        share(ShareKind::Rules, 2_700, &[("CLAUDE.md", 1_900), ("docs/AGENTS.md", 800)]),
+        share(ShareKind::Skills, 5_600, &skills),
+    ];
+    bring(app, 30, setup);
+    app.toggle_context();
+    app.inspected.open = open;
+}
+
+/// What the agent of the last turn says it brought along.
+fn bring(app: &mut App, seq: u64, setup: Vec<Share>) {
+    let thread = app.open.expect("a conversation is open");
+    let mut turn = app.state.turns[&thread].clone();
+    if let Some(last) = app.chat.last_turn() {
+        turn = last.clone();
+    }
+    turn.usage = Some(Usage { setup, ..turn.usage.unwrap_or_default() });
+    app.hear(News::from(Update::Event { seq, event: Event::Turn(turn) }));
+}
 
 /// A list of things to do and two subagents.
 fn work(app: &mut App) {

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
+use crucible_chat::Part;
 use crucible_client::{Client, Profile, Update};
 use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
@@ -3297,8 +3298,9 @@ fn nothing_lies_under_the_buttons_of_a_window_on_windows() {
             .filter(|it| width > 2.0 * size::PANE_MIN || !it.path.contains("/split-first/"))
             .filter(|it| it.focusable || it.text.is_some())
             .filter(|it| {
-                let [x, y, wide, _] = it.rect;
-                x + wide > width - demo::BUTTONS && y < size::HEADER / 2.0
+                // What is scrolled out of sight lies under nothing.
+                let [x, y, wide, _] = it.visible;
+                wide > 0.5 && x + wide > width - demo::BUTTONS && y < size::HEADER / 2.0
             })
             .map(|it| (&it.path, it.rect))
             .collect();
@@ -4770,4 +4772,54 @@ fn the_palette_opens_the_pull_request_only_where_there_is_one() {
         let found = window.rt.elements().iter().any(|it| it.text.as_deref() == Some(open_pull));
         assert_eq!(found, offered, "{name}");
     }
+}
+
+#[test]
+fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
+    let mut window = Window::sized((1400.0, 1300.0), |app| {
+        *app = scene("context");
+        app.toggle_context();
+        app.inspected.open = None;
+    });
+    assert!(!window.rt.state.reviewing);
+    window.click("header/context");
+    assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
+    assert!(window.shows("Außerhalb des Gesprächs"));
+    assert!(!window.shows("release-notes"));
+
+    // A part lists what it is made of, and pressed again it does not.
+    window.click("lines/Skills");
+    assert!(window.shows("release-notes"));
+    window.click("lines/Skills");
+    assert!(!window.shows("release-notes"));
+
+    // What was read leads to where it was read, even in a turn that is folded up.
+    window.settle();
+    window.click("lines/Files");
+    window.settle();
+    assert_eq!(window.rt.state.inspected.open, Some(Part::Files));
+    let read = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.title == "crates/core/src/decide.rs");
+    let item = window.rt.state.chat.items().iter().find(read).unwrap().id.to_string();
+    let in_chat = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains(&item));
+    assert!(!in_chat(&window));
+    window.click("lines/piece-0");
+    window.settle();
+    assert!(in_chat(&window));
+
+    // The same for one of several steps that are folded into one line.
+    let ran = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.title == "cargo clippy");
+    let step = format!("in-{}", window.rt.state.chat.items().iter().find(ran).unwrap().id);
+    window.click("lines/Commands");
+    window.settle();
+    window.click_text("cargo clippy");
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains(&step)));
+
+    // Whoever looks at it in one thread sees it in the next one too.
+    let app = &mut window.rt.state;
+    let other = app.state.threads.keys().copied().find(|it| Some(*it) != app.open).unwrap();
+    app.open(other);
+    assert_eq!(app.tab, Tab::Context);
+    assert_eq!(app.inspected.open, None);
+    window.click("header/context");
 }

@@ -14,6 +14,7 @@ crucible-proto.workspace = true
 crucible-theme.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

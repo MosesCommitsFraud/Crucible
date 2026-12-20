@@ -1,5 +1,6 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
+mod filling;
 mod find;
 mod progress;
 mod request;
@@ -15,6 +16,7 @@ use crucible_proto::{
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
+pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use progress::{Agent, Mark, Todo};
 pub use request::request;
@@ -66,24 +68,30 @@ impl Chat {
     /// Opens the older turn that hides what is sought.
     fn uncover(&mut self) {
         let Some((_, item, _)) = self.sought.filter(|it| self.thread() == Some(it.0)) else { return };
-        if self.rows.iter().any(|it| it.key() == item.to_string()) {
-            return;
-        }
-        if let Some(turn) = self.item(item).map(|it| it.turn) {
+        if !self.rows.iter().any(|it| it.holds(item))
+            && let Some(turn) = self.item(item).map(|it| it.turn)
+        {
             self.toggled.insert(rows::worked(turn), true);
             self.arrange();
+        }
+        // One of several steps is only seen once they are listed.
+        let folded = self.rows.iter().find(|it| it.holds(item) && it.key() != item.to_string());
+        if let Some(key) = folded.map(Row::key) {
+            self.toggled.insert(key, true);
         }
     }
 
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
     pub fn arrive(&mut self, tx: &mut Tx) {
         let here = self.thread();
+        let row =
+            |item: ItemId| self.rows.iter().find(|it| it.holds(item)).map_or(item.to_string(), Row::key);
         if let Some((thread, item, there)) = &mut self.sought
             && !*there
             && here == Some(*thread)
         {
             *there = true;
-            tx.scroll_center_in_instant(TRANSCRIPT, item.to_string());
+            tx.scroll_center_in_instant(TRANSCRIPT, row(*item));
         }
     }
 

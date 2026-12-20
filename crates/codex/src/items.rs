@@ -73,7 +73,7 @@ pub fn kinds(item: &Value, workdir: &Path, done: bool) -> Vec<ItemKind> {
             vec![ItemKind::Tool(tool("Image", ToolClass::Read, inside(text(&item["path"]), workdir)))]
         }
         "contextCompaction" if done => {
-            vec![ItemKind::Notice { text: "The conversation was compacted.".into() }]
+            vec![ItemKind::Notice { text: crucible_proto::COMPACTED.into() }]
         }
         _ => Vec::new(),
     }

@@ -4729,3 +4729,19 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     window.frame();
     assert!(pull(&window).is_none());
 }
+
+#[test]
+fn the_palette_opens_the_pull_request_only_where_there_is_one() {
+    for (name, offered) in [("pull-request", true), ("windows", false)] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.frame();
+        window.command('k');
+        window.rt.settle_all();
+        window.frame();
+        window.press(Key::Text("pull request".into()));
+        window.frame();
+        let open_pull = texts().open_pull;
+        let found = window.rt.elements().iter().any(|it| it.text.as_deref() == Some(open_pull));
+        assert_eq!(found, offered, "{name}");
+    }
+}

@@ -102,6 +102,7 @@ texts! {
     more: "Weitere Aktionen", "More actions";
     pin: "Anheften", "Pin";
     unpin: "Lösen", "Unpin";
+    pin_here: "Hier anheften", "Pin here";
     rename: "Umbenennen", "Rename";
     snooze_hour: "Eine Stunde zurückstellen", "Snooze for an hour";
     snooze_day: "Einen Tag zurückstellen", "Snooze for a day";

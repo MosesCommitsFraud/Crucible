@@ -643,6 +643,58 @@ fn a_thread_gone_to_from_elsewhere_is_unfolded_in_the_list() {
 }
 
 #[test]
+fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
+    let mut window = Window::new(|app| {
+        *app = scene("windows-project");
+        let one = app.state.projects.values().next().expect("the scene has projects").clone();
+        for number in 0..6 {
+            let id = ProjectId::new();
+            let name = format!("project {number}");
+            app.state.projects.insert(id, crucible_proto::Project { id, name, ..one.clone() });
+        }
+    });
+    window.settle();
+    let focused =
+        |window: &Window| window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone());
+    let press = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods::default() });
+        window.frame();
+        focused(window)
+    };
+    let in_rail = |path: &Option<String>| path.as_deref().is_some_and(|it| it.contains("/rail/projects/"));
+    // Tab comes to the rail once, at the project that is chosen, and the next Tab is past it.
+    let mut stops = Vec::new();
+    for _ in 0..40 {
+        let at = press(&mut window, Key::Tab);
+        if in_rail(&at) {
+            stops.push(at.expect("it is in the rail"));
+        } else if !stops.is_empty() {
+            break;
+        }
+    }
+    let chosen = window.rt.state.place().expect("a project is chosen").to_string();
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert!(stops[0].ends_with(&chosen), "{stops:?}");
+
+    // Back in it, the arrows go from one project to the next without choosing any.
+    let back = KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } };
+    window.rt.key(back);
+    window.frame();
+    assert!(in_rail(&focused(&window)));
+    let below = press(&mut window, Key::Down);
+    assert!(in_rail(&below) && below != Some(stops[0].clone()), "{below:?}");
+    assert_eq!(press(&mut window, Key::Up), Some(stops[0].clone()));
+    // The ends are one press away, and the last of them adds a project.
+    let last = press(&mut window, Key::End);
+    assert!(last.as_deref().is_some_and(|it| it.ends_with("/add-project-trigger/add")), "{last:?}");
+    assert_eq!(press(&mut window, Key::Down), last, "the list ends there");
+    let first = press(&mut window, Key::Home);
+    assert!(in_rail(&first) && first != last, "{first:?}");
+    assert_eq!(press(&mut window, Key::Up), first, "the list begins there");
+    assert_eq!(window.rt.state.place().map(|it| it.to_string()), Some(chosen));
+}
+
+#[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
     let mut window = Window::new(|app| *app = scene("project-menu"));
     window.settle();

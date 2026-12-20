@@ -8,7 +8,7 @@ use rune_kit::{Menu, MenuItem, Placement, TextArea};
 
 use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
-use crate::picker::{effort, picker};
+use crate::picker::picker;
 use crate::slash;
 
 /// One line until something is written, which then stands above everything that decides how it is worked on. `asks` is what the agent wants to know, in the same frame.
@@ -52,8 +52,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
     let narrow = width < size::CHAT_TIGHT;
     let tall = app.open.is_none() || narrow || app.written() || app.draft().text.contains('\n');
     let input = row().key("text").grow(1.0).min_w(0.0).child(input);
-    let model = picker(app, look, layer);
-    let effort = effort(app, look, width >= size::CHAT_TIGHTER, layer);
+    let model = picker(app, look, width >= size::CHAT_TIGHTER, layer);
     let modes = modes(app, look, tall && !narrow, layer);
     let act = |it: El| {
         it.key("controls")
@@ -63,18 +62,11 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
             .children((!working || app.can_send()).then_some(send))
     };
     let (line, below) = if tall {
-        let below = row()
-            .w_full()
-            .gap(2.0)
-            .center_y()
-            .child(clip)
-            .child(modes)
-            .child(spacer())
-            .children(model)
-            .children(effort);
+        let below =
+            row().w_full().gap(2.0).center_y().child(clip).child(modes).child(spacer()).children(model);
         (row().px(6.0).child(input), Some(below.child(act(row())).key("actions")))
     } else {
-        let line = row().gap(2.0).child(clip).child(input).children(model).children(effort);
+        let line = row().gap(2.0).child(clip).child(input).children(model);
         (line.child(modes).child(act(row())), None)
     };
     let field = col()

@@ -175,7 +175,7 @@ impl App {
             (Entry::Action(Action::CopyThread), _) => self.copy_thread(texts, tx),
             (Entry::Action(Action::Find), _) => self.chat.find(tx),
             (Entry::Action(Action::Model), _) => self.pick(tx),
-            (Entry::Action(Action::Effort), _) => self.efforts.open(),
+            (Entry::Action(Action::Effort), _) => self.pick_effort(tx),
             (Entry::Action(Action::Rename), Some(thread)) => self.rename_in_sidebar(thread, tx),
             (Entry::Action(Action::NewThread), _) => {
                 self.new_thread(None);

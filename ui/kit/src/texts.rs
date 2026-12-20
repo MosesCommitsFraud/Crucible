@@ -564,6 +564,11 @@ texts! {
     also_this_model: "Auch an dieses Modell geben", "Give it to this model too";
     not_this_model: "Nicht an dieses Modell geben", "Do not give it to this model";
     each_model_apart: "Jedes Modell bekommt einen eigenen Thread mit Worktree, alle vom selben Stand aus.", "Each model gets a thread and a worktree of its own. All start from the same state.";
+    starred: "Favoriten", "Favourites";
+    star: "Zu den Favoriten", "Add to the favourites";
+    unstar: "Aus den Favoriten entfernen", "Remove from the favourites";
+    none_starred: "Der Stern neben einem Modell nimmt es hier auf.", "The star beside a model adds it here.";
+    stays_with_agent: "Ein Thread bleibt bei seinem Agenten. Für einen anderen beginne einen neuen Thread.", "A thread stays with its agent. Start a new thread for another one.";
     search_models: "Modell suchen", "Search models";
     effort: "Aufwand", "Effort";
     effort_default: "Standard", "Default";
@@ -686,6 +691,7 @@ texts! {
     other_machines_detail: "Ein Server als Umgebung folgt. Der Daemon arbeitet dann dort weiter, auch wenn dieses Fenster zu ist.", "A server as an environment will follow. The daemon then goes on working there, also while this window is closed.";
 
     #counts
+    more_models: ("1 weiteres anzeigen", "{n} weitere anzeigen"), ("Show 1 more", "Show {n} more");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     checks_failed: ("1 Check fehlgeschlagen", "{n} Checks fehlgeschlagen"), ("1 check failed", "{n} checks failed");

@@ -988,9 +988,14 @@ fn another_account_is_added_signed_in_and_removed() {
         window.click("/problem/sign-in");
         assert!(window.rt.state.agents.signing.is_some());
         let said = format!("signed in to {account}");
+        // On Windows the program says next that it waits for a key, and throws away one from before that.
+        let waits = |text: &str| {
+            let lines = text.lines().filter(|it| !it.trim().is_empty()).count();
+            text.contains(&said) && (lines > 1 || !cfg!(windows))
+        };
         window.until(|app| {
             let pane = app.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
-            pane.is_some_and(|it| it.1.text().contains(&said))
+            pane.is_some_and(|it| waits(&it.1.text()))
         });
         window.settle();
         window.press(Key::Enter);

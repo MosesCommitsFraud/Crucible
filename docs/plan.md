@@ -1166,6 +1166,7 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 - **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
 - **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
 - **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md). Die Sprache ist dort wählbar.
+- **Textgröße des Systems:** Das Fenster zeichnet in der eingestellten Größe mal der Textgröße des Systems, höchstens aber so groß, dass es noch fasst, was das kleinste Fenster fasst.
 - **Kleinstes Fenster:** 720 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
 
 **Nach dem Blood-Release**

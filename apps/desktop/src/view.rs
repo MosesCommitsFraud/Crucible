@@ -52,8 +52,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
     let imitated = app.buttons.is_some() || app.lights.is_some();
     let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency() && !imitated;
-    cx.zoom(app.settings.zoom());
-    cx.titlebar_height(size::HEADER * app.settings.zoom());
+    // The window is still measured in points of the size it was last drawn at.
+    let (wide, high) = cx.window_size();
+    let room = (wide * app.drawn.get(), high * app.drawn.get());
+    let zoom = app.settings.zoom_in(cx.system_text_scale(), room);
+    app.drawn.set(zoom);
+    cx.zoom(zoom);
+    cx.titlebar_height(size::HEADER * zoom);
     let dark = app.settings.dark(cx.system_dark());
     // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };

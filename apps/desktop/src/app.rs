@@ -1,5 +1,6 @@
 //! What the window knows and what the user can do in it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -280,6 +281,8 @@ pub struct App {
     /// Whether the user works in this window.
     pub focused: bool,
     pub teller: Option<Teller>,
+    /// How large the window was last drawn. The view reads the size of the window in points of that.
+    pub drawn: Cell<f32>,
 }
 
 impl App {
@@ -370,6 +373,7 @@ impl App {
             waiting_shortcut: None,
             themes: Themes::default(),
             page: None,
+            drawn: Cell::new(1.0),
             problem: None,
             focused: true,
             teller: None,

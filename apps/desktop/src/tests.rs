@@ -1452,7 +1452,7 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
             app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
         });
         let id = window.rt.state.open.unwrap();
-        let more = format!("/{id}/text/top/state/actions/more");
+        let more = format!("/{id}/actions/buttons/more");
 
         window.click(&more);
         window.rt.settle_all();
@@ -4169,7 +4169,7 @@ fn a_thread_is_marked_as_unread_and_copied() {
             app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
         });
         let id = window.rt.state.open.unwrap();
-        let more = format!("/{id}/text/top/state/actions/more");
+        let more = format!("/{id}/actions/buttons/more");
         window.settle();
         window.click(&more);
         window.settle();

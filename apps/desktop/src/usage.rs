@@ -95,7 +95,8 @@ impl Cause {
 #[derive(Default)]
 pub struct Spending {
     pub period: Period,
-    pub measure: Measure,
+    /// What the person chose. Until then see [`App::measure`].
+    pub measure: Option<Measure>,
     pub cause: Cause,
     /// When it was asked, and every turn of the longest period until then.
     pub known: Option<(Time, Vec<SpentTurn>)>,
@@ -123,6 +124,18 @@ impl App {
             self.spending.recalled = Some(now);
             self.ask_spent();
         }
+    }
+
+    /// What the page counts: what the person chose, else the cost. Where no turn of the period names a price,
+    /// the cost would be a page of "unknown", and tokens say more.
+    pub fn measure(&self) -> Measure {
+        let unpriced = || {
+            self.spending.known.as_ref().is_some_and(|(now, turns)| {
+                let shown = within(turns, *now, self.spending.period);
+                !shown.is_empty() && shown.iter().all(|it| it.cost.is_none())
+            })
+        };
+        self.spending.measure.unwrap_or_else(|| if unpriced() { Measure::Tokens } else { Measure::Cost })
     }
 
     /// What the last 24 hours used, if anything, in the words of the list, and whether that is a price.
@@ -319,12 +332,12 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         .look(theme.segmented())
         .on_pick(|app: &mut App, at, _| app.spending.period = Period::ALL[at])
         .build(&theme.kit);
-    let measure = SegmentedControl::new(&[texts.cost, texts.tokens], Some(spending.measure as usize))
+    let measure = SegmentedControl::new(&[texts.cost, texts.tokens], Some(app.measure() as usize))
         .key("measure")
         .label(texts.cost)
         .fit()
         .look(theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.spending.measure = [Measure::Cost, Measure::Tokens][at])
+        .on_pick(|app: &mut App, at, _| app.spending.measure = Some([Measure::Cost, Measure::Tokens][at]))
         .build(&theme.kit);
     let again = icon_button(look, &icons::REFRESH, texts.refresh).key("again").on_press(App::ask_spent);
     let controls = if narrow {
@@ -373,15 +386,23 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
 /// `narrow` puts what stands beside the sum below it.
 fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bool) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let measure = app.spending.measure;
+    let measure = app.measure();
     let threads = caused(turns, measure, |it| it.thread).len();
     let about = format!("{} {}", (texts.turns)(total.turns), (texts.across_threads)(threads));
     let other = total.also(measure, texts);
-    // A sum that leaves turns out says so right below it.
-    let unpriced = (total.unpriced > 0).then(|| {
-        let said = (texts.unpriced)(total.unpriced);
-        text(said).key("unpriced").font(font::SMALL).color(theme.attention)
-    });
+    // A price that leaves turns out says so right below it: below the sum where the price is the sum, beside it
+    // where tokens are. Where no turn names a price, "price unknown" has said it all.
+    let unpriced = || {
+        let some = total.unpriced > 0 && (measure == Measure::Cost || total.unpriced < total.turns);
+        some.then(|| {
+            let said = (texts.unpriced)(total.unpriced);
+            text(said).key("unpriced").font(font::SMALL).color(theme.attention)
+        })
+    };
+    let (below, beside_price) = match measure {
+        Measure::Cost => (unpriced(), None),
+        Measure::Tokens => (None, unpriced()),
+    };
     let small = |key: &str, said: String| text(said).key(key.to_owned()).font(font::SMALL).color(theme.muted);
     let number = match measure {
         Measure::Cost => total.said(measure, texts),
@@ -392,9 +413,10 @@ fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bo
         .key("beside")
         .gap(2.0)
         .child(text(other).key("other").font(font::UI_MEDIUM).color(theme.text))
+        .children(beside_price)
         .child(small("about", about));
     let estimate = (measure == Measure::Cost).then(|| small("estimate", texts.cost_estimate.into()));
-    let sum = col().key("sum").gap(2.0).child(number).children(estimate).children(unpriced);
+    let sum = col().key("sum").gap(2.0).child(number).children(estimate).children(below);
     if narrow {
         return col().key("summary").w_full().px(14.0).py(14.0).gap(10.0).child(sum).child(beside);
     }
@@ -405,7 +427,7 @@ fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bo
 /// One bar for each hour or day, the latest at the right.
 fn chart(app: &App, turns: &[&SpentTurn], now: Time, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let (period, measure) = (app.spending.period, app.spending.measure);
+    let (period, measure) = (app.spending.period, app.measure());
     let bars = bars(turns, now, period);
     let most = bars.iter().map(|it| it.amount(measure)).fold(0.0, f64::max);
     let count = bars.len();
@@ -512,7 +534,7 @@ const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let (measure, cause) = (app.spending.measure, app.spending.cause);
+    let (measure, cause) = (app.measure(), app.spending.cause);
     let names = [texts.agent, texts.model, texts.effort, texts.project, texts.thread];
     let choice = SegmentedControl::new(&names, Some(cause as usize))
         .key("cause")

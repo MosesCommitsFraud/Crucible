@@ -29,6 +29,8 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 
 - Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
 - Crucible rechnet keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
+- Die Seite zählt Kosten, bis man selbst wählt. Nennt im gezeigten Zeitraum keine einzige Anfrage einen Preis, zählt sie von selbst Tokens: Eine Seite, auf der überall „Preis unbekannt“ steht und das Diagramm leer bleibt, sagt nichts. Wer Kosten wählt, bekommt sie trotzdem.
+- Der Satz, wie viele Anfragen ohne Preis fehlen, steht beim Preis und nicht bei den Tokens, denn Tokens zählen jede Anfrage mit. Fehlt der Preis überall, sagt „Preis unbekannt“ schon alles, und der Satz entfällt in der Token-Ansicht.
 - Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
 - Der Aufwand zählt über alle Agenten hinweg, von „Standard“ für das, was der Agent von sich aus nimmt, bis „Max“. Sein Zeichen sind die Balken aus der Eingabe.
 - In einem schmalen Fenster steht die Wahl der Aufteilung unter ihrem Namen statt daneben. Ebenso stehen dort Kosten oder Tokens unter dem Zeitraum und die Angaben neben der Summe unter ihr. Der Tag heißt dann kurz „24 Std.“.

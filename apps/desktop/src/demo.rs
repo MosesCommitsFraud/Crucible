@@ -787,7 +787,7 @@ pub const SCENES: &[Scene] = &[
         spent(app);
         app.page = Some(Page::Usage);
         app.spending.period = Period::Month;
-        app.spending.measure = Measure::Tokens;
+        app.spending.measure = Some(Measure::Tokens);
         app.spending.cause = Cause::Thread;
     }),
     ("usage-empty", |app| {

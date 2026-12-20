@@ -1,8 +1,9 @@
 //! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread and
 //! its project.
 
+use crucible_diff::Source;
 use crucible_kit::{Look, counts, icon_button};
-use crucible_proto::{TerminalId, TerminalPlace};
+use crucible_proto::{TerminalId, TerminalPlace, TurnId};
 use crucible_terminal::SCREEN;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -17,6 +18,7 @@ pub enum Tab {
     #[default]
     Changes,
     Files,
+    Context,
     Terminal(TerminalId),
 }
 
@@ -28,7 +30,7 @@ impl App {
             match tab {
                 Tab::Changes => self.look_at_changes(),
                 Tab::Files => self.look_at_files(),
-                Tab::Terminal(_) => {}
+                Tab::Context | Tab::Terminal(_) => {}
             }
         }
         self.look_at_terminal();
@@ -58,6 +60,29 @@ impl App {
         self.turn_to(Tab::Changes);
     }
 
+    /// What a turn changed, or the same file among all changes of the thread: an older turn's may be gone by now.
+    pub fn show_changes_of(&mut self, turn: TurnId, path: Option<&str>, tx: &mut Tx) {
+        if !self.reviewing {
+            self.toggle_review();
+        }
+        self.turn_to(Tab::Changes);
+        if let Some(path) = path {
+            if self.review.source() != &Source::Thread {
+                self.choose_changes(Source::Thread);
+            }
+            let file = self.review.files().position(|it| it.0 == path);
+            if let Some(file) = file {
+                self.review.go_to(file, tx);
+            }
+            return;
+        }
+        let newest = self.chat.last_turn().is_some_and(|it| it.id == turn);
+        let source = if newest { Source::LastTurn } else { Source::Thread };
+        if self.review.source() != &source {
+            self.choose_changes(source);
+        }
+    }
+
     pub fn toggle_files(&mut self) {
         if !self.reviewing || self.tab == Tab::Files {
             self.toggle_review();
@@ -79,6 +104,10 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
         .child(icon(&icons::FOLDER, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.files_tab).font(font::UI).color(theme.text));
+    let context = tab(look, "context-tab", texts.context, app.tab == Tab::Context)
+        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Context, tx))
+        .child(icon(&icons::LIST_DETAILS, size::ICON).color(theme.muted).a11y_hidden())
+        .child(text(texts.context).font(font::UI).color(theme.text));
     let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
         let id = it.id;
         let name =
@@ -125,6 +154,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .role("tablist")
                 .child(changes)
                 .child(files)
+                .child(context)
                 .children(terminals),
         )
         .child(more(app, look, layer))
@@ -202,8 +232,7 @@ fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
         return tab.hover_fill(look.theme.raised);
     }
     let key = key.to_owned();
-    // The chosen one stands on the bar like a button that is held down.
-    crucible_kit::raised(look, tab).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
+    crucible_kit::flat(look, tab).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
         // Not whenever it moves, because the user may want to see the others.
         if app.tab_seen.replace((app.tab, width)) != Some((app.tab, width)) {
             tx.scroll_into_view(key.clone());
@@ -223,6 +252,7 @@ pub fn beside(
     let shown = match app.tab {
         Tab::Changes => changes(layer),
         Tab::Files => crate::files::files(app, look, layer),
+        Tab::Context => crate::context::context(app, look),
         Tab::Terminal(_) => terminal(app, look),
     };
     let tabs = tabs(app, look, layer).pr(buttons.max(8.0));

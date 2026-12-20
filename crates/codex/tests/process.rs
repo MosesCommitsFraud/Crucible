@@ -20,6 +20,7 @@ fn spec() -> SessionSpec {
     SessionSpec {
         thread: "t".into(),
         workdir: std::env::temp_dir(),
+        from: None,
         native: None,
         model: None,
         effort: None,

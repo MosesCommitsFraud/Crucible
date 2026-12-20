@@ -59,21 +59,19 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 
 ## Tiefe
 
-**Entschieden:** Weg vom völlig flachen Aussehen, vor allem bei Knöpfen. Das hebt „keine Farbverläufe, keine hellen Kanten“ aus 0004 auf.
+**Entschieden:** Tiefe hat nur die Projektleiste. Erhabene Knöpfe gab es kurz und gefielen nicht: Knöpfe, Schalter und der Rest sind flach, wie bei Raycast, T3 Code und DevBench.
 
 **Abgeleitet:**
 
-- Was sich drücken lässt und gewählt ist, darf sich abheben: ein Verlauf von oben nach unten, eine helle Kante oben, eine dunkle unten und ein kurzer Schatten. Das ist eine einzige Vorgabe im Theme, für Dunkel und Hell je eine.
-- So gezeichnet sind: Knöpfe mit Wort, die Hauptaktion in ihrer kräftigen Farbe, der Knopf zum Senden, die gewählte Kachel der Leiste, Schalter und der gewählte Teil eines Umschalters. Unter Druck gibt ein Knopf leicht nach.
-- Tastenkappen haben eine Lippe am unteren Rand. Gruppen in den Einstellungen liegen mit einem weichen Schatten auf dem Grund.
-- Was sich über dem Fenster öffnet, liegt höher als ein Knopf: Menüs und Auswahllisten mit einem langen Schatten und Licht auf der oberen Kante, Dialoge noch höher. Die Maße stehen an einer Stelle im Theme.
+- Ein Knopf mit Wort, der gewählte Reiter und Tastenkappen sind eine Farbe mit einer feinen Kante. Die Hauptaktion und der Knopf zum Senden sind nur ihre kräftige Farbe. Ein Schalter ist Bahn und Punkt, ohne Glanz.
+- Unter Druck gibt ein Knopf leicht nach.
 - Jede Kachel der Leiste liegt als eigenes Ding auf ihr: Licht auf der oberen Kante und ein kurzer Schatten. Die gewählte hebt sich stärker ab.
-- Ein Suchfeld liegt in seiner Fläche statt auf ihr: der Schatten steht innen an der oberen Kante. Der gewählte Reiter der Seitenleiste steht auf seiner Zeile wie ein Knopf.
-- Wo eine Zeile von einem Anbieter handelt, steht sein Zeichen weiß auf einer Kachel in seiner Farbe, gezeichnet wie ein Knopf. In engen Zeilen wie der Modellwahl bleibt es das bloße Zeichen.
-- Was sich gerade nicht drücken lässt, liegt flach.
+- Wo eine Zeile von einem Anbieter handelt, steht sein Zeichen weiß auf einer Kachel in seiner Farbe. In engen Zeilen wie der Modellwahl bleibt es das bloße Zeichen.
+- Was sich über dem Fenster öffnet, hat einen langen Schatten: Menüs und Auswahllisten, Dialoge noch höher. Die Maße stehen an einer Stelle im Theme.
+- Was sich gerade nicht drücken lässt, ist blasser.
 - Knöpfe, die nur ein Zeichen tragen, bleiben ohne Fläche, bis man auf sie zeigt.
-- Flächen, auf denen Text steht, bleiben einfarbig. Das Eingabefeld bleibt ohne Schatten. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
-- Die Tiefe trägt keine Bedeutung allein. Auswahl hat weiter eine zweite Form, in der Leiste den Strich am Rand.
+- Flächen, auf denen Text steht, bleiben einfarbig. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
+- Auswahl hat immer eine zweite Form, in der Leiste den Strich am Rand.
 
 ## Abgleich mit der Vorlage
 
@@ -85,12 +83,12 @@ Der Befund: Die Vorlage ist flacher, als sie wirkt. Fast jede Fläche ist die Sc
 
 | Aus der Vorlage | Hier |
 | --- | --- |
-| Aufbau des Knopfs zum Senden | die eine Vorgabe für alles, was sich abhebt: Knöpfe, Hauptaktion, Senden, Schalter, Umschalter |
+| Aufbau des Knopfs zum Senden | zuerst für alle Knöpfe, seit dem 20.12.2026 nur noch für die Kacheln der Leiste |
 | Kacheln mit Rand und Glanz | jede Kachel der Leiste, die gewählte stärker |
 | Anbieter auf einer Kachel in ihrer Farbe | Anbieter in den Einstellungen und in der Nutzung; wer keine eigene Farbe hat, steht auf Schiefer |
-| Suchfeld mit eigener Kante und Schatten | Suchfelder liegen in ihrer Fläche |
+| Suchfeld mit eigener Kante und Schatten | nicht mehr, Suchfelder sind flach |
 | Schatten von Menü und Dialog in zwei Höhen | Menüs und Auswahllisten, darüber Dialoge |
-| Gruppen der Einstellungen als Karte mit Titel darüber | Gruppen mit Rand und weichem Schatten |
+| Gruppen der Einstellungen als Karte mit Titel darüber | Gruppen mit Rand |
 | Einstellungen in Gruppen mit Überschrift, Suche oben | Ordnung nach Art, siehe [0007](0007-einstellungen.md) |
 | Leiste am Fuß, die den Verbrauch nennt | Zeile „Nutzung“ am Fuß der Liste, siehe [0006](0006-nutzung.md) |
 

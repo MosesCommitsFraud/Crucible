@@ -56,14 +56,29 @@ impl State {
     pub fn stale(&self, now: Time) -> Vec<ThreadId> {
         let stale = self.threads.values().filter(|it| {
             let used = [Some(it.updated), it.snoozed_until, it.revived].into_iter().flatten().max();
-            it.state == ThreadState::Active
-                && !it.pinned
-                && it.queue.is_empty()
-                && used.is_some_and(|used| over(self.terms.settle, used, now))
-                && self.active_turn(it.id).is_none()
-                && self.requests_of(it.id).next().is_none()
+            self.rests(it) && used.is_some_and(|used| over(self.terms.settle, used, now))
         });
         stale.map(|it| it.id).collect()
+    }
+
+    /// Threads on a branch of their own that may be settled once its pull request is merged or closed, as long as
+    /// settling on their own is switched on. The same as for [`stale`](Self::stale), without the time.
+    pub fn may_settle_by_pull(&self) -> Vec<&Thread> {
+        let on = self.terms.settle > 0;
+        let put_off = |it: &Thread| it.snoozed_until.is_some();
+        self.threads
+            .values()
+            .filter(|it| on && it.branch.is_some() && !put_off(it) && self.rests(it))
+            .collect()
+    }
+
+    /// Nothing works or waits there, and the user did not pin it.
+    fn rests(&self, it: &Thread) -> bool {
+        it.state == ThreadState::Active
+            && !it.pinned
+            && it.queue.is_empty()
+            && self.active_turn(it.id).is_none()
+            && self.requests_of(it.id).next().is_none()
     }
 
     pub fn new(overview: Overview) -> Self {
@@ -110,6 +125,10 @@ impl State {
             }
             Event::Turn(turn) => {
                 self.turns.insert(turn.thread, turn.clone());
+            }
+            // The one before is only in the conversation. What cuts begins another one at once.
+            Event::Cut { thread, .. } => {
+                self.turns.remove(thread);
             }
             Event::Item(item) => {
                 if is_open(&item.kind) {

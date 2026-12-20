@@ -9,15 +9,15 @@ use std::time::Duration;
 use crucible_proto::message::Outcome;
 use crucible_proto::{
     Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, FrameError,
-    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId,
+    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId, Time,
 };
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionError, Reader, Writer, greet};
-use crate::{Profile, transport};
+use crate::route::{Lead, Route};
+use crate::transport;
 
 const FIRST_PAUSE: Duration = Duration::from_millis(50);
-const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
 /// What happened to the connection and to the daemon's state.
 #[expect(clippy::large_enum_variant, reason = "each one is handled at once, none are collected")]
@@ -26,6 +26,8 @@ pub enum Update {
     /// Reached a daemon of this version. The others follow.
     Met {
         version: String,
+        /// From when its program is. Daemons from before this was said do not know.
+        built: Option<Time>,
     },
     /// The complete state. Replaces everything received before.
     Snapshot {
@@ -109,11 +111,11 @@ pub struct Client {
 
 impl Client {
     /// Connects in the background and keeps trying. Must be called inside a Tokio runtime.
-    pub fn start(profile: &Profile, program: &str) -> (Self, mpsc::UnboundedReceiver<Update>) {
+    pub fn start(route: impl Into<Route>, program: &str) -> (Self, mpsc::UnboundedReceiver<Update>) {
         let (orders, inbox) = mpsc::unbounded_channel();
         let (updates, outbox) = mpsc::unbounded_channel();
         let task = Task {
-            endpoint: profile.endpoint(),
+            route: route.into(),
             hello: Hello::new(program, env!("CARGO_PKG_VERSION")),
             orders: inbox,
             updates,
@@ -168,7 +170,7 @@ struct Shown {
 }
 
 struct Task {
-    endpoint: std::path::PathBuf,
+    route: Route,
     hello: Hello,
     orders: mpsc::UnboundedReceiver<Order>,
     updates: mpsc::UnboundedSender<Update>,
@@ -202,7 +204,7 @@ impl Task {
             if self.updates.send(Update::Disconnected { reason }).is_err() {
                 return;
             }
-            pause = if self.seq == before { (pause * 2).min(LONGEST_PAUSE) } else { FIRST_PAUSE };
+            pause = if self.seq == before { (pause * 2).min(self.route.pause()) } else { FIRST_PAUSE };
             let retry = tokio::time::sleep(pause);
             tokio::pin!(retry);
             loop {
@@ -227,9 +229,25 @@ impl Task {
 
     /// Serves one connection. Returns `Ok` once nobody needs the client any more.
     async fn connected(&mut self) -> Result<(), ConnectionError> {
-        let stream = transport::connect(&self.endpoint).await?;
+        match self.route.clone() {
+            Route::Here(endpoint) => self.serve(transport::connect(&endpoint).await?).await,
+            Route::Through(program) => {
+                let (mut lead, stream) = Lead::start(&program).await?;
+                match self.serve(stream).await {
+                    Ok(()) => Ok(()),
+                    // That the stream ended says less than why.
+                    Err(error) => Err(lead.why().await.map_or(error, |it| std::io::Error::other(it).into())),
+                }
+            }
+        }
+    }
+
+    async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite>(
+        &mut self,
+        stream: S,
+    ) -> Result<(), ConnectionError> {
         let (mut reader, mut writer, theirs, _) = greet(stream, &self.hello, true).await?;
-        let _ = self.updates.send(Update::Met { version: theirs.version });
+        let _ = self.updates.send(Update::Met { version: theirs.version, built: theirs.built });
         self.subscribe(&mut writer).await?;
         for (id, ask) in &self.waiting {
             if let Sent::Ask(ask) = ask {

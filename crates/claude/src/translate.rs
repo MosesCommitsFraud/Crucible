@@ -1,13 +1,13 @@
 //! Claude Code's lines as provider events. Does no input or output, so recorded sessions can be replayed.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
-    Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Question, RequestId, RequestKind,
-    Skill, Time, Tool, ToolClass, ToolState, TurnId, Usage,
+    Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Piece, Question, RequestId,
+    RequestKind, Share, ShareKind, Skill, Time, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -16,6 +16,9 @@ use crate::{protocol, tools};
 
 /// The id of the request every session starts with.
 pub const INITIALIZE: &str = "initialize";
+
+/// The id of the request for what fills the context.
+const CONTEXT: &str = "context";
 
 /// A part of the answer that is still being written.
 enum Block {
@@ -58,6 +61,8 @@ pub struct Translator {
     pub background: bool,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
+    /// The last message of this turn, by the name Claude Code goes on from it with.
+    said: Option<String>,
     usage: Usage,
     /// The model of the last answer, and how many tokens it read and wrote for it.
     model: String,
@@ -69,6 +74,8 @@ pub struct Translator {
     commands: HashMap<String, Skill>,
     /// What was reported last.
     skills: Vec<Skill>,
+    /// Whether it was asked what fills the context. What Claude brings along stays the same for a session.
+    asked: bool,
     /// What the process has cost so far.
     cost: f64,
     /// The limits of the subscription, as reported last.
@@ -197,9 +204,17 @@ impl Translator {
         match text(&line["type"]) {
             "system" => self.system(&line, &mut step),
             "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
-            "assistant" => self.snapshot(&line["message"], parent, &mut step),
+            "assistant" => {
+                if parent.is_none() {
+                    self.said = line["uuid"].as_str().map(str::to_owned);
+                }
+                self.snapshot(&line["message"], parent, &mut step);
+            }
             "user" => self.user(&line, &mut step),
-            "result" => self.result(&line, &mut step),
+            "result" => {
+                step.events.extend(self.said.take().map(|at| ProviderEvent::Reached { at }));
+                self.result(&line, &mut step);
+            }
             "control_request" => self.request(&line, &mut step),
             "rate_limit_event" => limits(&line["rate_limit_info"], &mut self.limits),
             "control_cancel_request" => {
@@ -211,6 +226,10 @@ impl Translator {
                 step.models = models(&line["response"]["response"]);
                 self.commands = commands(&line["response"]["response"]);
             }
+            "control_response" if line["response"]["request_id"] == CONTEXT => {
+                let setup = setup(&line["response"]["response"], &self.workdir);
+                step.events.extend((!setup.is_empty()).then_some(ProviderEvent::Setup(setup)));
+            }
             _ => {}
         }
         step
@@ -220,6 +239,9 @@ impl Translator {
         match text(&line["subtype"]) {
             // Comes with every turn.
             "init" => {
+                if !std::mem::replace(&mut self.asked, true) {
+                    step.replies.push(protocol::context(CONTEXT));
+                }
                 let native = line["session_id"].as_str().map(str::to_owned);
                 if native.is_some() && native != self.native {
                     self.native.clone_from(&native);
@@ -248,7 +270,11 @@ impl Translator {
                 self.background = !tasks.is_empty();
                 step.events.push(ProviderEvent::Background(tasks));
             }
-            "compact_boundary" => step.events.push(notice("The conversation was compacted.")),
+            "compact_boundary" => {
+                // What was said before is no longer a place to go on from.
+                self.said = None;
+                step.events.push(notice(crucible_proto::COMPACTED));
+            }
             _ => {}
         }
     }
@@ -500,6 +526,65 @@ impl Translator {
         self.asks.insert(native.clone(), Ask { id, input, questions: name == "AskUserQuestion" });
         step.events.push(ProviderEvent::RequestOpened { id, native, kind });
     }
+}
+
+/// What Claude brings along, without the conversation, which Crucible knows better. Old versions know neither
+/// the request nor the ids.
+fn setup(said: &Value, workdir: &Path) -> Vec<Share> {
+    let categories = said["categories"].as_array().into_iter().flatten();
+    let later = said["toolSearch"]["enabled"] == true;
+    let list = |value: &Value, name: &dyn Fn(&Value) -> String| {
+        let mut pieces: Vec<Piece> = value
+            .as_array()
+            .into_iter()
+            .flatten()
+            // Tools that are only loaded once they are needed take no room yet.
+            .filter(|it| !later || it["isLoaded"] != false)
+            .map(|it| Piece { name: name(it), tokens: it["tokens"].as_u64().unwrap_or(0) })
+            .filter(|it| it.tokens > 0)
+            .collect();
+        pieces.sort_by_key(|it| std::cmp::Reverse(it.tokens));
+        pieces
+    };
+    categories
+        .filter(|it| it["kind"] == "used")
+        .filter_map(|it| {
+            let (kind, pieces) = match text(&it["id"]) {
+                "messages" => return None,
+                "system_prompt" => (ShareKind::System, Vec::new()),
+                "system_tools" => (ShareKind::Tools, Vec::new()),
+                "mcp_instructions" => {
+                    (ShareKind::Mcp, list(&said["mcpInstructions"], &|it| text(&it["serverName"]).to_owned()))
+                }
+                "mcp_tools" => {
+                    let name = |it: &Value| {
+                        let server = it["serverName"].as_str().map(|it| format!("{it}: "));
+                        server.unwrap_or_default() + tool_name(text(&it["name"]))
+                    };
+                    (ShareKind::Mcp, list(&said["mcpTools"], &name))
+                }
+                "custom_agents" => {
+                    (ShareKind::Agents, list(&said["agents"], &|it| text(&it["agentType"]).to_owned()))
+                }
+                "memory_files" => {
+                    let name = |it: &Value| crucible_agent::inside(text(&it["path"]), workdir);
+                    (ShareKind::Rules, list(&said["memoryFiles"], &name))
+                }
+                "skills" => {
+                    let skills = &said["skills"]["skillFrontmatter"];
+                    (ShareKind::Skills, list(skills, &|it| text(&it["name"]).to_owned()))
+                }
+                _ => (ShareKind::Other, Vec::new()),
+            };
+            let tokens = it["tokens"].as_u64().filter(|it| *it > 0)?;
+            Some(Share { kind, tokens, pieces })
+        })
+        .collect()
+}
+
+/// An MCP tool without its server, which Claude writes in front of it.
+fn tool_name(name: &str) -> &str {
+    name.strip_prefix("mcp__").and_then(|it| it.split_once("__")).map_or(name, |it| it.1)
 }
 
 fn notice(text: &str) -> ProviderEvent {

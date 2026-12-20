@@ -50,6 +50,8 @@ pub mod size {
     /// The row at the top of every column, next to the window's own buttons.
     pub const HEADER: f32 = 48.0;
     pub const ROW: f32 = 30.0;
+    /// A button in the line below the composer.
+    pub const AROUND: f32 = 26.0;
     /// A row of the sidebar with two lines of text.
     pub const THREAD: f32 = 50.0;
     /// A step of the conversation that opens and closes.
@@ -65,6 +67,11 @@ pub mod size {
     pub const PANE_MIN: f32 = 400.0;
     /// What there is to know about a thread, beside its chat.
     pub const INFO: f32 = 280.0;
+    /// Between that box and the edge of the window.
+    pub const INFO_GAP: f32 = 12.0;
+    pub const BOX_RADIUS: f32 = 16.0;
+    /// A line in it.
+    pub const DETAIL: f32 = 32.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 960.0;
     /// On a narrower chat the word of the permission mode gives way,
@@ -86,9 +93,13 @@ pub mod font {
 
     pub const UI: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
+    /// The name of a group in a list.
+    pub const HEADING: TextStyle = TextStyle::new(13.0, 600.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);
+    /// What a group of settings is about.
+    pub const SECTION: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     /// What a list is about, at its top.
     pub const TITLE_SMALL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
@@ -178,12 +189,24 @@ pub struct Theme {
     pub frame_attention: Color,
     pub added: Color,
     pub removed: Color,
+    pub hues: Hues,
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
     pub terminal: Terminal,
     /// For code that is read: blocks in answers, changes and files. Commands and terminals use [`font::CODE`],
     /// where every character has to be seen as it is.
     pub code_font: TextStyle,
+}
+
+/// Tells kinds of things apart where there are many beside each other. The same colours as in code.
+#[derive(Clone, Copy, Debug)]
+pub struct Hues {
+    pub red: Color,
+    pub orange: Color,
+    pub green: Color,
+    pub blue: Color,
+    pub violet: Color,
+    pub pink: Color,
 }
 
 /// What makes a surface stand out from the one below it: lighter at the top than at the bottom, a rim that
@@ -358,6 +381,14 @@ impl Theme {
         // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
         // holds that to less than text needs. They are read like any other text.
         kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), floor);
+        // A switch is as flat as every other control.
+        kit.metrics.switch_look = Some(rune_kit::SwitchLook {
+            sheen: false,
+            knob_depth: false,
+            track_border: 0.0,
+            track_border_off: Color::TRANSPARENT,
+            track_border_on: Color::TRANSPARENT,
+        });
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
@@ -373,6 +404,11 @@ impl Theme {
         kit.radius.md = size::CONTROL_RADIUS;
         kit.radius.lg = size::CONTROL_RADIUS;
         kit.radius.xl = size::CARD_RADIUS;
+        // The kit makes the close button of a dialog 20 points wide. Like every other button it needs 24 to be hit.
+        kit.metrics.dialog = Some(rune_kit::DialogMetrics {
+            close_button_size: Some(rune_kit::ControlSize::Regular),
+            ..rune_kit::DialogMetrics::kit(&kit)
+        });
         // A menu lies above the window, and a dialog above everything.
         let relief = Relief::new(dark);
         kit.elevation.floating = relief.above(8.0, line);
@@ -417,6 +453,7 @@ impl Theme {
             frame_attention: on_frame(signals.frame_attention),
             added: code.added_number.legible(&in_tab, p.text).color(),
             removed: code.removed_number.legible(&in_tab, p.text).color(),
+            hues: code.hues(),
             syntax,
             diff,
             code_font,

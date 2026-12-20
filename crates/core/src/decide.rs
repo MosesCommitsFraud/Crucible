@@ -1,9 +1,11 @@
 //! Decides what an input changes. Nothing here reads a clock, a file or a process.
 
+use std::collections::BTreeMap;
+
 use crucible_proto::{
-    Answer, Attachment, COMPACT, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind,
-    Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState,
-    Time, Turn, TurnId, TurnState, Usage, Using,
+    Answer, Attachment, COMPACT, Command, Conversation, Delivery, Event, Failure, FailureKind, Item, ItemId,
+    ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind,
+    Rewound, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage, Using,
 };
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,13 @@ pub struct Context {
 #[derive(Clone, Debug)]
 pub enum Input {
     Command(Command),
+    /// [`Command::GoBack`] or [`Command::Fork`], with the conversation it is about.
+    InConversation {
+        command: Command,
+        conversation: Conversation,
+        /// Where the new thread works, if not in the same folder.
+        workdir: Option<String>,
+    },
     Provider {
         thread: ThreadId,
         generation: u64,
@@ -154,6 +163,14 @@ impl State {
     fn decided(&self, context: Context, input: Input) -> Decided {
         match input {
             Input::Command(command) => self.command(context, command),
+            Input::InConversation { command, conversation, workdir } => match command {
+                Command::GoBack { thread, turn: Some(turn) } => self.go_back(thread, turn, &conversation),
+                Command::Fork { id, thread, before, branch } => {
+                    let place = workdir.zip(branch);
+                    self.fork(context, id, (thread, before), place, conversation)
+                }
+                command => self.command(context, command),
+            },
             Input::Provider { thread, generation, event } => {
                 Ok(self.provider(context, thread, generation, event))
             }
@@ -329,6 +346,9 @@ impl State {
                     unread: false,
                     queue: Vec::new(),
                     native: None,
+                    from: None,
+                    rewound: None,
+                    ahead: false,
                     generation: 0,
                     created: context.now,
                     updated: context.now,
@@ -337,6 +357,8 @@ impl State {
             Command::Send { thread, text, attachments, delivery } => {
                 self.send(context, thread, (text, attachments), delivery)
             }
+            Command::GoBack { thread, turn: None } => self.change(thread, |it| it.rewound = None),
+            Command::GoBack { .. } | Command::Fork { .. } => Err(invalid("the conversation is missing")),
             Command::Unqueue { thread, turn } => {
                 self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
             }
@@ -429,7 +451,8 @@ impl State {
         }
         let Some(turn) = self.active_turn(id) else {
             let mut decision = Decision::default();
-            start_turn(&mut decision, context.now, thread.clone(), TurnId::new(), message);
+            let thread = cut(&mut decision, thread.clone());
+            start_turn(&mut decision, context.now, thread, TurnId::new(), message);
             return Ok(decision);
         };
         // A turn that starts has no agent yet who could be told something.
@@ -444,6 +467,82 @@ impl State {
         }
         let (text, attachments) = message;
         self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text, attachments }))
+    }
+
+    fn go_back(&self, id: ThreadId, turn: TurnId, conversation: &Conversation) -> Decided {
+        if self.active_turn(id).is_some() {
+            return Err(Failure::from(Reason::Running));
+        }
+        let to = point_before(&conversation.turns, Some(turn))?;
+        self.change(id, |it| it.rewound = Some(Rewound { turn, to }))
+    }
+
+    /// The new thread says the same until then. It works in the same folder, unless it gets a place of its own.
+    fn fork(
+        &self,
+        context: Context,
+        id: ThreadId,
+        (from, before): (ThreadId, Option<TurnId>),
+        place: Option<(String, String)>,
+        mut conversation: Conversation,
+    ) -> Decided {
+        if self.threads.contains_key(&id) {
+            return Err(conflict("this thread already exists"));
+        }
+        let source = self.thread(from)?;
+        let before = before.or(source.rewound.as_ref().map(|it| it.turn));
+        if before.is_none() && self.active_turn(from).is_some() {
+            return Err(Failure::from(Reason::Running));
+        }
+        let point = point_before(&conversation.turns, before)?;
+        if let Some(before) = before {
+            crate::conversation::cut(&mut conversation, before);
+        }
+        let mut thread = source.clone();
+        // Only those files are from before that turn.
+        thread.ahead = before.is_some() && place.is_none();
+        if let Some((workdir, branch)) = place {
+            (thread.workdir, thread.branch, thread.base) = (workdir, Some(branch), None);
+            thread.origin = before.map(|turn| Origin { thread: from, turn });
+            (thread.restored, thread.moved) = (false, true);
+        }
+        let mut decision = Decision::default();
+        let empty = conversation.turns.is_empty();
+        decision.events.push(Event::Thread(Thread {
+            id,
+            title: if empty { String::new() } else { numbered(&source.title) },
+            state: ThreadState::Active,
+            pinned: false,
+            snoozed_until: None,
+            revived: None,
+            settled: None,
+            kept: Vec::new(),
+            unread: false,
+            queue: Vec::new(),
+            background: Vec::new(),
+            native: None,
+            from: point,
+            rewound: None,
+            generation: 0,
+            created: context.now,
+            updated: context.now,
+            ..thread
+        }));
+        let mut turns = BTreeMap::new();
+        for turn in conversation.turns {
+            let new = TurnId::new();
+            turns.insert(turn.id, new);
+            // What it cost is counted where it was spent.
+            let usage =
+                turn.usage.map(|it| Usage { context: it.context, setup: it.setup, ..Usage::default() });
+            decision.events.push(Event::Turn(Turn { id: new, thread: id, usage, ..turn }));
+        }
+        let items = conversation.items.into_iter().filter_map(|it| {
+            let turn = *turns.get(&it.turn)?;
+            Some(Event::Item(Item { id: ItemId::new(), thread: id, turn, ..it }))
+        });
+        decision.events.extend(items);
+        Ok(decision)
     }
 
     fn answer(&self, request: &Request, answer: Answer) -> Decided {
@@ -497,8 +596,12 @@ impl State {
             || matches!(event, ProviderEvent::TurnEnded { how: Ended::Finished, .. });
         // Nothing but the request to sum up is in that message.
         let knows = works && turn.is_some_and(|it| !it.compacts);
-        let told =
-            Thread { restored: thread.restored && !knows, moved: thread.moved && !knows, ..thread.clone() };
+        let told = Thread {
+            restored: thread.restored && !knows,
+            moved: thread.moved && !knows,
+            ahead: thread.ahead && !knows,
+            ..thread.clone()
+        };
         if told != *thread {
             decision.events.push(Event::Thread(told.clone()));
         }
@@ -506,7 +609,8 @@ impl State {
         match event {
             ProviderEvent::Session { native } => {
                 if thread.native.as_ref() != Some(&native) {
-                    decision.events.push(Event::Thread(Thread { native: Some(native), ..thread.clone() }));
+                    let thread = Thread { native: Some(native), from: None, ..thread.clone() };
+                    decision.events.push(Event::Thread(thread));
                 }
             }
             ProviderEvent::Working => running(&mut decision, turn),
@@ -558,6 +662,22 @@ impl State {
                     decision.events.push(Event::Turn(Turn { usage, ..turn.clone() }));
                 }
             }
+            ProviderEvent::Reached { at } => {
+                let Some((turn, native)) = turn.zip(thread.native.clone()) else { return decision };
+                let at = Some(Point { native, at });
+                if turn.at != at {
+                    decision.events.push(Event::Turn(Turn { at, ..turn.clone() }));
+                }
+            }
+            // It may come a little after the turn it was asked in.
+            ProviderEvent::Setup(setup) => {
+                let Some(turn) = turn.or_else(|| self.turns.get(&id)) else { return decision };
+                let usage = turn.usage.clone().unwrap_or_default();
+                if usage.setup != setup {
+                    let usage = Some(Usage { setup, ..usage });
+                    decision.events.push(Event::Turn(Turn { usage, ..turn.clone() }));
+                }
+            }
             ProviderEvent::TurnEnded { how, usage } => {
                 let Some(turn) = turn else { return decision };
                 let (state, error) = outcome(turn, how);
@@ -572,6 +692,8 @@ impl State {
                     state: ThreadState::Active,
                     snoozed_until: None,
                     updated: context.now,
+                    // It goes on from where it is, not from where the user went back to.
+                    rewound: None,
                     ..thread.clone()
                 }));
                 let turn = Turn { on_its_own: true, ..new_turn(thread, own, context.now) };
@@ -622,7 +744,10 @@ impl State {
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
         decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
-        let usage = usage.or_else(|| turn.usage.clone());
+        let usage = match (usage, turn.usage.clone()) {
+            (Some(usage), Some(old)) if usage.setup.is_empty() => Some(Usage { setup: old.setup, ..usage }),
+            (usage, old) => usage.or(old),
+        };
         decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
         thread.unread = true;
         thread.updated = now;
@@ -638,6 +763,48 @@ impl State {
 /// A thread whose session is gone, with all it had started.
 fn without_session(thread: &Thread) -> Thread {
     Thread { generation: thread.generation + 1, background: Vec::new(), ..thread.clone() }
+}
+
+/// Leaves what the user went back from. The session that knew it ends, and the next one branches off before it.
+fn cut(decision: &mut Decision, thread: Thread) -> Thread {
+    let Some(Rewound { turn, to }) = thread.rewound.clone() else { return thread };
+    decision.events.push(Event::Cut { thread: thread.id, turn });
+    decision.effects.push(Effect::Close { thread: thread.id });
+    // Files that went back meanwhile are told of already.
+    let ahead = !thread.restored;
+    Thread { native: None, from: to, rewound: None, ahead, ..without_session(&thread) }
+}
+
+/// Where the conversation stood before a turn, or at its end. `None` if there was nothing yet.
+fn point_before(turns: &[Turn], before: Option<TurnId>) -> Result<Option<Point>, Failure> {
+    let end = match before {
+        Some(before) => turns.iter().position(|it| it.id == before),
+        None => Some(turns.len()),
+    };
+    let no_way = || Failure::from(Reason::NoWayBack);
+    for turn in turns[..end.ok_or_else(no_way)?].iter().rev() {
+        if turn.at.is_some() {
+            return Ok(turn.at.clone());
+        }
+        // One that failed before the agent said anything left nothing to go on from.
+        if turn.state == TurnState::Finished {
+            return Err(no_way());
+        }
+    }
+    Ok(None)
+}
+
+/// Whether the conversation can go on from before this turn.
+pub fn can_go_on(turns: &[Turn], before: TurnId) -> bool {
+    point_before(turns, Some(before)).is_ok()
+}
+
+/// The title of another thread that says the same: "Title", "Title (2)", "Title (3)".
+fn numbered(title: &str) -> String {
+    let known = title.strip_suffix(')').and_then(|it| it.rsplit_once(" ("));
+    let known = known.and_then(|(title, number)| Some((title, number.parse::<u32>().ok()?)));
+    let (title, number) = known.unwrap_or((title, 1));
+    format!("{title} ({})", number.saturating_add(1))
 }
 
 fn running(decision: &mut Decision, turn: Option<&Turn>) {
@@ -677,6 +844,7 @@ fn new_turn(thread: &Thread, id: TurnId, now: Time) -> Turn {
         on_its_own: false,
         shared: false,
         compacts: false,
+        at: None,
     }
 }
 

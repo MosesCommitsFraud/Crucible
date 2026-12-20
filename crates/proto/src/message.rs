@@ -6,9 +6,10 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository,
-    Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
+    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
+    Folder, Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing,
+    Overview, Program, Pull, PullDetail, Repository, Said, Section, Skill, Span, Spent, Terminal,
+    TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,6 +97,42 @@ pub enum Call {
     Outgoing {
         thread: ThreadId,
     },
+    /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
+    Pull {
+        thread: ThreadId,
+    },
+    /// The pull requests of a project's repository that wait, or with `ended` those that do not any more, the newest
+    /// first.
+    Pulls {
+        project: ProjectId,
+        #[serde(default)]
+        ended: bool,
+    },
+    PullDetail {
+        project: ProjectId,
+        number: u64,
+    },
+    /// Pushes the branch of the thread's folder and opens a pull request for it.
+    OpenPull {
+        thread: ThreadId,
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        draft: bool,
+    },
+    /// A draft is ready for others to look at.
+    ReadyPull {
+        thread: ThreadId,
+        number: u64,
+    },
+    /// Merges the pull request if `head` is still its last commit.
+    MergePull {
+        thread: ThreadId,
+        number: u64,
+        head: String,
+        how: Merging,
+    },
     /// Commits everything in the thread's folder that is not ignored, with the user as the only author. Refused
     /// while a thread works in there.
     Commit {
@@ -134,6 +171,10 @@ pub enum Call {
     },
     /// Folders the installed agents have worked in. Nothing is read from the conversations.
     KnownProjects,
+    /// The folders in this one, or in the home folder if it is empty. For whoever sits at another computer.
+    Folder {
+        path: String,
+    },
     /// The skills this account's agent last reported for the project, or for threads without one.
     Skills {
         account: String,
@@ -242,9 +283,24 @@ pub enum Call {
     Spent {
         since: Time,
     },
+    /// What the agents used outside Crucible since then, from their own records. Only reads those of the accounts
+    /// the user allowed.
+    SpentElsewhere {
+        since: Time,
+    },
+    /// Allows or forbids to read an account's records, and then answers like [`Call::SpentElsewhere`].
+    CountElsewhere {
+        account: String,
+        allowed: bool,
+        since: Time,
+    },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
         thread: ThreadId,
+    },
+    /// The same of a project's folder, for a thread that does not exist yet.
+    ProjectFiles {
+        project: ProjectId,
     },
     /// What is in one of the [`Files`].
     File {
@@ -351,6 +407,20 @@ pub enum Reply {
         #[serde(default)]
         outgoing: Option<Outgoing>,
     },
+    /// `None` without one, without the forge's program or without a sign-in there. Also the answer to what is done
+    /// with one, as it is after that.
+    Pull {
+        #[serde(default)]
+        pull: Option<Pull>,
+        /// The forge knows the repository and says that there is none.
+        #[serde(default)]
+        missing: bool,
+    },
+    Pulls {
+        #[serde(default)]
+        pulls: Vec<Pull>,
+    },
+    PullDetail(PullDetail),
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
         #[serde(default)]
@@ -372,6 +442,7 @@ pub enum Reply {
     KnownProjects {
         projects: Vec<KnownProject>,
     },
+    Folder(Folder),
     Storage(Measured),
     Cleaned {
         bytes: u64,
@@ -392,6 +463,7 @@ pub enum Reply {
     Found(Found),
     Said(Said),
     Spent(Spent),
+    SpentElsewhere(Elsewhere),
     File(Content),
     Saved {
         version: String,
@@ -463,6 +535,7 @@ reasons! {
     Closed Conflict "this request is no longer open",
     SessionEnded Conflict "the session that asked has ended",
     NothingRuns Conflict "nothing is running",
+    NoWayBack Conflict "the agent cannot go on from this place",
     Running Conflict "stop the running turn first",
     Untrusted NotAllowed "trust this project first",
     NotKept NotFound "this state of the files was not kept",
@@ -472,6 +545,9 @@ reasons! {
     Stopping Internal "the daemon is stopping",
     Merging Conflict "finish or abort the merge in this folder first",
     CreditsAgent Conflict "the message names an agent as an author",
+    NoForgeProgram NotFound "the GitHub CLI (gh) is not installed",
+    NoForgeLogin NotAllowed "sign in to GitHub with `gh auth login` first",
+    NoForge NotFound "this repository has no server on GitHub",
     NoServer Conflict "this repository has no server to push to",
     NoBranch Conflict "no branch is checked out",
     NoFile NotFound "this file does not exist",
@@ -484,6 +560,7 @@ reasons! {
     Changed Conflict "its packages were changed",
     Unsaved Conflict "not everything in it is saved",
     Open Conflict "a terminal is open there",
+    OtherMachine Invalid "the file is on another computer",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",
@@ -559,6 +636,12 @@ mod tests {
                 section: Some(Section::default()),
             },
             Call::Outgoing { thread },
+            Call::Pull { thread },
+            Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
+            Call::ReadyPull { thread, number: 7 },
+            Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::PullDetail { project: ProjectId::new(), number: 7 },
+            Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },
             Call::Push { thread },
@@ -577,6 +660,7 @@ mod tests {
                 login: Some("codex".into()),
             },
             Call::Programs,
+            Call::Folder { path: "~/code".into() },
             Call::Tools,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
             Call::StopClone { project: ProjectId::new() },
@@ -585,8 +669,11 @@ mod tests {
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
+            Call::ProjectFiles { project: ProjectId::new() },
             Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
             Call::Spent { since: 7 },
+            Call::SpentElsewhere { since: 7 },
+            Call::CountElsewhere { account: "a".into(), allowed: true, since: 7 },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

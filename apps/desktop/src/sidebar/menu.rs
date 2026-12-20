@@ -10,6 +10,7 @@ use rune_kit::{Menu, MenuEntry, MenuItem, context_menu};
 
 use super::button;
 use crate::app::App;
+use crate::others::Thing;
 use crate::overview::{Grouping, Only, Shelf, shelf};
 
 /// The field a thread is renamed in.
@@ -230,19 +231,18 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.list.project_menu = None;
             app.new_thread(Some(id));
         }));
-    let menu = settle
-        .into_iter()
-        .fold(menu, |menu, it| menu.item(it))
-        .item(MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {
+    let folder = app.machine_of(Thing::Project(id)).is_none().then(|| {
+        MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {
             app.list.project_menu = None;
             let _ = tx.open_path(&root);
-        }))
-        .item(MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(
-            move |app: &mut App, tx| {
-                app.list.project_menu = None;
-                app.edit_actions(id, tx);
-            },
-        ));
+        })
+    });
+    let menu = settle.into_iter().chain(folder).fold(menu, |menu, it| menu.item(it)).item(
+        MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(move |app: &mut App, tx| {
+            app.list.project_menu = None;
+            app.edit_actions(id, tx);
+        }),
+    );
     let setup = trusted.then(|| {
         MenuItem::new(texts.worktree_setup).key("edit-setup").on_select_tx(move |app: &mut App, tx| {
             app.list.project_menu = None;

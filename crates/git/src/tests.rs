@@ -512,6 +512,17 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     assert_eq!(say(&tree, &["log", "-1", "--format=%an"]).await, "Test");
     push(&tree).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().commits, []);
+    // It is on the server now, but not in the branch it is meant for.
+    let titles = |found: Option<(String, Vec<Commit>)>| {
+        found.map(|(onto, all)| (onto, all.into_iter().map(|it| it.title).collect::<Vec<_>>()))
+    };
+    let waits = Some(("main".to_owned(), vec!["Add a file".to_owned()]));
+    assert_eq!(titles(beyond(&tree, "origin", None).await.unwrap()), waits);
+    assert_eq!(titles(beyond(&tree, "origin", Some("gone")).await.unwrap()), waits);
+    assert_eq!(beyond(&root, "origin", None).await.unwrap(), None, "it is that branch");
+    say(&root, &["push", "--quiet", "origin", "main:next"]).await;
+    let next = titles(beyond(&tree, "origin", Some("next")).await.unwrap());
+    assert_eq!(next.map(|it| it.0).as_deref(), Some("next"));
 
     // An agent that commits by itself may sign.
     let signed = "More\n\nCo-Authored-By: Claude <noreply@example.invalid>";

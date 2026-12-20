@@ -1,22 +1,38 @@
-//! Which model works on the next message, and next to it how hard it thinks.
+//! Which model works on the next message, and how hard it thinks: the agents, their models and the efforts beside each other.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, keycaps};
 use crucible_proto::{Account, Model};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Menu, MenuItem, Placement, Popover, TextInput};
+use rune::{Cursor, El, Key, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
+use rune_kit::{Placement, Popover, TextInput};
 
 use crate::app::{App, Setup};
 use crate::emblem::agent;
+use crate::shortcuts::caps;
 
-const WIDTH: f32 = 300.0;
-/// Of the models. More of them scroll.
-const HEIGHT: f32 = 340.0;
+/// Of the agents and their models, and of the efforts beside them.
+const WIDTH: f32 = 372.0;
+const EFFORTS: f32 = 188.0;
+/// It stays the same whatever is listed. More than that scrolls.
+const HEIGHT: f32 = 316.0;
+const RAIL: f32 = 44.0;
 const SEARCH: &str = "model-search";
+
+/// Whose models are listed while nothing is searched for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Starred,
+    Account(String),
+}
 
 /// The open window.
 pub struct Picker {
     search: TextEdit,
+    place: Place,
+    /// The arrow keys are at the efforts and not at the models.
+    aside: bool,
+    /// Those the user left out are listed too.
+    all: bool,
     /// The line the arrow keys are on.
     line: usize,
     /// What was searched for when the line was chosen. Another search starts at its first line.
@@ -24,6 +40,11 @@ pub struct Picker {
 }
 
 impl Picker {
+    #[cfg(test)]
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
     fn at(&self) -> usize {
         if self.searched == self.search.text { self.line } else { 0 }
     }
@@ -31,10 +52,71 @@ impl Picker {
 
 impl App {
     pub fn pick(&mut self, tx: &mut Tx) {
-        self.picker = Some(Picker { search: TextEdit::new(""), line: 0, searched: String::new() });
-        let chosen = offered(self, "").iter().position(|it| is_chosen(self, it.0, it.1));
-        self.point(chosen.unwrap_or(0));
+        self.open_picker(false, tx);
+    }
+
+    /// The same window, with the arrow keys at the efforts.
+    pub fn pick_effort(&mut self, tx: &mut Tx) {
+        self.open_picker(true, tx);
+    }
+
+    fn open_picker(&mut self, aside: bool, tx: &mut Tx) {
+        let Some(place) = self.account().map(|it| Place::Account(it.id.clone())) else { return };
+        let searched = String::new();
+        self.picker = Some(Picker { search: TextEdit::new(""), place, aside, all: false, line: 0, searched });
+        self.point_at_chosen();
         tx.focus_when_shown(SEARCH, false);
+    }
+
+    fn listed(&self) -> Vec<(&Account, &Model)> {
+        self.picker.as_ref().map(|it| listed(self, it)).unwrap_or_default()
+    }
+
+    fn point_at_chosen(&mut self) {
+        let chosen = self.listed().iter().position(|it| is_chosen(self, it.0, it.1));
+        self.point(chosen.unwrap_or(0));
+    }
+
+    fn go_to_place(&mut self, place: Place, tx: &mut Tx) {
+        if let Some(picker) = &mut self.picker {
+            picker.place = place;
+            picker.search = TextEdit::new("");
+            picker.aside = false;
+        }
+        self.point_at_chosen();
+        tx.focus_when_shown(SEARCH, false);
+    }
+
+    /// The place above or below in the rail.
+    fn next_place(&mut self, back: bool, tx: &mut Tx) {
+        let Some(picker) = &self.picker else { return };
+        let mut places = vec![Place::Starred];
+        places.extend(
+            self.accounts_here()
+                .iter()
+                .filter(|it| can_work(self, it))
+                .map(|it| Place::Account(it.id.clone())),
+        );
+        let at = places.iter().position(|it| *it == picker.place).unwrap_or(0);
+        let next = if back { at + places.len() - 1 } else { at + 1 };
+        self.go_to_place(places[next % places.len()].clone(), tx);
+    }
+
+    fn star(&mut self, account: &str, model: &str) {
+        let of = (account.to_owned(), model.to_owned());
+        if !self.starred.remove(&of) {
+            self.starred.insert(of);
+        }
+    }
+
+    /// The effort above or below the one that is set.
+    fn step_effort(&mut self, down: bool) {
+        let efforts = efforts_of(self);
+        let at = efforts.iter().position(|it| *it == self.setup().effort).unwrap_or(0);
+        let next = if down { at + 1 } else { at.saturating_sub(1) };
+        if let Some(effort) = efforts.into_iter().nth(next) {
+            self.choose_effort(effort);
+        }
     }
 
     fn point(&mut self, line: usize) {
@@ -76,8 +158,7 @@ impl App {
 
     /// Gives the task to the model in this line too, or not any more.
     fn toggle_other(&mut self, line: usize) {
-        let search = self.picker.as_ref().map(|it| it.search.text.clone()).unwrap_or_default();
-        let Some((account, model)) = offered(self, &search).get(line).copied() else { return };
+        let Some((account, model)) = self.listed().get(line).copied() else { return };
         if !self.takes_others() || is_chosen(self, account, model) {
             return;
         }
@@ -100,28 +181,53 @@ impl App {
     fn picker_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(picker) = &self.picker else { return false };
         let line = picker.at();
-        let last = offered(self, &picker.search.text).len().saturating_sub(1);
+        let last = self.listed().len().saturating_sub(1);
+        let (empty, aside) = (picker.search.text.is_empty(), picker.aside);
+        if let Some(at) = (1..=9).position(|it| Keybind::new(&line_keys(it)).matches_tx(key, tx)) {
+            self.take(at, tx);
+            return true;
+        }
         match key.key {
             Key::Escape => self.picker = None,
+            Key::Tab => self.next_place(key.mods.shift, tx),
+            Key::Right if empty && !aside && !efforts_of(self).is_empty() => self.go_aside(true),
+            Key::Left if aside => self.go_aside(false),
+            Key::Up | Key::Down if aside => self.step_effort(key.key == Key::Down),
             Key::Up | Key::Down => {
                 let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
                 self.point(line);
                 tx.scroll_into_view(line_key(line));
             }
+            Key::Enter if aside => self.picker = None,
             Key::Enter if key.mods.shift => self.toggle_other(line),
-            Key::Enter => self.take(line),
+            Key::Enter => {
+                self.take(line, tx);
+                self.picker = None;
+            }
             _ => return false,
         }
         true
     }
 
-    fn take(&mut self, line: usize) {
-        let search = self.picker.as_ref().map(|it| it.search.text.clone()).unwrap_or_default();
-        let chosen = offered(self, &search).get(line).map(|it| (it.0.id.clone(), it.1.id.clone()));
+    fn go_aside(&mut self, aside: bool) {
+        if let Some(picker) = &mut self.picker {
+            picker.aside = aside;
+        }
+    }
+
+    /// The window stays, for the effort of the model.
+    fn take(&mut self, line: usize, tx: &mut Tx) {
+        let chosen = self.listed().get(line).map(|it| (it.0.id.clone(), it.1.id.clone()));
         let Some((account, model)) = chosen else { return };
         self.choose_model(&account, &model);
-        self.picker = None;
+        self.point(line);
+        tx.focus_when_shown(SEARCH, false);
     }
+}
+
+/// Chooses the model in a line of the list.
+fn line_keys(number: usize) -> String {
+    format!("mod+{number}")
 }
 
 /// The same way to work with another model, as far as its agent can do that.
@@ -135,25 +241,53 @@ fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
     setup
 }
 
-/// The models that can be chosen, with who runs them. A thread stays with its agent.
+/// Whether the next message can go there. A thread stays with its agent.
+fn can_work(app: &App, account: &Account) -> bool {
+    match app.thread() {
+        Some(thread) => account.id == thread.account,
+        // The same login twice would only list every model twice.
+        None => account.problem.is_none() && account.same_as.is_none(),
+    }
+}
+
+/// The models that can be chosen, with who runs them.
 fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
-    let own = app.thread().map(|it| it.account.as_str());
+    // What is in use is always there.
+    let shown = |it: &(&Account, &Model)| !is_hidden(app, it.0, it.1) || is_chosen(app, it.0, it.1);
+    found(app, search).into_iter().filter(shown).collect()
+}
+
+/// All of them, also those the user left out.
+fn found<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-    let accounts = app.accounts.iter().filter(|it| match own {
-        Some(own) => it.id == own,
-        None => it.problem.is_none(),
-    });
+    let accounts = app.accounts_here().iter().filter(|it| can_work(app, it));
     let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
-    let hidden =
-        |account: &Account, model: &Model| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model.id);
     models
-        // What is in use is always there.
-        .filter(|(account, model)| !hidden(account, model) || is_chosen(app, account, model))
         .filter(|(account, model)| {
             let text = format!("{} {}", account.name, model.name).to_lowercase();
             words.iter().all(|word| text.contains(word))
         })
         .collect()
+}
+
+/// What the window lists. A search goes through every agent.
+fn listed<'a>(app: &'a App, picker: &Picker) -> Vec<(&'a Account, &'a Model)> {
+    let search = picker.search.text.trim();
+    let models = if picker.all { found(app, search) } else { offered(app, search) };
+    let here = |it: &(&Account, &Model)| match &picker.place {
+        _ if !search.is_empty() => true,
+        Place::Starred => is_starred(app, it.0, it.1),
+        Place::Account(id) => it.0.id == *id,
+    };
+    models.into_iter().filter(here).collect()
+}
+
+fn is_hidden(app: &App, account: &Account, model: &Model) -> bool {
+    app.hidden.iter().any(|it| it.0 == account.id && it.1 == model.id)
+}
+
+fn is_starred(app: &App, account: &Account, model: &Model) -> bool {
+    app.starred.iter().any(|it| it.0 == account.id && it.1 == model.id)
 }
 
 /// `None` leaves it to the agent.
@@ -192,8 +326,9 @@ pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
     }
 }
 
-/// The button that opens the window, saying what is chosen.
-pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// The button that opens the window, saying which model is chosen and how hard it thinks. Without room for the
+/// word, the effort is a sign.
+pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let model = current(app)?;
     let open = app.picker.is_some();
@@ -201,6 +336,18 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         0 => None,
         count => Some(format!("+{count}")),
     };
+    let efforts = efforts_of(app);
+    let level = efforts.iter().position(|it| *it == app.setup().effort).unwrap_or(0);
+    // Left to the agent, there is nothing to say about it.
+    let effort = efforts.get(level).filter(|it| it.is_some()).map(|it| effort_name(it.as_deref(), texts));
+    let said = effort.as_ref().map(|it| {
+        if worded {
+            text(it.clone()).key("effort").font(font::UI).color(theme.muted)
+        } else {
+            strength(level, efforts.len().saturating_sub(1), look).key("effort-sign")
+        }
+    });
+    let label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();
     let provider = app.account().map(|it| it.provider.as_str()).unwrap_or_default();
     let trigger = row()
         .h(size::ROW)
@@ -213,13 +360,14 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .hover(theme.raised)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("{}: {}", texts.model, model.name))
+        .label(format!("{}: {}{label}", texts.model, model.name))
         .expanded(open)
         .focusable(true)
         .child(agent(provider, look, 16.0))
         .child(
             text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
         )
+        .children(said)
         .children(others.map(|it| text(it).key("others").font(font::UI).color(theme.muted)))
         .on_press(
             |app: &mut App, tx: &mut Tx| if app.picker.is_some() { app.picker = None } else { app.pick(tx) },
@@ -231,7 +379,7 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .placement(Placement::TopEnd)
         .boundary(crate::view::BELOW_BAR)
         .padding(0.0)
-        .width(WIDTH)
+        .width(WIDTH + if efforts.is_empty() { 0.0 } else { EFFORTS })
         .on_key(App::picker_key)
         .on_close(|app: &mut App| app.picker = None);
     if let Some(picker) = &app.picker {
@@ -241,6 +389,95 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 }
 
 fn body(app: &App, picker: &Picker, look: &Look) -> El {
+    let theme = &look.theme;
+    let line = |key: &str| el().key(key.to_owned()).w(1.0).h_full().fill(theme.line);
+    row()
+        .key("body")
+        .w_full()
+        .h(HEIGHT)
+        // A low window leaves less room than that.
+        .min_h(0.0)
+        .shrink()
+        .child(rail(app, picker, look))
+        .child(line("line"))
+        .child(models(app, picker, look))
+        .children((!efforts_of(app).is_empty()).then(|| line("line-2")))
+        .children(efforts(app, picker, look))
+}
+
+/// The starred models and the agents, one below the other.
+fn rail(app: &App, picker: &Picker, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let searches = !picker.search.text.trim().is_empty();
+    let tile = |key: String, place: Place, label: String, sign: El, ready: bool| {
+        let here = !searches && picker.place == place;
+        let mark = el().key("mark").absolute(33.0, 8.0).size(3.0, 20.0).radius(1.5).fill(theme.accent);
+        let tile = row()
+            .key(key)
+            .size(36.0, 36.0)
+            .center()
+            .radius(size::CONTROL_RADIUS)
+            .role("tab")
+            .label(label.clone())
+            .help(label)
+            .a11y_selected(here)
+            .child(sign)
+            .children(here.then_some(mark));
+        if ready {
+            tile.hover_fill(theme.pointed)
+                .cursor(Cursor::Pointer)
+                .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_place(place.clone(), tx))
+        } else {
+            tile.disabled(true).opacity(0.4)
+        }
+    };
+    let star = icon(&icons::STAR_FILLED, 18.0).color(theme.text).a11y_hidden();
+    let accounts = app.accounts_here().iter().map(|it| {
+        let ready = can_work(app, it);
+        let label = match (&it.problem, app.thread()) {
+            (Some(problem), _) => format!("{}: {problem}", it.name),
+            (None, Some(_)) if !ready => format!("{}\n{}", it.name, texts.stays_with_agent),
+            (None, None) if !ready => {
+                let with =
+                    it.same_as.as_ref().and_then(|id| app.accounts_here().iter().find(|it| it.id == *id));
+                let with = with.map(|it| texts.same_login.replace("{}", &it.name)).unwrap_or_default();
+                format!("{}\n{with}", it.name)
+            }
+            _ => it.name.clone(),
+        };
+        // Several accounts of one agent have the same logo.
+        let twin =
+            app.accounts_here().iter().filter(|other| other.provider == it.provider).count() > 1 && it.own;
+        let initial = it.name.chars().next().filter(|_| twin).map(|it| {
+            row()
+                .key("initial")
+                .absolute(18.0, 18.0)
+                .size(14.0, 14.0)
+                .center()
+                .radius(7.0)
+                .fill(theme.raised)
+                .child(text(it.to_uppercase().to_string()).font(font::SMALL).color(theme.text))
+                .a11y_hidden()
+        });
+        let place = Place::Account(it.id.clone());
+        tile(format!("at-{}", it.id), place, label, agent(&it.provider, look, 20.0), ready).children(initial)
+    });
+    col()
+        .key("rail")
+        .w(RAIL)
+        .fill(theme.line.alpha(0.3))
+        .h_full()
+        .min_h(0.0)
+        .padding(4.0)
+        .gap(4.0)
+        .role("tablist")
+        .label(texts.providers)
+        .scroll(ScrollSpec::default())
+        .child(tile("at-starred".into(), Place::Starred, texts.starred.into(), star, true))
+        .children(accounts)
+}
+
+fn models(app: &App, picker: &Picker, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let field = TextInput::new(&picker.search)
         .plain()
@@ -258,78 +495,63 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
         .key("search")
         .w_full()
         .h(40.0)
-        .pl(14.0)
+        .pl(12.0)
         .center_y()
         .child(icon(&icons::SEARCH, 14.0).color(theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
-    let models = offered(app, &picker.search.text);
-    let line_at = picker.at();
-    let mut lines = Vec::new();
-    let mut before = None;
-    for (line, (account, model)) in models.iter().enumerate() {
-        if before != Some(&account.id) {
-            let first = before.is_none();
-            before = Some(&account.id);
-            let name = text(account.name.clone()).font(font::SMALL_MEDIUM).color(theme.muted).truncate();
-            lines.push(
-                row()
-                    .key(format!("agent-{}", account.id))
-                    .w_full()
-                    .h(if first { 26.0 } else { 38.0 })
-                    .pt(if first { 0.0 } else { 12.0 })
-                    .px(8.0)
-                    .center_y()
-                    .child(name.shrink()),
-            );
+    let models = listed(app, picker);
+    let mut lines: Vec<El> = models
+        .iter()
+        .enumerate()
+        .map(|(at, (account, model))| line(app, picker, at, account, model, look))
+        .collect();
+    let searches = !picker.search.text.trim().is_empty();
+    if models.is_empty() {
+        let said = if picker.place == Place::Starred && !searches {
+            texts.none_starred
+        } else {
+            texts.nothing_found
+        };
+        let said = text(said).font(font::UI).color(theme.muted).wrap().w(0.0).grow(1.0);
+        lines.push(row().key("nothing").w_full().padding(8.0).child(said));
+    }
+    let left_out = match &picker.place {
+        Place::Account(id) if !picker.all && !searches => {
+            let account = app.accounts_here().iter().find(|it| it.id == *id);
+            account.map_or(0, |of| {
+                of.models.iter().filter(|it| is_hidden(app, of, it) && !is_chosen(app, of, it)).count()
+            })
         }
-        let pointed = line_at == line;
-        let chosen = is_chosen(app, account, model);
-        let other = (app.takes_others() && !chosen).then(|| {
-            let gets = app.gets_too(account, model);
-            let (glyph, label) = if gets {
-                (&icons::CHECK, texts.not_this_model)
-            } else {
-                (&icons::PLUS, texts.also_this_model)
-            };
-            let button = row()
-                .key("also")
-                .size(24.0, 24.0)
-                .center()
-                .radius(6.0)
-                .hover_fill(theme.line)
+        _ => 0,
+    };
+    if left_out > 0 {
+        let said = (texts.more_models)(left_out);
+        let more = text(said.clone()).font(font::UI).color(theme.muted);
+        lines.push(
+            row()
+                .key("more")
+                .w_full()
+                .h(size::ROW)
+                .px(8.0)
+                .center_y()
+                .radius(size::CONTROL_RADIUS)
+                .hover_fill(theme.pointed)
                 .cursor(Cursor::Pointer)
                 .role("button")
-                .label(format!("{label}: {}", model.name))
-                .help(label)
-                .checked(gets)
-                .child(icon(glyph, 14.0).color(theme.muted).a11y_hidden())
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.toggle_other(line);
-                    // The keys go on in the search.
-                    tx.focus_when_shown(SEARCH, false);
-                });
-            if gets || pointed { button } else { button.group_opacity(0.0, 1.0) }
-        });
-        lines.push(
-            choice(&account.provider, &model.name, chosen, pointed, look)
-                .key(line_key(line))
-                .hover_group()
-                // The marks of all lines are below each other.
-                .pr(if chosen { 9.0 } else { 4.0 })
-                .children(other)
-                .on_press(move |app: &mut App| app.take(line)),
+                .label(said)
+                .child(more)
+                .on_press(|app: &mut App| {
+                    if let Some(picker) = &mut app.picker {
+                        picker.all = true;
+                    }
+                }),
         );
-    }
-    if models.is_empty() {
-        lines.push(title(texts.nothing_found, look).key("nothing"));
     }
     let list = col()
         .key("model-list")
         .w_full()
-        .max_h(HEIGHT)
-        // A low window leaves less room than that. The models give way, not the search below them.
+        .grow(1.0)
         .min_h(0.0)
-        .shrink()
         .padding(6.0)
         .gap(1.0)
         .scroll(ScrollSpec::default())
@@ -340,51 +562,159 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
                 text(texts.each_model_apart).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0),
             )
         });
-    let line = el().key("line").w_full().h(1.0).fill(theme.line);
-    col().key("body").w_full().min_h(0.0).shrink().child(list).children(note).child(line).child(search)
+    let below = el().key("line").w_full().h(1.0).fill(if picker.aside { theme.line } else { theme.accent });
+    col()
+        .key("models")
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(search)
+        .child(below)
+        .child(list)
+        .children(note)
 }
 
-/// How hard the model thinks, as a word and a menu of its own. Without room for the word it is a sign.
-pub fn effort(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
+/// A model, with its star, whether it gets the task too, and the keys that choose it.
+fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let pointed = !picker.aside && picker.at() == at;
+    let chosen = is_chosen(app, account, model);
+    let small = |key: &str, glyph, color, label: &str, on: bool| {
+        row()
+            .key(key.to_owned())
+            .size(24.0, 24.0)
+            .center()
+            .radius(6.0)
+            .hover_fill(theme.line)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("{label}: {}", model.name))
+            .help(label)
+            .checked(on)
+            .child(icon(glyph, 14.0).color(color).a11y_hidden())
+    };
+    let quiet = |it: El, on: bool| if on || pointed { it } else { it.group_opacity(0.0, 1.0) };
+    let other = (app.takes_others() && !chosen).then(|| {
+        let gets = app.gets_too(account, model);
+        let (glyph, label) =
+            if gets { (&icons::CHECK, texts.not_this_model) } else { (&icons::PLUS, texts.also_this_model) };
+        let button = small("also", glyph, theme.muted, label, gets);
+        quiet(button, gets).on_press(move |app: &mut App, tx: &mut Tx| {
+            app.toggle_other(at);
+            // The keys go on in the search.
+            tx.focus_when_shown(SEARCH, false);
+        })
+    });
+    let starred = is_starred(app, account, model);
+    let (glyph, color, label) = if starred {
+        (&icons::STAR_FILLED, theme.attention, texts.unstar)
+    } else {
+        (&icons::STAR, theme.muted, texts.star)
+    };
+    let of = (account.id.clone(), model.id.clone());
+    let star = quiet(small("star", glyph, color, label, starred), starred).on_press(
+        move |app: &mut App, tx: &mut Tx| {
+            app.star(&of.0, &of.1);
+            tx.focus_when_shown(SEARCH, false);
+        },
+    );
+    // Two accounts of one agent may have the same models.
+    let twins =
+        app.accounts_here().iter().filter(|it| it.provider == account.provider && can_work(app, it)).count();
+    let of = (twins > 1).then(|| {
+        text(account.name.clone()).key("of").font(font::SMALL).color(theme.muted).truncate().shrink()
+    });
+    let keys = (at < 9).then(|| {
+        let keys = caps(&Keybind::new(&line_keys(at + 1)), texts).unwrap_or_default();
+        row().key("keys").child(keycaps(look, &keys)).a11y_hidden()
+    });
+    let line = row()
+        .key(line_key(at))
+        .w_full()
+        .h(size::ROW)
+        .pl(8.0)
+        .pr(6.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover(theme.pointed)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("option")
+        .label(model.name.clone())
+        .a11y_selected(chosen)
+        .child(agent(&account.provider, look, 16.0))
+        .child(
+            text(model.name.clone()).key("name").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
+        )
+        .children(chosen.then(|| icon(&icons::CHECK, 14.0).key("chosen").color(theme.text).a11y_hidden()))
+        .children(of)
+        .child(spacer())
+        .child(row().key("marks").children(other).child(star))
+        .children(keys)
+        .on_press(move |app: &mut App, tx: &mut Tx| app.take(at, tx));
+    if pointed { line.fill(theme.pointed) } else { line }
+}
+
+/// How hard the chosen model thinks. Only some agents can be told.
+fn efforts(app: &App, picker: &Picker, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let efforts = efforts_of(app);
     let most = efforts.len().checked_sub(1)?;
-    let chosen = efforts.iter().position(|it| *it == app.setup().effort).unwrap_or(0);
-    let name = effort_name(efforts[chosen].as_deref(), texts);
-    let said = if worded {
-        text(name.clone()).key("word").font(font::UI).color(theme.muted)
-    } else {
-        strength(chosen, most, look).key("sign")
-    };
-    let trigger = row()
-        .h(size::ROW)
-        .px(8.0)
+    let now = app.setup().effort;
+    let model = current(app).map(|it| it.name.clone()).unwrap_or_default();
+    let head = row()
+        .key("head")
+        .w_full()
+        .h(40.0)
+        .px(12.0)
+        .gap(6.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{}: {name}", texts.effort))
-        .focusable(true)
-        .child(said);
-    let menu = Menu::new("efforts")
-        .label(texts.effort)
-        .trigger(trigger)
-        .placement(Placement::TopEnd)
-        .boundary(crate::view::BELOW_BAR)
-        .min_width(200.0)
-        .open_state(&app.efforts, |app: &mut App| &mut app.efforts);
-    let menu = efforts.into_iter().enumerate().fold(menu, |menu, (line, effort)| {
+        .child(text(texts.effort).font(font::UI_MEDIUM).color(theme.text))
+        .child(text(model).key("model").font(font::SMALL).color(theme.muted).truncate().shrink());
+    let lines = efforts.into_iter().enumerate().map(|(level, effort)| {
         let key = format!("effort-{}", effort.as_deref().unwrap_or("default"));
-        menu.item(
-            MenuItem::new(effort_name(effort.as_deref(), texts))
-                .key(key)
-                .lead(strength(line, most, look))
-                .radio(line == chosen)
-                .on_select(move |app: &mut App| app.choose_effort(effort.clone())),
-        )
+        let name = effort_name(effort.as_deref(), texts);
+        let chosen = effort == now;
+        let line = row()
+            .key(key)
+            .w_full()
+            .h(size::ROW)
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover(theme.pointed)
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .label(name.clone())
+            .checked(chosen)
+            .child(strength(level, most, look))
+            .child(text(name).key("name").font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
+            .child(spacer())
+            .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.text).a11y_hidden()))
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.choose_effort(effort.clone());
+                app.go_aside(true);
+                tx.focus_when_shown(SEARCH, false);
+            });
+        if chosen && picker.aside { line.fill(theme.pointed) } else { line }
     });
-    Some(menu.build(&theme.kit, layer))
+    let below = el().key("line").w_full().h(1.0).fill(if picker.aside { theme.accent } else { theme.line });
+    let list = col()
+        .key("effort-list")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(6.0)
+        .gap(1.0)
+        .role("radiogroup")
+        .label(texts.effort)
+        .scroll(ScrollSpec::default())
+        .children(lines);
+    Some(col().key("efforts").w(EFFORTS).h_full().min_h(0.0).child(head).child(below).child(list))
 }
 
 /// Bars that fill up with the effort. None of them does where it is left to the agent.
@@ -413,25 +743,4 @@ pub fn title(said: &str, look: &Look) -> El {
         .px(8.0)
         .center_y()
         .child(text(said.to_owned()).font(font::SMALL).color(look.theme.muted).truncate().shrink())
-}
-
-fn choice(provider: &str, name: &str, chosen: bool, pointed: bool, look: &Look) -> El {
-    let theme = &look.theme;
-    let line = row()
-        .w_full()
-        .h(size::ROW)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(6.0)
-        .hover(theme.pointed)
-        .cursor(Cursor::Pointer)
-        .role("option")
-        .label(name)
-        .a11y_selected(chosen)
-        .child(agent(provider, look, 16.0))
-        .child(text(name.to_owned()).font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
-        .child(spacer())
-        .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.accent).a11y_hidden()));
-    if pointed { line.fill(theme.pointed) } else { line }
 }

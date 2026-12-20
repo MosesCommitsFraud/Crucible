@@ -7,8 +7,7 @@ use crucible_client::connection::{ConnectionError, greet};
 use crucible_client::transport::{Listener, Server};
 use crucible_proto::message::Outcome;
 use crucible_proto::{
-    Broken, BrokenBy, Call, ClientMessage, Failure, FailureKind, Frame, Hello, Reason, Reply, ServerMessage,
-    Time,
+    Broken, BrokenBy, Call, ClientMessage, Failure, FailureKind, Frame, Reason, Reply, ServerMessage, Time,
 };
 use crucible_store::StoreError;
 use tokio::sync::Mutex;
@@ -69,7 +68,7 @@ async fn serve(
     shared: &(Profile, Broken, Mutex<()>),
 ) -> Result<Option<Next>, ConnectionError> {
     let (profile, broken, restoring) = shared;
-    let hello = Hello::new("crucibled", env!("CARGO_PKG_VERSION"));
+    let hello = crate::hello();
     let (mut reader, mut writer, ..) = greet(stream, &hello, false).await?;
     while let Some(frame) = reader.next().await? {
         // What this version does not know is not possible now either.

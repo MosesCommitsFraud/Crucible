@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crucible_chat::Chat;
@@ -13,7 +14,7 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
     Reason, Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState,
     Time, ToolClass, ToolState, TurnId, WorktreeSetup,
 };
@@ -27,6 +28,7 @@ use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::broken::Breakage;
 use crate::commit::Leaving;
+use crate::context::Inspected;
 use crate::daemon::Daemon;
 use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
@@ -35,14 +37,19 @@ use crate::machine::Machine;
 use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
+use crate::mention::Mentions;
 use crate::notices::Teller;
+use crate::others::{Others, Thing};
 use crate::overview::{self, Grouping, Only, Shelf};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
+use crate::pull;
+use crate::pulls::Pulls;
 use crate::reason::own;
 use crate::restore::GoingBack;
+use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
@@ -111,8 +118,8 @@ pub enum Notice {
 #[derive(Default)]
 pub struct Sidebar {
     pub search: TextEdit,
-    /// Whether there is a field to search in.
-    pub searching: bool,
+    /// The thread the pointer rests on.
+    pub pointed: Option<ThreadId>,
     pub hits: Hits,
     pub grouping: Grouping,
     pub filter: MenuState,
@@ -158,12 +165,16 @@ pub struct App {
     pub list: Sidebar,
     pub link: Option<Link>,
     memory: Option<Memory>,
+    /// Those of last time, until there is a link.
+    machines: Vec<String>,
     pub connection: Connection,
     pub daemon: Daemon,
     /// Until its database can be used again.
     pub breakage: Option<Breakage>,
     pub state: State,
+    /// The agents of this computer.
     pub accounts: Vec<Account>,
+    pub others: Others,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -178,6 +189,7 @@ pub struct App {
     pub terminals: Vec<Terminal>,
     /// What is shown there.
     pub tab: Tab,
+    pub inspected: Inspected,
     /// The tab that was last brought into view, and how wide it was.
     pub tab_seen: Option<(Tab, f32)>,
     pub files: Browser,
@@ -185,6 +197,9 @@ pub struct App {
     /// What was typed into files of threads that are not open.
     edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
     pub editors: Vec<Editor>,
+    /// The menus in the infos about the thread: with which editor, and which action.
+    pub editor_menu: MenuState,
+    pub action_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
     /// Whether the list of them is open.
@@ -222,6 +237,8 @@ pub struct App {
     pub apart: bool,
     /// Whose earlier files the new thread starts with. It then always gets a worktree of its own.
     pub origin: Option<Origin>,
+    /// What the user wrote before, for where they go on from soon.
+    pub coming: Option<Coming>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
     pub also: Vec<(String, String)>,
     /// The branch that one starts at, if not at what the project is on.
@@ -241,13 +258,16 @@ pub struct App {
     pub page_search: TextEdit,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
+    /// Models the user marked with a star, by their account.
+    pub starred: BTreeSet<(String, String)>,
     pub modes: MenuState,
-    pub efforts: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
     pub listed: Listed,
+    pub pulls: Pulls,
     pub picker: Option<Picker>,
     pub slash: Slash,
+    pub mentions: Mentions,
     pub start: Start,
     /// What the open thread's agent has started and listens for connections.
     pub servers: Vec<Listening>,
@@ -269,6 +289,10 @@ pub struct App {
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
     pub leaving: Option<Leaving>,
+    /// The pull request of a thread's branch, as the forge said last.
+    pub pull: Option<(ThreadId, Pull)>,
+    /// The forge says that this thread's branch has none.
+    pub no_pull: Option<ThreadId>,
     pub storage: Storage,
     pub spending: Spending,
     pub machine: Machine,
@@ -297,11 +321,13 @@ impl App {
             list: Sidebar::default(),
             link: None,
             memory: None,
+            machines: Vec::new(),
             connection: Connection::Connecting,
             breakage: None,
             daemon: Daemon::default(),
             state: State::default(),
             accounts: Vec::new(),
+            others: Others::default(),
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::default(),
@@ -312,11 +338,14 @@ impl App {
             workspace: size::WORKSPACE,
             terminals: Vec::new(),
             tab: Tab::default(),
+            inspected: Inspected::default(),
             tab_seen: None,
             files: Browser::default(),
             listing: Listing::default(),
             edits: HashMap::new(),
             editors: Vec::new(),
+            editor_menu: MenuState::new(),
+            action_menu: MenuState::new(),
             programs: Vec::new(),
             adding: MenuState::new(),
             opening: None,
@@ -341,6 +370,7 @@ impl App {
             also: Vec::new(),
             base: None,
             origin: None,
+            coming: None,
             bases: ComboboxState::default(),
             repositories: HashMap::new(),
             setup: Setup::default(),
@@ -349,12 +379,14 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
+            starred: BTreeSet::new(),
             modes: MenuState::new(),
-            efforts: MenuState::new(),
             places: ComboboxState::default(),
             listed: Listed::default(),
+            pulls: Pulls::default(),
             picker: None,
             slash: Slash::default(),
+            mentions: Mentions::default(),
             start: Start::default(),
             servers: Vec::new(),
             palette: None,
@@ -369,6 +401,8 @@ impl App {
             unsaved: None,
             going_back: None,
             leaving: None,
+            pull: None,
+            no_pull: None,
             storage: Storage::default(),
             spending: Spending::default(),
             machine: Machine::default(),
@@ -411,12 +445,14 @@ impl App {
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
+        self.starred = kept.starred;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
         self.edits.extend(kept.edits);
         self.start.wanted = !kept.started;
         self.memory = Some(memory);
+        self.machines = kept.machines;
         Ok(())
     }
 
@@ -442,7 +478,9 @@ impl App {
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
+            machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             hidden: self.hidden.clone(),
+            starred: self.starred.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
@@ -494,6 +532,9 @@ impl App {
         if runs && now / PROGRAMS != self.now / PROGRAMS {
             self.look_at_programs();
         }
+        if now / pull::AGAIN != self.now / pull::AGAIN {
+            self.look_at_pull();
+        }
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -523,6 +564,11 @@ impl App {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             News::Accounts(accounts) => self.accounts_known(accounts),
+            News::Other(address, update) => self.hear_other(&address, *update),
+            News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
+            News::Looked(host, found) => self.looked(&host, found),
+            News::Keys(host, keys) => self.keys_known(&host, keys),
+            News::Folder(path, folder) => self.folder_known(&path, folder),
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
             }
@@ -540,10 +586,15 @@ impl App {
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
             News::Spent(result) => self.spent_known(result),
+            News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
+            News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
+            News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
+            News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
+            News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
@@ -563,6 +614,7 @@ impl App {
             News::Said(words, only, result) => self.said_found(words, only, result),
             News::Clones(clones) => self.clones = clones,
             News::Made(project, result) => self.made(project, result),
+            News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, content) => self.file_read(thread, &path, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
@@ -571,6 +623,7 @@ impl App {
             News::Drawn => {}
             News::Problem(problem) => {
                 self.agents.checking = false;
+                self.coming = None;
                 // What is shown is old then.
                 if problem.reason == Some(Reason::Moved) {
                     self.look_at_changes();
@@ -578,6 +631,14 @@ impl App {
                 self.problem = Some(problem);
             }
         }
+    }
+
+    /// From now on everything goes through this, also to the other computers of last time.
+    pub fn connect(&mut self, link: Link) {
+        self.others.homes = link.homes.clone();
+        self.link = Some(link);
+        let machines = std::mem::take(&mut self.machines);
+        self.join(machines);
     }
 
     /// Asks for what the daemon only says when it is asked.
@@ -598,22 +659,12 @@ impl App {
             Update::Snapshot { overview, .. } => {
                 self.connection = Connection::Connected;
                 self.breakage = None;
-                self.state = State::new(overview);
-                if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
-                    self.new_thread(None);
-                }
+                self.take_over(None, overview);
                 self.look_up();
                 self.look_at_start();
-                // Events were missed, so the open conversation may have moved on.
-                self.load();
-                self.look_at_changes();
-                self.listing = Listing::default();
-                self.files.contents_lost();
-                self.said_lost();
-                self.look_at_files();
-                self.look_at_project();
+                self.refreshed(None);
             }
-            Update::Met { version } => self.daemon = Daemon { version: Some(version), leaving: false },
+            Update::Met { version, built } => self.daemon.met(version, built),
             Update::Broken(broken) => {
                 self.connection = Connection::Broken;
                 self.breakage = Some(Breakage { broken, restoring: None });
@@ -622,42 +673,76 @@ impl App {
                 self.connection = Connection::Connected;
                 // Answers that were on their way are lost.
                 self.look_up();
-                if self.loading.is_some() {
-                    self.load();
-                }
+                self.resumed(None);
             }
-            Update::Terminals { terminals } => self.terminals_changed(terminals),
+            Update::Terminals { terminals } => {
+                self.daemon.counted = true;
+                self.terminals_of(None, terminals);
+            }
             Update::Disconnected { .. } => self.connection = Connection::Lost,
-            Update::Event { seq, event } => {
-                self.tell(&event);
-                if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
-                    self.list.steps.insert(*thread, tool.title.clone());
-                }
-                self.state.apply(&event);
-                // What it used is known now, and the list says so at its next look.
-                if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
-                    self.spending.recalled = None;
-                }
-                if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
-                    self.look_at_project();
-                }
-                if self.may_change_files(&event) {
-                    self.look_at_programs();
-                    self.look_at_changes();
-                    self.look_at_files();
-                    if matches!(event, Event::Turn(_)) {
-                        self.look_at_project();
-                    }
-                }
-                if let Some(loading) = &mut self.loading {
-                    loading.missed.push((seq, event));
-                } else {
-                    self.chat.apply(seq, &event);
-                }
-                self.chat.keep_choices(self.state.requests.values());
-                self.read();
+            Update::Event { seq, event } => self.happened(seq, event),
+        }
+    }
+
+    /// Whether what is open belongs to this computer, `None` for the one of the window.
+    fn is_at(&self, machine: Option<&Arc<str>>) -> bool {
+        self.open.is_none_or(|it| self.others.homes.of(Thing::Thread(it)).as_ref() == machine)
+    }
+
+    /// The connection is there again, and nothing was missed but answers.
+    pub fn resumed(&mut self, machine: Option<&Arc<str>>) {
+        if self.loading.is_some() && self.is_at(machine) {
+            self.load();
+        }
+    }
+
+    /// Everything about a computer was said anew.
+    pub fn refreshed(&mut self, machine: Option<&Arc<str>>) {
+        if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) && self.is_at(machine) {
+            self.new_thread(None);
+        }
+        if self.is_at(machine) {
+            // Events were missed, so the open conversation may have moved on.
+            self.load();
+            self.look_at_changes();
+            self.listing = Listing::default();
+            self.files.contents_lost();
+            self.said_lost();
+            self.look_at_files();
+            self.look_at_project();
+        }
+    }
+
+    /// Something happened on one of the computers.
+    pub fn happened(&mut self, seq: u64, event: Event) {
+        self.tell(&event);
+        if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
+            self.list.steps.insert(*thread, tool.title.clone());
+        }
+        self.state.apply(&event);
+        // What it used is known now, and the list says so at its next look.
+        if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
+            self.spending.recalled = None;
+        }
+        if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
+            self.look_at_project();
+        }
+        if self.may_change_files(&event) {
+            self.look_at_programs();
+            self.look_at_changes();
+            self.look_at_files();
+            if matches!(event, Event::Turn(_)) {
+                self.look_at_project();
             }
         }
+        if let Some(loading) = &mut self.loading {
+            loading.missed.push((seq, event));
+        } else {
+            self.chat.apply(seq, &event);
+        }
+        self.chat.keep_choices(self.state.requests.values());
+        self.arrived();
+        self.read();
     }
 
     fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
@@ -666,6 +751,7 @@ impl App {
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
         }
+        self.arrived();
     }
 
     /// Whether the open thread's files may differ after this.
@@ -709,9 +795,7 @@ impl App {
                 let ignore_space = self.review.ignores_space();
                 self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
                 link.changes(thread, span, ignore_space);
-                if self.reviewing || self.settings.suggests {
-                    link.outgoing(thread);
-                }
+                link.outgoing(thread);
             }
         }
     }
@@ -753,7 +837,11 @@ impl App {
     /// Whether there is something beside the chat that can be searched.
     pub fn looks_beside(&self) -> bool {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
-        let something = self.tab != Tab::Changes || self.review.can_find();
+        let something = match self.tab {
+            Tab::Changes => self.review.can_find(),
+            Tab::Context => false,
+            Tab::Files | Tab::Terminal(_) => true,
+        };
         self.reviewing
             && something
             && (self.pane.is_some() || !matches!(self.tab, Tab::Terminal(_)))
@@ -771,6 +859,7 @@ impl App {
         match self.tab {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
+            Tab::Context => {}
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }
@@ -905,6 +994,7 @@ impl App {
         self.look_at_changes();
         self.look_at_project();
         self.look_at_programs();
+        self.look_at_pull();
         self.read();
     }
 
@@ -946,7 +1036,11 @@ impl App {
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;
-        self.tab = Tab::Changes;
+        // The ring stays where it is, and whoever compares threads by it wants to see the next one too.
+        if self.tab != Tab::Context {
+            self.tab = Tab::Changes;
+        }
+        self.inspected = Inspected::default();
         self.files.clear();
         (self.pane, self.below) = (None, None);
     }
@@ -985,8 +1079,9 @@ impl App {
     }
 
     /// Asks again each time, because branches change outside of Crucible.
-    pub fn look_at_project(&self) {
+    pub fn look_at_project(&mut self) {
         self.look_at_skills();
+        self.look_at_pulls();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),
@@ -1032,10 +1127,11 @@ impl App {
     /// The open thread's account. For a new one the chosen one, or the first that works.
     pub fn account(&self) -> Option<&Account> {
         let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
-        match chosen {
-            Some(id) => self.accounts.iter().find(|it| it.id == id),
-            None => self.accounts.iter().find(|it| it.problem.is_none()),
-        }
+        let accounts = self.accounts_here();
+        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id));
+        // The one that was chosen for a new thread may only be on another computer.
+        let any = chosen.is_none() || (self.open.is_none() && self.elsewhere().is_some());
+        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none()))
     }
 
     /// What the open thread or a new one works with.
@@ -1286,14 +1382,25 @@ impl App {
     }
 
     pub fn add_project(&mut self, root: &Path) {
-        let root = root.to_string_lossy().into_owned();
-        if let Some(known) = self.state.projects.values().find(|it| it.root == root) {
+        self.add_project_at(&root.to_string_lossy(), None);
+    }
+
+    /// With the address of another computer, if it is there.
+    pub fn add_project_at(&mut self, root: &str, machine: Option<&Arc<str>>) {
+        let root = root.to_owned();
+        let here = |it: ProjectId| self.others.homes.of(Thing::Project(it)).as_ref() == machine;
+        if let Some(known) = self.state.projects.values().find(|it| it.root == root && here(it.id)) {
             let known = known.id;
             return self.new_thread(Some(known));
         }
         self.start.wanted = false;
         let id = ProjectId::new();
-        let name = Path::new(&root).file_name().map_or(root.clone(), |it| it.to_string_lossy().into_owned());
+        if let Some(machine) = machine {
+            self.others.homes.put(Thing::Project(id), machine);
+        }
+        // The other computer may write paths in another way.
+        let last = root.rsplit(['/', '\\']).find(|it| !it.is_empty());
+        let name = last.unwrap_or(&root).to_owned();
         self.run(Command::AddProject { id, name, root });
         self.page = None;
         self.leave();

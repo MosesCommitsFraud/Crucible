@@ -34,6 +34,12 @@ pub fn control(id: &str, subtype: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }))
 }
 
+/// Asks what fills the context. Claude counts it by itself and sends nothing to the model.
+pub fn context(id: &str) -> String {
+    let request = json!({ "subtype": "get_context_usage", "detail": "full" });
+    line(&json!({ "type": "control_request", "request_id": id, "request": request }))
+}
+
 pub fn stop_task(id: &str, task: &str) -> String {
     let request = json!({ "subtype": "stop_task", "task_id": task });
     line(&json!({ "type": "control_request", "request_id": id, "request": request }))

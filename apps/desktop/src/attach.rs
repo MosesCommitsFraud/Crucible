@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crucible_kit::{Look, button, file, icon_button, picture, working};
-use crucible_proto::{Attachment, Failure, ThreadId};
+use crucible_proto::{Attachment, Failure, Reason, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
     ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageCache, Tx, Waker, col, row, spacer, text,
@@ -14,6 +14,7 @@ use rune_kit::Dialog;
 
 use crate::app::App;
 use crate::link::Given;
+use crate::others::Thing;
 use crate::picker::current;
 use crate::reason::own;
 
@@ -120,7 +121,9 @@ impl App {
 
     pub fn attach_files(&mut self, files: &[PathBuf]) {
         for path in files {
-            if is_image(path) {
+            if self.elsewhere().is_some() && !is_image(path) {
+                self.problem = Some(Reason::OtherMachine.into());
+            } else if is_image(path) {
                 self.attach(Given::File(path.clone()));
             } else {
                 self.add(self.open, plain(path));
@@ -130,7 +133,7 @@ impl App {
 
     fn attach(&mut self, given: Given) {
         if let Some(link) = &self.link {
-            link.attach(self.open, given);
+            link.attach(self.open, given, self.project().map(Thing::Project));
             self.attached.entry(self.open).or_default().pending += 1;
         }
     }
@@ -193,7 +196,7 @@ fn opened(shown: El, it: &Attachment) -> El {
 
 /// One of them, as in a message.
 pub fn shown(app: &App, look: &Look, it: &Attachment, height: f32) -> El {
-    if it.image {
+    if it.image && app.elsewhere().is_none() {
         picture(look, &it.name, app.pictures.get(&it.path).as_ref(), height)
     } else {
         file(look, &it.path)

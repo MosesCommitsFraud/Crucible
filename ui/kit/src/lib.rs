@@ -10,11 +10,11 @@ use std::rc::Rc;
 
 use crucible_theme::{Theme, font};
 use rune::{
-    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, Shadow, TextStyle, col, el, icon, row, text,
+    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
 };
 
 pub use attached::{file, full, picture};
-pub use file::{counts, file_name, said_counts, split_path};
+pub use file::{change_bars, counts, file_name, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
@@ -56,7 +56,7 @@ pub fn shimmer(look: &Look, label: &str, font: TextStyle) -> El {
     row().child(text(label.to_owned()).key("label").font(font).color(theme.muted)).child(light)
 }
 
-/// Makes a surface stand out from the one below it. It keeps its own shape and what is on it.
+/// Makes a tile of the rail stand out from the one below it. It keeps its own shape and what is on it.
 pub fn raised(look: &Look, surface: El) -> El {
     let relief = &look.theme.relief;
     surface
@@ -65,21 +65,10 @@ pub fn raised(look: &Look, surface: El) -> El {
         .shadow(1.0, 3.0, relief.shade)
 }
 
-/// The other way round, for a field to write in: it lies in the surface around it, with the shade at its upper
-/// edge. It keeps its own colour.
-pub fn sunken(look: &Look, surface: El) -> El {
-    let relief = &look.theme.relief;
-    let shade = Shadow { y: 1.0, blur: 2.0, color: relief.shade, inset: true, ..Shadow::default() };
-    surface.border_gradient(1.0, relief.edge, relief.rim_bottom).box_shadow(shade)
-}
-
-/// The same for the one thing most people want here: it keeps the strongest colour.
-pub fn prominent(look: &Look, surface: El) -> El {
-    let (theme, relief) = (&look.theme, &look.theme.relief);
-    surface
-        .gradient(theme.primary.mix(Color::WHITE, 0.16), theme.primary.mix(Color::BLACK, 0.08))
-        .border_gradient(1.0, relief.glint, relief.edge)
-        .shadow(1.0, 3.0, relief.shade)
+/// A surface that is only told apart by its colour and an edge, such as a button or the chosen tab. It keeps its own
+/// shape and what is on it.
+pub fn flat(look: &Look, surface: El) -> El {
+    surface.fill(look.theme.raised).border(1.0, look.theme.line)
 }
 
 /// A block with its own header, such as a change to a file.
@@ -114,18 +103,16 @@ pub fn button<M>(
     let ink = if main { theme.on_primary } else { theme.text };
     let button = row()
         .h(crucible_theme::size::ROW)
-        .px(14.0)
+        .px(12.0)
         .center()
         .radius(crucible_theme::size::CONTROL_RADIUS)
         .role("button")
         .label(label)
         .child(text(label.to_owned()).font(crucible_theme::font::UI_MEDIUM).color(ink));
-    // What cannot be pressed lies flat.
+    let button = if main { button.fill(theme.primary) } else { flat(look, button) };
     if !enabled {
-        let fill = if main { theme.primary } else { theme.raised };
-        return button.fill(fill).opacity(0.4).disabled(true);
+        return button.opacity(0.4).disabled(true);
     }
-    let button = if main { prominent(look, button) } else { raised(look, button) };
     button
         .focusable(true)
         .cursor(Cursor::Pointer)
@@ -133,6 +120,21 @@ pub fn button<M>(
         .press(Color::BLACK.alpha(0.10))
         .press_scale(0.98)
         .on_press(on_press)
+}
+
+/// A quiet word that does something.
+pub fn word(look: &Look, said: &str) -> El {
+    row()
+        .h(crucible_theme::size::TARGET)
+        .px(6.0)
+        .center_y()
+        .radius(4.0)
+        .hover_fill(look.theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said.to_owned())
+        .focusable(true)
+        .child(text(said.to_owned()).font(font::UI).color(look.theme.muted))
 }
 
 /// A button with only a picture on it, on the card.
@@ -193,8 +195,7 @@ pub fn keycaps(look: &Look, keys: &[String]) -> El {
             .center()
             .radius(5.0)
             .fill(theme.pointed)
-            .border_gradient(1.0, theme.relief.rim_top, theme.relief.rim_bottom)
-            .shadow(1.0, 0.0, theme.relief.shade)
+            .border(1.0, theme.line)
             .child(name)
     });
     row().gap(3.0).center_y().children(caps)
@@ -209,6 +210,5 @@ pub fn panel(look: &Look, rows: impl IntoIterator<Item = El>) -> El {
         .clip_rounded(crucible_theme::size::CARD_RADIUS)
         .fill(theme.panel)
         .border(1.0, theme.line)
-        .shadow(1.0, 4.0, theme.relief.soft)
         .children(rows)
 }

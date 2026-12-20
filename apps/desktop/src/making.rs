@@ -9,6 +9,7 @@ use rune::{Cursor, El, FileDialogOptions, TextEdit, Tx, col, icon, row, spacer, 
 use rune_kit::{Dialog, Menu, MenuItem, TextInput};
 
 use crate::app::App;
+use crate::others::Reach;
 use crate::reason::own;
 use crate::sidebar::pick_project;
 
@@ -109,7 +110,14 @@ pub fn menu(app: &App, trigger: El, look: &Look, layer: &mut Vec<El>) -> El {
             .key(key)
             .on_select_tx(move |app: &mut App, tx: &mut Tx| app.make_project(kind, tx))
     };
-    Menu::new("add-project")
+    let others = app.others.all.iter().filter(|it| it.reach == Reach::Connected).enumerate();
+    let others = others.map(|(at, it)| {
+        let address = it.address.clone();
+        MenuItem::new(texts.project_on.replacen("{}", &it.address, 1))
+            .key(format!("other-{at}"))
+            .on_select(move |app: &mut App| app.browse(address.clone(), String::new()))
+    });
+    let menu = Menu::new("add-project")
         .label(texts.add_project)
         .trigger(trigger)
         .open_state(&app.list.adding, |app: &mut App| &mut app.list.adding)
@@ -119,8 +127,8 @@ pub fn menu(app: &App, trigger: El, look: &Look, layer: &mut Vec<El>) -> El {
                 .on_select_tx(|_: &mut App, tx: &mut Tx| pick_project(tx)),
         )
         .item(making(texts.clone_project, "clone", Kind::Clone))
-        .item(making(texts.create_project, "empty", Kind::Empty))
-        .build(&look.theme.kit, layer)
+        .item(making(texts.create_project, "empty", Kind::Empty));
+    others.fold(menu, |menu, it| menu.item(it)).build(&look.theme.kit, layer)
 }
 
 /// Those that are being cloned, below the projects.

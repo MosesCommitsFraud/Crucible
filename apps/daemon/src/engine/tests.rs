@@ -179,6 +179,9 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         background: Vec::new(),
         unread: false,
         queue: Vec::new(),
+        from: None,
+        rewound: None,
+        ahead: false,
         native: None,
         generation: 0,
         created: 0,
@@ -281,4 +284,38 @@ async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
     assert_eq!(at().await, Some(2));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(at().await, Some(2));
+}
+
+#[test]
+fn a_thread_brought_back_is_settled_only_by_a_pull_request_that_ended_later() {
+    assert!(ended_since(None, None));
+    assert!(ended_since(Some(5), None));
+    assert!(ended_since(Some(5), Some(4)));
+    assert!(!ended_since(Some(4), Some(5)));
+    assert!(!ended_since(None, Some(5)));
+}
+
+#[test]
+fn the_second_account_with_the_same_login_says_so() {
+    let account = |id: &str, provider: &str, own: bool, who: Option<u64>| Account {
+        id: id.into(),
+        provider: provider.into(),
+        own,
+        who,
+        ..Scripted.account()
+    };
+    // The agent's own login counts as the first one, wherever it stands.
+    let mut accounts = [
+        account("a", "claude", true, Some(1)),
+        account("claude", "claude", false, Some(1)),
+        account("b", "claude", true, Some(2)),
+        account("codex", "codex", false, Some(2)),
+        account("c", "claude", true, None),
+        account("d", "claude", true, None),
+    ];
+    same_logins(&mut accounts);
+    let same: Vec<_> = accounts.iter().map(|it| it.same_as.as_deref()).collect();
+    assert_eq!(same, [Some("claude"), None, None, None, None, None]);
+    // Who it is stays here.
+    assert!(!serde_json::to_string(&accounts[0]).unwrap().contains("who"));
 }

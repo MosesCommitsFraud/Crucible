@@ -251,7 +251,7 @@ Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die A
 - **Frames:** Länge, Kanal, Inhalt. Steuerung ist JSON, weil das leicht zu prüfen ist. Terminal, Bildschirm und Browserbilder sind binär.
 - **Arten:** Anfrage/Antwort, Abo, Datenstrom mit Rückstau.
 - **Abos** liefern einen Schnappschuss samt atomar zugehöriger Sequenznummer und danach alle neueren Ereignisse. Duplikate verwerfen, bei Lücken nachladen, bei abgelaufenem Fenster neu laden. Eine Wiederverbindung stellt Abos wieder her. Schreibbefehle folgen ausschließlich den Regeln für den Wiederanlauf.
-- **Version:** `Hello` nennt Protokollversion und Fähigkeiten. App und Daemon müssen mit der jeweils vorherigen Version zusammenarbeiten, sonst scheitern Updates entfernter Rechner.
+- **Version:** `Hello` nennt Protokollversion und Fähigkeiten. App und Daemon müssen mit der jeweils vorherigen Version zusammenarbeiten, sonst scheitern Updates entfernter Rechner. `Hello` nennt auch, von wann das Programm ist. Ein älterer Build des lokalen Daemons wird ersetzt, sobald weder ein Agent arbeitet noch ein Terminal offen ist.
 - **Grenzen** je Kanal beim Verbindungsaufbau vereinbaren und vor der Speicherreservierung prüfen. Befehle haben Zeitlimit und Abbruch-ID. Eingabe, Stopp und Freigaben haben Vorrang. Langsame Empfänger bekommen bei Bildern den neuesten Stand, bei verlustfreien Strömen greift Rückstau oder eine erneute Synchronisierung.
 - **Änderungen** sind additiv. Neue optionale Felder haben Standardwerte. Unbekannte Anzeigen als „nicht unterstützt“ darstellen. Unbekannte Rechte, erforderliche Befehle und inkompatible Versionen ablehnen. Bei größerem Versionsabstand bleibt ein separater Updateweg über SSH verfügbar (7.11).
 
@@ -606,6 +606,8 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Thread zwischen Projektordner und eigenem Worktree verschieben, mit den offenen Änderungen oder sauber. Am alten Ort wird nichts gelöscht.
 - Beim ersten Start Projekte aus Claude Code und Codex übernehmen. Alte Threads nur, wenn eine Prüfung zeigt, dass sie sich zuverlässig lesen lassen.
 
+**Kontext.** Ein Reiter neben dem Chat schlüsselt auf, was den Kontext füllt: nach Art, über die Runden und bis zum einzelnen Eintrag, mit Sprung zur Stelle im Chat. Gemessenes und Geschätztes ist unterscheidbar. Herkunft der Angaben und Vorbilder in [0009](entscheidungen/0009-vorbilder.md).
+
 ### 7.2 Diffs und Dateien
 
 - Quellen: Turn, nicht committet, Branch gegen Basis, einzelner Commit.
@@ -645,11 +647,13 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests mit Beschreibung, Checks und Kommentaren. Alles andere aus 7.3 und 7.4 fehlt noch.
+
 ### 7.5 Nutzung
 
 - Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.
 - Ansichten: Kosten, Tokens, Limits über 24 Stunden, 7, 30 und 90 Tage; nach Anbieter, Modell, Projekt, Thread, Rolle im Team und Rechner.
-- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Limits je Konto, soweit Claude Code und Codex sie melden. Rollen und Rechner fehlen noch.
+- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Nach Erlaubnis zählt auch, was Claude Code und Codex ohne Crucible verbraucht haben. Limits je Konto, soweit Claude Code und Codex sie melden. Limits von OpenCode, Rollen und Rechner fehlen noch.
 - Kosten sind API-Gegenwerte und so beschriftet, nicht deine Abrechnung.
 - Limits nach den vom Konto gemeldeten Fenstern, etwa fünf Stunden oder eine Woche, mit Rücksetzung und Verbrauchstempo. Fehlende Angaben ergeben keine erfundene Restlaufzeit.
 - Lokale Modelle zählen Tokens und GPU-Zeit, Kosten 0.
@@ -680,7 +684,7 @@ Fühlt sich das lokal zu träge an, kann eine eingebettete Engine den lokalen Fa
 ### 7.8 Umgebungen: der Linux-Server
 
 - **Einrichten** über SSH mit bestätigtem Hostschlüssel. Crucible installiert `crucibled` unter deinem Benutzer. Vorher Architektur, freien Speicher, Benutzerverwaltung und Weiterbetrieb nach SSH-Abmeldung prüfen, etwa [systemd-Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Nach Trennung und erneutem Verbinden testen. Fehlen Voraussetzungen, den eingeschränkten Betrieb und nötige Einrichtung anzeigen. Kein stiller Wechsel zu Root, kein zusätzlicher öffentlicher Port.
-- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist.
+- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist. Was dort anders ist, steht in [0010](entscheidungen/0010-umgebungen.md).
 - **Server schläft:** Threads bleiben aus dem letzten Stand lesbar. Beim Senden bietet Crucible „Aufwecken und senden“ an, wartet auf die Verbindung und schickt dann ab.
 - **Verwalten:** Wecken per Wake-on-LAN, Herunterfahren, Neustart, CPU, Speicher, GPU, Platten, Terminal.
 - **Vor dem Herunterfahren** warnt Crucible bei laufenden Agenten, Modellen und VMs.

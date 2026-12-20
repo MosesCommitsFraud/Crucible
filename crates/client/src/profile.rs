@@ -63,6 +63,11 @@ impl Profile {
         self.data.join("programs")
     }
 
+    /// Keys of other computers that were confirmed in Crucible.
+    pub fn known_hosts(&self) -> PathBuf {
+        self.data.join("known_hosts")
+    }
+
     pub fn log(&self) -> PathBuf {
         self.data.join("crucibled.log")
     }

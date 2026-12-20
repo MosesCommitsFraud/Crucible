@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::process::Command;
 
 pub use clone::{clone, create};
-pub use outgoing::{Commit, Outgoing, commit_all, outgoing, push};
+pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, outgoing, push};
 pub use search::{Line, search};
 
 /// The branch a folder is on, if it belongs to a repository.

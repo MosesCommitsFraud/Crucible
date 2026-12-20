@@ -47,8 +47,11 @@ pub struct Kept {
     pub shortcuts: Shortcuts,
     /// What a terminal of this computer starts instead of the shell of the system, by the id of the program.
     pub shell: Option<String>,
+    /// The addresses of the other computers.
+    pub machines: Vec<String>,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
+    pub starred: BTreeSet<(String, String)>,
     /// The user's own.
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.

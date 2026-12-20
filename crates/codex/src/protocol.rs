@@ -78,14 +78,20 @@ pub fn thread(spec: &SessionSpec) -> String {
     if let Some(model) = &spec.model {
         params["model"] = model.as_str().into();
     }
-    match &spec.native {
-        Some(native) => {
+    match (&spec.native, &spec.from) {
+        (None, Some(from)) => {
+            params["threadId"] = from.native.as_str().into();
+            params["lastTurnId"] = from.at.as_str().into();
+            params["excludeTurns"] = true.into();
+            request(THREAD, "thread/fork", &params)
+        }
+        (Some(native), _) => {
             params["threadId"] = native.as_str().into();
             // Crucible has the conversation already.
             params["excludeTurns"] = true.into();
             request(THREAD, "thread/resume", &params)
         }
-        None => request(THREAD, "thread/start", &params),
+        (None, None) => request(THREAD, "thread/start", &params),
     }
 }
 

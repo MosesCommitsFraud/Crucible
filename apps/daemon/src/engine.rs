@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
@@ -14,8 +14,8 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, Listening, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Skill,
-    Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
+    Kept, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository,
+    Section, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -25,6 +25,7 @@ use tokio::time::Instant;
 use crate::Providers;
 use crate::attachments::Attachments;
 use crate::backups;
+use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
 use crate::known;
 use crate::logins::Logins;
@@ -44,6 +45,8 @@ const REST: Duration = Duration::from_secs(30 * 60);
 const ROUND: Duration = Duration::from_secs(60);
 /// How often old checkpoints are looked for.
 const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often the forge is asked about the pull request of one resting thread. Each time asks a server.
+const PULLS: Duration = Duration::from_secs(30 * 60);
 /// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
 const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
@@ -53,6 +56,11 @@ type Answered = Result<Reply, Failure>;
 /// What the agent reads below the first message after its files went back. The user sees only their own words.
 const RESTORED: &str = "(Note from the app: since your last turn, the user has set the files in this folder \
 back to an earlier state. Your later changes may be gone. Read a file again before you rely on what you \
+remember of it.)";
+
+/// The same after the user took back a part of the conversation.
+const AHEAD: &str = "(Note from the app: the user has gone back to this point of the conversation. The files in \
+this folder may already hold work from messages that you no longer see. Read a file before you rely on what you \
 remember of it.)";
 
 /// The same after the thread moved, with the new folder in between.
@@ -175,6 +183,11 @@ enum Message {
         turn: TurnId,
         event: ProviderEvent,
     },
+    /// The pull request of a resting thread's branch was merged or closed, at that time if it is known.
+    PullEnded {
+        thread: ThreadId,
+        ended: Option<Time>,
+    },
     /// Time to look for sessions nobody needs at the moment.
     Round,
     ShutDown,
@@ -206,6 +219,7 @@ pub struct Engine {
     inbox: mpsc::Sender<Message>,
     terminals: Terminals,
     profile: Profile,
+    elsewhere: elsewhere::Shared,
 }
 
 impl Engine {
@@ -296,6 +310,31 @@ impl Engine {
         let projects = tokio::task::spawn_blocking(look).await;
         let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         Ok(Reply::KnownProjects { projects })
+    }
+
+    /// What the agents used without Crucible. Accounts that only Crucible uses have nothing to say about that.
+    pub async fn spent_elsewhere(&self, since: Time, allow: Option<(String, bool)>) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let (reading, database) = (self.elsewhere.clone(), self.profile.database());
+        let look = move || {
+            let others = providers.into_values().map(|it| (it.account(), it));
+            let others = others.filter(|(account, _)| !account.own && !account.missing);
+            let sources = others.filter_map(|(it, provider)| {
+                Some(elsewhere::Source { account: it.id, history: provider.history()? })
+            });
+            let sources: Vec<_> = sources.collect();
+            let own = crucible_store::natives(&database).map_err(|it| internal(&it))?;
+            let mut reading = reading.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((account, allowed)) = allow {
+                if !sources.iter().any(|it| it.account == account) {
+                    return Err(Reason::NoAccount.into());
+                }
+                reading.allow(&account, allowed)?;
+            }
+            Ok(Reply::SpentElsewhere(reading.spent(&sources, &own, since)))
+        };
+        let spent = tokio::task::spawn_blocking(look).await;
+        spent.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
     }
 
     pub async fn sign_in(&self, account: String) -> Result<Starts, Failure> {
@@ -401,6 +440,55 @@ impl Engine {
         let found = place.outgoing().await;
         let outgoing = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Outgoing { outgoing })
+    }
+
+    /// What the forge says about the branch of the thread's folder.
+    pub async fn pull(&self, thread: ThreadId) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        Ok(seen(&place).await)
+    }
+
+    pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+    }
+
+    pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
+    }
+
+    /// Pushes first, because the forge can only show what it has.
+    pub async fn open_pull(&self, thread: ThreadId, title: &str, body: &str, draft: bool) -> Answered {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Failure::new(FailureKind::Invalid, "a pull request needs a title"));
+        }
+        if crucible_git::credits_agent(body) || crucible_git::credits_agent(title) {
+            return Err(Reason::CreditsAgent.into());
+        }
+        self.push(thread).await?;
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
+        let branch = found.branch.ok_or(Reason::NoBranch)?;
+        let onto = found.onto.ok_or(Reason::NoBranch)?;
+        let opened = crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await;
+        opened.map_err(refused)?;
+        Ok(seen(&place).await)
+    }
+
+    pub async fn ready_pull(&self, thread: ThreadId, number: u64) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        place.allowed()?;
+        crate::forge::ready(&place.folder, number).await.map_err(refused)?;
+        Ok(seen(&place).await)
+    }
+
+    pub async fn merge_pull(&self, thread: ThreadId, number: u64, head: &str, how: Merging) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        place.allowed()?;
+        crate::forge::merge(&place.folder, number, head, how).await.map_err(refused)?;
+        Ok(seen(&place).await)
     }
 
     pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
@@ -629,6 +717,7 @@ struct Worker {
     attachments: Attachments,
     terminals: Terminals,
     profile: Profile,
+    elsewhere: elsewhere::Shared,
     /// Held while a worktree is made or removed. Messages for one wait and then find a finished folder.
     placing: Arc<Mutex<()>>,
     /// Turns whose folder is made ready. Their agent has not heard of them yet.
@@ -639,10 +728,33 @@ struct Worker {
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
+    /// When the forge was last asked about the pull request of a resting thread.
+    pulls: HashMap<ThreadId, Instant>,
     /// What the build folders took last.
     measured: Measured,
     /// A turn ended after that was measured.
     worked: bool,
+}
+
+/// Says of each account whose login another one before it has too. The agent's own login comes before added ones.
+fn same_logins(accounts: &mut [Account]) {
+    for at in 0..accounts.len() {
+        let one = &accounts[at];
+        let same = accounts.iter().enumerate().find(|(other, it)| {
+            let before = (it.own, *other) < (one.own, at);
+            before && one.who.is_some() && it.who == one.who && it.provider == one.provider
+        });
+        accounts[at].same_as = same.map(|it| it.1.id.clone());
+    }
+}
+
+/// Whether a pull request ended after the user last brought its thread back. Once they did, a time is needed.
+fn ended_since(ended: Option<Time>, revived: Option<Time>) -> bool {
+    match (revived, ended) {
+        (None, _) => true,
+        (Some(revived), Some(ended)) => ended > revived,
+        (Some(_), None) => false,
+    }
 }
 
 pub fn now() -> Time {
@@ -670,6 +782,7 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
+    let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile)?));
     let mut worker = Worker {
         store,
         state,
@@ -685,11 +798,13 @@ pub fn start(
         attachments,
         terminals: terminals.clone(),
         profile: profile.clone(),
+        elsewhere: elsewhere.clone(),
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
         skills: HashMap::new(),
         tidied: None,
+        pulls: HashMap::new(),
         measured: Measured::default(),
         worked: false,
     };
@@ -721,7 +836,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone() }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere }, stopped))
 }
 
 impl Worker {
@@ -871,9 +986,11 @@ impl Worker {
                     self.report(thread, event);
                 }
             }
+            Message::PullEnded { thread, ended } => self.settle_merged(thread, ended),
             Message::Round => {
                 self.rest();
                 self.settle();
+                self.watch_pulls();
                 self.tidy();
                 self.measure();
             }
@@ -886,7 +1003,9 @@ impl Worker {
             let account = it.account();
             Account { unchecked: catalog::unchecked(&account), ..account }
         };
-        Reply::Accounts { accounts: self.providers.values().map(account).collect() }
+        let mut accounts: Vec<_> = self.providers.values().map(account).collect();
+        same_logins(&mut accounts);
+        Reply::Accounts { accounts }
     }
 
     fn remove_account(&mut self, account: &str) -> Answered {
@@ -919,7 +1038,23 @@ impl Worker {
             Command::TrustProject { project, trusted } => Some((*project, *trusted)),
             _ => None,
         };
-        let seq = self.step(Some((id, command)), Input::Command(placed))?;
+        let input = match &placed {
+            Command::GoBack { thread, turn: Some(_) } | Command::Fork { thread, .. } => {
+                if !self.can_fork(*thread)? {
+                    return Err(Failure::from(Reason::NoWayBack));
+                }
+                let conversation = self.store.conversation(*thread).map_err(|error| internal(&error))?;
+                let workdir = match &placed {
+                    Command::Fork { id, thread, branch: Some(_), .. } => {
+                        Some(self.tree_beside(*id, *thread)?)
+                    }
+                    _ => None,
+                };
+                Input::InConversation { command: placed, conversation, workdir }
+            }
+            _ => Input::Command(placed),
+        };
+        let seq = self.step(Some((id, command)), input)?;
         match trust {
             Some((project, true)) => self.look_at(project)?,
             Some((project, false)) => {
@@ -1042,6 +1177,18 @@ impl Worker {
             }
         }
         Ok(seq)
+    }
+
+    /// Where a new thread in the project of another one gets its worktree.
+    fn tree_beside(&self, new: ThreadId, thread: ThreadId) -> Result<String, Failure> {
+        let project = self.state.threads.get(&thread).and_then(|it| self.state.projects.get(&it.project?));
+        let project = project.ok_or_else(|| Failure::from(Reason::NoWorktree))?;
+        Ok(self.tree_of(new, Path::new(&project.root)).to_string_lossy().into_owned())
+    }
+
+    fn can_fork(&self, thread: ThreadId) -> Result<bool, Failure> {
+        let thread = self.state.threads.get(&thread).ok_or_else(|| Failure::from(Reason::NoThread))?;
+        Ok(self.providers.get(&thread.account).is_some_and(|it| it.account().capabilities.fork))
     }
 
     fn can_steer(&self, input: &Input) -> bool {
@@ -1203,6 +1350,7 @@ impl Worker {
         let known = self.state.threads.get(&thread);
         let restored = known.is_some_and(|it| it.restored);
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
+        let ahead = known.is_some_and(|it| it.ahead);
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
@@ -1211,6 +1359,9 @@ impl Worker {
             }
             if restored {
                 it.text = format!("{}\n\n{RESTORED}", it.text);
+            }
+            if ahead {
+                it.text = format!("{}\n\n{AHEAD}", it.text);
             }
             if let Some(folder) = moved {
                 let [before, after] = MOVED;
@@ -1302,6 +1453,51 @@ impl Worker {
         }
     }
 
+    /// Asks the forge, now and then, whether the pull request of a resting thread's own branch is merged or closed.
+    fn watch_pulls(&mut self) {
+        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= PULLS);
+        let asked = self.state.may_settle_by_pull().into_iter().filter(|it| due(self.pulls.get(&it.id)));
+        let asked: Vec<_> = asked.map(|it| (it.id, PathBuf::from(&it.workdir))).collect();
+        if asked.is_empty() {
+            return;
+        }
+        for (thread, _) in &asked {
+            self.pulls.insert(*thread, Instant::now());
+        }
+        let known: std::collections::HashSet<_> = self.state.threads.keys().copied().collect();
+        self.pulls.retain(|it, _| known.contains(it));
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            for (thread, folder) in asked {
+                if !folder.exists() {
+                    continue;
+                }
+                let crate::forge::Seen::Pull(pull) = crate::forge::pull(&folder).await else { continue };
+                if matches!(pull.state, crucible_proto::PullState::Merged | crucible_proto::PullState::Closed)
+                {
+                    let _ = inbox.send(Message::PullEnded { thread, ended: pull.ended }).await;
+                }
+            }
+        });
+    }
+
+    /// Settles a thread whose pull request ended, unless the user brought it back after that, or it works again.
+    fn settle_merged(&mut self, thread: ThreadId, ended: Option<Time>) {
+        let rests = self.state.may_settle_by_pull().iter().any(|it| it.id == thread);
+        let revived = self.state.threads.get(&thread).and_then(|it| it.revived);
+        if !rests
+            || !ended_since(ended, revived)
+            || self.sessions.get(&thread).is_some_and(|it| it.session.busy())
+        {
+            return;
+        }
+        let settle = Command::SetState { thread, state: ThreadState::Settled };
+        match self.step(None, Input::Command(settle)) {
+            Ok(_) => log::info!("thread {thread}: settled, its pull request ended"),
+            Err(failure) => log::warn!("thread {thread}: {failure}"),
+        }
+    }
+
     /// Removes old checkpoints and build folders once a day, and measures what is left, in the background.
     fn tidy(&mut self) {
         if self.tidied.is_some_and(|it| it.elapsed() < TIDY) {
@@ -1340,7 +1536,7 @@ impl Worker {
 
     fn engine(&self) -> Engine {
         let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
-        Engine { inbox, terminals, profile: self.profile.clone() }
+        Engine { inbox, terminals, profile: self.profile.clone(), elsewhere: self.elsewhere.clone() }
     }
 
     /// Ends sessions that only take up memory.
@@ -1371,6 +1567,7 @@ impl Worker {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
             native: thread.native.clone(),
+            from: thread.from.clone(),
             model: thread.model.clone(),
             effort: thread.effort.clone(),
             mode: thread.mode,
@@ -1443,6 +1640,16 @@ struct Place {
     keeping: Vec<Arc<Mutex<()>>>,
 }
 
+async fn seen(place: &Place) -> Reply {
+    use crate::forge::Seen;
+    let seen = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { Seen::Unknown };
+    match seen {
+        Seen::Pull(pull) => Reply::Pull { pull: Some(*pull), missing: false },
+        Seen::Missing => Reply::Pull { pull: None, missing: true },
+        Seen::Unknown => Reply::Pull { pull: None, missing: false },
+    }
+}
+
 struct AskedTurn {
     start: String,
     end: String,
@@ -1481,11 +1688,18 @@ impl Place {
         let found = crucible_git::outgoing(&self.folder).await?;
         let commit =
             |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
+        let beyond = match &found.remote {
+            Some(remote) => crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?,
+            None => None,
+        };
+        let (onto, beyond) = beyond.map_or((None, Vec::new()), |(onto, commits)| (Some(onto), commits));
         Ok(Some(Outgoing {
             branch: repository.branch,
             uncommitted: found.uncommitted,
             commits: found.commits.into_iter().map(commit).collect(),
             remote: found.remote,
+            onto,
+            beyond: beyond.into_iter().map(commit).collect(),
         }))
     }
 

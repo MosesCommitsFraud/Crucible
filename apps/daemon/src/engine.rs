@@ -15,7 +15,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
     Kept, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository,
-    Section, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
+    Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
+    WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -726,6 +727,7 @@ struct Worker {
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
+    servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -803,6 +805,7 @@ pub fn start(
         preparing: HashMap::new(),
         keeping: HashMap::new(),
         skills: HashMap::new(),
+        servers: HashMap::new(),
         tidied: None,
         pulls: HashMap::new(),
         measured: Measured::default(),
@@ -936,10 +939,16 @@ impl Worker {
                     self.skills.insert((it.account.clone(), it.project), skills);
                 }
             }
+            Message::Provider { thread, event: ProviderEvent::Servers(servers), .. } => {
+                if let Some(it) = self.state.threads.get(&thread) {
+                    self.servers.insert((it.account.clone(), it.project), servers);
+                }
+            }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::Skills { of, reply } => {
                 let skills = self.skills.get(&of).cloned().unwrap_or_default();
-                let _ = reply.send(Ok(Reply::Skills { skills }));
+                let servers = self.servers.get(&of).cloned().unwrap_or_default();
+                let _ = reply.send(Ok(Reply::Skills { skills, servers }));
             }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);

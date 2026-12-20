@@ -45,7 +45,7 @@ fn main() {
                 let hidden = json!({ "id": "old", "displayName": "Old", "hidden": true });
                 answer(json!({ "data": [best, hidden] }));
             }
-            Some("skills/list") => answer(json!({ "data": [] })),
+            Some("skills/list" | "mcpServerStatus/list") => answer(json!({ "data": [] })),
             Some("account/rateLimits/read") => {
                 let primary =
                     json!({ "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1_800_000_000 });

@@ -759,6 +759,25 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Agents);
         more_accounts(app);
+        let account = app.accounts[0].id.clone();
+        let server = |name: &str, state, tools: &[&str], problem: Option<&str>| Server {
+            name: name.into(),
+            state,
+            tools: tools.iter().map(|it| (*it).into()).collect(),
+            problem: problem.map(Into::into),
+        };
+        let servers = vec![
+            server("docs", ServerState::Ready, &["search", "read_page"], None),
+            server("linear", ServerState::SignIn, &[], None),
+            server("postgres", ServerState::Failed, &[], Some("spawn npx ENOENT")),
+        ];
+        let skill = |name: &str, detail: &str| Skill {
+            name: name.into(),
+            detail: detail.into(),
+            text: format!("/{name}"),
+        };
+        let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
+        app.hear(News::Skills((account, None), skills, servers));
     }),
     ("same-login", |app| {
         overview(app);

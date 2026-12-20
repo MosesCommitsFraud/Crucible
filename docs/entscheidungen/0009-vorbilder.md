@@ -12,6 +12,7 @@ Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Auspr
 | Skills, Plugins, MCP, Browser, Seite „Über Crucible“ | OpenCode Desktop |
 | Konten der Anbieter, Nutzung, Quellcodeverwaltung, Pull Requests, Umgebungen | DevBench |
 | Knöpfe, Schalter, Einstellungen | Raycast, DevBench, T3 Code |
+| Arbeit mit Git und GitHub: Review, Actions, Issues, Posteingang, Verlauf, Releases; ruhiges, dunkles Aussehen | Lycoris |
 
 Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
 
@@ -27,6 +28,7 @@ Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr
 
 - Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.
 - OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`.
+- Lycoris steht unter der GPL-3.0, Crucible unter MIT. Von dort kommen nur Abläufe und Gestaltung, kein Code. Was fehlt, steht in den Issues #404 bis #409.
 - Texte in Crucible vergleichen nicht mit anderen Programmen.
 
 ## Zurückgehen und Abzweigen

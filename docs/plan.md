@@ -647,7 +647,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
-Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests mit Beschreibung, Checks und Kommentaren. Alles andere aus 7.3 und 7.4 fehlt noch.
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests mit Beschreibung, Checks und Kommentaren. Alles andere aus 7.3 und 7.4 fehlt noch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
 
 ### 7.5 Nutzung
 

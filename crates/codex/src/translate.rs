@@ -5,13 +5,13 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Limit, Question, RequestId, RequestKind, Time,
-    ToolClass, Usage,
+    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Limit, Question, RequestId, RequestKind, Server,
+    Time, ToolClass, Usage,
 };
 use serde_json::{Map, Value, json};
 
 use crate::items::{self, text};
-use crate::protocol::{self, FIRST_ID, INITIALIZE, LIMITS, MODELS, SKILLS, THREAD};
+use crate::protocol::{self, FIRST_ID, INITIALIZE, LIMITS, MODELS, SERVERS, SKILLS, THREAD};
 
 /// A question to the user, and what Codex wants to hear.
 struct Ask {
@@ -58,6 +58,7 @@ pub struct Translator {
     total: u64,
     /// The limits of the subscription, as reported last.
     limits: Vec<Limit>,
+    servers: Vec<Server>,
 }
 
 impl Translator {
@@ -79,6 +80,7 @@ impl Translator {
             agents: HashSet::new(),
             changes: HashMap::new(),
             limits: Vec::new(),
+            servers: Vec::new(),
             asks: HashMap::new(),
             usage: Usage::default(),
             total: 0,
@@ -123,6 +125,11 @@ impl Translator {
             SKILLS => {
                 let skills = protocol::skills(&line["result"]);
                 step.events.extend((!skills.is_empty()).then_some(ProviderEvent::Skills(skills)));
+            }
+            // Older versions do not know the request.
+            SERVERS => {
+                self.servers = protocol::servers(&line["result"]);
+                step.events.push(ProviderEvent::Servers(self.servers.clone()));
             }
             // Older versions, and accounts with an API key, have none.
             LIMITS => {
@@ -214,6 +221,11 @@ impl Translator {
             }
             "thread/tokenUsage/updated" => self.count(&params["tokenUsage"], step),
             "account/rateLimits/updated" => limits(&params["rateLimits"], &mut self.limits),
+            "mcpServer/startupStatus/updated" => {
+                if protocol::server_state(params, &mut self.servers) {
+                    step.events.push(ProviderEvent::Servers(self.servers.clone()));
+                }
+            }
             "serverRequest/resolved" => {
                 if let Some(ask) = self.asks.remove(&params["requestId"].to_string()) {
                     step.events.push(ProviderEvent::RequestClosed { id: ask.id });
@@ -388,6 +400,7 @@ impl Dialect for Translator {
         let mut lines = protocol::greeting();
         lines.push(protocol::list_skills(&self.spec));
         lines.push(protocol::read_limits());
+        lines.push(protocol::list_servers());
         lines.push(protocol::thread(&self.spec));
         lines
     }

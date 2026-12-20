@@ -1804,7 +1804,7 @@ async fn what_an_agent_can_do_is_kept_for_its_project() {
     )
     .await
     {
-        Ok(Reply::Skills { skills }) => skills.into_iter().map(|it| it.text).collect::<Vec<_>>(),
+        Ok(Reply::Skills { skills, .. }) => skills.into_iter().map(|it| it.text).collect::<Vec<_>>(),
         other => panic!("{other:?}"),
     };
     assert!(skills(&app, "scripted", None).await.is_empty());

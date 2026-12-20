@@ -744,6 +744,14 @@ texts! {
     just_started: "gerade gestartet", "just started";
     right_now: "Gerade", "Right now";
     other_machines: "Weitere Rechner", "Other computers";
+    mcp_servers: "MCP-Server", "MCP servers";
+    skills: "Skills", "Skills";
+    none_reported: "Noch keine gemeldet", "None reported yet";
+    reported_detail: "Der Agent nennt sie, sobald er in einem Thread startet.", "The agent names them once it starts in a thread.";
+    server_ready: "Verbunden", "Connected";
+    server_starting: "Startet", "Starting";
+    server_sign_in: "Anmeldung nötig", "Needs sign-in";
+    server_off: "Aus", "Off";
     about_crucible: "Über Crucible", "About Crucible";
     system: "System", "System";
     about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";
@@ -778,6 +786,7 @@ texts! {
     no_folders: "Keine Ordner", "No folders";
 
     #counts
+    tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
     more_models: ("1 weiteres anzeigen", "{n} weitere anzeigen"), ("Show 1 more", "Show {n} more");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");

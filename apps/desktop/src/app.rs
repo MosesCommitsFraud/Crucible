@@ -15,8 +15,8 @@ use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
     Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
-    Reason, Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState,
-    Time, ToolClass, ToolState, TurnId, WorktreeSetup,
+    Reason, Repository, Request, RequestId, RequestKind, Server, Skill, Span, Terms, Thread, ThreadId,
+    ThreadState, Time, ToolClass, ToolState, TurnId, WorktreeSetup,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -275,6 +275,8 @@ pub struct App {
     pub servers: Vec<Listening>,
     /// What agents can do, by account and project.
     pub skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
+    /// The MCP servers of each agent, as the daemon last knew them.
+    pub mcp: HashMap<(String, Option<ProjectId>), Vec<Server>>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
@@ -397,6 +399,7 @@ impl App {
             editing: None,
             setups: HashMap::new(),
             skills: HashMap::new(),
+            mcp: HashMap::new(),
             declined: HashMap::new(),
             preparing: None,
             moving: None,
@@ -583,7 +586,10 @@ impl App {
                     self.servers = programs;
                 }
             }
-            News::Skills(of, skills) => _ = self.skills.insert(of, skills),
+            News::Skills(of, skills, servers) => {
+                self.mcp.insert(of.clone(), servers);
+                self.skills.insert(of, skills);
+            }
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),

@@ -25,6 +25,7 @@ use crate::settings::Page;
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes;
+use crate::usage::{Cause, Measure, Period};
 use crate::worktree::{Tree, Unsaved};
 
 type Scene = (&'static str, fn(&mut App));
@@ -637,6 +638,30 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Storage);
         build_folders(app);
     }),
+    ("usage", |app| {
+        overview(app);
+        spent(app);
+        app.page = Some(Page::Usage);
+    }),
+    ("windows-usage", |app| {
+        overview(app);
+        spent(app);
+        app.page = Some(Page::Usage);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("usage-threads", |app| {
+        overview(app);
+        spent(app);
+        app.page = Some(Page::Usage);
+        app.spending.period = Period::Month;
+        app.spending.measure = Measure::Tokens;
+        app.spending.cause = Cause::Thread;
+    }),
+    ("usage-empty", |app| {
+        overview(app);
+        app.hear(News::Spent(Ok(Spent::default())));
+        app.page = Some(Page::Usage);
+    }),
     ("storage-warning", |app| {
         overview(app);
         build_folders(app);
@@ -685,6 +710,54 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+/// Three months of work, more of it lately. One agent does not say what it costs.
+fn spent(app: &mut App) {
+    let threads: Vec<_> = app.state.threads.values_mut().collect();
+    let mut turns = Vec::new();
+    // The same numbers every time, so that the stills stay the same.
+    let mut seed: u64 = 7;
+    let mut next = |below: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    for (at, thread) in threads.into_iter().enumerate() {
+        let priced = at != 2;
+        if !priced {
+            thread.account = "codex".into();
+        }
+        thread.model = match at {
+            0 | 3 => Some("opus 5.5".into()),
+            1 | 4 => Some("sonnet 5.5".into()),
+            2 => Some("gpt-6.3 astra".into()),
+            _ => None,
+        };
+        let days = [9, 30, 80, 5, 60, 20, 88][at % 7];
+        for day in 0..days {
+            for _ in 0..next(4) {
+                let (input, output) = (2_000 + next(40_000), 300 + next(9_000));
+                let (read, written) = (next(900_000), next(60_000));
+                let large = thread.model.as_deref() == Some("opus 5.5");
+                let price = if large { 5.0 } else { 1.0 };
+                let cost =
+                    (input as f64 * 3.0 + output as f64 * 15.0 + read as f64 * 0.3 + written as f64 * 3.75)
+                        * price
+                        / 1_000_000.0;
+                turns.push(SpentTurn {
+                    thread: thread.id,
+                    at: NOW - day * 24 * 60 * MINUTE - next(23 * 60) * MINUTE,
+                    input,
+                    output,
+                    cache_read: read,
+                    cache_write: written,
+                    cost: priced.then_some(cost),
+                });
+            }
+        }
+    }
+    turns.sort_by_key(|it| it.at);
+    app.hear(News::Spent(Ok(Spent { turns })));
+}
 
 fn build_folders(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").clone();

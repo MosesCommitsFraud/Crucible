@@ -30,6 +30,7 @@ use crate::settings::{Brightness, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
 use crate::themes::Choice;
+use crate::usage::{Cause, Measure, Period};
 use crate::{demo, window};
 use crucible_theme::{Named, size};
 
@@ -3127,6 +3128,88 @@ fn a_thread_is_marked_as_unread_and_copied() {
         window.settle();
         window.click(&format!("/{id}"));
         window.until(|app| !app.state.threads[&id].unread);
+    });
+}
+
+#[test]
+fn usage_is_split_by_what_caused_it() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage"));
+    window.settle();
+    let texts = texts();
+    let causes = |window: &Window| {
+        let elements = window.rt.elements();
+        let rows = elements.iter().filter(|it| !it.exiting && it.path.contains("/causes/rows/cause-"));
+        rows.filter(|it| it.path.rsplit('/').next().is_some_and(|it| it.starts_with("cause-"))).count()
+    };
+    let pick = |window: &mut Window, control: &str, parts: f32, choice: f32| {
+        let [x, y, width, height] = window.rect(control, |it| it.path.ends_with(control));
+        window.press_at(x + width / parts * (choice + 0.5), y + height / 2.0);
+        window.frame();
+    };
+    // A sum of costs says what it is and what it leaves out.
+    assert!(window.shows(texts.cost_estimate) && window.shows("Claude Code") && window.shows("Codex"));
+    let unpriced = window.rt.elements().iter().any(|it| it.path.ends_with("/summary/sum/unpriced"));
+    assert!(unpriced, "one agent names no price");
+    assert_eq!(causes(&window), 2);
+    for kind in ["input", "cache-read", "cache-write", "output"] {
+        window.rect(kind, |it| it.path.ends_with(&format!("/parts/rows/{kind}")));
+    }
+    let bars = |window: &Window| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .filter(|it| !it.exiting && it.path.contains("/chart/bars/") && it.path.ends_with("/bar"))
+            .count()
+    };
+    assert_eq!(bars(&window), 7);
+    pick(&mut window, "/controls/period", 4.0, 0.0);
+    assert_eq!((window.rt.state.spending.period, bars(&window)), (Period::Day, 24));
+
+    pick(&mut window, "/controls/measure", 2.0, 1.0);
+    assert_eq!(window.rt.state.spending.measure, Measure::Tokens);
+    assert!(!window.shows(texts.cost_estimate));
+
+    // A thread that used something leads to itself.
+    pick(&mut window, "/controls/period", 4.0, 3.0);
+    pick(&mut window, "/by/cause", 4.0, 3.0);
+    assert_eq!(window.rt.state.spending.cause, Cause::Thread);
+    assert_eq!(causes(&window), window.rt.state.state.threads.len());
+    window.click("/causes/rows/cause-0");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.page.is_none() && app.open.is_some());
+}
+
+#[test]
+fn usage_without_any_says_so() {
+    let mut window = Window::new(|app| *app = scene("usage-empty"));
+    window.settle();
+    assert!(window.shows(texts().usage_none));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/summary")));
+}
+
+#[test]
+fn what_a_thread_used_is_asked_from_the_daemon() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.new_thread();
+        window.send("say one two three");
+        window
+            .until(|app| app.open.is_some_and(|it| app.state.turns.contains_key(&it)) && !app.chat.working());
+        let thread = window.rt.state.open.unwrap();
+        window.click("/rail/usage");
+        window.until(|app| app.spending.known.as_ref().is_some_and(|it| !it.1.is_empty()));
+        assert_eq!(window.rt.state.page, Some(Page::Usage));
+        let (_, turns) = window.rt.state.spending.known.clone().unwrap();
+        assert!(turns.iter().all(|it| it.thread == thread && it.input > 0));
+        window.settle();
+        // The scripted agent names no price, and the page does not make one up.
+        assert!(window.shows(texts().price_unknown));
+        // Once more leaves the page.
+        window.click("/rail/usage");
+        assert_eq!(window.rt.state.page, None);
     });
 }
 

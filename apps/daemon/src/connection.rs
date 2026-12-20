@@ -168,6 +168,11 @@ async fn read(
                 later(message.id, &outgoing, async move { said::search(database, &words, among).await });
                 continue;
             }
+            Call::Spent { since } => {
+                let database = profile.database();
+                later(message.id, &outgoing, async move { said::spent(database, since).await });
+                continue;
+            }
             Call::File { thread, path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

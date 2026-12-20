@@ -319,6 +319,29 @@ pub struct Said {
     pub cut: bool,
 }
 
+/// What the agents used, one entry for each turn that says so, the oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spent {
+    pub turns: Vec<SpentTurn>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpentTurn {
+    pub thread: ThreadId,
+    /// When the turn began.
+    pub at: Time,
+    /// In tokens. What was read from the cache and written to it is not part of `input`.
+    pub input: u64,
+    pub output: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub cache_write: u64,
+    /// What the API would charge, in US dollars. Unknown if the provider does not say.
+    #[serde(default)]
+    pub cost: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaidLine {
     pub thread: ThreadId,

@@ -419,8 +419,13 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
             .child(crucible_kit::working(look, theme.frame_accent))
             .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
     });
+    let counted = app.page == Some(Page::Usage);
+    let usage = quiet(&icons::CHART_BAR, texts.usage, "usage")
+        .on_press(move |app: &mut App| if counted { app.page = None } else { app.show_page(Page::Usage) });
+    let usage = if counted { usage.fill(theme.frame_selected) } else { usage };
     let settings = quiet(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings);
-    let settings = if app.page.is_some() { settings.fill(theme.frame_selected) } else { settings };
+    let settings =
+        if app.page.is_some() && !counted { settings.fill(theme.frame_selected) } else { settings };
     let line = el().key("line").size(24.0, 1.0).fill(theme.frame_hover);
     col()
         .key("rail")
@@ -448,6 +453,7 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
                 .child(making::menu(app, quiet(&icons::PLUS, texts.add_project, "add"), look, layer)),
         )
         .children(working)
+        .child(usage)
         .child(settings)
 }
 

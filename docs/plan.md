@@ -649,6 +649,7 @@ Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Beda
 
 - Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.
 - Ansichten: Kosten, Tokens, Limits über 24 Stunden, 7, 30 und 90 Tage; nach Anbieter, Modell, Projekt, Thread, Rolle im Team und Rechner.
+- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Limits, Rollen und Rechner fehlen noch.
 - Kosten sind API-Gegenwerte und so beschriftet, nicht deine Abrechnung.
 - Limits nach den vom Konto gemeldeten Fenstern, etwa fünf Stunden oder eine Woche, mit Rücksetzung und Verbrauchstempo. Fehlende Angaben ergeben keine erfundene Restlaufzeit.
 - Lokale Modelle zählen Tokens und GPU-Zeit, Kosten 0.
@@ -802,7 +803,7 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 Aufbau mit einer schmalen Leiste für die Projekte, daneben die Threads des gewählten Projekts, die Unterhaltung in der Mitte und die Arbeitsfläche rechts. Die Leiste ist immer schmal, die Liste der Threads lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
+Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
 ```text
 ┌────┬──────────────┬───────────────────────────────┬──────────────────────────┐

@@ -1,0 +1,638 @@
+//! What the agents used: how much, when, of what kind, and what caused it.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+
+use crucible_kit::{Look, Texts, icon_button, meter};
+use crucible_proto::{Failure, ProjectId, Spent, SpentTurn, ThreadId, Time};
+use crucible_theme::{font, icons};
+use rune::{Cursor, El, col, el, row, spacer, text};
+use rune_kit::SegmentedControl;
+
+use crate::app::App;
+use crate::emblem::{self, emblem};
+use crate::reason;
+use crate::settings::{group, led, line};
+
+const HOUR: Time = 3_600_000;
+const DAY: Time = 24 * HOUR;
+/// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question.
+const KNOWN: Time = 90 * DAY;
+/// How many causes are named before the rest is summed up.
+const NAMED: usize = 12;
+/// How high the tallest bar of the chart is.
+const CHART: f32 = 96.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Period {
+    Day,
+    #[default]
+    Week,
+    Month,
+    Quarter,
+}
+
+impl Period {
+    const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Quarter];
+
+    /// How long one bar of the chart stands for, and how many there are.
+    fn bars(self) -> (Time, usize) {
+        match self {
+            Self::Day => (HOUR, 24),
+            Self::Week => (DAY, 7),
+            Self::Month => (DAY, 30),
+            Self::Quarter => (DAY, 90),
+        }
+    }
+
+    fn span(self) -> Time {
+        let (each, count) = self.bars();
+        each * count as Time
+    }
+
+    fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Day => texts.last_day,
+            Self::Week => texts.last_week,
+            Self::Month => texts.last_month,
+            Self::Quarter => texts.last_quarter,
+        }
+    }
+}
+
+/// What is counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Measure {
+    #[default]
+    Cost,
+    Tokens,
+}
+
+/// What the use is told apart by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cause {
+    #[default]
+    Agent,
+    Model,
+    Project,
+    Thread,
+}
+
+impl Cause {
+    const ALL: [Self; 4] = [Self::Agent, Self::Model, Self::Project, Self::Thread];
+}
+
+/// What the page shows, and what the daemon said last.
+#[derive(Default)]
+pub struct Spending {
+    pub period: Period,
+    pub measure: Measure,
+    pub cause: Cause,
+    /// When it was asked, and every turn of the longest period until then.
+    pub known: Option<(Time, Vec<SpentTurn>)>,
+    asking: bool,
+    failed: Option<Failure>,
+}
+
+impl App {
+    /// Asks again every time, since the agents go on working.
+    pub fn ask_spent(&mut self) {
+        if let Some(link) = &self.link
+            && !self.spending.asking
+        {
+            self.spending.asking = true;
+            link.spent((self.clock)().saturating_sub(KNOWN));
+        }
+    }
+
+    pub fn spent_known(&mut self, result: Result<Spent, Failure>) {
+        self.spending.asking = false;
+        match result {
+            Ok(spent) => {
+                self.spending.known = Some(((self.clock)(), spent.turns));
+                self.spending.failed = None;
+            }
+            Err(failure) => self.spending.failed = Some(failure),
+        }
+    }
+}
+
+/// What a number of turns used together.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sum {
+    pub turns: usize,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub cost: f64,
+    /// Turns that do not say what they cost.
+    pub unpriced: usize,
+}
+
+impl Sum {
+    fn add(&mut self, turn: &SpentTurn) {
+        self.turns += 1;
+        self.input += turn.input;
+        self.output += turn.output;
+        self.cache_read += turn.cache_read;
+        self.cache_write += turn.cache_write;
+        match turn.cost {
+            Some(cost) => self.cost += cost,
+            None => self.unpriced += 1,
+        }
+    }
+
+    fn of<'a>(turns: impl IntoIterator<Item = &'a SpentTurn>) -> Self {
+        let mut sum = Self::default();
+        turns.into_iter().for_each(|it| sum.add(it));
+        sum
+    }
+
+    pub fn tokens(&self) -> u64 {
+        self.input + self.output + self.cache_read + self.cache_write
+    }
+
+    /// The same, unless nobody knows it.
+    fn known(&self, measure: Measure) -> Option<f64> {
+        let unknown = measure == Measure::Cost && self.turns > 0 && self.unpriced == self.turns;
+        (!unknown).then(|| self.amount(measure))
+    }
+
+    fn amount(&self, measure: Measure) -> f64 {
+        match measure {
+            Measure::Cost => self.cost,
+            Measure::Tokens => self.tokens() as f64,
+        }
+    }
+
+    /// What they cost, if any of them says so.
+    fn price(&self, texts: &Texts) -> String {
+        if self.turns > 0 && self.unpriced == self.turns {
+            return texts.price_unknown.to_owned();
+        }
+        money(self.cost, texts)
+    }
+
+    fn said(&self, measure: Measure, texts: &Texts) -> String {
+        match measure {
+            Measure::Cost => self.price(texts),
+            Measure::Tokens => count(self.tokens(), texts),
+        }
+    }
+
+    /// The other measure, for the line below.
+    fn also(&self, measure: Measure, texts: &Texts) -> String {
+        match measure {
+            Measure::Cost => format!("{} {}", count(self.tokens(), texts), texts.tokens_unit),
+            Measure::Tokens => self.price(texts),
+        }
+    }
+}
+
+/// The turns of a period that ends at `now`.
+fn within(turns: &[SpentTurn], now: Time, period: Period) -> Vec<&SpentTurn> {
+    let since = now.saturating_sub(period.span());
+    turns.iter().filter(|it| it.at >= since && it.at <= now).collect()
+}
+
+/// One sum for each bar of the chart, the oldest first.
+fn bars(turns: &[&SpentTurn], now: Time, period: Period) -> Vec<Sum> {
+    let (each, count) = period.bars();
+    let mut bars = vec![Sum::default(); count];
+    for turn in turns {
+        let back = (now.saturating_sub(turn.at) / each) as usize;
+        if let Some(bar) = count.checked_sub(back + 1).and_then(|it| bars.get_mut(it)) {
+            bar.add(turn);
+        }
+    }
+    bars
+}
+
+/// Each cause with what it used, the largest first. Equal ones stay in the order in which they first worked.
+fn caused<K: Eq + Hash + Clone>(
+    turns: &[&SpentTurn],
+    measure: Measure,
+    key: impl Fn(&SpentTurn) -> K,
+) -> Vec<(K, Sum)> {
+    let mut places: HashMap<K, usize> = HashMap::new();
+    let mut sums: Vec<(K, Sum)> = Vec::new();
+    for turn in turns {
+        let key = key(turn);
+        let at = *places.entry(key.clone()).or_insert_with(|| {
+            sums.push((key, Sum::default()));
+            sums.len() - 1
+        });
+        sums[at].1.add(turn);
+    }
+    sums.sort_by(|one, other| other.1.amount(measure).total_cmp(&one.1.amount(measure)));
+    sums
+}
+
+/// Dollars, as the language writes them. Less than a cent is not nothing.
+pub fn money(value: f64, texts: &Texts) -> String {
+    let cents = (value * 100.0).round() as u64;
+    if cents == 0 && value > 0.0 {
+        return format!("< {}", money(0.01, texts));
+    }
+    let said = format!("{}{}{:02}", grouped(cents / 100, texts), texts.decimal_point, cents % 100);
+    texts.money.replacen("{}", &said, 1)
+}
+
+/// With a sign between the thousands.
+fn grouped(number: u64, texts: &Texts) -> String {
+    let digits = number.to_string();
+    let mut said = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            said.push_str(texts.thousands_sign);
+        }
+        said.push(digit);
+    }
+    said
+}
+
+/// A number of tokens in its largest unit, with one digit behind the point while it is short.
+pub fn count(number: u64, texts: &Texts) -> String {
+    let units = [(1_000_000_000, texts.billions), (1_000_000, texts.millions), (1_000, texts.thousands)];
+    let Some((unit, name)) = units.into_iter().find(|it| number >= it.0) else { return number.to_string() };
+    let tenths = (number * 10 + unit / 2) / unit;
+    match tenths {
+        0..100 => format!("{}{}{}{name}", tenths / 10, texts.decimal_point, tenths % 10),
+        _ => format!("{}{name}", (tenths + 5) / 10),
+    }
+}
+
+/// How long ago a bar of the chart began.
+fn ago(bars: usize, period: Period, texts: &Texts) -> String {
+    match period {
+        Period::Day => (texts.hours_ago)(bars),
+        _ => (texts.days_ago)(bars),
+    }
+}
+
+pub fn page(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let spending = &app.spending;
+    let period = SegmentedControl::new(&Period::ALL.map(|it| it.name(texts)), Some(spending.period as usize))
+        .key("period")
+        .label(spending.period.name(texts))
+        .fit()
+        .look(theme.segmented())
+        .on_pick(|app: &mut App, at, _| app.spending.period = Period::ALL[at])
+        .build(&theme.kit);
+    let measure = SegmentedControl::new(&[texts.cost, texts.tokens], Some(spending.measure as usize))
+        .key("measure")
+        .label(texts.cost)
+        .fit()
+        .look(theme.segmented())
+        .on_pick(|app: &mut App, at, _| app.spending.measure = [Measure::Cost, Measure::Tokens][at])
+        .build(&theme.kit);
+    let again = icon_button(look, &icons::REFRESH, texts.refresh).key("again").on_press(App::ask_spent);
+    let controls = row()
+        .key("controls")
+        .w_full()
+        .pb(16.0)
+        .gap(8.0)
+        .center_y()
+        .child(period)
+        .child(spacer())
+        .child(measure)
+        .child(again);
+    let note = |key: &str, said: String| {
+        let said = text(said).font(font::UI).color(theme.muted).wrap();
+        row().key(key.to_owned()).w_full().px(14.0).py(24.0).child(said)
+    };
+    if let Some(failure) = &spending.failed {
+        return vec![controls, group(look, "failed", None, vec![note("why", reason::said(failure, texts))])];
+    }
+    let Some((now, turns)) = &spending.known else {
+        return vec![controls, group(look, "waiting", None, vec![note("why", texts.usage_asking.into())])];
+    };
+    let turns = within(turns, *now, spending.period);
+    if turns.is_empty() {
+        return vec![controls, group(look, "nothing", None, vec![note("why", texts.usage_none.into())])];
+    }
+    let total = Sum::of(turns.iter().copied());
+    vec![
+        controls,
+        group(
+            look,
+            "overview",
+            None,
+            vec![summary(app, &turns, &total, look), chart(app, &turns, *now, look)],
+        ),
+        group(look, "parts", Some(texts.usage_parts), parts(&total, look)),
+        group(look, "causes", Some(texts.usage_causes), causes(app, &turns, &total, look)),
+        group(
+            look,
+            "limits",
+            Some(texts.limits),
+            vec![line(look, texts.limits_unknown, Some(texts.limits_detail))],
+        ),
+    ]
+}
+
+/// The one number, and what it counts.
+fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let measure = app.spending.measure;
+    let threads = caused(turns, measure, |it| it.thread).len();
+    let about = format!("{} {}", (texts.turns)(total.turns), (texts.across_threads)(threads));
+    let other = total.also(measure, texts);
+    // A sum that leaves turns out says so right below it.
+    let unpriced = (total.unpriced > 0).then(|| {
+        let said = (texts.unpriced)(total.unpriced);
+        text(said).key("unpriced").font(font::SMALL).color(theme.attention)
+    });
+    let small = |key: &str, said: String| text(said).key(key.to_owned()).font(font::SMALL).color(theme.muted);
+    let number = match measure {
+        Measure::Cost => total.said(measure, texts),
+        Measure::Tokens => format!("{} {}", total.said(measure, texts), texts.tokens_unit),
+    };
+    let number = text(number).key("total").font(font::QUESTION).color(theme.text);
+    let beside = col()
+        .key("beside")
+        .gap(2.0)
+        .items_end()
+        .child(text(other).key("other").font(font::UI_MEDIUM).color(theme.text))
+        .child(small("about", about));
+    let estimate = (measure == Measure::Cost).then(|| small("estimate", texts.cost_estimate.into()));
+    row()
+        .key("summary")
+        .w_full()
+        .px(14.0)
+        .py(14.0)
+        .gap(12.0)
+        .items_end()
+        .child(col().key("sum").gap(2.0).child(number).children(estimate).children(unpriced))
+        .child(spacer())
+        .child(beside)
+}
+
+/// One bar for each hour or day, the latest at the right.
+fn chart(app: &App, turns: &[&SpentTurn], now: Time, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let (period, measure) = (app.spending.period, app.spending.measure);
+    let bars = bars(turns, now, period);
+    let most = bars.iter().map(|it| it.amount(measure)).fold(0.0, f64::max);
+    let count = bars.len();
+    let columns = bars.iter().enumerate().map(|(at, sum)| {
+        let share = if most > 0.0 { (sum.amount(measure) / most) as f32 } else { 0.0 };
+        let since = ago(count - at, period, texts);
+        let label = format!("{since}: {} · {}", sum.said(measure, texts), (texts.turns)(sum.turns));
+        // An empty one keeps its place as a line, so that the time stays readable.
+        let (height, fill) =
+            if sum.turns == 0 { (1.0, theme.line) } else { ((share * CHART).max(2.0), theme.accent) };
+        col()
+            .key(at.to_string())
+            .grow(1.0)
+            .min_w(0.0)
+            .h(CHART)
+            .justify_end()
+            .role("img")
+            .label(label.clone())
+            .help(label)
+            .child(el().key("bar").w_full().h(height).radius(2.0_f32.min(height / 2.0)).fill(fill))
+    });
+    let gap = if count > 40 { 1.0 } else { 3.0 };
+    let small = |key: &str, said: String| text(said).key(key.to_owned()).font(font::SMALL).color(theme.muted);
+    let largest = bars.iter().max_by(|one, other| one.amount(measure).total_cmp(&other.amount(measure)));
+    let top = largest.map(|it| format!("{} {}", texts.at_most, it.said(measure, texts))).unwrap_or_default();
+    col()
+        .key("chart")
+        .w_full()
+        .px(14.0)
+        .pt(12.0)
+        .pb(10.0)
+        .gap(6.0)
+        .child(row().key("scale").w_full().child(spacer()).child(small("most", top)))
+        .child(row().key("bars").w_full().gap(gap).items_end().children(columns))
+        .child(
+            row()
+                .key("times")
+                .w_full()
+                .child(small("from", ago(count, period, texts)))
+                .child(spacer())
+                .child(small("until", texts.now.into())),
+        )
+}
+
+/// A row with what it used and which share of the whole that is.
+///
+/// Without a part it is not known, and then no share is claimed.
+fn share(look: &Look, row_: El, said: String, part: Option<f64>, whole: f64) -> El {
+    let theme = &look.theme;
+    let known = part.is_some();
+    let part = part.filter(|_| whole > 0.0).map_or(0.0, |it| (it / whole) as f32);
+    let percent = if known { format!("{} %", (part * 100.0).round()) } else { String::new() };
+    let bar = el().key("share").w(96.0).child(meter(look, part.clamp(0.0, 1.0), theme.accent));
+    let value = col()
+        .key("value")
+        .gap(4.0)
+        .items_end()
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(text(percent).key("percent").font(font::SMALL).color(theme.muted))
+                .child(text(said).key("amount").font(font::UI_MEDIUM).color(theme.text)),
+        )
+        .child(bar);
+    row_.child(value)
+}
+
+/// The four kinds of tokens. They are always counted in tokens, because no agent says what each kind cost.
+fn parts(total: &Sum, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    let whole = total.tokens() as f64;
+    let kinds = [
+        ("input", texts.tokens_input, texts.tokens_input_detail, total.input),
+        ("cache-read", texts.tokens_cache_read, texts.tokens_cache_read_detail, total.cache_read),
+        ("cache-write", texts.tokens_cache_write, texts.tokens_cache_write_detail, total.cache_write),
+        ("output", texts.tokens_output, texts.tokens_output_detail, total.output),
+    ];
+    let rows = kinds.into_iter().map(|(key, name, detail, tokens)| {
+        let row_ = line(look, name, Some(detail)).key(key);
+        share(look, row_, count(tokens, texts), Some(tokens as f64), whole)
+    });
+    rows.collect()
+}
+
+/// A cause of use as the page names it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum By {
+    Account(String),
+    Model(String, Option<String>),
+    Project(Option<ProjectId>),
+    Thread(ThreadId),
+    /// Its thread is deleted, so nobody knows more about it.
+    Gone,
+}
+
+fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let (measure, cause) = (app.spending.measure, app.spending.cause);
+    let names = [texts.agent, texts.model, texts.project, texts.thread];
+    let choice = SegmentedControl::new(&names, Some(cause as usize))
+        .key("cause")
+        .label(texts.usage_by)
+        .fit()
+        .look(theme.segmented())
+        .on_pick(|app: &mut App, at, _| app.spending.cause = Cause::ALL[at])
+        .build(&theme.kit);
+    // A turn does not say which model answered, so the thread's last one stands for all of its turns.
+    let detail = (cause == Cause::Model).then_some(texts.usage_by_model_detail);
+    let by = line(look, texts.usage_by, detail).key("by").child(choice);
+    let key = |turn: &SpentTurn| {
+        let Some(thread) = app.state.threads.get(&turn.thread) else { return By::Gone };
+        match cause {
+            Cause::Agent => By::Account(thread.account.clone()),
+            Cause::Model => By::Model(thread.account.clone(), thread.model.clone()),
+            Cause::Project => By::Project(thread.project),
+            Cause::Thread => By::Thread(thread.id),
+        }
+    };
+    let all = caused(turns, measure, key);
+    let whole = total.amount(measure);
+    let (named, rest) = all.split_at(all.len().min(NAMED));
+    let about = |sum: &Sum| format!("{} · {}", (texts.turns)(sum.turns), sum.also(measure, texts));
+    let rows = named.iter().enumerate().map(|(at, (by, sum))| {
+        let (picture, name) = named_cause(app, by, look);
+        let row_ = led(picture, line(look, &name, Some(&about(sum)))).key(format!("cause-{at}")).pr(14.0);
+        let row_ = match by {
+            By::Thread(thread) => {
+                let thread = *thread;
+                pressed(row_, look).on_press(move |app: &mut App| {
+                    app.page = None;
+                    app.open(thread);
+                })
+            }
+            By::Project(Some(project)) => {
+                let project = *project;
+                pressed(row_, look).on_press(move |app: &mut App| app.show_project(Some(project)))
+            }
+            _ => row_,
+        };
+        share(look, row_, sum.said(measure, texts), sum.known(measure), whole)
+    });
+    let rest = (!rest.is_empty()).then(|| {
+        let sum = Sum::of([]);
+        let sum = rest.iter().fold(sum, |all, (_, it)| Sum {
+            turns: all.turns + it.turns,
+            input: all.input + it.input,
+            output: all.output + it.output,
+            cache_read: all.cache_read + it.cache_read,
+            cache_write: all.cache_write + it.cache_write,
+            cost: all.cost + it.cost,
+            unpriced: all.unpriced + it.unpriced,
+        });
+        let name = (texts.others)(rest.len());
+        let picture = el().key("none").size(18.0, 18.0);
+        let row_ = led(picture, line(look, &name, Some(&about(&sum)))).key("rest").pr(14.0);
+        share(look, row_, sum.said(measure, texts), sum.known(measure), whole)
+    });
+    std::iter::once(by).chain(rows).chain(rest).collect()
+}
+
+/// Leads to what it names.
+fn pressed(row_: El, look: &Look) -> El {
+    row_.cursor(Cursor::Pointer).role("button").focusable(true).hover(look.theme.raised)
+}
+
+/// The sign and the name of a cause.
+fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
+    let texts = look.texts;
+    let none = || el().key("none").size(18.0, 18.0);
+    let account = |id: &str| app.accounts.iter().find(|it| it.id == id);
+    let provider = |id: &str| account(id).map_or(id, |it| it.provider.as_str()).to_owned();
+    let project = |id: Option<ProjectId>| id.and_then(|it| app.state.projects.get(&it));
+    match by {
+        By::Account(id) => {
+            let name = account(id).map_or(id.as_str(), |it| it.name.as_str());
+            (emblem::agent(&provider(id), look, 18.0), name.to_owned())
+        }
+        By::Model(id, model) => {
+            let models = account(id).map(|it| it.models.as_slice()).unwrap_or_default();
+            let known = model.as_ref().and_then(|model| models.iter().find(|it| it.id == *model));
+            let name = match (known, model) {
+                (Some(known), _) => known.name.clone(),
+                (None, Some(model)) => model.clone(),
+                (None, None) => texts.usual_model.to_owned(),
+            };
+            (emblem::agent(&provider(id), look, 18.0), name)
+        }
+        By::Project(id) => match project(*id) {
+            Some(project) => (emblem(app, project, look, 18.0), project.name.clone()),
+            None => (none(), texts.without_project.to_owned()),
+        },
+        By::Thread(id) => {
+            let thread = app.state.threads.get(id);
+            let title = thread.map(|it| it.title.as_str()).filter(|it| !it.is_empty());
+            let picture = match project(thread.and_then(|it| it.project)) {
+                Some(project) => emblem(app, project, look, 18.0),
+                None => none(),
+            };
+            (picture, title.unwrap_or(texts.new_thread).to_owned())
+        }
+        By::Gone => (none(), texts.deleted_threads.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_kit::{ENGLISH, GERMAN};
+
+    use super::*;
+
+    fn turn(thread: ThreadId, at: Time, tokens: u64, cost: Option<f64>) -> SpentTurn {
+        SpentTurn { thread, at, input: tokens, output: 0, cache_read: 0, cache_write: 0, cost }
+    }
+
+    #[test]
+    fn money_and_tokens_are_written_as_the_language_does() {
+        assert_eq!(money(39.214, &ENGLISH), "$39.21");
+        assert_eq!(money(39.216, &GERMAN), "39,22 $");
+        assert_eq!(money(1234.5, &ENGLISH), "$1,234.50");
+        assert_eq!(money(1234.5, &GERMAN), "1.234,50 $");
+        assert_eq!(money(0.0, &ENGLISH), "$0.00");
+        assert_eq!(money(0.004, &ENGLISH), "< $0.01");
+        assert_eq!(count(950, &ENGLISH), "950");
+        assert_eq!(count(12_440, &ENGLISH), "12k");
+        assert_eq!(count(1_240, &GERMAN), "1,2 Tsd.");
+        assert_eq!(count(1_250_000, &ENGLISH), "1.3M");
+        assert_eq!(count(2_300_000_000, &GERMAN), "2,3 Mrd.");
+    }
+
+    #[test]
+    fn turns_are_summed_by_time_and_by_cause() {
+        let (one, other) = (ThreadId::new(), ThreadId::new());
+        let now = 100 * DAY;
+        let turns = [
+            turn(one, now - 8 * DAY, 1_000, Some(9.0)),
+            turn(one, now - 2 * DAY - HOUR, 100, Some(1.0)),
+            turn(other, now - 2 * DAY - 2 * HOUR, 50, None),
+            turn(other, now - HOUR / 2, 400, Some(0.5)),
+        ];
+        let week = within(&turns, now, Period::Week);
+        assert_eq!(week.len(), 3, "the oldest is before the week");
+        let total = Sum::of(week.iter().copied());
+        assert_eq!((total.turns, total.tokens(), total.cost, total.unpriced), (3, 550, 1.5, 1));
+
+        // The latest bar is the last one.
+        let days = bars(&week, now, Period::Week);
+        let tokens: Vec<_> = days.iter().map(Sum::tokens).collect();
+        assert_eq!(tokens, [0, 0, 0, 0, 150, 0, 400]);
+        let hours = bars(&within(&turns, now, Period::Day), now, Period::Day);
+        assert_eq!(hours.len(), 24);
+        assert_eq!(hours.iter().map(|it| it.turns).sum::<usize>(), 1);
+        assert_eq!(hours[23].tokens(), 400);
+
+        // The largest first, by what is counted.
+        let by_cost = caused(&week, Measure::Cost, |it| it.thread);
+        assert_eq!(by_cost.iter().map(|it| it.0).collect::<Vec<_>>(), [one, other]);
+        let by_tokens = caused(&week, Measure::Tokens, |it| it.thread);
+        assert_eq!(by_tokens.iter().map(|it| it.0).collect::<Vec<_>>(), [other, one]);
+        assert_eq!(by_tokens[0].1.unpriced, 1);
+    }
+}

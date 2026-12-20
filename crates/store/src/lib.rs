@@ -330,6 +330,19 @@ pub fn search(
     Ok((hits, cut))
 }
 
+/// The turns that began at `since` or later and say what they used, the oldest first.
+///
+/// It only reads, with a connection of its own, like [`search`].
+pub fn spent(path: &Path, since: Time) -> Result<Vec<Turn>> {
+    let db = reading(path)?;
+    let mut query = db.prepare(
+        "SELECT data FROM turns
+         WHERE data ->> 'started' >= ?1 AND data ->> 'usage' IS NOT NULL ORDER BY position",
+    )?;
+    let since = i64::try_from(since).unwrap_or(i64::MAX);
+    read(query.query_map([since], |row| row.get(0))?)
+}
+
 /// An id as it is in a column.
 fn parsed<T: DeserializeOwned>(id: &str) -> Result<T> {
     Ok(serde_json::from_value(id.into())?)

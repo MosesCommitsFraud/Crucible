@@ -813,7 +813,7 @@ fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
                 break;
             }
             // Also the thread that is open, which looks the same under the pointer.
-            assert_eq!(rings(&window), [on.path.clone()], "{name}: {} ({})", on.path, on.role);
+            assert_eq!(rings(&window), std::slice::from_ref(&on.path), "{name}: {}", on.role);
             seen.push(on.path);
             window.press(Key::Down);
         }

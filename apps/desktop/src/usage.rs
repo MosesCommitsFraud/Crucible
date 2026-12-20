@@ -53,6 +53,11 @@ impl Period {
         each * count as Time
     }
 
+    /// The name where four of them share a narrow line.
+    fn short(self, texts: &Texts) -> &'static str {
+        if self == Self::Day { texts.last_day_short } else { self.name(texts) }
+    }
+
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Day => texts.last_day,
@@ -304,7 +309,10 @@ fn ago(bars: usize, period: Period, texts: &Texts) -> String {
 pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let spending = &app.spending;
-    let period = SegmentedControl::new(&Period::ALL.map(|it| it.name(texts)), Some(spending.period as usize))
+    // In a narrow window the two choices do not fit beside each other.
+    let narrow = room < BESIDE;
+    let periods = Period::ALL.map(|it| if narrow { it.short(texts) } else { it.name(texts) });
+    let period = SegmentedControl::new(&periods, Some(spending.period as usize))
         .key("period")
         .label(spending.period.name(texts))
         .fit()
@@ -319,16 +327,14 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         .on_pick(|app: &mut App, at, _| app.spending.measure = [Measure::Cost, Measure::Tokens][at])
         .build(&theme.kit);
     let again = icon_button(look, &icons::REFRESH, texts.refresh).key("again").on_press(App::ask_spent);
-    let controls = row()
-        .key("controls")
-        .w_full()
-        .pb(16.0)
-        .gap(8.0)
-        .center_y()
-        .child(period)
-        .child(spacer())
-        .child(measure)
-        .child(again);
+    let controls = if narrow {
+        let below =
+            row().key("below").w_full().gap(8.0).center_y().child(measure).child(spacer()).child(again);
+        col().key("controls").w_full().pb(16.0).gap(8.0).child(period).child(below)
+    } else {
+        let all = row().key("controls").w_full().pb(16.0).gap(8.0).center_y();
+        all.child(period).child(spacer()).child(measure).child(again)
+    };
     let note = |key: &str, said: String| {
         let said = text(said).font(font::UI).color(theme.muted).wrap();
         row().key(key.to_owned()).w_full().px(14.0).py(24.0).child(said)
@@ -350,7 +356,7 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
             look,
             "overview",
             None,
-            vec![summary(app, &turns, &total, look), chart(app, &turns, *now, look)],
+            vec![summary(app, &turns, &total, look, narrow), chart(app, &turns, *now, look)],
         ),
         group(look, "parts", Some(texts.usage_parts), parts(&total, look)),
         group(look, "causes", Some(texts.usage_causes), causes(app, &turns, &total, look, room)),
@@ -364,7 +370,8 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
 }
 
 /// The one number, and what it counts.
-fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> El {
+/// `narrow` puts what stands beside the sum below it.
+fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, narrow: bool) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let measure = app.spending.measure;
     let threads = caused(turns, measure, |it| it.thread).len();
@@ -384,20 +391,15 @@ fn summary(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> El {
     let beside = col()
         .key("beside")
         .gap(2.0)
-        .items_end()
         .child(text(other).key("other").font(font::UI_MEDIUM).color(theme.text))
         .child(small("about", about));
     let estimate = (measure == Measure::Cost).then(|| small("estimate", texts.cost_estimate.into()));
-    row()
-        .key("summary")
-        .w_full()
-        .px(14.0)
-        .py(14.0)
-        .gap(12.0)
-        .items_end()
-        .child(col().key("sum").gap(2.0).child(number).children(estimate).children(unpriced))
-        .child(spacer())
-        .child(beside)
+    let sum = col().key("sum").gap(2.0).child(number).children(estimate).children(unpriced);
+    if narrow {
+        return col().key("summary").w_full().px(14.0).py(14.0).gap(10.0).child(sum).child(beside);
+    }
+    let all = row().key("summary").w_full().px(14.0).py(14.0).gap(12.0).items_end();
+    all.child(sum).child(spacer()).child(beside.items_end())
 }
 
 /// One bar for each hour or day, the latest at the right.

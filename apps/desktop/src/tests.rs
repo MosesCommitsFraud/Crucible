@@ -407,6 +407,16 @@ fn every_scene_fits_the_smallest_window() {
                 );
             }
         }
+        // Nothing to press lies beside the window. Code is the exception: it scrolls sideways.
+        for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
+            let [x, _, width, _] = element.rect;
+            assert!(
+                (x >= -0.5 && x + width <= 720.5) || element.path.contains("/scroll-x/"),
+                "{name}: {} reaches out of the window: {:?}",
+                element.path,
+                element.rect
+            );
+        }
     }
 }
 
@@ -3449,6 +3459,46 @@ fn the_choice_of_a_cause_goes_below_its_name_in_a_narrow_window() {
         assert_eq!(choice[1] >= name[1] + name[3], below, "{width}: {name:?} {choice:?}");
         // Beside each other, neither covers the other.
         assert!(below || choice[0] >= name[0] + name[2], "{width}: {name:?} {choice:?}");
+    }
+}
+
+#[test]
+fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
+    let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
+    // What is spent: both choices stay in sight, one below the other.
+    let mut window = Window::sized((720.0, 2400.0), |app| *app = scene("usage"));
+    window.settle();
+    let width = 720.0;
+    let period = window.rect("period", |it| it.path.ends_with("/controls/period"));
+    let measure = window.rect("measure", |it| it.path.ends_with("/controls/below/measure"));
+    assert!(inside(width, period) && inside(width, measure), "{period:?} {measure:?}");
+    assert!(measure[1] >= period[1] + period[3], "{period:?} {measure:?}");
+    assert!(window.shows(texts().last_day_short) && !window.shows(texts().last_day));
+    let sum = window.rect("sum", |it| it.path.ends_with("/summary/sum"));
+    let beside = window.rect("beside", |it| it.path.ends_with("/summary/beside"));
+    assert!(inside(width, beside) && beside[1] >= sum[1] + sum[3], "{sum:?} {beside:?}");
+
+    // The themes: fewer in a row, none over another.
+    for (width, in_a_row) in [(720.0, 3), (1280.0, 6)] {
+        let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
+        window.settle();
+        let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/tiles/row-0/{name}")));
+        let row: Vec<[f32; 4]> = ["Crucible", "Monochrome", "Grove", "Ocean", "Ember", "Iris"]
+            .into_iter()
+            .filter(|name| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/row-0/{name}"))))
+            .map(tile)
+            .collect();
+        assert_eq!(row.len(), in_a_row, "{width}");
+        assert!(row.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]), "{width}: {row:?}");
+        assert!(row.iter().all(|it| inside(width, *it)), "{width}: {row:?}");
+
+        // The colours of one's own theme: one column where two would cut their names short.
+        let mut window = Window::sized((width, 1500.0), |app| *app = scene("theme-own"));
+        window.settle();
+        let left = window.rect("left", |it| it.path.ends_with("/editor/colors/left"));
+        let right = window.rect("right", |it| it.path.ends_with("/editor/colors/right"));
+        assert_eq!(right[1] >= left[1] + left[3], in_a_row < 6, "{width}: {left:?} {right:?}");
+        assert!(inside(width, left) && inside(width, right), "{width}: {left:?} {right:?}");
     }
 }
 

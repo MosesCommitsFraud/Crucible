@@ -566,6 +566,7 @@ texts! {
     usage: "Nutzung", "Usage";
     in_a_day: "in 24 Std.", "in 24 h";
     last_day: "24 Stunden", "24 hours";
+    last_day_short: "24 Std.", "24 h";
     last_week: "7 Tage", "7 days";
     last_month: "30 Tage", "30 days";
     last_quarter: "90 Tage", "90 days";

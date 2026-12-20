@@ -695,6 +695,41 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
 }
 
 #[test]
+fn the_pages_of_the_settings_are_one_stop_for_tab() {
+    let mut window = Window::new(|app| *app = scene("windows-settings"));
+    window.settle();
+    let focused =
+        |window: &Window| window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone());
+    let press = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods::default() });
+        window.frame();
+        focused(window).unwrap_or_default()
+    };
+    let shown = window.rt.state.page.expect("the settings are open");
+    let mut stops = Vec::new();
+    for _ in 0..40 {
+        let at = press(&mut window, Key::Tab);
+        if at.contains("/column/settings/pages/") {
+            stops.push(at);
+        } else if !stops.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(stops, [format!("rune-frame/kit-root/window/sidebar/column/settings/pages/{shown:?}")]);
+
+    // Back in it, the arrows go from page to page, and only Enter shows the one they are on.
+    window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    let last = press(&mut window, Key::End);
+    assert!(last.ends_with(&format!("/{:?}", Page::ALL[Page::ALL.len() - 1])), "{last}");
+    assert_eq!(press(&mut window, Key::Down), last, "the list ends there");
+    assert_eq!(window.rt.state.page, Some(shown));
+    press(&mut window, Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.page, Some(Page::ALL[Page::ALL.len() - 1]));
+}
+
+#[test]
 fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
     let mut window = Window::new(|app| *app = scene("windows"));
     window.settle();

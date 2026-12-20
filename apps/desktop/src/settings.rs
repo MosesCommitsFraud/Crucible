@@ -437,7 +437,18 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
     let field = crucible_kit::sunken(look, field)
         .child(icon(&icons::SEARCH, 14.0).color(look.theme.frame_muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(text));
-    let list = col().key("pages").w_full().gap(2.0).children(pages).children(hits).children(nothing);
+    // One stop for Tab, at the page that is shown. The arrows go on from there.
+    let list = col()
+        .key("pages")
+        .w_full()
+        .gap(2.0)
+        .role("list")
+        .label(texts.settings)
+        .focus_group()
+        .focus_group_active(format!("{page:?}"))
+        .children(pages)
+        .children(hits)
+        .children(nothing);
     col().gap(10.0).child(back.key("back").on_press(|app: &mut App| app.page = None)).child(field).child(list)
 }
 

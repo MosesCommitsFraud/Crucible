@@ -427,6 +427,8 @@ texts! {
     larger: "Alles größer", "Make everything larger";
     smaller: "Alles kleiner", "Make everything smaller";
     normal_size: "Normale Größe", "Normal size";
+    next_project: "Nächstes Projekt", "Next project";
+    previous_project: "Vorheriges Projekt", "Previous project";
     press_keys: "Tasten drücken …", "Press the keys …";
     no_keys: "Keins", "None";
     usual_keys: "Auf Standard zurücksetzen", "Back to the default";

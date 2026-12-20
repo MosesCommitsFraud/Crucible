@@ -1154,6 +1154,14 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 - **Themes:** fünf mitgelieferte und ein Editor gehören zu 1.0.
 - **Ergänzungen zur Bedienung:** Unterthreads in der Seitenleiste, Projektseite, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees. Siehe [0002](entscheidungen/0002-ansichten.md). Ein „Immer erlauben“ bleibt ausgeschlossen (6.4).
 
+**Entschieden am 20.12.2026**
+
+- **Leiste:** Die Projekte stehen in einer schmalen Leiste ganz links, die sich nicht aufklappen lässt. Oben das Zeichen, unten Nutzung, Umgebungen und Einstellungen. Die Wahl eines Projekts zeigt daneben seine Threads. Siehe [0005](entscheidungen/0005-projekt-leiste.md).
+- **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
+- **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
+- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Projekt und Thread. Sie erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
+- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md).
+
 **Nach dem Blood-Release**
 
 1. Stufe nach Abschnitt 5 und der erste Worker.

@@ -9,7 +9,7 @@ use crucible_files::{Change, Save};
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
     Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply, Repository, Said,
-    Section, Skill, Span, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -41,6 +41,8 @@ pub enum News {
     /// A commit or a push ended, and what is left after it.
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
+    /// What the turns used.
+    Spent(Result<Spent, Failure>),
     /// What was measured last, without asking for it now.
     LastStorage(Measured),
     /// A build folder is gone, or why it is not.
@@ -119,6 +121,8 @@ enum Wish {
     Commit(ThreadId, String, bool),
     Push(ThreadId),
     Storage,
+    /// Since then.
+    Spent(Time),
     LastStorage,
     CleanStorage(String),
     /// With a program, one of the project's actions or an account that signs in.
@@ -268,6 +272,10 @@ impl Link {
 
     pub fn last_storage(&self) {
         self.wish(Wish::LastStorage);
+    }
+
+    pub fn spent(&self, since: Time) {
+        self.wish(Wish::Spent(since));
     }
 
     pub fn clean_storage(&self, path: String) {
@@ -453,6 +461,16 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         report(News::Storage(match client.call(Call::Storage).await {
                             Ok(Reply::Storage(found)) => Ok(found),
                             Ok(_) => Ok(Measured::default()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Spent(since)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Spent(match client.call(Call::Spent { since }).await {
+                            Ok(Reply::Spent(spent)) => Ok(spent),
+                            Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
                     });

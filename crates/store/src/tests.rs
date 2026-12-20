@@ -1,7 +1,9 @@
-use crucible_core::{Context, Effect, Input, ProviderEvent, State, fold};
+use crucible_core::{Context, Effect, Ended, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
-use crate::{Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, is_usable, outdated, search};
+use crate::{
+    Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, is_usable, outdated, search, spent,
+};
 
 struct World {
     store: Store,
@@ -229,4 +231,23 @@ fn what_was_said_is_found_in_every_thread() {
     assert_eq!(found("", 10, 10), (Vec::new(), false));
     let (hits, cut) = found("datei", 1, 10);
     assert_eq!((hits.len(), cut), (1, true));
+}
+
+#[test]
+fn what_was_used_is_known_for_each_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    let usage = Usage { input: 30, output: 4, cache_read: 200, cost: Some(0.25), ..Usage::default() };
+    world.send("one");
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage.clone()) });
+    // One that does not say it counts for nothing.
+    world.send("two");
+    world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+
+    let turns = spent(&path, 0).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!((turns[0].thread, turns[0].started, &turns[0].usage), (world.thread, 5, &Some(usage)));
+    assert_eq!(spent(&path, 5).unwrap().len(), 1);
+    assert_eq!(spent(&path, 6).unwrap(), Vec::new());
 }

@@ -16,6 +16,7 @@ use crate::preparing;
 use crate::shortcuts;
 use crate::storage;
 use crate::themes::{self, Choice};
+use crate::usage;
 
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
@@ -118,6 +119,7 @@ pub enum Page {
     #[default]
     Appearance,
     Agents,
+    Usage,
     Projects,
     Notices,
     Shortcuts,
@@ -125,13 +127,21 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 6] =
-        [Self::Appearance, Self::Agents, Self::Projects, Self::Notices, Self::Shortcuts, Self::Storage];
+    pub const ALL: [Self; 7] = [
+        Self::Appearance,
+        Self::Agents,
+        Self::Usage,
+        Self::Projects,
+        Self::Notices,
+        Self::Shortcuts,
+        Self::Storage,
+    ];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Appearance => texts.appearance,
             Self::Agents => texts.agents,
+            Self::Usage => texts.usage,
             Self::Projects => texts.projects,
             Self::Notices => texts.notices,
             Self::Shortcuts => texts.shortcuts,
@@ -144,6 +154,7 @@ impl Page {
         match self {
             Self::Appearance => 300.0,
             Self::Agents => 50.0,
+            Self::Usage => 265.0,
             Self::Projects => 235.0,
             Self::Notices => 25.0,
             Self::Shortcuts => 185.0,
@@ -155,6 +166,7 @@ impl Page {
         match self {
             Self::Appearance => &icons::PALETTE,
             Self::Agents => &icons::ROBOT,
+            Self::Usage => &icons::CHART_BAR,
             Self::Projects => &icons::FOLDER,
             Self::Notices => &icons::BELL,
             Self::Shortcuts => &icons::KEYBOARD,
@@ -172,8 +184,10 @@ impl App {
     pub fn show_page(&mut self, page: Page) {
         self.page = Some(page);
         self.waiting_shortcut = None;
-        if page == Page::Storage {
-            self.measure_storage();
+        match page {
+            Page::Storage => self.measure_storage(),
+            Page::Usage => self.ask_spent(),
+            _ => {}
         }
     }
 }
@@ -319,6 +333,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
         Page::Agents => agents::page(app, look),
+        Page::Usage => usage::page(app, look),
         Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),

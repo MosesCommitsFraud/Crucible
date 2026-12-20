@@ -1364,6 +1364,23 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
 }
 
 #[tokio::test]
+async fn what_the_turns_used_is_told() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("say one two three").await;
+    app.turn(TurnState::Finished).await;
+    let Reply::Spent(Spent { turns }) = soon(app.client.call(Call::Spent { since: 0 })).await.unwrap() else {
+        panic!("another answer");
+    };
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].thread == app.thread && turns[0].input > 0 && turns[0].output > 0);
+    let later = soon(app.client.call(Call::Spent { since: turns[0].at + 1 })).await.unwrap();
+    assert_eq!(later, Reply::Spent(Spent::default()));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn what_was_said_is_found_in_all_threads() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

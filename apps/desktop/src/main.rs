@@ -45,6 +45,7 @@ mod terminals;
 #[cfg(test)]
 mod tests;
 mod themes;
+mod usage;
 mod view;
 mod worktree;
 

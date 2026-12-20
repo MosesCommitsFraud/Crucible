@@ -1,8 +1,8 @@
-//! Finds what was said in all threads.
+//! Finds what was said in all threads, and what they used.
 
 use std::path::PathBuf;
 
-use crucible_proto::{Failure, Reply, Said, SaidLine, ThreadId};
+use crucible_proto::{Failure, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
 use crucible_store::Hit;
 
 use crate::files::{Part, around, blocking, internal};
@@ -20,6 +20,27 @@ pub async fn search(database: PathBuf, words: &str, among: Option<Vec<ThreadId>>
             .map_err(|error| internal(&error.into()))?;
         let lines = hits.into_iter().map(|it| line(it, &words)).collect();
         Ok(Reply::Said(Said { lines, cut }))
+    })
+    .await
+}
+
+/// What every turn since then used. The window adds it up, because it knows the threads and their projects.
+pub async fn spent(database: PathBuf, since: Time) -> Result<Reply, Failure> {
+    blocking(move || {
+        let turns = crucible_store::spent(&database, since).map_err(|error| internal(&error.into()))?;
+        let turns = turns.into_iter().filter_map(|turn| {
+            let usage = turn.usage?;
+            Some(SpentTurn {
+                thread: turn.thread,
+                at: turn.started,
+                input: usage.input,
+                output: usage.output,
+                cache_read: usage.cache_read,
+                cache_write: usage.cache_write,
+                cost: usage.cost,
+            })
+        });
+        Ok(Reply::Spent(Spent { turns: turns.collect() }))
     })
     .await
 }

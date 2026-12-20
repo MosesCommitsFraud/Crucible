@@ -8,7 +8,7 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
     FoundSetup, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository, Said,
-    Section, Skill, Span, Terminal, TerminalPlace, WorktreeSetup,
+    Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -236,6 +236,10 @@ pub enum Call {
         #[serde(default)]
         among: Option<Vec<ThreadId>>,
     },
+    /// What the turns since then used, in every thread.
+    Spent {
+        since: Time,
+    },
     /// The files in the thread's folder, without those that Git ignores.
     Files {
         thread: ThreadId,
@@ -382,6 +386,7 @@ pub enum Reply {
     Files(Files),
     Found(Found),
     Said(Said),
+    Spent(Spent),
     File(Content),
     Saved {
         version: String,
@@ -575,6 +580,7 @@ mod tests {
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
             Call::Search { thread, words: "fn main".into() },
             Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
+            Call::Spent { since: 7 },
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },

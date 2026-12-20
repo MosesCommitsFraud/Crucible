@@ -1,0 +1,46 @@
+# 0006: Nutzung
+
+Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbraucht haben und was das verursacht hat, ohne zu raten. Ergänzt Abschnitt 7.5 im [Plan](../plan.md).
+
+- **Entschieden** heißt: ausdrücklich gewünscht.
+- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+
+## Was die Seite zeigt
+
+**Entschieden:**
+
+- Die Nutzung ist klar verständlich und aufgeschlüsselt: Man sieht, was die Summe verursacht hat.
+- Sie muss nicht aussehen wie bei anderen Programmen.
+
+**Abgeleitet:**
+
+- Die Seite steht in den Einstellungen und hat in der Leiste unten links einen eigenen Knopf.
+- Oben wählt man den Zeitraum (24 Stunden, 7, 30 oder 90 Tage) und was gezählt wird (Kosten oder Tokens).
+- Darunter steht eine Zahl: die Summe des Zeitraums. Daneben steht das jeweils andere Maß, die Zahl der Anfragen und der Threads.
+- Ein Verlauf zeigt einen Balken je Stunde oder Tag, der neueste rechts. Ein leerer Zeitraum behält seinen Platz als Linie.
+- „Woraus die Tokens bestehen“ teilt in Eingabe, aus dem Cache gelesen, in den Cache geschrieben und Ausgabe. Jede Art hat einen Satz, der sagt, was sie ist und was sie im Verhältnis kostet. Die Arten stehen immer in Tokens, weil kein Agent meldet, was jede einzeln gekostet hat.
+- „Was es verursacht hat“ teilt nach Agent, Modell, Projekt oder Thread, das Größte zuerst, mit Anteil und Balken. Ein Projekt oder Thread führt per Klick zu sich. Nach zwölf Zeilen fasst eine Zeile den Rest zusammen.
+
+## Ehrlichkeit
+
+**Abgeleitet:**
+
+- Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
+- Crucible rechnet keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
+- Eine Anfrage meldet nicht, welches Modell geantwortet hat. Deshalb zählt ein Thread ganz zu dem Modell, das er zuletzt hatte. Die Seite sagt das dort, wo man nach Modell teilt.
+- Limits eines Abos melden die Agenten noch nicht. Die Seite sagt das, statt eine Restlaufzeit zu schätzen.
+- Verbrauch gelöschter Threads bleibt in der Summe und steht als „Gelöschte Threads“ in der Aufteilung.
+
+## Woher die Zahlen kommen
+
+**Abgeleitet:**
+
+- Jede Anfrage speichert schon, was sie verbraucht hat. Die Seite fragt den Daemon nach allen Anfragen der letzten 90 Tage und zählt selbst zusammen. Ein Wechsel des Zeitraums oder der Aufteilung braucht deshalb keine neue Frage.
+- Der Daemon liest dafür nur und über eine eigene Verbindung, wie bei der Suche in den Gesprächen. Die Arbeit der Agenten wartet nicht darauf.
+- Die Seite fragt bei jedem Öffnen neu. Ein Knopf zählt auf Wunsch noch einmal zusammen.
+
+## Offen
+
+- Das Modell je Anfrage festhalten, damit die Aufteilung nach Modell auch nach einem Wechsel mitten im Thread stimmt.
+- Limits mit Fenster, Rücksetzung und Tempo, sobald ein Agent sie meldet.
+- Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

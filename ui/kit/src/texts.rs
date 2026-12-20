@@ -546,6 +546,43 @@ texts! {
     slash_worktree: "worktree", "worktree";
     slash_compact: "kürzen", "compact";
     slash_compact_detail: "Verlauf zusammenfassen und Kontext freigeben", "Sum up the conversation and free context";
+    usage: "Nutzung", "Usage";
+    last_day: "24 Stunden", "24 hours";
+    last_week: "7 Tage", "7 days";
+    last_month: "30 Tage", "30 days";
+    last_quarter: "90 Tage", "90 days";
+    cost: "Kosten", "Cost";
+    tokens: "Tokens", "Tokens";
+    tokens_unit: "Tokens", "tokens";
+    refresh: "Neu zusammenzählen", "Add up again";
+    usage_asking: "Die Nutzung wird zusammengezählt.", "Adding up the usage.";
+    usage_none: "In diesem Zeitraum hat kein Agent Nutzung gemeldet.", "No agent reported any usage in this period.";
+    usage_parts: "Woraus die Tokens bestehen", "What the tokens are made of";
+    usage_causes: "Was es verursacht hat", "What caused it";
+    usage_by: "Aufgeteilt nach", "Split by";
+    usage_by_model_detail: "Ein Thread zählt ganz zu dem Modell, das er zuletzt hatte.", "A thread counts wholly towards the model it had last.";
+    cost_estimate: "Gegenwert nach API-Preisen, nicht deine Abrechnung", "Value at API prices, not your bill";
+    at_most: "Höchstwert", "Peak";
+    tokens_input: "Eingabe", "Input";
+    tokens_input_detail: "Neu gelesener Text: deine Nachrichten, Dateien und Ergebnisse von Werkzeugen.", "Text read anew: your messages, files and tool results.";
+    tokens_cache_read: "Aus dem Cache gelesen", "Read from cache";
+    tokens_cache_read_detail: "Der bisherige Verlauf, der wiederverwendet wird. Kostet einen Bruchteil der Eingabe.", "The conversation so far, used again. Costs a fraction of input.";
+    tokens_cache_write: "In den Cache geschrieben", "Written to cache";
+    tokens_cache_write_detail: "Text, den sich der Anbieter für die nächsten Schritte merkt. Kostet etwas mehr als Eingabe.", "Text the provider keeps for the next steps. Costs a little more than input.";
+    tokens_output: "Ausgabe", "Output";
+    tokens_output_detail: "Was der Agent schreibt und denkt. Je Token der teuerste Teil.", "What the agent writes and thinks. The most expensive kind per token.";
+    limits: "Limits", "Limits";
+    limits_unknown: "Die Agenten melden ihre Limits noch nicht", "The agents do not report their limits yet";
+    limits_detail: "Wie viel vom Kontingent eines Abos verbraucht ist, steht deshalb nicht hier. Crucible schätzt es nicht.", "So how much of a subscription's allowance is used is not shown here. Crucible does not guess it.";
+    thread: "Thread", "Thread";
+    price_unknown: "Preis unbekannt", "price unknown";
+    usual_model: "Standardmodell", "Default model";
+    deleted_threads: "Gelöschte Threads", "Deleted threads";
+    money: "{} $", "${}";
+    thousands_sign: ".", ",";
+    thousands: " Tsd.", "k";
+    millions: " Mio.", "M";
+    billions: " Mrd.", "B";
 
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
@@ -563,6 +600,12 @@ texts! {
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("read 1 file", "read {n} files");
     searches: ("1 Suche", "{n} Suchen"), ("searched once", "searched {n} times");
     steps: ("1 Schritt", "{n} Schritte"), ("1 step", "{n} steps");
+    turns: ("1 Anfrage", "{n} Anfragen"), ("1 request", "{n} requests");
+    across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
+    unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
+    hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
+    days_ago: ("vor 1 Tag", "vor {n} Tagen"), ("1 day ago", "{n} days ago");
+    others: ("1 weiterer", "{n} weitere"), ("1 other", "{n} others");
 }
 
 impl Texts {

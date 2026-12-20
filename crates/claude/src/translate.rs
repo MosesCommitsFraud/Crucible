@@ -94,8 +94,11 @@ fn limits(info: &Value, into: &mut Vec<Limit>) {
         let at = match into.iter().position(|it| it.window == name) {
             Some(at) => at,
             None => {
+                const HOUR: Time = 60 * 60 * 1000;
+                let lasts = if name == "five_hour" { 5 * HOUR } else { 7 * 24 * HOUR };
                 into.push(Limit {
                     window: name.to_owned(),
+                    lasts: Some(lasts),
                     used: None,
                     resets: None,
                     warned: false,

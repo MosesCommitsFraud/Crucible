@@ -599,7 +599,6 @@ texts! {
     limits_detail: "Claude Code meldet sie für ein Abo, während es arbeitet. Crucible schätzt sie nicht.", "Claude Code reports them for a subscription while it works. Crucible does not guess them.";
     limit_five_hours: "5 Stunden", "5 hours";
     limit_week: "Woche", "Week";
-    limit_week_of: "Woche, {}", "Week, {}";
     limit_starts_over: "Beginnt {} neu", "Starts over {}";
     limit_used_up: "Aufgebraucht", "Used up";
     limit_pace: "Bei diesem Tempo aufgebraucht, bevor es neu beginnt", "At this pace used up before it starts over";
@@ -679,6 +678,8 @@ texts! {
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
+    limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
+    limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
     in_hours: ("in 1 Stunde", "in {n} Stunden"), ("in 1 hour", "in {n} hours");
     in_days: ("in 1 Tag", "in {n} Tagen"), ("in 1 day", "in {n} days");
     days_ago: ("vor 1 Tag", "vor {n} Tagen"), ("1 day ago", "{n} days ago");

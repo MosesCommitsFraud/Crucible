@@ -416,6 +416,7 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
     let limits = ended(&run.result(json!({}))).1.limits.clone();
     let five = Limit {
         window: "five_hour".into(),
+        lasts: Some(5 * 60 * 60 * 1000),
         used: Some(1.0),
         resets: Some(1_800_000_000_000),
         warned: false,
@@ -423,6 +424,7 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
     };
     let week = Limit {
         window: "seven_day".into(),
+        lasts: Some(7 * 24 * 60 * 60 * 1000),
         used: Some(0.31),
         resets: Some(1_800_400_000_000),
         warned: false,

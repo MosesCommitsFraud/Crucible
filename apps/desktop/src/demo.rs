@@ -910,6 +910,7 @@ fn spent(app: &mut App) {
     if let Some(last) = turns.iter_mut().rev().find(claude) {
         let window = |window: &str, used: f64, resets: Time| Limit {
             window: window.into(),
+            lasts: None,
             used: Some(used),
             resets: Some(resets),
             warned: used > 0.8,

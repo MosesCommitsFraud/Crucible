@@ -67,3 +67,30 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Knöpfe, die nur ein Zeichen tragen, bleiben ohne Fläche, bis man auf sie zeigt.
 - Flächen, auf denen Text steht, bleiben einfarbig. Das Eingabefeld bleibt ohne Schatten. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
 - Die Tiefe trägt keine Bedeutung allein. Auswahl hat weiter eine zweite Form, in der Leiste den Strich am Rand.
+
+## Abgleich mit der Vorlage
+
+Genannt war [Monocode](https://github.com/hardbeat920/monocode) als Vorbild für die Gestaltung. Durchgesehen am 20.12.2026 im Quelltext (`crates/monocode-gpui`, Commit `09d0443`) und an den beiden Bildern des Projekts.
+
+Der Befund: Die Vorlage ist flacher, als sie wirkt. Fast jede Fläche ist die Schriftfarbe mit wenig Deckkraft. Wirkliche Tiefe haben dort nur zwei Dinge, der Knopf zum Senden und die Kacheln der Anbieter: ein Ring außen, zwei kurze Schatten, ein Verlauf von oben nach unten, eine helle Linie oben, eine dunkle unten.
+
+**Übernommen:**
+
+| Aus der Vorlage | Hier |
+| --- | --- |
+| Aufbau des Knopfs zum Senden | die eine Vorgabe für alles, was sich abhebt: Knöpfe, Hauptaktion, Senden, Schalter, Umschalter |
+| Kacheln mit Rand und Glanz | jede Kachel der Leiste, die gewählte stärker |
+| Suchfeld mit eigener Kante und Schatten | Suchfelder liegen in ihrer Fläche |
+| Schatten von Menü und Dialog in zwei Höhen | Menüs und Auswahllisten, darüber Dialoge |
+| Gruppen der Einstellungen als Karte mit Titel darüber | Gruppen mit Rand und weichem Schatten |
+| Einstellungen in Gruppen mit Überschrift, Suche oben | Ordnung nach Art, siehe [0007](0007-einstellungen.md) |
+| Leiste am Fuß, die den Verbrauch nennt | Zeile „Nutzung“ am Fuß der Liste, siehe [0006](0006-nutzung.md) |
+
+**Nicht übernommen, mit Grund:**
+
+- Durchscheinendes Glas über dem Inhalt. Es gibt es dort nur unter macOS und Windows und nur im dunklen Modus. Crucible soll auf jedem System gleich aussehen und Text immer auf einer festen Fläche tragen.
+- Die Hauptaktion in der Schriftfarbe statt in einer eigenen Farbe. Hier trägt sie die Akzentfarbe des Themes, damit sie auch in einem farbigen Theme die eine bleibt.
+- Zweizeilige Threads mit 60 px Höhe als Standard. Die Liste bleibt einzeilig; zwei Zeilen sind eine Einstellung.
+- Der Verbrauch als Balken gegen ein Limit. Die Agenten melden ihre Limits noch nicht, und die Seite erfindet keine.
+- Die Projekte als Menü im Kopf. Sie stehen hier in der Leiste, wie entschieden.
+

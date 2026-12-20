@@ -104,7 +104,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {
-        return app.thread_key(key) || app.action_key(key, tx);
+        return app.thread_key(key, tx) || app.action_key(key, tx);
     }
     true
 }

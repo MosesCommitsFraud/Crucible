@@ -157,8 +157,14 @@ impl App {
             return;
         };
         match (entry, self.open) {
-            (Entry::Thread(thread), _) => self.go_to(thread),
-            (Entry::Place(project), _) => self.new_thread(Some(project)),
+            (Entry::Thread(thread), _) => {
+                self.go_to(thread);
+                self.write(tx);
+            }
+            (Entry::Place(project), _) => {
+                self.new_thread(Some(project));
+                self.write(tx);
+            }
             (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Action(Action::CopyAnswer), _) => {
                 if let Some(answer) = self.chat.answer() {
@@ -170,7 +176,10 @@ impl App {
             (Entry::Action(Action::Model), _) => self.pick(tx),
             (Entry::Action(Action::Effort), _) => self.efforts.open(),
             (Entry::Action(Action::Rename), Some(thread)) => self.rename_in_sidebar(thread, tx),
-            (Entry::Action(Action::NewThread), _) => self.new_thread(None),
+            (Entry::Action(Action::NewThread), _) => {
+                self.new_thread(None);
+                self.write(tx);
+            }
             (Entry::Action(Action::AddProject), _) => pick_project(tx),
             (Entry::Action(Action::CloneProject), _) => self.make_project(Kind::Clone, tx),
             (Entry::Action(Action::CreateProject), _) => self.make_project(Kind::Empty, tx),

@@ -106,6 +106,7 @@ Die Kopfzeile zeigt den Weg: „Crucible › Wiederanlauf prüfen“, bei einem 
 
 - Leer ist es eine Zeile: links `+`, rechts Modell mit Aufwand, Freigabestufe und Senden. Beim Schreiben wächst es nach oben, die Bedienelemente rutschen dann unter den Text.
 - **Vorschlag:** Im leeren Feld steht nach einem Turn grau der nächste sinnvolle Schritt, zum Beispiel „Committen und Pull Request öffnen“. Tab übernimmt ihn als Text, abgeschickt wird erst von dir. Er folgt festen Regeln aus dem Zustand des Threads und kostet keinen Modellaufruf. Abschaltbar.
+- **Tastatur:** Wer einen Thread mit Strg+N, dem Knopf „Neuer Thread“, der Palette oder Strg+1 bis 9 beginnt oder wählt, schreibt sofort ins Feld (macOS: ⌘). Ein Klick in die Liste lässt die Tastatur in der Liste, damit die Pfeiltasten dort weitergehen.
 - Senden wird zu Stopp, solange der Agent läuft und das Feld leer ist.
 - Rechner, Ausgangsbranch und „Eigener Worktree“ stehen nur auf der Projektseite, über dem Feld. Danach stehen sie in den Infos.
 - Eingereihte Nachrichten stehen gestrichelt am Ende des Verlaufs, also dort, wo sie landen. Aktionen: „Jetzt senden“, „Bearbeiten“, „Entfernen“.

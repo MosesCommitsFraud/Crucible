@@ -2543,6 +2543,25 @@ fn the_composer_is_one_line_until_something_is_written() {
 }
 
 #[test]
+fn a_thread_that_is_started_or_chosen_by_key_is_written_in_at_once() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.settle();
+    let writes = |window: &mut Window, words: &str| {
+        window.settle();
+        window.press(Key::Text(words.into()));
+        // What was written into a new thread before is kept, and it goes on from there.
+        window.rt.state.draft().text.ends_with(words)
+    };
+    window.command('n');
+    assert!(window.rt.state.open.is_none() && writes(&mut window, "new"), "after a new thread");
+    window.command('1');
+    assert!(window.rt.state.open.is_some() && writes(&mut window, "first"), "after its number");
+    // A click on the button for a new one does the same.
+    window.click("/top/new");
+    assert!(writes(&mut window, "again"), "after the button");
+}
+
+#[test]
 fn a_question_is_answered_with_a_number_or_in_words() {
     let chosen = |window: &Window| {
         let app = &window.rt.state;

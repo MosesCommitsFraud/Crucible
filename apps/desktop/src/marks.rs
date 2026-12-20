@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crucible_kit::Look;
 use crucible_proto::{ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
-use rune::{El, KeyEvent, Mods, row, spacer, text};
+use rune::{El, KeyEvent, Mods, Tx, row, spacer, text};
 
 use crate::app::App;
 use crate::overview;
@@ -58,13 +58,15 @@ impl App {
         overview::listed(self).iter().take(9).map(|it| it.id).collect()
     }
 
-    pub fn thread_key(&mut self, key: &KeyEvent) -> bool {
+    /// Opens one of the first nine with its number, to write in it.
+    pub fn thread_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(index) = ('1'..='9').position(|it| key.is_command(it)) else { return false };
         // What was shown counts, also if the list has changed since.
         let shown =
             if self.list.numbered.is_empty() { self.first_nine() } else { self.list.numbered.clone() };
         let Some(thread) = shown.get(index) else { return false };
         self.open(*thread);
+        self.write(tx);
         true
     }
 

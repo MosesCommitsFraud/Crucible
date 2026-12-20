@@ -26,6 +26,7 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 - Die Akzentfarbe steht für Arbeit, Neues, Auswahl und Fortschritt. Bernstein heißt: wartet auf dich. Rot heißt: fehlgeschlagen.
 - Jeder Zustand hat weiterhin eine eigene Form, die Farbe ist nie das einzige Merkmal.
 - Flächen kommen in Stufen: Grund, Gruppe, Nachricht, Eingabefeld. Jede ist einfarbig und höchstens von einer Linie umgeben. Das Eingabefeld ist die hellste, Menüs sind so hell wie das Eingabefeld.
+- Bedienelemente heben sich durch ihre Füllung von ihrer Fläche ab, nicht durch einen Umriss. Ein Test hält jede Füllung sichtbar, in jedem Theme und auf jeder Karte, die ein eigenes Theme haben kann.
 - Geänderte Zeilen sind kräftiger getönt.
 
 ## Schrift

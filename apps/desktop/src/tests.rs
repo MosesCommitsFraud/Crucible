@@ -39,7 +39,6 @@ const SIZE: (f32, f32) = (1280.0, 820.0);
 
 struct Window {
     rt: Runtime<App>,
-    now: f64,
 }
 
 impl Window {
@@ -50,7 +49,7 @@ impl Window {
     fn sized(size: (f32, f32), prepare: impl FnOnce(&mut App)) -> Self {
         let mut rt = window().headless_runtime(size, Env::new(true, 1.0));
         prepare(&mut rt.state);
-        let mut window = Self { rt, now: 0.0 };
+        let mut window = Self { rt };
         window.frame();
         window
     }
@@ -68,7 +67,7 @@ impl Window {
         let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
         rt.state.link = Some(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
-        Self { rt, now: 0.0 }
+        Self { rt }
     }
 
     /// As after choosing a folder and trusting it.
@@ -81,9 +80,9 @@ impl Window {
         window
     }
 
+    /// One frame of a screen that shows sixty of them in a second.
     fn frame(&mut self) {
-        self.now += 1.0 / 60.0;
-        self.rt.frame(self.now);
+        self.rt.frame(1.0 / 60.0);
     }
 
     /// Draws frames until the daemon's news make `done` true. Fails instead of hanging.
@@ -1281,8 +1280,21 @@ fn another_account_is_added_signed_in_and_removed() {
             pane.is_some_and(|it| waits(&it.1.text()))
         });
         window.settle();
-        window.press(Key::Enter);
-        // Its program is done then, and the login is looked at again.
+        // Its text may be there before it waits for the key, and on Windows it throws away what came before
+        // that. So the key is pressed until the program has taken it and is done.
+        let start = Instant::now();
+        while window.rt.state.agents.signing.is_some() {
+            window.press(Key::Enter);
+            for _ in 0..50 {
+                window.frame();
+                if window.rt.state.agents.signing.is_none() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "it took too long");
+        }
+        // The login is looked at again.
         window.until(|app| {
             app.agents.signing.is_none()
                 && !app.agents.checking
@@ -2262,6 +2274,8 @@ fn shortcuts_are_changed_and_do_one_thing_each() {
     window.click("/Files/keys/keys-Files");
     window.press(Key::Backspace);
     assert_eq!(of(&window, Shortcut::Files), None);
+    // The way back comes in softly.
+    window.settle();
     window.click("/Files/keys/reset");
     assert!(of(&window, Shortcut::Files).is_some());
     window.rt.state.save();

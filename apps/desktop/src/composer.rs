@@ -220,6 +220,7 @@ fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
         .label(texts.mode)
         .trigger(trigger)
         .placement(Placement::TopStart)
+        .boundary(crate::view::BELOW_BAR)
         .min_width(280.0)
         .open_state(&app.modes, |app: &mut App| &mut app.modes);
     for it in [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full] {

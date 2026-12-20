@@ -323,6 +323,7 @@ fn line_key(line: usize) -> String {
 pub fn palette(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(palette) = &app.palette else { return };
     Dialog::new("palette", look.texts.palette)
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .header(false)
         .body_padded(false)
@@ -403,7 +404,8 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
         .gap(1.0)
         .scroll(ScrollSpec::default())
         .children(lines);
-    col().key("body").w_full().h(HEIGHT).child(search).child(tabs).child(list)
+    // A low window leaves the dialog less than that. The entries give way.
+    col().key("body").w_full().h(HEIGHT).min_h(0.0).shrink().child(search).child(tabs).child(list)
 }
 
 fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {

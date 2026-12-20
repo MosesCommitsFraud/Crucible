@@ -781,6 +781,37 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     assert_eq!(window.rt.state.page, Some(Page::ALL[Page::ALL.len() - 1]));
 }
 
+#[test]
+fn a_low_window_keeps_what_a_popup_holds_inside_it() {
+    let cases: [(&str, &str, &[&str]); 6] = [
+        ("picker", "picker-content", &["/model-list", "/search"]),
+        ("modes", "modes-menu", &[]),
+        ("info-menu", "info-menu-content", &["/info"]),
+        ("palette", "palette-dialog", &["/entries"]),
+        // The fields scroll, and what saves them stays in sight.
+        ("setup-found", "setup-dialog-dialog", &["/fields", "/buttons"]),
+        ("sign-in", "sign-in-dialog-dialog", &["/screen-place"]),
+    ];
+    let (wide, high) = crate::settings::SMALLEST;
+    for (name, content, parts) in cases {
+        let mut window = Window::sized((wide, high), |app| *app = scene(name));
+        window.settle();
+        let [left, top, width, height] = window.rect("the popup", |it| it.path.ends_with(content));
+        // Where the window draws its own buttons, they lie above everything. A scene may imitate them.
+        let own = window.rt.elements().into_iter().find(|it| it.path.ends_with("rune-caption"));
+        let buttons =
+            own.map(|it| it.rect[0]).or(window.rt.state.buttons.map(|it| wide - it)).unwrap_or(wide);
+        assert!(top >= 0.0 && top + height <= high, "{name}: {top} {height}");
+        assert!(top >= size::HEADER - 0.5 || left + width <= buttons, "{name}: {left} {top} {width}");
+        for part in parts {
+            let found = |it: &ElementInfo| it.path.contains(content) && it.path.ends_with(part);
+            let [_, y, _, h] = window.rect(part, found);
+            // What is longer scrolls inside it.
+            assert!(y >= top - 0.5 && y + h <= top + height + 0.5, "{name}{part}: {y} {h} in {top} {height}");
+        }
+    }
+}
+
 /// Where a ring of the keyboard is drawn that an element asked for itself.
 fn rings(window: &Window) -> Vec<String> {
     let core = window.rt.core();

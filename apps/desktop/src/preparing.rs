@@ -4,7 +4,7 @@
 use crucible_kit::{Look, button};
 use crucible_proto::{Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, TurnId, WorktreeSetup};
 use crucible_theme::{font, size};
-use rune::{Color, El, TextEdit, Tx, col, row, spacer, text};
+use rune::{Color, El, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea, TextInput};
 
 use crate::app::App;
@@ -252,9 +252,14 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(button(look, texts.cancel, false, true, close).key("cancel"))
         .child(button(look, texts.save, true, project.trusted, App::save_setup).key("act"));
     let (setup, cleanup) = (texts.setup_after, texts.setup_before_removal);
-    let body = col()
+    // A low window has less room than they take. They scroll then, and the buttons stay in sight.
+    let fields = col()
+        .key("fields")
         .w_full()
+        .min_h(0.0)
+        .shrink()
         .gap(16.0)
+        .scroll(ScrollSpec::default())
         .child(text(texts.setup_detail).key("why").font(font::UI).color(theme.muted).wrap())
         .children(offer)
         .child(field(
@@ -269,9 +274,10 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             cleanup,
             texts.setup_before_removal_hint,
             command(&preparing.cleanup, cleanup, "docker compose down", |it| &mut it.cleanup),
-        ))
-        .child(buttons);
+        ));
+    let body = col().w_full().min_h(0.0).shrink().gap(16.0).child(fields).child(buttons);
     Dialog::new("setup-dialog", format!("{}: {}", texts.worktree_setup, project.name))
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(560.0)
         .fit()

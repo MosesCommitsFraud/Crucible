@@ -229,6 +229,7 @@ pub fn picker(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .label(texts.model)
         .open(open)
         .placement(Placement::TopEnd)
+        .boundary(crate::view::BELOW_BAR)
         .padding(0.0)
         .width(WIDTH)
         .on_key(App::picker_key)
@@ -326,6 +327,9 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
         .key("model-list")
         .w_full()
         .max_h(HEIGHT)
+        // A low window leaves less room than that. The models give way, not the search below them.
+        .min_h(0.0)
+        .shrink()
         .padding(6.0)
         .gap(1.0)
         .scroll(ScrollSpec::default())
@@ -337,7 +341,7 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
             )
         });
     let line = el().key("line").w_full().h(1.0).fill(theme.line);
-    col().key("body").w_full().child(list).children(note).child(line).child(search)
+    col().key("body").w_full().min_h(0.0).shrink().child(list).children(note).child(line).child(search)
 }
 
 /// How hard the model thinks, as a word and a menu of its own. Without room for the word it is a sign.
@@ -367,6 +371,7 @@ pub fn effort(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         .label(texts.effort)
         .trigger(trigger)
         .placement(Placement::TopEnd)
+        .boundary(crate::view::BELOW_BAR)
         .min_width(200.0)
         .open_state(&app.efforts, |app: &mut App| &mut app.efforts);
     let menu = efforts.into_iter().enumerate().fold(menu, |menu, (line, effort)| {

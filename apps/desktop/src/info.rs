@@ -33,8 +33,14 @@ pub fn column(app: &App, look: &Look) -> El {
 
 /// The button for the menu, and the menu while it is open.
 pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let content =
-        col().key("info").w_full().max_h(480.0).scroll(ScrollSpec::default()).child(sections(app, look));
+    let content = col()
+        .key("info")
+        .w_full()
+        .max_h(480.0)
+        .min_h(0.0)
+        .shrink()
+        .scroll(ScrollSpec::default())
+        .child(sections(app, look));
     Popover::new("info-menu")
         .label(look.texts.info)
         .trigger(icon_button(look, &icons::INFO_CIRCLE, look.texts.info).on_press(App::toggle_info))

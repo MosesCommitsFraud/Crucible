@@ -222,6 +222,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(button(look, texts.cancel, false, true, close).key("cancel"))
         .child(button(look, act, true, name.is_some(), App::make).key("act"));
     Dialog::new("making", title)
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(480.0)
         .fit()

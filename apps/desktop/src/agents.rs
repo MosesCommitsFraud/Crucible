@@ -508,6 +508,7 @@ fn naming(name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
             .child(button(look, texts.rename, true, ready, App::rename_account).key("act")),
     );
     Dialog::new("rename-account", texts.account_name)
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(480.0)
         .fit()
@@ -523,6 +524,8 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
     let ended = known.filter(|it| it.ended).map(|it| it.code);
     let body = col()
         .w_full()
+        .min_h(0.0)
+        .shrink()
         .child(
             text(texts.sign_in_detail).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0),
         )
@@ -531,9 +534,13 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 .key("screen-place")
                 .w_full()
                 .h(380.0)
+                // Lower in a low window, where the dialog has less room than that.
+                .min_h(120.0)
+                .shrink()
                 .child(crucible_terminal::terminal(app, look, SIGN_IN, ended)),
         );
     Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))
+        .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(700.0)
         .fit()

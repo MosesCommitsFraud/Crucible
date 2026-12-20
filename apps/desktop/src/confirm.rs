@@ -51,6 +51,7 @@ impl Confirm<'_> {
             .children(list)
             .child(buttons);
         Dialog::alert(self.key, self.title)
+            .layer_margin(size::DIALOG_MARGIN)
             .open(true)
             .width(480.0)
             .fit()

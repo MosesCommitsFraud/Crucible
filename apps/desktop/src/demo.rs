@@ -7,6 +7,7 @@ use crucible_client::Update;
 use crucible_diff::{Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_kit::Look;
+use crucible_proto::message::Status;
 use crucible_proto::*;
 use crucible_theme::{Named, icons, size};
 use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
@@ -637,6 +638,45 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Storage);
         build_folders(app);
+    }),
+    ("source-control", |app| {
+        overview(app);
+        let status = Status {
+            version: "0.4.0".into(),
+            pid: 4100,
+            started: NOW - 200 * MINUTE,
+            threads: 7,
+            active_turns: 1,
+            open_requests: 0,
+            terminals: 2,
+        };
+        let tools = vec![
+            Installed { id: "git".into(), version: Some("2.52.0".into()) },
+            Installed { id: "gh".into(), version: None },
+        ];
+        app.hear(News::Machine(Ok((status, tools))));
+        app.page = Some(Page::SourceControl);
+    }),
+    ("environments", |app| {
+        overview(app);
+        let status = Status {
+            version: "0.4.0".into(),
+            pid: 4100,
+            started: NOW - 200 * MINUTE,
+            threads: 7,
+            active_turns: 1,
+            open_requests: 0,
+            terminals: 2,
+        };
+        app.hear(News::Machine(Ok((status, Vec::new()))));
+        app.page = Some(Page::Environments);
+    }),
+    ("settings-changed", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.settings.wide = true;
+        app.settings.lively = true;
+        app.settings.size = 110;
     }),
     ("usage", |app| {
         overview(app);

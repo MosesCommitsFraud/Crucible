@@ -30,6 +30,7 @@ use crate::daemon::Daemon;
 use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
+use crate::machine::Machine;
 use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
@@ -261,6 +262,7 @@ pub struct App {
     pub leaving: Option<Leaving>,
     pub storage: Storage,
     pub spending: Spending,
+    pub machine: Machine,
     pub sidebar: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
@@ -354,6 +356,7 @@ impl App {
             leaving: None,
             storage: Storage::default(),
             spending: Spending::default(),
+            machine: Machine::default(),
             sidebar: true,
             settings: Settings::default(),
             shortcuts: Shortcuts::default(),
@@ -516,6 +519,7 @@ impl App {
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
             News::Spent(result) => self.spent_known(result),
+            News::Machine(result) => self.machine_known(result),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),

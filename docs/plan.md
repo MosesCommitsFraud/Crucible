@@ -803,7 +803,7 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 Aufbau mit einer schmalen Leiste für die Projekte, daneben die Threads des gewählten Projekts, die Unterhaltung in der Mitte und die Arbeitsfläche rechts. Die Leiste ist immer schmal, die Liste der Threads lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
+Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md), die Einstellungen in [0007](entscheidungen/0007-einstellungen.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
 ```text
 ┌────┬──────────────┬───────────────────────────────┬──────────────────────────┐

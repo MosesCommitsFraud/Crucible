@@ -278,13 +278,14 @@ fn rules(app: &App, look: &Look) -> Vec<El> {
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
     let choices = choices.each_ref().map(String::as_str);
     let chosen = |limit: u64| LIMITS.iter().position(|it| *it == limit);
+    let usual = crate::settings::Settings::default();
     let least = setting(
         look,
         "least-free",
         texts.warn_free,
         None,
         &choices,
-        chosen(app.settings.least_free),
+        (chosen(app.settings.least_free), chosen(usual.least_free)),
         |app, choice, _| app.settings.least_free = LIMITS[choice.min(LIMITS.len() - 1)],
     );
     let most = setting(
@@ -293,7 +294,7 @@ fn rules(app: &App, look: &Look) -> Vec<El> {
         texts.warn_builds,
         None,
         &choices,
-        chosen(app.settings.most_builds),
+        (chosen(app.settings.most_builds), chosen(usual.most_builds)),
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
     );
     let mut page = vec![settings::group(look, "warnings", Some(texts.warnings), vec![least, most])];
@@ -395,7 +396,15 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
                 choose: fn(&mut App, usize, &mut Tx)| {
         let names = choices.map(|it| if it == 0 { texts.never.into() } else { (texts.days)(it as usize) });
         let names = names.each_ref().map(String::as_str);
-        setting(look, key, name, Some(detail), &names, choices.iter().position(|it| *it == now), choose)
+        setting(
+            look,
+            key,
+            name,
+            Some(detail),
+            &names,
+            (choices.iter().position(|it| *it == now), None),
+            choose,
+        )
     };
     let states = app.storage.states;
     let forget = match states.oldest.filter(|_| states.count > 0) {

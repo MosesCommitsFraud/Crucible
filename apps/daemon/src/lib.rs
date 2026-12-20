@@ -16,6 +16,7 @@ mod said;
 mod setup;
 mod storage;
 mod terminals;
+mod tools;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};

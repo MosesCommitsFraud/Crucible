@@ -7,8 +7,8 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Event, Files, Found,
-    FoundSetup, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository, Said,
-    Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
+    FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Outgoing, Overview, Program, Repository,
+    Said, Section, Skill, Span, Spent, Terminal, TerminalPlace, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +169,8 @@ pub enum Call {
     },
     /// What can run in a terminal.
     Programs,
+    /// Which programs for source control are installed.
+    Tools,
     /// Safe to repeat.
     OpenTerminal {
         terminal: TerminalId,
@@ -380,6 +382,9 @@ pub enum Reply {
     Programs {
         programs: Vec<Program>,
     },
+    Tools {
+        tools: Vec<Installed>,
+    },
     Clones {
         clones: Vec<Cloning>,
     },
@@ -572,6 +577,7 @@ mod tests {
                 login: Some("codex".into()),
             },
             Call::Programs,
+            Call::Tools,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
             Call::StopClone { project: ProjectId::new() },
             Call::Clones,

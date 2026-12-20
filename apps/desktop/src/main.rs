@@ -19,6 +19,7 @@ mod emblem;
 mod files;
 mod info;
 mod link;
+mod machine;
 mod making;
 mod marks;
 mod memory;

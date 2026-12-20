@@ -52,8 +52,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     cx.titlebar_height(size::HEADER * app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
     let theme = Theme::new(&app.colors(dark), dark, glass, app.settings.ligatures);
-    let look =
-        Look { theme: Rc::new(theme), texts: app.settings.texts(cx.locale()), chat: app.settings.chat() };
+    let look = Look {
+        theme: Rc::new(theme),
+        texts: app.settings.texts(cx.locale()),
+        chat: app.settings.chat(),
+        focus: cx.focus_color(),
+    };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();
     let (lights, buttons) = match (app.lights, app.buttons) {

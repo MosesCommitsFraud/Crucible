@@ -6,7 +6,7 @@ use std::hash::Hash;
 use crucible_kit::{Look, Texts, icon_button, meter};
 use crucible_proto::{Failure, ProjectId, Spent, SpentTurn, ThreadId, Time};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, col, el, row, spacer, text};
+use rune::{Cursor, El, Tx, col, el, row, spacer, text};
 use rune_kit::SegmentedControl;
 
 use crate::app::App;
@@ -565,7 +565,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
             }
             By::Project(Some(project)) => {
                 let project = *project;
-                pressed(row_, look).on_press(move |app: &mut App| app.show_project(Some(project)))
+                pressed(row_, look).on_press(move |app: &mut App, tx: &mut Tx| app.go_to_project(project, tx))
             }
             _ => row_,
         };

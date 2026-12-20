@@ -202,9 +202,11 @@ impl Colors {
     /// How well writing in this colour can be read where it is hardest, if there is any.
     pub fn contrast(&self, role: Role) -> Option<f32> {
         let [bright, dim] = self.frames();
+        let field = self.field();
         let grounds: &[Rgb] = match role {
             Role::Text => &[self.card, bright, dim],
-            Role::Muted => &[self.card],
+            // Second lines stand on the card, and in what opens and in fields, which are no brighter than a field.
+            Role::Muted => &[self.card, field],
             Role::FrameMuted => &[bright, dim],
             Role::OnPrimary => &[self.primary],
             Role::Frame | Role::Card | Role::Line | Role::Primary => return None,
@@ -212,10 +214,21 @@ impl Colors {
         grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
     }
 
+    /// Whether the card is the dark one of a theme.
+    pub(crate) fn dark(&self) -> bool {
+        self.card.contrast(BLACK) < self.card.contrast(WHITE)
+    }
+
+    /// What a field is drawn on: the card with a little of the ink over it.
+    pub(crate) fn field(&self) -> Rgb {
+        let dark = self.dark();
+        self.card.under(if dark { WHITE } else { BLACK }, if dark { crate::FIELD.0 } else { crate::FIELD.1 })
+    }
+
     /// The frame with the worst a wallpaper can do behind the glass. The system's own material dims a bright
     /// wallpaper in the dark and lifts a dark one in the light, so neither gets through as it is.
     pub(crate) fn frames(&self) -> [Rgb; 2] {
-        let dark = self.card.contrast(BLACK) < self.card.contrast(WHITE);
+        let dark = self.dark();
         let behind = if dark { [rgb(0xa0a0a0), BLACK] } else { [WHITE, rgb(0x707070)] };
         behind.map(|it| it.under(self.frame, crate::FRAME_COVER))
     }
@@ -329,7 +342,7 @@ pub(crate) const GROVE: Both<Colors> = Both {
         frame: rgb(0x21362b),
         card: rgb(0x1b2821),
         text: rgb(0xfffaff),
-        muted: rgb(0x919595),
+        muted: rgb(0xa7a9aa),
         frame_muted: rgb(0xbdbdbf),
         line: rgb(0x415f4f),
         primary: rgb(0x69d69a),
@@ -339,7 +352,7 @@ pub(crate) const GROVE: Both<Colors> = Both {
         frame: rgb(0xe2ede7),
         card: rgb(0xf3f7f4),
         text: rgb(0x241523),
-        muted: rgb(0x746c73),
+        muted: rgb(0x70686f),
         frame_muted: rgb(0x5c525b),
         line: rgb(0xcbd5d1),
         primary: rgb(0x1b7d50),
@@ -352,7 +365,7 @@ pub(crate) const OCEAN: Both<Colors> = Both {
         frame: rgb(0x1e2d3b),
         card: rgb(0x17212b),
         text: rgb(0xfffaff),
-        muted: rgb(0x8d8f97),
+        muted: rgb(0xa4a4ac),
         frame_muted: rgb(0xb6b6bc),
         line: rgb(0x405567),
         primary: rgb(0x70b9ee),
@@ -362,7 +375,7 @@ pub(crate) const OCEAN: Both<Colors> = Both {
         frame: rgb(0xe4ecf2),
         card: rgb(0xf5f7f8),
         text: rgb(0x241523),
-        muted: rgb(0x746c75),
+        muted: rgb(0x706871),
         frame_muted: rgb(0x5d535d),
         line: rgb(0xcdd4dc),
         primary: rgb(0x2672af),
@@ -375,7 +388,7 @@ pub(crate) const EMBER: Both<Colors> = Both {
         frame: rgb(0x39281f),
         card: rgb(0x291e1a),
         text: rgb(0xfffaff),
-        muted: rgb(0x968e8f),
+        muted: rgb(0xaba4a5),
         frame_muted: rgb(0xbbb4b6),
         line: rgb(0x664c3f),
         primary: rgb(0xf09a64),
@@ -385,7 +398,7 @@ pub(crate) const EMBER: Both<Colors> = Both {
         frame: rgb(0xf3eae5),
         card: rgb(0xf9f7f5),
         text: rgb(0x241523),
-        muted: rgb(0x766c74),
+        muted: rgb(0x726870),
         frame_muted: rgb(0x5e535d),
         line: rgb(0xddd2ce),
         primary: rgb(0xae552a),
@@ -398,7 +411,7 @@ pub(crate) const IRIS: Both<Colors> = Both {
         frame: rgb(0x272139),
         card: rgb(0x1d1929),
         text: rgb(0xfffaff),
-        muted: rgb(0x8e8a95),
+        muted: rgb(0xa5a0aa),
         frame_muted: rgb(0xb0acb5),
         line: rgb(0x4d4366),
         primary: rgb(0x9d7df2),
@@ -408,7 +421,7 @@ pub(crate) const IRIS: Both<Colors> = Both {
         frame: rgb(0xedeaf4),
         card: rgb(0xf8f7f9),
         text: rgb(0x241523),
-        muted: rgb(0x766c76),
+        muted: rgb(0x726872),
         frame_muted: rgb(0x5e535e),
         line: rgb(0xd6d1de),
         primary: rgb(0x7253b9),

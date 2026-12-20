@@ -18,6 +18,9 @@ pub use palette::{Both, Colors, LEGIBLE, Rgb, Role};
 /// How much of the frame's own colour covers the glass behind it.
 const FRAME_COVER: f32 = 0.80;
 
+/// How much of the ink lies over the card where a field is, dark and light.
+const FIELD: (f32, f32) = (0.115, 0.035);
+
 /// How much darker the rail with the projects is than the list beside it, dark and light.
 const RAIL: (f32, f32) = (0.24, 0.05);
 
@@ -247,6 +250,11 @@ pub struct Terminal {
     pub back: [u8; 3],
 }
 
+/// What the kit's faintest writing stands on: the card, what opens, and code.
+fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
+    [kit.c.bg_base, kit.c.surface_raised, kit.c.layer_01, code]
+}
+
 impl Theme {
     /// `glass` says whether the system draws a backdrop behind the window.
     pub fn new(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
@@ -273,6 +281,9 @@ impl Theme {
         if dark {
             (kit.c.surface_raised, kit.c.layer_01) = (on_card(0.10), on_card(0.10));
         }
+        // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
+        // holds that to less than text needs. They are read like any other text.
+        kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), LEGIBLE);
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
@@ -319,7 +330,7 @@ impl Theme {
             raised: on_card(if dark { 0.09 } else { 0.06 }),
             pointed: on_card(if dark { 0.17 } else { 0.07 }),
             panel: on_card(if dark { 0.045 } else { 0.025 }),
-            field: on_card(if dark { 0.115 } else { 0.035 }),
+            field: on_card(if dark { FIELD.0 } else { FIELD.1 }),
             primary: p.primary.color(),
             on_primary: p.on_primary.color(),
             accent: accent.color(),
@@ -383,6 +394,23 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_faintest_writing_of_the_kit_can_be_read() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for named in Named::ALL {
+            for dark in [true, false] {
+                let theme = Theme::new(named.colors(dark), dark, false, false);
+                for on in faint_grounds(&theme.kit, theme.code) {
+                    let reads = ratio(theme.kit.c.text_faint, on);
+                    assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn what_opens_lies_higher_than_a_button_and_a_dialog_highest() {

@@ -55,7 +55,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     cx.zoom(app.settings.zoom());
     cx.titlebar_height(size::HEADER * app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
-    let theme = Theme::new(&app.colors(dark), dark, glass, app.settings.ligatures);
+    // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
+    let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
+    let theme = build(&app.colors(dark), dark, glass, app.settings.ligatures);
     let look = Look {
         theme: Rc::new(theme),
         texts: app.settings.texts(cx.locale()),

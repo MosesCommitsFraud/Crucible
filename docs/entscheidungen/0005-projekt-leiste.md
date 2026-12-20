@@ -21,6 +21,7 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Das Zeichen von Crucible führt zu allen Projekten. Dort stehen die Threads wie bisher unter dem Namen ihres Projekts.
 - Das gewählte Projekt hebt sich aus der Leiste und trägt einen Strich am Fensterrand.
 - An der Ecke einer Kachel steht der wichtigste Zustand der Threads dieses Projekts: runder Punkt in Bernstein für „wartet auf dich“, Quadrat in Rot für „fehlgeschlagen“, Punkt in der Akzentfarbe für Ungelesenes, die Funken für laufende Arbeit. Ein wartender Thread eines anderen Projekts steht deshalb nicht mehr in der Liste des gewählten.
+- Strg+Alt+↓ und Strg+Alt+↑, unter macOS ⌘⌥↓ und ⌘⌥↑, gehen in der Leiste ein Projekt weiter oder zurück. „Alle Projekte“ steht dabei über dem ersten, nach dem letzten geht es von vorn los. Beide Kürzel lassen sich ändern.
 - Ein Rechtsklick auf eine Kachel öffnet das Menü des Projekts. Kacheln lassen sich durch Ziehen ordnen. Unter den Projekten steht das Plus für ein neues.
 - Die Liste daneben ist 256 px breit und lässt sich ausblenden. Die Leiste bleibt. Der Knopf dafür steht in der Titelzeile des Chats.
 - Über der Liste steht der Name des Projekts, daneben Suche und „Neuer Thread“. Ein neuer Thread gehört zum gewählten Projekt.

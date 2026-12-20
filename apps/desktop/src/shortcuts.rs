@@ -30,10 +30,12 @@ pub enum Shortcut {
     Larger,
     Smaller,
     NormalSize,
+    NextProject,
+    PreviousProject,
 }
 
 impl Shortcut {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 17] = [
         Self::Palette,
         Self::NewThread,
         Self::Settle,
@@ -49,6 +51,8 @@ impl Shortcut {
         Self::Larger,
         Self::Smaller,
         Self::NormalSize,
+        Self::NextProject,
+        Self::PreviousProject,
     ];
 
     fn usual(self) -> Keybind {
@@ -69,6 +73,9 @@ impl Shortcut {
             Self::Larger => "mod+plus, mod+=",
             Self::Smaller => "mod+minus",
             Self::NormalSize => "mod+0",
+            // Down and up, as the projects stand in the rail.
+            Self::NextProject => "mod+alt+down",
+            Self::PreviousProject => "mod+alt+up",
         })
     }
 
@@ -89,6 +96,8 @@ impl Shortcut {
             Self::Larger => texts.larger,
             Self::Smaller => texts.smaller,
             Self::NormalSize => texts.normal_size,
+            Self::NextProject => texts.next_project,
+            Self::PreviousProject => texts.previous_project,
         }
     }
 
@@ -99,6 +108,7 @@ impl Shortcut {
             Self::Settle => app.can_settle(),
             Self::Find => app.looks_beside() || app.looks_at_chat(),
             Self::Save => app.tab == Tab::Files,
+            Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             _ => true,
         }
     }
@@ -121,6 +131,8 @@ impl Shortcut {
             Self::Larger => app.settings.resize(true),
             Self::Smaller => app.settings.resize(false),
             Self::NormalSize => app.settings.size = 100,
+            Self::NextProject => app.step_project(true),
+            Self::PreviousProject => app.step_project(false),
         }
     }
 }

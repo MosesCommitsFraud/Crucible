@@ -822,6 +822,15 @@ impl App {
         self.list.only.project.filter(|it| self.state.projects.contains_key(it))
     }
 
+    /// Goes down or up the rail by one. All projects stand above the first, and after the last it starts again.
+    pub fn step_project(&mut self, down: bool) {
+        let all = std::iter::once(None).chain(overview::projects(self).into_iter().map(|it| Some(it.id)));
+        let all: Vec<_> = all.collect();
+        let at = all.iter().position(|it| *it == self.place()).unwrap_or(0);
+        let step = if down { 1 } else { all.len() - 1 };
+        self.show_project(all[(at + step) % all.len()]);
+    }
+
     /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs
     /// there. Otherwise the thread that was last open in the project comes back, or its page.
     pub fn show_project(&mut self, project: Option<ProjectId>) {

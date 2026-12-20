@@ -475,6 +475,33 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn the_rail_is_walked_with_the_keyboard() {
+    let mut window = Window::new(|app| *app = scene("new"));
+    window.settle();
+    let projects: Vec<_> = overview::projects(&window.rt.state).iter().map(|it| Some(it.id)).collect();
+    let [first, .., last] = projects[..] else { panic!("{projects:?}") };
+    let step = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods { cmd: true, alt: true, ..Mods::default() } });
+        window.frame();
+        window.rt.state.place()
+    };
+    assert_eq!(window.rt.state.place(), None);
+    // All projects stand above the first one, and after the last it starts again.
+    assert_eq!(step(&mut window, Key::Up), last);
+    assert_eq!(step(&mut window, Key::Down), None);
+    for project in &projects {
+        assert_eq!(step(&mut window, Key::Down), *project);
+    }
+    assert_eq!(step(&mut window, Key::Down), None);
+    assert_eq!(step(&mut window, Key::Down), first);
+    // The settings name both, so that they can be changed.
+    let texts = texts();
+    window.rt.update(|app, _| app.show_page(Page::Shortcuts));
+    window.settle();
+    assert!(window.shows(texts.next_project) && window.shows(texts.previous_project));
+}
+
+#[test]
 fn projects_are_put_in_order_in_the_rail() {
     let names = |app: &App| overview::projects(app).iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     let mut window = Window::new(|app| *app = scene("new"));

@@ -23,6 +23,7 @@ use crate::usage;
 const SIZES: [u16; 4] = [90, 100, 110, 125];
 const BELOW: [Below; 3] = [Below::Nothing, Below::Branch, Below::Step];
 const WIDTH: f32 = 680.0;
+const WIDE: f32 = 920.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -274,7 +275,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
     let fixed = fixed.map(|(page, line, name)| at(page, name, Some(line.to_owned())));
-    let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("rows/{}", it.id))));
+    let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));
     let projects = overview::projects(app).into_iter();
     let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
     let keys =
@@ -389,11 +390,12 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
     col().gap(10.0).child(back.key("back").on_press(|app: &mut App| app.page = None)).child(field).child(list)
 }
 
-pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
+/// `room` is how wide the page may get.
+pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let name = page.name(look.texts);
     let rows = match page {
         Page::Appearance => appearance(app, look, layer),
-        Page::Agents => agents::page(app, look),
+        Page::Agents => agents::page(app, look, room.min(WIDE) - 48.0),
         Page::Usage => usage::page(app, look),
         Page::SourceControl => machine::source_control(app, look),
         Page::Environments => machine::environments(app, look),
@@ -403,7 +405,9 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
         Page::Storage => storage::page(app, look, layer),
     };
     let title = text(name).key("name").font(font::UI_MEDIUM).color(look.theme.text);
-    let content = col().key("content").w_full().max_w(WIDTH).shrink().children(rows);
+    // A list with details beside it needs more room than a column of lines.
+    let width = if page == Page::Agents { WIDE } else { WIDTH };
+    let content = col().key("content").w_full().max_w(width).shrink().children(rows);
     col()
         .key("settings")
         .w_full()
@@ -418,7 +422,7 @@ pub fn page(app: &App, page: Page, look: &Look, layer: &mut Vec<El>) -> El {
                 .justify_center()
                 .center_y()
                 .window_drag()
-                .child(row().key("place").w_full().max_w(WIDTH).px(14.0).child(title)),
+                .child(row().key("place").w_full().max_w(width).px(14.0).child(title)),
         )
         .child(
             col()

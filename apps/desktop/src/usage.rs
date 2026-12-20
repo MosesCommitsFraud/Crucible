@@ -11,6 +11,7 @@ use rune_kit::SegmentedControl;
 
 use crate::app::App;
 use crate::emblem::{self, emblem};
+use crate::picker;
 use crate::reason;
 use crate::settings::{group, led, line};
 
@@ -76,12 +77,13 @@ pub enum Cause {
     #[default]
     Agent,
     Model,
+    Effort,
     Project,
     Thread,
 }
 
 impl Cause {
-    const ALL: [Self; 4] = [Self::Agent, Self::Model, Self::Project, Self::Thread];
+    const ALL: [Self; 5] = [Self::Agent, Self::Model, Self::Effort, Self::Project, Self::Thread];
 }
 
 /// What the page shows, and what the daemon said last.
@@ -298,7 +300,8 @@ fn ago(bars: usize, period: Period, texts: &Texts) -> String {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Vec<El> {
+/// `room` is how wide a group of the page is.
+pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let spending = &app.spending;
     let period = SegmentedControl::new(&Period::ALL.map(|it| it.name(texts)), Some(spending.period as usize))
@@ -350,7 +353,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
             vec![summary(app, &turns, &total, look), chart(app, &turns, *now, look)],
         ),
         group(look, "parts", Some(texts.usage_parts), parts(&total, look)),
-        group(look, "causes", Some(texts.usage_causes), causes(app, &turns, &total, look)),
+        group(look, "causes", Some(texts.usage_causes), causes(app, &turns, &total, look, room)),
         group(
             look,
             "limits",
@@ -491,16 +494,24 @@ fn parts(total: &Sum, look: &Look) -> Vec<El> {
 enum By {
     Account(String),
     Model(String, Option<String>),
+    /// How hard the model was asked to think, whichever it was.
+    Effort(Option<String>),
     Project(Option<ProjectId>),
     Thread(ThreadId),
     /// Its thread is deleted, so nobody knows more about it.
     Gone,
 }
 
-fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> Vec<El> {
+/// How wide a group has to be for the choice of the cause to stand beside its name.
+const BESIDE: f32 = 520.0;
+
+/// The efforts the agents know, from the least. Another one has a name but no place among them.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let (measure, cause) = (app.spending.measure, app.spending.cause);
-    let names = [texts.agent, texts.model, texts.project, texts.thread];
+    let names = [texts.agent, texts.model, texts.effort, texts.project, texts.thread];
     let choice = SegmentedControl::new(&names, Some(cause as usize))
         .key("cause")
         .label(texts.usage_by)
@@ -508,10 +519,20 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> Vec<El> 
         .look(theme.segmented())
         .on_pick(|app: &mut App, at, _| app.spending.cause = Cause::ALL[at])
         .build(&theme.kit);
-    // A turn from before its model was kept counts towards the one its thread has now.
+    // A turn from before its model and effort were kept counts towards what its thread has now.
     let old = turns.iter().any(|it| it.using.is_none());
-    let detail = (cause == Cause::Model && old).then_some(texts.usage_by_model_detail);
-    let by = line(look, texts.usage_by, detail).key("by").child(choice);
+    let detail = match cause {
+        Cause::Model if old => Some(texts.usage_by_model_detail),
+        Cause::Effort if old => Some(texts.usage_by_effort_detail),
+        _ => None,
+    };
+    // Five choices and what they are do not fit beside each other in a narrow window.
+    let by = if room < BESIDE {
+        let name = line(look, texts.usage_by, detail).key("about").min_h(0.0).px(0.0).py(0.0);
+        col().key("by").w_full().px(14.0).py(10.0).gap(8.0).child(name).child(choice)
+    } else {
+        line(look, texts.usage_by, detail).key("by").child(choice)
+    };
     let key = |turn: &SpentTurn| {
         let Some(thread) = app.state.threads.get(&turn.thread) else { return By::Gone };
         match cause {
@@ -520,6 +541,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look) -> Vec<El> 
                 let model = turn.using.as_ref().map_or(&thread.model, |it| &it.model);
                 By::Model(thread.account.clone(), model.clone())
             }
+            Cause::Effort => By::Effort(turn.using.as_ref().map_or(&thread.effort, |it| &it.effort).clone()),
             Cause::Project => By::Project(thread.project),
             Cause::Thread => By::Thread(thread.id),
         }
@@ -592,6 +614,11 @@ fn named_cause(app: &App, by: &By, look: &Look) -> (El, String) {
                 (None, None) => texts.usual_model.to_owned(),
             };
             (emblem::agent_tile(&provider(id), look, 24.0), name)
+        }
+        By::Effort(effort) => {
+            let level = EFFORTS.iter().position(|it| Some(*it) == effort.as_deref()).map_or(0, |it| it + 1);
+            let sign = picker::strength(level, EFFORTS.len(), look).key("effort");
+            (sign, picker::effort_name(effort.as_deref(), texts))
         }
         By::Project(id) => match project(*id) {
             Some(project) => (emblem(app, project, look, 18.0), project.name.clone()),

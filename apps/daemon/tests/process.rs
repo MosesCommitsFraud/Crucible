@@ -105,3 +105,85 @@ async fn a_terminated_daemon_cleans_up() {
     };
     tokio::time::timeout(Duration::from_secs(60), scenario).await.expect("it took too long");
 }
+
+/// Asks GitHub about two branches, which only reads, and waits for the round that settles a thread:
+/// `CRUCIBLE_PULLS="<clone>;<merged branch>;<open branch>" cargo test -p crucibled --test process -- --ignored pulls`.
+/// Every thread gets a worktree next to the data of the test, which is removed from the clone by `git worktree prune`.
+#[tokio::test]
+#[ignore = "needs a signed in gh and a clone with a merged and an open pull request"]
+async fn pulls_are_shown_and_a_merged_one_settles_its_thread() {
+    let said = std::env::var("CRUCIBLE_PULLS").expect("CRUCIBLE_PULLS names the clone and its branches");
+    let [root, merged, open] = said.split(';').collect::<Vec<_>>().try_into().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    let scenario = async {
+        let _daemon = Running(start(&profile));
+        let (client, mut updates) = Client::start(&profile, "test");
+        let project = ProjectId::new();
+        client.run(Command::AddProject { id: project, name: "p".into(), root: root.into() }).await.unwrap();
+        client.run(Command::TrustProject { project, trusted: true }).await.unwrap();
+        let mut threads = Vec::new();
+        // The open one first: threads are asked about in the order they were made.
+        for (number, branch) in [open, merged].into_iter().enumerate() {
+            let thread = ThreadId::new();
+            let create = Command::CreateThread {
+                id: thread,
+                project: Some(project),
+                account: "scripted".into(),
+                workdir: root.into(),
+                branch: Some(format!("crucible/trial-{}-{number}", std::process::id())),
+                base: None,
+                origin: None,
+                model: None,
+                effort: None,
+                mode: Mode::Supervised,
+            };
+            client.run(create).await.unwrap();
+            let send = Command::Send {
+                thread,
+                text: "say done".into(),
+                attachments: Vec::new(),
+                delivery: Delivery::Queue,
+            };
+            client.run(send).await.unwrap();
+            let mut folder = None;
+            loop {
+                match updates.recv().await.unwrap() {
+                    Update::Event { event: Event::Thread(it), .. } if it.id == thread => {
+                        folder = Some(it.workdir);
+                    }
+                    Update::Event { event: Event::Turn(it), .. }
+                        if it.thread == thread && it.state == TurnState::Finished =>
+                    {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let switch = Process::new("git")
+                .args(["switch", "--quiet", "--ignore-other-worktrees", branch])
+                .current_dir(folder.unwrap())
+                .status();
+            assert!(switch.unwrap().success());
+            threads.push(thread);
+        }
+        for (thread, state) in threads.iter().zip([PullState::Open, PullState::Merged]) {
+            let Reply::Pull { pull } = client.call(Call::Pull { thread: *thread }).await.unwrap() else {
+                panic!("another answer");
+            };
+            let pull = pull.expect("the branch has a pull request");
+            println!("{pull:?}");
+            assert_eq!(pull.state, state);
+        }
+        loop {
+            if let Update::Event { event: Event::Thread(it), .. } = updates.recv().await.unwrap()
+                && it.state == ThreadState::Settled
+            {
+                assert_eq!(it.id, threads[1], "only the merged one is settled");
+                break;
+            }
+        }
+        client.call(Call::Shutdown).await.unwrap();
+    };
+    tokio::time::timeout(Duration::from_secs(180), scenario).await.expect("it took too long");
+}

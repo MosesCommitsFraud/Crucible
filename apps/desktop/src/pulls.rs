@@ -1,8 +1,10 @@
 //! The pull requests of a project, on its page: a list, and below the chosen one what it says and how it went.
 
+use crucible_diff::Review;
 use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{
-    CheckState, Failure, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed, ThreadId, ThreadState,
+    Changes, CheckState, Failure, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed, ThreadId,
+    ThreadState,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
@@ -25,11 +27,97 @@ pub struct Pulls {
     /// The one that is unfolded.
     pub open: Option<u64>,
     pub detail: Option<(u64, Result<PullDetail, Failure>)>,
+    /// The one shown on a page of its own, and what of it.
+    pub viewing: Option<u64>,
+    pub tab: PullTab,
+    /// What it changes, and the user's comments on it.
+    pub files: Review,
+    files_asked: bool,
+    pub files_failed: Option<Failure>,
     /// The log that is unfolded, by the address of its check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
 }
 
+/// What the page of a pull request shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PullTab {
+    #[default]
+    Talk,
+    Checks,
+    Files,
+}
+
+const FILES: crucible_diff::Access<App> = crucible_diff::Access {
+    read: |app| &app.pulls.files,
+    write: |app| &mut app.pulls.files,
+    choose: |_, _| {},
+    ignore_space: |app, ignore| app.pulls.files.ignore_space(ignore),
+    shared: |_| false,
+    can_discard: |_| false,
+    discard: |_, _, _| {},
+    open_file: |_, _, _, _| {},
+    send: App::pull_comments_to_agent,
+    thread: false,
+};
+
 impl App {
+    /// Shows a pull request on a page of its own.
+    pub fn view_pull(&mut self, number: u64) {
+        if self.pulls.open != Some(number) {
+            self.unfold_pull(number);
+        }
+        self.pulls.viewing = Some(number);
+        self.pulls.tab = PullTab::Talk;
+        (self.pulls.files, self.pulls.files_asked, self.pulls.files_failed) =
+            (Review::default(), false, None);
+    }
+
+    /// The project whose pull requests are known.
+    pub fn pulls_project(&self) -> Option<ProjectId> {
+        self.pulls.of
+    }
+
+    pub fn leave_pull(&mut self) {
+        self.pulls.viewing = None;
+    }
+
+    pub fn show_pull_tab(&mut self, tab: PullTab) {
+        self.pulls.tab = tab;
+        if tab != PullTab::Files || self.pulls.files_asked {
+            return;
+        }
+        if let (Some(number), Some(project), Some(link)) = (self.pulls.viewing, self.pulls.of, &self.link) {
+            link.pull_diff(project, number);
+            self.pulls.files_asked = true;
+        }
+    }
+
+    pub fn pull_diff_known(&mut self, project: ProjectId, number: u64, found: Result<Changes, Failure>) {
+        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+            return;
+        }
+        match found {
+            Ok(changes) => {
+                self.pulls.files.show(Some(changes));
+                self.pulls.files_failed = None;
+            }
+            Err(failure) => self.pulls.files_failed = Some(failure),
+        }
+    }
+
+    /// The comments on its changes go into the field of a new thread of the project. The user sends them.
+    fn pull_comments_to_agent(&mut self, texts: &'static crucible_kit::Texts) {
+        let comments = self.pulls.files.comments();
+        let Some(number) = self.pulls.viewing.filter(|_| !comments.is_empty()) else { return };
+        let asked = texts.pull_comments_for_agent.replacen("{}", &number.to_string(), 1);
+        let written = format!("{asked}\n\n{}", crucible_diff::message(&comments, texts));
+        self.pulls.files.set_comments(Vec::new());
+        let project = self.pulls.of;
+        self.pulls.viewing = None;
+        self.new_thread(project);
+        *self.draft_mut() = TextEdit::new(&written);
+    }
+
     /// Shows the list of a project, wherever the window was.
     pub fn show_pulls(&mut self) {
         self.new_thread(self.place());
@@ -106,6 +194,7 @@ impl App {
     /// Puts for a new thread of the project what failed into its field, for an agent to find out why. The user sends it.
     fn hand_over(&mut self, written: &str, tx: &mut Tx) {
         let project = self.pulls.of;
+        self.pulls.viewing = None;
         self.new_thread(project);
         *self.draft_mut() = TextEdit::new(written);
         tx.focus_when_shown_in("composer", "input", false);
@@ -248,6 +337,10 @@ fn detail(app: &App, pull: &Pull, look: &Look) -> El {
         .flex_wrap()
         .children(size)
         .child(spacer())
+        .child({
+            let number = pull.number;
+            button(look, texts.pull_page, false, true, move |app: &mut App| app.view_pull(number)).key("page")
+        })
         .child(browse.key("browse"))
         .children(thread);
     let parts = match app.pulls.detail.as_ref().filter(|it| it.0 == pull.number).map(|it| &it.1) {
@@ -268,13 +361,27 @@ fn detail(app: &App, pull: &Pull, look: &Look) -> El {
 }
 
 fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
+    let mut parts = vec![body(detail, look)];
+    parts.extend(checks(app, detail, look));
+    parts.extend(remarks(app, detail, look));
+    parts
+}
+
+fn body(detail: &PullDetail, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let body = match detail.body.trim() {
         "" => text(texts.no_description).font(font::UI).color(theme.muted),
         body => written("body", body, look),
     };
-    let mut parts = vec![body.key("body")];
-    if !detail.checks.is_empty() {
+    body.key("body")
+}
+
+fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    {
+        if detail.checks.is_empty() {
+            return None;
+        }
         let checks = detail.checks.iter().enumerate().map(|(at, it)| {
             let (mark, said) = match it.state {
                 CheckState::Passed => (icon(&icons::CHECK, 14.0).color(theme.added), texts.check_passed),
@@ -321,14 +428,163 @@ fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
             let log = shown.map(|(_, log)| log_view(log.as_ref(), &it.name, detail_number(app), look));
             col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
         });
-        parts.push(part("checks", texts.checks, checks.collect(), look));
+        Some(part("checks", texts.checks, checks.collect(), look))
     }
-    if !detail.remarks.is_empty() {
-        let remarks = detail.remarks.iter().enumerate();
-        let remarks = remarks.map(|(at, it)| remark(app, at, it, look)).collect();
-        parts.push(part("remarks", texts.remarks, remarks, look).gap(12.0));
+}
+
+fn remarks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
+    if detail.remarks.is_empty() {
+        return None;
     }
-    parts
+    let remarks = detail.remarks.iter().enumerate();
+    let remarks = remarks.map(|(at, it)| remark(app, at, it, look)).collect();
+    Some(part("remarks", look.texts.remarks, remarks, look).gap(12.0))
+}
+
+/// A pull request on a page of its own: what was said, its checks and what it changes.
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let number = app.pulls.viewing.filter(|_| app.open.is_none() && app.listed == Listed::Pulls)?;
+    let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
+    let (theme, texts) = (&look.theme, look.texts);
+    let back = row()
+        .key("back")
+        .h(size::ROW)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {}", texts.back, texts.pull_requests))
+        .focusable(true)
+        .child(icon(&icons::ARROW_LEFT, 14.0).color(theme.muted).a11y_hidden())
+        .child(text(texts.pull_requests).font(font::UI).color(theme.muted))
+        .on_press(App::leave_pull);
+    let title = row()
+        .key("title")
+        .w_full()
+        .gap(10.0)
+        .child(text(pull.title.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
+        .child(text(format!("#{number}")).key("number").font(font::QUESTION).color(theme.muted));
+    let (glyph, color, _, _) = signs(pull, look);
+    let label = match pull.state {
+        PullState::Open => texts.pull_open,
+        PullState::Draft => texts.pull_draft,
+        PullState::Merged => texts.pull_merged,
+        PullState::Closed => texts.pull_closed,
+    };
+    let mut about = Vec::new();
+    about.extend((!pull.author.is_empty()).then(|| pull.author.clone()));
+    about.extend((!pull.branch.is_empty()).then(|| format!("{} → {}", pull.branch, pull.base)));
+    let state = row()
+        .key("state")
+        .h(26.0)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(13.0)
+        .fill(theme.raised)
+        .child(icon(glyph, 14.0).color(color).a11y_hidden())
+        .child(text(label).font(font::SMALL_MEDIUM).color(color));
+    let size = [(pull.added, "+", theme.added), (pull.removed, "−", theme.removed)]
+        .map(|(n, sign, color)| text(format!("{sign}{n}")).key(sign).font(font::SMALL_MEDIUM).color(color));
+    let url = pull.url.clone();
+    let browse = button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
+        drop(tx.open_url(&url));
+    })
+    .key("browse");
+    let thread = app.thread_on(&pull.branch).map(|id| {
+        button(look, texts.go_to_thread, true, true, move |app: &mut App| app.go_to(id)).key("thread")
+    });
+    let meta = row()
+        .key("meta")
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .flex_wrap()
+        .child(state)
+        .child(text(about.join(" · ")).key("about").font(font::SMALL).color(theme.muted).truncate().shrink())
+        .children(size)
+        .child(spacer())
+        .child(browse)
+        .children(thread);
+    let detail = app.pulls.detail.as_ref().filter(|it| it.0 == number).map(|it| &it.1);
+    let known = detail.and_then(|it| it.as_ref().ok());
+    let counted = |n: usize| (n > 0).then(|| n.to_string());
+    let files = app.pulls.files.files().len();
+    let tabs = [
+        (PullTab::Talk, texts.conversation, "talk", known.and_then(|it| counted(it.remarks.len()))),
+        (PullTab::Checks, texts.checks, "checks", known.and_then(|it| counted(it.checks.len()))),
+        (PullTab::Files, texts.pull_files, "files", counted(files)),
+    ]
+    .map(|(tab, name, key, count)| {
+        let shown = app.pulls.tab == tab;
+        let color = if shown { theme.text } else { theme.muted };
+        row()
+            .key(format!("{key}-tab"))
+            .h(size::ROW)
+            .px(10.0)
+            .gap(6.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("tab")
+            .label(name.to_owned())
+            .a11y_selected(shown)
+            .focusable(true)
+            .child(text(name.to_owned()).font(font::UI_MEDIUM).color(color))
+            .children(count.map(|it| text(it).key("count").font(font::SMALL).color(theme.muted)))
+            .on_press(move |app: &mut App| app.show_pull_tab(tab))
+    });
+    let tabs = row().key("tabs").w_full().gap(2.0).role("tablist").children(tabs);
+    let head = col()
+        .key("head")
+        .w_full()
+        .gap(10.0)
+        .px(24.0)
+        .pt(12.0)
+        .pb(8.0)
+        .child(back)
+        .child(title)
+        .child(meta)
+        .child(tabs);
+    let waiting = || row().key("waiting").px(24.0).py(24.0).child(working(look, theme.muted));
+    let body = match (app.pulls.tab, detail) {
+        (PullTab::Files, _) => match (&app.pulls.files_failed, app.pulls.files.totals()) {
+            (Some(failure), _) => {
+                col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))
+            }
+            (None, None) => waiting(),
+            (None, Some(_)) => crucible_diff::review(app, look, FILES, layer).grow(1.0).min_h(0.0),
+        },
+        (_, None) => waiting(),
+        (_, Some(Err(failure))) => {
+            col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))
+        }
+        (tab, Some(Ok(detail))) => {
+            let parts: Vec<El> = match tab {
+                PullTab::Checks => checks(app, detail, look).into_iter().collect(),
+                _ => std::iter::once(body(detail, look)).chain(remarks(app, detail, look)).collect(),
+            };
+            let parts =
+                col().key("parts").w_full().max_w(look.chat).px(24.0).py(12.0).gap(16.0).children(parts);
+            let parts = row().key("middle").w_full().justify_center().child(parts);
+            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(parts)
+        }
+    };
+    let body = body.key("body");
+    Some(
+        col()
+            .key("pull-page")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(head)
+            .child(row().key("rule").w_full().h(1.0).fill(theme.line))
+            .child(body),
+    )
 }
 
 /// Whether the address leads to a job of GitHub Actions, which has a log.

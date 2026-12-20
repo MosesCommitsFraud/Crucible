@@ -753,6 +753,9 @@ texts! {
     server_sign_in: "Anmeldung nötig", "Needs sign-in";
     server_off: "Aus", "Off";
     show_log: "Log", "Log";
+    pull_page: "Öffnen", "Open";
+    pull_files: "Dateien", "Files";
+    pull_comments_for_agent: "Anmerkungen zu den Änderungen von Pull Request #{}:", "Remarks on the changes of pull request #{}:";
     hide_log: "Log zuklappen", "Fold the log";
     log_empty: "Der Job hat nichts geschrieben.", "The job wrote nothing.";
     fix_with_agent: "An einen Agenten geben", "Give to an agent";

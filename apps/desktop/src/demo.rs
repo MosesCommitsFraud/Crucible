@@ -985,6 +985,20 @@ pub const SCENES: &[Scene] = &[
         pulls(app, Some(42));
         app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
     }),
+    ("pull-page", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+    }),
+    ("pull-files", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.pulls.tab = crate::pulls::PullTab::Files;
+        if let Some(project) = app.pulls_project() {
+            app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
+        }
+    }),
     ("pulls-missing", |app| {
         overview(app);
         pulls(app, None);
@@ -1357,7 +1371,7 @@ fn pushed(app: &mut App) {
     app.no_pull = app.open;
 }
 
-const CHANGES: &str = include_str!("demo.patch");
+pub const CHANGES: &str = include_str!("demo.patch");
 const SCREEN: &str = include_str!("demo.screen");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;

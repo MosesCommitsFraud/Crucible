@@ -5449,6 +5449,42 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
 }
 
 #[test]
+fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pulls-detail"));
+    window.settle();
+    window.click("/pull-42/detail/actions/page");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.viewing, Some(42));
+    assert!(window.shows("#42") && window.shows("Does this also hold if the disk is full?"));
+    assert!(!window.shows("Daemon and CLI (macos-latest)"));
+    window.click("/pull-page/head/tabs/checks-tab");
+    window.settle();
+    assert!(
+        window.shows("Daemon and CLI (macos-latest)")
+            && !window.shows("Does this also hold if the disk is full?")
+    );
+    // Without a daemon the files are not asked for, and nothing else comes in their place.
+    window.click("/pull-page/head/tabs/files-tab");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Files);
+    let project = window.rt.state.pulls_project().unwrap();
+    let changes = Changes { patch: crate::demo::CHANGES.into(), ..Changes::default() };
+    window.rt.update(|app, _| app.pull_diff_known(project, 41, Ok(changes.clone())));
+    window.settle();
+    assert!(window.rt.state.pulls.files.totals().is_none());
+    window.rt.update(|app, _| app.pull_diff_known(project, 42, Ok(changes)));
+    window.settle();
+    assert!(window.rt.state.pulls.files.totals().is_some());
+    // Only the changes of a thread can be chosen from.
+    assert!(!window.shows(texts.changes_all));
+    window.click("/pull-page/head/back");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.viewing, None);
+    assert!(window.shows("Keep what was typed"));
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

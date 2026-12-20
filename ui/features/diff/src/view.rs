@@ -34,6 +34,8 @@ pub struct Access<S> {
     pub open_file: fn(&mut S, &str, Option<usize>, &mut Tx),
     /// The collected comments should go to the agent.
     pub send: fn(&mut S, &'static Texts),
+    /// Whether they are the changes of a thread, with a choice of what to compare and files to open in it.
+    pub thread: bool,
 }
 
 impl<S> Clone for Access<S> {
@@ -58,7 +60,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         .px(8.0)
         .gap(2.0)
         .center_y()
-        .child(sources(review, look, access, layer))
+        .children(access.thread.then(|| sources(review, look, access, layer)))
         .children((files > 0).then(|| go_to(review, look, access, layer)))
         .child(spacer())
         .children((files > 0).then(|| viewed(review, look)))
@@ -150,7 +152,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .children(file_name(&header, it.path()))
                 .child(spacer())
                 .children(counts(&header, it.additions(), it.deletions()))
-                .children(it.new_path.clone().map(|path| {
+                .children(it.new_path.clone().filter(|_| access.thread).map(|path| {
                     let changed =
                         it.hunks.iter().flat_map(|it| &it.lines).find(|it| it.kind != LineKind::Context);
                     let line = changed.and_then(|it| it.new).map(|it| it as usize);

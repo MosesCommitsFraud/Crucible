@@ -3,7 +3,7 @@
 
 use crucible_chat::{Agent, Mark, Todo, duration};
 use crucible_kit::{Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
-use crucible_proto::{Background, Context, Time, ToolState};
+use crucible_proto::{Background, Context, PullState, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Popover};
@@ -427,6 +427,15 @@ fn leaving(app: &App, look: &Look) -> Option<El> {
     let count = found.commits.len();
     let line = line(&icons::ARROW_UP, texts.push, look).key("push");
     let signed = found.commits.iter().any(|it| it.credits_agent);
+    // Once everything is there, the pull request is next.
+    if app.can_open_pull() && !leaving.busy {
+        let line = self::line(&icons::GIT_PULL_REQUEST, texts.create_pull, look).key("create-pull");
+        return Some(pressed(line, texts.create_pull.into(), look).on_press(App::start_pull));
+    }
+    if count == 0 && !leaving.busy && app.unmerged_pull().is_some_and(|it| it.state == PullState::Open) {
+        let line = self::line(&icons::GIT_MERGE, texts.merge, look).key("merge");
+        return Some(pressed(line, texts.merge.into(), look).on_press(App::start_merge));
+    }
     if count == 0 || signed || leaving.busy {
         return Some(line.opacity(0.5));
     }

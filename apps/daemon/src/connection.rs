@@ -247,6 +247,29 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.push(thread).await });
                 continue;
             }
+            Call::OpenPull { thread, title, body, draft } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { engine.open_pull(thread, &title, &body, draft).await },
+                );
+                continue;
+            }
+            Call::ReadyPull { thread, number } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.ready_pull(thread, number).await });
+                continue;
+            }
+            Call::MergePull { thread, number, head, how } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { engine.merge_pull(thread, number, &head, how).await },
+                );
+                continue;
+            }
             Call::Subscribe { after } => engine.subscribe(after).await.map(|(reply, stream)| {
                 subscription = Some(stream);
                 reply

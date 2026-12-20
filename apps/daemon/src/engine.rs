@@ -14,8 +14,8 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, Listening, Measured, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Skill,
-    Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
+    Kept, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository,
+    Section, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -445,8 +445,40 @@ impl Engine {
     /// What the forge says about the branch of the thread's folder.
     pub async fn pull(&self, thread: ThreadId) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
-        let pull = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { None };
-        Ok(Reply::Pull { pull })
+        Ok(seen(&place).await)
+    }
+
+    /// Pushes first, because the forge can only show what it has.
+    pub async fn open_pull(&self, thread: ThreadId, title: &str, body: &str, draft: bool) -> Answered {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Failure::new(FailureKind::Invalid, "a pull request needs a title"));
+        }
+        if crucible_git::credits_agent(body) || crucible_git::credits_agent(title) {
+            return Err(Reason::CreditsAgent.into());
+        }
+        self.push(thread).await?;
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
+        let branch = found.branch.ok_or(Reason::NoBranch)?;
+        let onto = found.onto.ok_or(Reason::NoBranch)?;
+        let opened = crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await;
+        opened.map_err(refused)?;
+        Ok(seen(&place).await)
+    }
+
+    pub async fn ready_pull(&self, thread: ThreadId, number: u64) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        place.allowed()?;
+        crate::forge::ready(&place.folder, number).await.map_err(refused)?;
+        Ok(seen(&place).await)
+    }
+
+    pub async fn merge_pull(&self, thread: ThreadId, number: u64, head: &str, how: Merging) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        place.allowed()?;
+        crate::forge::merge(&place.folder, number, head, how).await.map_err(refused)?;
+        Ok(seen(&place).await)
     }
 
     pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
@@ -1430,7 +1462,7 @@ impl Worker {
                 if !folder.exists() {
                     continue;
                 }
-                let Some(pull) = crate::forge::pull(&folder).await else { continue };
+                let crate::forge::Seen::Pull(pull) = crate::forge::pull(&folder).await else { continue };
                 if matches!(pull.state, crucible_proto::PullState::Merged | crucible_proto::PullState::Closed)
                 {
                     let _ = inbox.send(Message::PullEnded { thread, ended: pull.ended }).await;
@@ -1598,6 +1630,16 @@ struct Place {
     keeping: Vec<Arc<Mutex<()>>>,
 }
 
+async fn seen(place: &Place) -> Reply {
+    use crate::forge::Seen;
+    let seen = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { Seen::Unknown };
+    match seen {
+        Seen::Pull(pull) => Reply::Pull { pull: Some(pull), missing: false },
+        Seen::Missing => Reply::Pull { pull: None, missing: true },
+        Seen::Unknown => Reply::Pull { pull: None, missing: false },
+    }
+}
+
 struct AskedTurn {
     start: String,
     end: String,
@@ -1636,11 +1678,18 @@ impl Place {
         let found = crucible_git::outgoing(&self.folder).await?;
         let commit =
             |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
+        let beyond = match &found.remote {
+            Some(remote) => crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?,
+            None => None,
+        };
+        let (onto, beyond) = beyond.map_or((None, Vec::new()), |(onto, commits)| (Some(onto), commits));
         Ok(Some(Outgoing {
             branch: repository.branch,
             uncommitted: found.uncommitted,
             commits: found.commits.into_iter().map(commit).collect(),
             remote: found.remote,
+            onto,
+            beyond: beyond.into_iter().map(commit).collect(),
         }))
     }
 

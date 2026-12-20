@@ -1196,6 +1196,12 @@ pub struct Outgoing {
     /// Where they would go. `None` without a branch or a server.
     #[serde(default)]
     pub remote: Option<String>,
+    /// The branch on the server that this one is meant for. `None` if it is that branch itself.
+    #[serde(default)]
+    pub onto: Option<String>,
+    /// Commits that `onto` does not have, on the server or not, the newest first.
+    #[serde(default)]
+    pub beyond: Vec<Commit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1219,6 +1225,25 @@ pub struct Pull {
     /// When it was merged or closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Time>,
+    /// The branch it goes into.
+    #[serde(default)]
+    pub base: String,
+    /// Its last commit. A merge names it, so that nothing is merged that nobody saw.
+    #[serde(default)]
+    pub head: String,
+    /// It cannot be merged before somebody resolves them.
+    #[serde(default)]
+    pub conflicts: bool,
+}
+
+/// How the commits of a pull request get into its base.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Merging {
+    /// As a single one.
+    #[default]
+    Squash,
+    Merge,
+    Rebase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

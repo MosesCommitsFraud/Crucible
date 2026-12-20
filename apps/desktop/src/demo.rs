@@ -18,7 +18,7 @@ use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
-use crate::commit::Leaving;
+use crate::commit::{Leaving, Writing};
 use crate::files::{Editor, EditorKind};
 use crate::link::News;
 use crate::making::Kind;
@@ -911,6 +911,23 @@ pub const SCENES: &[Scene] = &[
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
     }),
+    ("pull-next", pushed),
+    ("pull-writing", |app| {
+        pushed(app);
+        let (title, body) =
+            ("Logger beim Beenden leeren", "Die letzten Zeilen gingen beim Beenden verloren.");
+        let writing = Writing { title: TextEdit::new(title), body: TextEdit::new(body), draft: false };
+        app.leaving.as_mut().expect("there is something").pull = Some(writing);
+    }),
+    ("pull-waiting", |app| {
+        pushed(app);
+        app.pull = app.open.map(|it| (it, pull()));
+    }),
+    ("pull-merging", |app| {
+        pushed(app);
+        app.pull = app.open.map(|it| (it, pull()));
+        app.leaving.as_mut().expect("there is something").merging = Some(Merging::Squash);
+    }),
     ("going-back", |app| {
         conversation(app, TurnState::Finished);
         let to = Kept::Before { turn: TurnId::new() };
@@ -1100,6 +1117,9 @@ fn pull() -> Pull {
         state: PullState::Open,
         checks,
         ended: None,
+        base: "main".into(),
+        head: "c0ffee".into(),
+        conflicts: false,
     }
 }
 
@@ -1113,7 +1133,19 @@ fn outgoing(signed: bool) -> Outgoing {
             commit("Logger beim Beenden leeren", false),
         ],
         remote: Some("origin".into()),
+        onto: Some("main".into()),
+        beyond: vec![commit("Logger beim Beenden leeren", false)],
     }
+}
+
+/// Everything is on the server.
+fn pushed(app: &mut App) {
+    conversation(app, TurnState::Finished);
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+    app.reviewing = true;
+    let found = Outgoing { uncommitted: false, commits: Vec::new(), ..outgoing(false) };
+    app.leaving = Some(Leaving { found, ..Leaving::default() });
+    app.no_pull = app.open;
 }
 
 const CHANGES: &str = include_str!("demo.patch");

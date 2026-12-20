@@ -1,15 +1,19 @@
-//! Committing and pushing what the open thread did, below its changes.
+//! The way of what the open thread did, below its changes: commit, push, pull request, merge.
 
 use crucible_kit::{Look, button, working};
-use crucible_proto::{Failure, Outgoing, ThreadId};
+use crucible_proto::{Failure, Merging, Outgoing, Pull, PullState, ThreadId};
 use crucible_theme::{font, size};
-use rune::{El, TextEdit, Tx, col, row, spacer, text};
-use rune_kit::TextArea;
+use rune::{El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::{SegmentedControl, Switch, TextArea};
 
 use crate::app::App;
+use crate::pull::signs;
 use crate::tabs::Tab;
 
 const FIELD: &str = "commit-message";
+const TITLE: &str = "pull-title";
+const BODY: &str = "pull-body";
+const WAYS: [Merging; 3] = [Merging::Squash, Merging::Merge, Merging::Rebase];
 
 /// What has not left the open thread's folder, and the message that is being written for it.
 #[derive(Default)]
@@ -18,7 +22,18 @@ pub struct Leaving {
     pub message: Option<TextEdit>,
     /// A commit or a push is under way.
     pub busy: bool,
+    /// The pull request that is being written.
+    pub pull: Option<Writing>,
+    /// How the pull request will be merged, while that is asked.
+    pub merging: Option<Merging>,
     pub nothing: TextEdit,
+}
+
+#[derive(Default)]
+pub struct Writing {
+    pub title: TextEdit,
+    pub body: TextEdit,
+    pub draft: bool,
 }
 
 impl App {
@@ -85,12 +100,87 @@ impl App {
 
     /// Shows the changes with the field for the message below them.
     pub fn start_commit(&mut self, tx: &mut Tx) {
+        self.show_changes();
+        self.write_message(tx);
+    }
+
+    /// Shows what the open thread changed, which is what a pull request is about.
+    fn show_changes(&mut self) {
         self.info = false;
         if !self.reviewing {
             self.toggle_review();
         }
         self.turn_to(Tab::Changes);
-        self.write_message(tx);
+    }
+
+    /// A single commit already says what it is about. Several are listed below the thread's title.
+    pub fn start_pull(&mut self, tx: &mut Tx) {
+        let title = self.thread().map(|it| it.title.clone()).unwrap_or_default();
+        self.show_changes();
+        let Some(leaving) = &mut self.leaving else { return };
+        let (title, body) = match leaving.found.beyond.as_slice() {
+            [only] => (only.title.clone(), String::new()),
+            all => {
+                let lines: Vec<_> = all.iter().rev().map(|it| format!("- {}", it.title)).collect();
+                (title, lines.join("\n"))
+            }
+        };
+        leaving.pull =
+            Some(Writing { title: TextEdit::new(&title), body: TextEdit::new(&body), draft: false });
+        tx.focus_when_shown(TITLE, false);
+    }
+
+    fn open_pull(&mut self) {
+        if !self.can_open_pull() {
+            return;
+        }
+        let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving) else {
+            return;
+        };
+        let Some(pull) = leaving.pull.as_ref().filter(|it| !it.title.text.trim().is_empty()) else { return };
+        if !leaving.busy {
+            let (title, body) = (pull.title.text.trim().to_owned(), pull.body.text.trim().to_owned());
+            link.open_pull(thread, title, body, pull.draft);
+            leaving.busy = true;
+        }
+    }
+
+    pub fn start_merge(&mut self) {
+        self.show_changes();
+        if let Some(leaving) = &mut self.leaving {
+            leaving.merging = Some(Merging::default());
+        }
+    }
+
+    fn merge(&mut self) {
+        let Some(pull) = self.unmerged_pull().filter(|it| !it.conflicts) else { return };
+        let (number, head) = (pull.number, pull.head.clone());
+        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+            && let Some(how) = leaving.merging.filter(|_| !leaving.busy)
+        {
+            link.merge_pull(thread, number, head, how);
+            leaving.busy = true;
+        }
+    }
+
+    fn ready_pull(&mut self) {
+        let Some(number) = self.unmerged_pull().map(|it| it.number) else { return };
+        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+            && !leaving.busy
+        {
+            link.ready_pull(thread, number);
+            leaving.busy = true;
+        }
+    }
+
+    fn pull_title(&mut self) -> &mut TextEdit {
+        let leaving = self.leaving.get_or_insert_default();
+        leaving.pull.as_mut().map_or(&mut leaving.nothing, |it| &mut it.title)
+    }
+
+    fn pull_body(&mut self) -> &mut TextEdit {
+        let leaving = self.leaving.get_or_insert_default();
+        leaving.pull.as_mut().map_or(&mut leaving.nothing, |it| &mut it.body)
     }
 
     pub fn push(&mut self) {
@@ -121,8 +211,20 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     let found = &leaving.found;
     found.branch.as_ref()?;
     let unpushed = if found.remote.is_some() { found.commits.len() } else { 0 };
+    if leaving.message.is_none() {
+        if let Some(writing) = leaving.pull.as_ref().filter(|_| app.can_open_pull()) {
+            return Some(opening(leaving, writing, look));
+        }
+        if let (Some(how), Some(pull)) = (leaving.merging, app.unmerged_pull()) {
+            return Some(merging(leaving, how, pull, look));
+        }
+    }
+    let can_open = app.can_open_pull();
     if !found.uncommitted && unpushed == 0 {
-        return None;
+        return match app.unmerged_pull() {
+            Some(pull) => Some(waiting(leaving, pull, look)),
+            None => can_open.then(|| unopened(leaving, look)),
+        };
     }
     let signed = found.commits.iter().find(|it| it.credits_agent);
     let bar = col().key("commit").w_full().px(16.0).py(8.0).gap(8.0);
@@ -189,12 +291,140 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         .child(spacer())
         .children((unpushed > 0).then(|| {
             let ready = signed.is_none() && !leaving.busy;
-            button(look, texts.push, !found.uncommitted, ready, App::push).key("push")
+            button(look, texts.push, !found.uncommitted && !can_open, ready, App::push).key("push")
         }))
+        .children((can_open && !found.uncommitted).then(|| open_button(leaving, look)))
         .children(
             found
                 .uncommitted
                 .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
         );
     Some(bar.child(line).children(note))
+}
+
+/// The field and the buttons that a step needs to be told more.
+fn step(look: &Look, leaving: &Leaving, parts: Vec<El>, before: Option<El>, after: Vec<El>) -> El {
+    let cancel = |app: &mut App| {
+        if let Some(leaving) = &mut app.leaving {
+            leaving.pull = None;
+            leaving.merging = None;
+        }
+    };
+    let actions = row()
+        .key("actions")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .children(before)
+        .children(leaving.busy.then(|| working(look, look.theme.muted)))
+        .child(spacer())
+        .child(button(look, look.texts.cancel, false, !leaving.busy, cancel).key("cancel"))
+        .children(after);
+    let bar = col().key("commit").w_full().px(16.0).py(8.0).gap(8.0);
+    bar.children(parts).child(actions).on_escape(move |app: &mut App, _| cancel(app))
+}
+
+/// Writing a pull request.
+fn opening(leaving: &Leaving, writing: &Writing, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let framed = |input: El| {
+        let frame = row().w_full().px(8.0).py(4.0).radius(size::CONTROL_RADIUS).border(1.0, theme.line);
+        frame.child(input.grow(1.0))
+    };
+    let field = |edit: &TextEdit, label: &str| {
+        TextArea::new(edit).plain().label(label).placeholder(label).width(None)
+    };
+    let title = field(&writing.title, texts.pull_title)
+        .auto_grow(1, 3)
+        .on_edit(App::pull_title)
+        .on_submit(|app: &mut App, _| app.open_pull())
+        .build(&theme.kit)
+        .key(TITLE);
+    let body = field(&writing.body, texts.pull_body)
+        .auto_grow(3, 12)
+        .on_edit(App::pull_body)
+        .build(&theme.kit)
+        .key(BODY);
+    let found = &leaving.found;
+    let way = [&found.branch, &found.onto].map(|it| it.as_deref().unwrap_or_default()).join(" → ");
+    let way = text(way).key("way").font(font::SMALL).color(theme.muted).truncate();
+    let draft = Switch::new(writing.draft)
+        .key("draft")
+        .label(texts.as_draft)
+        .on_toggle(|app: &mut App| {
+            if let Some(writing) = app.leaving.as_mut().and_then(|it| it.pull.as_mut()) {
+                writing.draft = !writing.draft;
+            }
+        })
+        .build(&theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    let written = !leaving.busy && !writing.title.text.trim().is_empty();
+    let open = button(look, texts.create, true, written, App::open_pull).key("open");
+    step(look, leaving, vec![way, framed(title), framed(body)], Some(draft), vec![open])
+}
+
+/// Asking how to merge, because nobody takes that back with a click.
+fn merging(leaving: &Leaving, how: Merging, pull: &Pull, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let question = texts.merge_into.replacen("{}", &format!("#{}", pull.number), 1);
+    let question = text(question.replacen("{}", &pull.base, 1)).key("question").font(font::UI).wrap();
+    let notes = [
+        (pull.conflicts, texts.pull_conflicts.replacen("{}", &pull.base, 1), theme.error),
+        (pull.checks.failed > 0, (texts.checks_failed)(pull.checks.failed as usize), theme.error),
+        (pull.checks.pending > 0, (texts.checks_pending)(pull.checks.pending as usize), theme.attention),
+    ];
+    let notes = notes.into_iter().filter(|it| it.0).enumerate().map(|(at, (_, said, color))| {
+        text(said).key(format!("note-{at}")).font(font::SMALL).color(color).wrap()
+    });
+    let names = [texts.merge_squash, texts.merge_commit, texts.merge_rebase];
+    let ways = SegmentedControl::new(&names, WAYS.iter().position(|it| *it == how))
+        .key("how")
+        .label(texts.merge)
+        .fit()
+        .look(theme.segmented())
+        .on_pick(|app: &mut App, at, _| {
+            if let Some(leaving) = &mut app.leaving {
+                leaving.merging = Some(WAYS[at]);
+            }
+        })
+        .build(&theme.kit);
+    let ready = !leaving.busy && !pull.conflicts;
+    let merge = button(look, texts.merge, true, ready, App::merge).key("merge");
+    let parts = std::iter::once(question.color(theme.text)).chain(notes).chain([ways]).collect();
+    step(look, leaving, parts, None, vec![merge])
+}
+
+/// Everything is on the server, and the pull request waits for somebody.
+fn waiting(leaving: &Leaving, pull: &Pull, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let (glyph, color, mark, label) = signs(pull, look);
+    let next = if pull.state == PullState::Draft {
+        button(look, texts.pull_ready, true, !leaving.busy, App::ready_pull).key("ready")
+    } else {
+        button(look, texts.merge, true, !leaving.busy, App::start_merge).key("merge")
+    };
+    let title = text(format!("#{} {}", pull.number, pull.title));
+    let line = status(look, leaving)
+        .child(icon(glyph, size::ICON).color(color).label(label))
+        .child(title.key("title").font(font::UI).color(theme.text).truncate().shrink())
+        .children(mark.map(|it| it.key("checks").a11y_hidden()));
+    col().key("commit").w_full().px(16.0).py(8.0).child(line.child(spacer()).child(next))
+}
+
+/// Everything is on the server, but nobody was asked to take it.
+fn unopened(leaving: &Leaving, look: &Look) -> El {
+    let said = text((look.texts.without_pull)(leaving.found.beyond.len()));
+    let said = said.font(font::UI).color(look.theme.text).truncate().shrink();
+    let line = status(look, leaving).child(said).child(spacer()).child(open_button(leaving, look));
+    col().key("commit").w_full().px(16.0).py(8.0).child(line)
+}
+
+fn status(look: &Look, leaving: &Leaving) -> El {
+    let line = row().key("status").w_full().gap(8.0).center_y();
+    line.children(leaving.busy.then(|| working(look, look.theme.muted)))
+}
+
+fn open_button(leaving: &Leaving, look: &Look) -> El {
+    button(look, look.texts.create_pull, true, !leaving.busy, App::start_pull).key("pull")
 }

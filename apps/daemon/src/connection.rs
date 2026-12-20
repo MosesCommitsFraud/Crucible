@@ -93,6 +93,8 @@ async fn read(
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // Ends with this function, and all of them with it.
     let mut showing = JoinSet::new();
+    // What only looks at a folder and is still at it.
+    let mut looking = JoinSet::new();
     loop {
         let forwarded = async {
             match &mut forwarding {
@@ -111,6 +113,7 @@ async fn read(
             }
         };
         while showing.try_join_next().is_some() {}
+        while looking.try_join_next().is_some() {}
         if frame.channel != Channel::CONTROL {
             // It may have been closed just now.
             if let Some((view, _)) = views.get(&frame.channel.0)
@@ -136,6 +139,10 @@ async fn read(
         let mut subscription = None;
         let mut shown = None;
         let mut end = None;
+        if changes_a_folder(&message.call) {
+            // As when they were answered in turn: nothing looks at a folder while it is put back or removed.
+            while looking.join_next().await.is_some() {}
+        }
         let result = match message.call {
             Call::Commit { thread, message: text } => {
                 let engine = engine.clone();
@@ -242,14 +249,34 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.check_accounts().await });
                 continue;
             }
-            Call::Repository { project } => engine.repository(project).await,
-            Call::Changes { thread, span, ignore_space } => engine.changes(thread, span, ignore_space).await,
-            Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
+            // These only look, and Git or the system may take its time for it. A window asks all of them when
+            // it opens a thread, and the conversation must not wait for them.
+            Call::Repository { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.repository(project).await }));
+                continue;
+            }
+            Call::Changes { thread, span, ignore_space } => {
+                let engine = engine.clone();
+                let look = async move { engine.changes(thread, span, ignore_space).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ChangesSince { thread, since } => {
+                let engine = engine.clone();
+                let look = async move { engine.changes_since(thread, since).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Restore { thread, to } => engine.restore(thread, to).await,
             Call::Discard { thread, since, paths, section } => {
                 engine.discard(thread, since, &paths, section).await
             }
-            Call::Outgoing { thread } => engine.outgoing(thread).await,
+            Call::Outgoing { thread } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.outgoing(thread).await }));
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {
@@ -261,7 +288,10 @@ async fn read(
             Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
-            Call::Listening { thread } => engine::listening(thread).await,
+            Call::Listening { thread } => {
+                later(message.id, &outgoing, engine::listening(thread));
+                continue;
+            }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
@@ -369,8 +399,17 @@ fn later(
     outgoing: &mpsc::Sender<Out>,
     work: impl Future<Output = Result<Reply, Failure>> + Send + 'static,
 ) {
+    tokio::spawn(answer(id, outgoing, work));
+}
+
+/// Does the work and sends what came of it, if the client is still there.
+fn answer(
+    id: u64,
+    outgoing: &mpsc::Sender<Out>,
+    work: impl Future<Output = Result<Reply, Failure>> + Send + 'static,
+) -> impl Future<Output = ()> + Send + 'static {
     let outgoing = outgoing.downgrade();
-    tokio::spawn(async move {
+    async move {
         let result = match work.await {
             Ok(reply) => Outcome::Ok(reply),
             Err(failure) => Outcome::Err(failure),
@@ -378,7 +417,16 @@ fn later(
         if let Some(outgoing) = outgoing.upgrade() {
             let _ = outgoing.send(Out::Message(ServerMessage::Response { id, result })).await;
         }
-    });
+    }
+}
+
+/// Whether a call puts a folder back to an earlier state, moves it or takes it away.
+fn changes_a_folder(call: &Call) -> bool {
+    use Call::{Discard, MoveThread, RemoveLeftover, RemoveWorktree, Restore};
+    matches!(
+        call,
+        Discard { .. } | MoveThread { .. } | RemoveLeftover { .. } | RemoveWorktree { .. } | Restore { .. }
+    )
 }
 
 fn request_id(frame: &Frame) -> Option<u64> {

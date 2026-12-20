@@ -73,6 +73,15 @@ texts! {
     change_effort: "Aufwand wechseln", "Change the effort";
     key_ctrl: "Strg", "Ctrl";
     key_shift: "Umschalt", "Shift";
+    key_enter: "Eingabe", "Enter";
+    key_space: "Leertaste", "Space";
+    key_backspace: "Rücktaste", "Backspace";
+    key_delete: "Entf", "Delete";
+    key_insert: "Einfg", "Insert";
+    key_home: "Pos1", "Home";
+    key_end: "Ende", "End";
+    key_page_up: "Bild ↑", "Page Up";
+    key_page_down: "Bild ↓", "Page Down";
     threads: "Threads", "Threads";
     actions: "Aktionen", "Actions";
     in_threads: "In Gesprächen", "In conversations";

@@ -159,9 +159,26 @@ impl Shortcuts {
         let named = |it: String| match it.as_str() {
             "Ctrl" => texts.key_ctrl.to_owned(),
             "Shift" => texts.key_shift.to_owned(),
+            "Enter" => texts.key_enter.to_owned(),
+            "Space" => texts.key_space.to_owned(),
+            "Backspace" => texts.key_backspace.to_owned(),
+            "Delete" => texts.key_delete.to_owned(),
+            "Insert" => texts.key_insert.to_owned(),
+            "Home" => texts.key_home.to_owned(),
+            "End" => texts.key_end.to_owned(),
+            "Page Up" => texts.key_page_up.to_owned(),
+            "Page Down" => texts.key_page_down.to_owned(),
             _ => it,
         };
         Some(keys.into_iter().map(named).collect())
+    }
+
+    /// In one piece and in the user's language. macOS writes signs, which need none.
+    pub fn said(&self, of: Shortcut, texts: &Texts) -> Option<String> {
+        if KeyPlatform::current() == KeyPlatform::Mac {
+            return self.label(of);
+        }
+        Some(self.keycaps(of, texts)?.join("+"))
     }
 
     fn is_changed(&self, of: Shortcut) -> bool {
@@ -282,7 +299,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     let texts = look.texts;
     let row_of = |of: Shortcut| {
         let waiting = app.waiting_shortcut.filter(|it| it.of == of);
-        let keys = app.shortcuts.label(of);
+        let keys = app.shortcuts.said(of, texts);
         let (label, detail) = match waiting {
             Some(it) => {
                 (texts.press_keys, Some(if it.refused { texts.keys_refused } else { texts.keys_detail }))

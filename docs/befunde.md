@@ -21,6 +21,7 @@ Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle T
 **Weiter mit Rune.** Fenster, Seitenleiste, Verlauf, Eingabefeld und Dialoge laufen in headless Tests mit echten Klicks und Tasten, ohne Maus oder Bildschirm zu berühren.
 
 - Lange Verläufe liegen in der virtuellen Liste von Rune. Auch mit 1200 Einträgen oder 20.000 geänderten Zeilen liegt ein Bild in der Mitte unter 4 ms, gemessen ohne GPU. Am 20.12.2026 ist das unter Windows nachgemessen, dazu Start und Leerlauf im echten Fenster.
+- Den Zeilen einer Liste, die mit den Pfeiltasten durchlaufen wird, gibt Rune keinen Ring für die Tastatur. Crucible zeichnet ihn dort selbst. Ein Test geht mit Tab durch das ganze Fenster und verlangt an jedem Halt, dass zu sehen ist, wo die Tastatur steht.
 - Auf macOS kann ein einzelner Teil des Fensters durchsichtig sein. Auf den anderen Systemen zeichnet Crucible die Seitenleiste deckend.
 - Mitteilungen brauchen auf macOS ein App-Bundle.
 - Rune hat noch keine stabile Ausgabe. Crucible hängt deshalb an einem festen Commit, und nur `apps/desktop` und `ui/` dürfen Rune verwenden. `cargo xtask deps verify` prüft das.

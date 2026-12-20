@@ -26,6 +26,8 @@ pub struct Look {
     pub texts: &'static Texts,
     /// How wide the text of a conversation may get.
     pub chat: f32,
+    /// What the system rings the place of the keyboard with.
+    pub focus: Color,
 }
 
 const SHIMMER: f64 = 1.8;

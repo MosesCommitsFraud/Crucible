@@ -351,6 +351,8 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                 .role("button")
                 .label(label.clone())
                 .focusable(true)
+                .focus_ring(RING.0, RING.1, look.focus)
+                .hover_group()
                 .child(text(label).font(font::SMALL).color(look.theme.frame_muted))
                 .on_press(move |app: &mut App| app.list.whole = Some(shelf))
         });
@@ -388,6 +390,8 @@ fn fold(name: &str, count: usize, open: bool, look: &Look) -> El {
         .label(name)
         .expanded(open)
         .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
+        .hover_group()
         .child(spacer())
         .child(icon(chevron, 14.0).color(look.theme.frame_muted).a11y_hidden())
 }
@@ -432,6 +436,8 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let quiet = |glyph, label, key: &str| {
         button(glyph, label, look, size::RAIL_BUTTON, size::RAIL_ICON).key(key).radius(size::RAIL_RADIUS)
     };
+    // It lies in the list of the projects, where nothing gets a ring by itself.
+    let add = quiet(&icons::PLUS, texts.add_project, "add").focus_ring(3.0, 0.0, look.focus);
     let working = overview::working(app).count();
     let working = (working > 0).then(|| {
         col()
@@ -487,7 +493,7 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
                 .focus_group()
                 .focus_group_active(place.flatten().map(|it| it.to_string()).unwrap_or_default())
                 .children(projects)
-                .child(making::menu(app, quiet(&icons::PLUS, texts.add_project, "add"), look, layer)),
+                .child(making::menu(app, add, look, layer)),
         )
         .children(working)
         .child(usage)
@@ -515,7 +521,15 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
         .size(3.0, 20.0)
         .corners([0.0, 2.0, 2.0, 0.0])
         .fill(theme.frame_text);
-    let face = row().key("face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
+    // The ring of the keyboard lies around the face, not around the row, which is as wide as the rail. The
+    // projects are a list, and no row of a list gets one by itself.
+    let face = row()
+        .key("face")
+        .size(side, side)
+        .center()
+        .radius(size::RAIL_RADIUS)
+        .focus_ring(3.0, 0.0, look.focus)
+        .child(sign);
     let face = match (chosen, below) {
         (_, Face::Bare) => face,
         (true, Face::Plain) => raised(look, face),
@@ -603,6 +617,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .label(project.name.clone())
         .expanded(open)
         .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
         // It shows what a press there does as soon as the pointer is on the row.
         .child(
             el().key("mark")
@@ -976,6 +991,11 @@ fn name(label: &str, look: &Look) -> El {
     text(label.to_owned()).font(font::UI).color(look.theme.frame_text).truncate().shrink()
 }
 
+/// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
+/// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
+/// what the list is cut by takes nothing of it.
+const RING: (f32, f32) = (2.0, -2.0);
+
 fn surface(selected: bool, look: &Look) -> El {
     let line = row()
         .w_full()
@@ -986,7 +1006,9 @@ fn surface(selected: bool, look: &Look) -> El {
         .radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
         .a11y_selected(selected)
-        .focusable(true);
+        .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
+        .hover_group();
     if selected { line.fill(look.theme.frame_selected) } else { line.hover(look.theme.frame_hover) }
 }
 

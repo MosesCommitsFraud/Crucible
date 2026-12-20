@@ -700,6 +700,51 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
 }
 
 #[test]
+fn the_rail_rings_what_the_keyboard_is_on() {
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    let focused = |window: &Window| {
+        window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone()).unwrap_or_default()
+    };
+    // Where a ring is drawn, whether the element asked for one of its own or gets the one of the system.
+    let ringed = |window: &Window| {
+        let core = window.rt.core();
+        let owner = core.default_ring_owner();
+        let nodes = &core.tree.nodes;
+        (0..nodes.len())
+            .filter(|&at| core.node_focus_ring(at, owner).is_some())
+            .map(|at| nodes[at].path.to_string())
+            .collect::<Vec<_>>()
+    };
+    let press = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods::default() });
+        window.frame();
+    };
+    // The mark, the project that is chosen, the other one, and what adds a project.
+    let mut seen = Vec::new();
+    for key in [Key::Tab, Key::Tab, Key::Down, Key::Down] {
+        press(&mut window, key);
+        let on = focused(&window);
+        assert!(on.contains("/rail/"), "{on}");
+        let rings = ringed(&window);
+        assert_eq!(rings.len(), 1, "{on}: {rings:?}");
+        let path = &rings[0];
+        assert!(path.starts_with(&on), "{on}: {path}");
+        let rect = window.rect("what has the ring", |it| &it.path == path);
+        // As wide as it is high: the tile, and not the row that is as wide as the rail.
+        assert!(
+            (rect[2] - size::RAIL_BUTTON).abs() < 0.5 && (rect[3] - size::RAIL_BUTTON).abs() < 0.5,
+            "{rect:?}"
+        );
+        seen.push(on);
+    }
+    assert!(seen[0].ends_with("/home"), "{seen:?}");
+    assert!(seen[3].ends_with("/add-project-trigger/add"), "{seen:?}");
+    seen.dedup();
+    assert_eq!(seen.len(), 4, "{seen:?}");
+}
+
+#[test]
 fn the_pages_of_the_settings_are_one_stop_for_tab() {
     let mut window = Window::new(|app| *app = scene("windows-settings"));
     window.settle();
@@ -734,6 +779,97 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     press(&mut window, Key::Enter);
     window.settle();
     assert_eq!(window.rt.state.page, Some(Page::ALL[Page::ALL.len() - 1]));
+}
+
+/// Where a ring of the keyboard is drawn that an element asked for itself.
+fn rings(window: &Window) -> Vec<String> {
+    let core = window.rt.core();
+    let nodes = &core.tree.nodes;
+    (0..nodes.len())
+        .filter(|&at| core.node_focus_ring(at, None).is_some())
+        .map(|at| nodes[at].path.to_string())
+        .collect()
+}
+
+#[test]
+fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
+    for name in ["windows", "windows-project", "by-status", "archived", "two-lines", "settled"] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.settle();
+        let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
+        let in_list = |it: &ElementInfo| it.path.contains("/column/full/projects/") && it.role != "button";
+        for _ in 0..40 {
+            window.press(Key::Tab);
+            if focused(&window).is_some_and(|it| in_list(&it)) {
+                break;
+            }
+        }
+        window.press(Key::Home);
+        let mut seen = Vec::new();
+        for _ in 0..40 {
+            window.settle();
+            let on = focused(&window).expect("a row has the keyboard");
+            if seen.last() == Some(&on.path) {
+                break;
+            }
+            // Also the thread that is open, which looks the same under the pointer.
+            assert_eq!(rings(&window), std::slice::from_ref(&on.path), "{name}: {}", on.role);
+            seen.push(on.path);
+            window.press(Key::Down);
+        }
+        assert!(seen.len() > 1, "{name}: {seen:?}");
+    }
+}
+
+#[test]
+fn every_stop_of_tab_shows_where_the_keyboard_is() {
+    // A ring, the look of a row under the pointer, or the caret of a field.
+    let mut missing = Vec::new();
+    for name in ["windows-project", "windows-changes", "windows-settings", "terminal"] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.settle();
+        let mut seen: Vec<String> = Vec::new();
+        for _ in 0..120 {
+            window.press(Key::Tab);
+            window.settle();
+            let Some(on) = window.rt.elements().into_iter().find(|it| it.focused) else { continue };
+            if seen.contains(&on.path) {
+                break;
+            }
+            let core = window.rt.core();
+            let owner = core.default_ring_owner();
+            let ringed = (0..core.tree.nodes.len()).any(|at| core.node_focus_ring(at, owner).is_some());
+            // A terminal shows it with its own cursor.
+            let own = on.path.ends_with("/terminal/screen");
+            if !(ringed || on.hover > 0.99 || on.caret.is_some() || own) {
+                missing.push(format!("{name}: {} ({})", on.path, on.role));
+            }
+            seen.push(on.path);
+        }
+        assert!(seen.len() > 10, "{name}: {seen:#?}");
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[test]
+fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
+    let mut window = Window::new(|app| *app = scene("windows-settings"));
+    window.settle();
+    let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
+    for _ in 0..40 {
+        window.press(Key::Tab);
+        if focused(&window).is_some_and(|it| it.path.contains("/column/settings/pages/")) {
+            break;
+        }
+    }
+    // A list rings none of its rows by itself. Both the page that is shown and the one below it have one.
+    for _ in 0..2 {
+        let on = focused(&window).expect("a page has the keyboard");
+        assert!(on.path.contains("/column/settings/pages/"), "{}", on.path);
+        assert_eq!(rings(&window), [on.path]);
+        window.press(Key::Down);
+        window.settle();
+    }
 }
 
 #[test]

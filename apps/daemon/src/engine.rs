@@ -459,6 +459,11 @@ impl Engine {
         Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
     }
 
+    pub async fn check_log(&self, project: ProjectId, url: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::CheckLog { log: crate::forge::log(&root, &url).await? })
+    }
+
     /// Pushes first, because the forge can only show what it has.
     pub async fn open_pull(&self, thread: ThreadId, title: &str, body: &str, draft: bool) -> Answered {
         let title = title.trim();

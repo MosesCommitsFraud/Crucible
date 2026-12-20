@@ -56,6 +56,8 @@ pub enum News {
     /// Those of a project that wait, or with `true` those that ended.
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
+    /// For the address of the check.
+    CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
     Pulled(ThreadId, Result<Option<Pull>, Failure>),
     /// A commit or a push ended, and what is left after it.
@@ -155,6 +157,7 @@ enum Wish {
     Pull(ThreadId),
     Pulls(ProjectId, bool),
     PullDetail(ProjectId, u64),
+    CheckLog(ProjectId, String),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -243,7 +246,8 @@ impl Wish {
             | Self::Skills(_, Some(it))
             | Self::SaveSetup(it, _)
             | Self::Pulls(it, _)
-            | Self::PullDetail(it, _) => Some(Thing::Project(*it)),
+            | Self::PullDetail(it, _)
+            | Self::CheckLog(it, _) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -468,6 +472,11 @@ impl Link {
 
     pub fn pull_detail(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDetail(project, number));
+    }
+
+    /// Answered with [`News::CheckLog`].
+    pub fn check_log(&self, project: ProjectId, url: String) {
+        self.wish(Wish::CheckLog(project, url));
     }
 
     pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool) {
@@ -775,6 +784,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDetail(project, number, found));
+                    });
+                }
+                Some(Wish::CheckLog(project, url)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::CheckLog { project, url: url.clone() }).await {
+                            Ok(Reply::CheckLog { log }) => Ok(log),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::CheckLog(url, found));
                     });
                 }
                 Some(Wish::ActOnPull(thread, call)) => {

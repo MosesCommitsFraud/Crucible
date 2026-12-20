@@ -752,6 +752,13 @@ texts! {
     server_starting: "Startet", "Starting";
     server_sign_in: "Anmeldung nötig", "Needs sign-in";
     server_off: "Aus", "Off";
+    show_log: "Log", "Log";
+    hide_log: "Log zuklappen", "Fold the log";
+    log_empty: "Der Job hat nichts geschrieben.", "The job wrote nothing.";
+    fix_with_agent: "An einen Agenten geben", "Give to an agent";
+    fix_with_agent_why: "Schreibt den Fehler mit Log in einen neuen Thread. Du schickst ihn selbst ab.", "Writes the failure with its log into a new thread. You send it yourself.";
+    fix_check: "Der Check „{}“ des Pull Requests #{} schlägt fehl. Finde im Log die Ursache und behebe sie.", "The check “{}” of pull request #{} fails. Find the cause in the log and fix it.";
+    because_no_log: "Nur Checks von GitHub Actions haben hier ein Log.", "Only checks of GitHub Actions have a log here.";
     about_crucible: "Über Crucible", "About Crucible";
     system: "System", "System";
     about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";

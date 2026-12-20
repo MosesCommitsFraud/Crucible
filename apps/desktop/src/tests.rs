@@ -5449,6 +5449,32 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
 }
 
 #[test]
+fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));
+    window.settle();
+    // Only the failed check of GitHub Actions has one.
+    assert!(window.shows(texts.show_log));
+    window.click("/check-0/log");
+    window.settle();
+    // Without a link to the daemon nothing is asked, and nothing waits.
+    assert!(window.rt.state.pulls.log.is_none());
+
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-log"));
+    window.settle();
+    assert!(window.shows(texts.hide_log) && window.shows(texts.fix_with_agent));
+    window.rt.update(|app, _| app.log_known("https://other", Ok("not this".into())));
+    window.settle();
+    assert!(!window.shows("not this"));
+    window.click("/found/buttons/fix");
+    window.settle();
+    let draft = window.rt.state.draft().text.clone();
+    assert!(draft.contains("Daemon and CLI (windows-latest)") && draft.contains("#42"), "{draft}");
+    assert!(draft.contains("Process completed with exit code 101."));
+    assert!(window.rt.state.open.is_none() && window.rt.state.page.is_none());
+}
+
+#[test]
 fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));

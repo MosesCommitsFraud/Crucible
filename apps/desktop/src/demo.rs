@@ -980,6 +980,11 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, Some(42));
     }),
+    ("pulls-log", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
+    }),
     ("pulls-missing", |app| {
         overview(app);
         pulls(app, None);
@@ -1253,6 +1258,21 @@ fn pull() -> Pull {
 }
 
 /// The page of a project with its pull requests.
+/// The address of a job of GitHub Actions, and the end of what it wrote.
+const JOB: &str = "https://github.com/example/fetchd/actions/runs/101/job/202";
+const LOG: &str = "── Run cargo test
+test log::tests::the_last_lines_are_written ... FAILED
+
+---- log::tests::the_last_lines_are_written stdout ----
+thread 'log::tests::the_last_lines_are_written' panicked at src/log.rs:88:9:
+assertion `left == right` failed
+  left: 2
+ right: 3
+
+test result: FAILED. 41 passed; 1 failed; 0 ignored
+error: test failed, to rerun pass `--lib`
+##[error]Process completed with exit code 101.";
+
 fn pulls(app: &mut App, open: Option<u64>) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
@@ -1300,7 +1320,7 @@ fn pulls(app: &mut App, open: Option<u64>) {
     let detail = PullDetail {
         body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),
         checks: vec![
-            check("Daemon and CLI (windows-latest)", CheckState::Failed),
+            Check { url: Some(JOB.into()), ..check("Daemon and CLI (windows-latest)", CheckState::Failed) },
             check("Daemon and CLI (macos-latest)", CheckState::Passed),
             check("Rules", CheckState::Passed),
         ],

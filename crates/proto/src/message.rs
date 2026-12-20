@@ -112,6 +112,11 @@ pub enum Call {
         project: ProjectId,
         number: u64,
     },
+    /// What a check of GitHub Actions wrote, by the address of its job. Of a failed one only its failed steps.
+    CheckLog {
+        project: ProjectId,
+        url: String,
+    },
     /// Pushes the branch of the thread's folder and opens a pull request for it.
     OpenPull {
         thread: ThreadId,
@@ -421,6 +426,10 @@ pub enum Reply {
         pulls: Vec<Pull>,
     },
     PullDetail(PullDetail),
+    /// The end of it, where the failure is.
+    CheckLog {
+        log: String,
+    },
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
         #[serde(default)]
@@ -564,6 +573,7 @@ reasons! {
     Unsaved Conflict "not everything in it is saved",
     Open Conflict "a terminal is open there",
     OtherMachine Invalid "the file is on another computer",
+    NoLog Invalid "only checks of GitHub Actions have a log here",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",
     NoTerminal NotFound "this terminal does not exist",
@@ -644,6 +654,10 @@ mod tests {
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
+            Call::CheckLog {
+                project: ProjectId::new(),
+                url: "https://github.com/o/r/actions/runs/1/job/2".into(),
+            },
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },

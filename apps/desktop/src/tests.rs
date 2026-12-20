@@ -1205,7 +1205,7 @@ fn a_long_list_is_walked_to_its_end_and_shows_the_row_the_keyboard_is_on() {
     window.settle();
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused && !it.exiting);
     let list = window.rect("list", |it| it.path.ends_with("/column/full/projects"));
-    // Rows out of sight are not laid out.
+    // Rows out of sight are not built.
     let laid = window
         .rt
         .elements()
@@ -1569,7 +1569,7 @@ fn a_long_shelf_shows_its_newest_first() {
     };
     assert_eq!(rows(&window), 10);
     assert!(window.shows(&(texts().more_threads)(5)));
-    window.click("/settled/rows/more");
+    window.click("/settled/more");
     window.settle();
     assert_eq!(rows(&window), 14);
 }

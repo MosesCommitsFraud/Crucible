@@ -715,7 +715,9 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
             break;
         }
     }
-    assert_eq!(stops, [format!("rune-frame/kit-root/window/sidebar/column/settings/pages/{shown:?}")]);
+    // The path begins differently where the window draws its own frame.
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert!(stops[0].ends_with(&format!("/column/settings/pages/{shown:?}")), "{stops:?}");
 
     // Back in it, the arrows go from page to page, and only Enter shows the one they are on.
     window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });

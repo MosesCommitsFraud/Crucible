@@ -1068,6 +1068,34 @@ pub struct Commit {
     pub credits_agent: bool,
 }
 
+/// The pull request of a branch, as its forge tells it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pull {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub state: PullState,
+    #[serde(default)]
+    pub checks: Checks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+/// How the checks of a pull request's last commit went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checks {
+    pub passed: u32,
+    pub failed: u32,
+    /// Waiting or under way.
+    pub pending: u32,
+}
+
 /// A project that is being cloned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cloning {

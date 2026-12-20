@@ -31,6 +31,7 @@ mod palette;
 mod picker;
 mod preparing;
 mod project;
+mod pull;
 mod reason;
 mod restore;
 mod said;

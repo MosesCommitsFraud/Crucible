@@ -403,6 +403,13 @@ impl Engine {
         Ok(Reply::Outgoing { outgoing })
     }
 
+    /// What the forge says about the branch of the thread's folder.
+    pub async fn pull(&self, thread: ThreadId) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let pull = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { None };
+        Ok(Reply::Pull { pull })
+    }
+
     pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
         let (place, _held) = self.resting(thread).await?;
         let done = crucible_git::commit_all(&place.folder, message).await;

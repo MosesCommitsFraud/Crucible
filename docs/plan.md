@@ -645,6 +645,8 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Alles andere aus 7.3 und 7.4 fehlt noch.
+
 ### 7.5 Nutzung
 
 - Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.

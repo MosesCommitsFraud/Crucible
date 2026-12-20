@@ -155,6 +155,12 @@ texts! {
     discarded: "Änderungen verworfen", "Changes discarded";
     commit: "Committen", "Commit";
     commit_and_push: "Committen und pushen", "Commit and push";
+    pull_request: "Pull Request", "Pull request";
+    pull_open: "offen", "open";
+    pull_draft: "Entwurf", "draft";
+    pull_merged: "gemergt", "merged";
+    pull_closed: "geschlossen", "closed";
+    pull_open_in_browser: "Im Browser öffnen", "Open in the browser";
     commit_message: "Nachricht zum Commit", "Commit message";
     commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
     push: "Pushen", "Push";
@@ -651,6 +657,9 @@ texts! {
     #counts
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
+    checks_failed: ("1 Check fehlgeschlagen", "{n} Checks fehlgeschlagen"), ("1 check failed", "{n} checks failed");
+    checks_pending: ("1 Check läuft", "{n} Checks laufen"), ("1 check running", "{n} checks running");
+    checks_passed: ("1 Check bestanden", "{n} Checks bestanden"), ("1 check passed", "{n} checks passed");
     days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
     more_threads: ("1 weiterer", "{n} weitere anzeigen"), ("1 more", "show {n} more");
     settled_threads: ("1 Thread erledigt", "{n} Threads erledigt"), ("1 thread done", "{n} threads done");

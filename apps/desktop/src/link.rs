@@ -9,7 +9,7 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Failure, Files, Found,
-    Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Reason, Reply,
+    Installed, Kept, KnownProject, Listening, Measured, Outgoing, Program, ProjectId, Pull, Reason, Reply,
     Repository, Said, Section, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
     WorktreeSetup,
 };
@@ -40,6 +40,8 @@ pub enum News {
     ChangesSince(ThreadId, Kept, Option<Changes>),
     /// What of a thread's work has not left its folder yet.
     Outgoing(ThreadId, Option<Outgoing>),
+    /// The pull request of a thread's branch, if there is one the forge knows.
+    Pull(ThreadId, Option<Pull>),
     /// A commit or a push ended, and what is left after it.
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
@@ -121,6 +123,7 @@ enum Wish {
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
     Restore(ThreadId, Kept),
     Outgoing(ThreadId),
+    Pull(ThreadId),
     /// Whether it is also pushed.
     Commit(ThreadId, String, bool),
     Push(ThreadId),
@@ -265,6 +268,10 @@ impl Link {
 
     pub fn outgoing(&self, thread: ThreadId) {
         self.wish(Wish::Outgoing(thread));
+    }
+
+    pub fn pull(&self, thread: ThreadId) {
+        self.wish(Wish::Pull(thread));
     }
 
     pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
@@ -450,6 +457,15 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                         // The changes already say if Git does not answer.
                         if let Ok(found) = leave(&client, Call::Outgoing { thread }).await {
                             report(News::Outgoing(thread, found));
+                        }
+                    });
+                }
+                Some(Wish::Pull(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without an answer it stays as it was.
+                        if let Ok(Reply::Pull { pull }) = client.call(Call::Pull { thread }).await {
+                            report(News::Pull(thread, pull));
                         }
                     });
                 }

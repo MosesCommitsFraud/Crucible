@@ -1,0 +1,82 @@
+//! The pull request of the open thread's branch, beside its title.
+
+use crucible_kit::Look;
+use crucible_proto::{Pull, PullState, ThreadId, Time};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Tx, icon, row, text};
+
+use crate::app::App;
+
+/// How often it is asked again while the thread is open. Each time asks a server.
+pub const AGAIN: Time = 60_000;
+
+impl App {
+    /// Asks the forge, through the daemon, about the open thread's branch.
+    pub fn look_at_pull(&self) {
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.pull(thread);
+        }
+    }
+
+    pub fn pulled(&mut self, thread: ThreadId, pull: Option<Pull>) {
+        if self.open == Some(thread) {
+            self.pull = pull.map(|it| (thread, it));
+        }
+    }
+
+    /// The pull request of the open thread, as it was last seen.
+    pub fn shown_pull(&self) -> Option<&Pull> {
+        self.pull.as_ref().filter(|(thread, _)| self.open == Some(*thread)).map(|(_, it)| it)
+    }
+}
+
+/// Its number and state, and how its checks went. It opens in the browser.
+pub fn chip(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let pull = app.shown_pull()?;
+    let (glyph, color, state) = match pull.state {
+        PullState::Open => (&icons::GIT_PULL_REQUEST, theme.added, texts.pull_open),
+        PullState::Draft => (&icons::GIT_PULL_REQUEST_DRAFT, theme.muted, texts.pull_draft),
+        PullState::Merged => (&icons::GIT_MERGE, theme.accent, texts.pull_merged),
+        PullState::Closed => (&icons::GIT_PULL_REQUEST_CLOSED, theme.removed, texts.pull_closed),
+    };
+    let checks = pull.checks;
+    // The worst says the most, and the label says all of them.
+    let mark = if checks.failed > 0 {
+        Some(icon(&icons::X, 12.0).color(theme.error))
+    } else if checks.pending > 0 {
+        Some(icon(&icons::CIRCLE, 9.0).color(theme.attention))
+    } else if checks.passed > 0 {
+        Some(icon(&icons::CHECK, 12.0).color(theme.added))
+    } else {
+        None
+    };
+    let counted = [
+        (checks.failed, texts.checks_failed),
+        (checks.pending, texts.checks_pending),
+        (checks.passed, texts.checks_passed),
+    ];
+    let counted = counted.into_iter().filter(|(n, _)| *n > 0).map(|(n, say)| say(n as usize));
+    let label = std::iter::once(format!("{} #{}, {state}", texts.pull_request, pull.number)).chain(counted);
+    let label = label.collect::<Vec<_>>().join(", ");
+    let url = pull.url.clone();
+    Some(
+        row()
+            .key("pull")
+            .h(size::ROW)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("link")
+            .label(label)
+            .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
+            .focusable(true)
+            .child(icon(glyph, size::ICON).color(color).a11y_hidden())
+            .child(text(format!("#{}", pull.number)).font(font::SMALL).color(theme.muted).a11y_hidden())
+            .children(mark.map(|it| it.key("checks").a11y_hidden()))
+            .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
+    )
+}

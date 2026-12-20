@@ -500,6 +500,16 @@ pub const SCENES: &[Scene] = &[
         work(app);
         app.info = true;
     }),
+    ("pull-request", |app| {
+        conversation(app, TurnState::Finished);
+        let thread = app.open.expect("a thread is open");
+        let checks = Checks { passed: 3, failed: 1, pending: 0 };
+        let url = "https://github.com/example/crucible/pull/42".into();
+        let pull =
+            Pull { number: 42, title: "Show the pull request".into(), url, state: PullState::Open, checks };
+        app.pull = Some((thread, pull));
+        app.buttons = Some(BUTTONS);
+    }),
     ("changes", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));

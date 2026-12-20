@@ -13,7 +13,7 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Queued,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
     Reason, Repository, Request, RequestId, RequestKind, Skill, Span, Terms, Thread, ThreadId, ThreadState,
     Time, ToolClass, ToolState, TurnId, WorktreeSetup,
 };
@@ -41,6 +41,7 @@ use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
+use crate::pull;
 use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::said::Hits;
@@ -269,6 +270,8 @@ pub struct App {
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
     pub leaving: Option<Leaving>,
+    /// The pull request of a thread's branch, as the forge said last.
+    pub pull: Option<(ThreadId, Pull)>,
     pub storage: Storage,
     pub spending: Spending,
     pub machine: Machine,
@@ -369,6 +372,7 @@ impl App {
             unsaved: None,
             going_back: None,
             leaving: None,
+            pull: None,
             storage: Storage::default(),
             spending: Spending::default(),
             machine: Machine::default(),
@@ -494,6 +498,9 @@ impl App {
         if runs && now / PROGRAMS != self.now / PROGRAMS {
             self.look_at_programs();
         }
+        if now / pull::AGAIN != self.now / pull::AGAIN {
+            self.look_at_pull();
+        }
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -544,6 +551,7 @@ impl App {
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
+            News::Pull(thread, pull) => self.pulled(thread, pull),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
             News::Discarded { thread, paths, since, before } => self.discarded(thread, paths, since, before),
@@ -905,6 +913,7 @@ impl App {
         self.look_at_changes();
         self.look_at_project();
         self.look_at_programs();
+        self.look_at_pull();
         self.read();
     }
 

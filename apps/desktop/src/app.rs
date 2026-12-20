@@ -129,6 +129,8 @@ pub struct Sidebar {
     pub over: Option<Place>,
     /// The row that is dragged now.
     pub dragged: Option<Row>,
+    /// A thread was opened and the list has not gone to it yet.
+    pub reveal: bool,
     pub snoozed: bool,
     pub settled: bool,
     pub archived: bool,
@@ -458,6 +460,7 @@ impl App {
 
     /// Keeps the times right and what was typed safe. Says whether the window has to be drawn again.
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
+        self.reveal(tx);
         let now = (self.clock)();
         let problem = self.problem.is_some();
         match self.memory.as_mut().map(|it| it.pause(now)) {
@@ -870,6 +873,7 @@ impl App {
         }
         self.leave();
         self.open = Some(thread);
+        self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
         if let Some(project) = project {
             self.list.last.insert(project, thread);
@@ -887,6 +891,19 @@ impl App {
         self.look_at_project();
         self.look_at_programs();
         self.read();
+    }
+
+    /// A thread opened from the palette, a notification or the usage may lie out of sight in the list, and its
+    /// project in the rail. Both go to it, just as far as it takes.
+    fn reveal(&mut self, tx: &mut Tx) {
+        if !std::mem::take(&mut self.list.reveal) {
+            return;
+        }
+        let Some(thread) = self.thread() else { return };
+        tx.scroll_into_view_in("column", thread.id.to_string());
+        if let Some(project) = thread.project {
+            tx.scroll_into_view_in("rail", project.to_string());
+        }
     }
 
     pub fn look_at_programs(&self) {

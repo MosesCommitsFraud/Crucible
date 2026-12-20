@@ -604,6 +604,7 @@ impl App {
             News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
             News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
             News::CheckLog(url, log) => self.log_known(&url, log),
+            News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),

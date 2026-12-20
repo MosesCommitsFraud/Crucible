@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
-    Check, CheckState, Checks, Failure, FailureKind, Merging, Pull, PullDetail, PullState, Reason, Remark,
-    Reviewed, Time,
+    Changes, Check, CheckState, Checks, Failure, FailureKind, Merging, Pull, PullDetail, PullState, Reason,
+    Remark, Reviewed, Time,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -79,6 +79,30 @@ async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
         return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
     }
     serde_json::from_slice(&output.stdout).map_err(|error| failed(format!("gh: {error}")))
+}
+
+/// How much of what a pull request changes goes to the window, in bytes.
+const MOST_PATCH: usize = 4_000_000;
+
+/// What a pull request changes, as Git writes it. A very large one ends after a whole file.
+pub async fn diff(folder: &Path, number: u64) -> Result<Changes, Failure> {
+    let output = gh(folder, &["pr", "diff", &number.to_string(), "--color", "never"], "")
+        .await
+        .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+    if !output.status.success() {
+        return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
+    }
+    Ok(bounded(String::from_utf8_lossy(&output.stdout).into_owned(), MOST_PATCH))
+}
+
+fn bounded(patch: String, most: usize) -> Changes {
+    if patch.len() <= most {
+        return Changes { patch, ..Changes::default() };
+    }
+    // Where the last file begins that starts within the bound.
+    let starts = patch.match_indices("\ndiff --git ").map(|(at, _)| at + 1);
+    let end = starts.take_while(|it| *it <= most).last().unwrap_or(0);
+    Changes { patch: patch[..end].to_owned(), cut: true, ..Changes::default() }
 }
 
 /// How many lines of a log go to the window, the last ones.
@@ -415,6 +439,15 @@ mod tests {
         assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
         let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
         assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn a_large_diff_ends_after_a_whole_file() {
+        let patch = "diff --git a/a b/a\n+1\ndiff --git a/b b/b\n+22222\n".to_owned();
+        assert_eq!(bounded(patch.clone(), 1000), Changes { patch: patch.clone(), ..Changes::default() });
+        let cut = bounded(patch, 30);
+        assert!(cut.cut);
+        assert_eq!(cut.patch, "diff --git a/a b/a\n+1\n");
     }
 
     #[test]

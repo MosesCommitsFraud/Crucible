@@ -341,6 +341,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::PullDiff { project, number } => {
+                let engine = engine.clone();
+                let look = async move { engine.pull_diff(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::CheckLog { project, url } => {
                 let engine = engine.clone();
                 let look = async move { engine.check_log(project, url).await };

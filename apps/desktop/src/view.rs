@@ -49,6 +49,7 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     discard: App::discard,
     open_file: App::open_file,
     send: App::send_comments,
+    thread: true,
 };
 
 /// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above
@@ -276,6 +277,9 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
             .children(find_bar(&app.chat, look, CHAT))
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
+    }
+    if let Some(page) = crate::pulls::page(app, look, layer) {
+        return page;
     }
     project::page(app, look, dock)
 }

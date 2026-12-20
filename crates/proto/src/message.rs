@@ -112,6 +112,11 @@ pub enum Call {
         project: ProjectId,
         number: u64,
     },
+    /// What a pull request changes. Answered with [`Reply::Changes`].
+    PullDiff {
+        project: ProjectId,
+        number: u64,
+    },
     /// What a check of GitHub Actions wrote, by the address of its job. Of a failed one only its failed steps.
     CheckLog {
         project: ProjectId,
@@ -654,6 +659,7 @@ mod tests {
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
+            Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::CheckLog {
                 project: ProjectId::new(),
                 url: "https://github.com/o/r/actions/runs/1/job/2".into(),

@@ -793,12 +793,14 @@ fn a_low_window_keeps_what_a_popup_holds_inside_it() {
         ("sign-in", "sign-in-dialog-dialog", &["/screen-place"]),
     ];
     let (wide, high) = crate::settings::SMALLEST;
-    // Where Windows and Linux have the three buttons of the window. They lie above everything.
-    let buttons = wide - 3.0 * 46.0;
     for (name, content, parts) in cases {
         let mut window = Window::sized((wide, high), |app| *app = scene(name));
         window.settle();
         let [left, top, width, height] = window.rect("the popup", |it| it.path.ends_with(content));
+        // Where the window draws its own buttons, they lie above everything. A scene may imitate them.
+        let own = window.rt.elements().into_iter().find(|it| it.path.ends_with("rune-caption"));
+        let buttons =
+            own.map(|it| it.rect[0]).or(window.rt.state.buttons.map(|it| wide - it)).unwrap_or(wide);
         assert!(top >= 0.0 && top + height <= high, "{name}: {top} {height}");
         assert!(top >= size::HEADER - 0.5 || left + width <= buttons, "{name}: {left} {top} {width}");
         for part in parts {

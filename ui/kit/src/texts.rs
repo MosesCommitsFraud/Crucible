@@ -273,6 +273,10 @@ texts! {
     show_whole: "Ganz anzeigen", "Show all";
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy the answer";
+    copy_thread: "Verlauf kopieren", "Copy the conversation";
+    mark_unread: "Als ungelesen markieren", "Mark as unread";
+    once_done: "Erst wenn der Agent fertig ist", "Once the agent is done";
+    you_said: "Du", "You";
     running: "Führt aus", "Running";
     task: "Subagent", "Subagent";
     todo: "Aufgabenliste", "To-do list";

@@ -10,13 +10,18 @@ use crate::app::{App, Notice};
 use crate::branch;
 
 impl App {
-    /// Only between two places in one repository, and not while the agent works.
+    /// Not while the agent works.
     pub fn can_move_thread(&self, thread: ThreadId) -> bool {
+        self.has_other_place(thread) && self.state.active_turn(thread).is_none()
+    }
+
+    /// Only between two places in one repository.
+    pub fn has_other_place(&self, thread: ThreadId) -> bool {
         let Some(it) = self.state.threads.get(&thread) else { return false };
         let project = it.project.and_then(|it| self.state.projects.get(&it));
         // What is not known yet, the daemon finds out.
         let lacks_git = |id| self.repositories.get(id).is_some_and(Option::is_none);
-        project.is_some_and(|it| it.trusted && !lacks_git(&it.id)) && self.state.active_turn(thread).is_none()
+        project.is_some_and(|it| it.trusted && !lacks_git(&it.id))
     }
 
     pub fn ask_to_move(&mut self, thread: ThreadId) {

@@ -91,6 +91,7 @@ impl Entry {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     CopyAnswer,
+    CopyThread,
     Rename,
     Model,
     Effort,
@@ -121,7 +122,7 @@ impl App {
         }
     }
 
-    fn palette_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+    fn palette_key(&mut self, key: &KeyEvent, texts: &Texts, tx: &mut Tx) -> bool {
         let Some(palette) = &self.palette else { return false };
         let (line, last) = (palette.at(), entries(self, palette).len().saturating_sub(1));
         match key.key {
@@ -134,7 +135,7 @@ impl App {
                 }
                 tx.scroll_into_view(line_key(line));
             }
-            Key::Enter => self.follow(line, tx),
+            Key::Enter => self.follow(line, texts, tx),
             Key::Tab => self.limit_palette(palette.tab.beside(key.mods.shift)),
             _ => return false,
         }
@@ -148,7 +149,7 @@ impl App {
         }
     }
 
-    fn follow(&mut self, line: usize, tx: &mut Tx) {
+    fn follow(&mut self, line: usize, texts: &Texts, tx: &mut Tx) {
         let Some(palette) = self.palette.take() else { return };
         let Some(entry) = entries(self, &palette).get(line).copied() else {
             self.palette = Some(palette);
@@ -163,6 +164,7 @@ impl App {
                     tx.copy(answer);
                 }
             }
+            (Entry::Action(Action::CopyThread), _) => self.copy_thread(texts, tx),
             (Entry::Action(Action::Model), _) => self.pick(tx),
             (Entry::Action(Action::Effort), _) => self.efforts.open(),
             (Entry::Action(Action::Rename), Some(thread)) => self.rename_in_sidebar(thread, tx),
@@ -227,6 +229,9 @@ fn actions(app: &App) -> Vec<Action> {
         if app.chat.answer().is_some() {
             actions.push(Action::CopyAnswer);
         }
+        if !app.chat.items().is_empty() {
+            actions.push(Action::CopyThread);
+        }
         actions.push(Action::Rename);
         // A working thread can only be stopped, not put away.
         if app.state.active_turn(thread.id).is_some() {
@@ -271,6 +276,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
+        Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
         Action::Rename => (&icons::PENCIL, texts.rename),
         Action::Model => (&icons::ROBOT, texts.slash_model_detail),
         Action::Effort => (&icons::BRAIN, texts.change_effort),
@@ -335,7 +341,7 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
             Some(palette) => &mut palette.search,
             None => &mut app.list.search,
         })
-        .on_key_preview(App::palette_key)
+        .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| app.palette_key(key, texts, tx))
         .build(&theme.kit)
         .key(SEARCH);
     let search = row()
@@ -378,7 +384,7 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
             lines.push(title(entry.tab().name(texts), look).key(format!("{:?}", entry.tab())));
         }
         lines.extend(self::line(app, *entry, palette.at() == line, look).map(|it| {
-            it.key(line_key(line)).on_press(move |app: &mut App, tx: &mut Tx| app.follow(line, tx))
+            it.key(line_key(line)).on_press(move |app: &mut App, tx: &mut Tx| app.follow(line, texts, tx))
         }));
     }
     if entries.is_empty() {

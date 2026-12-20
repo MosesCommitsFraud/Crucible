@@ -159,8 +159,20 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
         .item(MenuItem::new(texts.rename).key("rename").on_select_tx(move |app: &mut App, tx| {
             app.list.menu = None;
             app.rename_in_sidebar(id, tx);
-        }))
-        .separator();
+        }));
+    if app.can_mark_unread(id) {
+        menu = menu.item(item(texts.mark_unread, "unread", App::mark_unread));
+    }
+    // Others would have to be loaded first.
+    if app.open == Some(id) && !app.chat.items().is_empty() {
+        menu = menu.item(MenuItem::new(texts.copy_thread).key("copy-thread").on_select_tx(
+            move |app: &mut App, tx| {
+                app.list.menu = None;
+                app.copy_thread(texts, tx);
+            },
+        ));
+    }
+    menu = menu.separator();
     menu = match shelf(app, thread) {
         Shelf::Active => menu
             .item(item(texts.snooze_hour, "hour", |app, id| app.snooze(id, Some(HOUR))))

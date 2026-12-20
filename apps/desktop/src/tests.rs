@@ -2932,6 +2932,53 @@ fn a_slash_offers_commands() {
 }
 
 #[test]
+fn what_has_to_wait_for_the_agent_is_shown_but_does_nothing() {
+    let mut window = Window::new(|app| *app = scene("working"));
+    window.click("/line/text/input");
+    window.press(Key::Text("/worktree".into()));
+    window.settle();
+    assert!(window.shows(texts().once_done));
+    window.press(Key::Enter);
+    assert!(window.rt.state.moving.is_none());
+    assert_eq!(window.rt.state.draft().text, "/worktree");
+}
+
+#[test]
+fn a_thread_is_marked_as_unread_and_copied() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let clipboard = rune::clipboard::memory();
+        window.rt.use_clipboard(&clipboard);
+        window.send("say Hello");
+        window.until(|app| {
+            app.open.and_then(|it| app.state.turns.get(&it)).is_some_and(|it| !it.state.is_active())
+        });
+        let id = window.rt.state.open.unwrap();
+        let more = format!("/{id}/text/top/state/actions/more");
+        window.settle();
+        window.click(&more);
+        window.settle();
+        window.click("/copy-thread");
+        let copied = clipboard.text().unwrap();
+        assert!(copied.starts_with(&format!("**{}**\n\nsay Hello\n\n**", texts().you_said)), "{copied:?}");
+        assert!(copied.ends_with("Hello"));
+
+        // The open one is read as long as it is open.
+        window.until(|app| !app.state.threads[&id].unread);
+        assert!(!window.rt.state.can_mark_unread(id));
+        window.new_thread();
+        window.click(&more);
+        window.settle();
+        window.click("/unread");
+        window.until(|app| app.state.threads[&id].unread);
+        window.settle();
+        window.click(&format!("/{id}"));
+        window.until(|app| !app.state.threads[&id].unread);
+    });
+}
+
+#[test]
 fn a_skill_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("slash"));
     let written = |window: &Window| window.rt.state.draft().text.clone();

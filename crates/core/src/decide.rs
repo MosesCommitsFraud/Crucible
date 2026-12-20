@@ -409,6 +409,7 @@ impl State {
                 Ok(decision)
             }
             Command::MarkRead { thread } => self.change(thread, |it| it.unread = false),
+            Command::MarkUnread { thread } => self.change(thread, |it| it.unread = true),
         }
     }
 

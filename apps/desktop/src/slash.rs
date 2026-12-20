@@ -126,14 +126,19 @@ impl App {
             Offer::Model => self.account().is_some_and(|it| !it.models.is_empty()),
             Offer::Effort => self.account().is_some_and(|it| !it.capabilities.efforts.is_empty()),
             Offer::Mode => self.account().is_some(),
-            Offer::Worktree => self.open.is_some_and(|it| self.can_move_thread(it)),
+            Offer::Worktree => self.open.is_some_and(|it| self.has_other_place(it)),
             Offer::Skill(index) => index < self.known_skills().len(),
             // Without a session there is nothing to shorten.
             Offer::Compact => {
-                let rests = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
-                rests && self.thread().is_some_and(|it| it.native.is_some()) && self.untrusted().is_none()
+                self.thread().is_some_and(|it| it.native.is_some()) && self.untrusted().is_none()
             }
         }
+    }
+
+    /// Whether this only works once the agent is done. It is shown nevertheless, so that nobody looks for it.
+    fn waits(&self, offer: Offer) -> bool {
+        matches!(offer, Offer::Worktree | Offer::Compact)
+            && self.open.is_some_and(|it| self.state.active_turn(it).is_some())
     }
 
     fn slash_line(&self) -> usize {
@@ -162,6 +167,9 @@ impl App {
     }
 
     fn take_offer(&mut self, offer: Offer, tx: &mut Tx) {
+        if self.waits(offer) {
+            return;
+        }
         // The words that go with a skill are still to come.
         let text = match offer {
             Offer::Skill(index) => {
@@ -199,7 +207,8 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
     let pointed = app.slash_line().min(offers.len() - 1);
     let height = size::ROW * (offers.len() as f32).min(LINES);
     let lines = offers.into_iter().enumerate().map(|(index, offer)| {
-        let name = offer.name(app, texts);
+        let (name, waits) = (offer.name(app, texts), app.waits(offer));
+        let detail = if waits { texts.once_done.to_owned() } else { offer.detail(app, texts) };
         let line = row()
             .key(line_key(index))
             .w_full()
@@ -213,17 +222,17 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .role("option")
             .label(name.clone())
             .a11y_selected(index == pointed)
+            .aria_disabled(waits)
             .child(icon(offer.sign(), size::ICON).key("sign").color(theme.muted).a11y_hidden())
-            .child(text(name).key("name").font(font::UI).color(theme.text).truncate())
-            .child(spacer())
             .child(
-                text(offer.detail(app, texts))
-                    .key("detail")
-                    .font(font::SMALL)
-                    .color(theme.muted)
-                    .truncate()
-                    .shrink(),
+                text(name)
+                    .key("name")
+                    .font(font::UI)
+                    .color(if waits { theme.muted } else { theme.text })
+                    .truncate(),
             )
+            .child(spacer())
+            .child(text(detail).key("detail").font(font::SMALL).color(theme.muted).truncate().shrink())
             .on_press(move |app: &mut App, tx: &mut Tx| app.take_offer(offer, tx));
         if index == pointed { line.fill(theme.pointed) } else { line }
     });

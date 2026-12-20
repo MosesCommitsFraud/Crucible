@@ -251,11 +251,10 @@ pub fn attached(app: &App, look: &Look) -> Option<El> {
         let label = format!("{}: {}", look.texts.remove, it.name);
         let remove = icon_button(look, &icons::X, &label)
             .key("remove")
-            .size(22.0, 22.0)
+            .size(size::TARGET, size::TARGET)
             .on_press(move |app: &mut App| app.detach(&path));
         row()
             .key(index.to_string())
-            .gap(2.0)
             .center_y()
             .child(
                 if it.image { opened(shown(app, look, it, SMALL), it) } else { shown(app, look, it, SMALL) }

@@ -151,7 +151,9 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .label_with(|_, _| said)
         .gap(7.0)
         .on_toggle(|app: &mut App| app.apart = !app.apart)
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
     let apart = row()
         .key("apart")
         .h(size::ROW)

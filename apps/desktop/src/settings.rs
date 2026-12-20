@@ -689,7 +689,9 @@ pub fn setting(
             .label(name)
             .hide_label()
             .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
-            .build(&look.theme.kit);
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
         return line(look, name, detail).key(key.to_owned()).children(reset).child(switch);
     }
     let control = SegmentedControl::new(choices, chosen)

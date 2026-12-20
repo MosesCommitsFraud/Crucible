@@ -234,7 +234,7 @@ fn place(app: &App, look: &Look) -> El {
         let id = it.id;
         row()
             .key("move")
-            .size(20.0, 20.0)
+            .size(size::TARGET, size::TARGET)
             .center()
             .radius(4.0)
             .hover(theme.raised)
@@ -246,7 +246,7 @@ fn place(app: &App, look: &Look) -> El {
             .child(icon(&icons::ARROWS_EXCHANGE, 14.0).color(theme.muted).a11y_hidden())
             .on_press(move |app: &mut App| app.ask_to_move(id))
     });
-    let folder = folder.child(spacer()).children(away);
+    let folder = folder.pr(6.0).child(spacer()).children(away);
     let changes = app.review.totals().map(|(added, removed)| {
         line(&icons::FILE_TEXT, if added + removed == 0 { texts.no_changes } else { texts.changes })
             .key("changes")
@@ -370,7 +370,7 @@ fn going_on(
     let theme = &look.theme;
     let stop = row()
         .key("stop")
-        .size(20.0, 20.0)
+        .size(size::TARGET, size::TARGET)
         .center()
         .radius(4.0)
         .hover(theme.raised)
@@ -385,7 +385,7 @@ fn going_on(
         let port = *port;
         row()
             .key(format!("port-{port}"))
-            .h(20.0)
+            .h(size::TARGET)
             .px(4.0)
             .center_y()
             .radius(4.0)
@@ -402,7 +402,8 @@ fn going_on(
         .key(key.to_owned())
         .w_full()
         .h(size::STEP)
-        .px(8.0)
+        .pl(8.0)
+        .pr(6.0)
         .gap(8.0)
         .center_y()
         .role("listitem")

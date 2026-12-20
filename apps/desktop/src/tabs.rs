@@ -87,7 +87,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let mark = if shared { &icons::FOLDER } else { &icons::TERMINAL_2 };
         let close = row()
             .key("close")
-            .size(18.0, 18.0)
+            .size(size::TARGET, size::TARGET)
             .center()
             .radius(4.0)
             .hover_fill(theme.line)
@@ -100,7 +100,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .on_press(move |app: &mut App| app.close_terminal(id));
         let tab = tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id));
         let tab = if shared { tab.help(texts.project_terminal) } else { tab };
-        tab.pr(5.0)
+        tab.pr(2.0)
             .on_press(move |app: &mut App, tx: &mut Tx| app.show_tab(Tab::Terminal(id), tx))
             .child(icon(mark, 14.0).color(theme.muted).a11y_hidden())
             .child(text(name).font(font::UI).color(theme.text).truncate().max_w(160.0))

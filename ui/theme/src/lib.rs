@@ -69,6 +69,9 @@ pub mod size {
     /// and here that of the effort too.
     pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
+    /// The least that anything to press measures, after WCAG 2.2 (2.5.8). A line of code is lower, and what stands
+    /// in one is as high as the line.
+    pub const TARGET: f32 = 24.0;
     /// How round the corners of a project's icon are, by its side.
     pub const EMBLEM_ROUND: f32 = 0.26;
     pub const RAIL_ICON: f32 = 18.0;
@@ -153,6 +156,9 @@ pub struct Theme {
     pub raised: Color,
     /// The line of a menu or of a list on the field that the keyboard or the pointer is on.
     pub pointed: Color,
+    /// Second writing on the pointed ground: the detail of a line the keyboard or the pointer is on, and what
+    /// stands on a key.
+    pub on_pointed: Color,
     /// Groups of rows, and what opens inside the conversation.
     pub panel: Color,
     /// Where something is written.
@@ -320,6 +326,7 @@ impl Theme {
         kit.elevation.md = relief.above(8.0, line);
         kit.elevation.overlay = relief.above(22.0, line);
 
+        let pointed = on_card(if dark { 0.17 } else { 0.07 });
         let syntax = code.syntax(&kit, p);
         let diff = code.diff(&kit, p.card, line, surface).code_font(code_font);
         Self {
@@ -343,7 +350,8 @@ impl Theme {
             line,
             code: surface,
             raised: on_card(if dark { 0.09 } else { 0.06 }),
-            pointed: on_card(if dark { 0.17 } else { 0.07 }),
+            pointed,
+            on_pointed: rune_kit::legible_on_all(p.muted.color(), &[pointed], floor),
             panel: on_card(if dark { 0.045 } else { 0.025 }),
             field: on_card(if dark { FIELD.0 } else { FIELD.1 }),
             primary: p.primary.color(),
@@ -422,6 +430,27 @@ mod tests {
                 for on in faint_grounds(&theme.kit, theme.code) {
                     let reads = ratio(theme.kit.c.text_faint, on);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn second_writing_can_be_read_on_the_line_that_is_pointed_at() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for named in Named::ALL {
+            for dark in [true, false] {
+                let colors = named.colors(dark);
+                let plain = Theme::new(colors, dark, false, false);
+                let clear = Theme::clearer(colors, dark, false, false);
+                for (theme, least) in [(plain, LEGIBLE), (clear, CLEAR)] {
+                    let reads = ratio(theme.on_pointed, theme.pointed);
+                    assert!(reads >= least, "{named:?} dark: {dark}, {reads}");
+                    // It stays second writing: never stronger than the text itself.
+                    assert!(reads <= ratio(theme.text, theme.pointed), "{named:?} dark: {dark}");
                 }
             }
         }

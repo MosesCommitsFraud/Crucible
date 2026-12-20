@@ -434,24 +434,25 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
             (sign(glyph), name, None)
         }
     };
-    let line = row()
-        .w_full()
-        .h(size::ROW)
-        .px(8.0)
-        .gap(10.0)
-        .center_y()
-        .radius(6.0)
-        .hover(theme.pointed)
-        .cursor(rune::Cursor::Pointer)
-        .role("option")
-        .label(name)
-        .a11y_selected(pointed)
-        .child(sign)
-        .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).truncate().shrink())
-        .child(spacer())
-        .children(
-            detail.map(|it| text(it).key("detail").font(font::SMALL).color(theme.muted).truncate().shrink()),
-        )
-        .children(keys.map(|it| keycaps(look, &it).key("keys")));
+    let line =
+        row()
+            .w_full()
+            .h(size::ROW)
+            .px(8.0)
+            .gap(10.0)
+            .center_y()
+            .radius(6.0)
+            .hover(theme.pointed)
+            .cursor(rune::Cursor::Pointer)
+            .role("option")
+            .label(name)
+            .a11y_selected(pointed)
+            .child(sign)
+            .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).truncate().shrink())
+            .child(spacer())
+            .children(detail.map(|it| {
+                text(it).key("detail").font(font::SMALL).color(theme.on_pointed).truncate().shrink()
+            }))
+            .children(keys.map(|it| keycaps(look, &it).key("keys")));
     Some(if pointed { line.fill(theme.pointed) } else { line })
 }

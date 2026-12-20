@@ -184,7 +184,7 @@ pub fn meter(look: &Look, full: f32, color: Color) -> El {
 pub fn keycaps(look: &Look, keys: &[String]) -> El {
     let theme = &look.theme;
     let caps = keys.iter().enumerate().map(|(at, name)| {
-        let name = text(name.clone()).font(font::SMALL).color(theme.muted);
+        let name = text(name.clone()).font(font::SMALL).color(theme.on_pointed);
         row()
             .key(at.to_string())
             .h(20.0)

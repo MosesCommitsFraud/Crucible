@@ -388,7 +388,9 @@ fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
                     app.hidden.insert(of.clone());
                 }
             })
-            .build(&look.theme.kit);
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
         line(look, &model.name, None).key(format!("model-{}-{}", account.id, model.id)).child(switch)
     });
     list.collect()

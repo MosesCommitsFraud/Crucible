@@ -261,21 +261,6 @@ impl Page {
         }
     }
 
-    /// Of its sign, so that it is found without reading.
-    fn hue(self) -> f32 {
-        match self {
-            Self::Appearance => 300.0,
-            Self::Agents => 50.0,
-            Self::SourceControl => 15.0,
-            Self::Environments => 205.0,
-            Self::Usage => 265.0,
-            Self::Projects => 235.0,
-            Self::Notices => 25.0,
-            Self::Shortcuts => 185.0,
-            Self::Storage => 150.0,
-        }
-    }
-
     fn sign(self) -> &'static Icon {
         match self {
             Self::Appearance => &icons::PALETTE,
@@ -324,7 +309,9 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let fixed = [
         (Page::Appearance, "looks/rows/brightness", texts.brightness),
         (Page::Appearance, "looks/rows/theme", texts.theme),
-        (Page::Appearance, "text/rows/language", texts.language),
+        (Page::Appearance, "speech/rows/language", texts.any_language),
+        (Page::Appearance, "speech/rows/language", texts.german),
+        (Page::Appearance, "speech/rows/language", texts.english),
         (Page::Appearance, "text/rows/size", texts.size),
         (Page::Appearance, "text/rows/chat-width", texts.chat_width),
         (Page::Appearance, "text/rows/ligatures", texts.ligatures),
@@ -403,9 +390,7 @@ impl App {
 pub fn navigation(app: &App, page: Page, look: &Look) -> El {
     let texts = look.texts;
     let back = crate::sidebar::line(&icons::ARROW_LEFT, look.texts.back, false, look);
-    let signed = |it: Page, name: &str, chosen| {
-        crate::sidebar::signed(it.sign(), look.theme.hue(it.hue()), name, chosen, look)
-    };
+    let signed = |it: Page, name: &str, chosen| crate::sidebar::line(it.sign(), name, chosen, look);
     let searching = !app.page_search.text.trim().is_empty();
     let pages = Kind::ALL.into_iter().filter(|_| !searching).flat_map(|kind| {
         let heading = row()
@@ -457,8 +442,7 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
         .pl(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .fill(look.theme.frame_hover);
-    let field = crucible_kit::sunken(look, field)
+        .fill(look.theme.frame_hover)
         .child(icon(&icons::SEARCH, 14.0).color(look.theme.frame_muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(text));
     // One stop for Tab, at the page that is shown. The arrows go on from there.
@@ -490,26 +474,16 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         Page::Shortcuts => shortcuts::page(app, look),
         Page::Storage => storage::page(app, look, layer),
     };
-    let title = text(name).key("name").font(font::UI_MEDIUM).color(look.theme.text);
+    let title = text(name).key("name").font(font::TITLE).color(look.theme.text).px(2.0).pb(16.0);
     // A list with details beside it needs more room than a column of lines.
     let width = if page == Page::Agents { WIDE } else { WIDTH };
-    let content = col().key("content").w_full().max_w(width).shrink().children(rows);
+    let content = col().key("content").w_full().max_w(width).shrink().child(title).children(rows);
     col()
         .key("settings")
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(
-            row()
-                .key("bar")
-                .w_full()
-                .h(size::HEADER)
-                .px(24.0)
-                .justify_center()
-                .center_y()
-                .window_drag()
-                .child(row().key("place").w_full().max_w(width).px(14.0).child(title)),
-        )
+        .child(row().key("bar").w_full().h(size::HEADER).window_drag())
         .child(
             col()
                 .key("page")
@@ -525,6 +499,21 @@ fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El>
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
     let sizes = SIZES.map(|it| format!("{it} %"));
     vec![
+        // It comes first, so that whoever cannot read this finds it.
+        group(
+            look,
+            "speech",
+            None,
+            vec![setting(
+                look,
+                "language",
+                texts.any_language,
+                None,
+                &[texts.like_system, texts.german, texts.english],
+                (Some(now.language as usize), Some(0)),
+                |app, choice, _| app.settings.language = LANGUAGES[choice.min(2)],
+            )],
+        ),
         group(
             look,
             "looks",
@@ -551,15 +540,6 @@ fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El>
             "text",
             Some(texts.writing_and_size),
             vec![
-                setting(
-                    look,
-                    "language",
-                    texts.language,
-                    None,
-                    &[texts.like_system, texts.german, texts.english],
-                    (Some(now.language as usize), Some(0)),
-                    |app, choice, _| app.settings.language = LANGUAGES[choice.min(2)],
-                ),
                 setting(
                     look,
                     "size",
@@ -667,7 +647,7 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
         parts.push(it);
     }
     let title =
-        title.map(|it| text(it.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).px(14.0));
+        title.map(|it| text(it.to_owned()).key("title").font(font::SECTION).color(theme.text).px(2.0));
     col().key(key.to_owned()).w_full().pb(24.0).gap(8.0).children(title).child(panel(look, parts).key("rows"))
 }
 

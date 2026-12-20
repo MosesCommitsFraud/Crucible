@@ -98,6 +98,8 @@ pub mod font {
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(18.0);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);
+    /// What a group of settings is about.
+    pub const SECTION: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     /// What a list is about, at its top.
     pub const TITLE_SMALL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
@@ -379,6 +381,14 @@ impl Theme {
         // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
         // holds that to less than text needs. They are read like any other text.
         kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), floor);
+        // A switch is as flat as every other control.
+        kit.metrics.switch_look = Some(rune_kit::SwitchLook {
+            sheen: false,
+            knob_depth: false,
+            track_border: 0.0,
+            track_border_off: Color::TRANSPARENT,
+            track_border_on: Color::TRANSPARENT,
+        });
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();

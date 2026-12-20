@@ -46,7 +46,8 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // Only macOS draws its material behind a single part of the window so far.
-    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency() && app.buttons.is_none();
+    let imitated = app.buttons.is_some() || app.lights.is_some();
+    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency() && !imitated;
     cx.zoom(app.settings.zoom());
     cx.titlebar_height(size::HEADER * app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
@@ -54,7 +55,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();
-    let (lights, buttons) = app.buttons.map_or((taken.leading, taken.trailing), |it| (0.0, it));
+    let (lights, buttons) = match (app.lights, app.buttons) {
+        (Some(it), _) => (it, 0.0),
+        (None, Some(it)) => (0.0, it),
+        (None, None) => (taken.leading, taken.trailing),
+    };
     let mut layer = Vec::new();
     let room = cx.window_size().0 - sidebar::width(app) - 1.0;
     let column = info::fits(app, room);
@@ -108,6 +113,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .child(card);
     #[cfg(debug_assertions)]
     layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
+    #[cfg(debug_assertions)]
+    layer.extend(app.lights.map(|_| crate::demo::lights(&look)));
     let window = if glass { window.system_material(SystemMaterial::Sidebar) } else { window };
     rune_kit::root(window, layer)
 }

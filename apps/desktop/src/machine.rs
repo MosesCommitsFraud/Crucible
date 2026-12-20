@@ -106,7 +106,7 @@ pub fn source_control(app: &App, look: &Look) -> Vec<El> {
 }
 
 /// What the system calls itself.
-fn system() -> &'static str {
+pub fn system() -> &'static str {
     match std::env::consts::OS {
         "windows" => "Windows",
         "macos" => "macOS",

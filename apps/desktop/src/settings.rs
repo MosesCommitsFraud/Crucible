@@ -10,6 +10,7 @@ use rune::{
 use rune_kit::{SegmentedControl, Switch, TextInput};
 use serde::{Deserialize, Serialize};
 
+use crate::about;
 use crate::agents;
 use crate::app::App;
 use crate::machine;
@@ -194,6 +195,7 @@ pub enum Page {
     Appearance,
     Notices,
     Shortcuts,
+    About,
     Agents,
     Usage,
     Projects,
@@ -226,10 +228,11 @@ impl Kind {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Appearance,
         Self::Notices,
         Self::Shortcuts,
+        Self::About,
         Self::Agents,
         Self::Usage,
         Self::Projects,
@@ -240,7 +243,7 @@ impl Page {
 
     fn kind(self) -> Kind {
         match self {
-            Self::Appearance | Self::Notices | Self::Shortcuts => Kind::General,
+            Self::Appearance | Self::Notices | Self::Shortcuts | Self::About => Kind::General,
             Self::Agents | Self::Usage => Kind::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Kind::Code,
             Self::Environments => Kind::Connections,
@@ -258,6 +261,7 @@ impl Page {
             Self::Notices => texts.notices,
             Self::Shortcuts => texts.shortcuts,
             Self::Storage => texts.storage,
+            Self::About => texts.about_crucible,
         }
     }
 
@@ -272,6 +276,7 @@ impl Page {
             Self::Notices => &icons::BELL,
             Self::Shortcuts => &icons::KEYBOARD,
             Self::Storage => &icons::DATABASE,
+            Self::About => &icons::INFO_CIRCLE,
         }
     }
 }
@@ -331,6 +336,9 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "hosting", texts.issues_and_pulls),
         (Page::Environments, "here", texts.this_machine),
         (Page::Environments, "others", texts.other_machines),
+        (Page::About, "head/which/version", texts.version),
+        (Page::About, "about/rows/license", texts.license),
+        (Page::About, "notices", texts.work_of_others),
     ];
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
@@ -473,11 +481,14 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),
         Page::Storage => storage::page(app, look, layer),
+        Page::About => about::page(app, look),
     };
-    let title = text(name).key("name").font(font::TITLE).color(look.theme.text).px(2.0).pb(16.0);
+    // The program says its name itself.
+    let title = (page != Page::About)
+        .then(|| text(name).key("name").font(font::TITLE).color(look.theme.text).px(2.0).pb(16.0));
     // A list with details beside it needs more room than a column of lines.
     let width = if page == Page::Agents { WIDE } else { WIDTH };
-    let content = col().key("content").w_full().max_w(width).shrink().child(title).children(rows);
+    let content = col().key("content").w_full().max_w(width).shrink().children(title).children(rows);
     col()
         .key("settings")
         .w_full()

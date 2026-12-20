@@ -593,7 +593,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Eine schmale Leiste mit den Projekten, daneben die Threads des gewählten. Projekte und Threads per Ziehen sortierbar. Ein Projekt ohne eigenes Icon bekommt eine Kachel mit zwei Zeichen seines Namens.
 - Zustände auf einen Blick: arbeitet, wartet auf dich, fertig und ungelesen, Fehler.
 - Anheften, zurückstellen bis Zeitpunkt, erledigen, archivieren, alles rückgängig machbar.
-- **Erledigen** setzt den Thread auf inaktiv. Er bleibt lesbar und durchsuchbar. Leere Terminals können geschlossen werden. Eine neue Nachricht aktiviert den Thread wieder. Das Wiederöffnen stellt bereits bereinigte Build-Daten nicht wieder her.
+- **Erledigen** setzt den Thread auf inaktiv und führt zum nächsten der Liste. Danach lässt es sich mit einem Klick zurücknehmen. Er bleibt lesbar und durchsuchbar. Leere Terminals können geschlossen werden. Eine neue Nachricht aktiviert den Thread wieder. Das Wiederöffnen stellt bereits bereinigte Build-Daten nicht wieder her.
   - Von Hand mit einem Klick, auch für mehrere auf einmal.
   - Von selbst nach 7 Tagen ohne Aktivität oder wenn der PR gemergt oder geschlossen ist. Beides einstellbar, pro Thread abschaltbar.
   - Nie von selbst, solange etwas läuft, eine Frage oder Freigabe offen ist oder der Thread angeheftet oder zurückgestellt ist.

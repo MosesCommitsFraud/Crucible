@@ -25,6 +25,8 @@ mod menu;
 const SEARCH: &str = "sidebar-search";
 /// Where the threads of a project start, next to its icon.
 const NESTED: f32 = 34.0;
+/// How many threads that were put away are shown at first.
+const SHELF: usize = 10;
 
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let column = app.spread().then(|| {
@@ -306,8 +308,29 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             Shelf::Archived => app.list.archived = !app.list.archived,
             _ => app.list.settled = !app.list.settled,
         });
-        let threads = threads.into_iter().filter(|_| open).map(|it| thread(app, it, true, look));
-        list.push(section(key, threads, Some(heading)));
+        // A long one shows its newest, the rest on demand.
+        let hidden = threads.len().saturating_sub(SHELF);
+        let cut = open && hidden > 1 && app.list.whole != Some(shelf);
+        let shown = if cut { SHELF } else { threads.len() };
+        let more = cut.then(|| {
+            let label = (texts.more_threads)(hidden);
+            row()
+                .key("more")
+                .w_full()
+                .h(size::ROW)
+                .px(10.0)
+                .center_y()
+                .radius(size::CONTROL_RADIUS)
+                .hover(look.theme.frame_hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .child(text(label).font(font::SMALL).color(look.theme.frame_muted))
+                .on_press(move |app: &mut App| app.list.whole = Some(shelf))
+        });
+        let threads = threads.into_iter().filter(|_| open).take(shown).map(|it| thread(app, it, true, look));
+        list.push(section(key, threads.chain(more), Some(heading)));
     }
     list
 }
@@ -836,8 +859,14 @@ fn rename(app: &App, id: ThreadId, title: &TextEdit, look: &Look) -> El {
 
 fn notice(notice: &Notice, look: &Look) -> El {
     let texts = look.texts;
+    let counted;
     let (said, undo) = match notice {
         Notice::Archived(..) => (texts.archived, true),
+        Notice::Settled(threads, _) if threads.len() > 1 => {
+            counted = (texts.settled_threads)(threads.len());
+            (counted.as_str(), true)
+        }
+        Notice::Settled(..) => (texts.settled, true),
         Notice::WorktreeRemoved => (texts.worktree_removed, false),
         Notice::Moved => (texts.moved, false),
         Notice::Restored(..) => (texts.restored, true),
@@ -866,7 +895,7 @@ fn notice(notice: &Notice, look: &Look) -> El {
         .pl(10.0)
         .center_y()
         .live_region(rune::LiveRegion::Polite)
-        .child(text(said).font(font::SMALL).color(look.theme.frame_muted).truncate().shrink())
+        .child(text(said.to_owned()).font(font::SMALL).color(look.theme.frame_muted).truncate().shrink())
         .child(spacer())
         .children(undo)
 }

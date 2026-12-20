@@ -4,8 +4,8 @@ use crucible_kit::{Look, raised};
 use crucible_proto::{Project, Request, RequestKind, Thread, ThreadId, ThreadState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, FileDialogOptions, Icon, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row,
-    spacer, text,
+    Color, Cursor, El, FileDialogOptions, Icon, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, Tx, col,
+    el, icon, row, spacer, text,
 };
 use rune_kit::TextInput;
 
@@ -143,6 +143,9 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .scroll(ScrollSpec::default())
                 .role("tree")
                 .label(look.texts.threads)
+                // One stop for Tab, at the thread that is open. The arrows go on from there.
+                .focus_group()
+                .focus_group_active(app.thread().map(|it| it.id.to_string()).unwrap_or_default())
                 .children(list)
                 .children(making::clones(app, look).filter(|_| search.is_empty())),
         )
@@ -608,6 +611,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
                 .child(
                     button(chevron, look.texts.threads, look, 24.0, 14.0)
                         .key("fold")
+                        .tab_index(-1)
                         .absolute(-3.0, -3.0)
                         .group_opacity(0.0, 1.0)
                         .on_press(move |app: &mut App| {
@@ -631,10 +635,17 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .child(
             button(&icons::DOTS, look.texts.more, look, 24.0, 14.0)
                 .key("more")
+                .tab_index(-1)
                 .group_opacity(0.0, 1.0)
                 .on_press(move |app: &mut App, tx: &mut Tx| app.list.project_menu = Some((id, pressed(tx)))),
         )
         .on_press(move |app: &mut App| app.new_thread(Some(id)))
+        // As a tree is walked: to the left it folds, to the right it unfolds.
+        .on_key(move |app: &mut App, key: &KeyEvent, _: &mut Tx| match key.key {
+            Key::Left if open => app.list.closed.insert(id),
+            Key::Right if !open => app.list.closed.remove(&id),
+            _ => false,
+        })
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     let heading = sortable(app, Row::Top(id), heading, look);
     let threads = threads.into_iter().filter(|_| open).map(|it| {
@@ -687,7 +698,8 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
     let pinned = thread
         .pinned
         .then(|| icon(&icons::PIN, 12.0).key("pinned").color(theme.frame_muted).label(look.texts.pin));
-    let act = |glyph, label: &str, key: &str| button(glyph, label, look, 24.0, 14.0).key(key);
+    // The row's menu holds what they do, so Tab passes them by.
+    let act = |glyph, label: &str, key: &str| button(glyph, label, look, 24.0, 14.0).key(key).tab_index(-1);
     let mut actions = row()
         .key("actions")
         .absolute(0.0, 0.0)

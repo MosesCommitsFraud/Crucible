@@ -48,7 +48,8 @@ pub fn filter(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let accounts = std::iter::once(of_account(texts.all_agents, "all-agents".into(), None)).chain(accounts);
     Menu::new("filter")
         .label(texts.group_and_filter)
-        .trigger(button(&icons::FILTER, texts.group_and_filter, look, 24.0, 15.0))
+        // It lies in the list and is no row of it.
+        .trigger(button(&icons::FILTER, texts.group_and_filter, look, 24.0, 15.0).focus_group_item(false))
         .open_state(&app.list.filter, |app: &mut App| &mut app.list.filter)
         .item(choice(texts.by_project, "by-project", Grouping::Project))
         .item(choice(texts.by_status, "by-status", Grouping::Status))

@@ -744,6 +744,11 @@ texts! {
     just_started: "gerade gestartet", "just started";
     right_now: "Gerade", "Right now";
     other_machines: "Weitere Rechner", "Other computers";
+    about_crucible: "Über Crucible", "About Crucible";
+    system: "System", "System";
+    about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";
+    license: "Lizenz", "License";
+    work_of_others: "Arbeit anderer", "Work of others";
     add_machine: "Rechner hinzufügen", "Add a computer";
     add_machine_detail: "Agenten arbeiten dort weiter, auch wenn dieses Fenster zu ist.", "Agents go on working there, also while this window is closed.";
     machine_connecting: "Wird verbunden", "Connecting";

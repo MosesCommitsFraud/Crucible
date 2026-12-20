@@ -819,6 +819,12 @@ pub const SCENES: &[Scene] = &[
         app.hear(News::Machine(Ok((status, tools))));
         app.page = Some(Page::SourceControl);
     }),
+    ("about", |app| {
+        overview(app);
+        app.daemon.version = Some(env!("CARGO_PKG_VERSION").into());
+        app.notice = Some(3);
+        app.page = Some(Page::About);
+    }),
     ("environments", |app| {
         overview(app);
         let status = Status {

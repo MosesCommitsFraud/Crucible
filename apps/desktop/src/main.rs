@@ -3,6 +3,7 @@
 // Without a console of its own. Tests and development builds keep theirs.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod about;
 mod actions;
 mod agents;
 mod app;

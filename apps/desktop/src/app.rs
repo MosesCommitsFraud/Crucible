@@ -175,6 +175,8 @@ pub struct App {
     /// The agents of this computer.
     pub accounts: Vec<Account>,
     pub others: Others,
+    /// Which work of others is unfolded on the page about the program.
+    pub notice: Option<usize>,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -328,6 +330,7 @@ impl App {
             state: State::default(),
             accounts: Vec::new(),
             others: Others::default(),
+            notice: None,
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::default(),

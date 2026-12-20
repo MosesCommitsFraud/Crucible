@@ -41,6 +41,8 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
   - Modelle: jedes mit einem Schalter, ob es in der Auswahl steht.
 - Ein neu hinzugefügtes Konto ist sofort das gewählte.
 - In einem schmalen Fenster steht die Liste über den Einzelheiten.
+- Die Kacheln der Themes stehen zu so vielen in einer Zeile, wie lesbar Platz haben: sechs im üblichen Fenster, drei im kleinsten. Die Farben eines eigenen Themes stehen dort in einer Spalte, und Knöpfe einer Zeile brechen um.
+- Ein Test geht jede Szene im kleinsten Fenster durch: nichts, was sich drücken lässt, liegt neben dem Fenster.
 - Umgebungsvariablen je Konto gibt es nicht, weil der Daemon sie nicht kennt. Die Seite zeigt nichts, was es nicht gibt.
 
 ## Versionsverwaltung

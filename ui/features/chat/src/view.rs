@@ -583,7 +583,7 @@ impl<S: 'static> Rows<'_, S> {
                     button(self.look, texts.go_on_without_setup, false, true, move |app: &mut S| {
                         retry(app, id, true)
                     });
-                let ways = row().key("ways").gap(8.0).pl(10.0).pb(4.0);
+                let ways = row().key("ways").w_full().flex_wrap().gap(8.0).pl(10.0).pb(4.0);
                 col()
                     .w_full()
                     .child(self.line(glyph, texts.setup_failed, true))

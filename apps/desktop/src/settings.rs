@@ -438,7 +438,7 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
 pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let name = page.name(look.texts);
     let rows = match page {
-        Page::Appearance => appearance(app, look, layer),
+        Page::Appearance => appearance(app, look, room.min(WIDTH) - 48.0, layer),
         Page::Agents => agents::page(app, look, room.min(WIDE) - 48.0),
         Page::Usage => usage::page(app, look, room.min(WIDTH) - 48.0),
         Page::SourceControl => machine::source_control(app, look),
@@ -479,7 +479,7 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         )
 }
 
-fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
     let sizes = SIZES.map(|it| format!("{it} %"));
     vec![
@@ -501,7 +501,7 @@ fn appearance(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                         tx.set_color_scheme(app.settings.scheme());
                     },
                 ),
-                themes::section(app, look, layer),
+                themes::section(app, look, room - 28.0, layer),
             ],
         ),
         group(

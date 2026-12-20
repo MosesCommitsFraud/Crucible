@@ -31,7 +31,7 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Crucible rechnet keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
 - Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
 - Der Aufwand zählt über alle Agenten hinweg, von „Standard“ für das, was der Agent von sich aus nimmt, bis „Max“. Sein Zeichen sind die Balken aus der Eingabe.
-- In einem schmalen Fenster steht die Wahl der Aufteilung unter ihrem Namen statt daneben.
+- In einem schmalen Fenster steht die Wahl der Aufteilung unter ihrem Namen statt daneben. Ebenso stehen dort Kosten oder Tokens unter dem Zeitraum und die Angaben neben der Summe unter ihr. Der Tag heißt dann kurz „24 Std.“.
 - Anfragen von vor dieser Änderung kennen weder ihr Modell noch ihren Aufwand. Sie zählen zu dem, was ihr Thread jetzt hat, und die Seite sagt das, solange solche im Zeitraum liegen.
 - Limits eines Abos melden die Agenten noch nicht. Die Seite sagt das, statt eine Restlaufzeit zu schätzen.
 - Verbrauch gelöschter Threads bleibt in der Summe und steht als „Gelöschte Threads“ in der Aufteilung.

@@ -13,7 +13,12 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason::own;
 
+/// As many tiles stand in a row where there is room for them, and fewer where one would get too narrow to read.
 const IN_A_ROW: usize = 6;
+const NARROWEST: f32 = 90.0;
+const BETWEEN: f32 = 8.0;
+/// With less room than this the colours of an own theme stand in one column, so that their names stay whole.
+const TWO_COLUMNS: f32 = 440.0;
 /// The format of the files. A newer one may mean something else.
 const VERSION: u32 = 1;
 /// No theme is anywhere near as large, in bytes.
@@ -213,8 +218,10 @@ fn name(own: &Own, texts: &Texts) -> String {
     if name.is_empty() { texts.own_theme.into() } else { name.into() }
 }
 
-pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// `room` is how wide the tiles may get together.
+pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
+    let in_a_row = (((room + BETWEEN) / (NARROWEST + BETWEEN)) as usize).clamp(2, IN_A_ROW);
     let named = Named::ALL.map(|it| {
         let name = if it == Named::Monochrome { texts.monochrome.into() } else { format!("{it:?}") };
         (Choice::Named(it), name, *it.colors(theme.dark))
@@ -235,20 +242,20 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .collect();
     let mut rows = Vec::new();
     while !tiles.is_empty() {
-        let rest = tiles.split_off(tiles.len().min(IN_A_ROW));
-        let gaps = IN_A_ROW - tiles.len();
+        let rest = tiles.split_off(tiles.len().min(in_a_row));
+        let gaps = in_a_row - tiles.len();
         rows.push(
             row()
                 .key(format!("row-{}", rows.len()))
                 .w_full()
-                .gap(8.0)
+                .gap(BETWEEN)
                 .children(tiles)
                 .children((0..gaps).map(|_| row().w(0.0).grow(1.0))),
         );
         tiles = rest;
     }
     let border = |it: El| it.border(1.0, theme.line);
-    let editor = app.own_theme().map(|it| editor(app, it, look, layer));
+    let editor = app.own_theme().map(|it| editor(app, it, look, room >= TWO_COLUMNS, layer));
     let unreadable = app.themes.unreadable.then(|| {
         text(texts.theme_unreadable)
             .key("unreadable")
@@ -261,6 +268,7 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let buttons = row()
         .key("buttons")
         .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(border(button(look, texts.new_theme, false, true, App::new_theme).key("new")))
         .child(border(
@@ -363,7 +371,7 @@ fn tile(name: String, p: &Colors, chosen: bool, look: &Look) -> El {
         .child(row().w_full().justify_center().child(text(name).font(font).color(color).truncate().shrink()))
 }
 
-fn editor(app: &App, own: &Own, look: &Look, layer: &mut Vec<El>) -> El {
+fn editor(app: &App, own: &Own, look: &Look, beside: bool, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let id = own.id;
     let field = TextInput::new(&own.name)
@@ -378,7 +386,16 @@ fn editor(app: &App, own: &Own, look: &Look, layer: &mut Vec<El>) -> El {
         .key("name");
     let mut colors: Vec<El> = Role::ALL.map(|role| color(app, own, role, look, layer)).into();
     let right = colors.split_off(colors.len() / 2);
-    let half = |key: &str, rows| col().key(key.to_owned()).w(0.0).grow(1.0).gap(2.0).children(rows);
+    let half = |key: &str, rows| {
+        let half = col().key(key.to_owned()).gap(2.0).children(rows);
+        if beside { half.w(0.0).grow(1.0) } else { half.w_full() }
+    };
+    let halves = [half("left", colors), half("right", right)];
+    let colors = if beside {
+        row().key("colors").w_full().items_start().gap(12.0).children(halves)
+    } else {
+        col().key("colors").w_full().gap(2.0).children(halves)
+    };
     col()
         .key("editor")
         .w_full()
@@ -395,15 +412,7 @@ fn editor(app: &App, own: &Own, look: &Look, layer: &mut Vec<El>) -> El {
                 .color(theme.muted)
                 .wrap(),
         )
-        .child(
-            row()
-                .key("colors")
-                .w_full()
-                .items_start()
-                .gap(12.0)
-                .child(half("left", colors))
-                .child(half("right", right)),
-        )
+        .child(colors)
 }
 
 /// One colour with its picker, and whether it can be read.

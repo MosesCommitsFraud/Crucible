@@ -853,7 +853,7 @@ fn another_account_is_added_signed_in_and_removed() {
         window.click("/Agents");
         window.settle();
         // Signing in starts right away, without asking for anything first.
-        window.click("/scripted/line/more");
+        window.click("/add/more");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
         assert!(window.shows("Scripted 2"));
@@ -862,7 +862,8 @@ fn another_account_is_added_signed_in_and_removed() {
         // It is signed in all the same, so it stays.
         assert_eq!(window.rt.state.accounts.len(), 2);
         window.settle();
-        window.click(&format!("/{account}/line/rename"));
+        // The new account is the one whose details are shown.
+        window.click("/name/rename");
         window.settle();
         window.command('a');
         window.press(Key::Text("Work".into()));
@@ -871,7 +872,9 @@ fn another_account_is_added_signed_in_and_removed() {
 
         // One that nobody signed in to goes again.
         window.settle();
-        window.click("/scripted/line/more");
+        window.click("/all/scripted");
+        window.frame();
+        window.click("/add/more");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         assert_eq!(window.rt.state.accounts.len(), 3);
         window.rt.state.end_signing();
@@ -891,7 +894,9 @@ fn another_account_is_added_signed_in_and_removed() {
         }
         window.click("/Agents");
         window.settle();
-        window.click(&format!("/{account}/line/sign-in"));
+        window.click(&format!("/all/{account}"));
+        window.frame();
+        window.click("/problem/sign-in");
         assert!(window.rt.state.agents.signing.is_some());
         let said = format!("signed in to {account}");
         window.until(|app| {
@@ -908,7 +913,7 @@ fn another_account_is_added_signed_in_and_removed() {
         });
 
         window.settle();
-        window.click(&format!("/{account}/line/remove"));
+        window.click("/remove/remove");
         window.settle();
         window.click("/buttons/act");
         window.until(|app| app.accounts.len() == 1);
@@ -3129,6 +3134,34 @@ fn a_thread_is_marked_as_unread_and_copied() {
         window.click(&format!("/{id}"));
         window.until(|app| !app.state.threads[&id].unread);
     });
+}
+
+#[test]
+fn an_account_shows_its_details_beside_the_list() {
+    let place = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(key));
+    let mut window = Window::new(|app| *app = scene("agents"));
+    window.settle();
+    let ([list_x, list_y, ..], [detail_x, detail_y, ..]) =
+        (place(&window, "/both/list"), place(&window, "/both/detail"));
+    assert!(detail_x > list_x && detail_y == list_y, "beside it while there is room");
+    // The first one is chosen until another is pressed.
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/detail/login/rows/add")));
+    let work = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
+    window.click(&format!("/all/{work}"));
+    window.settle();
+    let has = |window: &Window, line: &str| window.rt.elements().iter().any(|it| it.path.ends_with(line));
+    assert!(has(&window, "/state/rows/problem") && has(&window, "/login/rows/name"));
+    assert!(has(&window, "/login/rows/remove") && !has(&window, "/login/rows/add"));
+    // A model leaves the choice with its switch.
+    let models = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap().models.clone();
+    window.click(&format!("/model-{work}-{}/choice", models[0].id));
+    assert!(window.rt.state.hidden.contains(&(work.clone(), models[0].id.clone())));
+
+    let mut narrow = Window::sized((900.0, 1600.0), |app| *app = scene("agents"));
+    narrow.settle();
+    let ([list_x, list_y, ..], [detail_x, detail_y, ..]) =
+        (place(&narrow, "/both/list"), place(&narrow, "/both/detail"));
+    assert!(detail_x == list_x && detail_y > list_y, "below it in a narrow window");
 }
 
 #[test]

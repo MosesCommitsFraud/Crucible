@@ -1,10 +1,10 @@
 //! The settings page about the agents' accounts: which there are, signing in, and more of the same agent.
 
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, button, icon_button, panel, working};
 use crucible_proto::{Account, Call, TerminalId, TerminalPlace};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Dialog, Switch, TextInput};
 
 use crate::app::App;
@@ -80,6 +80,8 @@ impl App {
         });
         if let Some(account) = added {
             self.agents.adding = None;
+            // Its details are what the user looks at next.
+            self.agents.listed = Some(account.clone());
             self.sign_in(&account, true);
         }
         if checked && let Some(account) = self.agents.given_up.take() {
@@ -158,7 +160,30 @@ impl App {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Vec<El> {
+/// Below this much room the list stands above the details and not beside them.
+const BESIDE: f32 = 760.0;
+/// How wide the list is beside the details.
+const LIST: f32 = 236.0;
+
+/// The account whose details are shown: the one that was pressed, or the first.
+fn chosen(app: &App) -> Option<&Account> {
+    let pressed = app.agents.listed.as_ref().and_then(|id| app.accounts.iter().find(|it| it.id == *id));
+    pressed.or_else(|| app.accounts.first())
+}
+
+/// What an account is good for right now, in a word or two.
+fn state<'a>(account: &'a Account, look: &Look) -> &'a str {
+    let texts = look.texts;
+    match (&account.problem, &account.version) {
+        _ if account.missing => texts.not_installed,
+        (Some(_), _) => texts.needs_attention,
+        (None, Some(version)) => version.as_str(),
+        (None, None) => texts.ready,
+    }
+}
+
+/// All accounts in a list, and everything about the chosen one beside it.
+pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let head = row()
         .key("head")
@@ -173,40 +198,186 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         .child(
             button(look, texts.check_again, false, !app.agents.checking, App::check_accounts).key("check"),
         );
-    let rows = app.accounts.iter().map(|it| agent(app, it, look)).collect();
-    let mut page = vec![head, group(look, "all", None, rows)];
-    let choices: Vec<_> = app.accounts.iter().filter(|it| it.models.len() > 1).collect();
-    if !choices.is_empty() {
-        let rows = choices.into_iter().flat_map(|it| models(app, it, look)).collect();
-        page.push(group(look, "models", Some(texts.models), rows));
-    }
-    page
+    let chosen = chosen(app);
+    let entries =
+        app.accounts.iter().map(|it| entry(it, chosen.is_some_and(|chosen| chosen.id == it.id), look));
+    let list = col()
+        .key("all")
+        .w_full()
+        .px(6.0)
+        .py(6.0)
+        .gap(2.0)
+        .role("list")
+        .label(texts.providers)
+        .children(entries);
+    let list = panel(look, [list]).key("list");
+    let detail =
+        col().key("detail").min_w(0.0).children(chosen.map(|it| detail(app, it, look)).unwrap_or_default());
+    let both = if room >= BESIDE {
+        row().key("both").w_full().gap(16.0).items_start().child(list.w(LIST)).child(detail.w(0.0).grow(1.0))
+    } else {
+        col().key("both").w_full().gap(16.0).child(list).child(detail.w_full())
+    };
+    vec![head, both]
 }
 
-/// How many models of an account are offered, and which once that is opened.
-fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let open = app.agents.listed.as_ref() == Some(&account.id);
-    let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
-    let shown = account.models.iter().filter(|it| !is_hidden(&it.id)).count();
-    let said = texts.models_offered.replacen("{}", &shown.to_string(), 1);
-    let said = said.replacen("{}", &account.models.len().to_string(), 1);
-    let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+/// One account in the list.
+fn entry(account: &Account, chosen: bool, look: &Look) -> El {
+    let theme = &look.theme;
+    let state = state(account, look);
+    let wrong = account.missing || account.problem.is_some();
+    let sign = if wrong {
+        icon(&icons::ALERT_TRIANGLE, 14.0).key("wrong").color(theme.attention).a11y_hidden()
+    } else {
+        el().key("fine").size(7.0, 7.0).radius(4.0).fill(theme.accent).a11y_hidden()
+    };
     let id = account.id.clone();
-    let head = line(look, &account.name, None)
-        .child(text(said.clone()).key("count").font(font::SMALL).color(theme.muted))
-        .child(icon(chevron, 14.0).color(theme.muted).a11y_hidden());
-    let head = led(emblem::agent(&account.provider, look, 22.0), head)
-        .key(format!("models-{id}"))
+    let line = row()
+        .key(account.id.clone())
+        .w_full()
+        .min_h(48.0)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("{}, {said}", account.name))
-        .expanded(open)
+        .label(format!("{}, {state}", account.name))
+        .a11y_selected(chosen)
         .focusable(true)
-        .on_press(move |app: &mut App| {
-            app.agents.listed = (app.agents.listed.as_ref() != Some(&id)).then(|| id.clone());
+        .on_press(move |app: &mut App| app.agents.listed = Some(id.clone()))
+        .child(emblem::agent(&account.provider, look, 20.0))
+        .child(
+            col()
+                .key("about")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(account.name.clone()).key("name").font(font::UI).color(theme.text).truncate())
+                .child(text(state.to_owned()).key("state").font(font::SMALL).color(theme.muted).truncate()),
+        )
+        .child(sign);
+    if chosen { line.fill(theme.raised) } else { line.hover(theme.raised) }
+}
+
+/// Everything about one account: whether it can be used, its login, and its models.
+fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let id = account.id.clone();
+    let first = app.accounts.iter().find(|it| !it.own && it.provider == account.provider);
+    let of = first.filter(|_| account.own).map(|it| it.name.as_str());
+    let title = row()
+        .key("title")
+        .w_full()
+        .px(14.0)
+        .pb(14.0)
+        .gap(12.0)
+        .center_y()
+        .child(emblem::agent(&account.provider, look, 26.0))
+        .child(
+            col()
+                .key("about")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(account.name.clone()).key("name").font(font::TITLE_SMALL).color(theme.text))
+                .children(of.map(|it| text(it.to_owned()).key("of").font(font::SMALL).color(theme.muted))),
+        );
+
+    // Whether its program is there, and whether it can be used.
+    let unchecked = account.unchecked.as_ref().map(|it| {
+        let how = if it.newer { texts.version_newer } else { texts.version_older };
+        format!("{how} ({})", it.checked)
+    });
+    let install = guide(&account.provider).filter(|_| account.missing).map(|guide| {
+        button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(guide)))
+            .key("install")
+            .help(guide)
+    });
+    let version = match &account.version {
+        _ if account.missing => texts.not_installed,
+        Some(version) => version.as_str(),
+        None => texts.version_unknown,
+    };
+    let program = line(look, texts.program, unchecked.as_deref())
+        .key("program")
+        .child(text(version.to_owned()).key("version").font(font::SMALL).color(theme.muted))
+        .children(install);
+    let sign_in = (account.signs_in && account.problem.is_some()).then(|| {
+        let id = id.clone();
+        button(look, texts.sign_in, true, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
+            app.sign_in(&id, false);
+            tx.focus_when_shown_in(KEY, SCREEN, false);
+        })
+        .key("sign-in")
+    });
+    let usable = match account.problem.as_deref().filter(|_| !account.missing) {
+        Some(problem) => line(look, texts.needs_attention, Some(problem))
+            .key("problem")
+            .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.attention).label(texts.failed))
+            .children(sign_in),
+        None if account.missing => line(look, texts.not_installed, Some(texts.install_detail)).key("problem"),
+        None => line(look, texts.ready, Some(texts.ready_detail)).key("ready"),
+    };
+
+    // What can be done with its login.
+    let mut login = Vec::new();
+    if account.own {
+        let (id, name) = (id.clone(), account.name.clone());
+        let rename = button(look, texts.rename, false, true, move |app: &mut App, tx: &mut Tx| {
+            app.agents.renaming = Some((id.clone(), TextEdit::new(name.clone())));
+            tx.focus_when_shown(FIELD, false);
         });
-    let list = account.models.iter().filter(|_| open).map(|model| {
+        login.push(
+            line(look, texts.account_name, Some(&account.name)).key("name").child(rename.key("rename")),
+        );
+    }
+    if account.signs_in && !account.own {
+        let provider = account.provider.clone();
+        let more = button(look, texts.add, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
+            app.add_account(&provider, tx);
+        });
+        login.push(
+            line(look, texts.add_account, Some(texts.add_account_detail)).key("add").child(more.key("more")),
+        );
+    }
+    if !account.signs_in {
+        login.push(line(look, texts.own_login, Some(texts.own_login_detail)).key("own-login"));
+    }
+    if account.own {
+        let id = id.clone();
+        let remove = button(look, texts.remove, false, true, move |app: &mut App, _: &mut Tx| {
+            app.agents.removing = Some(id.clone());
+        });
+        login.push(
+            line(look, texts.remove_account, Some(texts.remove_account_detail))
+                .key("remove")
+                .child(remove.key("remove")),
+        );
+    }
+
+    let mut all = vec![
+        title,
+        group(look, "state", Some(texts.status), vec![program, usable]),
+        group(look, "login", Some(texts.account), login),
+    ];
+    if !account.models.is_empty() {
+        all.push(group(look, "models", Some(&offered(app, account, look)), models(app, account, look)));
+    }
+    all
+}
+
+/// How many of an account's models are in the choice.
+fn offered(app: &App, account: &Account, look: &Look) -> String {
+    let hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
+    let shown = account.models.iter().filter(|it| !hidden(&it.id)).count();
+    let said = look.texts.models_offered.replacen("{}", &shown.to_string(), 1);
+    format!("{} · {}", look.texts.models, said.replacen("{}", &account.models.len().to_string(), 1))
+}
+
+/// Each model of an account, and whether it is offered where a model is chosen.
+fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
+    let list = account.models.iter().map(|model| {
         let (offered, of) = (!is_hidden(&model.id), (account.id.clone(), model.id.clone()));
         let switch = Switch::new(offered)
             .key("choice")
@@ -217,14 +388,10 @@ fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
                     app.hidden.insert(of.clone());
                 }
             })
-            .build(&theme.kit);
-        row()
-            .key(format!("model-{}-{}", account.id, model.id))
-            .w_full()
-            .pl(38.0)
-            .child(line(look, &model.name, None).w(0.0).grow(1.0).child(switch))
+            .build(&look.theme.kit);
+        line(look, &model.name, None).key(format!("model-{}-{}", account.id, model.id)).child(switch)
     });
-    std::iter::once(head).chain(list).collect()
+    list.collect()
 }
 
 /// An agent's program as the daemon found it, with one of its logins.

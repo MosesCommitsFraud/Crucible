@@ -28,6 +28,19 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 - Jede Zeile hat einen Namen, bei Bedarf einen Satz darunter und rechts die Wahl.
 - Weicht eine Wahl vom Üblichen ab, steht links neben ihr ein Pfeil, der sie zurücksetzt. Sonst steht dort nichts. So sieht man beim Überfliegen, was man je verstellt hat.
 
+## Anbieter
+
+**Abgeleitet:**
+
+- Links steht die Liste aller Konten mit Zeichen, Name und Zustand in einem Wort. Ein Punkt heißt nutzbar, ein Warnzeichen heißt, dass etwas fehlt.
+- Rechts steht alles über das gewählte Konto:
+  - Zustand: das Programm mit Version, und ob Threads damit arbeiten können. Wenn nicht, steht dort der Grund und der Knopf, der ihn behebt (anmelden oder zur Anleitung).
+  - Konto: Name, ein weiteres Konto desselben Agenten, entfernen. Was der Agent selbst verwaltet, steht als Satz dort.
+  - Modelle: jedes mit einem Schalter, ob es in der Auswahl steht.
+- Ein neu hinzugefügtes Konto ist sofort das gewählte.
+- In einem schmalen Fenster steht die Liste über den Einzelheiten.
+- Umgebungsvariablen je Konto gibt es nicht, weil der Daemon sie nicht kennt. Die Seite zeigt nichts, was es nicht gibt.
+
 ## Versionsverwaltung
 
 **Abgeleitet:**
@@ -46,6 +59,5 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 
 ## Offen
 
-- Anbieter als Liste mit Einzelheiten daneben: Status, Einrichtung, Konto, Umgebungsvariablen, Modelle.
 - Vorgaben für Commits und Pull Requests, Anbieter der Repositories, Issue-Tracker.
 - Weitere Rechner mit Art der Verbindung und Zustand.

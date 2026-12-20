@@ -78,7 +78,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         });
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         match app.page {
-            Some(page) => settings::page(app, page, &look, &mut layer),
+            Some(page) => settings::page(app, page, &look, room, &mut layer),
             None if app.breakage.is_some() => broken::page(app, &look),
             None if app.reviewing && app.open.is_some() => {
                 beside(app, &look, chat, room, buttons, &mut layer)

@@ -583,6 +583,18 @@ texts! {
     thousands: " Tsd.", "k";
     millions: " Mio.", "M";
     billions: " Mrd.", "B";
+    needs_attention: "Nicht nutzbar", "Cannot be used";
+    version_unknown: "Version unbekannt", "Version unknown";
+    program: "Programm", "Program";
+    install_detail: "Das Programm dieses Agenten ist auf diesem Rechner nicht zu finden.", "The program of this agent is not found on this computer.";
+    ready_detail: "Threads können mit diesem Konto arbeiten.", "Threads can work with this account.";
+    status: "Zustand", "Status";
+    account: "Konto", "Account";
+    add: "Hinzufügen", "Add";
+    add_account_detail: "Ein weiteres Konto desselben Agenten, mit eigener Anmeldung und eigenen Einstellungen.", "Another account of the same agent, with a login and settings of its own.";
+    own_login: "Anmeldung", "Login";
+    own_login_detail: "Dieser Agent verwaltet seine Anmeldung selbst, in seinem eigenen Programm.", "This agent keeps its login itself, in its own program.";
+    remove_account_detail: "Löscht die Anmeldung und die Einstellungen dieses Kontos.", "Deletes the login and the settings of this account.";
     general: "Allgemein", "General";
     code: "Code", "Code";
     connections: "Verbindungen", "Connections";

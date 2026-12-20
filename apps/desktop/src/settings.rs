@@ -376,6 +376,7 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| app.search_key(key, texts, tx))
         .build(&look.theme.kit)
         .key(SEARCH);
+    let text = field;
     let field = row()
         .key("search")
         .w_full()
@@ -383,9 +384,10 @@ pub fn navigation(app: &App, page: Page, look: &Look) -> El {
         .pl(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .fill(look.theme.frame_hover)
+        .fill(look.theme.frame_hover);
+    let field = crucible_kit::sunken(look, field)
         .child(icon(&icons::SEARCH, 14.0).color(look.theme.frame_muted).a11y_hidden())
-        .child(row().key("text").grow(1.0).min_w(0.0).child(field));
+        .child(row().key("text").grow(1.0).min_w(0.0).child(text));
     let list = col().key("pages").w_full().gap(2.0).children(pages).children(hits).children(nothing);
     col().gap(10.0).child(back.key("back").on_press(|app: &mut App| app.page = None)).child(field).child(list)
 }

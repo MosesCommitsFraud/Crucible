@@ -62,6 +62,7 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Tastenkappen haben eine Lippe am unteren Rand. Gruppen in den Einstellungen liegen mit einem weichen Schatten auf dem Grund.
 - Was sich über dem Fenster öffnet, liegt höher als ein Knopf: Menüs und Auswahllisten mit einem langen Schatten und Licht auf der oberen Kante, Dialoge noch höher. Die Maße stehen an einer Stelle im Theme.
 - Jede Kachel der Leiste liegt als eigenes Ding auf ihr: Licht auf der oberen Kante und ein kurzer Schatten. Die gewählte hebt sich stärker ab.
+- Ein Suchfeld liegt in seiner Fläche statt auf ihr: der Schatten steht innen an der oberen Kante. Der gewählte Reiter der Seitenleiste steht auf seiner Zeile wie ein Knopf.
 - Was sich gerade nicht drücken lässt, liegt flach.
 - Knöpfe, die nur ein Zeichen tragen, bleiben ohne Fläche, bis man auf sie zeigt.
 - Flächen, auf denen Text steht, bleiben einfarbig. Das Eingabefeld bleibt ohne Schatten. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.

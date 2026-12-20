@@ -560,7 +560,7 @@ fn causes(app: &App, turns: &[&SpentTurn], total: &Sum, look: &Look, room: f32) 
                 let thread = *thread;
                 pressed(row_, look).on_press(move |app: &mut App| {
                     app.page = None;
-                    app.open(thread);
+                    app.go_to(thread);
                 })
             }
             By::Project(Some(project)) => {

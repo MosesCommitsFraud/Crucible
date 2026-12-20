@@ -53,7 +53,7 @@ impl App {
 
     /// Opens the thread where this was said. The conversation may have to be loaded first.
     fn open_said(&mut self, thread: ThreadId, item: ItemId, tx: &mut Tx) {
-        self.open(thread);
+        self.go_to(thread);
         self.chat.seek(thread, item);
         self.chat.arrive(tx);
     }

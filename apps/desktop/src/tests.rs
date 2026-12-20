@@ -604,6 +604,45 @@ fn the_list_shows_the_thread_that_is_opened_from_elsewhere() {
 }
 
 #[test]
+fn a_thread_gone_to_from_elsewhere_is_unfolded_in_the_list() {
+    let mut window = Window::new(|app| *app = scene("windows"));
+    window.settle();
+    let shown = |window: &Window, id: ThreadId| {
+        let id = id.to_string();
+        window.rt.elements().iter().any(|it| it.path.contains("/column/") && it.path.ends_with(&id))
+    };
+    // A project that is folded away, and a thread in it that is not the open one.
+    let app = &window.rt.state;
+    let thread = app.state.threads.values().find(|it| Some(it.id) != app.open && it.project != app.project());
+    let (thread, project) =
+        thread.map(|it| (it.id, it.project.expect("it has a project"))).expect("one more");
+    window.rt.update(|app, _| _ = app.list.closed.insert(project));
+    window.settle();
+    assert!(!shown(&window, thread));
+    window.rt.update(|app, _| app.go_to(thread));
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(thread));
+    assert!(shown(&window, thread) && !window.rt.state.list.closed.contains(&project));
+
+    // The same for what lies on a shelf that shows only how much it holds.
+    let done = titled(&window.rt.state, "Lizenzprüfung in der CI").id;
+    assert!(!window.rt.state.list.settled && !shown(&window, done));
+    window.rt.update(|app, _| app.go_to(done));
+    window.settle();
+    assert!(window.rt.state.list.settled && shown(&window, done));
+
+    // Opening alone unfolds nothing: what was open when the program ended comes back without undoing the
+    // user's folding.
+    window.rt.update(|app, _| {
+        app.list.closed.insert(project);
+        app.open(thread);
+    });
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(thread));
+    assert!(window.rt.state.list.closed.contains(&project) && !shown(&window, thread));
+}
+
+#[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
     let mut window = Window::new(|app| *app = scene("project-menu"));
     window.settle();

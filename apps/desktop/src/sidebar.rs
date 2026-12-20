@@ -480,6 +480,9 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
                 .scroll(ScrollSpec::default())
                 .role("list")
                 .label(texts.projects)
+                // One stop for Tab, at the project that is chosen. The arrows go on from there.
+                .focus_group()
+                .focus_group_active(place.flatten().map(|it| it.to_string()).unwrap_or_default())
                 .children(projects)
                 .child(making::menu(app, quiet(&icons::PLUS, texts.add_project, "add"), look, layer)),
         )

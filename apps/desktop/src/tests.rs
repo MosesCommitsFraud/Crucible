@@ -552,7 +552,7 @@ fn a_project_is_chosen_in_the_rail() {
     window.rt.state.open(other);
     assert_eq!(window.rt.state.place(), Some(website));
     window.frame();
-    window.click("/top/new");
+    window.click("/tools/new");
     assert_eq!((window.rt.state.open, window.rt.state.project()), (None, Some(website)));
 
     window.click("/home");
@@ -1281,7 +1281,7 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
         focused(window).expect("something has the keyboard")
     };
     let open = window.rt.state.thread().expect("a thread is open").id;
-    // Tab comes to the list once, at the thread that is open, after the filter that lies in it.
+    // Tab comes to the list once, at the thread that is open.
     let mut stops = Vec::new();
     for _ in 0..40 {
         let at = press(&mut window, Key::Tab);
@@ -1291,16 +1291,15 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
             break;
         }
     }
-    assert_eq!(stops.len(), 2, "{stops:?}");
-    assert!(stops[0].ends_with("/filter-trigger/#0"), "{stops:?}");
-    assert!(stops[1].ends_with(&open.to_string()), "{stops:?}");
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert!(stops[0].ends_with(&open.to_string()), "{stops:?}");
 
     // Back in it, the arrows go from row to row and open nothing.
     window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
     window.frame();
-    assert_eq!(focused(&window).as_ref(), Some(&stops[1]));
+    assert_eq!(focused(&window).as_ref(), Some(&stops[0]));
     let below = press(&mut window, Key::Down);
-    assert!(below.contains("/column/full/projects/") && below != stops[1], "{below}");
+    assert!(below.contains("/column/full/projects/") && below != stops[0], "{below}");
     assert_eq!(window.rt.state.thread().map(|it| it.id), Some(open));
 
     // The key for a menu opens the one of the row the keyboard is on.
@@ -1578,7 +1577,7 @@ fn settling_moves_on_and_can_be_undone() {
 
 #[test]
 fn a_long_shelf_shows_its_newest_first() {
-    let mut window = Window::new(|app| {
+    let mut window = Window::sized((1280.0, 1400.0), |app| {
         *app = scene("new");
         let mut settled =
             app.state.threads.values().find(|it| it.state == ThreadState::Settled).unwrap().clone();
@@ -2706,7 +2705,7 @@ fn a_thread_that_is_started_or_chosen_by_key_is_written_in_at_once() {
     window.command('1');
     assert!(window.rt.state.open.is_some() && writes(&mut window, "first"), "after its number");
     // A click on the button for a new one does the same.
-    window.click("/top/new");
+    window.click("/tools/new");
     assert!(writes(&mut window, "again"), "after the button");
 }
 
@@ -2756,10 +2755,12 @@ fn a_project_has_a_page_with_its_threads_and_actions() {
     window.settle();
     assert_eq!(window.rt.state.open, Some(thread.id));
 
-    // A click on another project opens its page, the arrow only folds it.
-    window.click(&format!("/{other}/heading/mark/fold"));
+    // A click on the heading of another project only folds it, its button opens the page.
+    window.click(&format!("/{other}/heading"));
     assert!(window.rt.state.list.closed.contains(&other) && window.rt.state.open.is_some());
     window.click(&format!("/{other}/heading"));
+    assert!(!window.rt.state.list.closed.contains(&other));
+    window.click(&format!("/{other}/heading/new"));
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(other));
     let listed = |id: ThreadId| {
@@ -2829,7 +2830,7 @@ fn older_turns_open_to_show_what_was_done() {
 }
 
 #[test]
-fn threads_take_one_line_and_open_with_their_number() {
+fn threads_have_a_second_line_and_open_with_their_number() {
     let mut window = Window::sized((1280.0, 1500.0), |app| *app = scene("permission"));
     let listed: Vec<_> = overview::listed(&window.rt.state).iter().map(|it| it.id).collect();
     let height =
@@ -2837,7 +2838,12 @@ fn threads_take_one_line_and_open_with_their_number() {
     let has = |window: &Window, path: String| {
         window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&path))
     };
+    assert_eq!(height(&window, listed[0]), 50.0);
+    assert!(window.shows("ui/sidebar"));
+    window.rt.update(|app, _| app.settings.below = Below::Nothing);
+    window.settle();
     assert_eq!(height(&window, listed[0]), 30.0);
+    assert!(!window.shows("ui/sidebar"));
     let asking = window.rt.state.open.unwrap();
     assert!(has(&window, format!("/{asking}/text/top/state/symbol/glyph")));
     let unread = titled(&window.rt.state, "Seitenleiste").id;
@@ -2863,7 +2869,27 @@ fn threads_take_one_line_and_open_with_their_number() {
     window.press(Key::Escape);
     window.settle();
     assert_eq!(height(&window, listed[0]), 50.0);
-    assert!(window.shows("ui/sidebar"));
+}
+
+#[test]
+fn a_thread_under_the_pointer_shows_its_card() {
+    let mut window = Window::new(|app| *app = scene("permission"));
+    window.settle();
+    let id = titled(&window.rt.state, "Seitenleiste").id;
+    let card = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("thread-card"))
+    };
+    assert!(!card(&window));
+    let [x, y, width, height] = window.rect("thread", |it| it.path.ends_with(&format!("/{id}")));
+    window.rt.pointer_move(x + width / 2.0, y + height / 2.0);
+    window.until(|app| app.list.pointed == Some(id));
+    window.frame();
+    assert!(card(&window));
+    // A menu has the place for itself.
+    let at = rune::PointerPress { x, y };
+    window.rt.update(|app, _| app.list.menu = Some((id, at)));
+    window.frame();
+    assert!(!card(&window));
 }
 
 #[test]
@@ -3647,7 +3673,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         say(&mut window, "say something else");
         assert_ne!(window.rt.state.open, Some(first));
 
-        window.click("/top/find");
+        window.click("/search/text/sidebar-search");
         window.settle();
         window.press(Key::Text("needle".into()));
         let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");

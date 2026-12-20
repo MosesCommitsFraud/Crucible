@@ -114,8 +114,8 @@ pub enum Notice {
 #[derive(Default)]
 pub struct Sidebar {
     pub search: TextEdit,
-    /// Whether there is a field to search in.
-    pub searching: bool,
+    /// The thread the pointer rests on.
+    pub pointed: Option<ThreadId>,
     pub hits: Hits,
     pub grouping: Grouping,
     pub filter: MenuState,

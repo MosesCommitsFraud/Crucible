@@ -15,6 +15,10 @@ Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Auspr
 
 Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
 
+## Liste der Threads
+
+Oben stehen die Suche, ein Knopf für ein weiteres Projekt und einer für einen neuen Thread. Ein Projekt ist eine Überschrift, die seine Threads ein- und ausklappt. Eingeklappt nennt sie deren Zahl. Ein Thread hat zwei Zeilen: Titel mit Zustand oder Alter, darunter der eigene Branch oder der Rechner und das Zeichen des Anbieters. Die zweite Zeile lässt sich in den Einstellungen abschalten. Bleibt der Zeiger auf einem Thread, steht daneben eine Karte mit allem, was in der Zeile keinen Platz hat.
+
 ## Infos zum Thread
 
 Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr Inhalt. Oben steht, wo gearbeitet wird: Ordner, Editor und Projektaktionen. Darunter folgen Branch, Pull Request, der nächste Schritt zum Server und die Änderungen. Erst dann kommen Agent, Aufgaben, Subagenten und Dateien. In einem schmalen Fenster ist dieselbe Liste ein Menü.

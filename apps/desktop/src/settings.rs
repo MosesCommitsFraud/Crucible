@@ -45,6 +45,7 @@ pub struct Settings {
     pub lively: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
+    #[serde(rename = "second_line")]
     pub below: Below,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
     pub least_free: u64,

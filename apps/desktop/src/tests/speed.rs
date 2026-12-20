@@ -153,4 +153,35 @@ fn measures_what_the_window_does_all_the_time() {
         };
         print(&format!("scrolling in changes, {what}"), (0..300).map(&mut scroll).collect());
     }
+
+    // The list builds every row, also those out of sight, so a frame costs more with every thread.
+    for threads in [0, 100, 400, 1600] {
+        let mut window = Window::new(|app| {
+            *app = scene("windows");
+            let one = app.thread().expect("a thread is open").clone();
+            for number in 0..threads {
+                let id = ThreadId::new();
+                let title = format!("thread {number}");
+                app.state.threads.insert(id, Thread { id, title, pinned: false, ..one.clone() });
+            }
+        });
+        window.settle();
+        let mut still = |_| {
+            let start = Instant::now();
+            window.frame();
+            start.elapsed()
+        };
+        print(&format!("a frame with {threads} threads in the list"), (0..100).map(&mut still).collect());
+        // What a message of an agent does: the state is another, so the view is built anew.
+        let mut changed = |_| {
+            let start = Instant::now();
+            window.rt.update(|app, _| app.now += 1);
+            window.frame();
+            start.elapsed()
+        };
+        print(
+            &format!("a frame after a change, {threads} threads in the list"),
+            (0..100).map(&mut changed).collect(),
+        );
+    }
 }

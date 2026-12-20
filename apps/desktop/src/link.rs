@@ -396,6 +396,8 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
     let (client, mut updates) = Client::start(&profile, "crucible-desktop");
     let (commands, queue) = mpsc::unbounded_channel();
     tokio::spawn(run_in_order(client.clone(), queue, report.clone()));
+    let (accounts, asked) = mpsc::unbounded_channel();
+    tokio::spawn(accounts_in_order(client.clone(), asked, report.clone()));
     let mut connected = false;
     // The old one may take a while to leave.
     let mut replacing = false;
@@ -420,10 +422,9 @@ async fn serve(profile: Profile, launch: Launch, mut wishes: mpsc::UnboundedRece
                     Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
                     _ => None,
                 }),
-                Some(Wish::Accounts(call)) => ask(&client, call, &report, |reply| match reply {
-                    Reply::Accounts { accounts } => Some(News::Accounts(accounts)),
-                    _ => None,
-                }),
+                Some(Wish::Accounts(call)) => {
+                    let _ = accounts.send(call);
+                }
                 Some(Wish::ChangesSince(thread, since)) => {
                     ask(&client, Call::ChangesSince { thread, since }, &report, move |reply| match reply {
                         Reply::Changes { changes } => Some(News::ChangesSince(thread, since, changes)),
@@ -739,6 +740,21 @@ async fn run_in_order(client: Client, mut commands: mpsc::UnboundedReceiver<Comm
     while let Some(command) = commands.recv().await {
         if let Err(error) = client.run(command).await {
             report(News::Problem(error.into()));
+        }
+    }
+}
+
+/// Every answer about the accounts is the whole list. One that was read before an account left must not arrive
+/// after the one that no longer has it, so the next is only asked once the last is answered.
+async fn accounts_in_order(client: Client, mut calls: mpsc::UnboundedReceiver<Call>, report: Report) {
+    while let Some(call) = calls.recv().await {
+        let again = asked_again(&call);
+        match client.call(call).await {
+            // The window shows that by itself.
+            Err(ClientError::Disconnected) if again => {}
+            Ok(Reply::Accounts { accounts }) => report(News::Accounts(accounts)),
+            Ok(_) => {}
+            Err(error) => report(News::Problem(error.into())),
         }
     }
 }

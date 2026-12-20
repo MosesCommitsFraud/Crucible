@@ -48,6 +48,23 @@ pub fn caption(width: f32, look: &Look) -> El {
         .children(signs.map(|it| row().size(width / 3.0, size::HEADER).center().child(it)))
 }
 
+/// What the buttons of a window take at the left on macOS, in a title bar of this height.
+pub const LIGHTS: f32 = 78.0;
+
+/// Stands in for the buttons that only macOS itself draws.
+pub fn lights(look: &Look) -> El {
+    let light =
+        |at: usize| el().key(at.to_string()).size(12.0, 12.0).radius(6.0).fill(look.theme.frame_muted);
+    row()
+        .key("lights")
+        .absolute(0.0, 0.0)
+        .h(size::HEADER)
+        .pl(20.0)
+        .gap(8.0)
+        .center_y()
+        .children((0..3).map(light))
+}
+
 pub const SCENES: &[Scene] = &[
     ("windows", |app| {
         conversation(app, TurnState::Finished);
@@ -58,6 +75,26 @@ pub const SCENES: &[Scene] = &[
         spent(app);
         app.show_project(app.project());
         app.buttons = Some(BUTTONS);
+    }),
+    ("mac", |app| {
+        conversation(app, TurnState::Finished);
+        app.lights = Some(LIGHTS);
+    }),
+    ("mac-project", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        app.show_project(app.project());
+        app.lights = Some(LIGHTS);
+    }),
+    ("mac-collapsed", |app| {
+        conversation(app, TurnState::Finished);
+        app.sidebar = false;
+        app.lights = Some(LIGHTS);
+    }),
+    ("mac-settings", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.lights = Some(LIGHTS);
     }),
     ("project", |app| {
         conversation(app, TurnState::Waiting);

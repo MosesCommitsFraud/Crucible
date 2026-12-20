@@ -228,6 +228,8 @@ pub struct App {
     pub setup: Setup,
     /// What the window's own buttons take at the right, where a still imitates another system.
     pub buttons: Option<f32>,
+    /// The same at the left, where a still imitates macOS.
+    pub lights: Option<f32>,
     /// What is looked for in the settings.
     pub page_search: TextEdit,
     /// Models that are not offered, by their account.
@@ -332,6 +334,7 @@ impl App {
             repositories: HashMap::new(),
             setup: Setup::default(),
             buttons: None,
+            lights: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
             modes: MenuState::new(),

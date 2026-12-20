@@ -3137,6 +3137,28 @@ fn a_thread_is_marked_as_unread_and_copied() {
 }
 
 #[test]
+fn the_buttons_of_macos_keep_their_corner() {
+    let place = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(key));
+    for scene_name in ["mac-project", "mac-collapsed", "mac-settings"] {
+        let mut window = Window::new(|app| *app = scene(scene_name));
+        window.settle();
+        // The mark stands below them, and nothing to press lies under them.
+        let [_, y, ..] = place(&window, "/home");
+        assert!(y >= size::HEADER, "{scene_name}: the mark at {y}");
+        let lights = crate::demo::LIGHTS;
+        for it in window.rt.elements() {
+            let [x, y, _, height] = it.rect;
+            let pressed = it.role == "button";
+            assert!(
+                !pressed || x >= lights || y >= size::HEADER || height == 0.0,
+                "{scene_name}: {}",
+                it.path
+            );
+        }
+    }
+}
+
+#[test]
 fn an_account_shows_its_details_beside_the_list() {
     let place = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(key));
     let mut window = Window::new(|app| *app = scene("agents"));

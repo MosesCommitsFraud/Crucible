@@ -574,6 +574,36 @@ fn the_rail_shows_the_project_the_keyboard_goes_to() {
 }
 
 #[test]
+fn the_list_shows_the_thread_that_is_opened_from_elsewhere() {
+    let mut window = Window::sized((720.0, 480.0), |app| {
+        *app = scene("windows");
+        // More threads than the list is high.
+        let one = app.thread().expect("a thread is open").clone();
+        for number in 0..40 {
+            let id = ThreadId::new();
+            let title = format!("thread {number}");
+            app.state.threads.insert(id, Thread { id, title, pinned: false, ..one.clone() });
+        }
+    });
+    window.settle();
+    let in_sight = |window: &Window| {
+        let open = window.rt.state.open.expect("a thread is open").to_string();
+        let room = window.rect("list", |it| it.path.ends_with("/column/full/projects"));
+        let row = window.rect("row", |it| it.path.contains("/full/projects/") && it.path.ends_with(&open));
+        assert!(row[1] >= room[1] && row[1] + row[3] <= room[1] + room[3], "{row:?} in {room:?}");
+    };
+    // The palette, a notification and the usage open a thread without a press in the list.
+    let last = titled(&window.rt.state, "thread 39").id;
+    window.rt.update(|app, _| app.open(last));
+    window.settle();
+    in_sight(&window);
+    let first = titled(&window.rt.state, "thread 0").id;
+    window.rt.update(|app, _| app.open(first));
+    window.settle();
+    in_sight(&window);
+}
+
+#[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
     let mut window = Window::new(|app| *app = scene("project-menu"));
     window.settle();

@@ -44,6 +44,7 @@ use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
 use crate::pull;
+use crate::pulls::Pulls;
 use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::rewind::Coming;
@@ -257,6 +258,7 @@ pub struct App {
     pub places: ComboboxState,
     /// What the page of a project lists.
     pub listed: Listed,
+    pub pulls: Pulls,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -373,6 +375,7 @@ impl App {
             modes: MenuState::new(),
             places: ComboboxState::default(),
             listed: Listed::default(),
+            pulls: Pulls::default(),
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -574,6 +577,8 @@ impl App {
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
+            News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
+            News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),
@@ -1031,8 +1036,9 @@ impl App {
     }
 
     /// Asks again each time, because branches change outside of Crucible.
-    pub fn look_at_project(&self) {
+    pub fn look_at_project(&mut self) {
         self.look_at_skills();
+        self.look_at_pulls();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),

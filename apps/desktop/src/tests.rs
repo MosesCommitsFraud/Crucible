@@ -28,7 +28,8 @@ use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
-use crate::settings::{Brightness, Page, Settings};
+use crate::project::Listed;
+use crate::settings::{Brightness, Language, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::sorting::Row;
 use crate::tabs::Tab;
@@ -447,12 +448,15 @@ fn stopping_ends_the_turn() {
 #[test]
 fn every_scene_fits_the_smallest_window() {
     // The smallest window follows the size of the text, so the same room is there at each.
-    for size in [90, 100, 125] {
+    // Words are longer in one language here and in the other one there.
+    let ways = [90, 100, 125].map(|size| [Language::German, Language::English].map(|it| (size, it)));
+    for (size, language) in ways.into_iter().flatten() {
         for (name, prepare) in demo::SCENES {
             let smallest = Settings { size, ..Settings::default() }.smallest();
             let mut rt = window().headless_runtime(smallest, Env::new(true, 1.0));
             prepare(&mut rt.state);
             rt.state.settings.size = size;
+            rt.state.settings.language = language;
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(1.0);
@@ -464,7 +468,7 @@ fn every_scene_fits_the_smallest_window() {
                     let low = y + height > 480.5 && !element.path.contains("/project/");
                     assert!(
                         x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
-                        "{name} at {size} %: {key} reaches out of the window: {:?}",
+                        "{name} at {size} % in {language:?}: {key} reaches out of the window: {:?}",
                         element.rect
                     );
                 }
@@ -475,7 +479,7 @@ fn every_scene_fits_the_smallest_window() {
                 let [x, _, width, _] = element.rect;
                 assert!(
                     (x >= -0.5 && x + width <= 720.5) || scrolls(&element.path),
-                    "{name} at {size} %: {} reaches out of the window: {:?}",
+                    "{name} at {size} % in {language:?}: {} reaches out of the window: {:?}",
                     element.path,
                     element.rect
                 );
@@ -901,7 +905,6 @@ fn text_that_goes_on_in_new_lines_is_not_cut_off_at_an_edge() {
 
 #[test]
 fn what_the_old_daemon_waits_for_is_said_in_full() {
-    use crate::settings::Language;
     for language in [Language::German, Language::English] {
         let mut window = Window::new(|app| {
             *app = scene("outdated");
@@ -938,7 +941,6 @@ fn everything_to_press_has_a_name_to_read_out() {
 
 #[test]
 fn the_foot_of_the_list_says_what_the_day_used_without_cutting_a_word() {
-    use crate::settings::Language;
     for language in [Language::German, Language::English] {
         for priced in [true, false] {
             let mut window = Window::new(|app| {
@@ -1018,7 +1020,6 @@ fn where_no_turn_names_a_price_the_usage_counts_tokens_until_cost_is_chosen() {
 
 #[test]
 fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
-    use crate::settings::Language;
     // The window takes the language of the system, so the test says which one it compares.
     for (language, turns) in [(Language::German, "49 Anfragen"), (Language::English, "49 requests")] {
         let mut window = Window::new(|app| {
@@ -5265,4 +5266,43 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.rt.update(|app, _| app.pulled(thread, Some(draft.clone()), false));
     window.settle();
     assert!(window.shows(texts.pull_ready) && !has(&window, "/commit/status/merge"));
+}
+
+#[test]
+fn the_pull_requests_of_a_project_are_listed_on_its_page() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
+    window.settle();
+    assert!(window.shows("Keep what was typed") && window.shows(texts.review_approved));
+    assert!(window.shows(&texts.pull_conflicts.replace("{}", "main")));
+    let project = window.rt.state.project().unwrap();
+    window.click("/pull-42/line");
+    assert_eq!(window.rt.state.pulls.open, Some(42));
+    let detail = |body: &str| PullDetail { body: body.into(), ..PullDetail::default() };
+    window.rt.update(|app, _| app.pull_detail_known(project, 41, Ok(detail("about another one"))));
+    window.settle();
+    assert!(!window.shows("about another one"));
+    window.rt.update(|app, _| app.pull_detail_known(project, 42, Ok(detail("why it is so"))));
+    window.settle();
+    assert!(window.shows("why it is so"));
+    window.click("/pull-42/line");
+    window.settle();
+    assert!(!window.shows("why it is so"));
+    // An answer for the other kind does not end up in this one.
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows("Keep what was typed"));
+    let [x, y, width, height] = window.rect("the kinds", |it| it.path.ends_with("/controls/state"));
+    window.press_at(x + width * 0.75, y + height / 2.0);
+    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
+    window.settle();
+    assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));
+
+    // One button leads there from a conversation.
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    window.click("/top/pulls");
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
+    window.rect("the list", |it| it.path.ends_with("/below/pulls"));
 }

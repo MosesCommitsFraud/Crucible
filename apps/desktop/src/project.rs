@@ -9,6 +9,7 @@ use rune_kit::{Checkbox, Combobox, ComboboxOption};
 use crate::app::{App, Connection};
 use crate::emblem::emblem;
 use crate::overview::{self, Shelf};
+use crate::pulls;
 use crate::sidebar::{describe, symbol};
 
 /// Instead of the id of a project.
@@ -22,6 +23,7 @@ pub enum Listed {
     #[default]
     Threads,
     Actions,
+    Pulls,
 }
 
 /// `dock` is where the first message is written.
@@ -223,7 +225,7 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
             .a11y_selected(shown)
             .focusable(true)
             .child(text(name.to_owned()).font(font::UI_MEDIUM).color(color))
-            .on_press(move |app: &mut App| app.listed = listed)
+            .on_press(move |app: &mut App| app.list_on_page(listed))
     };
     let tabs = row()
         .key("lists")
@@ -231,10 +233,12 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
         .role("tablist")
         .child(tab(texts.threads, "threads-tab", Listed::Threads))
         // Only a project has any.
-        .children(project.map(|_| tab(texts.actions, "actions-tab", Listed::Actions)));
-    let list = match project.filter(|_| app.listed == Listed::Actions) {
-        Some(project) => actions(project, look),
-        None => threads(app, project.map(|it| it.id), look),
+        .children(project.map(|_| tab(texts.actions, "actions-tab", Listed::Actions)))
+        .children(project.map(|_| tab(texts.pull_requests, "pulls-tab", Listed::Pulls)));
+    let list = match (project, app.listed) {
+        (Some(project), Listed::Actions) => actions(project, look),
+        (Some(_), Listed::Pulls) => pulls::list(app, look),
+        _ => threads(app, project.map(|it| it.id), look),
     };
     col().key("below").w_full().pt(12.0).gap(4.0).child(tabs).child(list)
 }
@@ -331,6 +335,6 @@ fn line(key: String, look: &Look) -> El {
         .hover(look.theme.raised)
 }
 
-fn hint(said: &str, look: &Look) -> El {
+pub fn hint(said: &str, look: &Look) -> El {
     text(said.to_owned()).key("hint").font(font::UI).color(look.theme.muted).wrap().px(10.0).py(6.0)
 }

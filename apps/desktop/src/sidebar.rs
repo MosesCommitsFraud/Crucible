@@ -90,7 +90,12 @@ fn top(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
             app.write(tx);
         })
         .on_secondary_press(|app: &mut App, at, _| app.list.project_menu = app.place().map(|it| (it, at)));
-    bar.child(name).child(spacer()).child(menu::filter(app, look, layer))
+    let pulls = place.map(|_| {
+        button(&icons::GIT_PULL_REQUEST, look.texts.pull_requests, look, size::ROW, size::ICON)
+            .key("pulls")
+            .on_press(App::show_pulls)
+    });
+    bar.child(name).child(spacer()).children(pulls).child(menu::filter(app, look, layer))
 }
 
 fn name_of(app: &App, look: &Look) -> String {

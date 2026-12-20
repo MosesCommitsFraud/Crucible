@@ -224,10 +224,26 @@ impl Open {
         Terminal {
             id,
             place: self.place,
-            title: if title.is_empty() { self.name.clone() } else { title.into() },
+            title: if title.is_empty() { self.name.clone() } else { short(title) },
             ended: state.ended.is_some(),
             code: state.ended.flatten(),
         }
+    }
+}
+
+/// The console of Windows names a shell by where it lies, `C:\WINDOWS\system32\cmd.exe`, and puts what runs in it
+/// behind that. The folders say nothing and take the room of the tab, so the name of the program stands for them.
+fn short(title: &str) -> String {
+    let whole = || title.to_owned();
+    // Only ASCII changes, so the places stay the same.
+    let Some(end) = title.to_ascii_lowercase().find(".exe") else { return whole() };
+    let (path, rest) = (&title[..end], &title[end + 4..]);
+    let bytes = path.as_bytes();
+    let rooted = bytes.get(1) == Some(&b':') || path.starts_with(r"\\");
+    let ends = rest.is_empty() || rest.starts_with(' ');
+    match path.rfind(['\\', '/']) {
+        Some(at) if rooted && ends && at + 1 < path.len() => format!("{}{rest}", &path[at + 1..]),
+        _ => whole(),
     }
 }
 
@@ -342,4 +358,24 @@ impl Drop for View {
 /// A panic elsewhere must not take every terminal with it.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short;
+
+    #[test]
+    fn a_title_that_is_the_place_of_a_program_becomes_its_name() {
+        assert_eq!(short(r"C:\WINDOWS\system32\cmd.exe"), "cmd");
+        assert_eq!(short(r"C:\WINDOWS\system32\cmd.exe - ping localhost"), "cmd - ping localhost");
+        assert_eq!(short(r"C:\Program Files\PowerShell\7\pwsh.EXE"), "pwsh");
+        assert_eq!(short(r"\\server\tools\build.exe"), "build");
+        assert_eq!(short("C:/Tools/nu.exe"), "nu");
+        // Whatever else a program calls itself stays.
+        for kept in
+            ["Windows PowerShell", "vim main.rs", "npm run dev", "cmd.exe", r"edit C:\notes\a.exe.txt", ""]
+        {
+            assert_eq!(short(kept), kept);
+        }
+    }
 }

@@ -247,7 +247,7 @@ fn entry(account: &Account, chosen: bool, look: &Look) -> El {
         .a11y_selected(chosen)
         .focusable(true)
         .on_press(move |app: &mut App| app.agents.listed = Some(id.clone()))
-        .child(emblem::agent(&account.provider, look, 20.0))
+        .child(emblem::agent_tile(&account.provider, look, 28.0))
         .child(
             col()
                 .key("about")
@@ -273,7 +273,7 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
         .pb(14.0)
         .gap(12.0)
         .center_y()
-        .child(emblem::agent(&account.provider, look, 26.0))
+        .child(emblem::agent_tile(&account.provider, look, 34.0))
         .child(
             col()
                 .key("about")

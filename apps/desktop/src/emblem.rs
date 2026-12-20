@@ -225,6 +225,31 @@ pub fn agent(provider: &str, look: &Look, side: f32) -> El {
     icon(glyph, side).key("agent").color(color).a11y_hidden()
 }
 
+/// What an agent without a colour of its own stands on, in a dark window as in a light one.
+const SLATE: u32 = 0x3a3d45;
+
+/// The logo of an agent on a tile of its own, where an agent is what a line is about. The tile lies on the
+/// surface like a key: lighter at the top, a rim that catches the light and a short shadow.
+pub fn agent_tile(provider: &str, look: &Look, side: f32) -> El {
+    let relief = &look.theme.relief;
+    let (glyph, ground) = match provider {
+        "claude" => (&icons::CLAUDE, Color::srgb(CLAUDE)),
+        "codex" => (&icons::OPENAI, Color::srgb(SLATE)),
+        "opencode" => (&icons::OPENCODE, Color::srgb(SLATE)),
+        _ => (&icons::TERMINAL_2, Color::srgb(SLATE)),
+    };
+    row()
+        .key("agent")
+        .size(side, side)
+        .center()
+        .radius(side * size::EMBLEM_ROUND)
+        .gradient(ground.mix(Color::WHITE, 0.16), ground.mix(Color::BLACK, 0.10))
+        .border_gradient(1.0, relief.glint, relief.edge)
+        .shadow(1.0, 3.0, relief.shade)
+        .child(icon(glyph, side * 0.62).color(Color::WHITE))
+        .a11y_hidden()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

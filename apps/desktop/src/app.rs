@@ -46,7 +46,7 @@ use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
 use crate::slash::Slash;
-use crate::sorting::Place;
+use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::storage::Storage;
 use crate::tabs::Tab;
@@ -127,6 +127,8 @@ pub struct Sidebar {
     pub pins: Vec<ThreadId>,
     /// Where a dragged row would go now.
     pub over: Option<Place>,
+    /// The row that is dragged now.
+    pub dragged: Option<Row>,
     pub snoozed: bool,
     pub settled: bool,
     pub archived: bool,

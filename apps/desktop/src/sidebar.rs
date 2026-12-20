@@ -18,7 +18,7 @@ use crate::overview::{self, Below, Grouping, Shelf, Status};
 use crate::reason::own;
 use crate::said;
 use crate::settings::{self, Page};
-use crate::sorting::{Row, sortable};
+use crate::sorting::{self, Row, sortable};
 
 mod menu;
 
@@ -175,17 +175,28 @@ fn shown(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         Grouping::Project if app.place().is_none() => texts.projects,
         _ => texts.threads,
     };
-    row()
+    // Where one project is shown, it has no heading to drag a thread onto. This line stands for it, and says so
+    // while a thread is dragged that could go there.
+    let top = app.place().filter(|_| app.list.grouping == Grouping::Project).map(Row::Top);
+    let pins = top.is_some_and(|it| app.drags_to(it));
+    let (name, color) =
+        if pins { (texts.pin_here, look.theme.frame_text) } else { (name, look.theme.frame_muted) };
+    let line = row()
         .key("shown")
         .w_full()
         .h(24.0)
         .pl(10.0)
         .pr(3.0)
-        .gap(2.0)
+        .gap(5.0)
         .center_y()
-        .child(text(name).font(font::SMALL_MEDIUM).color(look.theme.frame_muted).truncate().shrink())
+        .children(pins.then(|| icon(&icons::PIN, 12.0).key("pin").color(color).a11y_hidden()))
+        .child(text(name).font(font::SMALL_MEDIUM).color(color).truncate().shrink())
         .child(spacer())
-        .child(menu::filter(app, look, layer))
+        .child(menu::filter(app, look, layer));
+    match top {
+        Some(top) => sorting::takes(app, top, line, look),
+        None => line,
+    }
 }
 
 fn find(app: &App, look: &Look) -> El {

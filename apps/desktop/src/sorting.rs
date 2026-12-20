@@ -1,7 +1,8 @@
 //! Projects and threads are put in order by dragging them in the sidebar.
 //!
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
-//! dragging it out of them lets go of it.
+//! dragging it out of them lets go of it. Dragging one above all of them pins it too: onto the heading of its
+//! project, or onto the line above the threads where only one project is shown.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
@@ -31,6 +32,11 @@ fn put<T: Copy + PartialEq>(all: &[T], moved: T, target: Option<T>, below: bool)
 }
 
 impl App {
+    /// Whether the row that is dragged now could go there.
+    pub fn drags_to(&self, target: Row) -> bool {
+        self.list.dragged.is_some_and(|moved| self.can_move(moved, target))
+    }
+
     fn can_move(&self, moved: Row, target: Row) -> bool {
         let thread = |id: ThreadId| self.state.threads.get(&id).filter(|it| shelf(self, it) == Shelf::Active);
         let pinned = |it: &&Thread| it.pinned;
@@ -74,6 +80,21 @@ impl App {
 
 /// Lets a row of the sidebar be dragged and take others, and shows where one would go.
 pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
+    let element = takes(app, row, element, look);
+    let dragged = match row {
+        // The heading takes the press, so it is what the whole project is dragged by.
+        Row::Top(project) => Row::Project(project),
+        Row::Project(_) => return element,
+        Row::Thread(_) => row,
+    };
+    element
+        .drag_payload(dragged)
+        .on_payload_drag_start(move |app: &mut App, _, _| app.list.dragged = Some(dragged))
+        .on_payload_drag_end(|app: &mut App, _, _| (app.list.dragged, app.list.over) = (None, None))
+}
+
+/// Lets a row take others that are dragged onto it, and shows where one would go.
+pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
     let below = move |point: PointerEvent| !matches!(row, Row::Top(_)) && point.y > point.h / 2.0;
     let wants = move |app: &App, payload: &DragPayload| {
         payload.downcast_ref::<Row>().is_some_and(|it| app.can_move(*it, row))
@@ -85,7 +106,7 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
         let place = if below { place.justify_end() } else { place };
         place.child(line.w_full())
     });
-    let element = element
+    element
         .accepts_payload(wants)
         .on_payload_hover(move |app: &mut App, hover: &PayloadHover, _| match hover.point() {
             Some(point) if hover.over() => app.list.over = Some((row, below(point))),
@@ -97,13 +118,7 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
                 app.move_row(*moved, (row, below(point)));
             }
         })
-        .children(line);
-    match row {
-        // The heading takes the press, so it is what the whole project is dragged by.
-        Row::Top(project) => element.drag_payload(Row::Project(project)),
-        Row::Project(_) => element,
-        Row::Thread(_) => element.drag_payload(row),
-    }
+        .children(line)
 }
 
 #[cfg(test)]

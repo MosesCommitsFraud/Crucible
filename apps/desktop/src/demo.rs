@@ -376,6 +376,14 @@ pub const SCENES: &[Scene] = &[
         let second = overview::projects(app).get(1).map(|it| it.id);
         app.list.over = second.map(|it| (Row::Project(it), true));
     }),
+    ("pinning", |app| {
+        conversation(app, TurnState::Finished);
+        app.show_project(app.project());
+        let Some(project) = app.project() else { return };
+        let last = overview::of_project(app, project).last().map(|it| it.id);
+        app.list.dragged = last.map(Row::Thread);
+        app.list.over = Some((Row::Top(project), false));
+    }),
     ("clone", |app| {
         overview(app);
         app.make_project(Kind::Clone, &mut Tx::default());

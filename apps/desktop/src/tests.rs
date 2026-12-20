@@ -28,6 +28,7 @@ use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::settings::{Brightness, Page, Settings};
 use crate::shortcuts::Shortcut;
+use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes::Choice;
 use crate::usage::{Cause, Measure, Period};
@@ -148,6 +149,11 @@ impl Window {
 
     /// Takes the middle of one to the given part of the other one's height.
     fn drag(&mut self, from: &str, to: &str, part: f32) {
+        self.drag_and(from, to, part, |_| {});
+    }
+
+    /// The same, and looks at the window while it is held there.
+    fn drag_and(&mut self, from: &str, to: &str, part: f32, held: impl FnOnce(&Self)) {
         self.settle();
         let [x, y, width, height] = self.rect(from, |it| it.path.ends_with(from));
         let [left, top, wide, high] = self.rect(to, |it| it.path.ends_with(to));
@@ -158,6 +164,8 @@ impl Window {
         self.frame();
         self.rt.pointer_move(left + wide / 2.0, top + high * part);
         self.frame();
+        self.frame();
+        held(self);
         self.rt.pointer_up(left + wide / 2.0, top + high * part);
         self.settle();
     }
@@ -758,6 +766,20 @@ fn projects_and_threads_are_sorted_by_dragging() {
         window.drag(&format!("/{two}"), &format!("/{three}"), 0.8);
         window.until(|app| !app.state.threads[&two].pinned);
         assert_eq!(order(&window.rt.state), [one, three, two]);
+
+        // Alone, the project has no heading. The line above its threads takes them and says so meanwhile.
+        window.rt.update(|app, _| app.show_project(Some(project)));
+        window.settle();
+        let here = texts().pin_here;
+        assert!(!window.shows(here));
+        window.drag_and(&format!("/{two}"), "/shown", 0.5, |window| {
+            assert!(window.shows(here));
+            assert_eq!(window.rt.state.list.over, Some((Row::Top(project), false)));
+        });
+        window.until(|app| app.state.threads[&two].pinned);
+        assert_eq!(order(&window.rt.state), [two, one, three]);
+        let list = &window.rt.state.list;
+        assert!(list.dragged.is_none() && list.over.is_none() && !window.shows(here));
     });
 }
 

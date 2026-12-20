@@ -8,8 +8,8 @@ use rune_kit::Markdown;
 
 use crate::{Access, Chat};
 
-/// What one open request asks, above where the user writes. `answer` sends the decision. `of` is its place
-/// among all that wait, if there are more.
+/// What one open request asks, above where the user writes. `answer` sends the decision. `waiting` is how many
+/// wait in all. `keys` are the keys that refuse and allow a permission or a plan, as far as there are some.
 pub fn request<S: 'static>(
     chat: &Chat,
     request: &Request,
@@ -17,14 +17,21 @@ pub fn request<S: 'static>(
     access: Access<S>,
     answer: fn(&mut S, RequestId, Answer, &mut Tx),
     waiting: usize,
+    keys: [Option<String>; 2],
 ) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let id = request.id;
+    let asks_words = matches!(request.kind, RequestKind::Question { .. });
     let decide = |label: &str, main: bool, reply: Answer| {
-        button(look, label, main, true, move |state: &mut S, tx: &mut Tx| {
+        let button = button(look, label, main, true, move |state: &mut S, tx: &mut Tx| {
             answer(state, id, reply.clone(), tx)
         })
-        .key(if main { "yes" } else { "no" })
+        .key(if main { "yes" } else { "no" });
+        // The keys decide a permission and a plan, not a question.
+        match keys[usize::from(main)].as_ref().filter(|_| !asks_words) {
+            Some(keys) => button.help(keys.clone()),
+            None => button,
+        }
     };
     let count = (waiting > 1).then(|| {
         let said = texts.one_of.replacen("{}", "1", 1).replacen("{}", &waiting.to_string(), 1);

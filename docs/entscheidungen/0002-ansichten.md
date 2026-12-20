@@ -200,6 +200,7 @@ Im dunklen Modus werden Syntaxfarben auf markierten Wörtern zur Hälfte mit der
 - **Fertige Turns** schrumpfen auf „48 s gearbeitet“ und die Antwort. Ein Klick zeigt, was geschah, [in drei Stufen](0004-tiefe-und-farbe.md). Ohne Antwort bleibt alles offen.
 - **Freigabe** am Eingabefeld, mit ihm in einem Rahmen: Befehl, Ort, Grund, „Ablehnen“ und „Erlauben“. Im Verlauf steht nur „Wartet auf deine Freigabe“. „Erlauben“ gilt einmalig, ein „Immer erlauben“ gibt es nicht.
 - **Text statt Knopf** lehnt ab und gibt dem Agenten den Text als neue Richtung. Im Feld steht deshalb „Oder sag, was stattdessen passieren soll“.
+- **Tasten:** Strg+Eingabe erlaubt, Strg+Umschalt+Rücktaste lehnt ab, unter macOS ⌘↩ und ⌘⇧⌫. Beides gilt für die Freigabe und den Plan, die gerade gezeigt werden, und nur, solange im Eingabefeld nichts steht: Geschriebenes wird wie bisher mit Eingabe als Ablehnung mit Begründung gesendet. Liegt eine Einstellungsseite oder die Palette darüber, tun die Tasten nichts, denn niemand soll erlauben, was er nicht sieht. Fragen bleiben bei Ziffern und Eingabe. Die Tasten stehen als Hinweis an den Knöpfen und lassen sich in den Einstellungen ändern.
 - **Mehrere offene Freigaben** kommen nacheinander, mit „1 von 2“.
 - **Systemhinweise** nennen nur den Thread und dass er wartet. Befehl und Antwortknöpfe stehen nicht darin, weil andere den Bildschirm sehen können und niemand einen Befehl ungelesen erlauben soll. Ein Klick öffnet die Freigabe.
 - **Frage** am Eingabefeld, Antworten mit 1 bis 9 oder als eigener Text.

@@ -61,6 +61,8 @@ pub struct Translator {
     pub background: bool,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
+    /// The last message of this turn, by the name Claude Code goes on from it with.
+    said: Option<String>,
     usage: Usage,
     /// The model of the last answer, and how many tokens it read and wrote for it.
     model: String,
@@ -144,9 +146,17 @@ impl Translator {
         match text(&line["type"]) {
             "system" => self.system(&line, &mut step),
             "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
-            "assistant" => self.snapshot(&line["message"], parent, &mut step),
+            "assistant" => {
+                if parent.is_none() {
+                    self.said = line["uuid"].as_str().map(str::to_owned);
+                }
+                self.snapshot(&line["message"], parent, &mut step);
+            }
             "user" => self.user(&line, &mut step),
-            "result" => self.result(&line, &mut step),
+            "result" => {
+                step.events.extend(self.said.take().map(|at| ProviderEvent::Reached { at }));
+                self.result(&line, &mut step);
+            }
             "control_request" => self.request(&line, &mut step),
             "control_cancel_request" => {
                 if let Some(ask) = self.asks.remove(text(&line["request_id"])) {
@@ -201,7 +211,11 @@ impl Translator {
                 self.background = !tasks.is_empty();
                 step.events.push(ProviderEvent::Background(tasks));
             }
-            "compact_boundary" => step.events.push(notice(crucible_proto::COMPACTED)),
+            "compact_boundary" => {
+                // What was said before is no longer a place to go on from.
+                self.said = None;
+                step.events.push(notice(crucible_proto::COMPACTED));
+            }
             _ => {}
         }
     }

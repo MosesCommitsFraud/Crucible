@@ -8,6 +8,7 @@ fn spec() -> SessionSpec {
     SessionSpec {
         thread: "t".into(),
         workdir: "/work".into(),
+        from: None,
         native: None,
         model: None,
         effort: None,
@@ -41,7 +42,10 @@ fn working() -> Translator {
     let mut codex = Translator::new(spec());
     thread(&mut codex);
     codex.send("go".into());
-    assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
+    assert_eq!(
+        note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })),
+        [ProviderEvent::Working, ProviderEvent::Reached { at: "u1".into() }]
+    );
     codex
 }
 
@@ -303,7 +307,10 @@ fn the_conversation_is_summed_up_on_request() {
     assert_eq!(asked(&lines[0]), ("thread/compact/start".into(), json!({ "threadId": "t" })));
     // The answer does not name the turn yet.
     assert!(read(&mut codex, json!({ "id": FIRST_ID + 1, "result": {} })).events.is_empty());
-    assert_eq!(note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })), [ProviderEvent::Working]);
+    assert_eq!(
+        note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } })),
+        [ProviderEvent::Working, ProviderEvent::Reached { at: "u1".into() }]
+    );
     assert_eq!(how(&complete(&mut codex, "u1", "completed")), Some(&Ended::Finished));
 }
 
@@ -320,4 +327,17 @@ fn skills_are_reported_unless_they_are_switched_off() {
     let skill = Skill { name: "pdf:pdf".into(), detail: "Short".into(), text: "$pdf:pdf".into() };
     assert_eq!(step.events, [ProviderEvent::Skills(vec![skill])]);
     assert!(read(&mut codex, json!({ "id": SKILLS, "error": { "message": "?" } })).events.is_empty());
+}
+
+#[test]
+fn a_thread_branches_off_after_a_turn() {
+    let from = Some(crucible_proto::Point { native: "before".into(), at: "u7".into() });
+    let (method, params) =
+        asked(Translator::new(SessionSpec { from: from.clone(), ..spec() }).start().last().unwrap());
+    assert_eq!(method, "thread/fork");
+    assert_eq!((&params["threadId"], &params["lastTurnId"]), (&json!("before"), &json!("u7")));
+    // Once it has a thread of its own, that one goes on.
+    let spec = SessionSpec { from, native: Some("own".into()), ..spec() };
+    let (method, params) = asked(Translator::new(spec).start().last().unwrap());
+    assert_eq!((method.as_str(), &params["threadId"]), ("thread/resume", &json!("own")));
 }

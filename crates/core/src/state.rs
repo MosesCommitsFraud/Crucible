@@ -126,6 +126,10 @@ impl State {
             Event::Turn(turn) => {
                 self.turns.insert(turn.thread, turn.clone());
             }
+            // The one before is only in the conversation. What cuts begins another one at once.
+            Event::Cut { thread, .. } => {
+                self.turns.remove(thread);
+            }
             Event::Item(item) => {
                 if is_open(&item.kind) {
                     self.open_items.insert(item.id, item.clone());

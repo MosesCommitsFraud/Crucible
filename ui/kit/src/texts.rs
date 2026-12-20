@@ -293,6 +293,18 @@ texts! {
     show_whole: "Ganz anzeigen", "Show all";
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy the answer";
+    copy_message: "Nachricht kopieren", "Copy the message";
+    fork: "Von hier abzweigen", "Fork from here";
+    rewind: "Hierher zurückgehen", "Go back to here";
+    bring_back_messages: "Wiederherstellen", "Bring back";
+    files_too: "Dateien zurücksetzen", "Reset the files";
+    slash_undo: "zurück", "undo";
+    slash_undo_detail: "Die letzte Nachricht zurücknehmen", "Take back the last message";
+    slash_redo: "wiederherstellen", "redo";
+    slash_redo_detail: "Zurückgenommenes wiederherstellen", "Bring back what was taken back";
+    slash_fork: "abzweigen", "fork";
+    slash_fork_detail: "In einem neuen Thread weitermachen", "Go on in a new thread";
+    because_no_way_back: "Der Agent kann an dieser Stelle nicht weitermachen.", "The agent cannot go on from this place.";
     search_settings: "Einstellungen suchen", "Search settings";
     models: "Modelle in der Auswahl", "Models to choose from";
     models_offered: "{} von {}", "{} of {}";
@@ -694,6 +706,7 @@ texts! {
     other_machines_detail: "Ein Server als Umgebung folgt. Der Daemon arbeitet dann dort weiter, auch wenn dieses Fenster zu ist.", "A server as an environment will follow. The daemon then goes on working there, also while this window is closed.";
 
     #counts
+    taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
     more_models: ("1 weiteres anzeigen", "{n} weitere anzeigen"), ("Show 1 more", "Show {n} more");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");

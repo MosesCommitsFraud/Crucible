@@ -9,6 +9,7 @@ fn spec() -> SessionSpec {
     SessionSpec {
         thread: "t".into(),
         workdir: "/work".into(),
+        from: None,
         native: None,
         model: None,
         effort: None,

@@ -123,6 +123,7 @@ fn undetected(installed: bool) -> Account {
         capabilities: Capabilities {
             steer: true,
             resume: true,
+            fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: ["low", "medium", "high", "xhigh", "max"].map(str::to_owned).to_vec(),
         },

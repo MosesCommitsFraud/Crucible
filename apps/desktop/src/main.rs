@@ -36,6 +36,7 @@ mod project;
 mod pull;
 mod reason;
 mod restore;
+mod rewind;
 mod said;
 mod settings;
 mod shortcuts;

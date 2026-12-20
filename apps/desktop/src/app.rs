@@ -46,6 +46,7 @@ use crate::project::Listed;
 use crate::pull;
 use crate::reason::own;
 use crate::restore::GoingBack;
+use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
@@ -229,6 +230,8 @@ pub struct App {
     pub apart: bool,
     /// Whose earlier files the new thread starts with. It then always gets a worktree of its own.
     pub origin: Option<Origin>,
+    /// What the user wrote before, for where they go on from soon.
+    pub coming: Option<Coming>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
     pub also: Vec<(String, String)>,
     /// The branch that one starts at, if not at what the project is on.
@@ -355,6 +358,7 @@ impl App {
             also: Vec::new(),
             base: None,
             origin: None,
+            coming: None,
             bases: ComboboxState::default(),
             repositories: HashMap::new(),
             setup: Setup::default(),
@@ -594,6 +598,7 @@ impl App {
             News::Drawn => {}
             News::Problem(problem) => {
                 self.agents.checking = false;
+                self.coming = None;
                 // What is shown is old then.
                 if problem.reason == Some(Reason::Moved) {
                     self.look_at_changes();
@@ -681,6 +686,7 @@ impl App {
                     self.chat.apply(seq, &event);
                 }
                 self.chat.keep_choices(self.state.requests.values());
+                self.arrived();
                 self.read();
             }
         }
@@ -692,6 +698,7 @@ impl App {
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
         }
+        self.arrived();
     }
 
     /// Whether the open thread's files may differ after this.

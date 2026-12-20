@@ -159,6 +159,7 @@ impl Translator {
         }
         self.turn = Some(turn.into());
         step.events.push(ProviderEvent::Working);
+        step.events.push(ProviderEvent::Reached { at: turn.into() });
         if self.interrupted {
             step.replies.push(self.stop(turn));
         } else if !self.late.is_empty() {

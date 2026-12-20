@@ -10,7 +10,7 @@ use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
 use crate::settings::Page;
-use crate::{mention, project, pull, slash};
+use crate::{mention, project, pull, rewind, slash};
 
 /// A box for what is written and which model gets it, and below it a quiet line with where and how it is worked on.
 /// `asks` is what the agent wants to know, in the same box.
@@ -86,6 +86,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .radius(size::MESSAGE_RADIUS)
         .fill(theme.field)
         .border(1.0, if app.dropping { theme.accent } else { theme.line })
+        .children(rewind::bar(app, look))
         .children(asks)
         .children(slash::list(app, look))
         .children(mention::list(app, look))

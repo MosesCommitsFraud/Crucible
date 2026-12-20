@@ -1385,6 +1385,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
     let mut app = scene("new");
     let thread = *app.state.threads.keys().next().unwrap();
     let turn = |state| Turn {
+        at: None,
         id: TurnId::new(),
         thread,
         state,
@@ -1433,6 +1434,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
     assert!(shelf(&app) == Shelf::Active);
     app.now = now;
     let turn = Turn {
+        at: None,
         id: TurnId::new(),
         thread: id,
         state: TurnState::Running,
@@ -2395,7 +2397,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.thread().is_some_and(|it| it.kept.len() == 1));
         window.click("/keep");
         window.until(|app| app.thread().is_some_and(|it| it.kept.is_empty()));
-        window.click("/go-back");
+        window.click("/rewind");
+        window.until(|app| app.rewound().is_some());
+        window.settle();
+        window.click("/rewound/files");
         window.until(|app| app.going_back.is_some());
         assert!(window.shows("idea") && tree.join("idea").exists());
         window.click("/buttons/act");
@@ -3377,7 +3382,9 @@ fn the_last_answer_can_be_copied() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.rt.use_clipboard(&clipboard);
     window.settle();
-    window.click("/copy");
+    window.click("/#0/copy");
+    assert!(clipboard.text().unwrap().starts_with("Der Logger verliert"));
+    window.click("/#1/copy");
     assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
 }
 
@@ -4195,6 +4202,9 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         let (first, turn) = (window.rt.state.open.unwrap(), window.rt.state.chat.items()[0].turn);
         std::fs::write(&idea, "two").unwrap();
 
+        // An agent that can only go on from the end gets the files and the message, and a new conversation.
+        window.until(|app| !app.accounts.is_empty());
+        window.rt.update(|app, _| app.accounts.iter_mut().for_each(|it| it.capabilities.fork = false));
         // Nothing is brought back here.
         window.until(App::can_branch_off);
         assert!(!window.rt.state.can_restore());
@@ -5006,4 +5016,98 @@ fn files_are_named_in_a_message() {
     window.settle();
     window.click("/mentions/lines/mention-0");
     assert!(window.rt.state.draft().text.ends_with(" @src/main.rs "));
+}
+
+/// All the agent said in the open thread. The scripted one also reads out what the app tells it.
+fn answers(app: &App) -> Vec<String> {
+    let said = app.chat.items().iter().filter_map(|it| match &it.kind {
+        ItemKind::Text { text } => Some(text.clone()),
+        _ => None,
+    });
+    said.collect()
+}
+
+#[test]
+fn a_conversation_goes_back_to_a_message_and_forks_there() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.until(|app| !app.accounts.is_empty());
+        window.rt.update(|app, _| app.free = true);
+        for text in ["say first answer", "say second answer"] {
+            window.send(text);
+            window
+                .until(|app| app.open.is_some() && app.chat.answer().as_deref() == text.strip_prefix("say "));
+        }
+        window.settle();
+        let reads = |window: &Window, words: &str| {
+            let said = |it: &ElementInfo| it.text.as_deref().is_some_and(|it| it.contains(words));
+            window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/transcript/") && said(it))
+        };
+        let first = window.rt.state.open.unwrap();
+        let said = window.rt.state.chat.items();
+        let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
+        let icon = |key: &str| format!("/{}/#0/{key}", last.id);
+
+        // What is taken back leaves the chat, and its words are there to be changed.
+        window.click(&icon("rewind"));
+        window.until(|app| app.rewound() == Some(last.turn));
+        window.settle();
+        assert!(reads(&window, "first answer") && !reads(&window, "second answer"));
+        assert_eq!(window.rt.state.draft().text, "say second answer");
+        assert!(window.shows(&(texts().taken_back)(1)));
+        window.click("/rewound/bring-back");
+        window.until(|app| app.rewound().is_none());
+        window.settle();
+        assert!(reads(&window, "second answer") && window.rt.state.draft().text.is_empty());
+
+        // A message sent there takes the place of what was taken back.
+        window.click(&icon("rewind"));
+        window.until(|app| app.rewound().is_some());
+        window.rt.update(|app, _| *app.draft_mut() = TextEdit::new("from"));
+        window.rt.state.send();
+        window
+            .until(|app| !app.chat.working() && answers(app).iter().any(|it| it == "after say first answer"));
+        window.settle();
+        assert!(window.rt.state.rewound().is_none() && !reads(&window, "second answer"));
+
+        // Another thread goes on from the same place, and this one stays as it is.
+        let said = window.rt.state.chat.items();
+        let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
+        window.click(&format!("/{}/#0/fork", last.id));
+        window.until(|app| app.open != Some(first) && app.chat.answer().as_deref() == Some("first answer"));
+        assert_eq!(window.rt.state.draft().text, "from");
+        assert_eq!(window.rt.state.thread().unwrap().title, "say first answer (2)");
+        assert!(window.rt.state.state.threads.contains_key(&first) && window.rt.state.problem.is_none());
+    });
+}
+
+#[test]
+fn files_from_before_a_message_go_along_with_the_conversation() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let idea = folder.path().join("idea");
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        std::fs::write(&idea, "one").unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some() && !app.accounts.is_empty());
+        for text in ["say done", "say again"] {
+            window.send(text);
+            window
+                .until(|app| app.open.is_some() && app.chat.answer().as_deref() == text.strip_prefix("say "));
+        }
+        let first = window.rt.state.open.unwrap();
+        let turn = *window.rt.state.chat.asked().last().unwrap();
+        std::fs::write(&idea, "two").unwrap();
+        window.until(App::can_branch_off);
+        window.rt.state.go_back(turn);
+        window.until(|app| app.open != Some(first) && app.chat.answer().as_deref() == Some("done"));
+        assert_eq!(window.rt.state.draft().text, "say again");
+        window.rt.state.send();
+        window.until(|app| !app.chat.working() && answers(app).iter().any(|it| it == "again"));
+        let thread = window.rt.state.thread().unwrap().clone();
+        assert_eq!(thread.origin, Some(Origin { thread: first, turn }));
+        assert_eq!(std::fs::read_to_string(Path::new(&thread.workdir).join("idea")).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&idea).unwrap(), "two");
+    });
 }

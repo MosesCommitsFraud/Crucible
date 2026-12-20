@@ -210,6 +210,15 @@ pub struct Thread {
     /// The provider's own session, to resume it.
     #[serde(default)]
     pub native: Option<String>,
+    /// Where its next session branches off, as long as it has none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Point>,
+    /// The user went back to before this turn. It and all after it are gone once something is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewound: Option<Rewound>,
+    /// Its files may hold work from messages it does not know, and the agent was not told yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ahead: bool,
     /// Counts provider sessions. Answers and events of an earlier one no longer apply.
     #[serde(default)]
     pub generation: u64,
@@ -507,6 +516,26 @@ pub struct Turn {
     /// What the thread was set to when the turn began. Unknown for a turn from before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
+    /// Where the conversation stood with the provider when it ended, if it can go on from there again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Point>,
+}
+
+/// A place in a conversation, as the provider knows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    /// Its session.
+    pub native: String,
+    /// The last message or turn in it that still counts.
+    pub at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rewound {
+    pub turn: TurnId,
+    /// What is left of the conversation ends here. `None` if nothing is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Point>,
 }
 
 /// The model and the effort a turn was asked with. `None` is what the agent takes by itself.
@@ -746,6 +775,22 @@ pub enum Command {
         #[serde(default)]
         delivery: Delivery,
     },
+    /// Takes back everything from this turn on, until it is undone with `None` or something is sent.
+    GoBack {
+        thread: ThreadId,
+        #[serde(default)]
+        turn: Option<TurnId>,
+    },
+    /// Starts a thread with what was said in another one before a turn, or with all of it.
+    Fork {
+        id: ThreadId,
+        thread: ThreadId,
+        #[serde(default)]
+        before: Option<TurnId>,
+        /// Gets a worktree of its own on this new branch, with the files from before that turn.
+        #[serde(default)]
+        branch: Option<String>,
+    },
     Unqueue {
         thread: ThreadId,
         turn: TurnId,
@@ -803,6 +848,7 @@ pub enum Command {
 
 /// A change that happened. Records are sent whole, so applying an event twice is harmless; only `Append`
 /// depends on what was there before.
+#[expect(clippy::large_enum_variant, reason = "there are never many of them at once")]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum Event {
@@ -817,6 +863,11 @@ pub enum Event {
         thread: ThreadId,
         item: ItemId,
         text: String,
+    },
+    /// This turn and all after it no longer belong to the conversation.
+    Cut {
+        thread: ThreadId,
+        turn: TurnId,
     },
     RequestOpened(Request),
     RequestClosed {
@@ -898,6 +949,9 @@ pub struct Capabilities {
     /// Continues a session after its process ended.
     #[serde(default)]
     pub resume: bool,
+    /// Goes on from an earlier place in a session.
+    #[serde(default)]
+    pub fork: bool,
     #[serde(default)]
     pub modes: Vec<Mode>,
     #[serde(default)]

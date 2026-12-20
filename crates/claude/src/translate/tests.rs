@@ -442,3 +442,28 @@ fn skills_are_told_from_commands_for_the_terminal() {
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);
 }
+
+#[test]
+fn a_turn_ends_at_the_last_message_of_the_agent_itself() {
+    let mut run = Run::new();
+    let mut says = |uuid: &str, parent: Option<&str>| {
+        let message = json!({ "id": uuid, "content": [{ "type": "text", "text": "x" }] });
+        run.read(
+            json!({ "type": "assistant", "uuid": uuid, "parent_tool_use_id": parent, "message": message }),
+        );
+    };
+    says("a", None);
+    says("b", None);
+    says("inner", Some("call"));
+    let reached = |events: &[ProviderEvent]| {
+        events.iter().find_map(|it| match it {
+            ProviderEvent::Reached { at } => Some(at.clone()),
+            _ => None,
+        })
+    };
+    let ended = run.result(json!({}));
+    assert_eq!(reached(&ended).as_deref(), Some("b"));
+    assert!(matches!(ended.last(), Some(ProviderEvent::TurnEnded { .. })));
+    // Nothing was said since.
+    assert_eq!(reached(&run.result(json!({}))), None);
+}

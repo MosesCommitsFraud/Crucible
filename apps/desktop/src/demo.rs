@@ -460,6 +460,34 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.leaving = Some(Leaving { found: outgoing(true), ..Leaving::default() });
     }),
+    ("rewound", |app| {
+        conversation(app, TurnState::Finished);
+        let Some(thread) = app.thread().cloned() else { return };
+        let next = turn(thread.id, TurnState::Finished);
+        let said = "Schreib noch einen Test, der den Puffer überfüllt.";
+        let kinds = [
+            ItemKind::User { text: said.into(), attachments: Vec::new() },
+            ItemKind::Text { text: "Der Test ist da und schlägt ohne die Korrektur fehl.".into() },
+        ];
+        let of = (thread.id, next.id);
+        let items = kinds.map(|kind| {
+            Event::Item(Item {
+                id: ItemId::new(),
+                thread: of.0,
+                turn: of.1,
+                started: None,
+                ended: None,
+                kind,
+            })
+        });
+        let rewound = Some(crucible_proto::Rewound { turn: next.id, to: None });
+        let events = [Event::Turn(next)].into_iter().chain(items);
+        let events = events.chain([Event::Thread(Thread { rewound, ..thread })]);
+        for (seq, event) in (20..).zip(events) {
+            app.hear(Update::Event { seq, event }.into());
+        }
+        *app.draft_mut() = TextEdit::new(said);
+    }),
     ("mention", |app| {
         conversation(app, TurnState::Finished);
         let place = app.open.map(|thread| TerminalPlace::Thread { thread });
@@ -1269,6 +1297,9 @@ fn overview(app: &mut App) {
         background: Vec::new(),
         unread: false,
         queue: Vec::new(),
+        from: None,
+        rewound: None,
+        ahead: false,
         native: None,
         generation: 1,
         created: 0,
@@ -1322,6 +1353,7 @@ fn overview(app: &mut App) {
         problem: None,
         capabilities: Capabilities {
             steer: true,
+            fork: true,
             resume: true,
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
@@ -1357,6 +1389,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         error: None,
         on_its_own: false,
         shared: false,
+        at: None,
         compacts: false,
         using: None,
     }

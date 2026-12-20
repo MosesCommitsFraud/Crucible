@@ -6,8 +6,8 @@ use crucible_kit::{
 use crucible_proto::{Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Spring, Tx, col, el, icon, row, spacer, text};
-use rune_kit::Markdown;
 use rune_kit::diff::DiffView;
+use rune_kit::{Case, Highlight, Markdown, markdown};
 
 use crate::rows::Row;
 use crate::{Access, Chat};
@@ -57,7 +57,9 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
                     None => !chat.working(),
                 };
                 let mut content = Rows { chat, look: &look, now, access }.row(state, shown, closes);
-                if matches!(shown, Row::User(it) | Row::Answer(it) if chat.sought.is_some_and(|sought| sought.1 == *it)) {
+                // What was gone to from elsewhere is marked as a whole. A search marks its words.
+                let whole = !chat.finds_words();
+                if whole && matches!(shown, Row::User(it) | Row::Answer(it) if chat.sought.is_some_and(|sought| sought.1 == *it)) {
                     content = content.fill(look.theme.kit.find_highlight_colors().bg).radius(size::MESSAGE_RADIUS);
                 }
                 let space = match shown {
@@ -140,7 +142,18 @@ impl<S: 'static> Rows<'_, S> {
                 row().key("attached").gap(8.0).flex_wrap().children(shown)
             }))
             .children((!said.is_empty()).then(|| {
-                text(said.clone()).font(font::CHAT).color(theme.text).wrap().wrap_anywhere().selectable(true)
+                let found = self.chat.found_in(id).map(|(words, current)| {
+                    Chat::found_where(words, said)
+                        .into_iter()
+                        .map(move |it| theme.kit.find_highlight(it, current))
+                });
+                text(said.clone())
+                    .font(font::CHAT)
+                    .color(theme.text)
+                    .wrap()
+                    .wrap_anywhere()
+                    .selectable(true)
+                    .text_highlights(found.into_iter().flatten())
             }));
         let (turn, go_back, keep) = (*turn, self.access.go_back, self.access.keep);
         let (can_go_back, kept) = ((self.access.can_go_back)(state), (self.access.is_kept)(state, turn));
@@ -180,8 +193,14 @@ impl<S: 'static> Rows<'_, S> {
     fn answer(&self, id: ItemId, last: bool) -> El {
         let Some(Item { kind: ItemKind::Text { text }, .. }) = self.chat.item(id) else { return col() };
         let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
-        let shown =
-            self.markdown(id, text, streaming).style(self.look.theme.markdown()).build(&self.look.theme.kit);
+        let mut shown = self.markdown(id, text, streaming).style(self.look.theme.markdown());
+        if let Some((words, current)) = self.chat.found_in(id) {
+            let paint = if current { Highlight::current() } else { Highlight::new() };
+            shown = shown.highlights(
+                markdown::find(text, words, Case::Insensitive).into_iter().map(|it| (it, paint.clone())),
+            );
+        }
+        let shown = shown.build(&self.look.theme.kit);
         if !last {
             return shown;
         }

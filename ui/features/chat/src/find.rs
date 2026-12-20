@@ -4,7 +4,7 @@ use crucible_kit::Look;
 use crucible_proto::{ItemId, ItemKind};
 use rune::{El, TextEdit, Tx};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
-use rune_kit::{FindBar, FindBarAppearance};
+use rune_kit::{Case, FindBar, FindBarAppearance, markdown};
 
 use crate::{Access, Chat};
 
@@ -30,12 +30,15 @@ impl Chat {
         let Some(mut finding) = self.finding.take() else { return };
         let words = FoldSearcher::new(Fold::default(), &finding.field.text);
         let mut scratch = FoldScratch::default();
-        let said = self.items().iter().filter_map(|it| match &it.kind {
-            ItemKind::User { text, .. } | ItemKind::Text { text } => Some((it.id, text)),
-            _ => None,
-        });
-        let hits = said.filter(|it| !words.is_empty() && !words.find(it.1, &mut scratch).is_empty());
-        finding.hits = hits.map(|it| it.0).collect();
+        let query = &finding.field.text;
+        // An answer counts where its shown text has the words, so every hit is marked.
+        let mut has = |kind: &ItemKind| match kind {
+            ItemKind::User { text, .. } => !words.find(text, &mut scratch).is_empty(),
+            ItemKind::Text { text } => !markdown::find(text, query, Case::Insensitive).is_empty(),
+            _ => false,
+        };
+        let hits = self.items().iter().filter(|it| !words.is_empty() && has(&it.kind));
+        finding.hits = hits.map(|it| it.id).collect();
         finding.current = finding.current.min(finding.hits.len().saturating_sub(1));
         self.finding = Some(finding);
     }
@@ -66,6 +69,30 @@ impl Chat {
             }
             _ => self.sought = None,
         }
+    }
+
+    /// Looks for words as if they had been typed.
+    #[cfg(test)]
+    pub(crate) fn look_for(&mut self, words: &str) {
+        self.finding.get_or_insert_default().field = TextEdit::new(words);
+        self.search();
+    }
+
+    /// The words looked for, if this message or answer has them, and whether it is the one shown.
+    pub(crate) fn found_in(&self, item: ItemId) -> Option<(&str, bool)> {
+        let finding = self.finding.as_ref().filter(|it| !it.field.text.is_empty())?;
+        let place = finding.hits.iter().position(|it| *it == item)?;
+        Some((finding.field.text.as_str(), place == finding.current))
+    }
+
+    /// Where in what the user wrote the words stand, as they were looked for.
+    pub(crate) fn found_where(words: &str, said: &str) -> Vec<std::ops::Range<usize>> {
+        FoldSearcher::new(Fold::default(), words).find(said, &mut FoldScratch::default())
+    }
+
+    /// Whether a search with words is open: then the words are marked and not what holds them.
+    pub(crate) fn finds_words(&self) -> bool {
+        self.finding.as_ref().is_some_and(|it| !it.field.text.is_empty())
     }
 
     fn stop_finding(&mut self) {

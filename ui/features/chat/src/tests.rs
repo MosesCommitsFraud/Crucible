@@ -296,3 +296,22 @@ fn the_context_is_what_the_last_turn_said_that_knew_it() {
     talk.turn(TurnState::Running);
     assert_eq!(context(&talk), Some(Context { used: 20, size: Some(100) }));
 }
+
+#[test]
+fn an_answer_is_found_only_by_what_it_shows() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let said = talk.add(user("look at the docs"));
+    let shown = talk.add(answer("See [the docs](https://example.org/docs) and **bold** words."));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    let found = |chat: &mut Chat, words: &str| {
+        chat.look_for(words);
+        [said, shown].map(|it| chat.found_in(it).is_some())
+    };
+    assert_eq!(found(&mut chat, "docs"), [true, true]);
+    // The address of a link and the stars around a word are not shown, so they are not found.
+    assert_eq!(found(&mut chat, "example.org"), [false, false]);
+    assert_eq!(found(&mut chat, "**bold"), [false, false]);
+    assert_eq!(found(&mut chat, "bold words"), [false, true]);
+}

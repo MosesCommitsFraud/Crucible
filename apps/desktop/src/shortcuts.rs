@@ -136,8 +136,8 @@ impl Shortcut {
                 }
                 app.fit_window(tx);
             }
-            Self::NextProject => app.step_project(true),
-            Self::PreviousProject => app.step_project(false),
+            Self::NextProject => app.step_project(true, tx),
+            Self::PreviousProject => app.step_project(false, tx),
         }
     }
 }

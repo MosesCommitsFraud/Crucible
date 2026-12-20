@@ -540,6 +540,40 @@ fn the_rail_is_walked_with_the_keyboard() {
 }
 
 #[test]
+fn the_rail_shows_the_project_the_keyboard_goes_to() {
+    let mut window = Window::sized((720.0, 480.0), |app| {
+        *app = scene("new");
+        let one = app.state.projects.values().next().expect("the scene has projects").clone();
+        for number in 0..24 {
+            let id = ProjectId::new();
+            let name = format!("project {number}");
+            app.state.projects.insert(id, crucible_proto::Project { id, name, ..one.clone() });
+        }
+    });
+    window.settle();
+    let step = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods { cmd: true, alt: true, ..Mods::default() } });
+        window.settle();
+        window.rt.state.place()
+    };
+    let in_sight = |window: &Window| {
+        let chosen = window.rt.state.place().expect("a project is chosen").to_string();
+        let room = window.rect("projects", |it| it.path.ends_with("/rail/projects"));
+        let tile =
+            window.rect("tile", |it| it.path.contains("/rail/projects/") && it.path.ends_with(&chosen));
+        assert!(tile[1] >= room[1] && tile[1] + tile[3] <= room[1] + room[3], "{tile:?} in {room:?}");
+    };
+    // More projects than the rail is high. Up from all of them goes to the last, far below.
+    let projects: Vec<_> = overview::projects(&window.rt.state).iter().map(|it| Some(it.id)).collect();
+    assert_eq!(step(&mut window, Key::Up), projects[projects.len() - 1]);
+    in_sight(&window);
+    // And on from there to the first, back at the top.
+    assert_eq!(step(&mut window, Key::Down), None);
+    assert_eq!(step(&mut window, Key::Down), projects[0]);
+    in_sight(&window);
+}
+
+#[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
     let mut window = Window::new(|app| *app = scene("project-menu"));
     window.settle();

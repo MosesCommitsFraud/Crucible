@@ -828,12 +828,22 @@ impl App {
         tx.set_window_size_limits(Some(self.settings.smallest()), None);
     }
 
-    pub fn step_project(&mut self, down: bool) {
+    pub fn step_project(&mut self, down: bool, tx: &mut Tx) {
         let all = std::iter::once(None).chain(overview::projects(self).into_iter().map(|it| Some(it.id)));
         let all: Vec<_> = all.collect();
         let at = all.iter().position(|it| *it == self.place()).unwrap_or(0);
         let step = if down { 1 } else { all.len() - 1 };
-        self.show_project(all[(at + step) % all.len()]);
+        match all[(at + step) % all.len()] {
+            Some(project) => self.go_to_project(project, tx),
+            None => self.show_project(None),
+        }
+    }
+
+    /// Shows a project from somewhere else than its own tile. With more projects than the rail is high, that
+    /// tile may lie out of sight, so the rail goes to it.
+    pub fn go_to_project(&mut self, project: ProjectId, tx: &mut Tx) {
+        self.show_project(Some(project));
+        tx.scroll_into_view_in("rail", project.to_string());
     }
 
     /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs

@@ -20,6 +20,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
   - Verbindungen: Umgebungen.
 - Die Seite der Agenten heißt „Anbieter“, weil sie unter „Agenten“ steht und die Programme und Konten zeigt, nicht die Arbeit.
 - Die Suche über alle Seiten bleibt und kennt auch die neuen Zeilen.
+- Die Liste der Seiten ist für Tab ein einziger Halt, an der gezeigten Seite. ↓ und ↑ gehen von Seite zu Seite, Eingabe zeigt sie. Dasselbe gilt für die Treffer der Suche.
 
 ## Zeilen
 

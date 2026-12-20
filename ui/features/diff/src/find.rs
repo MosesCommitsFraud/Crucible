@@ -31,6 +31,11 @@ struct Hit {
 }
 
 impl Review {
+    /// Whether there are changes to look in. Without them the field is not shown.
+    pub fn can_find(&self) -> bool {
+        matches!(self.found, crate::Found::Changes(_)) && !self.diff.files().is_empty()
+    }
+
     /// Shows the field to look for something, or goes back to it.
     pub fn find(&mut self, tx: &mut Tx) {
         self.finding.get_or_insert_default();

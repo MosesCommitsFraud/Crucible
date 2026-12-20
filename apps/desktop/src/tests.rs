@@ -3061,6 +3061,27 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
 }
 
 #[test]
+fn without_changes_beside_the_chat_is_searched() {
+    let mut window = Window::new(|app| {
+        *app = scene("changes");
+        app.review.show(Some(Changes::default()));
+    });
+    window.settle();
+    assert!(window.shows(texts().no_changes));
+    window.command('f');
+    window.settle();
+    window.press(Key::Text("flush".into()));
+    window.settle();
+    // What is typed is looked for in the conversation, and not lost in a field that is not shown.
+    assert!(window.rt.elements().iter().any(|it| !it.exiting && it.text.as_deref() == Some("flush")));
+    assert!(!window.rt.state.review.can_find());
+    // With changes, they are searched.
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.settle();
+    assert!(window.rt.state.review.can_find() && window.rt.state.looks_beside());
+}
+
+#[test]
 fn a_search_goes_up_in_what_the_terminal_has_shown() {
     let mut window = Window::new(|app| *app = scene("terminal"));
     let selected = |window: &Window| window.rt.state.pane.as_ref().unwrap().1.selected();

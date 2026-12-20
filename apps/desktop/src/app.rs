@@ -752,7 +752,10 @@ impl App {
 
     /// Whether there is something beside the chat that can be searched.
     pub fn looks_beside(&self) -> bool {
+        // Where there are no changes, nothing beside can be looked in, and the chat is.
+        let something = self.tab != Tab::Changes || self.review.can_find();
         self.reviewing
+            && something
             && (self.pane.is_some() || !matches!(self.tab, Tab::Terminal(_)))
             && self.open.is_some()
             && self.page.is_none()

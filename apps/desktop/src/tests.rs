@@ -812,6 +812,36 @@ fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
 }
 
 #[test]
+fn every_stop_of_tab_shows_where_the_keyboard_is() {
+    // A ring, the look of a row under the pointer, or the caret of a field.
+    let mut missing = Vec::new();
+    for name in ["windows-project", "windows-changes", "windows-settings", "terminal"] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.settle();
+        let mut seen: Vec<String> = Vec::new();
+        for _ in 0..120 {
+            window.press(Key::Tab);
+            window.settle();
+            let Some(on) = window.rt.elements().into_iter().find(|it| it.focused) else { continue };
+            if seen.contains(&on.path) {
+                break;
+            }
+            let core = window.rt.core();
+            let owner = core.default_ring_owner();
+            let ringed = (0..core.tree.nodes.len()).any(|at| core.node_focus_ring(at, owner).is_some());
+            // A terminal shows it with its own cursor.
+            let own = on.path.ends_with("/terminal/screen");
+            if !(ringed || on.hover > 0.99 || on.caret.is_some() || own) {
+                missing.push(format!("{name}: {} ({})", on.path, on.role));
+            }
+            seen.push(on.path);
+        }
+        assert!(seen.len() > 10, "{name}: {seen:#?}");
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[test]
 fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
     let mut window = Window::new(|app| *app = scene("windows-settings"));
     window.settle();

@@ -68,6 +68,23 @@ impl Chat {
         }
     }
 
+    /// The words looked for, if this message or answer has them, and whether it is the one shown.
+    pub(crate) fn found_in(&self, item: ItemId) -> Option<(&str, bool)> {
+        let finding = self.finding.as_ref().filter(|it| !it.field.text.is_empty())?;
+        let place = finding.hits.iter().position(|it| *it == item)?;
+        Some((finding.field.text.as_str(), place == finding.current))
+    }
+
+    /// Where in what the user wrote the words stand, as they were looked for.
+    pub(crate) fn found_where(words: &str, said: &str) -> Vec<std::ops::Range<usize>> {
+        FoldSearcher::new(Fold::default(), words).find(said, &mut FoldScratch::default())
+    }
+
+    /// Whether a search with words is open: then the words are marked and not what holds them.
+    pub(crate) fn finds_words(&self) -> bool {
+        self.finding.as_ref().is_some_and(|it| !it.field.text.is_empty())
+    }
+
     fn stop_finding(&mut self) {
         self.finding = None;
         self.sought = None;

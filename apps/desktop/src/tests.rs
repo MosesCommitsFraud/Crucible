@@ -4512,6 +4512,10 @@ fn words_are_found_in_the_conversation_also_where_it_is_folded() {
     window.settle();
     // The answer at the end comes first, then what is further up.
     assert!(window.shows("2 / 2") && !window.shows("Der Schreiber puffert"));
+    // The words are marked where they stand, not what holds them.
+    let marks =
+        |window: &Window| window.rt.elements().iter().filter(|it| !it.exiting && it.role == "mark").count();
+    assert!(marks(&window) >= 1);
     window.press(Key::Enter);
     window.settle();
     assert!(window.shows("1 / 2") && window.shows("Der Schreiber puffert"));
@@ -4521,6 +4525,7 @@ fn words_are_found_in_the_conversation_also_where_it_is_folded() {
     window.press(Key::Escape);
     window.settle();
     assert!(!window.shows(texts().nothing_found));
+    assert_eq!(marks(&window), 0);
 }
 
 #[test]

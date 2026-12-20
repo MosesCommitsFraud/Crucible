@@ -44,7 +44,19 @@ Im echten Fenster, Release-Profil, mit eigenem Datenordner und eigenem Daemon, o
 
 „Sichtbar“ heißt, dass Windows das Fenster zeigt. Wann das erste Bild darin fertig ist, misst das nicht. Die Grafikkarte ist über die Zähler von Windows je Prozess abgelesen.
 
-**Noch nicht gemessen:** Speicher der App mit zehn Threads, denn Projekte lassen sich nur im Fenster anlegen und die Messung bedient es nicht. Start bis zum ersten fertigen Bild. Linux fehlt ganz, der Mac mit dem richtigen Schritt.
+Dasselbe mit einem Projekt und zehn Threads darin, jeder mit drei Turns aus Gedanken, Werkzeugen und Antworten. Das Fenster zeigt das Projekt mit seinen Threads, geöffnet ist keiner:
+
+| Was | Ziel | Wert |
+|---|---|---|
+| Kaltstart, bis das Fenster sichtbar ist | 500 ms | 268 ms, ein Lauf |
+| Warmstart, bis das Fenster sichtbar ist | 500 ms | 24, 47 und 30 ms |
+| Leerlauf über 30 s, Prozessorzeit | keine dauernde Last | Fenster 16 ms, Daemon 0 ms |
+| Leerlauf über 30 s, Anteil an der Grafikkarte | keine dauernde Last | 0 % in sechs Stichproben |
+| App mit 10 Threads | unter 300 MB | Fenster 114 MB Arbeitssatz (152 MB privat), Daemon 16 MB (6 MB privat) |
+
+Die zehn Threads kosten das Fenster also so gut wie nichts, solange keiner offen ist. Einen Thread zu öffnen lädt sein Gespräch dazu; das ist hier nicht gemessen, weil die Messung das Fenster nicht bedient.
+
+**Noch nicht gemessen:** Speicher mit einem geöffneten, langen Gespräch. Start bis zum ersten fertigen Bild. Linux fehlt ganz, der Mac mit dem richtigen Schritt.
 
 ## 19.12.2026, Mac
 
@@ -84,3 +96,9 @@ cargo test -p crucible-desktop --config 'profile.dev.opt-level=3' --config 'prof
 ```
 
 Für das echte Fenster: `cargo build --release`, dann das Fenster mit `CRUCIBLE_DATA` auf einen leeren Ordner starten. So bekommt es einen eigenen Daemon und fasst die eigene Installation nicht an. Danach `crucible stop` mit derselben Variable.
+
+Für die Messung mit zehn Threads füllt ein Test den Ordner vorher über den Daemon, mit dem Agenten, der nur nachspricht. Der Ordner des Projekts muss ein Git-Repository sein:
+
+```sh
+CRUCIBLE_FILL=<leerer Datenordner> CRUCIBLE_FILL_ROOT=<Ordner des Projekts> cargo test -p crucibled --test daemon fill_a_data_folder -- --ignored
+```

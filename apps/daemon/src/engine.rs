@@ -44,6 +44,8 @@ const REST: Duration = Duration::from_secs(30 * 60);
 const ROUND: Duration = Duration::from_secs(60);
 /// How often old checkpoints are looked for.
 const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often the forge is asked about the pull request of one resting thread. Each time asks a server.
+const PULLS: Duration = Duration::from_secs(30 * 60);
 /// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
 const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
@@ -174,6 +176,11 @@ enum Message {
         thread: ThreadId,
         turn: TurnId,
         event: ProviderEvent,
+    },
+    /// The pull request of a resting thread's branch was merged or closed, at that time if it is known.
+    PullEnded {
+        thread: ThreadId,
+        ended: Option<Time>,
     },
     /// Time to look for sessions nobody needs at the moment.
     Round,
@@ -646,10 +653,21 @@ struct Worker {
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
+    /// When the forge was last asked about the pull request of a resting thread.
+    pulls: HashMap<ThreadId, Instant>,
     /// What the build folders took last.
     measured: Measured,
     /// A turn ended after that was measured.
     worked: bool,
+}
+
+/// Whether a pull request ended after the user last brought its thread back. Once they did, a time is needed.
+fn ended_since(ended: Option<Time>, revived: Option<Time>) -> bool {
+    match (revived, ended) {
+        (None, _) => true,
+        (Some(revived), Some(ended)) => ended > revived,
+        (Some(_), None) => false,
+    }
 }
 
 pub fn now() -> Time {
@@ -697,6 +715,7 @@ pub fn start(
         keeping: HashMap::new(),
         skills: HashMap::new(),
         tidied: None,
+        pulls: HashMap::new(),
         measured: Measured::default(),
         worked: false,
     };
@@ -878,9 +897,11 @@ impl Worker {
                     self.report(thread, event);
                 }
             }
+            Message::PullEnded { thread, ended } => self.settle_merged(thread, ended),
             Message::Round => {
                 self.rest();
                 self.settle();
+                self.watch_pulls();
                 self.tidy();
                 self.measure();
             }
@@ -1306,6 +1327,51 @@ impl Worker {
                 Ok(_) => log::info!("thread {thread}: settled after a long rest"),
                 Err(failure) => log::warn!("thread {thread}: {failure}"),
             }
+        }
+    }
+
+    /// Asks the forge, now and then, whether the pull request of a resting thread's own branch is merged or closed.
+    fn watch_pulls(&mut self) {
+        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= PULLS);
+        let asked = self.state.may_settle_by_pull().into_iter().filter(|it| due(self.pulls.get(&it.id)));
+        let asked: Vec<_> = asked.map(|it| (it.id, PathBuf::from(&it.workdir))).collect();
+        if asked.is_empty() {
+            return;
+        }
+        for (thread, _) in &asked {
+            self.pulls.insert(*thread, Instant::now());
+        }
+        let known: std::collections::HashSet<_> = self.state.threads.keys().copied().collect();
+        self.pulls.retain(|it, _| known.contains(it));
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            for (thread, folder) in asked {
+                if !folder.exists() {
+                    continue;
+                }
+                let Some(pull) = crate::forge::pull(&folder).await else { continue };
+                if matches!(pull.state, crucible_proto::PullState::Merged | crucible_proto::PullState::Closed)
+                {
+                    let _ = inbox.send(Message::PullEnded { thread, ended: pull.ended }).await;
+                }
+            }
+        });
+    }
+
+    /// Settles a thread whose pull request ended, unless the user brought it back after that, or it works again.
+    fn settle_merged(&mut self, thread: ThreadId, ended: Option<Time>) {
+        let rests = self.state.may_settle_by_pull().iter().any(|it| it.id == thread);
+        let revived = self.state.threads.get(&thread).and_then(|it| it.revived);
+        if !rests
+            || !ended_since(ended, revived)
+            || self.sessions.get(&thread).is_some_and(|it| it.session.busy())
+        {
+            return;
+        }
+        let settle = Command::SetState { thread, state: ThreadState::Settled };
+        match self.step(None, Input::Command(settle)) {
+            Ok(_) => log::info!("thread {thread}: settled, its pull request ended"),
+            Err(failure) => log::warn!("thread {thread}: {failure}"),
         }
     }
 

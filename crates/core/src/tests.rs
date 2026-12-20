@@ -733,3 +733,26 @@ fn turns_in_the_same_folder_at_the_same_time_share_their_changes() {
     world.send("three");
     assert!(!shared(&world, second) && shared(&world, first));
 }
+
+#[test]
+fn only_a_resting_thread_on_its_own_branch_is_settled_by_its_pull_request() {
+    let settles = |prepare: &dyn Fn(&mut World)| {
+        let mut world = World::new();
+        world.state.threads.get_mut(&world.thread).unwrap().branch = Some("work".into());
+        prepare(&mut world);
+        let found: Vec<_> = world.state.may_settle_by_pull().iter().map(|it| it.id).collect();
+        found == [world.thread]
+    };
+    assert!(settles(&|_| {}));
+    // Without a branch of its own there is no pull request that is only its own.
+    assert!(!settles(&|it| it.state.threads.get_mut(&it.thread).unwrap().branch = None));
+    assert!(!settles(&|it| drop(it.send("go on"))));
+    assert!(!settles(&|it| drop(it.run(Command::Pin { thread: it.thread, pinned: true }))));
+    let later = Some(SETTLED_AFTER);
+    assert!(!settles(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))));
+    assert!(!settles(&|it| drop(
+        it.run(Command::SetState { thread: it.thread, state: ThreadState::Archived })
+    )));
+    // Settling on their own is switched off.
+    assert!(!settles(&|it| it.state.terms.settle = 0));
+}

@@ -1157,11 +1157,13 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 **Entschieden am 20.12.2026**
 
 - **Leiste:** Die Projekte stehen in einer schmalen Leiste ganz links, die sich nicht aufklappen lässt. Oben das Zeichen, unten Nutzung, Umgebungen und Einstellungen. Die Wahl eines Projekts zeigt daneben seine Threads. Siehe [0005](entscheidungen/0005-projekt-leiste.md).
+- **Wo man ist:** Liste und Leiste folgen dem, was geöffnet wird. Geht man mit der Tastatur zu einem Projekt oder von woanders zu einem Thread, rollen sie dorthin, und was die Zeile verbirgt, klappt auf. Beim Start bleibt zugeklappt, was der Nutzer zugeklappt hat.
 - **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
 - **Anheften:** Ein Thread wird angeheftet, indem man ihn über alle anderen zieht, auch wenn nur ein Projekt zu sehen ist.
 - **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
 - **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
-- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md).
+- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md). Die Sprache ist dort wählbar.
+- **Kleinstes Fenster:** 720 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
 
 **Nach dem Blood-Release**
 

@@ -64,6 +64,7 @@ impl Claude {
             account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
+            account.who = found.who;
         }
     }
 }
@@ -116,6 +117,8 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         missing: !installed,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: (!installed).then(|| "Claude Code is not installed".into()),
         capabilities: Capabilities {
             steer: true,

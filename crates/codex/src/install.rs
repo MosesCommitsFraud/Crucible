@@ -32,6 +32,8 @@ pub fn projects(settings: &str) -> Vec<PathBuf> {
 pub struct Found {
     pub version: Option<String>,
     pub problem: Option<String>,
+    /// See [`Account::who`](crucible_proto::Account::who).
+    pub who: Option<u64>,
     pub models: Vec<Model>,
     pub efforts: Vec<String>,
 }
@@ -43,12 +45,13 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let answers = question(program, environment).unwrap_or_default();
     let none = Value::Null;
     let models = answers.get(&MODELS).unwrap_or(&none);
-    // The answer also names the account, which is nobody's business here.
+    // The answer also names the account, which is nobody's business here: only whether it is the same as another.
     let login = answers.get(&ACCOUNT).unwrap_or(&none);
     let signed_out = login["requiresOpenaiAuth"] == true && login["account"].is_null();
     Found {
         version: version.split_whitespace().last().map(str::to_owned),
         problem: signed_out.then(|| "Codex is not signed in".into()),
+        who: process::who(&[&login["account"]["email"], &login["account"]["planType"]]),
         models: protocol::models(models),
         efforts: protocol::efforts(models),
     }

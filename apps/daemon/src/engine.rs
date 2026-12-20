@@ -661,6 +661,18 @@ struct Worker {
     worked: bool,
 }
 
+/// Says of each account whose login another one before it has too. The agent's own login comes before added ones.
+fn same_logins(accounts: &mut [Account]) {
+    for at in 0..accounts.len() {
+        let one = &accounts[at];
+        let same = accounts.iter().enumerate().find(|(other, it)| {
+            let before = (it.own, *other) < (one.own, at);
+            before && one.who.is_some() && it.who == one.who && it.provider == one.provider
+        });
+        accounts[at].same_as = same.map(|it| it.1.id.clone());
+    }
+}
+
 /// Whether a pull request ended after the user last brought its thread back. Once they did, a time is needed.
 fn ended_since(ended: Option<Time>, revived: Option<Time>) -> bool {
     match (revived, ended) {
@@ -914,7 +926,9 @@ impl Worker {
             let account = it.account();
             Account { unchecked: catalog::unchecked(&account), ..account }
         };
-        Reply::Accounts { accounts: self.providers.values().map(account).collect() }
+        let mut accounts: Vec<_> = self.providers.values().map(account).collect();
+        same_logins(&mut accounts);
+        Reply::Accounts { accounts }
     }
 
     fn remove_account(&mut self, account: &str) -> Answered {

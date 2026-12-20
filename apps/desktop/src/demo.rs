@@ -716,6 +716,15 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
     }),
+    ("same-login", |app| {
+        overview(app);
+        more_accounts(app);
+        let first = app.accounts[0].clone();
+        let name = "Claude Code 2".to_owned();
+        app.accounts.push(Account { same_as: Some(first.id.clone()), id: "claude-1".into(), name, own: true, ..first });
+        app.agents.listed = Some("claude-1".into());
+        app.page = Some(Page::Agents);
+    }),
     ("rename-account", |app| {
         overview(app);
         app.page = Some(Page::Agents);
@@ -1167,6 +1176,8 @@ fn overview(app: &mut App) {
         signs_in: id != "opencode",
         missing: false,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: None,
         capabilities: Capabilities {
             steer: true,

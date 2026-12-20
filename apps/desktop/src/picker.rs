@@ -141,7 +141,8 @@ fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
     let accounts = app.accounts.iter().filter(|it| match own {
         Some(own) => it.id == own,
-        None => it.problem.is_none(),
+        // The same login twice would only list every model twice.
+        None => it.problem.is_none() && it.same_as.is_none(),
     });
     let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
     let hidden =

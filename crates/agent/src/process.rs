@@ -1,6 +1,7 @@
 //! One process of a provider that talks in lines, and the task that looks after it. An adapter only adds
 //! the [`Dialect`].
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, anyhow};
 use crucible_proto::{Account, Answer, Model};
+use serde_json::Value;
 
 use crate::Prompt;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -115,6 +117,16 @@ pub fn quiet(command: &mut std::process::Command) {
     std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
     #[cfg(not(windows))]
     let _ = command;
+}
+
+/// A number that stands for whoever these words of a login name, the same in every run of one daemon. Without the
+/// first of them nobody is named.
+pub fn who(words: &[&Value]) -> Option<u64> {
+    let first = words.first()?.as_str()?;
+    let rest = words[1..].iter().map(|it| it.as_str().unwrap_or_default());
+    let mut hash = DefaultHasher::new();
+    std::iter::once(first).chain(rest).for_each(|it| it.to_lowercase().hash(&mut hash));
+    Some(hash.finish())
 }
 
 /// Runs a program outside any project and returns what it prints, whether it succeeds or not.

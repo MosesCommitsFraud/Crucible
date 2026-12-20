@@ -172,14 +172,21 @@ fn chosen(app: &App) -> Option<&Account> {
 }
 
 /// What an account is good for right now, in a word or two.
-fn state<'a>(account: &'a Account, look: &Look) -> &'a str {
+fn state(app: &App, account: &Account, look: &Look) -> String {
     let texts = look.texts;
     match (&account.problem, &account.version) {
-        _ if account.missing => texts.not_installed,
-        (Some(_), _) => texts.needs_attention,
-        (None, Some(version)) => version.as_str(),
-        (None, None) => texts.ready,
+        _ if account.missing => texts.not_installed.into(),
+        (Some(_), _) => texts.needs_attention.into(),
+        _ if account.same_as.is_some() => same_login(app, account, look),
+        (None, Some(version)) => version.clone(),
+        (None, None) => texts.ready.into(),
     }
+}
+
+/// Which other account is signed in as the same person.
+fn same_login(app: &App, account: &Account, look: &Look) -> String {
+    let other = app.accounts.iter().find(|it| Some(&it.id) == account.same_as.as_ref());
+    look.texts.same_login.replacen("{}", other.map_or("", |it| it.name.as_str()), 1)
 }
 
 /// All accounts in a list, and everything about the chosen one beside it.
@@ -200,7 +207,7 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         );
     let chosen = chosen(app);
     let entries =
-        app.accounts.iter().map(|it| entry(it, chosen.is_some_and(|chosen| chosen.id == it.id), look));
+        app.accounts.iter().map(|it| entry(app, it, chosen.is_some_and(|chosen| chosen.id == it.id), look));
     let list = col()
         .key("all")
         .w_full()
@@ -222,10 +229,10 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
 }
 
 /// One account in the list.
-fn entry(account: &Account, chosen: bool, look: &Look) -> El {
+fn entry(app: &App, account: &Account, chosen: bool, look: &Look) -> El {
     let theme = &look.theme;
-    let state = state(account, look);
-    let wrong = account.missing || account.problem.is_some();
+    let state = state(app, account, look);
+    let wrong = account.missing || account.problem.is_some() || account.same_as.is_some();
     let sign = if wrong {
         icon(&icons::ALERT_TRIANGLE, 14.0).key("wrong").color(theme.attention).a11y_hidden()
     } else {
@@ -254,7 +261,7 @@ fn entry(account: &Account, chosen: bool, look: &Look) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(account.name.clone()).key("name").font(font::UI).color(theme.text).truncate())
-                .child(text(state.to_owned()).key("state").font(font::SMALL).color(theme.muted).truncate()),
+                .child(text(state).key("state").font(font::SMALL).color(theme.muted).truncate()),
         )
         .child(sign);
     if chosen { line.fill(theme.raised) } else { line.hover(theme.raised) }
@@ -316,6 +323,16 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
             .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.attention).label(texts.failed))
             .children(sign_in),
         None if account.missing => line(look, texts.not_installed, Some(texts.install_detail)).key("problem"),
+        None if account.same_as.is_some() => {
+            let id = id.clone();
+            let again = button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
+                app.sign_in(&id, false);
+                tx.focus_when_shown_in(KEY, SCREEN, false);
+            });
+            line(look, &same_login(app, account, look), Some(texts.same_login_detail))
+                .key("same-login")
+                .children((account.signs_in && account.own).then(|| again.key("sign-in")))
+        }
         None => line(look, texts.ready, Some(texts.ready_detail)).key("ready"),
     };
 

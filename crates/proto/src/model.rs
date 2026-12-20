@@ -832,6 +832,12 @@ pub struct Account {
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Stands for whoever is signed in, only to tell whether two accounts are the same. It never leaves the daemon.
+    #[serde(skip)]
+    pub who: Option<u64>,
+    /// The account with the same login that comes before this one, which is then of no use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
     #[serde(default)]
     pub capabilities: Capabilities,
     #[serde(default)]

@@ -63,6 +63,7 @@ impl Codex {
             account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
+            account.who = found.who;
             if !found.models.is_empty() {
                 account.models = found.models;
             }
@@ -122,6 +123,8 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         missing: !installed,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: (!installed).then(|| "Codex is not installed".into()),
         capabilities: Capabilities {
             steer: true,

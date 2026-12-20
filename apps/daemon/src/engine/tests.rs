@@ -291,3 +291,28 @@ fn a_thread_brought_back_is_settled_only_by_a_pull_request_that_ended_later() {
     assert!(!ended_since(Some(4), Some(5)));
     assert!(!ended_since(None, Some(5)));
 }
+
+#[test]
+fn the_second_account_with_the_same_login_says_so() {
+    let account = |id: &str, provider: &str, own: bool, who: Option<u64>| Account {
+        id: id.into(),
+        provider: provider.into(),
+        own,
+        who,
+        ..Scripted.account()
+    };
+    // The agent's own login counts as the first one, wherever it stands.
+    let mut accounts = [
+        account("a", "claude", true, Some(1)),
+        account("claude", "claude", false, Some(1)),
+        account("b", "claude", true, Some(2)),
+        account("codex", "codex", false, Some(2)),
+        account("c", "claude", true, None),
+        account("d", "claude", true, None),
+    ];
+    same_logins(&mut accounts);
+    let same: Vec<_> = accounts.iter().map(|it| it.same_as.as_deref()).collect();
+    assert_eq!(same, [Some("claude"), None, None, None, None, None]);
+    // Who it is stays here.
+    assert!(!serde_json::to_string(&accounts[0]).unwrap().contains("who"));
+}

@@ -56,6 +56,8 @@ impl Provider for Scripted {
             signs_in: true,
             missing: false,
             unchecked: None,
+            who: None,
+            same_as: None,
             problem: None,
             capabilities: Capabilities {
                 steer: false,

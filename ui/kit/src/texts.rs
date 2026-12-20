@@ -614,6 +614,8 @@ texts! {
     millions: " Mio.", "M";
     billions: " Mrd.", "B";
     needs_attention: "Nicht nutzbar", "Cannot be used";
+    same_login: "Gleiche Anmeldung wie {}", "Same login as {}";
+    same_login_detail: "Beide nutzen dasselbe Konto und dieselben Limits. Die Modelle stehen deshalb nur einmal zur Auswahl. Entferne dieses Konto oder melde dich mit einem anderen an.", "Both use the same account and the same limits, so their models are offered only once. Remove this account or sign in with another one.";
     version_unknown: "Version unbekannt", "Version unknown";
     program: "Programm", "Program";
     install_detail: "Das Programm dieses Agenten ist auf diesem Rechner nicht zu finden.", "The program of this agent is not found on this computer.";

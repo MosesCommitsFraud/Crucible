@@ -19,20 +19,25 @@ pub fn projects(settings: &str) -> Vec<PathBuf> {
 pub struct Found {
     pub version: Option<String>,
     pub problem: Option<String>,
+    /// See [`Account::who`](crucible_proto::Account::who).
+    pub who: Option<u64>,
 }
 
 pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let Some(version) = ask(program, &["--version"], environment) else {
-        return Found { version: None, problem: Some("Claude Code does not start".into()) };
+        return Found { version: None, problem: Some("Claude Code does not start".into()), who: None };
     };
     // Fails when signed out but still answers. Older versions cannot tell; then the first turn shows whether the login works. The answer also
-    // names the account, which is nobody's business here.
+    // names the account, which is nobody's business here: only whether it is the same as another.
     let login: Option<Value> =
         ask(program, &["auth", "status"], environment).and_then(|answer| serde_json::from_str(&answer).ok());
-    let signed_out = login.is_some_and(|it| it["loggedIn"] == false);
+    let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
+    // One person may belong to several organizations, each with limits of its own.
+    let who = login.and_then(|it| process::who(it["email"].as_str(), it["orgId"].as_str()));
     Found {
         version: version.split_whitespace().next().map(str::to_owned),
         problem: signed_out.then(|| "Claude Code is not signed in".into()),
+        who: who.filter(|_| !signed_out),
     }
 }
 

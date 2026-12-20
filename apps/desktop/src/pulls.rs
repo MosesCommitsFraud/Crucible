@@ -217,6 +217,7 @@ fn detail(app: &App, pull: &Pull, look: &Look) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
+        .flex_wrap()
         .children(size)
         .child(spacer())
         .child(browse.key("browse"))

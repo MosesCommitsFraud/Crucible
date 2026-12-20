@@ -1,6 +1,7 @@
 //! Claude Code as a provider. Each session is one `claude -p` process that speaks stream-json in both
 //! directions; it keeps its own login, settings and limits.
 
+mod history;
 mod install;
 mod process;
 mod protocol;
@@ -12,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode, Model};
@@ -90,6 +92,18 @@ impl Provider for Claude {
             folder.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from)).or_else(std::env::home_dir);
         let read = folder.and_then(|it| std::fs::read_to_string(it.join(".claude.json")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()
+    }
+
+    fn history(&self) -> Option<History> {
+        let folder = self.login.as_ref().map(|it| it.folder.clone());
+        let folder = folder
+            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".claude")))?;
+        Some(History {
+            folders: vec![folder.join("projects")],
+            reader: || Box::new(history::Claude::default()),
+            price: history::price,
+        })
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {

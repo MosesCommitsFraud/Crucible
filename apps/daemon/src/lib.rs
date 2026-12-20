@@ -5,6 +5,7 @@ mod backups;
 mod broken;
 mod clones;
 mod connection;
+mod elsewhere;
 mod engine;
 mod expiry;
 mod files;

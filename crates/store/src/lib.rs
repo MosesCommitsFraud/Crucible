@@ -352,6 +352,17 @@ pub fn spent(path: &Path, since: Time) -> Result<Vec<Turn>> {
     Ok(turns)
 }
 
+/// The providers' ids of all conversations that threads had, also those that were taken back.
+pub fn natives(path: &Path) -> Result<HashSet<String>> {
+    let db = reading(path)?;
+    let mut query = db.prepare(
+        "SELECT data ->> 'native' FROM threads WHERE data ->> 'native' IS NOT NULL
+         UNION SELECT data ->> '$.at.native' FROM turns WHERE data ->> '$.at.native' IS NOT NULL",
+    )?;
+    let natives = query.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(natives)
+}
+
 /// An id as it is in a column.
 fn parsed<T: DeserializeOwned>(id: &str) -> Result<T> {
     Ok(serde_json::from_value(id.into())?)

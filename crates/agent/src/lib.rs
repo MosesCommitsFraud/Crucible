@@ -2,6 +2,7 @@
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
 pub mod catalog;
+pub mod history;
 pub mod process;
 pub mod prompt;
 pub mod scripted;
@@ -76,6 +77,11 @@ pub trait Provider: Send + Sync {
     /// The folders it has worked in, as it notes them itself.
     fn projects(&self) -> Vec<PathBuf> {
         Vec::new()
+    }
+
+    /// Its own records of the conversations it had, if they can be read. Asking for them reads nothing.
+    fn history(&self) -> Option<history::History> {
+        None
     }
 
     /// The same program with another login, if it can have more than one.

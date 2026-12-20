@@ -1,6 +1,7 @@
 //! Codex as a provider. Each session is one `codex app-server` process with one thread; it keeps its own
 //! login, settings and limits.
 
+mod history;
 mod install;
 mod items;
 mod protocol;
@@ -10,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
@@ -46,6 +48,13 @@ impl Codex {
 
     fn environment(&self) -> Environment {
         self.login.as_ref().map(|it| (FOLDER, it.folder.clone()))
+    }
+
+    /// Where its settings and conversations are.
+    fn folder(&self) -> Option<PathBuf> {
+        let own = self.login.as_ref().map(|it| it.folder.clone());
+        own.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".codex")))
     }
 
     fn check_later(&self) {
@@ -90,12 +99,17 @@ impl Provider for Codex {
     }
 
     fn projects(&self) -> Vec<PathBuf> {
-        let folder = self.login.as_ref().map(|it| it.folder.clone());
-        let folder = folder
-            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
-            .or_else(|| Some(std::env::home_dir()?.join(".codex")));
-        let read = folder.and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
+        let read = self.folder().and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()
+    }
+
+    fn history(&self) -> Option<History> {
+        let folder = self.folder()?;
+        Some(History {
+            folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
+            reader: || Box::new(history::Codex::default()),
+            price: history::price,
+        })
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {

@@ -250,8 +250,11 @@ fn with_daemon(test: impl FnOnce(&Profile)) {
 }
 
 fn with_daemon_of(profile: Profile, test: impl FnOnce(&Profile)) {
+    with_agent(profile, Arc::new(Scripted), test);
+}
+
+fn with_agent(profile: Profile, scripted: Arc<dyn Provider>, test: impl FnOnce(&Profile)) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    let scripted: Arc<dyn Provider> = Arc::new(Scripted);
     let providers = Providers::from([("scripted".to_owned(), scripted)]);
     let home = Home::claim(profile.clone()).unwrap();
     let daemon = runtime.spawn(async move { serve(home, providers).await });
@@ -5109,5 +5112,107 @@ fn files_from_before_a_message_go_along_with_the_conversation() {
         assert_eq!(thread.origin, Some(Origin { thread: first, turn }));
         assert_eq!(std::fs::read_to_string(Path::new(&thread.workdir).join("idea")).unwrap(), "one");
         assert_eq!(std::fs::read_to_string(&idea).unwrap(), "two");
+    });
+}
+
+#[test]
+fn what_ran_without_crucible_is_counted_once_it_is_allowed() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage-ask"));
+    window.settle();
+    assert!(window.shows(texts.elsewhere_ask) && window.shows(texts.elsewhere_detail));
+    let top = |window: &Window, name: &str| window.rect(name, |it| it.path.ends_with(name))[1];
+    assert!(top(&window, "/elsewhere") < top(&window, "/overview"), "a question comes first");
+    window.rect("allow", |it| it.path.ends_with("/of-claude/line/answer/allow"));
+
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("usage-elsewhere"));
+    window.settle();
+    assert!(window.shows(texts.elsewhere) && !window.shows(texts.elsewhere_ask));
+    assert!(top(&window, "/elsewhere") > top(&window, "/overview"));
+    window.rect("outside", |it| it.path.ends_with("/summary/beside/outside"));
+    // A folder without a project stands for itself, and one in a project counts for it.
+    assert!(window.shows("werkstatt") && window.shows("crucible"));
+    for (cause, shown) in [(Cause::Model, "Opus 5.5"), (Cause::Thread, texts.elsewhere)] {
+        window.rt.update(|app, _| app.spending.cause = cause);
+        window.settle();
+        let rows = window.rt.elements();
+        let mut rows = rows.iter().filter(|it| it.path.contains("/causes/rows/cause-"));
+        assert!(rows.any(|it| it.text.as_deref() == Some(shown)), "{shown}");
+    }
+}
+
+/// The scripted agent with records of its own.
+struct Recorded(PathBuf);
+
+impl Provider for Recorded {
+    fn account(&self) -> crucible_proto::Account {
+        Scripted.account()
+    }
+
+    fn history(&self) -> Option<crucible_agent::history::History> {
+        use crucible_agent::history::{Answer, Found, History, Reader, Tokens, key};
+        struct Lines;
+        impl Reader for Lines {
+            fn marks(&self) -> &'static [&'static str] {
+                &["answer"]
+            }
+
+            fn read(&mut self, line: &str, found: &mut Found) {
+                let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 60_000;
+                let tokens = Tokens { output: 70, ..Tokens::default() };
+                let (session, model) = ("s".into(), "claude-opus-5-5".into());
+                let (effort, folder) = (None, Some("/code/elsewhere".into()));
+                found.add(Answer {
+                    key: key(line),
+                    session,
+                    at,
+                    model,
+                    effort,
+                    folder,
+                    tokens,
+                    fast: false,
+                    cost: None,
+                    asked: 1,
+                });
+            }
+        }
+        Some(History { folders: vec![self.0.clone()], reader: || Box::new(Lines), price: |_| Some(2.0) })
+    }
+
+    fn open(
+        &self,
+        spec: &crucible_agent::SessionSpec,
+        events: crucible_agent::Events,
+    ) -> anyhow::Result<Box<dyn crucible_agent::Session>> {
+        Scripted.open(spec, events)
+    }
+}
+
+#[test]
+fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("records");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("one.jsonl"), "answer 1\nanswer 2\n").unwrap();
+    with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
+        let mut window = Window::connected(profile);
+        window.click("/rail/usage");
+        window.until(|app| !app.accounts.is_empty() && app.spending.elsewhere.is_some());
+        window.settle();
+        let uses = |app: &App| app.spending.elsewhere.as_ref().map_or(0, |it| it.uses.len());
+        assert_eq!(uses(&window.rt.state), 0, "nobody allowed it");
+        window.click("/of-scripted/line/answer/allow");
+        window.until(|app| uses(app) == 1);
+        window.settle();
+        assert!(window.shows(texts().elsewhere));
+        let sum = &window.rt.state.spending.elsewhere.as_ref().unwrap().uses[0];
+        assert_eq!((sum.turns, sum.output, sum.cost), (2, 140, Some(4.0)));
+        // It stands at the end now, below what is in sight.
+        window.rt.update(|_, tx| tx.scroll_into_view("of-scripted"));
+        window.settle();
+        window.click("/of-scripted/line/choice");
+        window.until(|app| uses(app) == 0);
+        let records = &window.rt.state.spending.elsewhere.as_ref().unwrap().records;
+        assert_eq!(records[0].allowed, Some(false));
     });
 }

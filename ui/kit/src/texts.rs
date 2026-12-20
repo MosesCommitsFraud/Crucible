@@ -634,6 +634,10 @@ texts! {
     refresh: "Neu zusammenzählen", "Add up again";
     usage_asking: "Die Nutzung wird zusammengezählt.", "Adding up the usage.";
     usage_none: "In diesem Zeitraum hat kein Agent Nutzung gemeldet.", "No agent reported any usage in this period.";
+    elsewhere: "Außerhalb von Crucible", "Outside Crucible";
+    elsewhere_ask: "Auch zählen, was ohne Crucible lief?", "Also count what ran without Crucible?";
+    elsewhere_detail: "Crucible liest dafür die Verläufe des Agenten auf diesem Rechner und übernimmt nur Tokens, Modell, Aufwand, Ordner und Zeit. Nichts davon verlässt den Rechner.", "Crucible reads the agent's own records on this computer and takes only tokens, model, effort, folder and time from them. Nothing leaves this computer.";
+    elsewhere_part: "davon {} außerhalb von Crucible", "{} of it outside Crucible";
     usage_parts: "Woraus die Tokens bestehen", "What the tokens are made of";
     usage_causes: "Was es verursacht hat", "What caused it";
     usage_by: "Aufgeteilt nach", "Split by";

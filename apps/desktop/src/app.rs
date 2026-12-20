@@ -478,6 +478,7 @@ impl App {
         if due {
             self.now = now;
             self.recall_storage();
+            self.recall_spent();
             self.watch_clones();
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
@@ -568,6 +569,8 @@ impl App {
         }
         self.storage.asked = None;
         self.recall_storage();
+        self.spending.recalled = None;
+        self.recall_spent();
     }
 
     fn update(&mut self, update: Update) {
@@ -611,6 +614,10 @@ impl App {
                     self.list.steps.insert(*thread, tool.title.clone());
                 }
                 self.state.apply(&event);
+                // What it used is known now, and the list says so at its next look.
+                if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
+                    self.spending.recalled = None;
+                }
                 if matches!(&event, Event::Project(it) if Some(it.id) == self.project()) {
                     self.look_at_project();
                 }

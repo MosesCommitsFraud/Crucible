@@ -3291,6 +3291,11 @@ fn what_a_thread_used_is_asked_from_the_daemon() {
         // Once more leaves the page.
         window.click("/rail/usage");
         assert_eq!(window.rt.state.page, None);
+        // The list says what the day used, and leads back.
+        window.settle();
+        assert!(window.shows(texts().in_a_day));
+        window.click("/usage-lately");
+        assert_eq!(window.rt.state.page, Some(Page::Usage));
     });
 }
 

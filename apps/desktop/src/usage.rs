@@ -18,6 +18,8 @@ const HOUR: Time = 3_600_000;
 const DAY: Time = 24 * HOUR;
 /// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question.
 const KNOWN: Time = 90 * DAY;
+/// How often the window asks without the page being open, so that the list can say what a day cost.
+const RECALL: Time = 5 * 60 * 1000;
 /// How many causes are named before the rest is summed up.
 const NAMED: usize = 12;
 /// How high the tallest bar of the chart is.
@@ -91,6 +93,8 @@ pub struct Spending {
     /// When it was asked, and every turn of the longest period until then.
     pub known: Option<(Time, Vec<SpentTurn>)>,
     asking: bool,
+    /// When the window last asked on its own, so that it does not ask all the time.
+    pub recalled: Option<Time>,
     failed: Option<Failure>,
 }
 
@@ -103,6 +107,29 @@ impl App {
             self.spending.asking = true;
             link.spent((self.clock)().saturating_sub(KNOWN));
         }
+    }
+
+    /// Asks once in a while, and soon after a turn ended.
+    pub fn recall_spent(&mut self) {
+        let now = (self.clock)();
+        if self.spending.recalled.is_none_or(|it| now.saturating_sub(it) >= RECALL) {
+            self.spending.recalled = Some(now);
+            self.ask_spent();
+        }
+    }
+
+    /// What the last 24 hours used, if anything, in the words of the list.
+    pub fn spent_lately(&self, texts: &Texts) -> Option<String> {
+        let (now, turns) = self.spending.known.as_ref()?;
+        let day = Sum::of(within(turns, *now, Period::Day));
+        (day.turns > 0).then(|| {
+            // Tokens say more than a price nobody named.
+            let measure = if day.unpriced == day.turns { Measure::Tokens } else { Measure::Cost };
+            match measure {
+                Measure::Cost => day.said(measure, texts),
+                Measure::Tokens => format!("{} {}", day.said(measure, texts), texts.tokens_unit),
+            }
+        })
     }
 
     pub fn spent_known(&mut self, result: Result<Spent, Failure>) {

@@ -55,6 +55,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("windows-project", |app| {
         conversation(app, TurnState::Finished);
+        spent(app);
         app.show_project(app.project());
         app.buttons = Some(BUTTONS);
     }),

@@ -547,6 +547,7 @@ texts! {
     slash_compact: "kürzen", "compact";
     slash_compact_detail: "Verlauf zusammenfassen und Kontext freigeben", "Sum up the conversation and free context";
     usage: "Nutzung", "Usage";
+    in_a_day: "in 24 Std.", "in 24 h";
     last_day: "24 Stunden", "24 hours";
     last_week: "7 Tage", "7 days";
     last_month: "30 Tage", "30 days";

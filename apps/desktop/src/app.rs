@@ -1286,6 +1286,16 @@ impl App {
     }
 
     /// The open thread, if it neither works nor is put away already.
+    /// The threads of a project that nothing holds in the list: read, not pinned, and neither at work nor failed
+    /// nor asking.
+    pub fn read_of(&self, project: ProjectId) -> Vec<ThreadId> {
+        let rests = |it: &&Thread| {
+            !it.unread && !it.pinned && matches!(overview::status(self, it), overview::Status::Idle(_))
+        };
+        let all = overview::all_of(self, Some(project), Shelf::Active);
+        all.into_iter().filter(rests).map(|it| it.id).collect()
+    }
+
     pub fn can_settle(&self) -> bool {
         let rests = |it: &Thread| it.state == ThreadState::Active && self.state.active_turn(it.id).is_none();
         self.thread().is_some_and(rests)

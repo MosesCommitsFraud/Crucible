@@ -508,6 +508,38 @@ fn the_rail_is_walked_with_the_keyboard() {
 }
 
 #[test]
+fn a_project_settles_all_it_is_done_with_at_once() {
+    let mut window = Window::new(|app| *app = scene("project-menu"));
+    window.settle();
+    let project = window.rt.state.list.project_menu.unwrap().0;
+    let active = |app: &App| overview::all_of(app, Some(project), Shelf::Active).len();
+    let (read, before) = (window.rt.state.read_of(project), active(&window.rt.state));
+    // Only what is read and at rest goes. What is pinned, new or failed stays.
+    assert!(!read.is_empty() && read.len() < before, "{} of {before}", read.len());
+    for id in &read {
+        let thread = &window.rt.state.state.threads[id];
+        assert!(!thread.pinned && !thread.unread);
+    }
+    assert!(window.shows(&format!("{} ({})", texts().settle_read, read.len())));
+    window.click("/settle-read");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.list.project_menu.is_none());
+    assert!(matches!(&app.list.notice, Some(Notice::Settled(threads, _)) if *threads == read));
+
+    // With nothing of the kind left, the menu does not offer it.
+    window.rt.update(|app, _| {
+        for id in &read {
+            app.state.threads.get_mut(id).unwrap().state = ThreadState::Settled;
+        }
+        app.list.project_menu = Some((project, rune::PointerPress { x: 180.0, y: 112.0 }));
+    });
+    window.settle();
+    assert_eq!(active(&window.rt.state), before - read.len());
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/settle-read")));
+}
+
+#[test]
 fn projects_are_put_in_order_in_the_rail() {
     let names = |app: &App| overview::projects(app).iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     let mut window = Window::new(|app| *app = scene("new"));

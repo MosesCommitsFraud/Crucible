@@ -7,13 +7,13 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use crucible_proto::{Checks, Pull, PullState};
+use crucible_proto::{Checks, Pull, PullState, Time};
 use serde_json::Value;
 use tokio::process::Command;
 
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);
-const FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup";
+const FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup,mergedAt,closedAt";
 
 /// The pull request of the branch checked out in `folder`.
 pub async fn pull(folder: &Path) -> Option<Pull> {
@@ -49,7 +49,31 @@ fn read(said: &Value) -> Option<Pull> {
         url: said["url"].as_str()?.to_owned(),
         state,
         checks: checks(said["statusCheckRollup"].as_array().map_or(&[], Vec::as_slice)),
+        ended: ["mergedAt", "closedAt"].into_iter().find_map(|it| said[it].as_str().and_then(instant)),
     })
+}
+
+/// A moment as GitHub writes it, `2026-12-20T09:03:12Z`, in milliseconds since 1970.
+fn instant(said: &str) -> Option<Time> {
+    let said = said.strip_suffix('Z')?;
+    let (day, time) = said.split_once('T')?;
+    let mut day = day.split('-').map(str::parse::<i64>);
+    let (year, month, date) = (day.next()?.ok()?, day.next()?.ok()?, day.next()?.ok()?);
+    let mut time = time.split(':');
+    let (hour, minute) = (time.next()?.parse::<i64>().ok()?, time.next()?.parse::<i64>().ok()?);
+    let second = time.next()?.split('.').next()?.parse::<i64>().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&date) {
+        return None;
+    }
+    // Days since 1970 of a date in the Gregorian calendar, after Howard Hinnant's `days_from_civil`.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + date - 1;
+    let of_era = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = era * 146_097 + of_era - 719_468;
+    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second;
+    Time::try_from(seconds * 1000).ok()
 }
 
 /// A check run says how it ended once it is done; a status of a commit says only its state.
@@ -114,5 +138,20 @@ mod tests {
         assert_eq!(state("MERGED", true).unwrap().0, PullState::Merged);
         assert_eq!(state("CLOSED", false).unwrap().0, PullState::Closed);
         assert_eq!(read(&json!({ "message": "no pull requests found" })), None);
+    }
+
+    #[test]
+    fn when_it_was_merged_is_read_as_github_writes_it() {
+        assert_eq!(instant("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(instant("2000-03-01T00:00:01Z"), Some(951_868_801_000));
+        assert_eq!(instant("2026-12-20T09:03:12Z"), Some(1_797_757_392_000));
+        assert_eq!(instant("2024-02-29T23:59:59.5Z"), Some(1_709_251_199_000));
+        assert_eq!(instant("2026-12-20T09:03:12+01:00"), None);
+        assert_eq!(instant(""), None);
+        let said = json!({ "number": 1, "url": "u", "state": "MERGED", "mergedAt": "1970-01-01T00:00:01Z",
+            "closedAt": "1970-01-01T00:00:02Z" });
+        assert_eq!(read(&said).unwrap().ended, Some(1000));
+        let open = json!({ "number": 1, "url": "u", "state": "OPEN", "mergedAt": null, "closedAt": null });
+        assert_eq!(read(&open).unwrap().ended, None);
     }
 }

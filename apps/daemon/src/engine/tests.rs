@@ -282,3 +282,12 @@ async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(at().await, Some(2));
 }
+
+#[test]
+fn a_thread_brought_back_is_settled_only_by_a_pull_request_that_ended_later() {
+    assert!(ended_since(None, None));
+    assert!(ended_since(Some(5), None));
+    assert!(ended_since(Some(5), Some(4)));
+    assert!(!ended_since(Some(4), Some(5)));
+    assert!(!ended_since(None, Some(5)));
+}

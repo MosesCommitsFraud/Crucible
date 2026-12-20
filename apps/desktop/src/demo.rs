@@ -505,8 +505,14 @@ pub const SCENES: &[Scene] = &[
         let thread = app.open.expect("a thread is open");
         let checks = Checks { passed: 3, failed: 1, pending: 0 };
         let url = "https://github.com/example/crucible/pull/42".into();
-        let pull =
-            Pull { number: 42, title: "Show the pull request".into(), url, state: PullState::Open, checks };
+        let pull = Pull {
+            number: 42,
+            title: "Show the pull request".into(),
+            url,
+            state: PullState::Open,
+            checks,
+            ended: None,
+        };
         app.pull = Some((thread, pull));
         app.buttons = Some(BUTTONS);
     }),

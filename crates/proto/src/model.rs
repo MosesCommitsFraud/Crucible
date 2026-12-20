@@ -1077,6 +1077,9 @@ pub struct Pull {
     pub state: PullState,
     #[serde(default)]
     pub checks: Checks,
+    /// When it was merged or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Time>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

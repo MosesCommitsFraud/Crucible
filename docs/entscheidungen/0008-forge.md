@@ -23,7 +23,17 @@ Stand 20.12.2026. Anlass: Ein Thread arbeitet meist auf einem Branch, und zu dem
 - In der Kopfzeile des Threads, rechts neben dem Titel, steht ein Zeichen für den Zustand (offen, Entwurf, gemergt, geschlossen) mit der Nummer. Daneben steht, wie die Checks des letzten Commits stehen: das Schlechteste von fehlgeschlagen, laufend und bestanden. Die Beschriftung für Screenreader nennt alle drei Zahlen.
 - Ein Klick öffnet den Pull Request im Browser. Der Titel steht im Hinweis.
 
+## Erledigen nach dem Merge
+
+**Entschieden** (Plan, 7.1): Ein Thread wird erledigt, wenn sein Pull Request gemergt oder geschlossen ist ([#83](https://github.com/MosesCommitsFraud/Crucible/issues/83)). Anheften schaltet das ab, die Frist für das Erledigen nach Ruhe ebenso, wenn sie aus ist.
+
+**Abgeleitet:**
+
+- Nur ein Thread mit eigenem Branch. Auf einem gemeinsamen Branch gehört der Pull Request nicht ihm allein.
+- Nur ein ruhender: Es läuft nichts, keine Frage und keine Nachricht wartet, er ist weder angeheftet noch zurückgestellt.
+- Der Daemon fragt dafür auch ohne Fenster, je Thread höchstens alle 30 Minuten.
+- Hat jemand den Thread nach dem Ende des Pull Requests wieder hervorgeholt, bleibt er. `gh` nennt dafür den Zeitpunkt von Merge oder Schließen.
+
 ## Offen
 
-- Ein gemergter oder geschlossener Pull Request erledigt seinen Thread ([#83](https://github.com/MosesCommitsFraud/Crucible/issues/83)). Dafür muss der Daemon auch ohne offenes Fenster nachsehen. Wie oft, ohne den Server zu oft zu fragen, ist noch zu klären.
 - Liste, Detail, Review, Checks mit Logs, Mergen und Erstellen aus Abschnitt 7.4. Issues aus Abschnitt 7.3.

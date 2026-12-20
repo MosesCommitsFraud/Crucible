@@ -51,7 +51,6 @@ mod view;
 mod worktree;
 
 use crucible_client::{Profile, launch};
-use crucible_kit::Texts;
 use crucible_proto::ThreadId;
 use crucible_theme::{fonts, size};
 use rune::{App as Window, AppHandle, AppSpec, Key, KeyEvent, Titlebar, Tx};
@@ -76,6 +75,10 @@ fn window() -> Window<App> {
         setup: Some(|app: &mut App, waker| {
             app.pictures.start(waker.clone());
             app.emblems.start(waker);
+            #[cfg(debug_assertions)]
+            if let Some(language) = demo::language() {
+                app.settings.language = language;
+            }
         }),
         #[cfg(debug_assertions)]
         scenes: demo::SCENES,
@@ -125,14 +128,14 @@ fn hear_clicks(window: AppHandle<App>) {
 /// A newer one about the same thread takes the place of this one.
 fn tell(Told { thread, title, why }: Told) {
     let languages = rune::system_languages();
-    let text = why.text(Texts::of(languages.first().map(String::as_str)));
+    let text = why.text(settings::spoken(languages.first().map(String::as_str)));
     rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
 }
 
 /// What the window's own buttons are called where the window draws them itself.
 fn caption(label: rune::Label<'_>) -> Option<String> {
     let languages = rune::system_languages();
-    let texts = Texts::of(languages.first().map(String::as_str));
+    let texts = settings::spoken(languages.first().map(String::as_str));
     let name = match label {
         rune::Label::Minimize => texts.minimize,
         rune::Label::Maximize => texts.maximize,

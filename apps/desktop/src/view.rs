@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crucible_chat::{Access, find_bar, request, transcript};
 use crucible_diff::review;
-use crucible_kit::{Look, Texts, button, counts};
+use crucible_kit::{Look, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
 use rune::{Cursor, Cx, El, SystemMaterial, col, icon, row, spacer, text};
@@ -52,7 +52,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     cx.titlebar_height(size::HEADER * app.settings.zoom());
     let dark = app.settings.dark(cx.system_dark());
     let theme = Theme::new(&app.colors(dark), dark, glass, app.settings.ligatures);
-    let look = Look { theme: Rc::new(theme), texts: Texts::of(cx.locale()), chat: app.settings.chat() };
+    let look =
+        Look { theme: Rc::new(theme), texts: app.settings.texts(cx.locale()), chat: app.settings.chat() };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();
     let (lights, buttons) = match (app.lights, app.buttons) {

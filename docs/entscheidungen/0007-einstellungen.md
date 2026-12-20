@@ -26,6 +26,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 **Abgeleitet:**
 
 - Jede Zeile hat einen Namen, bei Bedarf einen Satz darunter und rechts die Wahl.
+- Die Sprache der Oberfläche steht unter „Darstellung“: wie das System, Deutsch oder English. Jede Sprache heißt dort so, wie sie sich selbst nennt, damit man sie auch in der falschen findet. Mitteilungen und die Knöpfe des Fensters folgen der Wahl.
 - Tasten heißen wie auf der Tastatur der Sprache: „Strg+Umschalt+S“ im Deutschen, „Ctrl+Shift+S“ im Englischen. macOS schreibt Zeichen, die keine Sprache brauchen.
 - Weicht eine Wahl vom Üblichen ab, steht links neben ihr ein Pfeil, der sie zurücksetzt. Sonst steht dort nichts. So sieht man beim Überfliegen, was man je verstellt hat.
 

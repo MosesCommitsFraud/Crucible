@@ -1697,6 +1697,26 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
 }
 
 #[test]
+fn the_interface_speaks_the_language_that_is_chosen() {
+    let mut window = Window::sized((1440.0, 1500.0), |app| *app = scene("windows-settings"));
+    window.settle();
+    let (german, english) = (&crucible_kit::GERMAN, &crucible_kit::ENGLISH);
+    for (choice, texts, other) in [(1.0, german, english), (2.0, english, german), (1.0, german, english)] {
+        let [x, y, width, height] = window.rect("language", |it| it.path.ends_with("/language/choice"));
+        window.press_at(x + width / 3.0 * (choice + 0.5), y + height / 2.0);
+        window.settle();
+        assert!(window.shows(texts.brightness) && !window.shows(other.brightness));
+        // Each language is offered in its own words, whichever is spoken.
+        assert!(window.shows("Deutsch") && window.shows("English"));
+    }
+    // It is a setting like the others: kept, and found by the search.
+    let kept = serde_json::to_string(&window.rt.state.settings).unwrap();
+    assert!(kept.contains(r#""language":"german""#), "{kept}");
+    let old: Settings = serde_json::from_str("{}").unwrap();
+    assert_eq!(old, Settings::default());
+}
+
+#[test]
 fn settings_take_effect_at_once_and_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     let mut window = Window::sized((1440.0, 1500.0), |app| {

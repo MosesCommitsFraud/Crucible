@@ -1,4 +1,6 @@
 //! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
+//!
+//! `CRUCIBLE_DEMO_LANGUAGE=en` or `=de` writes a scene in that language, whatever the system speaks.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +24,7 @@ use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
 use crate::project::Listed;
 use crate::restore::GoingBack;
-use crate::settings::Page;
+use crate::settings::{Language, Page};
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes;
@@ -63,6 +65,15 @@ pub fn lights(look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .children((0..3).map(light))
+}
+
+/// The language asked for in the environment, for looking at a scene in one that the system does not speak.
+pub fn language() -> Option<Language> {
+    match std::env::var("CRUCIBLE_DEMO_LANGUAGE").ok()?.as_str() {
+        "de" => Some(Language::German),
+        "en" => Some(Language::English),
+        _ => None,
+    }
 }
 
 pub const SCENES: &[Scene] = &[

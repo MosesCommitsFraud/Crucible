@@ -51,7 +51,7 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     Found {
         version: version.split_whitespace().last().map(str::to_owned),
         problem: signed_out.then(|| "Codex is not signed in".into()),
-        who: process::who(&[&login["account"]["email"], &login["account"]["planType"]]),
+        who: process::who(login["account"]["email"].as_str(), login["account"]["planType"].as_str()),
         models: protocol::models(models),
         efforts: protocol::efforts(models),
     }

@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, anyhow};
 use crucible_proto::{Account, Answer, Model};
-use serde_json::Value;
 
 use crate::Prompt;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -119,13 +118,10 @@ pub fn quiet(command: &mut std::process::Command) {
     let _ = command;
 }
 
-/// A number that stands for whoever these words of a login name, the same in every run of one daemon. Without the
-/// first of them nobody is named.
-pub fn who(words: &[&Value]) -> Option<u64> {
-    let first = words.first()?.as_str()?;
-    let rest = words[1..].iter().map(|it| it.as_str().unwrap_or_default());
+/// A number that stands for whoever a login names. `more` tells apart what one name is used for.
+pub fn who(name: Option<&str>, more: Option<&str>) -> Option<u64> {
     let mut hash = DefaultHasher::new();
-    std::iter::once(first).chain(rest).for_each(|it| it.to_lowercase().hash(&mut hash));
+    [name?, more.unwrap_or_default()].iter().for_each(|it| it.to_lowercase().hash(&mut hash));
     Some(hash.finish())
 }
 

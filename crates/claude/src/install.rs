@@ -33,7 +33,7 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         ask(program, &["auth", "status"], environment).and_then(|answer| serde_json::from_str(&answer).ok());
     let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
     // One person may belong to several organizations, each with limits of its own.
-    let who = login.and_then(|it| process::who(&[&it["email"], &it["orgId"]]));
+    let who = login.and_then(|it| process::who(it["email"].as_str(), it["orgId"].as_str()));
     Found {
         version: version.split_whitespace().next().map(str::to_owned),
         problem: signed_out.then(|| "Claude Code is not signed in".into()),

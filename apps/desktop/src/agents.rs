@@ -325,10 +325,11 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
         None if account.missing => line(look, texts.not_installed, Some(texts.install_detail)).key("problem"),
         None if account.same_as.is_some() => {
             let id = id.clone();
-            let again = button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-                app.sign_in(&id, false);
-                tx.focus_when_shown_in(KEY, SCREEN, false);
-            });
+            let again =
+                button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
+                    app.sign_in(&id, false);
+                    tx.focus_when_shown_in(KEY, SCREEN, false);
+                });
             line(look, &same_login(app, account, look), Some(texts.same_login_detail))
                 .key("same-login")
                 .children((account.signs_in && account.own).then(|| again.key("sign-in")))

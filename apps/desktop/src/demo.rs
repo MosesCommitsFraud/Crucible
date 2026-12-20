@@ -721,7 +721,13 @@ pub const SCENES: &[Scene] = &[
         more_accounts(app);
         let first = app.accounts[0].clone();
         let name = "Claude Code 2".to_owned();
-        app.accounts.push(Account { same_as: Some(first.id.clone()), id: "claude-1".into(), name, own: true, ..first });
+        app.accounts.push(Account {
+            same_as: Some(first.id.clone()),
+            id: "claude-1".into(),
+            name,
+            own: true,
+            ..first
+        });
         app.agents.listed = Some("claude-1".into());
         app.page = Some(Page::Agents);
     }),

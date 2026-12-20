@@ -879,15 +879,25 @@ fn everything_to_press_has_a_name_to_read_out() {
 
 #[test]
 fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
-    let mut window = Window::new(|app| *app = scene("usage-threads"));
-    window.settle();
-    let rows =
-        window.rt.elements().into_iter().filter(|it| it.role == "button" && it.path.contains("/cause-"));
-    let said: Vec<_> = rows.map(|it| it.label.unwrap_or_default()).collect();
-    assert!(said.len() > 3, "{said:?}");
-    // The name first, as it stands there, then the turns and what they came to.
-    assert!(said.iter().all(|it| it.split(", ").count() >= 3), "{said:?}");
-    assert!(said[0].starts_with("Seitenleiste lässt sich nicht verschieben, 49 Anfragen"), "{said:?}");
+    use crate::settings::Language;
+    // The window takes the language of the system, so the test says which one it compares.
+    for (language, turns) in [(Language::German, "49 Anfragen"), (Language::English, "49 requests")] {
+        let mut window = Window::new(|app| {
+            *app = scene("usage-threads");
+            app.settings.language = language;
+        });
+        window.settle();
+        let rows =
+            window.rt.elements().into_iter().filter(|it| it.role == "button" && it.path.contains("/cause-"));
+        let said: Vec<_> = rows.map(|it| it.label.unwrap_or_default()).collect();
+        assert!(said.len() > 3, "{said:?}");
+        // The name first, as it stands there, then the turns and what they came to.
+        assert!(said.iter().all(|it| it.split(", ").count() >= 3), "{said:?}");
+        assert!(
+            said[0].starts_with(&format!("Seitenleiste lässt sich nicht verschieben, {turns}")),
+            "{said:?}"
+        );
+    }
 }
 
 /// Where a ring of the keyboard is drawn that an element asked for itself.

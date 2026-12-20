@@ -2602,6 +2602,8 @@ fn new_worktrees_are_set_up_only_as_agreed() {
         *window.rt.state.draft_mut() = TextEdit::new("say done");
         window.press(Key::Escape);
         assert!(!window.rt.state.can_send());
+        // The question pushes the field for the message down, and a press while that moves lands on the field.
+        window.settle();
         window.click("/setup-yes");
         window.until(|app| app.undecided().is_none() && app.can_send());
         window.rt.state.send();

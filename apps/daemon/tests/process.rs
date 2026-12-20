@@ -5,7 +5,7 @@
 use std::process::{Child, Command as Process, Stdio};
 use std::time::Duration;
 
-use crucible_client::{Client, Profile, Update};
+use crucible_client::{Client, Profile, Route, Update};
 use crucible_proto::*;
 
 fn start(profile: &Profile) -> Child {
@@ -88,6 +88,40 @@ async fn a_killed_daemon_loses_nothing_it_confirmed() {
         tokio::task::spawn_blocking(move || assert!(second.0.wait().unwrap().success())).await.unwrap();
     };
     tokio::time::timeout(Duration::from_secs(60), scenario).await.expect("it took too long");
+}
+
+/// As over SSH, but without it: a program that leads to the daemon and starts it.
+#[tokio::test]
+async fn a_daemon_is_reached_through_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    let program = env!("CARGO_BIN_EXE_crucibled");
+    let data = profile.data().display();
+    let through: Vec<std::ffi::OsString> = if cfg!(windows) {
+        let line = format!("set CRUCIBLE_DATA={data}&& set CRUCIBLE_SCRIPTED=1&& {program} relay");
+        ["cmd", "/d", "/c"].into_iter().chain(line.split(' ')).map(Into::into).collect()
+    } else {
+        ["env", &format!("CRUCIBLE_DATA={data}"), "CRUCIBLE_SCRIPTED=1", program, "relay"]
+            .map(Into::into)
+            .into()
+    };
+    let scenario = async {
+        let (client, mut updates) = Client::start(Route::Through(through), "test");
+        let thread = waiting_turn(&client, &mut updates).await;
+        // It is the same daemon that this computer reaches by itself.
+        let (here, _updates) = Client::start(&profile, "test");
+        assert_eq!(turns(&here, thread).await.len(), 1);
+        here.call(Call::Shutdown).await.unwrap();
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario).await.expect("it took too long");
+}
+
+#[tokio::test]
+async fn a_program_that_leads_nowhere_is_no_connection() {
+    let nowhere = vec![env!("CARGO_BIN_EXE_crucibled").into(), "--version".into()];
+    let (_client, mut updates) = Client::start(Route::Through(nowhere), "test");
+    let update = tokio::time::timeout(Duration::from_secs(20), updates.recv()).await.unwrap().unwrap();
+    assert!(matches!(update, Update::Disconnected { .. }), "{update:?}");
 }
 
 #[cfg(unix)]

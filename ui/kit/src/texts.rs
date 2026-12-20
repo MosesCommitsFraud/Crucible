@@ -561,7 +561,7 @@ texts! {
     usage_parts: "Woraus die Tokens bestehen", "What the tokens are made of";
     usage_causes: "Was es verursacht hat", "What caused it";
     usage_by: "Aufgeteilt nach", "Split by";
-    usage_by_model_detail: "Ein Thread zählt ganz zu dem Modell, das er zuletzt hatte.", "A thread counts wholly towards the model it had last.";
+    usage_by_model_detail: "Ältere Anfragen kennen ihr Modell nicht. Sie zählen zu dem, das ihr Thread jetzt hat.", "Older turns do not know their model. They count towards the one their thread has now.";
     cost_estimate: "Gegenwert nach API-Preisen, nicht deine Abrechnung", "Value at API prices, not your bill";
     at_most: "Höchstwert", "Peak";
     tokens_input: "Eingabe", "Input";

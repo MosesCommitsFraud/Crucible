@@ -3,7 +3,7 @@
 use crucible_proto::{
     Answer, Attachment, COMPACT, Command, Delivery, Event, Failure, FailureKind, Item, ItemId, ItemKind,
     Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Thread, ThreadId, ThreadState,
-    Time, Turn, TurnId, TurnState, Usage,
+    Time, Turn, TurnId, TurnState, Usage, Using,
 };
 
 use serde::{Deserialize, Serialize};
@@ -574,7 +574,7 @@ impl State {
                     updated: context.now,
                     ..thread.clone()
                 }));
-                let turn = Turn { on_its_own: true, ..new_turn(id, own, context.now) };
+                let turn = Turn { on_its_own: true, ..new_turn(thread, own, context.now) };
                 decision.events.push(Event::Turn(Turn { state: TurnState::Running, ..turn }));
             }
             ProviderEvent::OwnTurnEnded { turn: own, how, usage } => {
@@ -656,18 +656,19 @@ fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: Turn
     thread.state = ThreadState::Active;
     thread.snoozed_until = None;
     thread.updated = now;
-    decision.events.push(Event::Thread(thread));
+    decision.events.push(Event::Thread(thread.clone()));
     let compacts = message.0.trim() == COMPACT && message.1.is_empty();
-    decision.events.push(Event::Turn(Turn { compacts, ..new_turn(id, turn, now) }));
+    decision.events.push(Event::Turn(Turn { compacts, ..new_turn(&thread, turn, now) }));
     decision.events.push(Event::Item(said(id, turn, message.clone())));
     let (text, attachments) = message;
     decision.effects.push(Effect::Deliver { thread: id, turn, text, attachments });
 }
 
-fn new_turn(thread: ThreadId, id: TurnId, now: Time) -> Turn {
+fn new_turn(thread: &Thread, id: TurnId, now: Time) -> Turn {
     Turn {
         id,
-        thread,
+        thread: thread.id,
+        using: Some(Using { model: thread.model.clone(), effort: thread.effort.clone() }),
         state: TurnState::Starting,
         started: now,
         ended: None,

@@ -508,6 +508,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        using: None,
     };
     let event = |seq, turn: &Turn| News::from(Update::Event { seq, event: Event::Turn(turn.clone()) });
     app.open(thread);
@@ -555,6 +556,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        using: None,
     };
     app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));
     assert!(shelf(&app) == Shelf::Active);
@@ -3284,6 +3286,36 @@ fn usage_is_split_by_what_caused_it() {
     window.settle();
     let app = &window.rt.state;
     assert!(app.page.is_none() && app.open.is_some());
+}
+
+#[test]
+fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| {
+        *app = scene("usage");
+        app.spending.cause = Cause::Model;
+    });
+    window.settle();
+    let texts = texts();
+    let rows = |window: &Window| {
+        let elements = window.rt.elements();
+        let rows = elements.iter().filter(|it| !it.exiting && it.path.contains("/causes/rows/cause-"));
+        rows.filter(|it| it.path.rsplit('/').next().is_some_and(|it| it.starts_with("cause-"))).count()
+    };
+    let before = rows(&window);
+    assert!(!window.shows(texts.usage_by_model_detail), "every turn knows its model");
+
+    // One turn was asked with a model that no thread has now.
+    let set = |window: &mut Window, using: Option<Using>| {
+        window.rt.update(|app, _| app.spending.known.as_mut().unwrap().1.last_mut().unwrap().using = using);
+        window.settle();
+    };
+    set(&mut window, Some(Using { model: Some("another".to_owned()), effort: None }));
+    assert_eq!(rows(&window), before + 1);
+
+    // One from before its model was kept goes with its thread, and the page says so.
+    set(&mut window, None);
+    assert_eq!(rows(&window), before);
+    assert!(window.shows(texts.usage_by_model_detail));
 }
 
 #[test]

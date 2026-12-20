@@ -1389,6 +1389,8 @@ async fn what_the_turns_used_is_told() {
     };
     assert_eq!(turns.len(), 1);
     assert!(turns[0].thread == app.thread && turns[0].input > 0 && turns[0].output > 0);
+    // It says what it was asked with, here what the agent takes by itself.
+    assert_eq!(turns[0].using, Some(Using::default()));
     let later = soon(app.client.call(Call::Spent { since: turns[0].at + 1 })).await.unwrap();
     assert_eq!(later, Reply::Spent(Spent::default()));
     daemon.stop().await;

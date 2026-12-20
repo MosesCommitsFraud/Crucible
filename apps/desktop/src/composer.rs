@@ -1,6 +1,6 @@
 //! Where messages are written, with what the agent may do and which model it uses.
 
-use crucible_kit::{Look, Texts, icon_button};
+use crucible_kit::{Look, Texts, icon_button, prominent};
 use crucible_proto::{Mode, Queued, RequestKind, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Key, KeyEvent, Tx, col, icon, row, spacer, text};
@@ -179,12 +179,14 @@ fn queued(app: &App, waiting: &Queued, steer: bool, look: &Look) -> El {
 
 fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
     let theme = &look.theme;
-    row()
-        .size(size::ROW, size::ROW)
-        .center()
-        .radius(10.0)
-        .fill(if enabled { theme.primary } else { theme.text.alpha(0.08) })
-        .role("button")
+    let face = row().size(size::ROW, size::ROW).center().radius(10.0);
+    // It stands out only when there is something to send.
+    let face = if enabled {
+        prominent(look, face).hover(theme.on_primary.alpha(0.10)).press_scale(0.96)
+    } else {
+        face.fill(theme.text.alpha(0.08))
+    };
+    face.role("button")
         .label(label)
         .help(label)
         .disabled(!enabled)

@@ -63,6 +63,15 @@ pub fn raised(look: &Look, surface: El) -> El {
         .shadow(1.0, 3.0, relief.shade)
 }
 
+/// The same for the one thing most people want here: it keeps the strongest colour.
+pub fn prominent(look: &Look, surface: El) -> El {
+    let (theme, relief) = (&look.theme, &look.theme.relief);
+    surface
+        .gradient(theme.primary.mix(Color::WHITE, 0.16), theme.primary.mix(Color::BLACK, 0.08))
+        .border_gradient(1.0, relief.glint, relief.edge)
+        .shadow(1.0, 3.0, relief.shade)
+}
+
 /// A block with its own header, such as a change to a file.
 pub fn block(look: &Look, header: El, body: Option<El>) -> El {
     let theme = &look.theme;
@@ -92,21 +101,28 @@ pub fn button<M>(
     on_press: impl IntoPressHandler<M>,
 ) -> El {
     let theme = &look.theme;
-    let (fill, ink) = if main { (theme.primary, theme.on_primary) } else { (theme.card, theme.text) };
+    let ink = if main { theme.on_primary } else { theme.text };
     let button = row()
         .h(crucible_theme::size::ROW)
         .px(14.0)
         .center()
         .radius(crucible_theme::size::CONTROL_RADIUS)
-        .fill(fill)
         .role("button")
         .label(label)
         .child(text(label.to_owned()).font(crucible_theme::font::UI_MEDIUM).color(ink));
+    // What cannot be pressed lies flat.
     if !enabled {
-        return button.opacity(0.4).disabled(true);
+        let fill = if main { theme.primary } else { theme.raised };
+        return button.fill(fill).opacity(0.4).disabled(true);
     }
-    let button = button.focusable(true).cursor(Cursor::Pointer).on_press(on_press);
-    if main { button.hover(theme.on_primary.alpha(0.12)) } else { button.hover_fill(theme.raised) }
+    let button = if main { prominent(look, button) } else { raised(look, button) };
+    button
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .hover(ink.alpha(if main { 0.10 } else { 0.05 }))
+        .press(Color::BLACK.alpha(0.10))
+        .press_scale(0.98)
+        .on_press(on_press)
 }
 
 /// A button with only a picture on it, on the card.
@@ -167,6 +183,8 @@ pub fn keycaps(look: &Look, keys: &[String]) -> El {
             .center()
             .radius(5.0)
             .fill(theme.pointed)
+            .border_gradient(1.0, theme.relief.rim_top, theme.relief.rim_bottom)
+            .shadow(1.0, 0.0, theme.relief.shade)
             .child(name)
     });
     row().gap(3.0).center_y().children(caps)
@@ -181,5 +199,6 @@ pub fn panel(look: &Look, rows: impl IntoIterator<Item = El>) -> El {
         .clip_rounded(crucible_theme::size::CARD_RADIUS)
         .fill(theme.panel)
         .border(1.0, theme.line)
+        .shadow(1.0, 4.0, theme.relief.soft)
         .children(rows)
 }

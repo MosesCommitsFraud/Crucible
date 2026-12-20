@@ -8,7 +8,7 @@ use rune::{Color, TextStyle, oklch};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
-use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedLook};
 
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +180,11 @@ pub struct Relief {
     pub rim_top: Color,
     pub rim_bottom: Color,
     pub shade: Color,
+    /// The rim of what has a strong colour of its own: light from above, dark below.
+    pub glint: Color,
+    pub edge: Color,
+    /// The shadow of a whole group, which lies lower than a button.
+    pub soft: Color,
 }
 
 impl Relief {
@@ -191,6 +196,9 @@ impl Relief {
                 rim_top: Color::WHITE.alpha(0.20),
                 rim_bottom: Color::WHITE.alpha(0.06),
                 shade: Color::BLACK.alpha(0.35),
+                glint: Color::WHITE.alpha(0.34),
+                edge: Color::BLACK.alpha(0.24),
+                soft: Color::BLACK.alpha(0.18),
             }
         } else {
             Self {
@@ -199,6 +207,9 @@ impl Relief {
                 rim_top: Color::BLACK.alpha(0.09),
                 rim_bottom: Color::BLACK.alpha(0.17),
                 shade: Color::BLACK.alpha(0.10),
+                glint: Color::WHITE.alpha(0.40),
+                edge: Color::BLACK.alpha(0.20),
+                soft: Color::BLACK.alpha(0.05),
             }
         }
     }
@@ -307,6 +318,21 @@ impl Theme {
     /// A sign in this hue, as strong as every other.
     pub fn hue(&self, hue: f32) -> Color {
         if self.dark { oklch(0.76, 0.13, hue) } else { oklch(0.54, 0.15, hue) }
+    }
+
+    /// A choice between a few things in one row. The chosen one stands out of the groove, also on dark, where the
+    /// kit would sink it.
+    pub fn segmented(&self) -> SegmentedLook {
+        let usual = SegmentedLook::kit(&self.kit);
+        if !self.dark {
+            return usual;
+        }
+        SegmentedLook {
+            track_fill: self.raised,
+            indicator_fill: self.pointed,
+            indicator_border_color: self.relief.rim_top,
+            ..usual
+        }
     }
 
     /// How an agent's answer looks.

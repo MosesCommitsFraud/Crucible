@@ -212,7 +212,6 @@ fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
             .key("choice")
             .label(model.name.clone())
             .hide_label()
-            .flat()
             .on_toggle_tx(move |app: &mut App, _: &mut Tx| {
                 if !app.hidden.remove(&of) {
                     app.hidden.insert(of.clone());

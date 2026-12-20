@@ -67,7 +67,7 @@ const ID: &str = "io.github.mosescommitsfraud.crucible";
 /// The window without a connection, as tests and stills use it.
 fn window() -> Window<App> {
     let spec = AppSpec {
-        min_size: Some((720.0, 480.0)),
+        min_size: Some(settings::SMALLEST),
         fonts: fonts::FILES,
         families: fonts::FAMILIES,
         on_key: Some(on_key),
@@ -179,6 +179,7 @@ fn main() {
                         app.problem = Some(reason::own(&error));
                     }
                     tx.set_color_scheme(app.settings.scheme());
+                    app.fit_window(tx);
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
                 app.teller = Some(Box::new(tell));

@@ -42,7 +42,8 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 - Ein neu hinzugefügtes Konto ist sofort das gewählte.
 - In einem schmalen Fenster steht die Liste über den Einzelheiten.
 - Die Kacheln der Themes stehen zu so vielen in einer Zeile, wie lesbar Platz haben: sechs im üblichen Fenster, drei im kleinsten. Die Farben eines eigenen Themes stehen dort in einer Spalte, und Knöpfe einer Zeile brechen um.
-- Ein Test geht jede Szene im kleinsten Fenster durch: nichts, was sich drücken lässt, liegt neben dem Fenster.
+- Das kleinste Fenster wächst und schrumpft mit der Schriftgröße: 720 × 480 Punkt bei 100 %, 900 × 600 bei 125 %. So bleibt für die Oberfläche bei jeder Größe gleich viel Platz.
+- Ein Test geht jede Szene im kleinsten Fenster bei jeder Schriftgröße durch: nichts, was sich drücken lässt, liegt neben dem Fenster. Ausgenommen ist, was seitlich rollt.
 - Umgebungsvariablen je Konto gibt es nicht, weil der Daemon sie nicht kennt. Die Seite zeigt nichts, was es nicht gibt.
 
 ## Versionsverwaltung

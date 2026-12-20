@@ -388,34 +388,40 @@ fn stopping_ends_the_turn() {
 
 #[test]
 fn every_scene_fits_the_smallest_window() {
-    for (name, prepare) in demo::SCENES {
-        let mut rt = window().headless_runtime((720.0, 480.0), Env::new(true, 1.0));
-        prepare(&mut rt.state);
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0);
-        let elements = rt.elements();
-        for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
-            for element in elements.iter().filter(|it| it.path.ends_with(key)) {
-                let [x, y, width, height] = element.rect;
-                // The page of a project scrolls.
-                let low = y + height > 480.5 && !element.path.contains("/project/");
+    // The smallest window follows the size of the text, so the same room is there at each.
+    for size in [90, 100, 125] {
+        for (name, prepare) in demo::SCENES {
+            let smallest = Settings { size, ..Settings::default() }.smallest();
+            let mut rt = window().headless_runtime(smallest, Env::new(true, 1.0));
+            prepare(&mut rt.state);
+            rt.state.settings.size = size;
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let elements = rt.elements();
+            for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
+                for element in elements.iter().filter(|it| it.path.ends_with(key)) {
+                    let [x, y, width, height] = element.rect;
+                    // The page of a project scrolls.
+                    let low = y + height > 480.5 && !element.path.contains("/project/");
+                    assert!(
+                        x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
+                        "{name} at {size} %: {key} reaches out of the window: {:?}",
+                        element.rect
+                    );
+                }
+            }
+            // Nothing to press lies beside the window, but for what scrolls sideways: code, and the tabs beside the chat.
+            let scrolls = |path: &str| path.contains("/scroll-x/") || path.contains("/beside/tabs/list/");
+            for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
+                let [x, _, width, _] = element.rect;
                 assert!(
-                    x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
-                    "{name}: {key} reaches out of the window: {:?}",
+                    (x >= -0.5 && x + width <= 720.5) || scrolls(&element.path),
+                    "{name} at {size} %: {} reaches out of the window: {:?}",
+                    element.path,
                     element.rect
                 );
             }
-        }
-        // Nothing to press lies beside the window. Code is the exception: it scrolls sideways.
-        for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
-            let [x, _, width, _] = element.rect;
-            assert!(
-                (x >= -0.5 && x + width <= 720.5) || element.path.contains("/scroll-x/"),
-                "{name}: {} reaches out of the window: {:?}",
-                element.path,
-                element.rect
-            );
         }
     }
 }
@@ -1774,6 +1780,10 @@ fn settings_take_effect_at_once_and_are_kept() {
         window.command('+');
     }
     assert_eq!(window.rt.state.settings.size, 125);
+    // The smallest window grew along, so that as much fits into it as before.
+    let asked = window.rt.host.window_size_limits.take().expect("the window was told its smallest size");
+    assert_eq!((asked.min, asked.max), ((900.0, 600.0), None));
+    assert_eq!(window.rt.state.settings.smallest(), (900.0, 600.0));
     window.rt.state.save();
 
     let mut next = App::new();

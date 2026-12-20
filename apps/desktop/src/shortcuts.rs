@@ -128,9 +128,14 @@ impl Shortcut {
             Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
             Self::Save => app.save_file(),
-            Self::Larger => app.settings.resize(true),
-            Self::Smaller => app.settings.resize(false),
-            Self::NormalSize => app.settings.size = 100,
+            Self::Larger | Self::Smaller | Self::NormalSize => {
+                match self {
+                    Self::Larger => app.settings.resize(true),
+                    Self::Smaller => app.settings.resize(false),
+                    _ => app.settings.size = 100,
+                }
+                app.fit_window(tx);
+            }
             Self::NextProject => app.step_project(true),
             Self::PreviousProject => app.step_project(false),
         }

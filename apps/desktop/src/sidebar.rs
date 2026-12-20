@@ -1,5 +1,6 @@
 //! The rail with the projects, and beside it the threads of the one that is chosen.
 
+use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use crucible_kit::{Look, raised};
@@ -770,14 +771,8 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
         .then(|| icon(&icons::PIN, 12.0).key("pinned").color(theme.frame_muted).label(look.texts.pin));
     // The row's menu holds what they do, so Tab passes them by.
     let act = |glyph, label: &str, key: &str| button(glyph, label, look, 24.0, 14.0).key(key).tab_index(-1);
-    let mut actions = row()
-        .key("actions")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .justify_end()
-        .center_y()
-        .group_opacity(0.0, 1.0);
+    let lit = if app.list.marks.any() { app.list.marks.has(id) } else { selected };
+    let mut actions = row().key("buttons").h_full().pr(10.0).center_y();
     if app.state.active_turn(id).is_none() {
         let settled = thread.state != ThreadState::Active;
         let (glyph, label) = if settled {
@@ -801,28 +796,38 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
         _ => None,
     };
     let quiet = quiet.map(|it| text(it).key("time").font(font::SMALL).color(theme.frame_muted).a11y_hidden());
-    // The actions take its place without moving anything.
-    let state = row()
-        .key("state")
-        .h(20.0)
-        .min_w(48.0)
+    let state = row().key("state").h(20.0).justify_end().center_y().child(
+        row()
+            .key("symbol")
+            .center_y()
+            .group_opacity(1.0, 0.0)
+            .children(number.or_else(|| symbol(status, thread.unread, true, look)).or(quiet)),
+    );
+    // The title has the whole row. The actions come over its end when the pointer is there, on the colour the row
+    // has then, so that the words fade out below them.
+    let ground = rune_kit::over(if lit { theme.frame_selected } else { theme.frame_hover }, theme.frame);
+    let fade = el()
+        .key("fade")
+        .w(20.0)
+        .h_full()
+        .linear_gradient(FRAC_PI_2, [(0.0, ground.alpha(0.0)), (1.0, ground)])
+        .a11y_hidden();
+    let actions = row()
+        .key("actions")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
         .justify_end()
-        .center_y()
-        .child(
-            row()
-                .key("symbol")
-                .pr(5.0)
-                .center_y()
-                .group_opacity(1.0, 0.0)
-                .children(number.or_else(|| symbol(status, thread.unread, true, look)).or(quiet)),
-        )
-        .child(actions);
+        .clip_rounded(size::CONTROL_RADIUS)
+        .group_opacity(0.0, 1.0)
+        .child(fade)
+        .child(actions.fill(ground));
     let marked = app.list.marks.has(id);
     let check = marked.then(|| icon(&icons::CHECK, 12.0).key("marked").color(theme.frame_text).a11y_hidden());
     let said = describe(status, thread.unread, app.now, look);
     let below = below(app, thread).map(|it| project.into_iter().chain(it).collect::<Vec<_>>().join(" · "));
     let beside = project.filter(|_| below.is_none());
-    surface(if app.list.marks.any() { marked } else { selected }, look)
+    surface(lit, look)
         .key(id.to_string())
         .h(if below.is_some() { size::THREAD } else { size::ROW })
         // In line with the name of its project.
@@ -864,6 +869,7 @@ fn thread(app: &App, thread: &Thread, placed: bool, look: &Look) -> El {
                 )
                 .children(below.map(|it| second_line(it, look))),
         )
+        .child(actions)
         .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)))
 }

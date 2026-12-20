@@ -44,6 +44,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 - In einem schmalen Fenster steht die Liste über den Einzelheiten.
 - Die Kacheln der Themes stehen zu so vielen in einer Zeile, wie lesbar Platz haben: sechs im üblichen Fenster, drei im kleinsten. Die Farben eines eigenen Themes stehen dort in einer Spalte, und Knöpfe einer Zeile brechen um.
 - Das kleinste Fenster wächst und schrumpft mit der Schriftgröße: 720 × 480 Punkt bei 100 %, 900 × 600 bei 125 %. So bleibt für die Oberfläche bei jeder Größe gleich viel Platz.
+- **Textgröße des Systems (abgeleitet):** Die eingestellte Größe gilt mal der Textgröße, die das System verlangt (Windows: Einstellungen › Barrierefreiheit › Textgröße, 100 bis 225 %; GNOME: Großer Text; macOS kennt keine). Bei 125 % im System und 100 % in Crucible zeichnet das Fenster also mit 125 %. Größerer Text des Systems zählt nur so weit, wie das Fenster dann noch fasst, was das kleinste Fenster fasst: In einem Fenster von 1280 × 820 Punkt sind das höchstens 170 %, im kleinsten Fenster bleibt es bei der eingestellten Größe. So wächst das kleinste Fenster nicht über einen kleinen Bildschirm hinaus, und nichts rutscht aus dem Fenster. Wer mehr will, vergrößert das Fenster.
 - Ein Test geht jede Szene im kleinsten Fenster bei jeder Schriftgröße durch: nichts, was sich drücken lässt, liegt neben dem Fenster. Ausgenommen ist, was seitlich rollt.
 - Umgebungsvariablen je Konto gibt es nicht, weil der Daemon sie nicht kennt. Die Seite zeigt nichts, was es nicht gibt.
 

@@ -919,6 +919,55 @@ fn the_window_follows_a_system_that_asks_for_more_contrast() {
     assert!(written(&window, plain) > 3 && written(&window, clear) == 0);
 }
 
+#[test]
+fn the_window_follows_the_size_of_text_of_the_system_as_far_as_it_has_room() {
+    let wide = |window: &Window| window.rect("the window", |it| it.path.ends_with("window"))[2];
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, SIZE.0));
+    // Windows: Settings, Accessibility, Text size.
+    window.rt.set_system_text_scale(1.5);
+    window.settle();
+    assert_eq!(window.rt.state.drawn.get(), 1.5);
+    assert!((wide(&window) - SIZE.0 / 1.5).abs() < 0.5, "{}", wide(&window));
+    // More than the window has room for: as large as still holds what the smallest window holds.
+    window.rt.set_system_text_scale(2.25);
+    window.settle();
+    let drawn = window.rt.state.drawn.get();
+    assert_eq!(drawn, 1.7);
+    let [.., width, height] = window.rect("the window", |it| it.path.ends_with("window"));
+    assert!(
+        width >= crate::settings::SMALLEST.0 && height >= crate::settings::SMALLEST.1,
+        "{width} {height}"
+    );
+    // It rests while the window does.
+    window.settle();
+    assert_eq!(window.rt.state.drawn.get(), drawn);
+    // A window at its smallest has no room for larger text, and a larger one has.
+    window.rt.set_viewport(crate::settings::SMALLEST, 1.0);
+    window.settle();
+    assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, crate::settings::SMALLEST.0));
+    window.rt.set_viewport((1620.0, 1080.0), 1.0);
+    window.settle();
+    assert_eq!(window.rt.state.drawn.get(), 2.25);
+    window.rt.set_system_text_scale(1.0);
+    window.settle();
+    assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, 1620.0));
+}
+
+#[test]
+fn the_size_that_is_set_and_the_size_of_the_system_multiply() {
+    let large = Settings { size: 125, ..Settings::default() };
+    let plenty = (4000.0, 3000.0);
+    assert_eq!(large.zoom_in(1.0, plenty), 1.25);
+    assert_eq!(large.zoom_in(1.2, plenty), 1.5);
+    // Smaller text of the system needs no room.
+    assert_eq!(Settings::default().zoom_in(0.9, crate::settings::SMALLEST), 0.9);
+    // The size that is set stays, however little room there is: the smallest window follows it.
+    assert_eq!(large.zoom_in(2.0, crate::settings::SMALLEST), 1.25);
+    assert_eq!(Settings::default().zoom_in(f32::NAN, plenty), 1.0);
+}
+
 /// Where a ring of the keyboard is drawn that an element asked for itself.
 fn rings(window: &Window) -> Vec<String> {
     let core = window.rt.core();

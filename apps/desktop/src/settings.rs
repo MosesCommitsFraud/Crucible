@@ -27,6 +27,9 @@ const BELOW: [Below; 3] = [Below::Nothing, Below::Branch, Below::Step];
 const WIDTH: f32 = 680.0;
 /// The smallest window at the usual size of text. Every view is made to fit into it.
 pub const SMALLEST: (f32, f32) = (720.0, 480.0);
+
+/// How far the size of text of the system is followed. Windows goes up to 2.25.
+const SYSTEM_TEXT: (f32, f32) = (0.8, 2.25);
 const WIDE: f32 = 920.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -137,6 +140,22 @@ impl Settings {
     /// The file may have been edited, and with a size of zero nobody could change it back.
     pub fn zoom(&self) -> f32 {
         f32::from(self.size.clamp(SIZES[0], SIZES[SIZES.len() - 1])) / 100.0
+    }
+
+    /// How large to draw in a window of `room` points: the size that is set, times the size of text the system
+    /// asks for. A larger text of the system counts only as far as the window still holds what the smallest
+    /// window holds, so nothing that was in reach leaves it.
+    pub fn zoom_in(&self, system: f32, room: (f32, f32)) -> f32 {
+        let own = self.zoom();
+        let system = if system.is_finite() { system.clamp(SYSTEM_TEXT.0, SYSTEM_TEXT.1) } else { 1.0 };
+        let wished = own * system;
+        if wished <= own {
+            return wished;
+        }
+        let fits = (room.0 / SMALLEST.0).min(room.1 / SMALLEST.1);
+        // In steps of a hundredth, so that it rests while the window does.
+        let held = (wished.min(fits) * 100.0 + 0.01).floor() / 100.0;
+        held.max(own)
     }
 
     /// The smallest window grows and shrinks with the text, so that the same fits into it at every size.

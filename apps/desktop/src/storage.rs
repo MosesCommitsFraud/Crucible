@@ -335,6 +335,7 @@ fn sorting(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .key("order")
         .label(texts.by_size)
         .fit()
+        .look(look.theme.segmented())
         .on_pick(|app: &mut App, index, _| app.storage.order = [Order::Size, Order::Use][index])
         .build(&look.theme.kit);
     row().key("sorting").w_full().pb(8.0).gap(8.0).center_y().child(project).child(spacer()).child(order)
@@ -429,7 +430,6 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .key("switch")
             .label(texts.leave_worktrees)
             .hide_label()
-            .flat()
             .on_toggle(move |app: &mut App| app.set_terms(Terms { worktrees: !terms.worktrees, ..terms }))
             .build(&theme.kit);
         let line = settings::line(look, texts.leave_worktrees, Some(texts.leave_detail));
@@ -442,7 +442,6 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .key("switch")
             .label(format!("{}: {}", project.name, texts.clean_project))
             .hide_label()
-            .flat()
             .on_toggle(move |app: &mut App| app.keep_builds(id, cleans))
             .build(&theme.kit);
         settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)

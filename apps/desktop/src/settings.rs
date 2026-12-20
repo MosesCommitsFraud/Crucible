@@ -501,7 +501,6 @@ pub fn setting(
             .key("choice")
             .label(name)
             .hide_label()
-            .flat()
             .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
             .build(&look.theme.kit);
         return line(look, name, detail).key(key.to_owned()).child(switch);
@@ -510,6 +509,7 @@ pub fn setting(
         .key("choice")
         .label(name)
         .fit()
+        .look(look.theme.segmented())
         .on_pick(choose)
         .build(&look.theme.kit);
     line(look, name, detail).key(key.to_owned()).child(control)

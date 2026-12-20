@@ -3,7 +3,7 @@
 use crucible_kit::Look;
 use crucible_proto::{Pull, PullState, ThreadId, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, icon, row, text};
+use rune::{Color, Cursor, El, Icon, Tx, icon, row, text};
 
 use crate::app::App;
 
@@ -30,10 +30,9 @@ impl App {
     }
 }
 
-/// Its number and state, and how its checks went. It opens in the browser.
-pub fn chip(app: &App, look: &Look) -> Option<El> {
+/// Its picture and colour, how its checks went, and all of that in words.
+fn signs(pull: &Pull, look: &Look) -> (&'static Icon, Color, Option<El>, String) {
     let (theme, texts) = (&look.theme, look.texts);
-    let pull = app.shown_pull()?;
     let (glyph, color, state) = match pull.state {
         PullState::Open => (&icons::GIT_PULL_REQUEST, theme.added, texts.pull_open),
         PullState::Draft => (&icons::GIT_PULL_REQUEST_DRAFT, theme.muted, texts.pull_draft),
@@ -59,6 +58,43 @@ pub fn chip(app: &App, look: &Look) -> Option<El> {
     let counted = counted.into_iter().filter(|(n, _)| *n > 0).map(|(n, say)| say(n as usize));
     let label = std::iter::once(format!("{} #{}, {state}", texts.pull_request, pull.number)).chain(counted);
     let label = label.collect::<Vec<_>>().join(", ");
+    (glyph, color, mark, label)
+}
+
+/// The same as a line among what is known about the thread, with its title.
+pub fn line(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let pull = app.shown_pull()?;
+    let (glyph, color, mark, label) = signs(pull, look);
+    let url = pull.url.clone();
+    Some(
+        row()
+            .key("pull-line")
+            .w_full()
+            .h(size::DETAIL)
+            .px(10.0)
+            .gap(10.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("link")
+            .label(format!("{label}: {}", pull.title))
+            .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
+            .focusable(true)
+            .child(icon(glyph, size::ICON).color(color).a11y_hidden())
+            .child(text(format!("#{}", pull.number)).font(font::UI_MEDIUM).color(color).a11y_hidden())
+            .child(text(pull.title.clone()).font(font::UI).color(theme.text).truncate().grow(1.0).shrink())
+            .children(mark.map(|it| it.key("checks").a11y_hidden()))
+            .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
+    )
+}
+
+/// Its number and state, and how its checks went. It opens in the browser.
+pub fn chip(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let pull = app.shown_pull()?;
+    let (glyph, color, mark, label) = signs(pull, look);
     let url = pull.url.clone();
     Some(
         row()

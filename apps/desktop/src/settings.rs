@@ -52,6 +52,9 @@ pub struct Settings {
     pub notices: Wanted,
     /// The empty field says what could come next.
     pub suggests: bool,
+    /// The editor that folders were opened in last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<crate::files::EditorKind>,
 }
 
 impl Default for Settings {
@@ -69,6 +72,7 @@ impl Default for Settings {
             most_builds: 50,
             notices: Wanted::default(),
             suggests: true,
+            editor: None,
         }
     }
 }

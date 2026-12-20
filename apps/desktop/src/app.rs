@@ -188,6 +188,9 @@ pub struct App {
     /// What was typed into files of threads that are not open.
     edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
     pub editors: Vec<Editor>,
+    /// The menus in the infos about the thread: with which editor, and which action.
+    pub editor_menu: MenuState,
+    pub action_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
     /// Whether the list of them is open.
@@ -323,6 +326,8 @@ impl App {
             listing: Listing::default(),
             edits: HashMap::new(),
             editors: Vec::new(),
+            editor_menu: MenuState::new(),
+            action_menu: MenuState::new(),
             programs: Vec::new(),
             adding: MenuState::new(),
             opening: None,
@@ -723,9 +728,7 @@ impl App {
                 let ignore_space = self.review.ignores_space();
                 self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
                 link.changes(thread, span, ignore_space);
-                if self.reviewing || self.settings.suggests {
-                    link.outgoing(thread);
-                }
+                link.outgoing(thread);
             }
         }
     }

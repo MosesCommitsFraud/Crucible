@@ -24,6 +24,7 @@ use rune::{
 
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
+use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
@@ -2917,7 +2918,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
-    let column = wide.rect("the column", |it| it.path.ends_with("/with-info/info"));
+    let column = wide.rect("the column", |it| it.path.ends_with("/info-side/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
     assert!(wide.shows("123k") && wide.shows("200k"));
@@ -2928,7 +2929,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/lines/where/changes");
+    wide.click("/git/changes");
     wide.settle();
     assert!(wide.rt.state.reviewing && !wide.shows("2/4"));
 
@@ -4845,4 +4846,32 @@ fn a_finished_turn_lists_what_it_changed_and_leads_there() {
     window.click("/lines/file-0");
     assert!(window.rt.state.reviewing);
     assert_eq!(window.rt.state.review.source(), &Source::Thread);
+}
+
+#[test]
+fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
+    let texts = texts();
+    let open = |editor| {
+        let mut window = Window::sized((1440.0, 900.0), |app| {
+            *app = scene("info");
+            app.state.turns.clear();
+            app.settings.editor = editor;
+        });
+        window.settle();
+        window
+    };
+    // The editor that was taken last. One that is gone leaves the first that is installed.
+    for (last, shown) in
+        [(None, "Zed"), (Some(EditorKind::Code), "Visual Studio Code"), (Some(EditorKind::Sublime), "Zed")]
+    {
+        assert!(open(last).shows(&texts.open_with.replace("{}", shown)));
+    }
+
+    let mut window = open(None);
+    assert!(window.shows("#42") && window.shows("Show the pull request"));
+    window.click("/git/commit");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.reviewing && app.tab == Tab::Changes);
+    assert!(app.leaving.as_ref().is_some_and(|it| it.message.is_some()));
 }

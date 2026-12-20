@@ -380,6 +380,9 @@ texts! {
     tab_leaves: "Tab verlässt den Text", "Tab leaves the text";
     open_file: "Datei öffnen", "Open the file";
     open_outside: "Im Bildprogramm öffnen", "Open in the image viewer";
+    open_with: "In {} öffnen", "Open in {}";
+    copy_branch: "Branch kopieren", "Copy the branch";
+    against: "gegen", "vs";
     open_in: "Öffnen in …", "Open in …";
     usual_program: "Standardprogramm", "Default program";
     show_in_folder: "Im Ordner zeigen", "Show in its folder";

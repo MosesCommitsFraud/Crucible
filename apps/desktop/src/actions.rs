@@ -29,7 +29,7 @@ impl Editing {
 
 impl App {
     /// The project of the thread at hand.
-    fn acts_in(&self) -> Option<&Project> {
+    pub fn acts_in(&self) -> Option<&Project> {
         self.state.projects.get(&self.thread()?.project?)
     }
 

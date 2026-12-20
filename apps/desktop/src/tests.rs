@@ -695,6 +695,59 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
 }
 
 #[test]
+fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
+    let mut window = Window::new(|app| *app = scene("windows"));
+    window.settle();
+    let focused =
+        |window: &Window| window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone());
+    let press = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods::default() });
+        window.frame();
+        focused(window).expect("something has the keyboard")
+    };
+    let open = window.rt.state.thread().expect("a thread is open").id;
+    // Tab comes to the list once, at the thread that is open, after the filter that lies in it.
+    let mut stops = Vec::new();
+    for _ in 0..40 {
+        let at = press(&mut window, Key::Tab);
+        if at.contains("/column/full/projects/") {
+            stops.push(at);
+        } else if !stops.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(stops.len(), 2, "{stops:?}");
+    assert!(stops[0].ends_with("/filter-trigger/#0"), "{stops:?}");
+    assert!(stops[1].ends_with(&open.to_string()), "{stops:?}");
+
+    // Back in it, the arrows go from row to row and open nothing.
+    window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    assert_eq!(focused(&window).as_ref(), Some(&stops[1]));
+    let below = press(&mut window, Key::Down);
+    assert!(below.contains("/column/full/projects/") && below != stops[1], "{below}");
+    assert_eq!(window.rt.state.thread().map(|it| it.id), Some(open));
+
+    // The key for a menu opens the one of the row the keyboard is on.
+    let row: ThreadId =
+        below.rsplit('/').next().and_then(|it| it.parse().ok()).expect("it is a thread's row");
+    window.rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    assert_eq!(window.rt.state.list.menu.as_ref().map(|it| it.0), Some(row));
+    window.rt.update(|app, _| app.list.menu = None);
+    window.frame();
+
+    // The first row is a project. To the left it folds, to the right it unfolds, and it stays where it is.
+    let heading = press(&mut window, Key::Home);
+    assert!(heading.ends_with("/heading"), "{heading}");
+    let project = window.rt.state.thread().and_then(|it| it.project).expect("the thread has a project");
+    assert_eq!(press(&mut window, Key::Left), heading);
+    assert!(window.rt.state.list.closed.contains(&project));
+    assert_eq!(press(&mut window, Key::Right), heading);
+    assert!(!window.rt.state.list.closed.contains(&project));
+}
+
+#[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
     let mut window = Window::new(|app| *app = scene("project-menu"));
     window.settle();

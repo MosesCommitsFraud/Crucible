@@ -27,6 +27,7 @@ Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwi
 - Ein Rechtsklick auf eine Kachel öffnet das Menü des Projekts. Kacheln lassen sich durch Ziehen ordnen. Unter den Projekten steht das Plus für ein neues.
 - Die Liste daneben ist 256 px breit und lässt sich ausblenden. Die Leiste bleibt. Der Knopf dafür steht in der Titelzeile des Chats.
 - Über der Liste steht der Name des Projekts, daneben Suche und „Neuer Thread“. Ein neuer Thread gehört zum gewählten Projekt.
+- Auch die Liste ist für Tab ein einziger Halt, am offenen Thread. ↓ und ↑ gehen von Zeile zu Zeile, Pos1 und Ende an die Enden; geöffnet wird mit Eingabe. Auf dem Namen eines Projekts klappt ← zu und → auf. Die Menütaste oder Umschalt+F10 öffnet das Menü der Zeile. Die Knöpfe, die eine Zeile unter dem Zeiger zeigt, überspringt Tab; was sie tun, steht im Menü. Der Filter über den Zeilen bleibt ein eigener Halt.
 - Ein Thread wird angeheftet, indem man ihn über alle anderen zieht. Sind alle Projekte zu sehen, ist das Ziel die Überschrift seines Projekts. Ist eines gewählt, ist es die Zeile „Threads“ über der Liste. Sie sagt „Hier anheften“, solange ein Thread gezogen wird.
 - Wer ein Projekt wählt, kommt zu dem Thread, den er dort zuletzt offen hatte, sonst zur Seite des Projekts. Wer einen Thread eines anderen Projekts öffnet, etwa über die Palette, dem folgt die Leiste.
 - Der Filter kennt nur noch den Agenten. Welches Projekt gezeigt wird, sagt die Leiste. Die Wahl bleibt über einen Neustart erhalten.

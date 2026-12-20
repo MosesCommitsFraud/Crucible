@@ -46,6 +46,11 @@ fn main() {
                 answer(json!({ "data": [best, hidden] }));
             }
             Some("skills/list") => answer(json!({ "data": [] })),
+            Some("account/rateLimits/read") => {
+                let primary =
+                    json!({ "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1_800_000_000 });
+                answer(json!({ "rateLimits": { "limitId": "codex", "primary": primary } }))
+            }
             Some("account/read") => answer(json!({ "account": null, "requiresOpenaiAuth": true })),
             Some("thread/start") => answer(json!({ "thread": { "id": "t" } })),
             Some("thread/resume") => say(json!({ "id": id, "error": { "message": "no such thread" } })),

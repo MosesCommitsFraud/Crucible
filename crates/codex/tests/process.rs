@@ -77,7 +77,12 @@ async fn several_turns_share_one_process() {
     run.session.send("hello".into()).unwrap();
     let (_, session) = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await;
     assert_eq!(session, ProviderEvent::Session { native: "t".into() });
-    assert_eq!(run.turn().await, ("hello".into(), Ended::Finished));
+    // What the subscription used, asked for at the start, comes with the first turn.
+    let (text, ended) = run.until(|event| matches!(event, ProviderEvent::TurnEnded { .. })).await;
+    let ProviderEvent::TurnEnded { how, usage: Some(usage) } = ended else { panic!("{ended:?}") };
+    assert_eq!((text.as_str(), how), ("hello", Ended::Finished));
+    let five = usage.limits.iter().find(|it| it.window == "five_hour").expect("the five hours are known");
+    assert_eq!((five.used, five.resets), (Some(0.25), Some(1_800_000_000_000)));
     run.session.send("ask".into()).unwrap();
     let (_, request) = run.until(|event| matches!(event, ProviderEvent::RequestOpened { .. })).await;
     let ProviderEvent::RequestOpened { native, .. } = request else { panic!("{request:?}") };

@@ -67,7 +67,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 #[test]
 fn a_message_waits_for_the_thread() {
     let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
-    assert_eq!(codex.start().len(), 5);
+    assert_eq!(codex.start().len(), 6);
     assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
@@ -362,4 +362,30 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
             limit("1440_minutes_gpt-6", minutes(1440), 0.03, None, false),
         ]
     );
+}
+
+#[test]
+fn the_limits_are_asked_for_at_the_start_in_every_bucket() {
+    let mut codex = Translator::new(spec());
+    assert!(codex.start().iter().any(|it| asked(it).0 == "account/rateLimits/read"));
+    let window = |percent, minutes| json!({ "usedPercent": percent, "windowDurationMins": minutes, "resetsAt": 1_800_000_000 });
+    let codex_bucket =
+        json!({ "limitId": "codex", "primary": window(10, 300), "secondary": window(20, 10_080) });
+    let other = json!({ "limitId": "spark", "primary": window(30, 300) });
+    let result = json!({ "rateLimits": codex_bucket, "rateLimitsByLimitId": { "codex": codex_bucket, "spark": other } });
+    assert!(read(&mut codex, json!({ "id": protocol::LIMITS, "result": result })).events.is_empty());
+    thread(&mut codex);
+    codex.send("go".into());
+    note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } }));
+    let step = complete(&mut codex, "u1", "completed");
+    let Some(ProviderEvent::TurnEnded { usage: Some(usage), .. }) = step.events.first() else {
+        panic!("{step:?}")
+    };
+    let mut windows: Vec<_> = usage.limits.iter().map(|it| it.window.as_str()).collect();
+    windows.sort_unstable();
+    assert_eq!(windows, ["five_hour", "five_hour_spark", "seven_day"]);
+    // Older versions do not know the request; nothing is made up then.
+    let mut old = Translator::new(spec());
+    read(&mut old, json!({ "id": protocol::LIMITS, "error": { "code": -32601, "message": "unknown" } }));
+    assert!(old.limits.is_empty());
 }

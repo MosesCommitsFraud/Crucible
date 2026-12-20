@@ -11,6 +11,7 @@ pub const MODELS: u64 = 1;
 pub const ACCOUNT: u64 = 2;
 pub const THREAD: u64 = 3;
 pub const SKILLS: u64 = 4;
+pub const LIMITS: u64 = 5;
 pub const FIRST_ID: u64 = 10;
 
 pub fn request(id: u64, method: &str, params: &Value) -> String {
@@ -52,6 +53,11 @@ pub fn skills(result: &Value) -> Vec<Skill> {
         Some(Skill { name: name.into(), detail, text: format!("${name}") })
     });
     skills.collect()
+}
+
+/// Asks how much of the subscription is used. Later changes come as `account/rateLimits/updated`.
+pub fn read_limits() -> String {
+    request(LIMITS, "account/rateLimits/read", &json!({ "excludeResetCreditDetails": true }))
 }
 
 /// Starts or continues the thread. What needs the user's consent depends on the mode.

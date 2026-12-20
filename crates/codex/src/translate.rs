@@ -11,7 +11,7 @@ use crucible_proto::{
 use serde_json::{Map, Value, json};
 
 use crate::items::{self, text};
-use crate::protocol::{self, FIRST_ID, INITIALIZE, MODELS, SKILLS, THREAD};
+use crate::protocol::{self, FIRST_ID, INITIALIZE, LIMITS, MODELS, SKILLS, THREAD};
 
 /// A question to the user, and what Codex wants to hear.
 struct Ask {
@@ -123,6 +123,15 @@ impl Translator {
             SKILLS => {
                 let skills = protocol::skills(&line["result"]);
                 step.events.extend((!skills.is_empty()).then_some(ProviderEvent::Skills(skills)));
+            }
+            // Older versions, and accounts with an API key, have none.
+            LIMITS => {
+                // Every bucket where it lists them all, else the one it has always named.
+                let result = &line["result"];
+                match result["rateLimitsByLimitId"].as_object().filter(|it| !it.is_empty()) {
+                    Some(buckets) => buckets.values().for_each(|it| limits(it, &mut self.limits)),
+                    None => limits(&result["rateLimits"], &mut self.limits),
+                }
             }
             THREAD => match (error, line["result"]["thread"]["id"].as_str()) {
                 (None, Some(native)) => {
@@ -377,6 +386,7 @@ impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
         let mut lines = protocol::greeting();
         lines.push(protocol::list_skills(&self.spec));
+        lines.push(protocol::read_limits());
         lines.push(protocol::thread(&self.spec));
         lines
     }

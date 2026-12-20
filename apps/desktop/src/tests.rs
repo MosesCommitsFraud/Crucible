@@ -4962,6 +4962,32 @@ fn what_is_pressed_is_large_enough_to_hit() {
 }
 
 #[test]
+fn everything_to_press_is_big_enough_to_hit() {
+    use rune::A11yAuditRule::SmallTarget;
+    // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
+    // A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
+    // from the kit at a fixed height.
+    let spared = ["plus", "discard-section", "hue"];
+    let mut found = Vec::new();
+    for (name, _) in demo::SCENES {
+        let mut window = Window::new(|app| *app = scene(name));
+        for _ in 0..6 {
+            window.frame();
+        }
+        let small = window.rt.a11y_audit_with(&rune::A11yAuditOptions::new()).into_iter();
+        for it in small.filter(|it| {
+            it.rule == SmallTarget && !it.role.contains("input") && !it.role.contains("combo-box")
+        }) {
+            let key = it.key.as_deref().unwrap_or("-");
+            if !spared.contains(&key) {
+                found.push(format!("{name}: {} {key} {}", it.role, it.detail));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
 fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("pull-request"));

@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn the_path_is_read_from_a_login_shell() {
-        let said = "Hello\nPATH=/wrong\n\ncrucible-path:\nHOME=/home/a\nPATH=/home/a/.local/bin:/usr/bin\n";
-        assert_eq!(path_in(said, "crucible-path:"), Some("/home/a/.local/bin:/usr/bin"));
+        let said = "Hello\nPATH=/wrong\n\ncrucible-path:\nHOME=/opt/a\nPATH=/opt/a/.local/bin:/usr/bin\n";
+        assert_eq!(path_in(said, "crucible-path:"), Some("/opt/a/.local/bin:/usr/bin"));
         assert_eq!(path_in("nothing", "crucible-path:"), None);
     }
 }

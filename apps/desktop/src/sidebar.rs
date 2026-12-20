@@ -351,7 +351,7 @@ fn overview(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
                 .role("button")
                 .label(label.clone())
                 .focusable(true)
-                // The keyboard shows on it as the pointer does. A list rings none of its rows.
+                .focus_ring(RING.0, RING.1, look.focus)
                 .hover_group()
                 .child(text(label).font(font::SMALL).color(look.theme.frame_muted))
                 .on_press(move |app: &mut App| app.list.whole = Some(shelf))
@@ -390,6 +390,7 @@ fn fold(name: &str, count: usize, open: bool, look: &Look) -> El {
         .label(name)
         .expanded(open)
         .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
         .hover_group()
         .child(spacer())
         .child(icon(chevron, 14.0).color(look.theme.frame_muted).a11y_hidden())
@@ -616,6 +617,7 @@ fn project(app: &App, project: &Project, look: &Look) -> El {
         .label(project.name.clone())
         .expanded(open)
         .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
         // It shows what a press there does as soon as the pointer is on the row.
         .child(
             el().key("mark")
@@ -989,6 +991,11 @@ fn name(label: &str, look: &Look) -> El {
     text(label.to_owned()).font(font::UI).color(look.theme.frame_text).truncate().shrink()
 }
 
+/// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
+/// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
+/// what the list is cut by takes nothing of it.
+const RING: (f32, f32) = (2.0, -2.0);
+
 fn surface(selected: bool, look: &Look) -> El {
     let line = row()
         .w_full()
@@ -1000,7 +1007,7 @@ fn surface(selected: bool, look: &Look) -> El {
         .cursor(Cursor::Pointer)
         .a11y_selected(selected)
         .focusable(true)
-        // The keyboard shows on it as the pointer does. A list rings none of its rows.
+        .focus_ring(RING.0, RING.1, look.focus)
         .hover_group();
     if selected { line.fill(look.theme.frame_selected) } else { line.hover(look.theme.frame_hover) }
 }

@@ -781,9 +781,19 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     assert_eq!(window.rt.state.page, Some(Page::ALL[Page::ALL.len() - 1]));
 }
 
+/// Where a ring of the keyboard is drawn that an element asked for itself.
+fn rings(window: &Window) -> Vec<String> {
+    let core = window.rt.core();
+    let nodes = &core.tree.nodes;
+    (0..nodes.len())
+        .filter(|&at| core.node_focus_ring(at, None).is_some())
+        .map(|at| nodes[at].path.to_string())
+        .collect()
+}
+
 #[test]
 fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
-    for name in ["windows", "windows-project", "by-status", "archived", "cloning", "settled"] {
+    for name in ["windows", "windows-project", "by-status", "archived", "two-lines", "settled"] {
         let mut window = Window::new(|app| *app = scene(name));
         window.settle();
         let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
@@ -802,8 +812,8 @@ fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
             if seen.last() == Some(&on.path) {
                 break;
             }
-            let open = window.rt.state.thread().is_some_and(|it| on.path.ends_with(&it.id.to_string()));
-            assert!(open || on.hover > 0.99, "{name}: {} ({}): {}", on.path, on.role, on.hover);
+            // Also the thread that is open, which looks the same under the pointer.
+            assert_eq!(rings(&window), [on.path.clone()], "{name}: {} ({})", on.path, on.role);
             seen.push(on.path);
             window.press(Key::Down);
         }
@@ -852,16 +862,14 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
             break;
         }
     }
-    // A list rings none of its rows. The one below the page that is shown looks as under the pointer instead.
-    window.press(Key::Down);
-    window.settle();
-    let on = focused(&window).expect("a page has the keyboard");
-    assert!(on.path.contains("/column/settings/pages/"), "{}", on.path);
-    assert_ne!(
-        Some(on.path.rsplit('/').next().unwrap().to_owned()),
-        window.rt.state.page.map(|it| format!("{it:?}"))
-    );
-    assert!(on.hover > 0.99, "{}: {}", on.path, on.hover);
+    // A list rings none of its rows by itself. Both the page that is shown and the one below it have one.
+    for _ in 0..2 {
+        let on = focused(&window).expect("a page has the keyboard");
+        assert!(on.path.contains("/column/settings/pages/"), "{}", on.path);
+        assert_eq!(rings(&window), [on.path]);
+        window.press(Key::Down);
+        window.settle();
+    }
 }
 
 #[test]

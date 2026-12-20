@@ -829,7 +829,7 @@ Links oben steht das Zeichen von Crucible und führt zu allen Projekten. Links u
 - **Diagramme** schlicht: dünne Linien, feines Raster, kleine Beschriftung.
 - Befehlspalette mit Strg+K, alles per Tastatur, Kürzel änderbar.
 - Hell und dunkel, Schriftgröße, reduzierte Bewegung.
-- Deutsch und Englisch von Anfang an über Textschlüssel.
+- Deutsch und Englisch von Anfang an über Textschlüssel. Die Sprache folgt dem System und lässt sich in den Einstellungen festlegen.
 - Werkzeugaufrufe sind zusammengefasst und lassen sich aufklappen.
 - Normale Eingaben bleiben als Entwurf erhalten, auch nach einem Absturz. Geheimnisfelder sind davon ausgenommen.
 

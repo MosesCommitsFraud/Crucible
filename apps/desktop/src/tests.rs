@@ -631,6 +631,87 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
 }
 
 #[test]
+fn settling_moves_on_and_can_be_undone() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let mut threads = Vec::new();
+        for said in ["say one", "say two", "say three"] {
+            window.new_thread();
+            window.send(said);
+            window.until(|app| {
+                app.open.is_some_and(|it| app.state.turns.contains_key(&it)) && !app.chat.working()
+            });
+            threads.push(window.rt.state.open.unwrap());
+        }
+        let [one, two, three] = threads[..] else { panic!("{threads:?}") };
+        let state = |app: &App, id: ThreadId| app.state.threads[&id].state;
+        let listed = |app: &App| overview::listed(app).iter().map(|it| it.id).collect::<Vec<_>>();
+        window.until(|app| listed(app) == [three, two, one]);
+
+        // With its keys, and the one below it is there to go on with.
+        window.rt.state.open(two);
+        window.frame();
+        let mods = Mods { cmd: true, shift: true, ..Mods::default() };
+        window.rt.key(KeyEvent { key: Key::Command('s'), mods });
+        window.until(|app| state(app, two) == ThreadState::Settled);
+        assert_eq!(window.rt.state.open, Some(one));
+        window.settle();
+        assert!(window.shows(texts().settled));
+        window.click("/notice/undo");
+        window.until(|app| state(app, two) == ThreadState::Active);
+        assert_eq!(window.rt.state.open, Some(two));
+
+        // The last of the list goes on with the one above it, several are done with together.
+        window.rt.state.open(one);
+        window.rt.state.settle_all(vec![one, two]);
+        window
+            .until(|app| state(app, one) == ThreadState::Settled && state(app, two) == ThreadState::Settled);
+        assert_eq!(window.rt.state.open, Some(three));
+        window.settle();
+        assert!(window.shows(&(texts().settled_threads)(2)));
+        window.rt.state.undo();
+        window.until(|app| listed(app).len() == 3);
+        assert_eq!(window.rt.state.open, Some(one));
+
+        // Without another one, a new thread of the project begins.
+        let project = window.rt.state.project();
+        window.rt.state.settle_all(vec![three, two]);
+        window.until(|app| listed(app) == [one]);
+        window.rt.state.settle(one, true);
+        window.until(|app| listed(app).is_empty());
+        assert_eq!((window.rt.state.open, window.rt.state.project()), (None, project));
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn a_long_shelf_shows_its_newest_first() {
+    let mut window = Window::new(|app| {
+        *app = scene("new");
+        let mut settled =
+            app.state.threads.values().find(|it| it.state == ThreadState::Settled).unwrap().clone();
+        for number in 0..14 {
+            settled.id = ThreadId::new();
+            settled.title = format!("Altes {number}");
+            settled.updated += 1;
+            app.state.threads.insert(settled.id, settled.clone());
+        }
+        app.list.settled = true;
+    });
+    let rows = |window: &Window| {
+        let elements = window.rt.elements();
+        let old = |it: &&ElementInfo| it.text.as_deref().is_some_and(|it| it.starts_with("Altes "));
+        elements.iter().filter(|it| it.path.contains("/sidebar/")).filter(old).count()
+    };
+    assert_eq!(rows(&window), 10);
+    assert!(window.shows(&(texts().more_threads)(5)));
+    window.click("/settled/more");
+    window.settle();
+    assert_eq!(rows(&window), 14);
+}
+
+#[test]
 fn projects_and_threads_are_sorted_by_dragging() {
     let names = |app: &App| overview::projects(app).iter().map(|it| it.name.clone()).collect::<Vec<_>>();
     let mut window = Window::new(|app| *app = scene("new"));

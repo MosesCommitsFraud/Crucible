@@ -305,6 +305,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
 fn shortcut(action: Action) -> Option<Shortcut> {
     Some(match action {
         Action::NewThread => Shortcut::NewThread,
+        Action::Settle => Shortcut::Settle,
         Action::ToggleSidebar => Shortcut::Sidebar,
         Action::ToggleReview => Shortcut::Changes,
         Action::ToggleTerminal => Shortcut::Terminal,

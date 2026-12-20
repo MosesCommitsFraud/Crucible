@@ -92,6 +92,8 @@ pub struct Setup {
 pub enum Notice {
     /// And what each thread was before.
     Archived(Vec<(ThreadId, ThreadState)>),
+    /// Done with together, and the one of them that was open.
+    Settled(Vec<ThreadId>, Option<ThreadId>),
     WorktreeRemoved,
     /// A thread works somewhere else now.
     Moved,
@@ -114,6 +116,8 @@ pub struct Sidebar {
     /// Which part of that menu is unfolded.
     pub unfolded: Option<&'static str>,
     pub only: Only,
+    /// The shelf that shows all it holds, however much that is.
+    pub whole: Option<Shelf>,
     /// Projects that show only how many threads they have.
     pub closed: HashSet<ProjectId>,
     /// In the order the user wants. Others come after them.
@@ -1216,8 +1220,52 @@ impl App {
     }
 
     pub fn settle(&mut self, thread: ThreadId, settled: bool) {
-        let state = if settled { ThreadState::Settled } else { ThreadState::Active };
-        self.run(Command::SetState { thread, state });
+        if settled {
+            return self.settle_all(vec![thread]);
+        }
+        self.run(Command::SetState { thread, state: ThreadState::Active });
+    }
+
+    /// What is done goes out of the way. If the open thread is among it, the next one of the list is there to go
+    /// on with.
+    pub fn settle_all(&mut self, threads: Vec<ThreadId>) {
+        let active =
+            |it: &ThreadId| self.state.threads.get(it).is_some_and(|it| it.state == ThreadState::Active);
+        let threads: Vec<_> = threads.into_iter().filter(active).collect();
+        if threads.is_empty() {
+            return;
+        }
+        let open = self.open.filter(|it| threads.contains(it));
+        if let Some(open) = open {
+            let listed = overview::listed(self).into_iter();
+            let listed: Vec<_> =
+                listed.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id).collect();
+            let stays = |it: &&ThreadId| !threads.contains(it);
+            let at = listed.iter().position(|it| *it == open);
+            let next = at.and_then(|at| {
+                listed[at + 1..].iter().find(stays).or_else(|| listed[..at].iter().rev().find(stays))
+            });
+            match next.copied() {
+                Some(next) => self.open(next),
+                None => self.new_thread(self.place()),
+            }
+        }
+        for thread in &threads {
+            self.run(Command::SetState { thread: *thread, state: ThreadState::Settled });
+        }
+        self.list.notice = Some(Notice::Settled(threads, open));
+    }
+
+    /// The open thread, if it neither works nor is put away already.
+    pub fn can_settle(&self) -> bool {
+        let rests = |it: &Thread| it.state == ThreadState::Active && self.state.active_turn(it.id).is_none();
+        self.thread().is_some_and(rests)
+    }
+
+    pub fn settle_open(&mut self) {
+        if let Some(thread) = self.open.filter(|_| self.can_settle()) {
+            self.settle(thread, true);
+        }
     }
 
     pub fn archive(&mut self, thread: ThreadId) {
@@ -1242,6 +1290,14 @@ impl App {
             Some(Notice::Archived(threads)) => {
                 for (thread, state) in threads {
                     self.run(Command::SetState { thread, state });
+                }
+            }
+            Some(Notice::Settled(threads, open)) => {
+                for thread in threads {
+                    self.run(Command::SetState { thread, state: ThreadState::Active });
+                }
+                if let Some(open) = open {
+                    self.open(open);
                 }
             }
             Some(Notice::Restored(thread, before)) => {

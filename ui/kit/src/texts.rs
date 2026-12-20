@@ -551,6 +551,8 @@ texts! {
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     unpushed: ("1 Commit nicht gepusht", "{n} Commits nicht gepusht"), ("1 commit not pushed", "{n} commits not pushed");
     days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
+    more_threads: ("1 weiterer", "{n} weitere anzeigen"), ("1 more", "show {n} more");
+    settled_threads: ("1 Thread erledigt", "{n} Threads erledigt"), ("1 thread done", "{n} threads done");
     kept_states: ("1 davon bleibt", "{n} davon bleiben"), ("1 of them stays", "{n} of them stay");
     states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");

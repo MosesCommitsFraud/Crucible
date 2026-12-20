@@ -101,8 +101,11 @@ impl App {
         if to == ThreadState::Archived {
             return self.archive_all(threads);
         }
+        if to == ThreadState::Settled {
+            return self.settle_all(threads);
+        }
         for thread in threads {
-            self.settle(thread, to == ThreadState::Settled);
+            self.settle(thread, false);
         }
     }
 }

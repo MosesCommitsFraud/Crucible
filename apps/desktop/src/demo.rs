@@ -12,7 +12,7 @@ use crucible_theme::{Named, icons, size};
 use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 
 use crate::agents::Signing;
-use crate::app::{App, Connection, Setup};
+use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::commit::Leaving;
 use crate::link::News;
@@ -61,6 +61,14 @@ pub const SCENES: &[Scene] = &[
         approval(app);
         let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
         app.show_project(website);
+    }),
+    ("settled", |app| {
+        conversation(app, TurnState::Finished);
+        let done = app.state.threads.values().find(|it| it.title == "Abhängigkeiten aktualisieren");
+        let done = done.map(|it| it.id).expect("it is listed");
+        app.state.threads.get_mut(&done).expect("it is listed").state = ThreadState::Settled;
+        app.list.notice = Some(Notice::Settled(vec![done], None));
+        app.list.settled = true;
     }),
     ("windows-settings", |app| {
         overview(app);

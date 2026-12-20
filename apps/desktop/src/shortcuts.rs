@@ -17,6 +17,7 @@ use crate::tabs::Tab;
 pub enum Shortcut {
     Palette,
     NewThread,
+    Settle,
     Settings,
     Sidebar,
     Changes,
@@ -32,9 +33,10 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Palette,
         Self::NewThread,
+        Self::Settle,
         Self::Settings,
         Self::Sidebar,
         Self::Changes,
@@ -53,6 +55,7 @@ impl Shortcut {
         Keybind::new(match self {
             Self::Palette => "mod+k",
             Self::NewThread => "mod+n",
+            Self::Settle => "mod+shift+s",
             Self::Settings => "mod+comma",
             Self::Sidebar => "mod+b",
             Self::Changes => "mod+d",
@@ -73,6 +76,7 @@ impl Shortcut {
         match self {
             Self::Palette => texts.palette,
             Self::NewThread => texts.new_thread,
+            Self::Settle => texts.settle,
             Self::Settings => texts.settings,
             Self::Sidebar => texts.toggle_sidebar,
             Self::Changes => texts.toggle_changes,
@@ -92,6 +96,7 @@ impl Shortcut {
         match self {
             Self::Changes | Self::Files | Self::Terminal | Self::FindContents => app.open.is_some(),
             Self::SplitTerminal => app.can_split(),
+            Self::Settle => app.can_settle(),
             Self::Find => app.looks_beside() || app.looks_at_chat(),
             Self::Save => app.tab == Tab::Files,
             _ => true,
@@ -102,6 +107,7 @@ impl Shortcut {
         match self {
             Self::Palette => app.toggle_palette(tx),
             Self::NewThread => app.new_thread(None),
+            Self::Settle => app.settle_open(),
             Self::Settings => app.toggle_settings(),
             Self::Sidebar => app.sidebar = !app.sidebar,
             Self::Changes => app.toggle_changes(),

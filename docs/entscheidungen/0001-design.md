@@ -168,6 +168,8 @@ Das Theme „Monochrom“ ist der Standard:
 
 Kontrast auf der Karte: Text 15,2:1 und 16,5:1, Nebentext 6,6:1 und 5,3:1, Fehlertext 8,0:1 und 6,5:1. Fehler haben immer zusätzlich ein Symbol und Text.
 
+Rune's Kit hat darunter noch eine blassere Schrift, in der es die Erklärzeile eines Menüeintrags, Tastenkürzel, Zeilennummern und „13 unveränderte Zeilen“ schreibt, und hält sie nur auf 3:1. Auf einem Menü waren das dunkel 3,7:1 und hell 3,0:1. Crucible hält auch sie auf 4,5:1, auf der Karte, auf dem, was sich öffnet, und auf Code (abgeleitet).
+
 ### Code und Diff
 
 **Frage:** Wie bunt ist Code?
@@ -217,7 +219,16 @@ Damit gibt es fünf Themes: Monochrom (Standard), Grove, Ocean, Ember und Iris. 
 
 Quelle: [T3 Code](https://github.com/pingdotgg/t3code), `packages/shared/src/themePalettes.ts`, Commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, MIT, `Copyright (c) 2026 T3 Tools Inc.` Die Werte sind von OKLCH nach sRGB umgerechnet. Die übrigen Rollen stehen in derselben Datei. Der Lizenzhinweis kommt in `THIRD_PARTY_NOTICES.md`.
 
-Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte mindestens 4,5:1. Auf Glas braucht jedes Theme wie Monochrom einen eigenen Nebentext (abgeleitet):
+Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte mindestens 4,5:1. Nebentext steht aber auch in Feldern und in dem, was sich öffnet, und dort kommt der Wert aus T3 Code dunkel nur auf 3,5:1 und hell auf 4,3:1. Crucible verschiebt ihn deshalb so weit zur Textfarbe, dass er auch auf einem Feld 4,5:1 erreicht (abgeleitet):
+
+| Theme | Dunkel | Hell |
+|---|---|---|
+| Grove | `#A7A9AA` | `#70686F` |
+| Ocean | `#A4A4AC` | `#706871` |
+| Ember | `#ABA4A5` | `#726870` |
+| Iris | `#A5A0AA` | `#726872` |
+
+Auf Glas braucht jedes Theme wie Monochrom einen eigenen Nebentext (abgeleitet):
 
 | Theme | Dunkel | Hell |
 |---|---|---|
@@ -226,11 +237,11 @@ Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte min
 | Ember | `#BBB4B6` | `#5E535D` |
 | Iris | `#B0ACB5` | `#5E535E` |
 
-Das ist jeweils der Nebentext der Karte, so weit zur Textfarbe verschoben, dass er auch vor rein weißem und rein schwarzem Hintergrund mindestens 4,5:1 erreicht. Codefarben, Fehler und Hinweise sind in allen Themes gleich und werden nur dort genauso verschoben, wo sie auf einer Karte schlechter lesbar wären.
+Das ist jeweils der Nebentext aus T3 Code, so weit zur Textfarbe verschoben, dass er auch vor rein weißem und rein schwarzem Hintergrund mindestens 4,5:1 erreicht. Codefarben, Fehler und Hinweise sind in allen Themes gleich und werden nur dort genauso verschoben, wo sie auf einer Karte schlechter lesbar wären.
 
 **Editor (abgeleitet):** Ein eigenes Theme beginnt als Kopie des gewählten und hat wie jedes andere eine helle und eine dunkle Fassung. Einstellbar sind Rahmen, Karte, Text, Nebentext, Nebentext im Rahmen, Linien, Hauptaktion und deren Schrift. Alles Weitere ergibt sich daraus. Eine exportierte Datei ist JSON mit `version`, `name`, `dark` und `light`, die Farben stehen als `#rrggbb` darin. Eine Datei mit unbekannter Version oder ungültiger Farbe wird abgelehnt.
 
-Der Editor prüft den Kontrast und warnt unter 4,5:1 (abgeleitet). Alle Farben im Code laufen über benannte Rollen, nie über feste Werte.
+Der Editor prüft den Kontrast und warnt unter 4,5:1 (abgeleitet). Nebentext prüft er auf der Karte und auf einem Feld. Alle Farben im Code laufen über benannte Rollen, nie über feste Werte.
 
 ## 5. Chat
 

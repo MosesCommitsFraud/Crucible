@@ -1208,6 +1208,20 @@ impl App {
         self.save();
     }
 
+    /// The permission or plan that keys can decide: the one that is shown, while nothing is written. A question
+    /// is answered with numbers, and what is written is sent with Enter, as a refusal that says what instead.
+    pub fn decides(&self) -> Option<RequestId> {
+        let shown = self.page.is_none() && self.palette.is_none();
+        let asked = self.asked().filter(|it| !matches!(it.kind, RequestKind::Question { .. }))?;
+        (shown && !self.written()).then_some(asked.id)
+    }
+
+    pub fn decide(&mut self, answer: Answer, tx: &mut Tx) {
+        if let Some(request) = self.decides() {
+            self.answer(request, answer, tx);
+        }
+    }
+
     pub fn answer(&mut self, request: RequestId, answer: Answer, _: &mut Tx) {
         if let Some(thread) = self.open {
             self.run(Command::Answer { thread, request, answer });

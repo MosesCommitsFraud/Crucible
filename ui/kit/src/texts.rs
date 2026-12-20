@@ -440,6 +440,8 @@ texts! {
     normal_size: "Normale Größe", "Normal size";
     next_project: "Nächstes Projekt", "Next project";
     previous_project: "Vorheriges Projekt", "Previous project";
+    allow_request: "Freigabe erlauben", "Allow what the agent asks";
+    deny_request: "Freigabe ablehnen", "Deny what the agent asks";
     press_keys: "Tasten drücken …", "Press the keys …";
     no_keys: "Keins", "None";
     usual_keys: "Auf Standard zurücksetzen", "Back to the default";

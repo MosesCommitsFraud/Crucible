@@ -35,7 +35,9 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .key("input")
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
-            takes || app.slash_key(key, texts, tx) || app.choose_by_key(key)
+            // The field would take the keys that decide a permission for its own, so they are asked first.
+            let decides = app.decides().is_some() && app.shortcut_key(key, tx);
+            decides || takes || app.slash_key(key, texts, tx) || app.choose_by_key(key)
         });
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")

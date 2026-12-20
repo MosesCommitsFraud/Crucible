@@ -366,6 +366,34 @@ fn a_permission_is_asked_for_and_answered() {
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert!(window.rt.state.draft().text.is_empty());
         assert_eq!(window.rt.state.problem, None);
+
+        // Keys do the same from where the user writes: one allows, the other refuses.
+        let mods = |shift: bool| Mods { cmd: true, shift, ..Mods::default() };
+        // How the last call of a tool ended says what the answer was.
+        let ended = |window: &Window| {
+            let tools = window.rt.state.chat.items().iter().filter_map(|it| match &it.kind {
+                ItemKind::Tool(it) => Some(it.state),
+                _ => None,
+            });
+            tools.last()
+        };
+        window.send("ask make a third thing");
+        window.until(|app| !app.state.requests.is_empty());
+        window.click("/line/text/input");
+        // While something is written the keys are not theirs: it is sent as a refusal that says what instead.
+        assert!(window.rt.state.decides().is_some());
+        window.press(Key::Text("x".into()));
+        assert!(window.rt.state.decides().is_none());
+        window.press(Key::Backspace);
+        window.rt.key(KeyEvent { key: Key::Enter, mods: mods(false) });
+        window.until(|app| app.state.requests.is_empty() && !app.chat.working());
+        assert_eq!((ended(&window), window.rt.state.problem.clone()), (Some(ToolState::Done), None));
+
+        window.send("ask make a fourth thing");
+        window.until(|app| !app.state.requests.is_empty());
+        window.rt.key(KeyEvent { key: Key::Backspace, mods: mods(true) });
+        window.until(|app| app.state.requests.is_empty() && !app.chat.working());
+        assert_eq!((ended(&window), window.rt.state.problem.clone()), (Some(ToolState::Cancelled), None));
     });
 }
 

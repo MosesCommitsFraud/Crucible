@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::attach;
 use crate::emblem::emblem;
 use crate::reason::said;
+use crate::shortcuts::Shortcut;
 use crate::{
     actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
     settings, sidebar, start, storage, tabs, themes, worktree,
@@ -248,7 +249,8 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     }
     let open = app.open.is_some();
     let waiting = app.open.map_or(0, |thread| app.state.requests_of(thread).count());
-    let asks = app.asked().map(|it| request(&app.chat, it, look, CHAT, App::answer, waiting));
+    let keys = [Shortcut::Deny, Shortcut::Allow].map(|it| app.shortcuts.said(it, look.texts));
+    let asks = app.asked().map(|it| request(&app.chat, it, look, CHAT, App::answer, waiting, keys));
     let dock = col()
         .key("dock")
         .w_full()

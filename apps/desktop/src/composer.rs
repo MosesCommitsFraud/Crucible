@@ -1,7 +1,7 @@
 //! Where messages are written, with what the agent may do and which model it uses.
 
 use crucible_kit::{Look, Texts, icon_button, prominent};
-use crucible_proto::{Mode, Queued, RequestKind, TurnId};
+use crucible_proto::{Mode, Queued, RequestKind, Thread, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Key, KeyEvent, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, TextArea};
@@ -9,9 +9,11 @@ use rune_kit::{Menu, MenuItem, Placement, TextArea};
 use crate::app::{App, Setup};
 use crate::attach::{attached, blind, shown};
 use crate::picker::picker;
-use crate::slash;
+use crate::settings::Page;
+use crate::{project, pull, slash};
 
-/// One line until something is written, which then stands above everything that decides how it is worked on. `asks` is what the agent wants to know, in the same frame.
+/// A box for what is written and which model gets it, and below it a quiet line with where and how it is worked on.
+/// `asks` is what the agent wants to know, in the same box.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
 pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
@@ -20,13 +22,13 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         Some(RequestKind::Question { .. }) => texts.own_answer,
         Some(_) => texts.instead,
         None if app.open.is_none() => texts.start,
-        None => app.next_step(texts).unwrap_or(texts.message),
+        None => app.next_step(texts).unwrap_or(texts.message_hint),
     };
     let input = TextArea::new(app.draft())
         .plain()
         .label(texts.message)
         .placeholder(hint)
-        .auto_grow(1, 10)
+        .auto_grow(2, 10)
         .width(None)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
@@ -45,30 +47,25 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());
-    let clip = icon_button(look, &icons::PLUS, texts.attach)
+    let clip = icon_button(look, &icons::PAPERCLIP, texts.attach)
         .key("attach")
         .on_press(|app: &mut App, tx: &mut Tx| app.pick_files(tx));
-    // The text keeps its place in the tree, so that typing goes on while everything else moves below it.
-    let narrow = width < size::CHAT_TIGHT;
-    let tall = app.open.is_none() || narrow || app.written() || app.draft().text.contains('\n');
-    let input = row().key("text").grow(1.0).min_w(0.0).child(input);
-    let model = picker(app, look, width >= size::CHAT_TIGHTER, layer);
-    let modes = modes(app, look, tall && !narrow, layer);
-    let act = |it: El| {
-        it.key("controls")
-            .gap(4.0)
-            .center_y()
-            .children((working && !app.can_send()).then_some(stop))
-            .children((!working || app.can_send()).then_some(send))
-    };
-    let (line, below) = if tall {
-        let below =
-            row().w_full().gap(2.0).center_y().child(clip).child(modes).child(spacer()).children(model);
-        (row().px(6.0).child(input), Some(below.child(act(row())).key("actions")))
-    } else {
-        let line = row().gap(2.0).child(clip).child(input).children(model);
-        (line.child(modes).child(act(row())), None)
-    };
+    let controls = row()
+        .key("controls")
+        .gap(4.0)
+        .center_y()
+        .children((working && !app.can_send()).then_some(stop))
+        .children((!working || app.can_send()).then_some(send));
+    let actions = row()
+        .key("actions")
+        .w_full()
+        .gap(2.0)
+        .center_y()
+        .child(clip)
+        .child(spacer())
+        .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
+        .child(controls);
+    let line = row().px(6.0).pt(4.0).child(row().key("text").grow(1.0).min_w(0.0).child(input));
     let field = col()
         .key("write")
         .w_full()
@@ -77,7 +74,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .children(attached(app, look))
         .children(blind(app, look))
         .child(line.key("line").w_full().center_y())
-        .children(below);
+        .child(actions);
     let field = col()
         .key("box")
         .w_full()
@@ -87,7 +84,85 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .children(asks)
         .children(slash::list(app, look))
         .child(field);
-    col().key("composer").w_full().child(field)
+    col().key("composer").w_full().gap(4.0).child(field).child(around(app, look, width, layer))
+}
+
+/// Where the work is done and what the agent may do: the folder at the left, and at the right the computer, the pull
+/// request, the branch and the mode. The words go before the signs do.
+fn around(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let machine = (width >= size::CHAT_TIGHT).then(|| {
+        quiet(&icons::DEVICE_DESKTOP, texts.this_machine, look)
+            .key("machine")
+            .help(texts.environments)
+            .on_press(|app: &mut App| app.page = Some(Page::Environments))
+    });
+    let (folder, branch) = match app.thread() {
+        Some(thread) => (Some(folder(app, thread, look)), branch(app, thread, look)),
+        None => project::place(app, look, layer),
+    };
+    let side = |key: &str| row().key(key.to_owned()).min_w(0.0).gap(2.0).center_y();
+    let right = side("how")
+        .shrink()
+        .children(machine)
+        .children(app.open.and_then(|_| pull::chip(app, look)))
+        .children(branch)
+        .child(modes(app, look, width >= size::CHAT_TIGHTER, layer));
+    row()
+        .key("around")
+        .w_full()
+        .h(size::ROW)
+        .px(4.0)
+        .gap(8.0)
+        .center_y()
+        .child(side("where").shrink().children(folder))
+        .child(spacer())
+        .child(right)
+}
+
+/// A button in that line.
+fn quiet(glyph: &'static Icon, said: &str, look: &Look) -> El {
+    let theme = &look.theme;
+    row()
+        .h(size::AROUND)
+        .px(8.0)
+        .gap(6.0)
+        .min_w(0.0)
+        .shrink()
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said.to_owned())
+        .focusable(true)
+        .child(icon(glyph, 14.0).key("sign").color(theme.muted).a11y_hidden())
+        .child(
+            text(said.to_owned()).key("said").font(font::SMALL_MEDIUM).color(theme.muted).truncate().shrink(),
+        )
+}
+
+/// Between its two places a thread moves with a click, once its agent rests.
+fn folder(app: &App, thread: &Thread, look: &Look) -> El {
+    let texts = look.texts;
+    let said = if thread.branch.is_some() { texts.own_worktree } else { texts.project_folder };
+    let id = thread.id;
+    let folder = quiet(&icons::FOLDER, said, look).key("folder");
+    if app.can_move_thread(id) {
+        folder
+            .help(format!("{}\n{}", thread.workdir, texts.move_thread))
+            .on_press(move |app: &mut App| app.ask_to_move(id))
+    } else {
+        folder.help(thread.workdir.clone()).disabled(true).cursor(Cursor::Default)
+    }
+}
+
+fn branch(app: &App, thread: &Thread, look: &Look) -> Option<El> {
+    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
+    let name = thread.branch.clone().or_else(shared)?;
+    let help = format!("{name}\n{}", look.texts.copy_branch);
+    let branch = quiet(&icons::GIT_BRANCH, &name, look).key("branch").help(help);
+    Some(branch.on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone())))
 }
 
 impl App {
@@ -173,7 +248,7 @@ fn queued(app: &App, waiting: &Queued, steer: bool, look: &Look) -> El {
 
 fn round(glyph: &'static Icon, label: &str, enabled: bool, look: &Look) -> El {
     let theme = &look.theme;
-    let face = row().size(size::ROW, size::ROW).center().radius(10.0);
+    let face = row().size(size::ROW, size::ROW).center().radius(size::ROW / 2.0);
     // It stands out only when there is something to send.
     let face = if enabled {
         prominent(look, face).hover(theme.on_primary.alpha(0.10)).press_scale(0.96)
@@ -198,7 +273,7 @@ fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
     // Nothing holds the agent back, so this is to be noticed.
     let ink = if current == Mode::Full { theme.attention } else { theme.muted };
     let trigger = row()
-        .h(size::ROW)
+        .h(size::AROUND)
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -208,12 +283,14 @@ fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
         .role("button")
         .label(format!("{}: {}", texts.mode, mode(current, texts).0))
         .focusable(true)
-        .child(icon(sign(current), size::ICON).color(ink).a11y_hidden())
-        .children(worded.then(|| text(mode(current, texts).0).key("word").font(font::UI).color(ink)));
+        .child(icon(sign(current), 14.0).color(ink).a11y_hidden())
+        .children(
+            worded.then(|| text(mode(current, texts).0).key("word").font(font::SMALL_MEDIUM).color(ink)),
+        );
     let mut menu = Menu::new("modes")
         .label(texts.mode)
         .trigger(trigger)
-        .placement(Placement::TopStart)
+        .placement(Placement::TopEnd)
         .boundary(crate::view::BELOW_BAR)
         .min_width(280.0)
         .open_state(&app.modes, |app: &mut App| &mut app.modes);

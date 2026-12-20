@@ -99,7 +99,7 @@ pub fn chip(app: &App, look: &Look) -> Option<El> {
     Some(
         row()
             .key("pull")
-            .h(size::ROW)
+            .h(size::AROUND)
             .px(8.0)
             .gap(6.0)
             .center_y()
@@ -110,8 +110,8 @@ pub fn chip(app: &App, look: &Look) -> Option<El> {
             .label(label)
             .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
             .focusable(true)
-            .child(icon(glyph, size::ICON).color(color).a11y_hidden())
-            .child(text(format!("#{}", pull.number)).font(font::SMALL).color(theme.muted).a11y_hidden())
+            .child(icon(glyph, 14.0).color(color).a11y_hidden())
+            .child(text(format!("#{}", pull.number)).font(font::SMALL_MEDIUM).color(color).a11y_hidden())
             .children(mark.map(|it| it.key("checks").a11y_hidden()))
             .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
     )

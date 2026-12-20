@@ -50,6 +50,8 @@ pub mod size {
     /// The row at the top of every column, next to the window's own buttons.
     pub const HEADER: f32 = 48.0;
     pub const ROW: f32 = 30.0;
+    /// A button in the line below the composer.
+    pub const AROUND: f32 = 26.0;
     /// A row of the sidebar with two lines of text.
     pub const THREAD: f32 = 50.0;
     /// A step of the conversation that opens and closes.

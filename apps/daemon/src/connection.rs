@@ -242,14 +242,32 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.check_accounts().await });
                 continue;
             }
-            Call::Repository { project } => engine.repository(project).await,
-            Call::Changes { thread, span, ignore_space } => engine.changes(thread, span, ignore_space).await,
-            Call::ChangesSince { thread, since } => engine.changes_since(thread, since).await,
+            // These only look, and Git or the system may take its time for it. A window asks all of them when
+            // it opens a thread, and the conversation must not wait for them.
+            Call::Repository { project } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.repository(project).await });
+                continue;
+            }
+            Call::Changes { thread, span, ignore_space } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.changes(thread, span, ignore_space).await });
+                continue;
+            }
+            Call::ChangesSince { thread, since } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.changes_since(thread, since).await });
+                continue;
+            }
             Call::Restore { thread, to } => engine.restore(thread, to).await,
             Call::Discard { thread, since, paths, section } => {
                 engine.discard(thread, since, &paths, section).await
             }
-            Call::Outgoing { thread } => engine.outgoing(thread).await,
+            Call::Outgoing { thread } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.outgoing(thread).await });
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {
@@ -261,7 +279,10 @@ async fn read(
             Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
-            Call::Listening { thread } => engine::listening(thread).await,
+            Call::Listening { thread } => {
+                later(message.id, &outgoing, engine::listening(thread));
+                continue;
+            }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,

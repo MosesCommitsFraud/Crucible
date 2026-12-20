@@ -951,6 +951,51 @@ async fn work_is_committed_at_rest_and_pushed() {
 }
 
 #[tokio::test]
+async fn a_look_at_a_repository_keeps_nothing_else_waiting() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    // Its folder is made for the first turn.
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+
+    // Git asks this program what has changed. It answers when the test says so, and gives up by itself, so that
+    // nothing is left running if the test fails.
+    let [watcher, asked, go] = ["watcher", "asked", "go"].map(|it| dir.path().join(it));
+    let path = |it: &std::path::Path| it.to_string_lossy().replace('\\', "/");
+    let (asked_path, go_path) = (path(&asked), path(&go));
+    let wait = format!("n=0\nwhile [ ! -e '{go_path}' ] && [ $n -lt 120 ]; do sleep 0.05; n=$((n+1)); done");
+    let script = format!("#!/bin/sh\n: > '{asked_path}'\n{wait}\nexit 1\n");
+    std::fs::write(&watcher, script).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&watcher, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    git(&root, &["config", "core.fsmonitor", &path(&watcher)]);
+
+    let meanwhile = async {
+        let waits = async {
+            while !asked.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        soon(waits).await;
+        // What a window asks when it opens a thread.
+        let conversation = app.client.call(Call::Conversation { thread });
+        let conversation = tokio::time::timeout(Duration::from_secs(3), conversation).await;
+        std::fs::write(&go, "").unwrap();
+        assert!(matches!(conversation, Ok(Ok(Reply::Conversation(_)))), "{conversation:?}");
+    };
+    let (outgoing, ()) = tokio::join!(soon(app.client.call(Call::Outgoing { thread })), meanwhile);
+    assert!(matches!(outgoing, Ok(Reply::Outgoing { .. })), "{outgoing:?}");
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn build_folders_are_measured_and_deleted_only_at_rest() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

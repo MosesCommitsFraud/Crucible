@@ -20,6 +20,9 @@ const FRAME_COVER: f32 = 0.80;
 
 /// How much of the ink lies over the card where a field is, dark and light.
 const FIELD: (f32, f32) = (0.115, 0.035);
+/// How much of the ink lies on the card where something is raised, and in a group of rows: dark, light.
+const RAISED: (f32, f32) = (0.09, 0.06);
+const PANEL: (f32, f32) = (0.045, 0.025);
 
 /// How much darker the rail with the projects is than the list beside it, dark and light.
 const RAIL: (f32, f32) = (0.24, 0.05);
@@ -277,11 +280,15 @@ impl Theme {
     fn held(p: &Colors, dark: bool, glass: bool, ligatures: bool, floor: f32) -> Self {
         let code_font = if ligatures { font::CODE_LIGATURES } else { font::CODE };
         let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
-        let (error, attention) =
-            (signals.error.legible(&[p.card], p.text), signals.attention.legible(&[p.card], p.text));
-        let accent = p.primary.legible(&[p.card], p.text);
-        let on_frame = |ink: Rgb| ink.legible(&p.frames(), p.text).color();
         let ink = if dark { WHITE } else { BLACK };
+        // A colour that says something does not only stand on the card: a state stands in a group, a count in the
+        // chosen tab, an error in a field.
+        let beside = |share: (f32, f32)| [p.card, p.card.under(ink, if dark { share.0 } else { share.1 })];
+        let (in_group, in_tab, in_field) = (beside(PANEL), beside(RAISED), beside(FIELD));
+        let (error, attention) =
+            (signals.error.legible(&in_field, p.text), signals.attention.legible(&in_field, p.text));
+        let accent = p.primary.legible(&in_group, p.text);
+        let on_frame = |ink: Rgb| ink.legible(&p.frames(), p.text).color();
         let on_card = |share: f32| p.card.under(ink, share).color();
         // The kit tints its surfaces like the text or the card, whichever has more colour. It has to be the card.
         let mut kit = Kit::from_palette_focus(
@@ -349,10 +356,10 @@ impl Theme {
             muted: p.muted.color(),
             line,
             code: surface,
-            raised: on_card(if dark { 0.09 } else { 0.06 }),
+            raised: on_card(if dark { RAISED.0 } else { RAISED.1 }),
             pointed,
             on_pointed: rune_kit::legible_on_all(p.muted.color(), &[pointed], floor),
-            panel: on_card(if dark { 0.045 } else { 0.025 }),
+            panel: on_card(if dark { PANEL.0 } else { PANEL.1 }),
             field: on_card(if dark { FIELD.0 } else { FIELD.1 }),
             primary: p.primary.color(),
             on_primary: p.on_primary.color(),
@@ -362,8 +369,8 @@ impl Theme {
             attention: attention.color(),
             frame_error: on_frame(signals.frame_error),
             frame_attention: on_frame(signals.frame_attention),
-            added: code.added_number.color(),
-            removed: code.removed_number.color(),
+            added: code.added_number.legible(&in_tab, p.text).color(),
+            removed: code.removed_number.legible(&in_tab, p.text).color(),
             syntax,
             diff,
             code_font,
@@ -451,6 +458,32 @@ mod tests {
                     assert!(reads >= least, "{named:?} dark: {dark}, {reads}");
                     // It stays second writing: never stronger than the text itself.
                     assert!(reads <= ratio(theme.text, theme.pointed), "{named:?} dark: {dark}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_colour_that_says_something_can_be_read_where_it_stands() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for named in Named::ALL {
+            for dark in [true, false] {
+                let theme = Theme::new(named.colors(dark), dark, false, false);
+                let stands = [
+                    ("accent in a group", theme.accent, theme.panel),
+                    ("added in the chosen tab", theme.added, theme.raised),
+                    ("removed in the chosen tab", theme.removed, theme.raised),
+                    ("error in a field", theme.error, theme.field),
+                    ("attention in a field", theme.attention, theme.field),
+                ];
+                for (what, ink, ground) in stands {
+                    for on in [ground, theme.card] {
+                        let reads = ratio(ink, on);
+                        assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {what}: {reads}");
+                    }
                 }
             }
         }

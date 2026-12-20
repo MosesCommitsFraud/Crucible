@@ -20,14 +20,18 @@ Zwei Werte liegen am Rand über dem Ziel:
 - **Thread wechseln:** Die langsamen Wechsel sind die, bei denen der Daemon gleichzeitig für den vorigen Thread Git und die lauschenden Programme abfragt. Unter Windows startet ein Prozess langsamer als auf dem Mac. Seit [#331](https://github.com/MosesCommitsFraud/Crucible/pull/331) wartet das Gespräch nicht mehr darauf, vorher lag schon die Mitte bei 75 ms.
 - **Tastendruck im langen Gespräch:** Die langsamen fallen in die ersten Sekunden, nachdem der Zug mit 1200 Einträgen geendet hat. Der Daemon läuft im Test im selben Prozess und arbeitet dann noch. Danach war von 300 Tastendrücken keiner über 8 ms.
 
-Die Liste der Threads baut jede Zeile, auch die außer Sicht ([#320](https://github.com/MosesCommitsFraud/Crucible/issues/320)). Ein Bild, nachdem sich der Zustand geändert hat, Mitte von 100:
+Die Liste der Threads legt seit [#372](https://github.com/MosesCommitsFraud/Crucible/pull/372) nur die Zeilen in Sicht an und zeichnet nur sie. Seit dem PR zu [#320](https://github.com/MosesCommitsFraud/Crucible/issues/320) baut sie auch nur diese auf. Was mit der Zahl der Threads noch wächst, ist ihr Sortieren und Zählen. Ein Bild, nachdem sich der Zustand geändert hat, Mitte von 100, Abhängigkeiten wie im Release:
 
-| Threads in der Liste | Dev-Profil wie oben | Abhängigkeiten wie im Release |
-|---|---|---|
-| 7 | 1,0 ms | 0,6 ms |
-| 107 | 3,6 ms | 1,7 ms |
-| 407 | 10,9 ms | 4,9 ms |
-| 1607 | 47,7 ms | 23,2 ms |
+| Threads in der Liste | alle Zeilen | nur in Sicht angelegt | nur in Sicht gebaut |
+|---|---|---|---|
+| 7 | 0,6 ms | 0,6 ms | 0,7 ms |
+| 107 | 1,7 ms | 1,6 ms | 1,5 ms |
+| 407 | 4,9 ms | 2,9 ms | 1,6 ms |
+| 1607 | 22,5 ms | 9,3 ms | 2,1 ms |
+
+Die letzten beiden Spalten sind zweimal gemessen, auch die vorletzte einmal neu: 3,1 und 10,0 ms. Unterschiede um 0,1 ms sind Rauschen.
+
+Ein Bild ohne Änderung braucht bei 1607 Threads 0,2 statt 1,5 ms.
 
 Im Dev-Profil prüft Rune zusätzlich, das kostet hier etwa die Hälfte der Zeit.
 

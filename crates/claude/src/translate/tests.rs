@@ -383,6 +383,52 @@ fn images_come_before_the_words() {
 }
 
 #[test]
+fn what_claude_brings_along_is_asked_once_and_told_apart() {
+    let mut run = Run::new();
+    let init = json!({ "type": "system", "subtype": "init", "session_id": "s" });
+    let asked = run.read(init.clone()).replies;
+    assert!(asked.len() == 1 && asked[0].contains("get_context_usage"), "{asked:?}");
+    assert!(run.read(init).replies.is_empty());
+
+    let category = |id: &str, kind: &str, tokens: u64| json!({ "id": id, "kind": kind, "tokens": tokens });
+    let said = json!({
+        "categories": [
+            category("system_prompt", "used", 3000),
+            category("system_tools_deferred", "deferred", 22000),
+            category("mcp_tools", "used", 500),
+            category("memory_files", "used", 40),
+            category("skills", "used", 900),
+            category("messages", "used", 1500),
+            category("free_space", "free", 900000),
+        ],
+        "toolSearch": { "enabled": true },
+        "mcpTools": [
+            { "name": "mcp__files__read", "serverName": "files", "tokens": 500, "isLoaded": true },
+            { "name": "mcp__files__later", "serverName": "files", "tokens": 800, "isLoaded": false },
+        ],
+        "memoryFiles": [{ "path": "/work/CLAUDE.md", "type": "Project", "tokens": 40 }],
+        "skills": { "skillFrontmatter": [{ "name": "small", "tokens": 1 }, { "name": "large", "tokens": 9 }] },
+    });
+    let response = json!({ "subtype": "success", "request_id": "context", "response": said });
+    let events = run.read(json!({ "type": "control_response", "response": response })).events;
+    let [ProviderEvent::Setup(setup)] = &events[..] else { panic!("{events:?}") };
+    let told: Vec<_> = setup
+        .iter()
+        .map(|it| (it.kind, it.tokens, it.pieces.iter().map(|it| it.name.as_str()).collect::<Vec<_>>()))
+        .collect();
+    let expected = [
+        (ShareKind::System, 3000, vec![]),
+        (ShareKind::Mcp, 500, vec!["files: read"]),
+        (ShareKind::Rules, 40, vec!["CLAUDE.md"]),
+        (ShareKind::Skills, 900, vec!["large", "small"]),
+    ];
+    assert_eq!(told, expected);
+
+    let refused = json!({ "subtype": "error", "request_id": "context", "error": "unknown" });
+    assert!(run.read(json!({ "type": "control_response", "response": refused })).events.is_empty());
+}
+
+#[test]
 fn skills_are_told_from_commands_for_the_terminal() {
     let mut run = Run::new();
     let commands =
@@ -395,4 +441,29 @@ fn skills_are_told_from_commands_for_the_terminal() {
     assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(vec![skill])]);
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);
+}
+
+#[test]
+fn a_turn_ends_at_the_last_message_of_the_agent_itself() {
+    let mut run = Run::new();
+    let mut says = |uuid: &str, parent: Option<&str>| {
+        let message = json!({ "id": uuid, "content": [{ "type": "text", "text": "x" }] });
+        run.read(
+            json!({ "type": "assistant", "uuid": uuid, "parent_tool_use_id": parent, "message": message }),
+        );
+    };
+    says("a", None);
+    says("b", None);
+    says("inner", Some("call"));
+    let reached = |events: &[ProviderEvent]| {
+        events.iter().find_map(|it| match it {
+            ProviderEvent::Reached { at } => Some(at.clone()),
+            _ => None,
+        })
+    };
+    let ended = run.result(json!({}));
+    assert_eq!(reached(&ended).as_deref(), Some("b"));
+    assert!(matches!(ended.last(), Some(ProviderEvent::TurnEnded { .. })));
+    // Nothing was said since.
+    assert_eq!(reached(&run.result(json!({}))), None);
 }

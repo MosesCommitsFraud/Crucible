@@ -6,8 +6,11 @@ mod launch;
 #[cfg(windows)]
 mod owner;
 mod profile;
+mod route;
+pub mod ssh;
 pub mod transport;
 
 pub use client::{Client, ClientError, Sink, Update, Watching};
-pub use launch::launch;
+pub use launch::{built, launch, ours};
 pub use profile::Profile;
+pub use route::{Route, relay};

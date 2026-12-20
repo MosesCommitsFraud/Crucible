@@ -37,8 +37,8 @@ pub enum Grouping {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Below {
-    #[default]
     Nothing,
+    #[default]
     Branch,
     Step,
 }

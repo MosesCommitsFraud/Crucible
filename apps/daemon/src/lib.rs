@@ -5,9 +5,12 @@ mod backups;
 mod broken;
 mod clones;
 mod connection;
+mod elsewhere;
 mod engine;
 mod expiry;
 mod files;
+mod folders;
+mod forge;
 mod known;
 pub mod logfile;
 mod logins;
@@ -20,7 +23,7 @@ mod tools;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -28,7 +31,7 @@ use crucible_agent::Provider;
 use crucible_client::Profile;
 use crucible_client::transport::Listener;
 use crucible_core::State;
-use crucible_proto::{Event, TerminalPlace, ThreadState};
+use crucible_proto::{Event, Hello, TerminalPlace, ThreadState};
 use crucible_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
@@ -77,6 +80,8 @@ impl Home {
 
 /// Serves clients until one asks for a shutdown or the system does.
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
+    // Read now: later an update may have put another file in its place.
+    hello();
     let mut listener = None;
     let (store, state) = loop {
         let error = match open(&home.profile) {
@@ -197,4 +202,11 @@ async fn terminated() {
         }
     }
     interrupt.await;
+}
+
+/// What this daemon says about itself to everyone who connects.
+fn hello() -> Hello {
+    static BUILT: OnceLock<Option<crucible_proto::Time>> = OnceLock::new();
+    let built = BUILT.get_or_init(|| crucible_client::built(&std::env::current_exe().ok()?));
+    Hello { built: *built, ..Hello::new("crucibled", env!("CARGO_PKG_VERSION")) }
 }

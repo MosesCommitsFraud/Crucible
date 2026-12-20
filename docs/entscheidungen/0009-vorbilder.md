@@ -1,0 +1,61 @@
+# 0009: OpenCode Desktop und DevBench als Vorbilder
+
+Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Ausprobieren: Viele Funktionen sind zu mager, und Knöpfe, Schalter und Einstellungen gefallen nicht.
+
+## Wer wofür Vorbild ist
+
+| Bereich | Vorbild |
+|---|---|
+| Chat, Abzweigen, Zurückgehen, Funktionen des Eingabefelds | OpenCode Desktop |
+| Seitenleiste, Modellauswahl, Aussehen des Eingabefelds, Infos zum Thread, Karte der Änderungen | DevBench |
+| Aufschlüsselung des Kontexts | OpenCode Desktop, möglichst genau |
+| Skills, Plugins, MCP, Browser, Seite „Über Crucible“ | OpenCode Desktop |
+| Konten der Anbieter, Nutzung, Quellcodeverwaltung, Pull Requests, Umgebungen | DevBench |
+| Knöpfe, Schalter, Einstellungen | Raycast, DevBench, T3 Code |
+
+Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
+
+## Liste der Threads
+
+Oben stehen die Suche, ein Knopf für ein weiteres Projekt und einer für einen neuen Thread. Ein Projekt ist eine Überschrift, die seine Threads ein- und ausklappt. Eingeklappt nennt sie deren Zahl. Ein Thread hat zwei Zeilen: Titel mit Zustand oder Alter, darunter der eigene Branch oder der Rechner und das Zeichen des Anbieters. Die zweite Zeile lässt sich in den Einstellungen abschalten. Bleibt der Zeiger auf einem Thread, steht daneben eine Karte mit allem, was in der Zeile keinen Platz hat.
+
+## Infos zum Thread
+
+Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr Inhalt. Oben steht, wo gearbeitet wird: Ordner, Editor und Projektaktionen. Darunter folgen Branch, Pull Request, der nächste Schritt zum Server und die Änderungen. Erst dann kommen Agent, Aufgaben, Subagenten und Dateien. In einem schmalen Fenster ist dieselbe Liste ein Menü.
+
+## Regeln dafür
+
+- Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.
+- OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`.
+- Texte in Crucible vergleichen nicht mit anderen Programmen.
+
+## Zurückgehen und Abzweigen
+
+An jeder Nachricht lässt sich zurückgehen oder in einem neuen Thread weitermachen.
+
+- **Zurückgehen** blendet die Nachricht und alles danach aus und legt ihren Text ins Eingabefeld. Bis zur nächsten Nachricht lässt sich das rückgängig machen. Erst mit ihr ist der Rest weg. Was er verbraucht hat, bleibt in der Nutzung gezählt.
+- **Abzweigen** legt einen Thread mit demselben Verlauf bis dorthin an. Kopierte Runden zählen nicht in die Nutzung. Er arbeitet im selben Ordner oder auf Wunsch in einem eigenen Worktree mit den Dateien von damals.
+- **Dateien** gehen nie von selbst mit zurück. In einem eigenen Worktree steht der Knopf dafür direkt daneben. Sonst erfährt der Agent mit der nächsten Nachricht, dass in den Dateien schon Späteres stehen kann.
+
+Jede Runde merkt sich ihre Stelle beim Anbieter. Die nächste Sitzung zweigt dort ab, die alte bleibt beim Anbieter unverändert.
+
+| Anbieter | Weg |
+|---|---|
+| Claude Code | `--resume`, `--resume-session-at` mit der letzten Nachricht des Agenten und `--fork-session` |
+| Codex | `thread/fork` mit `lastTurnId` |
+| OpenCode über ACP | kennt nur das Abzweigen ganzer Sitzungen. Die Knöpfe fehlen dort. |
+
+Runden aus der Zeit davor haben keine solche Stelle. Hinter ihnen geht es nicht zurück.
+
+## Kontext
+
+Ein Ring im Kopf des Chats zeigt, wie voll der Kontext ist. Er öffnet den Reiter „Kontext“ neben dem Chat: Summe, Karte, Verlauf über die Runden und zwei Listen, deren Einträge zur Stelle im Chat führen.
+
+| Angabe | Woher |
+|---|---|
+| Summe und Größe | zählt der Anbieter |
+| Systemanweisung, Werkzeuge, MCP, Agenten, Regeldateien, Skills | Claude Code nennt sie auf `get_context_usage`, einmal je Sitzung. Dafür geht keine Nachricht an das Modell. |
+| Dateien, Befehle, Nachrichten, Gedanken, Bilder, Subagenten | aus der Länge der Einträge geschätzt und in den Rest der Summe eingepasst |
+| Nicht zugeordnet | was dann noch übrig ist. Codex und OpenCode über ACP nennen ihre Grundausstattung nicht, dort steht sie hier. |
+
+Nach einer Zusammenfassung zählt nur, was danach kam. Was ein Subagent liest, zählt nicht, weil es in seinem eigenen Kontext liegt.

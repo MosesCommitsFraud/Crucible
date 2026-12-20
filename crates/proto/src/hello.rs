@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Time;
 use crate::frame::MAX_PAYLOAD;
 
 /// The protocol version of this build.
@@ -26,6 +27,9 @@ pub struct Hello {
     pub capabilities: BTreeSet<String>,
     /// The largest frame payload this side accepts.
     pub max_payload: u32,
+    /// From when the file of the program is. Tells builds of the same version apart.
+    #[serde(default)]
+    pub built: Option<Time>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -56,6 +60,7 @@ impl Hello {
             version: version.into(),
             capabilities: BTreeSet::from([TERMINALS.into()]),
             max_payload: MAX_PAYLOAD,
+            built: None,
         }
     }
 

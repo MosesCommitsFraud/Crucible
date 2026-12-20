@@ -36,6 +36,9 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     let mut add = |flag: &str, value: &str| arguments.extend([flag.to_owned(), value.to_owned()]);
     if let Some(native) = &spec.native {
         add("--resume", native);
+    } else if let Some(from) = &spec.from {
+        add("--resume", &from.native);
+        add("--resume-session-at", &from.at);
     }
     if let Some(model) = &spec.model {
         add("--model", model);
@@ -43,6 +46,7 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if let Some(effort) = &spec.effort {
         add("--effort", effort);
     }
+    let branches = spec.native.is_none() && spec.from.is_some();
     match spec.mode {
         Mode::ReadOnly => {
             add("--tools", READ_ONLY_TOOLS);
@@ -52,6 +56,9 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         Mode::AcceptEdits => add("--permission-mode", "acceptEdits"),
         Mode::Automatic => add("--permission-mode", "auto"),
         Mode::Full => add("--permission-mode", "bypassPermissions"),
+    }
+    if branches {
+        arguments.push("--fork-session".into());
     }
     arguments
 }
@@ -102,5 +109,33 @@ impl Dialect for Translator {
 
     fn busy(&self) -> bool {
         self.background
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_proto::Point;
+
+    use super::*;
+
+    #[test]
+    fn a_session_branches_off_until_it_has_its_own_id() {
+        let from = Some(Point { native: "before".into(), at: "m7".into() });
+        let spec = |native: Option<&str>| SessionSpec {
+            thread: "t".into(),
+            workdir: "/work".into(),
+            native: native.map(str::to_owned),
+            from: from.clone(),
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+        };
+        let has =
+            |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
+        let branches = arguments(&spec(None));
+        assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));
+        assert!(has(&branches, &["--fork-session"]));
+        let goes_on = arguments(&spec(Some("own")));
+        assert!(has(&goes_on, &["--resume", "own"]) && !has(&goes_on, &["--fork-session"]));
     }
 }

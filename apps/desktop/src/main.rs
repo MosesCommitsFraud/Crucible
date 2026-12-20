@@ -12,6 +12,7 @@ mod broken;
 mod commit;
 mod composer;
 mod confirm;
+mod context;
 mod daemon;
 #[cfg(debug_assertions)]
 mod demo;
@@ -23,16 +24,21 @@ mod machine;
 mod making;
 mod marks;
 mod memory;
+mod mention;
 mod moving;
 mod next;
 mod notices;
+mod others;
 mod overview;
 mod palette;
 mod picker;
 mod preparing;
 mod project;
+mod pull;
+mod pulls;
 mod reason;
 mod restore;
+mod rewind;
 mod said;
 mod settings;
 mod shortcuts;
@@ -182,10 +188,11 @@ fn main() {
                     app.fit_window(tx);
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
+                app.daemon.ours = crucible_client::ours();
                 app.teller = Some(Box::new(tell));
                 app.editors = files::editors();
                 match link {
-                    Ok(link) => app.link = Some(link),
+                    Ok(link) => app.connect(link),
                     Err(error) => app.problem = Some(reason::own(&error)),
                 }
             });

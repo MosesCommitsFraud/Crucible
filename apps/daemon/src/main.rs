@@ -19,7 +19,10 @@ fn main() -> ExitCode {
         println!("crucibled {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    match run() {
+    let relay = std::env::args().nth(1).as_deref() == Some("relay");
+    match if relay { self::relay() } else { run() } {
+        // It may still wait for something to read.
+        Ok(()) if relay => std::process::exit(0),
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log::error!("{error:#}");
@@ -27,6 +30,12 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Leads whoever reads and writes here to the daemon, such as a window on another computer.
+#[tokio::main(flavor = "current_thread")]
+async fn relay() -> Result<()> {
+    crucible_client::relay(&Profile::from_environment()?).await
 }
 
 #[tokio::main]

@@ -199,6 +199,7 @@ dependencies = [
  "crucible-theme",
  "rune",
  "rune-kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -208,6 +209,7 @@ dependencies = [
  "anyhow",
  "crucible-agent",
  "crucible-proto",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
@@ -249,6 +251,7 @@ dependencies = [
  "crucible-agent",
  "crucible-proto",
  "log",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

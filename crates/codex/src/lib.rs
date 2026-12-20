@@ -1,6 +1,7 @@
 //! Codex as a provider. Each session is one `codex app-server` process with one thread; it keeps its own
 //! login, settings and limits.
 
+mod history;
 mod install;
 mod items;
 mod protocol;
@@ -10,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
@@ -48,6 +50,13 @@ impl Codex {
         self.login.as_ref().map(|it| (FOLDER, it.folder.clone()))
     }
 
+    /// Where its settings and conversations are.
+    fn folder(&self) -> Option<PathBuf> {
+        let own = self.login.as_ref().map(|it| it.folder.clone());
+        own.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".codex")))
+    }
+
     fn check_later(&self) {
         std::thread::spawn(self.look());
     }
@@ -63,6 +72,7 @@ impl Codex {
             account.missing = false;
             account.version = found.version;
             account.problem = found.problem;
+            account.who = found.who;
             if !found.models.is_empty() {
                 account.models = found.models;
             }
@@ -89,12 +99,17 @@ impl Provider for Codex {
     }
 
     fn projects(&self) -> Vec<PathBuf> {
-        let folder = self.login.as_ref().map(|it| it.folder.clone());
-        let folder = folder
-            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
-            .or_else(|| Some(std::env::home_dir()?.join(".codex")));
-        let read = folder.and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
+        let read = self.folder().and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()
+    }
+
+    fn history(&self) -> Option<History> {
+        let folder = self.folder()?;
+        Some(History {
+            folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
+            reader: || Box::new(history::Codex::default()),
+            price: history::price,
+        })
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
@@ -122,10 +137,13 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         missing: !installed,
         unchecked: None,
+        who: None,
+        same_as: None,
         problem: (!installed).then(|| "Codex is not installed".into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,
+            fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
         },

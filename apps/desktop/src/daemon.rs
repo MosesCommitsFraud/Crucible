@@ -1,6 +1,8 @@
-//! After an update the old daemon still runs, because it outlives its windows. This changes to the new one.
+//! After an update the old daemon still runs, because it outlives its windows. This changes to the new one: by itself
+//! if nothing runs in the old one, otherwise when the user asks for it.
 
 use crucible_kit::Look;
+use crucible_proto::Time;
 use crucible_theme::icons;
 use rune::El;
 
@@ -12,23 +14,54 @@ use crate::sidebar::sentence;
 #[derive(Default)]
 pub struct Daemon {
     pub version: Option<String>,
+    /// From when its program is. `None` if it is from before that was said.
+    pub built: Option<Time>,
+    /// From when the one is that this window would start, if it starts any.
+    pub ours: Option<Time>,
+    /// It has said which terminals are open.
+    pub counted: bool,
     /// It ends as soon as no agent works.
     pub leaving: bool,
+    /// This window has replaced one by itself. It never does so twice, so that nothing goes round in circles.
+    pub replaced: bool,
+}
+
+impl Daemon {
+    pub fn met(&mut self, version: String, built: Option<Time>) {
+        *self =
+            Self { version: Some(version), built, counted: false, leaving: false, ..std::mem::take(self) };
+    }
 }
 
 impl App {
     /// Not if it is newer, so that two installations do not take turns.
     fn daemon_is_old(&self) -> bool {
         let version = self.daemon.version.as_deref().and_then(numbers);
-        version.is_some_and(|it| Some(it) < numbers(env!("CARGO_PKG_VERSION")))
+        let own = numbers(env!("CARGO_PKG_VERSION"));
+        match version {
+            None => false,
+            // `None` is less than any time: one that does not say it is from before.
+            Some(version) if Some(&version) == own.as_ref() => {
+                self.daemon.ours.is_some() && self.daemon.built < self.daemon.ours
+            }
+            version => version < own,
+        }
     }
 
-    /// Ends the old daemon if that was asked for and nobody works. The link then starts the new one.
+    /// Ends the old daemon if nobody works, and either nothing would be lost or it was asked for. The link then
+    /// starts the new one.
     pub fn replace_daemon(&mut self) {
         let busy = overview::working(self).next().is_some()
             || self.state.threads.values().any(|it| !it.background.is_empty());
-        if self.daemon.leaving && !busy && self.connection == Connection::Connected {
+        if busy || self.connection != Connection::Connected {
+            return;
+        }
+        // Only where this window starts the daemon itself, and knows about the terminals.
+        let idle = self.daemon.ours.is_some() && self.daemon.counted && self.terminals.is_empty();
+        let alone = idle && !self.daemon.replaced && self.daemon_is_old();
+        if self.daemon.leaving || alone {
             self.daemon.leaving = false;
+            self.daemon.replaced = true;
             if let Some(link) = &self.link {
                 link.replace_daemon();
             }
@@ -68,5 +101,21 @@ mod tests {
             assert_eq!(app.daemon_is_old(), old, "{version}");
         }
         assert!(numbers("0.9.0") < numbers("0.10.0"));
+    }
+
+    #[test]
+    fn of_the_same_version_the_one_built_before_is_old() {
+        let mut app = App::new();
+        app.daemon.version = Some(env!("CARGO_PKG_VERSION").into());
+        for (ours, built, old) in [
+            (Some(2), Some(1), true),
+            (Some(2), None, true),
+            (Some(2), Some(2), false),
+            (Some(2), Some(3), false),
+            (None, None, false),
+        ] {
+            (app.daemon.ours, app.daemon.built) = (ours, built);
+            assert_eq!(app.daemon_is_old(), old, "{ours:?} {built:?}");
+        }
     }
 }

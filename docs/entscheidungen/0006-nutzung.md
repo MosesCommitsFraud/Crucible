@@ -28,7 +28,7 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 **Abgeleitet:**
 
 - Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
-- Crucible rechnet keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
+- Für Anfragen in Crucible rechnet Crucible keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
 - Die Seite zählt Kosten, bis man selbst wählt. Nennt im gezeigten Zeitraum keine einzige Anfrage einen Preis, zählt sie von selbst Tokens: Eine Seite, auf der überall „Preis unbekannt“ steht und das Diagramm leer bleibt, sagt nichts. Wer Kosten wählt, bekommt sie trotzdem.
 - Der Satz, wie viele Anfragen ohne Preis fehlen, steht beim Preis und nicht bei den Tokens, denn Tokens zählen jede Anfrage mit. Fehlt der Preis überall, sagt „Preis unbekannt“ schon alles, und der Satz entfällt in der Token-Ansicht.
 - Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
@@ -46,7 +46,25 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Der Daemon liest dafür nur und über eine eigene Verbindung, wie bei der Suche in den Gesprächen. Die Arbeit der Agenten wartet nicht darauf.
 - Die Seite fragt bei jedem Öffnen neu. Ein Knopf zählt auf Wunsch noch einmal zusammen.
 
+## Was ohne Crucible lief
+
+**Entschieden:** Die Nutzung zeigt auch, was die Agenten außerhalb von Crucible verbraucht haben.
+
+**Abgeleitet:**
+
+- Claude Code und Codex schreiben ihre Gespräche in eigene Verlaufsdateien. Crucible liest sie erst nach einem Ja, für jeden Agenten einzeln. Solange die Antwort fehlt, steht die Frage oben auf der Seite, danach ein Schalter am Ende. Wer ihn ausschaltet, löscht auch das Gelesene aus dem Speicher des Daemons.
+- Übernommen werden Tokens, Modell, Aufwand, Ordner und Zeit, nie der Text. Nichts davon verlässt den Rechner.
+- Jede Antwort zählt einmal, auch wenn eine abgezweigte oder fortgesetzte Sitzung sie wiederholt. Gespräche, die Crucible selbst geführt hat, zählen nur als Thread.
+- Konten, die in Crucible angelegt wurden, haben einen eigenen Ordner, den nur Crucible nutzt. Nach ihnen wird nicht gefragt.
+- Ein Ordner innerhalb eines Projekts zählt zum Projekt, jeder andere steht unter seinem Namen.
+- Der Daemon merkt sich, wie weit er eine Datei gelesen hat, und liest danach nur, was dazukam. Nach einem Neustart liest er einmal alles.
+- Die Verlaufsdateien nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 20.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Ein Modell, das dort fehlt, hat „Preis unbekannt“. Für Anfragen in Crucible gilt weiter, was der Agent meldet.
+
 ## Offen
+
+- Claude Code löscht alte Verlaufsdateien von selbst. Was vor der ersten Zählung gelöscht wurde, fehlt, und was danach gelöscht wird, fehlt auch. Crucible müsste die Summen dafür selbst aufheben (Plan 7.5).
+- Verläufe, die Codex gepackt hat (`.jsonl.zst`), und die Nutzung von OpenCode außerhalb von Crucible.
+- Preise von Codex-Anfragen in Crucible. Dort steht noch „Preis unbekannt“.
 
 - Limits mit Fenster, Rücksetzung und Tempo, sobald ein Agent sie meldet.
 - Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

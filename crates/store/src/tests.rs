@@ -251,3 +251,28 @@ fn what_was_used_is_known_for_each_turn() {
     assert_eq!(spent(&path, 5).unwrap().len(), 1);
     assert_eq!(spent(&path, 6).unwrap(), Vec::new());
 }
+
+#[test]
+fn what_was_taken_back_is_gone_but_stays_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    let thread = world.thread;
+    for text in ["one", "two"] {
+        world.send(text);
+        world.report(ProviderEvent::Session { native: "s".into() });
+        world.report(ProviderEvent::Reached { at: text.into() });
+        let usage = Some(Usage { input: 3, ..Usage::default() });
+        world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage });
+    }
+    let conversation = world.store.conversation(thread).unwrap();
+    let command = Command::GoBack { thread, turn: Some(conversation.turns[1].id) };
+    world.step(Input::InConversation { command, conversation, workdir: None });
+    world.send("three");
+    let left = world.store.conversation(thread).unwrap();
+    assert_eq!((left.turns.len(), left.items.len()), (2, 2));
+    assert!(matches!(&left.items[1].kind, ItemKind::User { text, .. } if text == "three"));
+    assert_eq!(crate::natives(&path).unwrap(), std::collections::HashSet::from(["s".to_owned()]));
+    assert_eq!(spent(&path, 0).unwrap().len(), 2, "both were paid for");
+    assert_eq!(Store::open(&path).unwrap().load().unwrap(), world.state);
+}

@@ -49,13 +49,14 @@ impl<S> Clone for Access<S> {
 
 impl<S> Copy for Access<S> {}
 
-/// The tree and the open file, next to each other if there is room. `programs` can open a file too.
+/// The tree and the open file, next to each other if there is room. `programs` can open a file too,
+/// unless it is on another computer.
 pub fn browser<S: 'static>(
     state: &S,
     look: &Look,
     access: Access<S>,
     room: f32,
-    programs: &[&str],
+    programs: Option<&[&str]>,
     layer: &mut Vec<El>,
 ) -> El {
     let browser = (access.read)(state);
@@ -176,7 +177,7 @@ fn bar<S: 'static>(
     look: &Look,
     access: Access<S>,
     both: bool,
-    programs: &[&str],
+    programs: Option<&[&str]>,
     layer: &mut Vec<El>,
 ) -> El {
     let (theme, texts) = (&look.theme, look.texts);
@@ -196,17 +197,17 @@ fn bar<S: 'static>(
         .key("quote")
         .border(1.0, theme.line)
     });
-    let menu = Menu::new("open-in")
-        .label(texts.open_in)
-        .trigger(icon_button(look, &icons::EXTERNAL_LINK, texts.open_in))
-        .open_state(&browser.menu, move |state: &mut S| &mut (access.write)(state).menu);
-    let menu = programs.iter().enumerate().fold(menu, |menu, (place, name)| {
-        let item = MenuItem::new(*name).key(format!("program-{place}"));
-        menu.item(item.on_select_tx(move |state: &mut S, tx| (access.open_with)(state, Some(place), tx)))
-    });
-    let menu = if programs.is_empty() { menu } else { menu.separator() };
-    let menu = menu
-        .item(
+    let menu = programs.map(|programs| {
+        let menu = Menu::new("open-in")
+            .label(texts.open_in)
+            .trigger(icon_button(look, &icons::EXTERNAL_LINK, texts.open_in))
+            .open_state(&browser.menu, move |state: &mut S| &mut (access.write)(state).menu);
+        let menu = programs.iter().enumerate().fold(menu, |menu, (place, name)| {
+            let item = MenuItem::new(*name).key(format!("program-{place}"));
+            menu.item(item.on_select_tx(move |state: &mut S, tx| (access.open_with)(state, Some(place), tx)))
+        });
+        let menu = if programs.is_empty() { menu } else { menu.separator() };
+        menu.item(
             MenuItem::new(texts.usual_program)
                 .key("usual")
                 .on_select_tx(move |state: &mut S, tx| (access.open_with)(state, None, tx)),
@@ -216,7 +217,8 @@ fn bar<S: 'static>(
                 .key("reveal")
                 .on_select_tx(move |state: &mut S, tx| (access.reveal)(state, tx)),
         )
-        .build(&theme.kit, layer);
+        .build(&theme.kit, layer)
+    });
     row()
         .key("file-bar")
         .w_full()
@@ -237,7 +239,7 @@ fn bar<S: 'static>(
         }))
         .children(quote)
         .children(save)
-        .child(menu)
+        .children(menu)
 }
 
 /// The file was changed by someone else too, and the user has to choose.

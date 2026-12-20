@@ -45,6 +45,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Changed) => texts.packages_changed,
         Some(Reason::Unsaved) => texts.because_unsaved,
         Some(Reason::Open) => texts.because_open,
+        Some(Reason::NoLog) => texts.because_no_log,
         Some(Reason::OtherMachine) => texts.because_other_machine,
         Some(Reason::NoImage) => texts.because_no_image,
         Some(Reason::TooLarge) => texts.because_too_large,

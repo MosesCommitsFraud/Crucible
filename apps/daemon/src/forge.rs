@@ -81,6 +81,79 @@ async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
     serde_json::from_slice(&output.stdout).map_err(|error| failed(format!("gh: {error}")))
 }
 
+/// How many lines of a log go to the window, the last ones.
+const LOG_LINES: usize = 400;
+
+/// The failed steps of a job of GitHub Actions, or all of it if none failed.
+pub async fn log(folder: &Path, url: &str) -> Result<String, Failure> {
+    let job = job(url).ok_or(Reason::NoLog)?;
+    let mut said = String::new();
+    for which in ["--log-failed", "--log"] {
+        let output = gh(folder, &["run", "view", "--job", job, which], "")
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        if !output.status.success() {
+            return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
+        }
+        said = String::from_utf8_lossy(&output.stdout).into_owned();
+        if !said.trim().is_empty() {
+            break;
+        }
+    }
+    Ok(readable(&said))
+}
+
+/// The number of the job in the address of a check.
+fn job(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?.split_once("/actions/runs/")?.1;
+    let job = rest.split_once("/job/")?.1.split(['/', '?', '#']).next()?;
+    (!job.is_empty() && job.bytes().all(|it| it.is_ascii_digit())).then_some(job)
+}
+
+/// Each line without the name of its job, its time and colours, as it is read. A step is named once, above its lines.
+fn readable(said: &str) -> String {
+    let mut current: Option<String> = None;
+    let mut lines = Vec::new();
+    for (step, line) in said.lines().map(|line| {
+        let mut parts = line.splitn(3, '\t');
+        let (_, step, rest) = (parts.next(), parts.next(), parts.next());
+        let rest = rest.unwrap_or(line);
+        // The time GitHub put in front, such as `2026-12-20T19:19:26.9796161Z `.
+        let rest = match rest.split_once(' ') {
+            Some((time, after)) if time.ends_with('Z') && time.contains('T') => after,
+            _ => rest,
+        };
+        (step.filter(|it| !it.is_empty()), plain(rest))
+    }) {
+        if let Some(step) = step.filter(|it| current.as_deref() != Some(*it)) {
+            lines.push(format!("── {step}"));
+            current = Some(step.to_owned());
+        }
+        lines.push(line);
+    }
+    let from = lines.len().saturating_sub(LOG_LINES);
+    lines[from..].join("\n")
+}
+
+/// Without the signs that colour a terminal.
+fn plain(line: &str) -> String {
+    let mut said = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(it) = chars.next() {
+        if it == '\u{1b}' {
+            // Up to and with the letter that ends it.
+            for it in chars.by_ref() {
+                if it.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            said.push(it);
+        }
+    }
+    said
+}
+
 fn refusal(said: &str) -> Failure {
     if said.contains("gh auth login") {
         return Reason::NoForgeLogin.into();
@@ -342,6 +415,29 @@ mod tests {
         assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
         let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
         assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn the_log_of_a_job_is_read_without_time_and_colours() {
+        assert_eq!(
+            job("https://github.com/o/r/actions/runs/50668635320/job/156347374770"),
+            Some("156347374770")
+        );
+        assert_eq!(job("https://github.com/o/r/actions/runs/5/job/7?pr=3"), Some("7"));
+        for other in [
+            "https://github.com/o/r/pull/3",
+            "http://x/actions/runs/1/job/2",
+            "https://x/actions/runs/1/job/a",
+        ] {
+            assert_eq!(job(other), None, "{other}");
+        }
+        let said =
+            "Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \u{1b}[31merror\u{1b}[0m: 2 problems\nplain line";
+        assert_eq!(readable(said), "── Run cargo\nerror: 2 problems\nplain line");
+        assert_eq!(readable("j\ts\ta\nj\ts\tb\nj\tt\tc"), "── s\na\nb\n── t\nc");
+        let long: String = (0..1000).map(|it| format!("{it}\n")).collect();
+        let kept = readable(&long);
+        assert!(kept.starts_with("600\n") && kept.ends_with("999"));
     }
 
     #[test]

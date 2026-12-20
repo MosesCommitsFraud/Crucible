@@ -5,7 +5,7 @@ use crucible_proto::{
     CheckState, Failure, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed, ThreadId, ThreadState,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{Markdown, SegmentedControl};
 
 use crate::app::App;
@@ -25,6 +25,8 @@ pub struct Pulls {
     /// The one that is unfolded.
     pub open: Option<u64>,
     pub detail: Option<(u64, Result<PullDetail, Failure>)>,
+    /// The log that is unfolded, by the address of its check. `None` while it is asked for.
+    pub log: Option<(String, Option<Result<String, Failure>>)>,
 }
 
 impl App {
@@ -81,6 +83,32 @@ impl App {
         if self.pulls.of == Some(project) && self.pulls.open == Some(number) {
             self.pulls.detail = Some((number, result));
         }
+    }
+
+    /// Shows the log of a check, or folds it again.
+    fn toggle_log(&mut self, url: String) {
+        if self.pulls.log.as_ref().is_some_and(|it| it.0 == url) {
+            self.pulls.log = None;
+            return;
+        }
+        if let (Some(project), Some(link)) = (self.pulls.of, &self.link) {
+            link.check_log(project, url.clone());
+            self.pulls.log = Some((url, None));
+        }
+    }
+
+    pub fn log_known(&mut self, url: &str, log: Result<String, Failure>) {
+        if let Some(it) = self.pulls.log.as_mut().filter(|it| it.0 == url) {
+            it.1 = Some(log);
+        }
+    }
+
+    /// Puts for a new thread of the project what failed into its field, for an agent to find out why. The user sends it.
+    fn hand_over(&mut self, written: &str, tx: &mut Tx) {
+        let project = self.pulls.of;
+        self.new_thread(project);
+        *self.draft_mut() = TextEdit::new(written);
+        tx.focus_when_shown_in("composer", "input", false);
     }
 
     fn turn_pulls(&mut self, ended: bool) {
@@ -264,7 +292,15 @@ fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
                 .radius(size::CONTROL_RADIUS)
                 .child(row().size(size::ICON, size::ICON).center().child(mark.a11y_hidden()))
                 .child(text(it.name.clone()).font(font::UI).color(theme.text).truncate().shrink());
-            match it.url.clone() {
+            let actions =
+                (it.url.as_deref().is_some_and(is_job) && it.state == CheckState::Failed).then(|| {
+                    let url = it.url.clone().unwrap_or_default();
+                    let open = app.pulls.log.as_ref().is_some_and(|it| it.0 == url);
+                    let name = if open { texts.hide_log } else { texts.show_log };
+                    button(look, name, false, true, move |app: &mut App| app.toggle_log(url.clone()))
+                        .key("log")
+                });
+            let line = match it.url.clone() {
                 Some(url) => line
                     .role("link")
                     .label(format!("{}: {said}", it.name))
@@ -274,7 +310,16 @@ fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
                     .focusable(true)
                     .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
                 None => line.label(format!("{}: {said}", it.name)),
-            }
+            };
+            let line = row()
+                .key(format!("check-{at}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(line.key("line").w(0.0).grow(1.0));
+            let shown = app.pulls.log.as_ref().filter(|log| Some(&log.0) == it.url.as_ref());
+            let log = shown.map(|(_, log)| log_view(log.as_ref(), &it.name, detail_number(app), look));
+            col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
         });
         parts.push(part("checks", texts.checks, checks.collect(), look));
     }
@@ -284,6 +329,49 @@ fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
         parts.push(part("remarks", texts.remarks, remarks, look).gap(12.0));
     }
     parts
+}
+
+/// Whether the address leads to a job of GitHub Actions, which has a log.
+fn is_job(url: &str) -> bool {
+    url.starts_with("https://") && url.contains("/actions/runs/") && url.contains("/job/")
+}
+
+fn detail_number(app: &App) -> u64 {
+    app.pulls.detail.as_ref().map_or(0, |it| it.0)
+}
+
+/// The end of a log, and a button that gives it to an agent.
+fn log_view(log: Option<&Result<String, Failure>>, check: &str, number: u64, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let body = match log {
+        None => row().key("waiting").child(working(look, theme.muted)),
+        Some(Err(failure)) => hint(&reason::said(failure, texts), look).px(0.0),
+        Some(Ok(log)) if log.trim().is_empty() => hint(texts.log_empty, look).px(0.0),
+        Some(Ok(log)) => {
+            let written = text(log.clone()).key("text").font(font::CODE).color(theme.text).selectable(true);
+            let lines = col().key("lines").w_full().px(10.0).py(10.0).child(written);
+            let lines = lines.max_h(320.0).scroll(rune::ScrollSpec::stick_bottom());
+            let asked = texts.fix_check.replacen("{}", check, 1).replacen("{}", &number.to_string(), 1);
+            let written = format!("{asked}\n\n```text\n{}\n```\n", log.trim_end());
+            let fix = button(look, texts.fix_with_agent, true, true, move |app: &mut App, tx: &mut Tx| {
+                app.hand_over(&written, tx);
+            })
+            .key("fix")
+            .help(texts.fix_with_agent_why);
+            let copy = {
+                let log = log.clone();
+                button(look, texts.copy, false, true, move |_: &mut App, tx: &mut Tx| tx.copy(log.clone()))
+                    .key("copy")
+            };
+            col()
+                .key("found")
+                .w_full()
+                .gap(8.0)
+                .child(lines.radius(size::CONTROL_RADIUS).fill(theme.field).border(1.0, theme.line))
+                .child(row().key("buttons").gap(8.0).child(fix).child(copy))
+        }
+    };
+    col().key("log").w_full().pl(size::ICON + 8.0).child(body)
 }
 
 fn part(key: &str, name: &str, rows: Vec<El>, look: &Look) -> El {

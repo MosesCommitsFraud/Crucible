@@ -39,6 +39,7 @@ pub async fn spent(database: PathBuf, since: Time) -> Result<Reply, Failure> {
                 cache_write: usage.cache_write,
                 cost: usage.cost,
                 using: turn.using,
+                limits: usage.limits,
             })
         });
         Ok(Reply::Spent(Spent { turns: turns.collect() }))

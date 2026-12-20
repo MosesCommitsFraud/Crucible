@@ -686,8 +686,15 @@ texts! {
     tokens_output: "Ausgabe", "Output";
     tokens_output_detail: "Was der Agent schreibt und denkt. Je Token der teuerste Teil.", "What the agent writes and thinks. The most expensive kind per token.";
     limits: "Limits", "Limits";
-    limits_unknown: "Die Agenten melden ihre Limits noch nicht", "The agents do not report their limits yet";
-    limits_detail: "Wie viel vom Kontingent eines Abos verbraucht ist, steht deshalb nicht hier. Crucible schätzt es nicht.", "So how much of a subscription's allowance is used is not shown here. Crucible does not guess it.";
+    limits_unknown: "Noch kein Agent hat Limits gemeldet", "No agent has reported its limits yet";
+    limits_detail: "Claude Code meldet sie für ein Abo, während es arbeitet. Crucible schätzt sie nicht.", "Claude Code reports them for a subscription while it works. Crucible does not guess them.";
+    limit_five_hours: "5 Stunden", "5 hours";
+    limit_week: "Woche", "Week";
+    limit_week_of: "Woche, {}", "Week, {}";
+    limit_starts_over: "Beginnt {} neu", "Starts over {}";
+    limit_used_up: "Aufgebraucht", "Used up";
+    limit_pace: "Bei diesem Tempo aufgebraucht, bevor es neu beginnt", "At this pace used up before it starts over";
+    limit_old: "Neu begonnen, seitdem nicht gemeldet", "Started over, not reported since";
     thread: "Thread", "Thread";
     price_unknown: "Preis unbekannt", "price unknown";
     usual_model: "Standardmodell", "Default model";
@@ -796,6 +803,9 @@ texts! {
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
+    in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
+    in_hours: ("in 1 Stunde", "in {n} Stunden"), ("in 1 hour", "in {n} hours");
+    in_days: ("in 1 Tag", "in {n} Tagen"), ("in 1 day", "in {n} days");
     days_ago: ("vor 1 Tag", "vor {n} Tagen"), ("1 day ago", "{n} days ago");
     others: ("1 weiterer", "{n} weitere"), ("1 other", "{n} others");
 }

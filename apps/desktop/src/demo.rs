@@ -1080,11 +1080,29 @@ fn spent(app: &mut App) {
                             .map(str::to_owned)
                             .or_else(|| thread.effort.clone()),
                     }),
+                    limits: Vec::new(),
                 });
             }
         }
     }
     turns.sort_by_key(|it| it.at);
+    // The subscription of Claude Code, as its last turn reported it: the five hours go fast, the week is fine.
+    let claude =
+        |turn: &&mut SpentTurn| app.state.threads.get(&turn.thread).is_some_and(|it| it.account == "claude");
+    if let Some(last) = turns.iter_mut().rev().find(claude) {
+        let window = |window: &str, used: f64, resets: Time| Limit {
+            window: window.into(),
+            used: Some(used),
+            resets: Some(resets),
+            warned: used > 0.8,
+            reached: false,
+        };
+        last.limits = vec![
+            window("five_hour", 0.84, NOW + 72 * MINUTE),
+            window("seven_day", 0.31, NOW + 3 * 24 * 60 * MINUTE),
+            window("seven_day_opus", 0.12, NOW + 3 * 24 * 60 * MINUTE),
+        ];
+    }
     app.hear(News::Spent(Ok(Spent { turns })));
 }
 

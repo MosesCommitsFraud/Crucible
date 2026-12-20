@@ -374,6 +374,9 @@ pub struct SpentTurn {
     /// See [`Turn::using`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
+    /// See [`Usage::limits`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<Limit>,
 }
 
 /// What the agents used outside Crucible, as their own records say.
@@ -496,9 +499,31 @@ pub struct Usage {
     /// How full the model's memory of the conversation was at the end.
     #[serde(default)]
     pub context: Option<Context>,
+    /// The limits of the subscription as the agent last reported them. Empty where it reports none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<Limit>,
     /// What the agent brings along into that memory before anyone said something, if the provider breaks it down.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub setup: Vec<Share>,
+}
+
+/// One window of a subscription's limits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Limit {
+    /// What the agent calls it, such as `five_hour` or `seven_day`.
+    pub window: String,
+    /// The part of it used, 1 being all of it. Unknown if the agent did not say.
+    #[serde(default)]
+    pub used: Option<f64>,
+    /// When it starts over. Unknown if the agent did not say.
+    #[serde(default)]
+    pub resets: Option<Time>,
+    /// Past the point at which the provider warns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warned: bool,
+    /// Used up until it starts over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reached: bool,
 }
 
 /// A part of the model's memory that does not come from the conversation.

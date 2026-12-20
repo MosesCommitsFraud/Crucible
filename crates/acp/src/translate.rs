@@ -229,6 +229,7 @@ impl Translator {
             cache_write: used("cachedWriteTokens"),
             cost: (cost > 0.0).then_some(cost),
             context: self.context,
+            limits: Vec::new(),
             setup: Vec::new(),
         };
         step.events.push(ProviderEvent::TurnEnded { how, usage: Some(usage) });

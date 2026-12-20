@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
-    Answer, Background, Choice, Context, ItemId, ItemKind, Model, Piece, Question, RequestId, RequestKind,
-    Share, ShareKind, Skill, Tool, ToolClass, ToolState, TurnId, Usage,
+    Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Piece, Question, RequestId,
+    RequestKind, Share, ShareKind, Skill, Time, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -78,6 +78,61 @@ pub struct Translator {
     asked: bool,
     /// What the process has cost so far.
     cost: f64,
+    /// The limits of the subscription, as reported last.
+    limits: Vec<Limit>,
+}
+
+/// Takes in what Claude Code says about the windows of the subscription. The one that limits now stands at the top;
+/// the others, where it reports them, stand under their names. A window keeps what was not said again.
+fn limits(info: &Value, into: &mut Vec<Limit>) {
+    fn window(name: &str) -> bool {
+        name == "five_hour" || name.starts_with("seven_day")
+    }
+    fn put(name: &str, info: &Value, into: &mut Vec<Limit>) {
+        let used = info["utilization"].as_f64().filter(|it| it.is_finite() && *it >= 0.0);
+        let resets = info["resetsAt"]
+            .as_f64()
+            .filter(|it| it.is_finite() && *it > 0.0)
+            .map(|it| (it * 1000.0) as Time);
+        let status = text(&info["status"]);
+        if used.is_none() && resets.is_none() && status.is_empty() {
+            return;
+        }
+        let at = match into.iter().position(|it| it.window == name) {
+            Some(at) => at,
+            None => {
+                into.push(Limit {
+                    window: name.to_owned(),
+                    used: None,
+                    resets: None,
+                    warned: false,
+                    reached: false,
+                });
+                into.len() - 1
+            }
+        };
+        let limit = &mut into[at];
+        limit.used = used.or(limit.used);
+        limit.resets = resets.or(limit.resets);
+        if !status.is_empty() {
+            limit.warned = status == "allowed_warning";
+            limit.reached = status == "rejected";
+        }
+    }
+    fn under(value: &Value, depth: u8, into: &mut Vec<Limit>) {
+        let Some(fields) = value.as_object().filter(|_| depth > 0) else { return };
+        for (name, value) in fields {
+            if window(name) && value.is_object() {
+                put(name, value, into);
+            } else {
+                under(value, depth - 1, into);
+            }
+        }
+    }
+    if let Some(name) = info["rateLimitType"].as_str().filter(|it| window(it)) {
+        put(name, info, into);
+    }
+    under(info, 3, into);
 }
 
 fn text(value: &Value) -> &str {
@@ -158,6 +213,7 @@ impl Translator {
                 self.result(&line, &mut step);
             }
             "control_request" => self.request(&line, &mut step),
+            "rate_limit_event" => limits(&line["rate_limit_info"], &mut self.limits),
             "control_cancel_request" => {
                 if let Some(ask) = self.asks.remove(text(&line["request_id"])) {
                     step.events.push(ProviderEvent::RequestClosed { id: ask.id });
@@ -410,6 +466,7 @@ impl Translator {
         self.asks.clear();
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();
+        self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
         step.events.push(match self.own.take() {
             Some(turn) => ProviderEvent::OwnTurnEnded { turn, how, usage },

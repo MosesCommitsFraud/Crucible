@@ -878,6 +878,52 @@ fn everything_to_press_has_a_name_to_read_out() {
 }
 
 #[test]
+fn the_foot_of_the_list_says_what_the_day_used_without_cutting_a_word() {
+    use crate::settings::Language;
+    for language in [Language::German, Language::English] {
+        for priced in [true, false] {
+            let mut window = Window::new(|app| {
+                *app = scene("windows-project");
+                app.settings.language = language;
+                if !priced {
+                    // An agent that names no price, and a day of much work: the amount is long.
+                    let (thread, at) = (*app.state.threads.keys().next().unwrap(), (app.clock)());
+                    let turn = SpentTurn {
+                        thread,
+                        at,
+                        input: 4_600_000,
+                        output: 800_000,
+                        cache_read: 12_000_000,
+                        cache_write: 900_000,
+                        cost: None,
+                        using: None,
+                    };
+                    app.hear(News::Spent(Ok(Spent { turns: vec![turn] })));
+                }
+            });
+            window.settle();
+            let foot: Vec<_> = window
+                .rt
+                .elements()
+                .into_iter()
+                .filter(|it| it.path.contains("/usage-lately/") && it.text.is_some())
+                .collect();
+            let said: Vec<_> = foot.iter().filter_map(|it| it.text.clone()).collect();
+            // A price stands beside the word for what it is, tokens stand alone.
+            assert_eq!(said.len(), if priced { 2 } else { 1 }, "{language:?}: {said:?}");
+            assert!(
+                said.iter().any(|it| it.ends_with(window.rt.state.settings.texts(None).in_a_day)),
+                "{said:?}"
+            );
+            for it in &foot {
+                let whole = !it.text_cut && it.visible[2] >= it.rect[2] - 0.5;
+                assert!(whole, "{language:?}, priced: {priced}: {:?}", it.text);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
     use crate::settings::Language;
     // The window takes the language of the system, so the test says which one it compares.

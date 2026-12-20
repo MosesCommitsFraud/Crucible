@@ -502,8 +502,10 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
         (_, Face::Bare) => face,
         (true, Face::Plain) => raised(look, face),
         (true, Face::Tinted(tint)) => raised(look, face).gradient(tint.alpha(0.36), tint.alpha(0.24)),
-        (false, Face::Plain) => face.fill(theme.frame_hover).group_fill(theme.frame_selected),
-        (false, Face::Tinted(tint)) => face.fill(tint.alpha(emblem::TINT)).group_fill(tint.alpha(0.27)),
+        (false, Face::Plain) => resting(look, face.fill(theme.frame_hover).group_fill(theme.frame_selected)),
+        (false, Face::Tinted(tint)) => {
+            resting(look, face.fill(tint.alpha(emblem::TINT)).group_fill(tint.alpha(0.27)))
+        }
     };
     row()
         .w_full()
@@ -518,6 +520,13 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
         .focusable(true)
         .children(chosen.then_some(bar))
         .child(face)
+}
+
+/// A tile that is not chosen still lies on the rail as a thing of its own: light on its upper edge and a short
+/// shadow, less than the chosen one has.
+fn resting(look: &Look, face: El) -> El {
+    let relief = &look.theme.relief;
+    face.border_gradient(1.0, relief.rim_bottom, Color::TRANSPARENT).shadow(1.0, 2.0, relief.soft)
 }
 
 /// What the threads of a project say together, at the corner of its tile. Each has a shape of its own.

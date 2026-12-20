@@ -499,6 +499,12 @@ fn the_rail_is_walked_with_the_keyboard() {
     window.rt.update(|app, _| app.show_page(Page::Shortcuts));
     window.settle();
     assert!(window.shows(texts.next_project) && window.shows(texts.previous_project));
+    // Where keys have words, they are those of the user's language.
+    if !cfg!(target_os = "macos") {
+        assert!(window.shows(&format!("{}+Alt+↓", texts.key_ctrl)));
+        let keys = window.rt.state.shortcuts.said(Shortcut::Settle, &crucible_kit::GERMAN);
+        assert_eq!(keys.as_deref(), Some("Strg+Umschalt+S"));
+    }
 }
 
 #[test]

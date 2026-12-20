@@ -159,14 +159,22 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
-        .children(app.spent_lately(look.texts).map(|it| {
+        .children(app.spent_lately(look.texts).map(|(it, priced)| {
             let said = format!("{it} {}", look.texts.in_a_day);
             let muted = look.theme.frame_muted;
-            line(&icons::CHART_BAR, look.texts.usage, false, look)
-                .key("usage-lately")
-                .label(format!("{}: {said}", look.texts.usage))
-                .child(spacer())
-                .child(text(said).key("amount").font(font::SMALL).color(muted).pr(4.0))
+            let name = format!("{}: {said}", look.texts.usage);
+            // A price stands beside the word for what it is. Tokens name themselves and are longer: beside them
+            // the word would be cut to its first letters, so they stand alone.
+            let line = if priced {
+                line(&icons::CHART_BAR, look.texts.usage, false, look)
+                    .child(spacer())
+                    .child(text(said).key("amount").font(font::SMALL).color(muted).pr(4.0))
+            } else {
+                line(&icons::CHART_BAR, &said, false, look)
+            };
+            line.key("usage-lately")
+                .label(name)
+                .help(look.texts.usage)
                 .on_press(|app: &mut App| app.show_page(Page::Usage))
         }))
 }

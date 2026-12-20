@@ -125,16 +125,16 @@ impl App {
         }
     }
 
-    /// What the last 24 hours used, if anything, in the words of the list.
-    pub fn spent_lately(&self, texts: &Texts) -> Option<String> {
+    /// What the last 24 hours used, if anything, in the words of the list, and whether that is a price.
+    pub fn spent_lately(&self, texts: &Texts) -> Option<(String, bool)> {
         let (now, turns) = self.spending.known.as_ref()?;
         let day = Sum::of(within(turns, *now, Period::Day));
         (day.turns > 0).then(|| {
             // Tokens say more than a price nobody named.
             let measure = if day.unpriced == day.turns { Measure::Tokens } else { Measure::Cost };
             match measure {
-                Measure::Cost => day.said(measure, texts),
-                Measure::Tokens => format!("{} {}", day.said(measure, texts), texts.tokens_unit),
+                Measure::Cost => (day.said(measure, texts), true),
+                Measure::Tokens => (format!("{} {}", day.said(measure, texts), texts.tokens_unit), false),
             }
         })
     }

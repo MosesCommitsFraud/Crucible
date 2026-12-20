@@ -161,6 +161,7 @@ texts! {
     pull_merged: "gemergt", "merged";
     pull_closed: "geschlossen", "closed";
     pull_open_in_browser: "Im Browser öffnen", "Open in the browser";
+    open_pull: "Pull Request im Browser öffnen", "Open the pull request in the browser";
     commit_message: "Nachricht zum Commit", "Commit message";
     commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
     push: "Pushen", "Push";

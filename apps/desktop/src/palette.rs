@@ -112,6 +112,7 @@ enum Action {
     Archive,
     Move,
     RemoveWorktree,
+    OpenPull,
 }
 
 impl App {
@@ -195,6 +196,11 @@ impl App {
             (Entry::Action(Action::Archive), Some(thread)) => self.archive(thread),
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
             (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
+            (Entry::Action(Action::OpenPull), _) => {
+                if let Some(pull) = self.shown_pull() {
+                    drop(tx.open_url(&pull.url));
+                }
+            }
             (Entry::Action(_), None) => {}
         }
     }
@@ -260,6 +266,9 @@ fn actions(app: &App) -> Vec<Action> {
                 actions.push(Action::RemoveWorktree);
             }
         }
+        if app.shown_pull().is_some() {
+            actions.push(Action::OpenPull);
+        }
         actions.extend([
             Action::ToggleReview,
             Action::ToggleFiles,
@@ -286,6 +295,7 @@ fn actions(app: &App) -> Vec<Action> {
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
+        Action::OpenPull => (&icons::GIT_PULL_REQUEST, texts.open_pull),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
         Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
         Action::Find => (&icons::SEARCH, texts.find_in_thread),

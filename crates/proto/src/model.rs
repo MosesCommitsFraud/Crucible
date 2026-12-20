@@ -510,8 +510,12 @@ pub struct Usage {
 /// One window of a subscription's limits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Limit {
-    /// What the agent calls it, such as `five_hour` or `seven_day`.
+    /// What the agent calls it, such as `five_hour` or `seven_day`. What follows a known name after `_` is what
+    /// the window is for alone, such as a model: `seven_day_opus`.
     pub window: String,
+    /// How long it lasts, in milliseconds, where the agent says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lasts: Option<Time>,
     /// The part of it used, 1 being all of it. Unknown if the agent did not say.
     #[serde(default)]
     pub used: Option<f64>,

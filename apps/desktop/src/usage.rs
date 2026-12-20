@@ -538,19 +538,43 @@ fn limits(app: &App, turns: &[SpentTurn], now: Time, look: &Look) -> Vec<El> {
     rows
 }
 
-/// How long a window lasts, where its name says so.
-fn length(window: &str) -> Option<Time> {
-    const HOUR: Time = 60 * 60 * 1000;
-    match window {
-        "five_hour" => Some(5 * HOUR),
-        _ if window.starts_with("seven_day") => Some(7 * 24 * HOUR),
-        _ => None,
+/// How long a window lasts, as the agent said or its name says.
+fn length(limit: &Limit) -> Option<Time> {
+    limit.lasts.or(if limit.window.starts_with("five_hour") {
+        Some(5 * HOUR)
+    } else if limit.window.starts_with("seven_day") {
+        Some(7 * 24 * HOUR)
+    } else {
+        None
+    })
+}
+
+/// A window as the page names it: by how long it lasts, then what it is for alone, such as "Week, Opus".
+fn named(limit: &Limit, texts: &Texts) -> String {
+    let window = limit.window.as_str();
+    let (base, rest) = if let Some(rest) = window.strip_prefix("five_hour") {
+        (texts.limit_five_hours.to_owned(), rest)
+    } else if let Some(rest) = window.strip_prefix("seven_day") {
+        (texts.limit_week.to_owned(), rest)
+    } else {
+        let rest = window.split_once("_minutes").map_or("", |it| it.1);
+        let base = match limit.lasts.map(|it| it / HOUR) {
+            Some(hours) if hours > 0 && hours % 24 == 0 => (texts.limit_days)(hours as usize / 24),
+            Some(hours) if hours > 0 => (texts.limit_hours)(hours as usize),
+            _ => return window.to_owned(),
+        };
+        (base, rest)
+    };
+    let mut letters = rest.trim_start_matches('_').chars();
+    match letters.next() {
+        Some(first) => format!("{base}, {}", first.to_uppercase().chain(letters).collect::<String>()),
+        None => base,
     }
 }
 
 /// Whether what was used so far, kept up, uses the window up before it starts over.
 fn too_fast(limit: &Limit, now: Time) -> bool {
-    let (Some(used), Some(resets), Some(length)) = (limit.used, limit.resets, length(&limit.window)) else {
+    let (Some(used), Some(resets), Some(length)) = (limit.used, limit.resets, length(limit)) else {
         return false;
     };
     let gone = length.saturating_sub(resets.saturating_sub(now));
@@ -572,19 +596,7 @@ fn from_now(time: Time, texts: &Texts) -> String {
 /// One window of a subscription: how much of it is used, and when it starts over.
 fn window(limit: &Limit, now: Time, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let name = match limit.window.as_str() {
-        "five_hour" => texts.limit_five_hours.to_owned(),
-        "seven_day" => texts.limit_week.to_owned(),
-        other => match other.strip_prefix("seven_day_") {
-            Some(model) => {
-                let mut letters = model.chars();
-                let model: String =
-                    letters.next().map(|it| it.to_uppercase().chain(letters).collect()).unwrap_or_default();
-                texts.limit_week_of.replace("{}", &model)
-            }
-            None => other.to_owned(),
-        },
-    };
+    let name = named(limit, texts);
     // What was reported before it started over says nothing about now.
     let over = limit.resets.is_some_and(|it| it <= now);
     let fast = !over && !limit.reached && too_fast(limit, now);
@@ -990,9 +1002,9 @@ mod tests {
 
     #[test]
     fn a_window_used_faster_than_it_lasts_is_said_to_run_out_and_nothing_is_guessed() {
-        const HOUR: Time = 60 * 60 * 1000;
         let limit = |window: &str, used: Option<f64>, resets: Option<Time>| Limit {
             window: window.into(),
+            lasts: None,
             used,
             resets,
             warned: false,
@@ -1009,6 +1021,17 @@ mod tests {
         assert!(!too_fast(&limit("five_hour", Some(0.9), None), now));
         assert!(!too_fast(&limit("monthly", Some(0.9), Some(now + HOUR)), now));
         assert!(too_fast(&limit("seven_day_opus", Some(0.9), Some(now + 3 * 24 * HOUR)), now));
+
+        // Codex says how long a window lasts, whatever it is called.
+        let day = Limit { lasts: Some(24 * HOUR), ..limit("1440_minutes", Some(0.9), Some(now + 12 * HOUR)) };
+        assert!(too_fast(&day, now));
+
+        assert_eq!(named(&limit("seven_day_opus", None, None), &GERMAN), "Woche, Opus");
+        assert_eq!(named(&limit("five_hour", None, None), &ENGLISH), "5 hours");
+        assert_eq!(named(&day, &GERMAN), "1 Tag");
+        let model = Limit { lasts: Some(3 * HOUR), ..limit("180_minutes_gpt-6", None, None) };
+        assert_eq!(named(&model, &ENGLISH), "3 hours, Gpt-6");
+        assert_eq!(named(&limit("monthly", None, None), &ENGLISH), "monthly");
 
         assert_eq!(from_now(30_000, &GERMAN), "in 1 Minute");
         assert_eq!(from_now(45 * 60_000, &ENGLISH), "in 45 minutes");

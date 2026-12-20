@@ -5,12 +5,13 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Question, RequestId, RequestKind, ToolClass, Usage,
+    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Limit, Question, RequestId, RequestKind, Time,
+    ToolClass, Usage,
 };
 use serde_json::{Map, Value, json};
 
 use crate::items::{self, text};
-use crate::protocol::{self, FIRST_ID, INITIALIZE, MODELS, SKILLS, THREAD};
+use crate::protocol::{self, FIRST_ID, INITIALIZE, LIMITS, MODELS, SKILLS, THREAD};
 
 /// A question to the user, and what Codex wants to hear.
 struct Ask {
@@ -55,6 +56,8 @@ pub struct Translator {
     usage: Usage,
     /// All tokens of the thread so far, to notice a repeated report.
     total: u64,
+    /// The limits of the subscription, as reported last.
+    limits: Vec<Limit>,
 }
 
 impl Translator {
@@ -75,6 +78,7 @@ impl Translator {
             commands: HashSet::new(),
             agents: HashSet::new(),
             changes: HashMap::new(),
+            limits: Vec::new(),
             asks: HashMap::new(),
             usage: Usage::default(),
             total: 0,
@@ -119,6 +123,15 @@ impl Translator {
             SKILLS => {
                 let skills = protocol::skills(&line["result"]);
                 step.events.extend((!skills.is_empty()).then_some(ProviderEvent::Skills(skills)));
+            }
+            // Older versions, and accounts with an API key, have none.
+            LIMITS => {
+                // Every bucket where it lists them all, else the one it has always named.
+                let result = &line["result"];
+                match result["rateLimitsByLimitId"].as_object().filter(|it| !it.is_empty()) {
+                    Some(buckets) => buckets.values().for_each(|it| limits(it, &mut self.limits)),
+                    None => limits(&result["rateLimits"], &mut self.limits),
+                }
             }
             THREAD => match (error, line["result"]["thread"]["id"].as_str()) {
                 (None, Some(native)) => {
@@ -200,6 +213,7 @@ impl Translator {
                 step.events.push(ProviderEvent::Item { id, kind: items::plan(params) });
             }
             "thread/tokenUsage/updated" => self.count(&params["tokenUsage"], step),
+            "account/rateLimits/updated" => limits(&params["rateLimits"], &mut self.limits),
             "serverRequest/resolved" => {
                 if let Some(ask) = self.asks.remove(&params["requestId"].to_string()) {
                     step.events.push(ProviderEvent::RequestClosed { id: ask.id });
@@ -287,6 +301,7 @@ impl Translator {
         self.items.clear();
         self.changes.clear();
         self.asks.clear();
+        self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
         step.events.push(ProviderEvent::TurnEnded { how, usage });
     }
@@ -372,6 +387,7 @@ impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
         let mut lines = protocol::greeting();
         lines.push(protocol::list_skills(&self.spec));
+        lines.push(protocol::read_limits());
         lines.push(protocol::thread(&self.spec));
         lines
     }
@@ -484,3 +500,42 @@ fn failure(error: &Value) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Takes in what Codex says about the windows of the subscription: a first and a second one, each with how much is
+/// used, how long it lasts and when it starts over. A report leaves out what did not change, so a window keeps it.
+/// Another bucket than the usual one, for a model of its own, is named after it.
+fn limits(snapshot: &Value, into: &mut Vec<Limit>) {
+    const MINUTE: Time = 60 * 1000;
+    let bucket = snapshot["limitId"].as_str().filter(|it| !it.is_empty() && *it != "codex");
+    for window in [&snapshot["primary"], &snapshot["secondary"]] {
+        let Some(percent) = window["usedPercent"].as_f64().filter(|it| it.is_finite() && *it >= 0.0) else {
+            continue;
+        };
+        let lasts = window["windowDurationMins"].as_u64().filter(|it| *it > 0).map(|it| it * MINUTE);
+        let name = match lasts.map(|it| it / MINUTE) {
+            Some(300) => "five_hour".to_owned(),
+            Some(10_080) => "seven_day".to_owned(),
+            Some(minutes) => format!("{minutes}_minutes"),
+            None => continue,
+        };
+        let name = match bucket {
+            Some(bucket) => format!("{name}_{bucket}"),
+            None => name,
+        };
+        // Seconds, as Codex writes them; milliseconds would be a thousand times larger.
+        let resets = window["resetsAt"]
+            .as_u64()
+            .filter(|it| *it > 0)
+            .map(|it| if it < 100_000_000_000 { it * 1000 } else { it });
+        let used = percent / 100.0;
+        let limit =
+            Limit { window: name, lasts, used: Some(used), resets, warned: false, reached: used >= 1.0 };
+        match into.iter_mut().find(|it| it.window == limit.window) {
+            Some(known) => {
+                let resets = limit.resets.or(known.resets);
+                *known = Limit { resets, ..limit };
+            }
+            None => into.push(limit),
+        }
+    }
+}

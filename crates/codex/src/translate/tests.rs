@@ -71,7 +71,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 #[test]
 fn a_message_waits_for_the_thread() {
     let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
-    assert_eq!(codex.start().len(), 5);
+    assert_eq!(codex.start().len(), 6);
     assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
@@ -327,6 +327,74 @@ fn skills_are_reported_unless_they_are_switched_off() {
     let skill = Skill { name: "pdf:pdf".into(), detail: "Short".into(), text: "$pdf:pdf".into() };
     assert_eq!(step.events, [ProviderEvent::Skills(vec![skill])]);
     assert!(read(&mut codex, json!({ "id": SKILLS, "error": { "message": "?" } })).events.is_empty());
+}
+
+#[test]
+fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
+    let mut codex = working();
+    let report = |codex: &mut Translator, limits: Value| {
+        let step = read(
+            codex,
+            json!({ "method": "account/rateLimits/updated", "params": { "rateLimits": limits } }),
+        );
+        assert!(step.events.is_empty() && step.replies.is_empty());
+    };
+    let window = |percent, minutes, resets| json!({ "usedPercent": percent, "windowDurationMins": minutes, "resetsAt": resets });
+    report(
+        &mut codex,
+        json!({ "limitId": "codex", "primary": window(42, 300, json!(1_800_000_000)), "secondary": window(9, 10_080, json!(1_800_500_000)) }),
+    );
+    // A later report leaves out what did not change, and a bucket of its own is named after it.
+    report(&mut codex, json!({ "primary": { "usedPercent": 100, "windowDurationMins": 300 } }));
+    report(&mut codex, json!({ "limitId": "gpt-6", "primary": window(3, 1440, Value::Null) }));
+    let usage = |step: &Step| match step.events.as_slice() {
+        [ProviderEvent::TurnEnded { usage: Some(usage), .. }] => usage.limits.clone(),
+        other => panic!("{other:?}"),
+    };
+    let limits = usage(&complete(&mut codex, "u1", "completed"));
+    let minutes = |it: Time| Some(it * 60 * 1000);
+    let limit = |window: &str, lasts, used, resets, reached| Limit {
+        window: window.into(),
+        lasts,
+        used: Some(used),
+        resets,
+        warned: false,
+        reached,
+    };
+    assert_eq!(
+        limits,
+        [
+            limit("five_hour", minutes(300), 1.0, Some(1_800_000_000_000), true),
+            limit("seven_day", minutes(10_080), 0.09, Some(1_800_500_000_000), false),
+            limit("1440_minutes_gpt-6", minutes(1440), 0.03, None, false),
+        ]
+    );
+}
+
+#[test]
+fn the_limits_are_asked_for_at_the_start_in_every_bucket() {
+    let mut codex = Translator::new(spec());
+    assert!(codex.start().iter().any(|it| asked(it).0 == "account/rateLimits/read"));
+    let window = |percent, minutes| json!({ "usedPercent": percent, "windowDurationMins": minutes, "resetsAt": 1_800_000_000 });
+    let codex_bucket =
+        json!({ "limitId": "codex", "primary": window(10, 300), "secondary": window(20, 10_080) });
+    let other = json!({ "limitId": "spark", "primary": window(30, 300) });
+    let result = json!({ "rateLimits": codex_bucket, "rateLimitsByLimitId": { "codex": codex_bucket, "spark": other } });
+    assert!(read(&mut codex, json!({ "id": protocol::LIMITS, "result": result })).events.is_empty());
+    thread(&mut codex);
+    codex.send("go".into());
+    note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } }));
+    let step = complete(&mut codex, "u1", "completed");
+    let Some(ProviderEvent::TurnEnded { usage: Some(usage), .. }) = step.events.first() else {
+        panic!("{step:?}")
+    };
+    let mut windows: Vec<_> = usage.limits.iter().map(|it| it.window.as_str()).collect();
+    windows.sort_unstable();
+    assert_eq!(windows, ["five_hour", "five_hour_spark", "seven_day"]);
+    // Older versions do not know the request; nothing is made up then.
+    let mut old = Translator::new(spec());
+    read(&mut old, json!({ "id": protocol::LIMITS, "error": { "code": -32601, "message": "unknown" } }));
+    assert!(old.limits.is_empty());
 }
 
 #[test]

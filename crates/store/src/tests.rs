@@ -238,8 +238,14 @@ fn what_was_used_is_known_for_each_turn() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
-    let five =
-        Limit { window: "five_hour".into(), used: Some(0.5), resets: Some(9), warned: false, reached: false };
+    let five = Limit {
+        window: "five_hour".into(),
+        lasts: None,
+        used: Some(0.5),
+        resets: Some(9),
+        warned: false,
+        reached: false,
+    };
     let usage = Usage {
         input: 30,
         output: 4,

@@ -4968,7 +4968,7 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
     window.settle();
     let texts = texts();
     assert!(window.shows(texts.limit_five_hours) && window.shows("84 %") && window.shows(texts.limit_pace));
-    assert!(window.shows(&texts.limit_week_of.replace("{}", "Opus")));
+    assert!(window.shows(&format!("{}, Opus", texts.limit_week)));
     assert!(!window.shows(texts.limits_unknown));
     // Long after, the windows have started over, and what was reported then is not shown as now.
     window.rt.update(|app, _| app.spending.known.as_mut().unwrap().0 += 4 * 24 * 60 * 60 * 1000);

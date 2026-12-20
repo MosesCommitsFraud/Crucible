@@ -53,7 +53,7 @@ pub fn transcript<S: 'static>(chat: &Chat, look: &Look, now: Time, access: Acces
                 let Some(shown) = chat.rows.get(index) else { return col() };
                 let next = chat.rows.get(index + 1);
                 let closes = match next {
-                    Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
+                    Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_) | Row::Changed(_)),
                     None => !chat.working(),
                 };
                 let mut content = Rows { chat, look: &look, now, access }.row(state, shown, closes);
@@ -88,11 +88,11 @@ struct Said<'a> {
     code: bool,
 }
 
-struct Rows<'a, S> {
-    chat: &'a Chat,
-    look: &'a Look,
+pub(crate) struct Rows<'a, S> {
+    pub(crate) chat: &'a Chat,
+    pub(crate) look: &'a Look,
     now: Time,
-    access: Access<S>,
+    pub(crate) access: Access<S>,
 }
 
 impl<S: 'static> Rows<'_, S> {
@@ -108,6 +108,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Worked(turn) => self.worked(shown.key(), *turn),
             Row::Working(_) => self.working(),
             Row::Ended(turn) => self.ended(*turn),
+            Row::Changed(turn) => self.changed(state, *turn),
         }
     }
 
@@ -730,7 +731,7 @@ pub(crate) fn end_of(text: &str, limit: usize) -> &str {
 }
 
 /// A path in the folder of the thread. Others are not shown here.
-fn inside(path: &str) -> Option<&str> {
+pub(crate) fn inside(path: &str) -> Option<&str> {
     let elsewhere = path.is_empty() || path.starts_with(['/', '\\', '~']) || path.get(1..2) == Some(":");
     (!elsewhere).then_some(path)
 }

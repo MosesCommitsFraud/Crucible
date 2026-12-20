@@ -343,6 +343,7 @@ texts! {
     answer: "Antworten", "Answer";
 
     changes: "Änderungen", "Changes";
+    view_changes: "Änderungen ansehen", "View changes";
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
     changes_uncommitted: "Nicht committet", "Not committed";
@@ -694,6 +695,7 @@ texts! {
     states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
+    files_changed: ("1 Datei geändert", "{n} Dateien geändert"), ("Changed 1 file", "Changed {n} files");
     files_edited: ("1 Datei bearbeitet", "{n} Dateien bearbeitet"), ("edited 1 file", "edited {n} files");
     commands: ("1 Befehl ausgeführt", "{n} Befehle ausgeführt"), ("ran 1 command", "ran {n} commands");
     failed_steps: ("1 fehlgeschlagen", "{n} fehlgeschlagen"), ("1 failed", "{n} failed");

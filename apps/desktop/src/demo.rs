@@ -491,6 +491,7 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("context", |app| filled(app, Some(Part::Skills))),
+    ("changed-files", changed_files),
     ("context-estimated", |app| {
         conversation(app, TurnState::Finished);
         app.toggle_context();
@@ -1089,6 +1090,43 @@ fn filled(app: &mut App, open: Option<Part>) {
     bring(app, 30, setup);
     app.toggle_context();
     app.inspected.open = open;
+}
+
+/// A turn that changed many files, some of them new.
+fn changed_files(app: &mut App) {
+    conversation(app, TurnState::Finished);
+    let thread = app.open.expect("a conversation is open");
+    let turn = app.chat.last_turn().expect("just made").clone();
+    let mut items = app.chat.items().to_vec();
+    let answer = items.pop().expect("it ends with an answer");
+    let edits = [
+        ("apps/desktop/src/sidebar.rs", 141, 28, false),
+        ("docs/entscheidungen/0005-projekt-leiste.md", 64, 0, true),
+        ("docs/plan.md", 12, 5, false),
+        ("apps/desktop/src/tests.rs", 4, 1, false),
+        ("apps/desktop/src/speed.rs", 1, 1, false),
+    ];
+    for (path, added, removed, new) in edits {
+        let from = if new { "/dev/null".to_owned() } else { format!("a/{path}") };
+        let lines = "-old\n".repeat(removed) + &"+new\n".repeat(added);
+        let first = u8::from(!new);
+        let at = format!("@@ -{first},{removed} +1,{added} @@");
+        let tool = Tool {
+            call: path.into(),
+            name: "Edit".into(),
+            class: ToolClass::Edit,
+            title: path.into(),
+            input: Default::default(),
+            output: String::new(),
+            diff: Some(format!("--- {from}\n+++ b/{path}\n{at}\n{lines}")),
+            state: ToolState::Done,
+            parent: None,
+        };
+        let kind = ItemKind::Tool(tool);
+        items.push(Item { id: ItemId::new(), thread, turn: turn.id, started: None, ended: None, kind });
+    }
+    items.push(answer);
+    app.chat.show(thread, Conversation { seq: 3, turns: vec![turn], items });
 }
 
 /// What the agent of the last turn says it brought along.

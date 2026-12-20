@@ -19,6 +19,8 @@ pub(crate) enum Row {
     Working(TurnId),
     /// A turn that did not simply finish.
     Ended(TurnId),
+    /// The files it changed.
+    Changed(TurnId),
 }
 
 impl Row {
@@ -31,6 +33,7 @@ impl Row {
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
             Self::Worked(turn) => worked(*turn),
+            Self::Changed(turn) => format!("changes-{turn}"),
         }
     }
 
@@ -40,7 +43,9 @@ impl Row {
             Self::User(id) | Self::Answer(id) | Self::Notice(id) => *id == item,
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
-            Self::OnItsOwn(_) | Self::Worked(_) | Self::Working(_) | Self::Ended(_) => false,
+            Self::OnItsOwn(_) | Self::Worked(_) | Self::Working(_) | Self::Ended(_) | Self::Changed(_) => {
+                false
+            }
         }
     }
 
@@ -48,9 +53,11 @@ impl Row {
         match self {
             Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => of(*id),
             Self::Steps(ids) => of(ids[0]),
-            Self::Working(turn) | Self::Ended(turn) | Self::OnItsOwn(turn) | Self::Worked(turn) => {
-                Some(*turn)
-            }
+            Self::Working(turn)
+            | Self::Ended(turn)
+            | Self::OnItsOwn(turn)
+            | Self::Worked(turn)
+            | Self::Changed(turn) => Some(*turn),
         }
     }
 }
@@ -61,12 +68,14 @@ pub(crate) fn worked(turn: TurnId) -> String {
 }
 
 /// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. The
-/// newest one stays as it is while it has no answer, because then the way is all there is.
+/// newest one stays as it is while it has no answer, because then the way is all there is. What it `changed` comes
+/// last.
 pub(crate) fn fold(
     rows: Vec<Row>,
     turns: &[Turn],
     of: impl Fn(ItemId) -> Option<TurnId>,
     opened: impl Fn(TurnId) -> bool,
+    changed: impl Fn(TurnId) -> bool,
 ) -> Vec<Row> {
     let newest = turns.last().map(|it| it.id);
     let is_over = |turn: TurnId, group: &[Row]| {
@@ -86,6 +95,8 @@ pub(crate) fn fold(
             Some(turn) => fold_turn(group, turn, opened(turn), &mut shown),
             None => shown.extend(group),
         }
+        let ended = |turn: &TurnId| turns.iter().any(|it| it.id == *turn && !it.state.is_active());
+        shown.extend(turn.filter(|it| ended(it) && changed(*it)).map(Row::Changed));
     }
     shown
 }

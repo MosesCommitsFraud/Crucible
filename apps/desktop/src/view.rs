@@ -27,6 +27,7 @@ const CHAT: Access<App> = Access {
     go_back: App::go_back,
     can_branch_off: App::can_branch_off,
     branch_off: App::go_back,
+    show_changes: App::show_changes_of,
     is_kept: App::is_kept,
     keep: App::keep_files,
     picture: |app, path| app.pictures.get(path),

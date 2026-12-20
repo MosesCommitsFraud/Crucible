@@ -1018,7 +1018,7 @@ fn the_palette_opens_threads_and_runs_actions() {
     assert_eq!(window.rt.state.open, Some(wanted));
 
     // Both languages work, whatever the system speaks.
-    for name in ["sidebar", "seitenleiste ein"] {
+    for name in ["hide the list", "liste der threads ein"] {
         let before = window.rt.state.sidebar;
         window.rt.settle_all();
         window.command('k');

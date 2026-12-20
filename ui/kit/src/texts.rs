@@ -260,7 +260,7 @@ texts! {
     own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
-    start: "Aufgabe beschreiben", "Describe the task";
+    start: "Aufgabe beschreiben, / für Befehle", "Describe the task, / for commands";
     question: "Woran arbeiten wir?", "What are we working on?";
 
     without_project: "Ohne Projekt", "No project";
@@ -316,6 +316,7 @@ texts! {
     copy: "Kopieren", "Copy";
 
     message: "Nachricht an den Agenten", "Message to the agent";
+    message_hint: "Frag etwas oder gib eine Aufgabe, / für Befehle", "Ask something or give a task, / for commands";
     send: "Senden", "Send";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";

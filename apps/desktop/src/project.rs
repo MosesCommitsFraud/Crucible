@@ -25,7 +25,7 @@ pub enum Listed {
 }
 
 /// `dock` is where the first message is written.
-pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
+pub fn page(app: &App, look: &Look, dock: El) -> El {
     let project = app.project().and_then(|it| app.state.projects.get(&it));
     let question =
         text(look.texts.question).key("question").font(font::QUESTION).color(look.theme.text).wrap();
@@ -36,17 +36,7 @@ pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
         .child(row().w_full().justify_center().pb(20.0).child(question))
         .children(missing(app, look).map(|it| {
             text(it.to_owned()).key("missing").font(font::UI).color(look.theme.muted).wrap().px(8.0)
-        }))
-        .child(
-            row()
-                .key("where")
-                .w_full()
-                .min_h(size::ROW)
-                .gap(4.0)
-                .center_y()
-                .child(name(app, project, look, layer))
-                .children(place(app, look, layer)),
-        );
+        }));
     let body = col()
         .key("project")
         .w_full()
@@ -94,7 +84,7 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         None => texts.project,
     };
     let trigger = row()
-        .h(size::ROW)
+        .h(size::AROUND)
         .px(8.0)
         .gap(7.0)
         .min_w(0.0)
@@ -103,8 +93,10 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
-        .children(project.map(|it| emblem(app, it, look, 16.0)))
-        .child(text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(theme.text).truncate().shrink());
+        .children(project.map(|it| emblem(app, it, look, 14.0)))
+        .child(
+            text(name.to_owned()).key("name").font(font::SMALL_MEDIUM).color(theme.text).truncate().shrink(),
+        );
     Combobox::new("place", &app.places, &options, |app: &mut App| &mut app.places)
         .label(texts.projects)
         .current(chosen.as_deref())
@@ -121,31 +113,45 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
         .build(&theme.kit, layer)
 }
 
-/// Where a new thread works: the project's own folder as it is, or a worktree for this thread alone. Without Git
-/// there is only the folder.
-fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    app.project()?;
+/// Where a new thread works: the project and whether it gets a worktree for itself alone, and beside that the branch.
+/// Without Git there is only the project's folder.
+pub fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
+    let project = app.project().and_then(|it| app.state.projects.get(&it));
+    let line =
+        row().key("place-of").min_w(0.0).shrink().gap(2.0).center_y().child(name(app, project, look, layer));
+    let (how, branch) = tree(app, look, layer);
+    (Some(line.children(how)), branch)
+}
+
+fn tree(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
     let (theme, texts) = (&look.theme, look.texts);
-    let line = row().key("place").min_w(0.0).shrink().gap(4.0).center_y();
+    if app.project().is_none() {
+        return (None, None);
+    }
     if app.origin.is_some() {
-        let said = text(texts.earlier_files).font(font::UI_MEDIUM).color(theme.text);
+        let said = text(texts.earlier_files).font(font::SMALL_MEDIUM).color(theme.text);
         let not = icon_button(look, &icons::X, texts.current_files)
             .key("no-origin")
+            .size(size::AROUND, size::AROUND)
             .on_press(|app: &mut App| app.origin = None);
-        return Some(line.child(sign(look)).child(said.truncate().shrink()).child(not));
+        let line = row().key("origin").min_w(0.0).shrink().px(8.0).gap(6.0).center_y();
+        return (Some(line.child(sign(look)).child(said.truncate().shrink()).child(not)), None);
     }
     if app.lacks_git() {
         let said = text(texts.without_git).font(font::SMALL).color(theme.muted);
-        return Some(line.child(said.key("without-git").truncate().shrink()));
+        return (Some(said.key("without-git").truncate().shrink()), None);
     }
-    let found = app.repository()?;
+    let Some(found) = app.repository() else { return (None, None) };
     let branch = base(app, look, layer).or_else(|| {
-        let name = text(found.branch.clone()?).key("name").font(font::UI).color(theme.muted);
-        let branch = row().key("branch").h(size::ROW).px(8.0).gap(6.0).center_y().min_w(0.0).shrink();
+        let name = text(found.branch.clone()?).key("name").font(font::SMALL_MEDIUM).color(theme.muted);
+        let branch = row().key("branch").h(size::AROUND).px(8.0).gap(6.0).center_y().min_w(0.0).shrink();
         Some(branch.child(sign(look)).child(name.truncate().shrink()))
     });
-    let said =
-        text(texts.own_worktree).font(font::UI).color(if app.apart { theme.text } else { theme.muted });
+    let said = text(texts.own_worktree).font(font::SMALL_MEDIUM).color(if app.apart {
+        theme.text
+    } else {
+        theme.muted
+    });
     let apart = Checkbox::new(app.apart)
         .label(texts.own_worktree)
         .label_with(|_, _| said)
@@ -156,13 +162,13 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .center_y();
     let apart = row()
         .key("apart")
-        .h(size::ROW)
+        .h(size::AROUND)
         .px(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
         .child(apart);
-    Some(line.children(branch).child(apart))
+    (Some(apart), branch)
 }
 
 fn sign(look: &Look) -> El {
@@ -178,7 +184,7 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let options: Vec<ComboboxOption> =
         found.branches.iter().map(|it| ComboboxOption::new(it.clone(), it.clone())).collect();
     let trigger = row()
-        .h(size::ROW)
+        .h(size::AROUND)
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -186,7 +192,7 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
         .child(sign(look))
-        .child(text(name).font(font::UI).color(theme.text).truncate().shrink());
+        .child(text(name).font(font::SMALL_MEDIUM).color(theme.muted).truncate().shrink());
     let choice = Combobox::new("base", &app.bases, &options, |app: &mut App| &mut app.bases)
         .label(texts.base_branch)
         .current(chosen.map(String::as_str))

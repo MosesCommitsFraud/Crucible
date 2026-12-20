@@ -2560,14 +2560,17 @@ fn a_narrow_chat_drops_words_before_buttons() {
         window.frame();
         let [x, _, send, _] = window.rect("send", |it| it.path.ends_with("/controls/send"));
         assert!(x + send <= width, "{width}: sending has its place");
-        let button = window.rect("mode", |it| it.path.ends_with("/modes-trigger"));
-        assert!(button[0] + button[2] <= x, "{width}: nothing overlaps");
+        let model = window.rect("model", |it| it.path.ends_with("/picker-trigger"));
+        assert!(model[0] + model[2] <= x, "{width}: nothing overlaps");
+        let [from, to] =
+            ["/around/where", "/around/how"].map(|end| window.rect(end, |it| it.path.ends_with(end)));
+        assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
         (has("/header/place"), has("/modes-trigger/#0/word"), has("/picker-trigger/#0/effort"))
     };
-    assert_eq!(shown(1000.0), (true, false, true));
-    assert_eq!(shown(760.0), (true, false, true));
+    assert_eq!(shown(1000.0), (true, true, true));
+    assert_eq!(shown(760.0), (true, true, true));
     assert_eq!(shown(680.0), (true, false, false));
 }
 
@@ -2669,18 +2672,21 @@ fn settings_take_effect_at_once_and_are_kept() {
 }
 
 #[test]
-fn the_composer_is_one_line_until_something_is_written() {
+fn the_composer_keeps_its_height_until_more_is_written() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer/box"));
     let [_, top, _, height] = box_of(&window);
-    assert!((46.0..=52.0).contains(&height), "{height}");
     window.click("/line/text/input");
     for word in ["Und", " weiter"] {
         window.press(Key::Text(word.into()));
         window.settle();
     }
-    // The text stays focused while the rest moves below it.
     assert_eq!(window.rt.state.draft().text, "Und weiter");
+    assert_eq!(box_of(&window)[3], height);
+    window.rt.state.draft_mut().replace_text("one\ntwo\nthree\nfour".to_owned());
+    window.press(Key::Text("!".into()));
+    window.settle();
+    // It grows upwards. The line below it stays.
     let [_, now, _, taller] = box_of(&window);
     assert!(taller > height && now < top && (now + taller - top - height).abs() < 1.0);
 }
@@ -4802,12 +4808,12 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let mut window = Window::new(|app| *app = scene("pull-request"));
     window.frame();
     let pull =
-        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/header/pull"));
-    let label = pull(&window).and_then(|it| it.label).expect("the pull request is beside the title");
+        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/around/how/pull"));
+    let label = pull(&window).and_then(|it| it.label).expect("the pull request is below the composer");
     let said =
         format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
     assert!(label.ends_with(&said), "{label}");
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/header/pull/checks")));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/around/how/pull/checks")));
     // What is said about another thread, and what was said once another one is open, is not shown.
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();

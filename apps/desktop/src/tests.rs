@@ -4402,3 +4402,30 @@ fn projects_the_agents_know_are_added_as_chosen() {
         assert!(!window.rt.state.start.wanted);
     });
 }
+
+#[test]
+fn what_is_pressed_is_large_enough_to_hit() {
+    let mut found = std::collections::BTreeSet::new();
+    for (name, _) in demo::SCENES {
+        let mut window = Window::new(|app| *app = scene(name));
+        for _ in 0..6 {
+            window.frame();
+        }
+        let shown = |it: &&rune::ElementInfo| it.visible[2] > 0.5 && it.visible[3] > 0.5 && !it.disabled;
+        for it in window.rt.elements().iter().filter(shown) {
+            let pressed =
+                matches!(it.role, "button" | "link" | "tab" | "checkbox" | "switch" | "menuitem" | "radio");
+            // A line of code is lower than a target, and what stands in one is as high as the line.
+            let in_code = it.path.contains("/rows/") || it.path.contains("/line/gutter/");
+            // The kit draws the button that closes a dialog, alone in its corner.
+            let of_kit = it.path.ends_with("-dialog/header/close");
+            let [_, _, wide, high] = it.rect;
+            let least = size::TARGET - 0.5;
+            if pressed && !in_code && !of_kit && (wide < least || high < least) {
+                let end: Vec<_> = it.path.rsplit('/').take(2).collect();
+                found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

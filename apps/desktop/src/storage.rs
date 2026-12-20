@@ -440,7 +440,9 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .label(texts.leave_worktrees)
             .hide_label()
             .on_toggle(move |app: &mut App| app.set_terms(Terms { worktrees: !terms.worktrees, ..terms }))
-            .build(&theme.kit);
+            .build(&theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
         let line = settings::line(look, texts.leave_worktrees, Some(texts.leave_detail));
         rows.push(line.key("leave-worktrees").child(switch));
     }
@@ -452,7 +454,9 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             .label(format!("{}: {}", project.name, texts.clean_project))
             .hide_label()
             .on_toggle(move |app: &mut App| app.keep_builds(id, cleans))
-            .build(&theme.kit);
+            .build(&theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
         settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)
     }));
     let mut groups = vec![settings::group(look, "tidying", Some(texts.tidying), rows)];
@@ -484,7 +488,9 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .hide_label()
         .disabled(!free)
         .on_toggle(move |app: &mut App| app.choose_folder(&path))
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .size(size::TARGET, size::TARGET)
+        .center();
     let small = |said: String| text(said).font(font::SMALL).color(theme.muted);
     let share = (folder.bytes as f32 / largest as f32).clamp(0.01, 1.0);
     let part = |share: f32| el().h(4.0).grow(share);
@@ -507,29 +513,34 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
         .key(folder.path.clone())
         .w_full()
         .min_h(56.0)
-        .px(14.0)
+        .pl(10.0)
+        .pr(14.0)
         .py(10.0)
         .gap(12.0)
         .center_y()
-        .child(check.key("choose"))
         .child(
-            col()
-                .key("about")
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    row()
-                        .key("name")
-                        .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .child(text(name).key("title").font(font::UI).color(theme.text).truncate().shrink())
-                        .children(state.map(|it| small(it.into()).key("state"))),
-                )
-                .child(small(folder.path.clone()).key("path").truncate())
-                .children(changed)
-                .children(kept),
+            // The box stays where it was; what takes the pointer has grown around it.
+            row().key("what").grow(1.0).min_w(0.0).gap(8.0).center_y().child(check.key("choose")).child(
+                col()
+                    .key("about")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        row()
+                            .key("name")
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                text(name).key("title").font(font::UI).color(theme.text).truncate().shrink(),
+                            )
+                            .children(state.map(|it| small(it.into()).key("state"))),
+                    )
+                    .child(small(folder.path.clone()).key("path").truncate())
+                    .children(changed)
+                    .children(kept),
+            ),
         )
         .children(deleting.then(|| working(look, theme.muted)))
         .child(bar)

@@ -228,11 +228,11 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
                 text(name)
                     .key("name")
                     .font(font::UI)
-                    .color(if waits { theme.muted } else { theme.text })
+                    .color(if waits { theme.on_pointed } else { theme.text })
                     .truncate(),
             )
             .child(spacer())
-            .child(text(detail).key("detail").font(font::SMALL).color(theme.muted).truncate().shrink())
+            .child(text(detail).key("detail").font(font::SMALL).color(theme.on_pointed).truncate().shrink())
             .on_press(move |app: &mut App, tx: &mut Tx| app.take_offer(offer, tx));
         if index == pointed { line.fill(theme.pointed) } else { line }
     });

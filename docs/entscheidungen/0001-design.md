@@ -172,6 +172,10 @@ Rune's Kit hat darunter noch eine blassere Schrift, in der es die Erklärzeile e
 
 **Mehr Kontrast auf Wunsch des Systems (abgeleitet):** Verlangt das System mehr Kontrast („Kontrast erhöhen“ unter macOS, ein Kontrast-Theme unter Windows, „Hoher Kontrast“ unter GNOME), behält das Theme seine Farben und macht drei Dinge stärker: Nebentext rückt halb zur Textfarbe, Linien rücken ein Drittel dorthin, und die blasseste Schrift wird auf 7:1 gehalten. Das Kit verstärkt seine eigenen Kanten und hält die Farben im Code ebenfalls höher. Die Farben eines Kontrast-Themes von Windows selbst übernimmt Crucible noch nicht.
 
+**Nebentext auf der gezeigten Zeile (abgeleitet):** Die Zeile, auf der Tastatur oder Zeiger stehen, ist in Palette und Befehlsliste deutlich heller als ihr Grund (17 % der Textfarbe im Dunklen). Nebentext hielt darauf nur 4,0:1, ebenso die Schrift auf den Tasten, die denselben Grund haben. Das Theme führt dafür eine eigene Farbe, die auf diesem Grund 4,5:1 hält (7:1, wenn das System mehr Kontrast verlangt). Wo der Nebentext das schon hält, bleibt sie bei ihm.
+
+**Was sich drücken lässt, misst mindestens 24 × 24 Punkt (abgeleitet, WCAG 2.2, 2.5.8):** Das gilt für Knöpfe, Links, Tabs, Kästchen und Schalter. Wo das Zeichen kleiner bleiben soll, wächst nur die Fläche, die den Zeiger nimmt, und das Zeichen bleibt an seinem Platz. Ausgenommen sind zwei Fälle, die die Regel selbst ausnimmt: was in einer Codezeile steht (das Plus am Zeilenrand und „Abschnitt verwerfen“ im Diff sind so hoch wie die Zeile, 20 Punkt), und der Knopf, mit dem das Kit einen Dialog schließt (20 × 20 Punkt, allein in seiner Ecke). Ein Test geht jede Szene durch.
+
 ### Code und Diff
 
 **Frage:** Wie bunt ist Code?

@@ -227,8 +227,15 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     assert!(!tree.exists());
     assert_eq!(git(&root, &["branch", "--list", "work"]).trim(), "work");
 
-    // The next message makes it again.
-    send(&engine, thread.id, "say back").await;
+    // The next message makes it again, which takes Git as long as it takes.
+    let mut live = engine.subscribe(None).await.unwrap().1;
+    let (text, delivery) = ("say back".into(), Delivery::Queue);
+    let message = Command::Send { thread: thread.id, text, attachments: Vec::new(), delivery };
+    engine.run(CommandId::new(), message).await.unwrap();
+    let ended = async {
+        while !matches!(live.live.recv().await.unwrap().1, Event::Turn(turn) if turn.ended.is_some()) {}
+    };
+    tokio::time::timeout(Duration::from_secs(60), ended).await.expect("the turn did not end");
     assert!(tree.join(".gitignore").exists());
     engine.shut_down().await;
     stopped.await.unwrap();

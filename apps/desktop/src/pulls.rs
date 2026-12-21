@@ -187,6 +187,7 @@ impl App {
         self.listed = listed;
         self.look_at_pulls();
         self.look_at_history();
+        self.look_at_names();
     }
 
     /// Asks for the list if it is in sight. What is known of another project is gone then.

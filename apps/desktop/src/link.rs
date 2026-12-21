@@ -12,8 +12,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
     Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
-    Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill,
-    Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -59,6 +59,11 @@ pub enum News {
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
     History(ProjectId, Result<Vec<Logged>, Failure>),
     CommitDiff(ProjectId, String, Result<Changes, Failure>),
+    Names(ProjectId, Result<Vec<Named>, Failure>),
+    /// The files as what was asked for has them, and which commit that is.
+    FilesAt(ProjectId, String, Result<(Option<String>, Files), Failure>),
+    /// For the commit and the path.
+    FileAt(ProjectId, String, String, Result<(Option<Content>, Option<Blob>), Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
@@ -165,6 +170,9 @@ enum Wish {
     PullDiff(ProjectId, u64),
     History(ProjectId),
     CommitDiff(ProjectId, String),
+    Names(ProjectId),
+    FilesAt(ProjectId, String),
+    FileAt(ProjectId, String, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
@@ -259,6 +267,9 @@ impl Wish {
             | Self::PullDiff(it, _)
             | Self::History(it)
             | Self::CommitDiff(it, _)
+            | Self::Names(it)
+            | Self::FilesAt(it, _)
+            | Self::FileAt(it, ..)
             | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
@@ -512,6 +523,21 @@ impl Link {
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDiff(project, number));
+    }
+
+    /// Answered with [`News::Names`].
+    pub fn names(&self, project: ProjectId) {
+        self.wish(Wish::Names(project));
+    }
+
+    /// Answered with [`News::FilesAt`].
+    pub fn files_at(&self, project: ProjectId, at: String) {
+        self.wish(Wish::FilesAt(project, at));
+    }
+
+    /// Answered with [`News::FileAt`].
+    pub fn file_at(&self, project: ProjectId, commit: String, path: String) {
+        self.wish(Wish::FileAt(project, commit, path));
     }
 
     /// Answered with [`News::CheckLog`].
@@ -869,6 +895,40 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, found));
+                    });
+                }
+                Some(Wish::Names(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Names { project }).await {
+                            Ok(Reply::Names { names }) => Ok(names),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Names(project, found));
+                    });
+                }
+                Some(Wish::FilesAt(project, at)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::FilesAt { project, at: at.clone() }).await {
+                            Ok(Reply::FilesAt { commit, files }) => Ok((commit, files)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::FilesAt(project, at, found));
+                    });
+                }
+                Some(Wish::FileAt(project, commit, path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::FileAt { project, commit: commit.clone(), path: path.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::FileAt { content, data }) => Ok((content, data)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::FileAt(project, commit, path, found));
                     });
                 }
                 Some(Wish::CheckLog(project, url)) => {

@@ -4043,6 +4043,43 @@ fn the_actions_of_a_project_are_kept_and_started() {
 }
 
 #[test]
+fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(root.join("notes.md"), "# Old notes\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+        git(root, &["tag", "v1"]);
+        std::fs::write(root.join("notes.md"), "# New notes\n").unwrap();
+        git(root, &["commit", "--quiet", "--all", "--message", "second"]);
+        let mut window = Window::in_project(profile, root);
+        window.click("/names-tab");
+        window.until(|app| app.stand.names.is_some());
+        window.settle();
+        window.click("/Tag-v1");
+        window.until(|app| app.stand.commit.is_some());
+        window.settle();
+        window.click("/notes.md");
+        window.until(|app| app.stand.files.opened().is_some() && window_text_known(app));
+        window.settle();
+        assert!(window.shows("# Old notes") && !window.shows("New notes"));
+        // As it reads, and only to be read.
+        window.click("/file-bar/rendered");
+        window.settle();
+        assert!(window.shows("Old notes") && !window.shows("# Old notes"));
+        window.click("/stand-page/head/back");
+        window.settle();
+        assert!(window.shows("v1") && window.rt.state.stand.viewing.is_none());
+    });
+}
+
+fn window_text_known(app: &App) -> bool {
+    app.stand.files.opened_text().is_some()
+}
+
+#[test]
 fn new_worktrees_are_set_up_only_as_agreed() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

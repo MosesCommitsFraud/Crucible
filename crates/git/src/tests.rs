@@ -386,7 +386,7 @@ async fn the_files_of_any_branch_tag_or_commit_can_be_read() {
     assert_eq!(crate::resolve(root, "side").await.unwrap(), Some(old.clone()));
     let new = crate::resolve(root, "main").await.unwrap().unwrap();
     assert_eq!(crate::files_at(root, &old, 10).await.unwrap(), (vec!["docs/read me.md".to_owned()], false));
-    assert_eq!(crate::files_at(root, &new, 1).await.unwrap().1, true);
+    assert!(crate::files_at(root, &new, 1).await.unwrap().1, "there are more");
     assert_eq!(crate::file_at(root, &old, "docs/read me.md").await.unwrap().unwrap(), b"# old\n");
     assert_eq!(crate::file_at(root, &new, "docs/read me.md").await.unwrap().unwrap(), b"# new\n");
     assert_eq!(crate::file_at(root, &old, "later").await.unwrap(), None);

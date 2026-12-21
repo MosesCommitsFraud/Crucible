@@ -1,7 +1,7 @@
 //! The commits of a project, on its page, and what one of them changed.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, icon_button, working};
+use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Changes, Failure, Logged, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -194,7 +194,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .gap(10.0)
         .child(text(commit.title.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
         .child(text(short(&commit.id).to_owned()).key("id").font(font::QUESTION).color(theme.muted));
-    let whole = commit.id.clone();
+    let (whole, id) = (commit.id.clone(), commit.id.clone());
     let copy = icon_button(look, &icons::COPY, texts.copy_id)
         .key("copy")
         .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(whole.clone()));
@@ -219,6 +219,10 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             text(format!("−{removed}")).key("removed").font(font::SMALL_MEDIUM).color(theme.removed)
         }))
         .child(spacer())
+        .child(
+            button(look, texts.stand_files, false, true, move |app: &mut App| app.view_stand(id.clone()))
+                .key("files"),
+        )
         .child(copy);
     let head =
         col().key("head").w_full().gap(10.0).px(24.0).pt(12.0).pb(8.0).child(back).child(title).child(meta);

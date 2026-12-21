@@ -49,6 +49,7 @@ mod shortcuts;
 mod sidebar;
 mod slash;
 mod sorting;
+mod stand;
 mod start;
 mod storage;
 mod tabs;

@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
-use rune_kit::{FileNode, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
+use rune_kit::{FileNode, Markdown, Menu, MenuItem, TextInput, Tree, TreeItem, TreeStyle};
 
 use crate::{Browser, CODE, Change, Other, Quote, Text, contents, find, manage};
 
@@ -39,6 +39,8 @@ pub struct Access<S> {
     pub quote: fn(&mut S, Quote, &mut Tx),
     /// Says in the language of the app why a file cannot be read.
     pub said: fn(&crucible_proto::Failure, &'static crucible_kit::Texts) -> String,
+    /// Whether the files may be changed. Without, they can only be read, and only their names are searched.
+    pub writable: bool,
 }
 
 impl<S> Clone for Access<S> {
@@ -61,7 +63,9 @@ pub fn browser<S: 'static>(
 ) -> El {
     let browser = (access.read)(state);
     let both = room >= BOTH_FROM;
-    manage::menu(browser, look, access, layer);
+    if access.writable {
+        manage::menu(browser, look, access, layer);
+    }
     let body = row().key("files").w_full().grow(1.0).min_h(0.0);
     let Some(path) = browser.open.as_deref() else {
         return body.child(tree(state, look, access).w_full());
@@ -77,6 +81,7 @@ pub fn browser<S: 'static>(
         .children(find::bar(browser, look, access))
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
         .child(match (page, &browser.other) {
+            (Some(page), _) if browser.rendered && is_markdown(path) => rendered(path, page, look),
             (Some(page), _) => code(path, page, browser.marks(look), browser.leaving, look, access),
             (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
                 .unwrap_or_else(|| placeholder(look, look.texts.file_binary)),
@@ -114,7 +119,7 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         .center_y()
         .child(icon(&icons::SEARCH, size::ICON).color(theme.muted).a11y_hidden())
         .child(search.grow(1.0).min_w(0.0))
-        .child(contents::switch(inside, look, access));
+        .children(access.writable.then(|| contents::switch(inside, look, access)));
     let body = match &browser.files {
         _ if inside => contents::found(browser, look, access),
         None => placeholder(look, texts.files_loading),
@@ -142,20 +147,23 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
             })
             .style(style)
             .open_on_click(true)
-            .on_open(move |state: &mut S, path, tx| (access.open)(state, path, None, tx))
-            .on_menu(move |state: &mut S, path, at, _| {
-                write(state).managing.0 = Some((Some(path.to_owned()), at))
-            })
-            .on_background_menu(move |state: &mut S, at, _| write(state).managing.0 = Some((None, at)))
-            .on_rename(move |state: &mut S, path, name, _| {
-                if let Some(change) = write(state).named_as(path, name) {
-                    (access.change)(state, change);
-                }
-            })
-            .on_rename_cancel(move |state: &mut S, _, _| write(state).plant())
-            .build(state, &theme.kit)
-            .grow(1.0)
-            .min_h(0.0);
+            .on_open(move |state: &mut S, path, tx| (access.open)(state, path, None, tx));
+            // Only what may be changed has a menu and can be renamed.
+            let tree = if !access.writable {
+                tree
+            } else {
+                tree.on_menu(move |state: &mut S, path, at, _| {
+                    write(state).managing.0 = Some((Some(path.to_owned()), at))
+                })
+                .on_background_menu(move |state: &mut S, at, _| write(state).managing.0 = Some((None, at)))
+                .on_rename(move |state: &mut S, path, name, _| {
+                    if let Some(change) = write(state).named_as(path, name) {
+                        (access.change)(state, change);
+                    }
+                })
+                .on_rename_cancel(move |state: &mut S, _, _| write(state).plant())
+            };
+            let tree = tree.build(state, &theme.kit).grow(1.0).min_h(0.0);
             let more = files.cut.then(|| more(look, texts.files_cut));
             col()
                 .key("list")
@@ -190,7 +198,13 @@ fn bar<S: 'static>(
         let ready = it.saved.is_some() && it.saving.is_none();
         button(look, texts.save, true, ready, move |state: &mut S| (access.save)(state)).key("save")
     });
-    let quote = browser.quote().map(|quote| {
+    let markdown = is_markdown(path).then(|| {
+        let rendered = browser.rendered;
+        let button = icon_button(look, &icons::EYE, texts.file_rendered).key("rendered").checked(rendered);
+        let button = if rendered { button.fill(theme.raised) } else { button };
+        button.on_press(move |state: &mut S| (access.write)(state).rendered = !rendered)
+    });
+    let quote = browser.quote().filter(|_| access.writable).map(|quote| {
         button(look, texts.to_the_agent, false, true, move |state: &mut S, tx: &mut Tx| {
             (access.quote)(state, quote.clone(), tx);
         })
@@ -237,6 +251,7 @@ fn bar<S: 'static>(
                 .color(theme.muted)
                 .live_region(rune::LiveRegion::Polite)
         }))
+        .children(markdown)
         .children(quote)
         .children(save)
         .children(menu)
@@ -318,6 +333,7 @@ fn code<S: 'static>(
         .syntax_theme(theme.syntax)
         .style(theme.code_font)
         .reveal_caret_on_focus(true)
+        .read_only(!access.writable)
         .text_highlights(marks)
         .on_change(move |state: &mut S, _| write(state).look())
         .on_edit_opt(move |state: &mut S| {
@@ -332,6 +348,29 @@ fn code<S: 'static>(
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(editor)
+}
+
+fn is_markdown(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    name.ends_with(".md") || name.ends_with(".markdown")
+}
+
+/// Markdown as it reads. Links lead nowhere, since they may point anywhere.
+fn rendered(path: &str, page: &Text, look: &Look) -> El {
+    let said = Markdown::new(page.edit.text.as_str())
+        .key("markdown")
+        .selectable(true)
+        .scroll_wide(true)
+        .style(look.theme.markdown().body_font(font::UI))
+        .build(&look.theme.kit);
+    let said = col().key("said").w_full().max_w(look.chat).px(24.0).py(16.0).child(said);
+    col()
+        .key(format!("rendered-{path}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(row().key("middle").w_full().justify_center().child(said))
 }
 
 /// Says below a list that it is not complete.

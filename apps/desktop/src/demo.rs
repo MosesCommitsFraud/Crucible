@@ -1016,6 +1016,14 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, None);
     }),
+    ("names", |app| {
+        overview(app);
+        stand(app, false);
+    }),
+    ("stand-files", |app| {
+        overview(app);
+        stand(app, true);
+    }),
     ("pulls-detail", |app| {
         overview(app);
         pulls(app, Some(42));
@@ -1426,6 +1434,36 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, Ok(commits));
+}
+
+fn stand(app: &mut App, open: bool) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Names;
+    app.look_at_names();
+    let named = |name: &str, kind| crucible_proto::Named { name: name.into(), kind };
+    let names = vec![
+        named("main", NameKind::Branch),
+        named("fix/logger-flush", NameKind::Branch),
+        named("ui/sidebar", NameKind::Branch),
+        named("origin/main", NameKind::Remote),
+        named("v0.4.0", NameKind::Tag),
+        named("v0.3.2", NameKind::Tag),
+    ];
+    app.names_known(project, Ok(names));
+    if !open {
+        return;
+    }
+    app.view_stand("v0.4.0".into());
+    let paths = ["README.md", "Cargo.toml", "src/main.rs", "src/log/writer.rs", "docs/start.md"];
+    let files = Files { paths: paths.map(str::to_owned).to_vec(), cut: false };
+    let commit = format!("{:08x}{}", 0x7c41_e9a2_u64, "0".repeat(32));
+    app.stand_known(project, "v0.4.0", Ok((Some(commit.clone()), files)));
+    app.open_stand_file("README.md", None, &mut Tx::default());
+    let text = "# Crucible\n\nA place to work with **agents** on your projects.\n\n## Start\n\n- Add a project\n- Write what should happen\n- Look at the changes\n";
+    let content = Content::Text { text: text.into(), version: commit.clone() };
+    app.stand_file_known(project, &commit, "README.md", Ok((Some(content), None)));
+    app.stand.files.rendered = true;
 }
 
 fn pulls(app: &mut App, open: Option<u64>) {

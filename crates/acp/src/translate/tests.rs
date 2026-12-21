@@ -484,7 +484,7 @@ fn a_form_is_asked_as_questions() {
     assert_eq!(parsed(&agent.interrupt()[1])["result"]["action"], "cancel");
     let page =
         json!({ "id": 8, "method": "elicitation/create", "params": { "mode": "url", "url": "https://a.b" } });
-    assert_eq!(parsed(&read(&mut agent, page).replies[0])["result"]["action"], "decline");
+    assert_eq!(parsed(&read(&mut agent, page).replies[0])["result"]["action"], "cancel");
 }
 
 #[test]

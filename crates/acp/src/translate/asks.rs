@@ -1,13 +1,13 @@
 //! What the agent asks, and how the answers go back.
 
 use crucible_agent::ProviderEvent;
+use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::Step;
 use crucible_proto::{Answer, Choice, Question, RequestId, RequestKind};
 use serde_json::{Value, json};
 
 use super::{Translator, line};
 use crate::agent::Reply;
-use crate::form::{self, Field};
 use crate::rights::{self, Touched};
 use crate::tools::text;
 
@@ -25,7 +25,7 @@ enum Wants {
     },
     /// What the options are called, and their ids.
     Option(Vec<(String, Value)>),
-    Form(Vec<Field>),
+    Elicited(Elicited),
     /// What it asked in a way of its own.
     Own(Value, Reply),
 }
@@ -55,11 +55,7 @@ impl Ask {
                 selected(option.map_or(&Value::Null, |(_, id)| id))
             }
             (Wants::Option(_), _) => selected(&Value::Null),
-            (Wants::Form(fields), Answer::Choices { choices }) => match form::reply(fields, choices) {
-                Some(content) => json!({ "action": "accept", "content": content }),
-                None => json!({ "action": "cancel" }),
-            },
-            (Wants::Form(_), _) => json!({ "action": "decline" }),
+            (Wants::Elicited(asked), answer) => asked.reply(answer),
             (Wants::Own(params, reply), answer) => reply(params, Some(answer)),
         })
     }
@@ -67,7 +63,7 @@ impl Ask {
     /// The turn was stopped.
     pub fn cancel(&self) -> String {
         self.say(&match &self.wants {
-            Wants::Form(_) => json!({ "action": "cancel" }),
+            Wants::Elicited(_) => elicit::unseen(),
             Wants::Own(params, reply) => reply(params, None),
             _ => selected(&Value::Null),
         })
@@ -136,12 +132,12 @@ impl Translator {
     pub(super) fn form(&mut self, request: &Value, params: &Value, step: &mut Step) {
         self.rouse();
         // One outside a turn would never be seen.
-        let form = form::questions(params).filter(|_| params["mode"] != "url" && !self.idle());
-        let Some((questions, fields)) = form else {
-            return step.replies.push(line(&json!({ "id": request, "result": { "action": "decline" } })));
+        let asked = elicit::request(self.agent.name(), params).filter(|_| !self.idle());
+        let Some((kind, asked)) = asked else {
+            return step.replies.push(line(&json!({ "id": request, "result": elicit::unseen() })));
         };
         self.work(step);
-        self.opens(request, RequestKind::Question { questions }, Wants::Form(fields), step);
+        self.opens(request, kind, Wants::Elicited(asked), step);
     }
 
     pub(super) fn own_request(&mut self, method: &str, request: &Value, params: &Value, step: &mut Step) {

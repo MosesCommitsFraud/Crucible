@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, Extra, ItemId, ItemKind, Limit, Question, RequestId, RequestKind,
+    Answer, COMPACT, Choice, Context, Extra, ItemId, ItemKind, Limit, Mode, Question, RequestId, RequestKind,
     Server, Time, ToolClass, Usage,
 };
 use serde_json::{Map, Value, json};
@@ -26,6 +27,7 @@ enum Wants {
     Permissions(Value),
     /// The ids of the questions.
     Answers(Vec<String>),
+    Elicited(Elicited),
 }
 
 pub struct Translator {
@@ -372,9 +374,18 @@ impl Translator {
                 let ids = asked().map(|it| text(&it["id"]).to_owned()).collect();
                 (RequestKind::Question { questions: asked().map(question).collect() }, Wants::Answers(ids))
             }
+            // Also how Codex asks whether a tool of a server may run. Outside a turn nobody would see it.
             "mcpServer/elicitation/request" => {
-                step.replies.push(protocol::reply(request, &json!({ "action": "decline" })));
-                return;
+                let asked = elicit::request(app(params), params).filter(|_| self.open);
+                let Some((kind, asked)) = asked else {
+                    step.replies.push(protocol::reply(request, &elicit::unseen()));
+                    return;
+                };
+                if self.spec.mode == Mode::Full && asked.is_permission() {
+                    step.replies.push(protocol::reply(request, &asked.reply(&Answer::Allow)));
+                    return;
+                }
+                (kind, Wants::Elicited(asked))
             }
             _ => {
                 step.replies.push(protocol::unsupported(request, method));
@@ -452,6 +463,9 @@ impl Dialect for Translator {
                 json!({ "answers": answers })
             }
             (Wants::Answers(_), _) => json!({ "answers": {} }),
+            // Codex remembers a no, which a stop is not.
+            (Wants::Elicited(_), _) if self.interrupted => elicit::unseen(),
+            (Wants::Elicited(asked), answer) => asked.reply(answer),
         };
         let mut lines = vec![protocol::reply(&ask.request, &result)];
         // Codex has no place for a reason in its answer.
@@ -489,6 +503,14 @@ impl Dialect for Translator {
         }
         step
     }
+}
+
+/// Who asks: the app that is behind a server of Codex's own, else the server.
+fn app(params: &Value) -> &str {
+    let meta = &params["_meta"];
+    let names =
+        [&meta["app_name"], &meta["tool_params"]["app_name"], &meta["connector_name"], &params["serverName"]];
+    names.into_iter().map(text).find(|it| !it.is_empty()).unwrap_or("MCP")
 }
 
 fn question(it: &Value) -> Question {

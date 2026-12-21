@@ -215,6 +215,46 @@ fn a_withdrawn_request_closes_and_an_unknown_one_gets_an_error() {
 }
 
 #[test]
+fn an_mcp_server_asks_through_claude() {
+    let ask = |more: Value| {
+        let mut request =
+            json!({ "subtype": "elicitation", "mcp_server_name": "deploy", "message": "Where to?" });
+        request.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({ "type": "control_request", "request_id": "r1", "request": request })
+    };
+    let said = |line: &str| serde_json::from_str::<Value>(line).unwrap()["response"]["response"].clone();
+    let place = json!({ "type": "string", "enum": ["test", "live"] });
+    let form = json!({ "type": "object", "properties": { "place": place }, "required": ["place"] });
+    let form = ask(json!({ "mode": "form", "requested_schema": form }));
+
+    let mut run = Run::new();
+    let step = run.read(form.clone());
+    assert!(matches!(
+        &step.events[..],
+        [ProviderEvent::RequestOpened { kind: RequestKind::Question { questions }, .. }]
+            if questions[0].options.len() == 2
+    ));
+    let answer = Answer::Choices { choices: vec![vec!["test".into()]] };
+    let answer = said(&run.0.answer("r1", &answer).unwrap());
+    assert_eq!(answer, json!({ "action": "accept", "content": { "place": "test" } }));
+
+    let step = run.read(ask(json!({ "display_name": "Deploy" })));
+    assert!(matches!(
+        &step.events[..],
+        [ProviderEvent::RequestOpened { kind: RequestKind::Permission { tool, .. }, .. }] if tool == "Deploy"
+    ));
+    run.0.interrupt("i");
+    let refused = run.0.answer("r1", &Answer::Deny { reason: "Stopped".into() }).unwrap();
+    assert_eq!(said(&refused), json!({ "action": "cancel" }));
+
+    // Nobody could open the page or see a question between turns.
+    let step = Run::new().read(ask(json!({ "mode": "url", "url": "https://a.b" })));
+    assert!(step.events.is_empty() && said(&step.replies[0])["action"] == "cancel");
+    let step = Translator::default().read(&form.to_string());
+    assert!(step.events.is_empty() && said(&step.replies[0])["action"] == "cancel");
+}
+
+#[test]
 fn a_turn_ends_as_finished_failed_or_stopped() {
     let mut run = Run::new();
     let usage = json!({ "input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 11 });

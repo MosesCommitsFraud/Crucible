@@ -146,7 +146,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     row()
         .key("tabs")
         .w_full()
-        .h(size::HEADER)
+        .h(look.bar)
         .px(8.0)
         .gap(4.0)
         .center_y()

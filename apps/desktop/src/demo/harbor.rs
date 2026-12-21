@@ -553,6 +553,36 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     );
     let overview = Overview { projects, threads, turns, requests, terms: Terms::default() };
     app.hear(News::from(Update::Snapshot { seq: 0, overview }));
+    // Drawn without the buttons of a window, as the pictures are.
+    app.buttons = Some(0.0);
+    let known = [
+        ("Export notes as CSV", 38, PullState::Open),
+        ("Dark mode for the notes editor", 42, PullState::Draft),
+        ("Fix the flaky checkout test", 41, PullState::Open),
+        ("Upgrade to Node 24", 17, PullState::Open),
+    ];
+    for (title, number, state) in known {
+        let thread = app.state.threads.values().find(|it| it.title == title).expect("it is listed").id;
+        let url = format!("https://example.org/pull/{number}");
+        let pull = Pull {
+            number,
+            title: title.into(),
+            url,
+            state,
+            checks: Checks::default(),
+            ended: None,
+            base: "main".into(),
+            head: String::new(),
+            conflicts: false,
+            branch: String::new(),
+            author: String::new(),
+            updated: 0,
+            added: 0,
+            removed: 0,
+            review: None,
+        };
+        app.list.pulls.insert(thread, pull);
+    }
     held
 }
 

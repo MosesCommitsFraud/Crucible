@@ -23,7 +23,6 @@ mod files;
 #[cfg(debug_assertions)]
 mod gallery;
 mod handing;
-mod hints;
 mod history;
 mod inbox;
 mod info;
@@ -76,6 +75,7 @@ mod used_up;
 mod view;
 mod vms;
 mod watch;
+mod way;
 mod worktree;
 
 use crucible_client::{Profile, launch};
@@ -122,7 +122,7 @@ fn window() -> Window<App> {
     });
     let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
     // Every system draws its own buttons into it: macOS at the left, Windows and Linux at the right.
-    window.transparent(true).titlebar(Titlebar::new(size::HEADER).traffic_lights(18.0, 24.0))
+    window.titlebar(Titlebar::new(size::BAR).traffic_lights(16.0, 19.0))
 }
 
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {

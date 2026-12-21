@@ -143,7 +143,7 @@ impl App {
     pub fn name_of(&self, home: &Home) -> String {
         match home {
             Some(address) => address.to_string(),
-            None => here(),
+            None => self.here.clone(),
         }
     }
 
@@ -263,7 +263,7 @@ impl App {
 }
 
 /// The name of this computer, as the system says it.
-fn here() -> String {
+pub fn here() -> String {
     let named = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME"));
     let named = named.ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok());
     named.map(|it| it.trim().to_owned()).filter(|it| !it.is_empty()).unwrap_or_else(|| "localhost".into())

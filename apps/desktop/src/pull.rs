@@ -19,6 +19,12 @@ impl App {
     }
 
     pub fn pulled(&mut self, thread: ThreadId, pull: Option<Pull>, missing: bool) {
+        match &pull {
+            Some(pull) => _ = self.list.pulls.insert(thread, pull.clone()),
+            // What was not found because nobody could ask says nothing.
+            None if missing => _ = self.list.pulls.remove(&thread),
+            None => {}
+        }
         if self.open == Some(thread) {
             self.pull = pull.map(|it| (thread, it));
             self.no_pull = missing.then_some(thread);
@@ -78,11 +84,18 @@ impl App {
 /// Its picture and colour, how its checks went, and all of that in words.
 pub fn signs(pull: &Pull, look: &Look) -> (&'static Icon, Color, Option<El>, String) {
     let (theme, texts) = (&look.theme, look.texts);
+    let tone = |(dark, alpha): (u32, f32), light: u32| {
+        if theme.dark { Color::srgb(dark).alpha(alpha) } else { Color::srgb(light) }
+    };
     let (glyph, color, state) = match pull.state {
-        PullState::Open => (&icons::GIT_PULL_REQUEST, theme.added, texts.pull_open),
-        PullState::Draft => (&icons::GIT_PULL_REQUEST_DRAFT, theme.muted, texts.pull_draft),
-        PullState::Merged => (&icons::GIT_MERGE, theme.accent, texts.pull_merged),
-        PullState::Closed => (&icons::GIT_PULL_REQUEST_CLOSED, theme.removed, texts.pull_closed),
+        PullState::Open => (&icons::GIT_PULL_REQUEST_ARROW, tone((0x5ee9b5, 0.9), 0x009966), texts.pull_open),
+        PullState::Draft => {
+            (&icons::GIT_PULL_REQUEST_DRAFT, tone((0x9f9fa9, 0.8), 0x71717b), texts.pull_draft)
+        }
+        PullState::Merged => (&icons::GIT_MERGE, tone((0xc4b4ff, 0.9), 0x7f22fe), texts.pull_merged),
+        PullState::Closed => {
+            (&icons::GIT_PULL_REQUEST_CLOSED, tone((0xffa2a2, 0.9), 0xe7000b), texts.pull_closed)
+        }
     };
     let checks = pull.checks;
     // The worst says the most, and the label says all of them.

@@ -1,0 +1,338 @@
+//! The row above the list: what searches it, what limits it to some projects, and what starts a thread.
+
+use crucible_kit::Look;
+use crucible_proto::ProjectId;
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{Placement, Popover, TextInput};
+
+use super::{button, pressed, quiet};
+use crate::app::App;
+use crate::emblem::emblem;
+use crate::overview::{self, Only};
+
+pub const SEARCH: &str = "sidebar-search";
+const FIELD: &str = "scope-search";
+const SIDE: f32 = 28.0;
+const WIDTH: f32 = 288.0;
+
+/// The menu that limits the list to projects, while it is open.
+#[derive(Default)]
+pub struct Scope {
+    pub search: TextEdit,
+    /// Where the arrows are, and for which words.
+    line: usize,
+    searched: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    Add,
+    All,
+    Project(ProjectId),
+}
+
+pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let t = &look.theme.t;
+    let mut kit = look.theme.kit.clone();
+    kit.c.text_faint = t.sidebar_muted;
+    let field = TextInput::new(&app.list.search)
+        .plain()
+        .label(look.texts.search_threads)
+        .placeholder(look.texts.search)
+        .text_style(font::UI_MEDIUM)
+        .width(None)
+        .on_edit(|app: &mut App| &mut app.list.search)
+        .on_change(|app: &mut App, _| app.search_said())
+        .build(&kit)
+        .key(SEARCH);
+    let search = row()
+        .key("search")
+        .grow(1.0)
+        .min_w(0.0)
+        .h(32.0)
+        .pl(8.0)
+        .center_y()
+        .child(icon(&icons::SEARCH, size::ICON).color(quiet(look)).a11y_hidden())
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
+    // It is always there, and takes the key only for what is written in it.
+    let search = if app.list.search.text.is_empty() {
+        search
+    } else {
+        search.on_escape(|app: &mut App, _| app.stop_search())
+    };
+    let any = !app.state.projects.is_empty();
+    let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
+    let new = if any || !app.state.threads.is_empty() {
+        new.on_press(|app: &mut App, tx: &mut Tx| {
+            app.new_thread(app.place());
+            app.write(tx);
+        })
+    } else {
+        new.disabled(true).opacity(0.64)
+    };
+    row()
+        .key("tools")
+        .w_full()
+        .h(48.0)
+        .px(size::INSET)
+        .center_y()
+        .fill(t.sidebar)
+        .child(search)
+        .children(any.then(|| menu(app, look, layer)))
+        .child(new)
+}
+
+fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let chosen: Vec<_> = app.scoped().filter_map(|it| app.state.projects.get(&it)).collect();
+    let label = if chosen.is_empty() {
+        texts.projects.to_owned()
+    } else {
+        let names: Vec<_> = chosen.iter().map(|it| it.name.as_str()).collect();
+        format!("{}: {}", texts.projects, names.join(", "))
+    };
+    let trigger = button(&icons::LIST_FILTER, &label, look, SIDE, size::ICON).key("scope");
+    let trigger = match chosen.as_slice() {
+        [] => trigger,
+        [one] => face(look, &label).child(emblem(app, one, look, size::ICON)),
+        [one, two, ..] => {
+            let second = row().radius(size::SMALL_RADIUS).fill(look.theme.t.sidebar).ml(-4.0);
+            let second = second.child(emblem(app, two, look, 14.0));
+            face(look, &label).child(emblem(app, one, look, 14.0)).child(second)
+        }
+    };
+    let open = app.list.scope.is_some();
+    let trigger = if open { trigger.fill(look.theme.t.row_hover) } else { trigger };
+    let trigger = trigger.expanded(open).on_press(|app: &mut App, tx: &mut Tx| app.toggle_scope(tx));
+    let mut popover = Popover::new("scope")
+        .trigger(trigger)
+        .label(texts.projects)
+        .open(open)
+        .placement(Placement::BottomStart)
+        .boundary(crate::view::BELOW_BAR)
+        .padding(0.0)
+        .width(WIDTH)
+        .on_key(App::scope_key)
+        .on_close(|app: &mut App| app.list.scope = None);
+    if let Some(scope) = &app.list.scope {
+        popover = popover.child(body(app, scope, look));
+    }
+    popover.build(&look.theme.kit, layer)
+}
+
+/// The button with the signs of what the list is limited to.
+fn face(look: &Look, label: &str) -> El {
+    row()
+        .key("scope")
+        .size(SIDE, SIDE)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .hover(look.theme.t.row_hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+}
+
+fn body(app: &App, scope: &Scope, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let field = TextInput::new(&scope.search)
+        .plain()
+        .label(texts.search_projects)
+        .placeholder(texts.search_projects)
+        .text_style(font::UI)
+        .height(26.0)
+        .width(None)
+        .on_edit(|app: &mut App| match &mut app.list.scope {
+            Some(scope) => &mut scope.search,
+            None => &mut app.list.search,
+        })
+        .on_key_preview(App::scope_key)
+        .build(&look.theme.kit)
+        .key(FIELD);
+    let search = row()
+        .key("search")
+        .w_full()
+        .h(26.0)
+        .center_y()
+        .child(icon(&icons::SEARCH, size::ICON).color(t.muted_foreground.alpha(0.55)).a11y_hidden())
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
+    let line = el().key("line").w_full().h(1.0).fill(t.primary);
+    let entries = app.scope_entries(scope);
+    let at = scope.at();
+    let none = entries.is_empty().then(|| {
+        let said = text(texts.nothing_found).font(font::UI).color(t.muted_foreground);
+        row().key("nothing").w_full().h(32.0).center().child(said)
+    });
+    let rows = entries.iter().enumerate().map(|(i, it)| entry(app, *it, i, i == at, look));
+    col()
+        .key("body")
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .child(col().key("head").w_full().px(13.0).pt(10.0).gap(6.0).child(search).child(line))
+        .child(
+            col()
+                .key("list")
+                .w_full()
+                .max_h(368.0)
+                .min_h(0.0)
+                .shrink()
+                .padding(5.0)
+                .scroll(ScrollSpec::default())
+                .role("listbox")
+                .label(texts.projects)
+                .children(rows)
+                .children(none),
+        )
+}
+
+fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let sign = |glyph| icon(glyph, size::ICON).color(t.muted_foreground).a11y_hidden();
+    let project = match entry {
+        Entry::Project(id) => app.state.projects.get(&id),
+        _ => None,
+    };
+    let (sign, name, chosen) = match (entry, project) {
+        (Entry::Add, _) => (sign(&icons::FOLDER_PLUS), texts.add_project, false),
+        (_, Some(it)) => (emblem(app, it, look, size::ICON), &*it.name, app.scoped().any(|id| id == it.id)),
+        _ => (sign(&icons::FOLDER), texts.all_projects, app.scoped().next().is_none()),
+    };
+    let badge = chosen.then(|| {
+        let check = icon(&icons::CHECK, 8.0).color(t.primary_foreground);
+        row()
+            .key("chosen")
+            .absolute(6.0, 6.0)
+            .size(16.0, 16.0)
+            .center()
+            .radius(8.0)
+            .fill(t.popover)
+            .child(row().size(12.0, 12.0).center().radius(6.0).fill(t.primary).child(check))
+            .a11y_hidden()
+    });
+    let row = row()
+        .key(line_key(at))
+        .w_full()
+        .h(32.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::SMALL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .role("option")
+        .label(name)
+        .a11y_selected(chosen)
+        .child(row().key("sign").size(size::ICON, size::ICON).child(sign).children(badge))
+        .child(text(name.to_owned()).font(font::UI).color(t.foreground).truncate().shrink())
+        .on_hover_change(move |app: &mut App, inside, _| {
+            if inside {
+                app.point_in_scope(at);
+            }
+        })
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            let (at, more) = (pressed(tx), tx.mods().shift);
+            app.take_scope(entry, more, at);
+        });
+    if pointed { row.fill(t.foreground.alpha(0.09)) } else { row }
+}
+
+fn line_key(line: usize) -> String {
+    format!("scope-{line}")
+}
+
+impl Scope {
+    /// Other words start at the first entry again.
+    fn at(&self) -> usize {
+        if self.searched == self.search.text { self.line } else { 0 }
+    }
+}
+
+impl App {
+    pub fn limit(&mut self, only: Only) {
+        self.list.only = only;
+        self.search_said();
+    }
+
+    pub fn limit_to(&mut self, projects: Vec<ProjectId>) {
+        self.limit(Only { projects, ..self.list.only.clone() });
+    }
+
+    /// The projects the list is limited to, or none if it shows all of them.
+    pub fn scoped(&self) -> impl Iterator<Item = ProjectId> {
+        self.list.only.projects.iter().copied().filter(|it| self.state.projects.contains_key(it))
+    }
+
+    pub fn toggle_scope(&mut self, tx: &mut Tx) {
+        if self.list.scope.take().is_some() {
+            return;
+        }
+        let mut scope = Scope::default();
+        let first = self.scoped().next().map_or(Entry::All, Entry::Project);
+        scope.line = self.scope_entries(&scope).iter().position(|it| *it == first).unwrap_or(0);
+        self.list.scope = Some(scope);
+        tx.focus_when_shown(FIELD, false);
+    }
+
+    fn scope_entries(&self, scope: &Scope) -> Vec<Entry> {
+        let words = scope.search.text.trim().to_lowercase();
+        let projects = overview::projects(self).into_iter();
+        let projects = projects.filter(|it| it.name.to_lowercase().contains(&words));
+        let fixed = words.is_empty().then_some([Entry::Add, Entry::All]);
+        fixed.into_iter().flatten().chain(projects.map(|it| Entry::Project(it.id))).collect()
+    }
+
+    fn point_in_scope(&mut self, line: usize) {
+        if let Some(scope) = &mut self.list.scope {
+            scope.line = line;
+            scope.searched = scope.search.text.clone();
+        }
+    }
+
+    fn scope_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(scope) = &self.list.scope else { return false };
+        let (at, entries) = (scope.at(), self.scope_entries(scope));
+        match key.key {
+            Key::Escape => self.list.scope = None,
+            Key::Up | Key::Down => {
+                let last = entries.len().saturating_sub(1);
+                let line = if key.key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(last) };
+                self.point_in_scope(line);
+                tx.scroll_into_view(line_key(line));
+            }
+            Key::Enter => {
+                if let Some(entry) = entries.get(at) {
+                    let place = PointerPress { x: size::SIDEBAR, y: size::BAR };
+                    self.take_scope(*entry, key.mods.shift, place);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `more` adds a project to those that are chosen, or takes it away, and leaves the menu open.
+    fn take_scope(&mut self, entry: Entry, more: bool, at: PointerPress) {
+        match entry {
+            Entry::Add => self.list.adding = Some(at),
+            Entry::All => self.limit_to(Vec::new()),
+            Entry::Project(project) if more => {
+                let mut projects: Vec<_> = self.scoped().collect();
+                match projects.iter().position(|it| *it == project) {
+                    Some(at) => _ = projects.remove(at),
+                    None => projects.push(project),
+                }
+                return self.limit_to(projects);
+            }
+            Entry::Project(project) => self.limit_to(vec![project]),
+        }
+        self.list.scope = None;
+    }
+
+    fn stop_search(&mut self) {
+        self.list.search = TextEdit::new("");
+        self.search_said();
+    }
+}

@@ -1,8 +1,8 @@
 //! Projects and threads are put in order by dragging them in the sidebar.
 //!
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
-//! dragging it out of them lets go of it. Dragging one above all of them pins it too: onto the heading of its
-//! project, or onto the line above the threads where only one project is shown.
+//! dragging it onto another thread or the heading of its project lets go of it. Where nothing is pinned yet, a
+//! line above all projects takes the first one.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
@@ -15,8 +15,10 @@ use crate::overview::{self, Shelf, shelf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Project(ProjectId),
-    /// Above all threads of it.
+    /// The heading of its folder.
     Top(ProjectId),
+    /// Above everything, while nothing is pinned.
+    Pins,
     Thread(ThreadId),
 }
 
@@ -42,12 +44,13 @@ impl App {
         let pinned = |it: &&Thread| it.pinned;
         match (moved, target) {
             (Row::Project(moved), Row::Project(target)) => moved != target,
+            (Row::Thread(moved), Row::Pins) => thread(moved).is_some_and(|it| !it.pinned),
             (Row::Thread(moved), Row::Top(project)) => {
-                thread(moved).is_some_and(|it| it.project == Some(project))
+                thread(moved).is_some_and(|it| it.pinned && it.project == Some(project))
             }
             (Row::Thread(moved), Row::Thread(target)) if moved != target => {
                 let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
-                moved.project == target.project && [moved, target].iter().any(pinned)
+                [moved, target].iter().any(pinned)
             }
             _ => false,
         }
@@ -63,8 +66,10 @@ impl App {
                 self.list.projects = put(&all, moved, Some(target), below);
             }
             (Row::Thread(moved), _) => {
-                let target = if let Row::Thread(it) = target { Some(it) } else { None };
-                let on = target.is_none_or(|it| self.state.threads.get(&it).is_some_and(|it| it.pinned));
+                let (target, on) = match target {
+                    Row::Thread(it) => (Some(it), self.state.threads.get(&it).is_some_and(|it| it.pinned)),
+                    _ => (None, target == Row::Pins),
+                };
                 if on {
                     let all: Vec<_> = overview::pinned(self).iter().map(|it| it.id).collect();
                     self.list.pins = put(&all, moved, target, below);
@@ -84,7 +89,7 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
     let dragged = match row {
         // The heading takes the press, so it is what the whole project is dragged by.
         Row::Top(project) => Row::Project(project),
-        Row::Project(_) => return element,
+        Row::Project(_) | Row::Pins => return element,
         Row::Thread(_) => row,
     };
     element
@@ -95,7 +100,7 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
 
 /// Lets a row take others that are dragged onto it, and shows where one would go.
 pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
-    let below = move |point: PointerEvent| !matches!(row, Row::Top(_)) && point.y > point.h / 2.0;
+    let below = move |point: PointerEvent| !matches!(row, Row::Top(_) | Row::Pins) && point.y > point.h / 2.0;
     let wants = move |app: &App, payload: &DragPayload| {
         payload.downcast_ref::<Row>().is_some_and(|it| app.can_move(*it, row))
     };

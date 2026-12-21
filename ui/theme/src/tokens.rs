@@ -20,6 +20,8 @@ pub struct Tokens {
     pub secondary_foreground: Color,
     pub muted: Color,
     pub muted_foreground: Color,
+    /// What is said about something, below its name.
+    pub secondary_label: Color,
     /// What the pointer is on.
     pub accent: Color,
     /// Behind a message of the user.
@@ -41,6 +43,8 @@ pub struct Tokens {
     pub warning: Color,
     pub warning_foreground: Color,
     pub warning_surface: Color,
+    /// A question for the user, apart from a permission.
+    pub question_foreground: Color,
     pub code: Color,
     pub sidebar: Color,
     pub sidebar_foreground: Color,
@@ -94,6 +98,7 @@ impl Tokens {
             secondary_foreground: if dark { text } else { p.text.under(WHITE, 0.065).color() },
             muted: if dark { white.alpha(0.03) } else { p.card.under(ink, 0.008).color() },
             muted_foreground: p.muted.color(),
+            secondary_label: if dark { p.muted.under(p.card, 0.112).color() } else { p.muted.color() },
             accent: if dark { white.alpha(0.04) } else { p.card.under(ink, 0.032).color() },
             prose: text.alpha(0.9),
             mention: signal(0x0d9ab4, 0x006d80),
@@ -111,6 +116,7 @@ impl Tokens {
             warning,
             warning_foreground: signal(0xffb900, 0xbb4d00),
             warning_surface: warning.alpha(if dark { 0.16 } else { 0.08 }),
+            question_foreground: signal(0xa3b3ff, 0x4f39f6),
             code: p.card.under(popover, 0.9).color(),
             sidebar: p.frame.color(),
             sidebar_foreground: if dark && plain { rgb(0xf1f3f7).color() } else { text },
@@ -159,6 +165,8 @@ mod tests {
             ("card", dark.card, 0x111111),
             ("primary", dark.primary, 0x346bf1),
             ("muted", dark.muted_foreground, 0xa1a1a1),
+            ("second label", dark.secondary_label, 0x8f8f8f),
+            ("question", dark.question_foreground, 0xa3b3ff),
             ("message", dark.message, 0x1e1e1e),
             ("error", dark.destructive_foreground, 0xff6467),
             ("success", dark.success_foreground, 0x00d492),
@@ -177,6 +185,8 @@ mod tests {
             ("primary", light.primary, 0x1b4ed8),
             ("secondary", light.secondary, 0xfafafa),
             ("muted", light.muted_foreground, 0x71717b),
+            ("second label", light.secondary_label, 0x71717b),
+            ("question", light.question_foreground, 0x4f39f6),
             ("accent", light.accent, 0xf4f4f5),
             ("message", light.message, 0xebebed),
             ("border", light.border, 0xe4e4e7),

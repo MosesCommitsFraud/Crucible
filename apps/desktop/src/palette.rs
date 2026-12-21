@@ -9,8 +9,9 @@ use rune_kit::{Dialog, TextInput};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::making::Kind;
-use crate::overview;
+use crate::overview::{self, Grouping, Only};
 use crate::picker::{efforts_of, title};
+use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
 
@@ -79,6 +80,8 @@ enum Entry {
     Pull(u64),
     /// One of the project's, by its place.
     Project(usize),
+    /// Limits the list to one of the accounts, by its place.
+    Agent(usize),
     Action(Action),
 }
 
@@ -88,7 +91,7 @@ impl Entry {
             Self::Thread(_) => Tab::Threads,
             Self::Place(_) => Tab::Projects,
             Self::Pull(_) => Tab::Pulls,
-            Self::Project(_) | Self::Action(_) => Tab::Actions,
+            Self::Project(_) | Self::Agent(_) | Self::Action(_) => Tab::Actions,
         }
     }
 }
@@ -122,6 +125,14 @@ enum Action {
     RemoveWorktree,
     OpenPull,
     Pulls,
+    Issues,
+    Inbox,
+    Usage,
+    Environments,
+    Back,
+    Forward,
+    Group,
+    AllAgents,
 }
 
 impl App {
@@ -183,6 +194,11 @@ impl App {
                 self.view_pull(number);
             }
             (Entry::Project(index), _) => self.run_action(index, tx),
+            (Entry::Agent(at), _) => {
+                let account = self.accounts.get(at).map(|it| it.id.clone());
+                self.sidebar = true;
+                self.limit(Only { account, ..self.list.only.clone() });
+            }
             (Entry::Action(Action::CopyAnswer), _) => {
                 if let Some(answer) = self.chat.answer() {
                     tx.copy(answer);
@@ -224,6 +240,18 @@ impl App {
                 }
             }
             (Entry::Action(Action::Pulls), _) => self.show_pulls(),
+            (Entry::Action(Action::Issues), _) => self.show_issues(),
+            (Entry::Action(Action::Inbox), _) => self.toggle_inbox(),
+            (Entry::Action(Action::Usage), _) => self.show_page(Page::Usage),
+            (Entry::Action(Action::Environments), _) => self.show_page(Page::Environments),
+            (Entry::Action(Action::Back), _) => self.go_to_last(),
+            (Entry::Action(Action::Forward), _) => self.go_to_next(),
+            (Entry::Action(Action::Group), _) => {
+                (self.sidebar, self.list.grouping) = (true, other_grouping(self));
+            }
+            (Entry::Action(Action::AllAgents), _) => {
+                self.limit(Only { account: None, ..self.list.only.clone() });
+            }
             (Entry::Action(_), None) => {}
         }
     }
@@ -265,8 +293,18 @@ fn entries(app: &App, palette: &Palette) -> Vec<Entry> {
         words.iter().all(|word| name.contains(word))
     });
     let pulls = pulls.map(|it| Entry::Pull(it.number));
+    let agents = app.accounts.iter().enumerate().filter(|(_, it)| {
+        let only = &app.list.only.account;
+        let other = app.accounts.len() > 1 && only.as_ref() != Some(&it.id);
+        other
+            && [Texts::of(Some("de")), Texts::of(None)].into_iter().any(|texts| {
+                let name = texts.only_agent.replace("{}", &it.name).to_lowercase();
+                words.iter().all(|word| name.contains(word))
+            })
+    });
+    let agents = agents.map(|(at, _)| Entry::Agent(at));
     let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(pulls).chain(own);
-    found.chain(actions.map(Entry::Action)).filter(|it| tab.has(*it)).collect()
+    found.chain(actions.map(Entry::Action)).chain(agents).filter(|it| tab.has(*it)).collect()
 }
 
 fn actions(app: &App) -> Vec<Action> {
@@ -317,8 +355,16 @@ fn actions(app: &App) -> Vec<Action> {
     if !efforts_of(app).is_empty() {
         actions.push(Action::Effort);
     }
+    actions.extend(app.can_go_to_last().then_some(Action::Back));
+    actions.extend(app.can_go_to_next().then_some(Action::Forward));
+    actions.extend(app.list.only.account.is_some().then_some(Action::AllAgents));
     actions.extend([
         Action::Pulls,
+        Action::Issues,
+        Action::Inbox,
+        Action::Usage,
+        Action::Environments,
+        Action::Group,
         Action::AddProject,
         Action::CloneProject,
         Action::CreateProject,
@@ -328,10 +374,25 @@ fn actions(app: &App) -> Vec<Action> {
     actions
 }
 
+fn other_grouping(app: &App) -> Grouping {
+    if app.list.grouping == Grouping::Project { Grouping::Status } else { Grouping::Project }
+}
+
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
         Action::Pulls => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
+        Action::Issues => (&icons::CIRCLE_DOT, texts.issues),
+        Action::Inbox => (&icons::INBOX, texts.inbox),
+        Action::Usage => (&icons::CHART_BAR, texts.usage),
+        Action::Environments => (&icons::SERVER, texts.environments),
+        Action::Back => (&icons::ARROW_LEFT, texts.go_back),
+        Action::Forward => (&icons::ARROW_RIGHT, texts.go_forward),
+        Action::Group if other_grouping(app) == Grouping::Status => {
+            (&icons::LIST_FILTER, texts.group_by_status)
+        }
+        Action::Group => (&icons::LIST_FILTER, texts.group_by_project),
+        Action::AllAgents => (&icons::ROBOT, texts.all_agents),
         Action::OpenPull => (&icons::GIT_PULL_REQUEST, texts.open_pull),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
         Action::KeepFiles => {
@@ -473,6 +534,7 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
     let theme = &look.theme;
     let sign = |glyph| icon(glyph, size::ICON).color(theme.muted).a11y_hidden();
     let mut keys = None;
+    let only;
     let (sign, name, detail) = match entry {
         Entry::Thread(thread) => {
             let thread = app.state.threads.get(&thread)?;
@@ -492,6 +554,10 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         Entry::Project(index) => {
             let action = app.actions().get(index)?;
             (sign(&icons::TERMINAL_2), action.name.as_str(), Some(action.command.clone()))
+        }
+        Entry::Agent(at) => {
+            only = look.texts.only_agent.replace("{}", &app.accounts.get(at)?.name);
+            (sign(&icons::ROBOT), only.as_str(), None)
         }
         Entry::Action(action) => {
             let (glyph, name) = describe(action, app, look.texts);

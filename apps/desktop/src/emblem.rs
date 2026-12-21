@@ -192,11 +192,6 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
     entries(folder).into_iter().filter(|it| it.is_dir()).collect()
 }
 
-/// Whether a project came with an icon of its own, and that is ready to be shown.
-pub fn pictured(app: &App, project: &Project) -> bool {
-    app.emblems.get(project).is_some()
-}
-
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
@@ -215,7 +210,7 @@ pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
 
 /// The letters of a project in its colour, for a place `side` points wide.
 pub fn monogram(name: &str, color: Color, side: f32) -> El {
-    let height = (side * 0.44).max(7.5);
+    let height = side * 0.515;
     text(letters(name)).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
 }
 
@@ -233,8 +228,13 @@ fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
 }
 
 pub fn agent(provider: &str, look: &Look, side: f32) -> El {
+    agent_in(provider, look.theme.text, side)
+}
+
+/// The same, in `ink` unless the logo has a colour of its own.
+pub fn agent_in(provider: &str, ink: Color, side: f32) -> El {
     let (glyph, color) = logo(provider);
-    let color = color.unwrap_or(look.theme.text);
+    let color = color.unwrap_or(ink);
     icon(glyph, side).key("agent").color(color).a11y_hidden()
 }
 

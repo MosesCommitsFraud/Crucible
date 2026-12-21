@@ -114,8 +114,6 @@ pub struct Spending {
     /// When the window last asked on its own, so that it does not ask all the time.
     pub recalled: Option<Time>,
     failed: Option<Failure>,
-    /// The limits are shown over the sidebar.
-    pub limits_open: bool,
 }
 
 impl App {
@@ -175,19 +173,6 @@ impl App {
             !shown.is_empty() && shown.iter().all(|it| it.cost.is_none())
         };
         self.spending.measure.unwrap_or_else(|| if unpriced() { Measure::Tokens } else { Measure::Cost })
-    }
-
-    /// What the last 24 hours used, if anything, in the words of the list, and whether that is a price.
-    pub fn spent_lately(&self, texts: &Texts) -> Option<(String, bool)> {
-        let day = Sum::of(&self.used(Period::Day));
-        (!day.is_empty()).then(|| {
-            // Tokens say more than a price nobody named.
-            let measure = if day.priced { Measure::Cost } else { Measure::Tokens };
-            match measure {
-                Measure::Cost => (day.said(measure, texts), true),
-                Measure::Tokens => (format!("{} {}", day.said(measure, texts), texts.tokens_unit), false),
-            }
-        })
     }
 
     pub fn spent_known(&mut self, result: Result<Spent, Failure>) {
@@ -522,7 +507,14 @@ fn limits(app: &App, now: Time, look: &Look) -> Vec<El> {
         return vec![line(look, texts.limits_unknown, Some(texts.limits_detail))];
     }
     let left = app.settings.limits_left;
-    let mut rows = Vec::new();
+    let choice = SegmentedControl::new(&[texts.limits_used, texts.limits_left], Some(usize::from(left)))
+        .key("used-or-left")
+        .label(texts.limits_of_subscriptions)
+        .fit()
+        .look(look.theme.segmented())
+        .on_pick(|app: &mut App, choice, _| app.settings.limits_left = choice == 1)
+        .build(&look.theme.kit);
+    let mut rows = vec![line(look, texts.limits_shown, None).child(choice).key("shown")];
     for it in reported {
         rows.push(line(look, it.name, None).key(format!("account-{}", it.account)));
         let windows = it.limits.iter().map(|limit| window(limit, now, left, look));

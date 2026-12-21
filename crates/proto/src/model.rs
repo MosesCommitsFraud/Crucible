@@ -88,6 +88,9 @@ pub struct Skill {
     pub detail: String,
     /// What a message begins with to use it.
     pub text: String,
+    /// The user switched it off in Crucible, for the agent's sessions from then on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
 }
 
 /// An MCP server of an agent, as the agent last said.

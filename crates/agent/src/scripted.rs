@@ -243,7 +243,12 @@ impl Actor {
                     self.emit(ProviderEvent::Background(self.background.clone())).await;
                 }
                 "skill" => {
-                    let skill = Skill { name: rest.into(), detail: String::new(), text: format!("/{rest}") };
+                    let skill = Skill {
+                        name: rest.into(),
+                        detail: String::new(),
+                        text: format!("/{rest}"),
+                        switched_off: false,
+                    };
                     self.emit(ProviderEvent::Skills(vec![skill])).await;
                 }
                 "ignore" => self.ignores_stops = true,

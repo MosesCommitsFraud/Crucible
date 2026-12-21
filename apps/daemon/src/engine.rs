@@ -1306,7 +1306,7 @@ impl Worker {
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::Skills { of, reply } => {
-                let skills = self.skills.get(&of).cloned().unwrap_or_default();
+                let skills = self.off.mark_skills(&of.0, self.skills.get(&of).cloned().unwrap_or_default());
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
                 let servers = self.off.mark(&of.0, servers);
                 let _ = reply.send(Ok(Reply::Skills { skills, servers }));

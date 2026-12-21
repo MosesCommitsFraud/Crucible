@@ -512,6 +512,7 @@ pub const SCENES: &[Scene] = &[
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![
             skill("release-notes", "Writes the notes of a release from its commits\nand more"),
@@ -784,6 +785,7 @@ pub const SCENES: &[Scene] = &[
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
         app.hear(News::Skills((account, None), skills, servers));

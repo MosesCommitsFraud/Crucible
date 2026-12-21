@@ -449,7 +449,12 @@ fn skills(update: &Value) -> Vec<Skill> {
     let commands = update["availableCommands"].as_array().into_iter().flatten();
     let commands = commands.filter_map(|it| {
         let (name, detail) = (it["name"].as_str()?, text(&it["description"]));
-        Some(Skill { name: name.into(), detail: detail.into(), text: format!("/{name}") })
+        Some(Skill {
+            name: name.into(),
+            detail: detail.into(),
+            text: format!("/{name}"),
+            switched_off: false,
+        })
     });
     // The user finds that one under its own name.
     commands.filter(|it| it.text != COMPACT).collect()

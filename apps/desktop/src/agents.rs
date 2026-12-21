@@ -464,11 +464,28 @@ fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
     if found.is_empty() {
         return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
     }
+    // Only Claude Code can leave out one skill.
+    let switchable = account.provider == "claude";
     let rows = found.into_iter().enumerate().map(|(at, skill)| {
         let detail = (!skill.detail.is_empty()).then_some(skill.detail.as_str());
-        line(look, &skill.text, detail).key(format!("skill-{at}"))
+        let (id, name, on) = (account.id.clone(), skill.name.clone(), !skill.switched_off);
+        let switch = switchable.then(|| {
+            Switch::new(on)
+                .key("switch")
+                .label(format!("{}: {}", texts.skill_use, skill.name))
+                .hide_label()
+                .on_toggle(move |app: &mut App| app.switch_skill(&id, &name, !on))
+                .build(&look.theme.kit)
+                .min_h(size::TARGET)
+                .center_y()
+        });
+        let off = skill
+            .switched_off
+            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
+        line(look, &skill.text, detail).key(format!("skill-{at}")).children(off).children(switch)
     });
-    rows.collect()
+    let note = (!switchable).then(|| line(look, texts.skills_only_claude, None).key("only-claude"));
+    rows.chain(note).collect()
 }
 
 impl App {
@@ -481,6 +498,18 @@ impl App {
         }
         if let Some(link) = &self.link {
             link.switch_server(account.to_owned(), name.to_owned(), on);
+        }
+    }
+
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_skill(&mut self, account: &str, name: &str, on: bool) {
+        for (_, skills) in self.skills.iter_mut().filter(|it| it.0.0 == account) {
+            for skill in skills.iter_mut().filter(|it| it.name == name) {
+                skill.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_skill(account.to_owned(), name.to_owned(), on);
         }
     }
 

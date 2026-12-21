@@ -438,7 +438,8 @@ fn skills_are_told_from_commands_for_the_terminal() {
         json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "commands": commands } });
     run.read(json!({ "type": "control_response", "response": response }));
     let init = json!({ "type": "system", "subtype": "init", "skills": ["notes", "hidden"] });
-    let skill = Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into() };
+    let skill =
+        Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
     assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(vec![skill])]);
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);

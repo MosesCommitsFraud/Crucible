@@ -242,6 +242,9 @@ texts! {
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
+    skill_use: "Skill benutzen", "Use the skill";
+    skill_switched_off: "Aus", "Off";
+    skills_only_claude: "Einzelne Skills abschalten kann bisher nur Claude Code.", "Only Claude Code can switch single skills off so far.";
     server_use: "Server benutzen", "Use server";
     server_switched_off: "In Crucible aus, gilt ab der nächsten Sitzung", "Off in Crucible, from the next session on";
     make_legible: "Lesbar machen", "Make readable";

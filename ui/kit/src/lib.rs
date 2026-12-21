@@ -136,8 +136,11 @@ pub fn button<M>(
     if !enabled {
         return button.opacity(0.4).disabled(true);
     }
+    // A click leaves the keyboard in the list or field the user works in. Tab still reaches the button.
     button
         .focusable(true)
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
         .cursor(Cursor::Pointer)
         .hover(ink.alpha(if main { 0.10 } else { 0.05 }))
         .press(Color::BLACK.alpha(0.10))
@@ -145,7 +148,7 @@ pub fn button<M>(
         .on_press(on_press)
 }
 
-/// A quiet word that does something.
+/// A quiet word that does something. Like [`button`], a click leaves the keyboard where it was.
 pub fn word(look: &Look, said: &str) -> El {
     row()
         .h(crucible_theme::size::TARGET)
@@ -157,10 +160,12 @@ pub fn word(look: &Look, said: &str) -> El {
         .role("button")
         .label(said.to_owned())
         .focusable(true)
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
         .child(text(said.to_owned()).font(font::UI).color(look.theme.muted))
 }
 
-/// A button with only a picture on it, on the card.
+/// A button with only a picture on it, on the card. Like [`button`], a click leaves the keyboard where it was.
 pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
     row()
         .size(crucible_theme::size::ROW, crucible_theme::size::ROW)
@@ -172,6 +177,8 @@ pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
         .label(label)
         .help(label)
         .focusable(true)
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
         .child(icon(glyph, crucible_theme::size::ICON).color(look.theme.muted).a11y_hidden())
 }
 

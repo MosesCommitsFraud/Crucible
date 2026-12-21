@@ -765,6 +765,35 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
 }
 
 #[test]
+fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    let focused = |window: &Window| {
+        window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone()).unwrap_or_default()
+    };
+    window.click("/composer/box/write");
+    window.frame();
+    let field = focused(&window);
+    assert!(field.contains("/composer/"), "{field}");
+    window.click("/write/actions/attach");
+    window.frame();
+    assert_eq!(focused(&window), field);
+    // The keyboard still reaches the button.
+    window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        seen.push(focused(&window));
+        if seen.last().is_some_and(|it| it.ends_with("/attach")) {
+            break;
+        }
+        window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        window.frame();
+    }
+    assert!(seen.iter().any(|it| it.ends_with("/attach")), "{seen:?}");
+}
+
+#[test]
 fn the_rail_rings_what_the_keyboard_is_on() {
     let mut window = Window::new(|app| *app = scene("windows-project"));
     window.settle();
@@ -3923,8 +3952,11 @@ fn new_worktrees_are_set_up_only_as_agreed() {
         let mut window = Window::in_project(profile, root);
         window.until(|app| !app.setups.is_empty() && app.repository().is_some());
         assert!(window.rt.state.undecided().is_none(), "nothing is set up in the project's own folder");
-        window.rt.state.apart = true;
-        *window.rt.state.draft_mut() = TextEdit::new("say done");
+        // Through the window, so that it is drawn at once and does not wait for the next thing the user does.
+        window.rt.update(|app, _| {
+            app.apart = true;
+            *app.draft_mut() = TextEdit::new("say done");
+        });
         window.press(Key::Escape);
         assert!(!window.rt.state.can_send());
         // The question pushes the field for the message down, and a press while that moves lands on the field.

@@ -184,6 +184,8 @@ enum Wish {
     ToolGroups(Option<(String, bool)>),
     Local,
     Load,
+    /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
+    Wake(Vec<String>),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -465,6 +467,11 @@ impl Link {
     /// Answered with [`News::OtherLoad`].
     pub fn load_of(&self, address: &str) {
         self.wish_of(address, Wish::Load);
+    }
+
+    /// Wakes another computer by the addresses of its network cards.
+    pub fn wake(&self, address: &str, cards: Vec<String>) {
+        self.wish_of(address, Wish::Wake(cards));
     }
 
     fn wish_of(&self, address: &str, wish: Wish) {
@@ -1614,6 +1621,20 @@ async fn serve(
                         }
                     });
                 }
+                Some(Wish::Wake(cards)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let sent = tokio::task::spawn_blocking(move || crucible_client::wake::wake(&cards)).await;
+                        if let Err(error) = sent.map_err(|it| crate::reason::own(&it)).and_then(|it| it.map_err(|it| crate::reason::own(&it))) {
+                            return report(News::Problem(error));
+                        }
+                        // A computer takes a while to start. Without this it would only be tried every half minute.
+                        for _ in 0..WAKING / RETRY {
+                            tokio::time::sleep(std::time::Duration::from_secs(RETRY)).await;
+                            client.retry();
+                        }
+                    });
+                }
                 Some(Wish::Load) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1708,6 +1729,10 @@ async fn serve(
         }
     }
 }
+
+/// How long a computer that was woken is tried often, and how often, in seconds.
+const WAKING: u64 = 180;
+const RETRY: u64 = 5;
 
 /// In a box, because the one for this computer contains it.
 fn serve_other(

@@ -28,7 +28,7 @@ use crate::attach::plain;
 use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
-use crate::others::Thing;
+use crate::others::{Reach, Thing};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::project::Listed;
 use crate::settings::{Brightness, Language, Page, Settings};
@@ -6641,6 +6641,32 @@ fn the_gallery_shows_every_part_of_the_kit() {
 }
 
 #[test]
+fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
+    let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
+    window.settle();
+    let laptop = |window: &Window| {
+        window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap().reach.clone()
+    };
+    assert!(matches!(laptop(&window), Reach::Lost(_)));
+    // Only the one that sleeps can be woken.
+    let wakes: Vec<_> = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/wake")).collect();
+    assert_eq!(wakes.len(), 1);
+    assert!(wakes[0].path.contains("machine-1"));
+    let path = wakes[0].path.clone();
+    window.click(&path);
+    assert_eq!(laptop(&window), Reach::Connecting);
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/wake")));
+    // It falls asleep again before it was reached. Sending to it wakes it too.
+    let reason = "gone".to_owned();
+    window
+        .rt
+        .update(|app, _| app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason }))));
+    let other = window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap();
+    assert!(App::wakeable(other).is_some());
+}
+
+#[test]
 fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
     let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
     window.settle();
@@ -6655,7 +6681,9 @@ fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
         .update(|app, _| app.hear(News::Other(server.clone(), Box::new(Update::Disconnected { reason }))));
     window.rt.update(|app, _| app.hear(News::OtherLoad(server.clone(), Err(Reason::Unknown.into()))));
     window.settle();
-    assert!(window.shows("Linux (Debian 13)"));
+    let woken = texts.woken_by.replacen("{}", "a8:a1:59:12:34:56", 1);
+    assert!(window.shows("Linux (Debian 13)") && window.shows(&woken));
+    assert!(!window.shows(&texts.load_cpu.replacen("{}", "64", 1)));
     let other = window.rt.state.others.all.iter().find(|it| it.address == server).unwrap();
     assert_eq!(other.load.as_ref().unwrap().wake, ["a8:a1:59:12:34:56"]);
 }

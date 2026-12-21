@@ -257,6 +257,22 @@ impl App {
         }
     }
 
+    /// The addresses that wake the computer, if it cannot be reached.
+    pub fn wakeable(other: &Other) -> Option<&[String]> {
+        let cards = &other.load.as_ref()?.wake;
+        (matches!(other.reach, Reach::Lost(_)) && !cards.is_empty()).then_some(cards.as_slice())
+    }
+
+    /// Shown as connecting at once. The connection says by itself when it is back, or that it is not.
+    pub fn wake(&mut self, address: &str) {
+        let Some(other) = self.others.get_mut(address) else { return };
+        let Some(cards) = App::wakeable(other).map(<[String]>::to_vec) else { return };
+        other.reach = Reach::Connecting;
+        if let Some(link) = &self.link {
+            link.wake(address, cards);
+        }
+    }
+
     pub fn load_known_of(&mut self, address: &str, load: Option<crucible_proto::Load>) {
         if let Some(other) = self.others.get_mut(address)
             && load.is_some()
@@ -405,11 +421,24 @@ pub fn settings(app: &App, look: &Look) -> El {
         let sign = icon(&icons::SERVER, 18.0).key("sign").color(color).a11y_hidden();
         let about = line(look, &it.address, Some(&reached(it, texts)));
         let busy = (it.reach == Reach::Connecting).then(|| working(look, theme.muted));
-        let row = led(sign, about.children(busy).child(remove)).key(format!("machine-{at}"));
-        // What it said last stays readable while it cannot be reached.
-        let load = it.load.as_ref().map(|load| {
+        let wake = App::wakeable(it).map(|_| {
+            let address = it.address.clone();
+            button(look, texts.wake_machine, false, true, move |app: &mut App| app.wake(&address))
+                .key("wake")
+                .help(texts.wake_machine_detail)
+        });
+        let row = led(sign, about.children(busy).children(wake).child(remove)).key(format!("machine-{at}"));
+        // How busy it was is no longer true while it cannot be reached. How it is woken still is.
+        let load = it.load.as_ref().and_then(|load| {
             let below = el().key("none").size(18.0, 18.0);
-            led(below, crate::machine::busy(load, look)).key(format!("load-{at}"))
+            let about = match App::wakeable(it) {
+                _ if it.reach == Reach::Connected => crate::machine::busy(load, look),
+                Some(cards) => {
+                    line(look, &load.system, Some(&texts.woken_by.replacen("{}", &cards.join(", "), 1)))
+                }
+                None => return None,
+            };
+            Some(led(below, about).key(format!("load-{at}")))
         });
         std::iter::once(row).chain(load)
     });

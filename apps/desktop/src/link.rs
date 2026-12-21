@@ -1053,7 +1053,7 @@ async fn serve(
                 Some(Wish::ActOnNotice(id, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let done = match client.call(Call::ActOnNotice { id, act }).await {
+                        let done = match client.call(Call::ActOnNotice { notice: id, act }).await {
                             Ok(_) => Ok(()),
                             Err(error) => Err(error.into()),
                         };

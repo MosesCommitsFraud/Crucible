@@ -136,7 +136,8 @@ pub enum Call {
     },
     /// Answered with [`Reply::Done`].
     ActOnNotice {
-        id: String,
+        /// [`Notice::id`](crate::Notice::id).
+        notice: String,
         act: NoticeAct,
     },
     /// Issues of the project on its forge, the ones updated last first. `search` is in the forge's own words.
@@ -855,7 +856,7 @@ mod tests {
             Call::Releases { project: ProjectId::new() },
             Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
             Call::Inbox { all: true, participating: false },
-            Call::ActOnNotice { id: "12".into(), act: NoticeAct::Unsubscribe },
+            Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },
             Call::IssueDetail { project: ProjectId::new(), number: 4 },
             Call::IssueTemplates { project: ProjectId::new() },
             Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },

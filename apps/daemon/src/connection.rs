@@ -360,9 +360,9 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::ActOnNotice { id, act } => {
+            Call::ActOnNotice { notice, act } => {
                 let engine = engine.clone();
-                let look = async move { engine.act_on_notice(id, act).await };
+                let look = async move { engine.act_on_notice(notice, act).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }

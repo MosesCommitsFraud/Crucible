@@ -497,6 +497,8 @@ texts! {
     smaller: "Alles kleiner", "Make everything smaller";
     normal_size: "Normale Größe", "Normal size";
     next_project: "Nächstes Projekt", "Next project";
+    next_message: "Nächste Nachricht", "Next message";
+    previous_message: "Vorige Nachricht", "Previous message";
     previous_project: "Vorheriges Projekt", "Previous project";
     allow_request: "Freigabe erlauben", "Allow what the agent asks";
     deny_request: "Freigabe ablehnen", "Deny what the agent asks";

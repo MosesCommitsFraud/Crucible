@@ -99,6 +99,35 @@ impl Chat {
         }
     }
 
+    /// Goes to the user's next or previous message and marks it, counted from the one gone to last. Without one
+    /// both go to the last message.
+    pub fn step_message(&mut self, forward: bool, tx: &mut Tx) {
+        let Some(thread) = self.thread() else { return };
+        let mine: Vec<ItemId> = self
+            .rows
+            .iter()
+            .filter_map(|it| match it {
+                Row::User(item) => Some(*item),
+                _ => None,
+            })
+            .collect();
+        let Some(last) = mine.len().checked_sub(1) else { return };
+        let here =
+            self.sought.filter(|it| it.0 == thread).and_then(|it| mine.iter().position(|m| *m == it.1));
+        let next = match here {
+            Some(at) if forward => (at + 1).min(last),
+            Some(at) => at.saturating_sub(1),
+            None => last,
+        };
+        self.sought = Some((thread, mine[next], false));
+        self.arrive(tx);
+    }
+
+    /// The message gone to last with [`Self::step_message`] or [`Self::seek`].
+    pub fn sought(&self) -> Option<ItemId> {
+        self.sought.filter(|it| Some(it.0) == self.thread()).map(|it| it.1)
+    }
+
     pub fn thread(&self) -> Option<ThreadId> {
         self.conversation.as_ref().map(|it| it.0)
     }

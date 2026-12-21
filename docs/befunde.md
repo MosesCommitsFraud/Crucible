@@ -9,7 +9,7 @@ Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle T
 | S1 Blood | nicht erschienen, das Repository ist leer | alles, siehe [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
 | S2 Rune | trägt die Oberfläche, Zeiten unter den Zielen ([Messungen](messungen.md)) | Screenreader, hohe DPI unter Windows, Speicher mit zehn Threads |
 | S3 OpenCode | angebunden über ACP | ein Turn mit echtem Modell, MCP, Kinder |
-| S4 Browser | noch nicht begonnen | vor Phase 11 |
+| S4 Browser | gestreamt über CDP: schnell und scharf genug ([Messungen](messungen.md)) | Hochladen in die Grafikkarte im echten Fenster, Server |
 | S5 Übernahme | neu geschrieben statt übernommen | Referenzbuild der alten Crates |
 | S6 Claude | angebunden über `stream-json` | ein Turn mit echtem Modell, Advisor |
 | S7 Wiederanlauf | umgesetzt und getestet | Stromausfall |
@@ -40,6 +40,17 @@ Geprüft mit OpenCode 1.19.6 über `opencode acp`.
 **Offen:** Ein Turn mit echtem Modell läuft nur von Hand, weil er Nutzung kostet: `cargo test -p crucible-acp -- --ignored answers`.
 
 **Ausweichweg:** die HTTP-Schnittstelle von `opencode serve`.
+
+## S4 Browser
+
+**Gestreamt, wie im Plan.** Der Daemon startet Chromium ohne Fenster und holt die Bilder über `Page.startScreencast`. Eine eingebettete Engine ist nicht nötig. Gemessen mit `crates/browser` gegen das installierte Edge 159 unter Windows: `cargo test -p crucible-browser --release -- --ignored --nocapture`.
+
+- Ein Druck ist im Mittel nach 8 ms im Bild, bei doppelter Pixeldichte nach 15 ms. Auch das langsamste Zwanzigstel liegt unter 25 ms. Dazu kommt das eine Bild, bis das Fenster es zeigt.
+- Ein JPEG mit 1600 × 1200 Pixeln wird in 3 ms zu Pixeln. Rune tauscht ein Bild an Ort und Stelle aus (`Pixels`), ein laufendes Bild braucht also keinen neuen Baum.
+- **Scharf nur mit dem Startschalter:** Die Pixeldichte aus `Emulation.setDeviceMetricsOverride` kommt im Screencast nicht an. Chromium muss mit `--force-device-scale-factor` in der Dichte des Bildschirms starten, und `startScreencast` braucht `maxWidth` und `maxHeight` in Pixeln. Ändert sich die Dichte, etwa auf einem anderen Bildschirm, startet Chromium neu.
+- Den Port nennt Chromium in der Datei `DevToolsActivePort` im Profil. Das ist verlässlicher als seine Ausgabe.
+
+**Offen:** Wie lange das Hochladen eines solchen Bildes in die Grafikkarte im echten Fenster dauert, und die Verzögerung über SSH vom Server. Beides vor Phase 11.
 
 ## S5 Übernahme
 
@@ -98,5 +109,5 @@ Gelesen wurden die Beschreibungen der Projekte, für OpenCode (Rune) auch der Co
 | Screenreader, hohe DPI, GPU | in M1 im Alltag, spätestens Phase 12 | Grenzen notieren |
 | Stromausfall | mit den Updates in 1C | Wiederherstellung aus der Sicherung |
 | Advisor, Nutzungsdaten | vor Phase 5 | ohne Advisor beginnen |
-| Browser in Rune | vor Phase 11 | eigenes Fenster |
+| Browser: Hochladen im echten Fenster, Weg vom Server | vor Phase 11 | geringere Bildrate, eigenes Fenster |
 | Server, Gast-Daemon, GPU | vor Phase 8 und 9 auf der Zielhardware | nur lokaler Betrieb |

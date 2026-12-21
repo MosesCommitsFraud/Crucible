@@ -16,6 +16,7 @@ anyhow = "1"
 base64 = "0.22"
 crucible-acp = { path = "crates/acp" }
 crucible-agent = { path = "crates/agent" }
+crucible-browser = { path = "crates/browser" }
 crucible-chat = { path = "ui/features/chat" }
 crucible-claude = { path = "crates/claude" }
 crucible-client = { path = "crates/client" }
@@ -35,6 +36,7 @@ crucible-files = { path = "ui/features/files" }
 crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
 fs4 = "1.1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 listeners = "0.6"
 log = { version = "0.4", features = ["std"] }
@@ -49,6 +51,7 @@ serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
 thiserror = "2"
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }
 tokio = { version = "1.54", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1"
 uuid = { version = "1", features = ["serde", "v7"] }

@@ -108,6 +108,30 @@ async fn nothing_unsaved_is_removed_by_accident() {
     assert!(root.join("file").exists());
 }
 
+/// Windows keeps the folder for as long as a program works in it.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_worktree_goes_as_a_whole_although_something_looks_at_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    let mut looks = Command::new("ping");
+    let mut looks =
+        looks.args(["-n", "30", "127.0.0.1"]).current_dir(&tree).stdout(Stdio::null()).spawn().unwrap();
+    let ends = async {
+        let moment = std::time::Duration::from_millis(200);
+        while tree.join(".git").exists() {
+            tokio::time::sleep(moment / 20).await;
+        }
+        tokio::time::sleep(moment).await;
+        looks.kill().await.unwrap();
+    };
+    let (removed, ()) = tokio::join!(remove_worktree(&root, &tree, false), ends);
+    assert!(removed.unwrap().is_empty() && !tree.exists());
+}
+
 #[tokio::test]
 async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     let dir = tempfile::tempdir().unwrap();

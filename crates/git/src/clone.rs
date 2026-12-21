@@ -105,7 +105,7 @@ fn percent(said: &str) -> Option<u8> {
 }
 
 /// Deletes what is left. Helpers of Git may still write for a moment after it has ended.
-async fn remove(folder: &Path) -> Result<()> {
+pub(crate) async fn remove(folder: &Path) -> Result<()> {
     for pause in [0, 50, 200, 1000] {
         tokio::time::sleep(Duration::from_millis(pause)).await;
         match std::fs::remove_dir_all(folder) {

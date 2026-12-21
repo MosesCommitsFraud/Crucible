@@ -223,6 +223,8 @@ pub struct App {
     loading: Option<Loading>,
     /// What was typed but not sent, for each thread and for the new one.
     drafts: HashMap<Option<ThreadId>, TextEdit>,
+    /// An earlier message shown in the field: in which thread, how far back and as it was put there.
+    pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
@@ -372,6 +374,7 @@ impl App {
             open: None,
             loading: None,
             drafts: HashMap::new(),
+            recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,

@@ -63,6 +63,16 @@ impl App {
         Self { client, updates, thread }
     }
 
+    /// The token of Crucible's own tools, as the scripted agent said it.
+    async fn token(&self) -> String {
+        let items = self.conversation().await.items;
+        let token = items.iter().find_map(|it| match &it.kind {
+            ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+            _ => None,
+        });
+        token.expect("the session got a token")
+    }
+
     async fn another_thread(&self) -> ThreadId {
         let thread = ThreadId::new();
         soon(self.client.run(create(thread))).await.unwrap();
@@ -1589,7 +1599,20 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         panic!()
     };
     let names: Vec<_> = tools.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, ["rename_thread", "about_thread", "list_threads", "agent_send", "agent_read"]);
+    assert_eq!(
+        names,
+        [
+            "rename_thread",
+            "about_thread",
+            "list_threads",
+            "agent_send",
+            "task_start",
+            "task_status",
+            "task_cancel",
+            "task_report",
+            "agent_read"
+        ]
+    );
     let Err(ClientError::Refused(failure)) =
         soon(app.client.call(Call::OwnTools { token: "guess".into() })).await
     else {
@@ -1643,6 +1666,92 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     assert!(matches!(
         soon(app.client.call(using("agent_send", nobody))).await.unwrap(),
         Reply::Used { failed: true, .. }
+    ));
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let send = Command::Send {
+        thread: app.thread,
+        text: "crucible".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    soon(app.client.run(send)).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let using = |token: &str, name: &str, arguments| Call::UseTool {
+        token: token.into(),
+        name: name.into(),
+        arguments,
+    };
+    let task = serde_json::json!({ "title": "Look it up", "task": "crucible" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "task_start", task))).await.unwrap()
+    else {
+        panic!()
+    };
+    let child: ThreadId =
+        text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
+    // The scripted subagent says its token as its answer.
+    let child_token = loop {
+        let Reply::Conversation(conversation) =
+            soon(app.client.call(Call::Conversation { thread: child })).await.unwrap()
+        else {
+            panic!()
+        };
+        let said = conversation.items.iter().find_map(|it| match &it.kind {
+            ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+            _ => None,
+        });
+        if let Some(said) = said {
+            break said;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "task_status", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("Look it up") && text.contains(&child.to_string()), "{text}");
+    let report = serde_json::json!({ "result": "found it" });
+    assert!(matches!(
+        soon(app.client.call(using(&child_token, "task_report", report))).await.unwrap(),
+        Reply::Used { failed: false, .. }
+    ));
+    // The report wakes the thread that gave the task.
+    let found = loop {
+        let items = app.conversation().await.items;
+        if let Some(found) = items.iter().find_map(|it| match &it.kind {
+            ItemKind::User { text, .. } if text.contains("found it") => Some(text.clone()),
+            _ => None,
+        }) {
+            break found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    assert!(found.contains("not from the user"), "{found}");
+    // A task cannot report to a thread that gave it none, and only the thread that gave a task may cancel it.
+    assert!(matches!(
+        soon(app.client.call(using(&token, "task_report", serde_json::json!({ "result": "x" }))))
+            .await
+            .unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    let other = serde_json::json!({ "thread": app.thread.to_string() });
+    assert!(matches!(
+        soon(app.client.call(using(&child_token, "task_cancel", other))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    let mine = serde_json::json!({ "thread": child.to_string() });
+    assert!(matches!(
+        soon(app.client.call(using(&token, "task_cancel", mine))).await.unwrap(),
+        Reply::Used { failed: false, .. }
     ));
     daemon.stop().await;
 }

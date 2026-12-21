@@ -23,6 +23,7 @@ mod said;
 mod servers;
 mod setup;
 mod storage;
+mod tasks;
 mod terminals;
 mod tools;
 

@@ -193,6 +193,20 @@ enum Message {
         text: String,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
+    /// A task for a new thread, from the agent of `from`. Answered with what it can tell the agent.
+    StartTask {
+        from: ThreadId,
+        title: String,
+        task: String,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// What the tasks of `from` do, its report to the thread that gave it, or the end of one of its tasks.
+    Tasks {
+        from: ThreadId,
+        report: Option<String>,
+        cancel: Option<ThreadId>,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
     /// The newest messages of another thread.
     Peek {
         from: ThreadId,
@@ -935,6 +949,41 @@ impl Engine {
                     Err(failure) => Err(failure),
                 }
             }
+            crate::own::TASK_START => {
+                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
+                    (Some(title), Some(task)) => {
+                        let (title, task) = (title.to_owned(), task.to_owned());
+                        self.ask(|reply| Message::StartTask { from: thread, title, task, reply }).await
+                    }
+                    _ => Err(Failure::new(FailureKind::Invalid, "a task needs a title and what to do")),
+                }
+            }
+            crate::own::TASK_STATUS => {
+                self.ask(|reply| Message::Tasks { from: thread, report: None, cancel: None, reply }).await
+            }
+            crate::own::TASK_CANCEL => match crate::own::named(&arguments) {
+                Ok(child) => {
+                    self.ask(|reply| Message::Tasks {
+                        from: thread,
+                        report: None,
+                        cancel: Some(child),
+                        reply,
+                    })
+                    .await
+                }
+                Err(failure) => Err(failure),
+            },
+            crate::own::TASK_REPORT => {
+                let result = arguments.get("result").and_then(serde_json::Value::as_str).map(str::trim);
+                match result.filter(|it| !it.is_empty()) {
+                    Some(result) => {
+                        let report = Some(result.to_owned());
+                        self.ask(|reply| Message::Tasks { from: thread, report, cancel: None, reply }).await
+                    }
+                    None => Err(Failure::new(FailureKind::Invalid, "the result is empty")),
+                }
+            }
             crate::own::READ => match crate::own::named(&arguments) {
                 Ok(to) => self.ask(|reply| Message::Peek { from: thread, to, reply }).await,
                 Err(failure) => Err(failure),
@@ -1040,6 +1089,7 @@ struct Worker {
     tokens: HashMap<ThreadId, String>,
     /// How often the messages that reached each thread were passed on from agent to agent.
     hops: HashMap<ThreadId, u8>,
+    tasks: crate::tasks::Tasks,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1123,6 +1173,7 @@ pub fn start(
         own_tools,
         tokens: HashMap::new(),
         hops: HashMap::new(),
+        tasks: crate::tasks::Tasks::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         measured: Measured::default(),
@@ -1166,6 +1217,12 @@ impl Worker {
                 // The user wrote, so agents may pass messages on again.
                 if let Command::Send { thread, .. } = &command {
                     self.hops.remove(thread);
+                }
+                // Stopping a thread stops the tasks it gave.
+                if let Command::Stop { thread } = &command {
+                    for child in self.tasks.descendants(*thread) {
+                        let _ = self.run(CommandId::new(), Command::Stop { thread: child });
+                    }
                 }
                 let _ = reply.send(self.run(id, command));
             }
@@ -1286,6 +1343,28 @@ impl Worker {
             }
             Message::Relay { from, to, text, reply } => {
                 let _ = reply.send(self.relay(from, to, &text));
+            }
+            Message::StartTask { from, title, task, reply } => {
+                let _ = reply.send(self.start_task(from, &title, &task));
+            }
+            Message::Tasks { from, report, cancel, reply } => {
+                let answer = match (report, cancel) {
+                    (Some(result), _) => match self.tasks.parent_of(from) {
+                        Some(parent) => {
+                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"))
+                        }
+                        None => Err(Failure::new(FailureKind::NotAllowed, "this thread was given no task")),
+                    },
+                    (None, Some(child)) if self.tasks.parent_of(child) == Some(from) => {
+                        self.stop_with_tasks(child);
+                        Ok("Stopped.".to_owned())
+                    }
+                    (None, Some(_)) => {
+                        Err(Failure::new(FailureKind::NotAllowed, "this thread did not give that task"))
+                    }
+                    (None, None) => Ok(crate::own::tasks(&self.state, &self.tasks.children(from))),
+                };
+                let _ = reply.send(answer);
             }
             Message::Peek { from, to, reply } => {
                 let read = crate::own::peer(&self.state, from, to).and_then(|_| {
@@ -1792,6 +1871,48 @@ impl Worker {
     ) -> Result<()> {
         let open = self.sessions.get_mut(&thread).context("the agent's session has ended")?;
         call(open.session.as_mut())
+    }
+
+    /// A new thread like `from`, in its folder, with the task as its first message.
+    fn start_task(&mut self, from: ThreadId, title: &str, task: &str) -> Result<String, Failure> {
+        let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
+        let busy =
+            |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
+        self.tasks.may_start(from, busy)?;
+        let child = ThreadId::new();
+        let create = Command::CreateThread {
+            id: child,
+            project: parent.project,
+            account: parent.account.clone(),
+            workdir: parent.workdir.clone(),
+            branch: None,
+            base: None,
+            origin: None,
+            model: parent.model.clone(),
+            effort: parent.effort.clone(),
+            mode: parent.mode,
+        };
+        self.run(CommandId::new(), create)?;
+        self.tasks.add(from, child)?;
+        self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
+        let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
+        crate::own::hop(&mut self.hops, from, child)?;
+        let text = crate::own::task(parent_title, from, task);
+        let send = Command::Send {
+            thread: child,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        Ok(format!("The task runs in the thread {child}. Its result comes as a message."))
+    }
+
+    /// Stops the thread and every task below it, the lowest first.
+    fn stop_with_tasks(&mut self, thread: ThreadId) {
+        for it in self.tasks.descendants(thread).into_iter().rev().chain([thread]) {
+            let _ = self.run(CommandId::new(), Command::Stop { thread: it });
+        }
     }
 
     fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str) -> Result<String, Failure> {

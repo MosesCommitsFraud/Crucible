@@ -811,6 +811,29 @@ pub const SCENES: &[Scene] = &[
         ];
         app.hear(News::Mcp(Ok(servers)));
     }),
+    ("team-templates", |app| {
+        overview(app);
+        app.page = Some(Page::Teams);
+        use crucible_proto::ModelClass::{Cheap, Local, Medium, Strong};
+        let template = |name: &str, project, base, workers, advisor_elsewhere| crucible_proto::TeamTemplate {
+            name: name.into(),
+            project,
+            base,
+            workers,
+            advisor_elsewhere,
+        };
+        let templates = vec![
+            template("Nachts lokal", None, crucible_proto::Team::Frugal, [Local, Local, Local, Cheap], false),
+            template(
+                "Sorgfältig",
+                app.project(),
+                crucible_proto::Team::Thorough,
+                [Cheap, Medium, Medium, Strong],
+                true,
+            ),
+        ];
+        app.hear(News::Templates(Ok(templates)));
+    }),
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);
@@ -1035,43 +1058,12 @@ pub const SCENES: &[Scene] = &[
         app.screen =
             Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
     }),
-    ("browser", |app| {
-        conversation(app, TurnState::Finished);
-        app.reviewing = true;
-        app.tab = crate::tabs::Tab::Browser;
-        // A small web app: a bar, a heading, two lines and a button.
-        let (width, height) = (600u32, 760u32);
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                let pixel = match (x, y) {
-                    (_, 0..56) => [24, 28, 36, 255],
-                    (40..360, 96..128) => [40, 44, 52, 255],
-                    (40..560, 152..164) | (40..440, 180..192) => [196, 200, 208, 255],
-                    (40..200, 224..268) => [37, 99, 235, 255],
-                    _ => [255, 255, 255, 255],
-                };
-                rgba.extend_from_slice(&pixel);
-            }
-        }
-        let pixels = rune::Pixels::from_rgba(width, height, rgba);
-        let project = app.thread().and_then(|it| it.project);
-        let tab = |id: &str, url: &str, title: &str| crucible_proto::BrowserTab {
-            id: id.into(),
-            url: url.into(),
-            title: title.into(),
-        };
-        let tabs = vec![
-            tab("1", "http://localhost:5173/", "Writer"),
-            tab("2", "http://localhost:5173/settings", "Settings"),
-        ];
-        let page = crucible_proto::BrowserPage {
-            url: "http://localhost:5173/settings".into(),
-            title: "Settings".into(),
-            back: true,
-            ..Default::default()
-        };
-        app.browser = crate::browser::Browsing::still((None, project), tabs, page, pixels);
+    ("browser", |app| browsing(app, 600)),
+    ("browser-view", |app| {
+        browsing(app, 390);
+        app.browser.view = crate::browser::View { width: crate::browser::Width::Phone, ..Default::default() };
+        app.browser.size.0 = 390;
+        app.browser.view_menu.open();
     }),
     ("vm-revert", |app| {
         machines(app);
@@ -1374,6 +1366,12 @@ pub const SCENES: &[Scene] = &[
         let project = app.pulls_project().expect("it is listed");
         let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
         app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
+    }),
+    ("pull-merge", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.pulls.confirming = true;
     }),
     ("history", |app| {
         overview(app);
@@ -2210,6 +2208,12 @@ fn pulls(app: &mut App, open: Option<u64>) {
         assignees: Vec::new(),
         labels: vec!["bug".into()],
         milestone: Some("v0.5".into()),
+        merge: Some(Box::new(MergeBox {
+            state: MergeState::Clean,
+            ways: vec![Merging::Squash, Merging::Merge, Merging::Rebase],
+            can_auto: true,
+            ..MergeBox::default()
+        })),
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }
@@ -2765,4 +2769,45 @@ fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
         let _ = std::fs::write(&path, image.png());
     }
     Attachment { name: name.into(), image: true, ..plain(&path) }
+}
+
+/// The browser beside the chat with a small web app `width` points wide: a bar, a heading, two lines and a button.
+fn browsing(app: &mut App, width: u32) {
+    conversation(app, TurnState::Finished);
+    app.reviewing = true;
+    app.tab = crate::tabs::Tab::Browser;
+    // A small web app: a bar, a heading, two lines and a button.
+    let height = 760u32;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = match (x, y) {
+                (_, 0..56) => [24, 28, 36, 255],
+                (40..360, 96..128) => [40, 44, 52, 255],
+                (40.., 152..164) if x + 40 < width => [196, 200, 208, 255],
+                (40.., 180..192) if x + 160 < width => [196, 200, 208, 255],
+                (40..200, 224..268) => [37, 99, 235, 255],
+                _ => [255, 255, 255, 255],
+            };
+            rgba.extend_from_slice(&pixel);
+        }
+    }
+    let pixels = rune::Pixels::from_rgba(width, height, rgba);
+    let project = app.thread().and_then(|it| it.project);
+    let tab = |id: &str, url: &str, title: &str| crucible_proto::BrowserTab {
+        id: id.into(),
+        url: url.into(),
+        title: title.into(),
+    };
+    let tabs = vec![
+        tab("1", "http://localhost:5173/", "Writer"),
+        tab("2", "http://localhost:5173/settings", "Settings"),
+    ];
+    let page = crucible_proto::BrowserPage {
+        url: "http://localhost:5173/settings".into(),
+        title: "Settings".into(),
+        back: true,
+        ..Default::default()
+    };
+    app.browser = crate::browser::Browsing::still((None, project), tabs, page, pixels);
 }

@@ -3,12 +3,13 @@
 use crucible_diff::Review;
 use crucible_kit::{Look, button, chips, icon_button, working};
 use crucible_proto::{
-    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, ProjectId, Pull, PullDetail, PullEdit,
-    PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId, ThreadState, Verdict,
+    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, MergeAct, MergeState, Merging,
+    ProjectId, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId,
+    ThreadState, Verdict,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Markdown, Placement, Popover, SegmentedControl, TextArea, TextInput};
+use rune_kit::{Checkbox, Markdown, Placement, Popover, SegmentedControl, TextArea, TextInput};
 
 use crate::app::App;
 use crate::overview;
@@ -58,6 +59,15 @@ pub struct Pulls {
     /// A change is on its way.
     pub editing: bool,
     pub edit_failed: Option<Failure>,
+    /// The way of merging that is chosen, instead of the user's usual one.
+    pub way: Option<Merging>,
+    /// Its branch is kept after the merge.
+    pub keep_branch: bool,
+    /// The merge is asked for, and waits for the user to say yes.
+    pub confirming: bool,
+    /// What is done about the merge, while it is on its way.
+    pub merging: Option<MergeAct>,
+    pub merge_failed: Option<Failure>,
 }
 
 /// What the page of a pull request shows.
@@ -104,6 +114,8 @@ impl App {
         (self.pulls.verdict, self.pulls.summary, self.pulls.sent) =
             (Verdict::Comment, TextEdit::new(""), None);
         (self.pulls.answering, self.pulls.discussing, self.pulls.discussed) = (None, None, None);
+        (self.pulls.way, self.pulls.keep_branch, self.pulls.confirming) = (None, false, false);
+        (self.pulls.merging, self.pulls.merge_failed) = (None, None);
     }
 
     /// The project whose pull requests are known.
@@ -296,6 +308,50 @@ impl App {
             }
             Err(failure) => self.pulls.edit_failed = Some(failure),
         }
+    }
+
+    /// Merges the pull request on its page, lets it be merged by itself, or brings its branch up to date.
+    pub fn merge_on_page(&mut self, act: MergeAct) {
+        if self.pulls.merging.is_some() {
+            return;
+        }
+        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
+        else {
+            return;
+        };
+        let known = self.pulls.known.as_ref().and_then(|it| it.as_ref().ok());
+        let Some(pull) = known.and_then(|it| it.iter().find(|it| it.number == number)) else { return };
+        link.merge_on_page(project, number, pull.head.clone(), act);
+        (self.pulls.merging, self.pulls.merge_failed, self.pulls.confirming) = (Some(act), None, false);
+    }
+
+    pub fn merged_on_page(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        act: MergeAct,
+        done: Result<(), Failure>,
+    ) {
+        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+            return;
+        }
+        self.pulls.merging = None;
+        if let Err(failure) = done {
+            self.pulls.merge_failed = Some(failure);
+            return;
+        }
+        // A merged one is not among those that wait any more, and its page stays until the user leaves it.
+        if let MergeAct::Merge { .. } = act
+            && let Some(Ok(known)) = &mut self.pulls.known
+            && let Some(pull) = known.iter_mut().find(|it| it.number == number)
+        {
+            pull.state = PullState::Merged;
+            if let Some(link) = &self.link {
+                link.pull_detail(project, number);
+            }
+            return;
+        }
+        self.look_at_pulls();
     }
 
     fn summary(&mut self) -> &mut TextEdit {
@@ -867,7 +923,138 @@ fn talk(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec
         parts.push(part("remarks", look.texts.remarks, rows, look).gap(12.0));
     }
     parts.extend(discussions(app, detail, look));
+    parts.extend(merge_box(app, detail, look));
     parts
+}
+
+/// What stands between the pull request and its merge, and the merge itself.
+fn merge_box(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let number = app.pulls.viewing?;
+    let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
+    let merge = detail.merge.as_ref().filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))?;
+    let busy = app.pulls.merging.is_some();
+    let way = app.pulls.way.filter(|it| merge.ways.contains(it)).or(merge.ways.first().copied())?;
+    let (said, color) = match merge.state {
+        MergeState::Clean => (texts.merge_clean.to_owned(), theme.added),
+        MergeState::Unstable => (texts.merge_unstable.to_owned(), theme.attention),
+        MergeState::Blocked => (texts.merge_blocked.to_owned(), theme.error),
+        MergeState::Behind => (texts.merge_behind.replacen("{}", &pull.base, 1), theme.attention),
+        MergeState::Conflicts => (texts.pull_conflicts.replacen("{}", &pull.base, 1), theme.error),
+        MergeState::Draft => (texts.merge_draft.to_owned(), theme.muted),
+        MergeState::Unknown => (texts.merge_unknown.to_owned(), theme.muted),
+    };
+    let name = |it: Merging| match it {
+        Merging::Squash => texts.merge_squash,
+        Merging::Merge => texts.merge_commit,
+        Merging::Rebase => texts.merge_rebase,
+    };
+    let mut notes = vec![text(said).key("state").font(font::UI).color(color).wrap()];
+    if merge.queued {
+        notes.push(text(texts.merge_queued).key("queued").font(font::SMALL).color(theme.muted).wrap());
+    }
+    if let Some(auto) = merge.auto {
+        let said = texts.merge_auto_on.replacen("{}", name(auto), 1);
+        notes.push(text(said).key("auto").font(font::SMALL).color(theme.muted).wrap());
+    }
+    if let Some(failure) = &app.pulls.merge_failed {
+        let said = reason::said(failure, texts);
+        notes.push(text(said).key("failed").font(font::SMALL).color(theme.error).wrap());
+    }
+    let can_merge = matches!(merge.state, MergeState::Clean | MergeState::Unstable) && merge.auto.is_none();
+    let mut actions: Vec<El> = Vec::new();
+    if merge.auto.is_some() {
+        actions.push(
+            button(look, texts.merge_auto_off, false, !busy, |app: &mut App| {
+                app.merge_on_page(MergeAct::StopAuto);
+            })
+            .key("stop-auto"),
+        );
+    }
+    if merge.state == MergeState::Behind && merge.can_update {
+        actions.push(
+            button(look, texts.update_branch, false, !busy, |app: &mut App| {
+                app.merge_on_page(MergeAct::Update)
+            })
+            .key("update"),
+        );
+    }
+    if merge.auto.is_none() && merge.can_auto && !can_merge && merge.state != MergeState::Conflicts {
+        actions.push(
+            button(look, texts.merge_auto, false, !busy, move |app: &mut App| {
+                app.merge_on_page(MergeAct::Auto(way));
+            })
+            .key("auto"),
+        );
+    }
+    let mut parts = notes;
+    if can_merge {
+        if merge.ways.len() > 1 {
+            let names: Vec<&str> = merge.ways.iter().map(|it| name(*it)).collect();
+            let ways = merge.ways.clone();
+            let chosen = ways.iter().position(|it| *it == way);
+            let how = SegmentedControl::new(&names, chosen)
+                .key("how")
+                .label(texts.merge)
+                .fit()
+                .look(theme.segmented())
+                .on_pick(move |app: &mut App, at, _| app.pulls.way = ways.get(at).copied())
+                .build(&theme.kit);
+            parts.push(row().key("ways").child(how));
+        }
+        let delete = !merge.foreign && !merge.deletes_branch;
+        if delete {
+            let keep = app.pulls.keep_branch;
+            let said = text(texts.delete_branch_after).font(font::SMALL_MEDIUM).color(theme.text);
+            parts.push(
+                Checkbox::new(!keep)
+                    .label(texts.delete_branch_after)
+                    .label_with(|_, _| said)
+                    .gap(7.0)
+                    .on_toggle(|app: &mut App| app.pulls.keep_branch = !app.pulls.keep_branch)
+                    .build(&theme.kit)
+                    .key("delete-branch")
+                    .min_h(size::TARGET)
+                    .center_y(),
+            );
+        }
+        let act = MergeAct::Merge { how: way, delete: delete && !app.pulls.keep_branch };
+        if app.pulls.confirming {
+            let question =
+                texts.merge_into.replacen("{}", &format!("#{number}"), 1).replacen("{}", &pull.base, 1);
+            parts.push(text(question).key("question").font(font::UI).color(theme.text).wrap());
+            actions.push(
+                button(look, texts.cancel, false, !busy, |app: &mut App| app.pulls.confirming = false)
+                    .key("cancel"),
+            );
+            actions.push(
+                button(look, texts.merge, true, !busy, move |app: &mut App| app.merge_on_page(act))
+                    .key("merge"),
+            );
+        } else {
+            actions.push(
+                button(look, texts.merge, true, !busy, |app: &mut App| app.pulls.confirming = true)
+                    .key("merge"),
+            );
+        }
+    }
+    if busy {
+        actions.insert(0, working(look, theme.muted));
+    }
+    if !actions.is_empty() {
+        parts.push(
+            row()
+                .key("merge-actions")
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .justify_end()
+                .flex_wrap()
+                .children(actions),
+        );
+    }
+    let rows = vec![col().key("rows").w_full().gap(10.0).children(parts)];
+    Some(part("merge", texts.merge, rows, look))
 }
 
 /// Who reviews it and is assigned, its labels and its milestone, each to be changed.

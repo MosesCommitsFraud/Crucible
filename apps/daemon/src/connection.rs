@@ -532,6 +532,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::MergeOnPage { project, number, head, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.merge_on_page(project, number, head, act).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::Discuss { project, discussion, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.discuss(project, discussion, act).await };
@@ -608,7 +614,14 @@ async fn read(
                 engine.model_classes(Some((account, model, class))).await
             }
             Call::Advised { thread, on } => engine.advised(thread, on).await,
-            Call::Team { thread, team } => engine.set_team(thread, team).await,
+            Call::Team { thread, team, template } => engine.set_team(thread, team, template).await,
+            Call::TeamTemplates => engine.team_templates(None).await,
+            Call::SaveTeamTemplate { template } => {
+                engine.team_templates(Some(crate::engine::TemplateChange::Set(Box::new(template)))).await
+            }
+            Call::RemoveTeamTemplate { name, project } => {
+                engine.team_templates(Some(crate::engine::TemplateChange::Remove(name, project))).await
+            }
             Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {

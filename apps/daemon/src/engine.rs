@@ -219,6 +219,7 @@ enum Message {
     Team {
         thread: ThreadId,
         team: Option<crucible_proto::Team>,
+        template: Option<String>,
         reply: oneshot::Sender<Answered>,
     },
     TasksAtOnce {
@@ -228,6 +229,10 @@ enum Message {
     /// With `change`, adds, replaces or removes a server first.
     McpSetups {
         change: Option<McpChange>,
+        reply: oneshot::Sender<Answered>,
+    },
+    TeamTemplates {
+        change: Option<TemplateChange>,
         reply: oneshot::Sender<Answered>,
     },
     /// With `set`, puts a model into a class first, or out of all.
@@ -366,7 +371,11 @@ pub struct Engine {
     profile: Profile,
     elsewhere: elsewhere::Shared,
     browsers: crate::browser::Browsers,
+    found: Found,
 }
+
+/// The seldom tools each thread found with `find_tools`, until the daemon stops.
+type Found = Arc<std::sync::Mutex<HashMap<ThreadId, std::collections::BTreeSet<String>>>>;
 
 impl Engine {
     async fn ask<T>(
@@ -894,6 +903,18 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn merge_on_page(
+        &self,
+        project: ProjectId,
+        number: u64,
+        head: String,
+        act: crucible_proto::MergeAct,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::merge_on_page(&root, number, &head, act).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn discuss(&self, project: ProjectId, discussion: String, act: Discussing) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crate::forge::discuss(&root, &discussion, &act).await?;
@@ -1099,6 +1120,11 @@ impl Engine {
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
+        let found =
+            self.found.lock().map(|it| it.get(&thread).cloned().unwrap_or_default()).unwrap_or_default();
+        tools.retain(|it| {
+            !crate::own::RARE.contains(&crate::own::group(&it.name)) || found.contains(&it.name)
+        });
         if let Some(team) = self.team(thread).await
             && let Some(start) = tools.iter_mut().find(|it| it.name == crate::own::TASK_START)
         {
@@ -1121,6 +1147,28 @@ impl Engine {
             return Ok(Reply::Used { text, failed: true });
         }
         let said = match name.as_str() {
+            crate::own::FIND => {
+                let query = arguments.get("query").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let off = self.groups_off().await?;
+                let all = crate::own::tools();
+                let seldom = all.iter().filter(|it| {
+                    let group = crate::own::group(&it.name);
+                    crate::own::RARE.contains(&group) && !off.iter().any(|it| it == group)
+                });
+                let seldom: Vec<_> = seldom.cloned().collect();
+                let hits = crate::own::find(&seldom, query);
+                if hits.is_empty() {
+                    let none = "No tool fits. Some groups may be off; the user switches them on in Crucible.";
+                    Ok(none.to_owned())
+                } else {
+                    if let Ok(mut found) = self.found.lock() {
+                        found.entry(thread).or_default().extend(hits.iter().map(|it| it.name.clone()));
+                    }
+                    let lines: Vec<String> =
+                        hits.iter().map(|it| format!("- {}: {}", it.name, it.description)).collect();
+                    Ok(format!("These are listed now:\n{}", lines.join("\n")))
+                }
+            }
             crate::own::MACHINE => match self.status().await? {
                 Reply::Status(status) => Ok(format!(
                     "Crucible {} runs since {} (seconds since 1970). It knows {} threads, {} agents work now. \
@@ -1477,6 +1525,10 @@ impl Engine {
         self.ask(|reply| Message::McpSetups { change, reply }).await
     }
 
+    pub async fn team_templates(&self, change: Option<TemplateChange>) -> Answered {
+        self.ask(|reply| Message::TeamTemplates { change, reply }).await
+    }
+
     pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
         self.ask(|reply| Message::AccountTasks { set, reply }).await
     }
@@ -1504,8 +1556,13 @@ impl Engine {
         self.ask(|reply| Message::MayAdvise { thread, reply }).await.ok().and_then(|(_, team)| team)
     }
 
-    pub async fn set_team(&self, thread: ThreadId, team: Option<crucible_proto::Team>) -> Answered {
-        self.ask(|reply| Message::Team { thread, team, reply }).await
+    pub async fn set_team(
+        &self,
+        thread: ThreadId,
+        team: Option<crucible_proto::Team>,
+        template: Option<String>,
+    ) -> Answered {
+        self.ask(|reply| Message::Team { thread, team, template, reply }).await
     }
 
     pub async fn pause_agents(&self, paused: bool) -> Answered {
@@ -1578,6 +1635,8 @@ struct Worker {
     tasks: crate::tasks::Tasks,
     classes: crate::classes::Classes,
     setups: crate::setups::Setups,
+    templates: crate::templates::Templates,
+    found: Found,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1643,7 +1702,9 @@ pub fn start(
         profile.data().join("browser-pictures"),
     );
     browsers.keep_tidy();
+    let found = Found::default();
     let mut worker = Worker {
+        found: found.clone(),
         browsers: browsers.clone(),
         store,
         state,
@@ -1677,6 +1738,7 @@ pub fn start(
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
         setups: crate::setups::Setups::open(profile),
+        templates: crate::templates::Templates::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         watched: HashMap::new(),
@@ -1711,7 +1773,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, found }, stopped))
 }
 
 impl Worker {
@@ -1940,8 +2002,30 @@ impl Worker {
                 let team = self.tasks.teams().get(&thread).copied();
                 let _ = reply.send(Ok((self.tasks.advised().contains(&thread), team)));
             }
-            Message::Team { thread, team, reply } => {
-                let _ = reply.send(self.tasks.set_team(thread, team).map(|()| self.task_links()));
+            Message::Team { thread, team, template, reply } => {
+                let project = self.state.threads.get(&thread).and_then(|it| it.project);
+                let team = match &template {
+                    Some(name) => match self.templates.find(name, project) {
+                        Some(it) => Ok(Some(it.base)),
+                        None => {
+                            Err(Failure::new(FailureKind::NotFound, format!("there is no template {name}")))
+                        }
+                    },
+                    None => Ok(team),
+                };
+                let done = team
+                    .and_then(|team| self.tasks.set_team(thread, team))
+                    .and_then(|()| self.templates.choose(thread, template));
+                let _ = reply.send(done.map(|()| self.task_links()));
+            }
+            Message::TeamTemplates { change, reply } => {
+                let done = match change {
+                    Some(TemplateChange::Set(template)) => self.templates.set(*template),
+                    Some(TemplateChange::Remove(name, project)) => self.templates.remove(&name, project),
+                    None => Ok(()),
+                };
+                let templates = self.templates.all().to_vec();
+                let _ = reply.send(done.map(|()| Reply::TeamTemplates { templates }));
             }
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {
@@ -2549,8 +2633,11 @@ impl Worker {
                 let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
                 let mode = parent.mode;
                 let team = self.tasks.teams().get(&from).copied();
-                crate::own::classes_for(kind, team).iter().find_map(|class| {
-                    self.classes.pick(&accounts, *class, |it| it.capabilities.modes.contains(&mode))
+                // A template of the user's own names a class first; the base's come after it.
+                let at = crate::own::KINDS.iter().position(|it| it == kind);
+                let own = self.templated(from).zip(at).map(|(it, at)| it.workers[at]);
+                own.into_iter().chain(crate::own::classes_for(kind, team).iter().copied()).find_map(|class| {
+                    self.classes.pick(&accounts, class, |it| it.capabilities.modes.contains(&mode))
                 })
             }
             _ => None,
@@ -2613,7 +2700,16 @@ impl Worker {
         let tasks = self.tasks.links().into_iter();
         let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
         let teams = self.tasks.teams().iter().map(|(thread, team)| (*thread, *team)).collect();
-        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect(), teams }
+        let templated =
+            self.templates.threads().iter().map(|(thread, name)| (*thread, name.clone())).collect();
+        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect(), teams, templated }
+    }
+
+    /// The user's own template the thread works with, if it works with one that is still there.
+    fn templated(&self, thread: ThreadId) -> Option<crucible_proto::TeamTemplate> {
+        let name = self.templates.threads().get(&thread)?;
+        let project = self.state.threads.get(&thread).and_then(|it| it.project);
+        self.templates.find(name, project).cloned()
     }
 
     /// An advisor only reads: it passes nothing on and gives no tasks.
@@ -2650,7 +2746,8 @@ impl Worker {
                 let reads = |it: &Account| it.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly);
                 let named = account.filter(|it| !it.is_empty());
                 // A thorough team asks another provider first, for a view of its own.
-                let thorough = self.tasks.teams().get(&from) == Some(&crucible_proto::Team::Thorough);
+                let thorough = self.tasks.teams().get(&from) == Some(&crucible_proto::Team::Thorough)
+                    || self.templated(from).is_some_and(|it| it.advisor_elsewhere);
                 let provider = self.providers.get(&asker.account).map(|it| it.account().provider);
                 let elsewhere = |it: &Account| reads(it) && Some(&it.provider) != provider.as_ref();
                 let strong = match named {
@@ -2923,6 +3020,7 @@ impl Worker {
             profile: self.profile.clone(),
             elsewhere: self.elsewhere.clone(),
             browsers,
+            found: self.found.clone(),
         }
     }
 
@@ -3320,5 +3418,10 @@ mod tests;
 /// What is changed of the MCP servers set up in Crucible.
 pub enum McpChange {
     Set(Box<crucible_proto::McpSetup>),
+    Remove(String, Option<ProjectId>),
+}
+
+pub enum TemplateChange {
+    Set(Box<crucible_proto::TeamTemplate>),
     Remove(String, Option<ProjectId>),
 }

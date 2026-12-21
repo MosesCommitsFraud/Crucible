@@ -165,6 +165,8 @@ pub struct App {
     pub advised: Option<std::collections::HashSet<ThreadId>>,
     /// The threads that work as a team, with their template.
     pub teams: HashMap<ThreadId, crucible_proto::Team>,
+    /// The threads that work with a template of the user's own, with its name.
+    pub templated: HashMap<ThreadId, String>,
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
@@ -338,6 +340,8 @@ pub struct App {
     pub machine: Machine,
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
+    /// The user's own team templates.
+    pub templates: crate::templates::Templates,
     pub sidebar: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
@@ -362,6 +366,7 @@ impl App {
             tasks: std::collections::HashMap::new(),
             advised: None,
             teams: HashMap::new(),
+            templated: HashMap::new(),
             clock,
             list: Sidebar::default(),
             link: None,
@@ -475,6 +480,7 @@ impl App {
             spending: Spending::default(),
             machine: Machine::default(),
             set_up: crate::mcp::Mcp::default(),
+            templates: crate::templates::Templates::default(),
             sidebar: true,
             settings: Settings::default(),
             shortcuts: Shortcuts::default(),
@@ -681,11 +687,17 @@ impl App {
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
             News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),
+            News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
+            News::Templates(Err(failure)) => {
+                self.templates.failed = Some(failure);
+                self.look_at_templates();
+            }
             News::Mcp(Err(failure)) => {
                 self.set_up.failed = Some(failure);
                 self.look_at_mcp();
             }
-            News::Tasks(tasks, advised, teams) => {
+            News::Tasks(tasks, advised, teams, templated) => {
+                self.templated = templated.into_iter().collect();
                 self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
                 self.advised = Some(advised.into_iter().collect());
                 self.teams = teams.into_iter().collect();
@@ -733,6 +745,7 @@ impl App {
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::PullOptions(project, found) => self.pull_options_known(project, found),
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
+            News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),
             News::Discussed(project, number, discussion, done) => {
                 self.discussed(project, number, &discussion, done);
             }
@@ -1149,6 +1162,7 @@ impl App {
         if let Some(link) = &self.link {
             link.tasks();
         }
+        self.look_at_templates();
         self.read();
     }
 

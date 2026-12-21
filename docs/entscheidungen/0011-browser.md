@@ -29,6 +29,9 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`.
 - Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
 - Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
+- Ein Menü „Ansicht“ in der Leiste stellt Zoom (50 bis 200 %), Breite (wie der Platz, Telefon mit 390 Punkten, Tablet mit 820) und Farben (wie das System, hell, dunkel) ein. Die Einstellung gilt für alle Tabs und bleibt beim Wechsel.
+- Zoom macht die Seite in ihren eigenen Punkten kleiner und zeichnet sie entsprechend größer. Der Platz bleibt gefüllt, und Chromium zeichnet scharf bis zur doppelten Dichte.
+- Als Telefon oder Tablet hält sich die Seite für ein Gerät mit Berührung und steht in der Mitte vor einer etwas abgesetzten Fläche. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
@@ -52,5 +55,5 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 ## Offen
 
 - Temporäre Profile für selbstständige Agenten, Anmeldungen getrennt freigeben.
-- Zoom, Gerätegrößen, hell und dunkel. Konsole und Netzwerkfehler im Fenster.
+- Konsole und Netzwerkfehler im Fenster.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.

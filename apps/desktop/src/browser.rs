@@ -12,9 +12,10 @@ use crucible_proto::{
 };
 use crucible_theme::{font, icons, size};
 use rune::{
-    Cursor, El, ImageCache, Key, KeyEvent, Pixels, SurfaceFit, TextEdit, Tx, Waker, col, icon, row, text,
+    Cursor, El, ImageCache, Key, KeyEvent, Pixels, SurfaceFit, TextEdit, Tx, Waker, col, icon, row, spacer,
+    text,
 };
-use rune_kit::TextInput;
+use rune_kit::{Menu, MenuItem, MenuState, Placement, TextInput};
 
 use crate::app::App;
 use crate::others::Thing;
@@ -24,6 +25,43 @@ use crate::vms::Home;
 pub const ADDRESS: &str = "browser-address";
 /// The picture of the page, which takes the keys once it was pressed.
 pub const PAGE: &str = "browser-page";
+/// The zooms offered, as parts of the page's own size.
+pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// How wide the page takes itself to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Width {
+    /// As wide as its place.
+    Fit,
+    Phone,
+    Tablet,
+}
+
+impl Width {
+    /// Points of the page, like the common devices of each kind.
+    fn points(self) -> Option<f32> {
+        match self {
+            Self::Fit => None,
+            Self::Phone => Some(390.0),
+            Self::Tablet => Some(820.0),
+        }
+    }
+}
+
+/// How the page is looked at. Stays while tabs change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub zoom: f32,
+    pub width: Width,
+    /// The colors the page is asked for; `None` as the system has them.
+    pub dark: Option<bool>,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self { zoom: 1.0, width: Width::Fit, dark: None }
+    }
+}
 
 /// What the shown tab sent so far, shared with the thread that receives it.
 #[derive(Default)]
@@ -51,8 +89,12 @@ pub struct Browsing {
     /// Filled once the daemon's link has started it. Dropping it stops the pictures.
     pub screening: Arc<Mutex<Option<Screening>>>,
     pub pixels: Pixels,
-    /// Points wide and high of the picture's place, and pixels a point.
+    /// Points wide and high of the page, and pixels a point of its pictures.
     pub size: (u32, u32, f32),
+    pub view: View,
+    pub view_menu: MenuState,
+    /// Points wide and high of the picture's place, and pixels a point of the window.
+    room: (f32, f32, f32),
     at: (f32, f32),
     held: PointerButton,
     /// When and where the last press was, and how many came quickly there.
@@ -74,6 +116,9 @@ impl Default for Browsing {
             screening: Arc::default(),
             pixels: Pixels::new(),
             size: (800, 600, 1.0),
+            view: View::default(),
+            view_menu: MenuState::default(),
+            room: (800.0, 600.0, 1.0),
             at: (0.0, 0.0),
             held: PointerButton::None,
             pressed: None,
@@ -99,7 +144,7 @@ impl Browsing {
         self.cache = Some(Arc::new(ImageCache::new(waker)));
     }
 
-    fn send(&self, input: &BrowserInput) {
+    pub(crate) fn send(&self, input: &BrowserInput) {
         if let Some(screening) = self.screening.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
             screening.send(input.encode());
         }
@@ -217,6 +262,14 @@ impl App {
     pub fn browser_shown(&mut self, tab: &str, screening: Screening) {
         if self.browser.shown.as_deref() == Some(tab) {
             *self.browser.screening.lock().unwrap_or_else(PoisonError::into_inner) = Some(screening);
+            // A tab begins as wide as its place and in the system's colors.
+            let view = self.browser.view;
+            if view.width != Width::Fit {
+                self.size_page(true);
+            }
+            if view.dark.is_some() {
+                self.browser.send(&BrowserInput::Scheme { dark: view.dark });
+            }
         }
     }
 
@@ -275,16 +328,46 @@ impl App {
 
     /// The place of the picture changed: the page gets the same size.
     fn browser_laid_out(&mut self, width: f32, height: f32, scale: f32) {
+        self.browser.room = (width, height, scale);
+        self.size_page(false);
+    }
+
+    /// The page as large as its place, or as a device, in points of the page at the zoom.
+    fn size_page(&mut self, always: bool) {
+        let browsing = &mut self.browser;
+        let ((wide, high, scale), view) = (browsing.room, browsing.view);
+        let wide = view.width.points().unwrap_or(wide / view.zoom);
         // Chromium draws no sharper than this.
-        let scale = scale.clamp(0.5, 2.0);
-        let size = (width.round().max(1.0) as u32, height.round().max(1.0) as u32, scale);
-        if size != self.browser.size {
-            self.browser.size = size;
-            self.browser.send(&BrowserInput::Size { width: size.0, height: size.1, scale });
+        let drawn = (scale * view.zoom).clamp(0.5, 2.0);
+        let size = (wide.round().max(1.0) as u32, (high / view.zoom).round().max(1.0) as u32, drawn);
+        if always || size != browsing.size {
+            browsing.size = size;
+            let mobile = view.width != Width::Fit;
+            browsing.send(&BrowserInput::Size { width: size.0, height: size.1, scale: drawn, mobile });
         }
     }
 
+    pub fn view_browser(&mut self, view: View) {
+        let was = self.browser.view;
+        self.browser.view = view;
+        if view.dark != was.dark {
+            self.browser.send(&BrowserInput::Scheme { dark: view.dark });
+        }
+        self.size_page(view.width != was.width);
+    }
+
+    /// From points of the picture's place to points of the page.
+    pub(crate) fn in_page(&self, x: f32, y: f32) -> (f32, f32) {
+        let browsing = &self.browser;
+        let zoom = browsing.view.zoom;
+        // A page narrower than its place stands in the middle.
+        let shown = browsing.size.0 as f32 * zoom;
+        let left = ((browsing.room.0 - shown) / 2.0).max(0.0);
+        ((x - left) / zoom, y / zoom)
+    }
+
     fn point_in_page(&mut self, x: f32, y: f32) {
+        let (x, y) = self.in_page(x, y);
         self.browser.at = (x, y);
         self.browser.send(&BrowserInput::Move { x, y });
     }
@@ -378,7 +461,7 @@ pub fn input_of(event: &KeyEvent) -> Option<BrowserInput> {
 }
 
 /// The browser, beside the chat.
-pub fn browser(app: &App, look: &Look) -> El {
+pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let browsing = &app.browser;
     let live = lock(&browsing.live);
@@ -425,6 +508,7 @@ pub fn browser(app: &App, look: &Look) -> El {
         .child(reload)
         .child(address)
         .child(new)
+        .child(view_menu(app, look, layer))
         .children(control);
     let held = browsing.controlled.then(|| {
         text(texts.browser_held).key("held").font(font::SMALL).color(theme.accent).px(12.0).py(4.0).wrap()
@@ -491,13 +575,16 @@ pub fn browser(app: &App, look: &Look) -> El {
         (None, Some(ended)) => said("ended", format!("{}: {ended}", texts.browser_gone)),
         (None, None) => {
             let (wide, high) = browsing.pixels.size();
-            let scale = browsing.size.2.max(0.5);
-            // At the top left in the page's own size, so that a place on it is a place in the page.
+            let scale = browsing.size.2.max(0.5) / browsing.view.zoom;
+            // At the top in the page's own size at the zoom, so that a place on it is a place in the page.
             let picture = rune::el()
                 .key("picture")
                 .size(wide as f32 / scale, high as f32 / scale)
                 .pixels_fit(&browsing.pixels, SurfaceFit::Fit)
                 .a11y_hidden();
+            let picture = row().key("pictured").w_full().child(spacer()).child(picture).child(spacer());
+            // Around a page narrower than its place, so that its edges show.
+            let around = if browsing.view.width == Width::Fit { theme.card } else { theme.raised };
             let starting = (wide == 0).then(|| {
                 text(texts.browser_starting)
                     .key("starting")
@@ -514,6 +601,7 @@ pub fn browser(app: &App, look: &Look) -> El {
                 .min_h(0.0)
                 .min_w(0.0)
                 .clip_rounded(0.0)
+                .fill(around)
                 .role("image")
                 .label(if page.title.is_empty() { texts.browser_page.to_owned() } else { page.title.clone() })
                 .focusable(true)
@@ -534,7 +622,7 @@ pub fn browser(app: &App, look: &Look) -> El {
                     app.press_in_page(false, PointerButton::Right);
                 })
                 .on_wheel(|app: &mut App, wheel: rune::WheelEvent, _: &mut Tx| {
-                    let (x, y) = (wheel.x, wheel.y);
+                    let (x, y) = app.in_page(wheel.x, wheel.y);
                     app.browser.send(&BrowserInput::Wheel { x, y, dx: -wheel.dx, dy: -wheel.dy });
                     true
                 })
@@ -544,6 +632,57 @@ pub fn browser(app: &App, look: &Look) -> El {
         }
     };
     col().key("browser").w_full().grow(1.0).min_h(0.0).child(bar).children(held).children(tabs).child(shown)
+}
+
+/// Zoom, width and colors of the page.
+fn view_menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let view = app.browser.view;
+    let trigger = icon_button(look, &icons::DEVICE_DESKTOP, texts.browser_view).key("view");
+    let mut menu = Menu::new("browser-view")
+        .label(texts.browser_view)
+        .trigger(trigger)
+        .placement(Placement::BottomEnd)
+        .boundary(crate::view::BELOW_BAR)
+        .min_width(200.0)
+        .open_state(&app.browser.view_menu, |app: &mut App| &mut app.browser.view_menu)
+        .group_label(texts.browser_zoom);
+    for zoom in ZOOMS {
+        menu = menu.item(
+            MenuItem::new(format!("{} %", (zoom * 100.0).round()))
+                .key(format!("zoom-{}", (zoom * 100.0).round()))
+                .radio((view.zoom - zoom).abs() < 0.01)
+                .on_select(move |app: &mut App| app.view_browser(View { zoom, ..app.browser.view })),
+        );
+    }
+    menu = menu.separator().group_label(texts.browser_width);
+    for (width, name, sign) in [
+        (Width::Fit, texts.browser_width_fit, &icons::DEVICE_DESKTOP),
+        (Width::Phone, texts.browser_phone, &icons::DEVICE_MOBILE),
+        (Width::Tablet, texts.browser_tablet, &icons::DEVICE_TABLET),
+    ] {
+        menu = menu.item(
+            MenuItem::new(name)
+                .key(format!("width-{width:?}").to_lowercase())
+                .lead(icon(sign, size::ICON).color(theme.text))
+                .radio(view.width == width)
+                .on_select(move |app: &mut App| app.view_browser(View { width, ..app.browser.view })),
+        );
+    }
+    menu = menu.separator().group_label(texts.browser_colors);
+    for (dark, name, key) in [
+        (None, texts.browser_colors_system, "system"),
+        (Some(false), texts.browser_light, "light"),
+        (Some(true), texts.browser_dark, "dark"),
+    ] {
+        menu = menu.item(
+            MenuItem::new(name)
+                .key(format!("colors-{key}"))
+                .radio(view.dark == dark)
+                .on_select(move |app: &mut App| app.view_browser(View { dark, ..app.browser.view })),
+        );
+    }
+    menu.build(&theme.kit, layer)
 }
 
 #[cfg(test)]

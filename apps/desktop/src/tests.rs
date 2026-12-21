@@ -770,6 +770,35 @@ fn an_account_limits_how_many_of_its_subagents_work_at_once() {
 }
 
 #[test]
+fn a_team_template_is_saved_and_removed() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1600.0), |app| *app = scene("team-templates"));
+    window.settle();
+    assert!(window.shows(texts.team_templates) && window.shows("Nachts lokal"));
+    let names = |window: &Window| {
+        window.rt.state.templates.list.as_ref().unwrap().iter().map(|it| it.name.clone()).collect::<Vec<_>>()
+    };
+    window.rt.update(|app, _| app.templates.name = rune::TextEdit::new(" Schnell "));
+    window.settle();
+    window.click("/add/rows/base/choice/segment0");
+    window.click("/add/rows/hard/choice/segment0");
+    window.click("/add/rows/advisor/choice/segment1");
+    window.settle();
+    window.click("/add/rows/go/save");
+    window.settle();
+    let saved = window.rt.state.templates.list.as_ref().unwrap().last().unwrap().clone();
+    assert_eq!((saved.name.as_str(), saved.base), ("Schnell", crucible_proto::Team::Frugal));
+    assert_eq!(saved.workers[3], crucible_proto::ModelClass::Strong);
+    assert!(saved.advisor_elsewhere && saved.project.is_none());
+    let first = window.rect("remove", |it| {
+        it.path.contains("/templates/rows/Nachts lokal-/") && it.path.ends_with("/remove")
+    });
+    window.press_at(first[0] + first[2] / 2.0, first[1] + first[3] / 2.0);
+    window.settle();
+    assert_eq!(names(&window), ["Sorgfältig", "Schnell"]);
+}
+
+#[test]
 fn an_mcp_server_is_set_up_and_removed() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("mcp"));
@@ -3782,6 +3811,27 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
     window.click("/alone");
     window.settle();
     assert_eq!(window.rt.state.teams.get(&open), None);
+    // A template of the user's own stands in the menu and leads as its base does.
+    let own = crucible_proto::TeamTemplate {
+        name: "Nachts".into(),
+        project: None,
+        base: crucible_proto::Team::Frugal,
+        workers: [crucible_proto::ModelClass::Local; 4],
+        advisor_elsewhere: false,
+    };
+    window.rt.update(|app, _| app.hear(crate::link::News::Templates(Ok(vec![own]))));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/own-Nachts");
+    window.settle();
+    assert_eq!(window.rt.state.teams.get(&open), Some(&crucible_proto::Team::Frugal));
+    assert_eq!(window.rt.state.templated.get(&open).map(String::as_str), Some("Nachts"));
+    assert!(window.shows("Nachts"));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/alone");
+    window.settle();
+    assert_eq!(window.rt.state.templated.get(&open), None);
     window.click("/tasks/lines/from");
     window.settle();
     assert_eq!(window.rt.state.open, Some(parent));
@@ -6889,6 +6939,64 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
 }
 
 #[test]
+fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("pull-page"));
+    window.settle();
+    assert!(window.shows(texts.merge_clean) && window.shows(texts.delete_branch_after));
+    // A merge is not taken back, so the first click only asks.
+    window.click("/rows/merge-actions/merge");
+    window.settle();
+    assert!(window.rt.state.pulls.confirming);
+    assert!(window.shows(&texts.merge_into.replacen("{}", "#42", 1).replacen("{}", "main", 1)));
+    window.click("/rows/merge-actions/cancel");
+    window.settle();
+    assert!(!window.rt.state.pulls.confirming);
+    // Its branch is kept if the user says so.
+    window.click_text(texts.delete_branch_after);
+    window.settle();
+    assert!(window.rt.state.pulls.keep_branch);
+    // What comes back from the daemon: a failure is said, a merge leaves the page as merged.
+    let project = window.rt.state.pulls_project().unwrap();
+    let act = MergeAct::Merge { how: Merging::Squash, delete: false };
+    window.rt.update(|app, _| app.pulls.merging = Some(act));
+    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    assert!(window.rt.state.pulls.merging.is_none());
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/merge/rows/failed")));
+    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.pull_merged) && !window.shows(texts.merge_clean));
+    // Blocked, it can only be merged by itself, and behind, its branch can be updated.
+    window.rt.update(|app, _| {
+        if let Some(Ok(known)) = &mut app.pulls.known {
+            known.iter_mut().for_each(|it| it.state = PullState::Open);
+        }
+        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+            && let Some(merge) = &mut detail.merge
+        {
+            (merge.state, merge.can_update) = (MergeState::Behind, true);
+        }
+    });
+    window.settle();
+    assert!(
+        window.shows(texts.update_branch)
+            && window.shows(texts.merge_auto)
+            && !window.shows(texts.merge_clean)
+    );
+    window.rt.update(|app, _| {
+        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+            && let Some(merge) = &mut detail.merge
+        {
+            (merge.state, merge.auto) = (MergeState::Blocked, Some(Merging::Rebase));
+        }
+    });
+    window.settle();
+    assert!(window.shows(&texts.merge_auto_on.replacen("{}", texts.merge_rebase, 1)));
+    assert!(window.shows(texts.merge_auto_off) && !window.shows(texts.update_branch));
+}
+
+#[test]
 fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     let texts = texts();
     let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-guarded"));
@@ -7245,6 +7353,22 @@ fn the_browser_shows_its_page_beside_the_chat_and_gives_it_that_size() {
     window.click("/browser-bar/control");
     window.settle();
     assert!(window.rt.state.browser.controlled && window.shows(texts().browser_held));
+    // As a phone: the page is that wide, stands in the middle, and a press at its left edge is at 0.
+    window.click("/browser-bar/browser-view-trigger");
+    window.settle();
+    assert!(window.shows(texts().browser_dark) && window.shows("125 %"));
+    window.click("/width-phone");
+    window.settle();
+    assert_eq!(window.rt.state.browser.size.0, 390);
+    let place = window.rect("page", |it| it.path.ends_with(crate::browser::PAGE));
+    let (x, _) = window.rt.state.in_page((place[2] - 390.0) / 2.0, 10.0);
+    assert!(x.abs() < 0.5, "{x}");
+    // At twice the size, the page has half the points.
+    window.rt.update(|app, _| {
+        app.view_browser(crate::browser::View { zoom: 2.0, ..crate::browser::View::default() })
+    });
+    window.settle();
+    assert_eq!(window.rt.state.browser.size.0, (place[2] / 2.0).round() as u32);
 }
 
 /// Needs a Chromium: `cargo test -p crucible-desktop -- --ignored a_real_browser`.
@@ -7276,6 +7400,21 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         // As wide as its place: the window is drawn at one pixel a point.
         let (wide, _) = window.rt.state.browser.pixels.size();
         assert_eq!(wide, window.rt.state.browser.size.0);
+        // As a phone in dark colors, then at twice the size: the page sees it.
+        let told = "data:text/html,<meta name='viewport' content='width=device-width'><script>const tell = () => document.title = innerWidth + ' ' + \
+                    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + ' ' + \
+                    navigator.maxTouchPoints; setInterval(tell, 100)</script>";
+        window.rt.update(move |app, _| app.browser.send(&BrowserInput::Go { url: told.into() }));
+        window.until(|app| title(app).ends_with(" 0"));
+        let wide = window.rt.state.browser.size.0;
+        let phone = crate::browser::View { width: crate::browser::Width::Phone, dark: Some(true), zoom: 1.0 };
+        window.rt.update(move |app, _| app.view_browser(phone));
+        window.until(|app| title(app) == "390 dark 5");
+        let fit = crate::browser::View { width: crate::browser::Width::Fit, dark: Some(false), zoom: 2.0 };
+        window.rt.update(move |app, _| app.view_browser(fit));
+        window.until(|app| title(app).ends_with(" light 0"));
+        let seen: u32 = title(&window.rt.state).split(' ').next().unwrap().parse().unwrap();
+        assert!(seen.abs_diff(wide / 2) <= 1, "{seen} of {wide}");
         // As a click on a port of a program opens it: in a new tab, shown at once.
         let opened = "data:text/html,<title>Opened</title>".to_owned();
         window.rt.update(move |app, tx| app.open_in_browser(opened, tx));

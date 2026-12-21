@@ -19,6 +19,11 @@ pub async fn serve() -> Result<()> {
     while let Some(line) = lines.next_line().await? {
         if let Some(answer) = answer(&client, &token, &line).await {
             out.write_all(format!("{answer}\n").as_bytes()).await?;
+            // Tools that were found are listed from now on, once the agent asks again.
+            if found_tools(&line, &answer) {
+                let changed = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
+                out.write_all(format!("{changed}\n").as_bytes()).await?;
+            }
             out.flush().await?;
         }
     }
@@ -41,7 +46,7 @@ async fn answer(client: &Client, token: &str, line: &str) -> Option<Value> {
     let result = match method {
         "initialize" => Ok(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(LATEST),
-            "capabilities": { "tools": {} },
+            "capabilities": { "tools": { "listChanged": true } },
             "serverInfo": { "name": "crucible", "version": env!("CARGO_PKG_VERSION") },
         })),
         "ping" => Ok(json!({})),
@@ -71,6 +76,17 @@ async fn tools(client: &Client, token: &str) -> Result<Value, (i64, String)> {
     }
 }
 
+/// Whether the line called `find_tools` and it found any.
+fn found_tools(line: &str, answer: &Value) -> bool {
+    let called = serde_json::from_str::<Value>(line).ok();
+    let name = called.as_ref().and_then(|it| it["params"]["name"].as_str());
+    name == Some("find_tools")
+        && answer["result"]["isError"] == json!(false)
+        && answer["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|it| it.starts_with("These are listed now"))
+}
+
 /// What the tool says. A tool that fails says so to the agent, as MCP wants it.
 async fn used(client: &Client, token: &str, params: &Value) -> Value {
     let name = params["name"].as_str().unwrap_or_default().to_owned();
@@ -86,6 +102,15 @@ async fn used(client: &Client, token: &str, params: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_hears_when_tools_were_found() {
+        let call = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"find_tools"}}"#;
+        let said = |text: &str| json!({ "result": { "isError": false, "content": [{ "type": "text", "text": text }] } });
+        assert!(found_tools(call, &said("These are listed now:\n- list_vms: …")));
+        assert!(!found_tools(call, &said("No tool fits.")));
+        assert!(!found_tools(&call.replace("find_tools", "list_threads"), &said("These are listed now")));
+    }
 
     #[tokio::test]
     async fn it_speaks_mcp_without_asking_the_daemon_where_it_need_not() {

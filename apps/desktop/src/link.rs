@@ -12,8 +12,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
+    KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
+    Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
     TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
@@ -53,7 +53,15 @@ pub enum News {
     Hand(Result<Reply, Failure>),
     /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
     Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
-    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>, Vec<(ThreadId, crucible_proto::Team)>),
+    /// Tasks, the threads with an advisor, those that lead a team, and those with a template of the user's own.
+    Tasks(
+        Vec<crucible_proto::TaskLink>,
+        Vec<ThreadId>,
+        Vec<(ThreadId, crucible_proto::Team)>,
+        Vec<(ThreadId, String)>,
+    ),
+    /// The user's own team templates, or why a change of them failed.
+    Templates(Result<Vec<crucible_proto::TeamTemplate>, Failure>),
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
@@ -109,6 +117,8 @@ pub enum News {
     Discussed(ProjectId, u64, String, Result<(), Failure>),
     PullOptions(ProjectId, Result<PullOptions, Failure>),
     PullEdited(ProjectId, u64, Result<(), Failure>),
+    /// The pull request and what was done about its merge.
+    MergedOnPage(ProjectId, u64, MergeAct, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
@@ -207,7 +217,8 @@ enum Wish {
     PauseAgents(bool),
     TasksAtOnce(u32),
     Advised(ThreadId, bool),
-    Team(ThreadId, Option<crucible_proto::Team>),
+    Team(ThreadId, Option<crucible_proto::Team>, Option<String>),
+    Templates(Call),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     Mcp(Call),
@@ -269,6 +280,8 @@ enum Wish {
     Discuss(ProjectId, u64, String, Discussing),
     PullOptions(ProjectId),
     EditPull(ProjectId, u64, PullEdit),
+    /// The pull request, its last commit and what is done about its merge.
+    MergeOnPage(ProjectId, u64, String, MergeAct),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -386,7 +399,8 @@ impl Wish {
             | Self::ReviewPull(it, ..)
             | Self::Discuss(it, ..)
             | Self::PullOptions(it)
-            | Self::EditPull(it, ..) => Some(Thing::Project(*it)),
+            | Self::EditPull(it, ..)
+            | Self::MergeOnPage(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -642,8 +656,13 @@ impl Link {
     }
 
     /// Answered with [`News::Tasks`].
-    pub fn team(&self, thread: ThreadId, team: Option<crucible_proto::Team>) {
-        self.wish(Wish::Team(thread, team));
+    pub fn team(&self, thread: ThreadId, team: Option<crucible_proto::Team>, template: Option<String>) {
+        self.wish(Wish::Team(thread, team, template));
+    }
+
+    /// One of the calls about the user's own team templates, answered with [`News::Templates`].
+    pub fn templates(&self, call: Call) {
+        self.wish(Wish::Templates(call));
     }
 
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
@@ -773,6 +792,11 @@ impl Link {
     /// Answered with [`News::PullEdited`].
     pub fn edit_pull(&self, project: ProjectId, number: u64, edit: PullEdit) {
         self.wish(Wish::EditPull(project, number, edit));
+    }
+
+    /// Answered with [`News::MergedOnPage`].
+    pub fn merge_on_page(&self, project: ProjectId, number: u64, head: String, act: MergeAct) {
+        self.wish(Wish::MergeOnPage(project, number, head, act));
     }
 
     /// Answered with [`News::Discussed`].
@@ -1283,6 +1307,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullEdited(project, number, done));
+                    });
+                }
+                Some(Wish::MergeOnPage(project, number, head, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::MergeOnPage { project, number, head, act }).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::MergedOnPage(project, number, act, done));
                     });
                 }
                 Some(Wish::Discuss(project, number, discussion, act)) => {
@@ -1886,20 +1921,36 @@ async fn serve(
                 }
                 Some(Wish::Advised(thread, on)) => {
                     ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
                     });
                 }
-                Some(Wish::Team(thread, team)) => {
-                    ask(&client, Call::Team { thread, team }, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                Some(Wish::Team(thread, team, template)) => {
+                    ask(&client, Call::Team { thread, team, template }, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
                     });
                 }
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
+                    });
+                }
+                Some(Wish::Templates(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(call).await {
+                            Ok(Reply::TeamTemplates { templates }) => News::Templates(Ok(templates)),
+                            Ok(_) => News::Templates(Err(Reason::Unknown.into())),
+                            Err(error) => News::Templates(Err(error.into())),
+                        });
                     });
                 }
                 Some(Wish::Mcp(call)) => {

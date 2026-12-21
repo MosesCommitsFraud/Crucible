@@ -9,10 +9,10 @@ use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
-    Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program,
-    Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
-    RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, Terminal, TerminalPlace,
-    Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin,
+    Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run,
+    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
+    Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -283,6 +283,14 @@ pub enum Call {
         number: u64,
         edit: PullEdit,
     },
+    /// Merges a pull request of the project if `head` is still its last commit, or lets it be merged by itself, or
+    /// brings its branch up to date. Answered with [`Reply::Done`].
+    MergeOnPage {
+        project: ProjectId,
+        number: u64,
+        head: String,
+        act: MergeAct,
+    },
     /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
     Discuss {
         project: ProjectId,
@@ -399,6 +407,18 @@ pub enum Call {
         #[serde(default)]
         project: Option<ProjectId>,
     },
+    /// The user's own team templates. Answered with [`Reply::TeamTemplates`], as all calls about them.
+    TeamTemplates,
+    /// Adds the template, or replaces the one of the same name for the same project.
+    SaveTeamTemplate {
+        template: TeamTemplate,
+    },
+    /// Threads that work with it keep its base.
+    RemoveTeamTemplate {
+        name: String,
+        #[serde(default)]
+        project: Option<ProjectId>,
+    },
     /// Puts a model at the end of a class, or takes it out of every class with `None`. Answered with
     /// [`Reply::ModelClasses`].
     ModelClass {
@@ -413,11 +433,14 @@ pub enum Call {
         #[serde(default)]
         most: Option<u32>,
     },
-    /// Lets the thread work as a team with a template, or alone with `None`. Answered with [`Reply::Tasks`].
+    /// Lets the thread work as a team with a template, or alone with `None`. A template of the user's own,
+    /// named in `template`, comes before `team`. Answered with [`Reply::Tasks`].
     Team {
         thread: ThreadId,
         #[serde(default)]
         team: Option<Team>,
+        #[serde(default)]
+        template: Option<String>,
     },
     /// How many subagents may work at once on this computer, one of a few choices.
     TasksAtOnce {
@@ -900,6 +923,9 @@ pub enum Reply {
         /// The threads that work as a team, with their template.
         #[serde(default)]
         teams: Vec<(ThreadId, Team)>,
+        /// The threads that work with a template of the user's own, with its name.
+        #[serde(default)]
+        templated: Vec<(ThreadId, String)>,
     },
     ToolGroups {
         off: Vec<String>,
@@ -913,6 +939,9 @@ pub enum Reply {
     },
     McpSetups {
         servers: Vec<McpSetup>,
+    },
+    TeamTemplates {
+        templates: Vec<TeamTemplate>,
     },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
@@ -1163,7 +1192,18 @@ mod tests {
             Call::AccountTasks,
             Call::ModelClasses,
             Call::McpSetups,
-            Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced) },
+            Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },
+            Call::TeamTemplates,
+            Call::SaveTeamTemplate {
+                template: TeamTemplate {
+                    name: "careful".into(),
+                    project: None,
+                    base: Team::Balanced,
+                    workers: [ModelClass::Local, ModelClass::Cheap, ModelClass::Medium, ModelClass::Strong],
+                    advisor_elsewhere: true,
+                },
+            },
+            Call::RemoveTeamTemplate { name: "careful".into(), project: None },
             Call::SetUpMcp {
                 server: McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() },
             },
@@ -1257,6 +1297,18 @@ mod tests {
                 edit: PullEdit { facet: crate::PullFacet::Labels, name: "bug".into(), on: true },
             },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
+            Call::MergeOnPage {
+                project: ProjectId::new(),
+                number: 7,
+                head: "c0ffee".into(),
+                act: MergeAct::Merge { how: Merging::Rebase, delete: true },
+            },
+            Call::MergeOnPage {
+                project: ProjectId::new(),
+                number: 7,
+                head: String::new(),
+                act: MergeAct::Update,
+            },
             Call::History { project: ProjectId::new(), file: None },
             Call::Steps { project: ProjectId::new() },
             Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },

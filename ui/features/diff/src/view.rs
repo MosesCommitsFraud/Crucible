@@ -85,7 +85,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             .child(text(words).font(font::UI).color(theme.muted).wrap())
     };
     let comments = review.comments().len();
-    let comments = (comments > 0).then(|| comments::bar(comments, look, send));
+    let comments = (comments > 0 && access.thread).then(|| comments::bar(comments, look, send));
     let pane = col().w_full().h_full().min_w(0.0).child(bar);
     let cut = match &review.found {
         Found::Nothing => return pane.child(note(texts.changes_loading)),

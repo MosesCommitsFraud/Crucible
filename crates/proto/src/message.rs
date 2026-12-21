@@ -7,9 +7,9 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing,
-    Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
-    TerminalPlace, WorktreeSetup,
+    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging,
+    Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span, Spent,
+    Terminal, TerminalPlace, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +116,17 @@ pub enum Call {
     PullDiff {
         project: ProjectId,
         number: u64,
+    },
+    /// Sends a review of the pull request as of its commit `head`. Answered with [`Reply::Done`].
+    ReviewPull {
+        project: ProjectId,
+        number: u64,
+        head: String,
+        verdict: Verdict,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        remarks: Vec<LineRemark>,
     },
     /// What a check of GitHub Actions wrote, by the address of its job. Of a failed one only its failed steps.
     CheckLog {
@@ -660,6 +671,20 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
+            Call::ReviewPull {
+                project: ProjectId::new(),
+                number: 7,
+                head: "c0ffee".into(),
+                verdict: Verdict::Approve,
+                body: "Fine".into(),
+                remarks: vec![LineRemark {
+                    path: "a.rs".into(),
+                    removed: false,
+                    from: 1,
+                    to: 2,
+                    text: "Why?".into(),
+                }],
+            },
             Call::CheckLog {
                 project: ProjectId::new(),
                 url: "https://github.com/o/r/actions/runs/1/job/2".into(),

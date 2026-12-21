@@ -14,9 +14,9 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository,
-    Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId,
-    WorktreeSetup,
+    Kept, LineRemark, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply,
+    Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn,
+    TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -462,6 +462,20 @@ impl Engine {
     pub async fn pull_diff(&self, project: ProjectId, number: u64) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Changes { changes: Some(crate::forge::diff(&root, number).await?) })
+    }
+
+    pub async fn review_pull(
+        &self,
+        project: ProjectId,
+        number: u64,
+        head: String,
+        verdict: Verdict,
+        body: String,
+        remarks: Vec<LineRemark>,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::review(&root, number, &head, verdict, &body, &remarks).await?;
+        Ok(Reply::Done)
     }
 
     pub async fn check_log(&self, project: ProjectId, url: String) -> Answered {

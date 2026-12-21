@@ -11,9 +11,9 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Kept, KnownProject, Listening, Measured, Merging, Outgoing, Program,
-    ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, WorktreeSetup,
+    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging, Outgoing,
+    Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill, Span,
+    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -57,6 +57,7 @@ pub enum News {
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
+    Reviewed(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
@@ -160,6 +161,7 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
+    ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -250,7 +252,8 @@ impl Wish {
             | Self::Pulls(it, _)
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
-            | Self::PullDiff(it, _) => Some(Thing::Project(*it)),
+            | Self::PullDiff(it, _)
+            | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -475,6 +478,19 @@ impl Link {
 
     pub fn pull_detail(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDetail(project, number));
+    }
+
+    /// Answered with [`News::Reviewed`].
+    pub fn review_pull(
+        &self,
+        project: ProjectId,
+        number: u64,
+        head: String,
+        verdict: Verdict,
+        body: String,
+        remarks: Vec<LineRemark>,
+    ) {
+        self.wish(Wish::ReviewPull(project, number, head, verdict, body, remarks));
     }
 
     /// Answered with [`News::PullDiff`].
@@ -792,6 +808,18 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDetail(project, number, found));
+                    });
+                }
+                Some(Wish::ReviewPull(project, number, head, verdict, body, remarks)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::ReviewPull { project, number, head, verdict, body, remarks };
+                        let done = match client.call(call).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Reviewed(project, number, done));
                     });
                 }
                 Some(Wish::PullDiff(project, number)) => {

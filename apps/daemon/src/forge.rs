@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Failure, FailureKind, Merging, Pull, PullDetail, PullState, Reason,
-    Remark, Reviewed, Time,
+    Changes, Check, CheckState, Checks, Failure, FailureKind, LineRemark, Merging, Pull, PullDetail,
+    PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -79,6 +79,55 @@ async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
         return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
     }
     serde_json::from_slice(&output.stdout).map_err(|error| failed(format!("gh: {error}")))
+}
+
+/// Sends a review as of the commit `head`, so that it is about what the user saw.
+pub async fn review(
+    folder: &Path,
+    number: u64,
+    head: &str,
+    verdict: Verdict,
+    body: &str,
+    remarks: &[LineRemark],
+) -> Result<(), Failure> {
+    let input = review_input(head, verdict, body, remarks).to_string();
+    let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/reviews");
+    let output = gh(folder, &["api", "--method", "POST", &path, "--input", "-"], &input)
+        .await
+        .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    // GitHub says why in what it answers, `gh` only that it failed.
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let mut said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let errors = answer["errors"].as_array().map_or(&[][..], Vec::as_slice);
+    for it in errors.iter().filter_map(|it| it.as_str().or(it["message"].as_str())) {
+        said.push_str(&format!(" {it}"));
+    }
+    Err(refusal(&said))
+}
+
+fn review_input(head: &str, verdict: Verdict, body: &str, remarks: &[LineRemark]) -> Value {
+    let event = match verdict {
+        Verdict::Comment => "COMMENT",
+        Verdict::Approve => "APPROVE",
+        Verdict::RequestChanges => "REQUEST_CHANGES",
+    };
+    let comments: Vec<Value> = remarks
+        .iter()
+        .map(|it| {
+            let side = if it.removed { "LEFT" } else { "RIGHT" };
+            let mut comment =
+                serde_json::json!({ "path": it.path, "body": it.text, "line": it.to, "side": side });
+            if it.from < it.to {
+                comment["start_line"] = it.from.into();
+                comment["start_side"] = side.into();
+            }
+            comment
+        })
+        .collect();
+    serde_json::json!({ "commit_id": head, "event": event, "body": body, "comments": comments })
 }
 
 /// How much of what a pull request changes goes to the window, in bytes.
@@ -439,6 +488,27 @@ mod tests {
         assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
         let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
         assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn a_review_says_where_each_remark_belongs() {
+        let remarks = [
+            LineRemark { path: "a.rs".into(), removed: false, from: 3, to: 3, text: "one".into() },
+            LineRemark { path: "b.rs".into(), removed: true, from: 4, to: 6, text: "more".into() },
+        ];
+        let said = review_input("c0ffee", Verdict::RequestChanges, "Please", &remarks);
+        assert_eq!(said["commit_id"], "c0ffee");
+        assert_eq!(said["event"], "REQUEST_CHANGES");
+        assert_eq!(said["body"], "Please");
+        assert_eq!(
+            said["comments"][0],
+            serde_json::json!({ "path": "a.rs", "body": "one", "line": 3, "side": "RIGHT" })
+        );
+        let range = serde_json::json!({
+            "path": "b.rs", "body": "more", "line": 6, "side": "LEFT", "start_line": 4, "start_side": "LEFT"
+        });
+        assert_eq!(said["comments"][1], range);
+        assert_eq!(review_input("c", Verdict::Approve, "", &[])["event"], "APPROVE");
     }
 
     #[test]

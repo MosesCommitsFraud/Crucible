@@ -754,6 +754,14 @@ texts! {
     server_off: "Aus", "Off";
     show_log: "Log", "Log";
     pull_page: "Öffnen", "Open";
+    review_comment: "Kommentieren", "Comment";
+    review_approve: "Freigeben", "Approve";
+    review_request_changes: "Änderungen nötig", "Request changes";
+    review_summary: "Zusammenfassung des Reviews", "Summary of the review";
+    review_send: "Review abschicken", "Send review";
+    review_sent: "Das Review ist auf GitHub.", "The review is on GitHub.";
+    review_kind: "Art des Reviews", "Kind of review";
+    review_to_agent: "An einen Agenten geben", "Give to an agent";
     pull_files: "Dateien", "Files";
     pull_comments_for_agent: "Anmerkungen zu den Änderungen von Pull Request #{}:", "Remarks on the changes of pull request #{}:";
     hide_log: "Log zuklappen", "Fold the log";

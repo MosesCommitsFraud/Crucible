@@ -1364,6 +1364,26 @@ pub struct Remark {
     pub review: Option<Reviewed>,
 }
 
+/// What a review says of a pull request as a whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Verdict {
+    #[default]
+    Comment,
+    Approve,
+    RequestChanges,
+}
+
+/// A remark on lines of what a pull request changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineRemark {
+    pub path: String,
+    /// The lines were removed, so their numbers are those from before.
+    pub removed: bool,
+    pub from: u32,
+    pub to: u32,
+    pub text: String,
+}
+
 /// How the commits of a pull request get into its base.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Merging {

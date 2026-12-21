@@ -3,12 +3,12 @@
 use crucible_diff::Review;
 use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{
-    Changes, CheckState, Failure, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed, ThreadId,
-    ThreadState,
+    Changes, CheckState, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed,
+    ThreadId, ThreadState, Verdict,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{Markdown, SegmentedControl};
+use rune_kit::{Markdown, SegmentedControl, TextArea};
 
 use crate::app::App;
 use crate::overview;
@@ -34,6 +34,11 @@ pub struct Pulls {
     pub files: Review,
     files_asked: bool,
     pub files_failed: Option<Failure>,
+    /// The review that is being written, beside the comments on the lines.
+    pub verdict: Verdict,
+    pub summary: TextEdit,
+    pub sending: bool,
+    pub sent: Option<Result<(), Failure>>,
     /// The log that is unfolded, by the address of its check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
 }
@@ -70,6 +75,8 @@ impl App {
         self.pulls.tab = PullTab::Talk;
         (self.pulls.files, self.pulls.files_asked, self.pulls.files_failed) =
             (Review::default(), false, None);
+        (self.pulls.verdict, self.pulls.summary, self.pulls.sent) =
+            (Verdict::Comment, TextEdit::new(""), None);
     }
 
     /// The project whose pull requests are known.
@@ -103,6 +110,58 @@ impl App {
             }
             Err(failure) => self.pulls.files_failed = Some(failure),
         }
+    }
+
+    /// Whether what is written makes a review. Only a approval may say nothing.
+    pub fn can_send_review(&self) -> bool {
+        let said = !self.pulls.summary.text.trim().is_empty() || !self.pulls.files.comments().is_empty();
+        !self.pulls.sending && (said || self.pulls.verdict == Verdict::Approve)
+    }
+
+    /// Sends the comments on the lines with the summary to GitHub, as of the commit that was looked at.
+    pub fn send_review(&mut self) {
+        let Some(number) = self.pulls.viewing.filter(|_| self.can_send_review()) else { return };
+        let Some(pull) = self
+            .pulls
+            .known
+            .as_ref()
+            .and_then(|it| it.as_ref().ok())
+            .and_then(|all| all.iter().find(|it| it.number == number))
+        else {
+            return;
+        };
+        let (Some(project), Some(link)) = (self.pulls.of, &self.link) else { return };
+        let remarks = self.pulls.files.comments().into_iter().map(|it| LineRemark {
+            path: it.path,
+            removed: it.removed,
+            from: it.from,
+            to: it.to,
+            text: it.text,
+        });
+        let body = self.pulls.summary.text.trim().to_owned();
+        link.review_pull(project, number, pull.head.clone(), self.pulls.verdict, body, remarks.collect());
+        (self.pulls.sending, self.pulls.sent) = (true, None);
+    }
+
+    pub fn reviewed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
+        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+            return;
+        }
+        self.pulls.sending = false;
+        if done.is_ok() {
+            self.pulls.files.set_comments(Vec::new());
+            self.pulls.summary = TextEdit::new("");
+            // What was said is there now.
+            if let Some(link) = &self.link {
+                link.pull_detail(project, number);
+                link.pulls(project, self.pulls.ended);
+            }
+        }
+        self.pulls.sent = Some(done);
+    }
+
+    fn summary(&mut self) -> &mut TextEdit {
+        &mut self.pulls.summary
     }
 
     /// The comments on its changes go into the field of a new thread of the project. The user sends them.
@@ -557,7 +616,10 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
                 col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))
             }
             (None, None) => waiting(),
-            (None, Some(_)) => crucible_diff::review(app, look, FILES, layer).grow(1.0).min_h(0.0),
+            (None, Some(_)) => {
+                let changes = crucible_diff::review(app, look, FILES, layer).grow(1.0).min_h(0.0);
+                col().key("files").w_full().grow(1.0).min_h(0.0).child(changes).child(reviewing(app, look))
+            }
         },
         (_, None) => waiting(),
         (_, Some(Err(failure))) => {
@@ -628,6 +690,79 @@ fn log_view(log: Option<&Result<String, Failure>>, check: &str, number: u64, loo
         }
     };
     col().key("log").w_full().pl(size::ICON + 8.0).child(body)
+}
+
+/// What the user says of the whole, how, and the button that sends it with the comments on the lines.
+fn reviewing(app: &App, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let pulls = &app.pulls;
+    let summary = TextArea::new(&pulls.summary)
+        .plain()
+        .label(texts.review_summary)
+        .placeholder(texts.review_summary)
+        .width(None)
+        .auto_grow(1, 6)
+        .on_edit(App::summary)
+        .build(&theme.kit)
+        .key("summary");
+    let summary = row()
+        .key("summary-frame")
+        .w_full()
+        .px(8.0)
+        .py(4.0)
+        .radius(size::CONTROL_RADIUS)
+        .border(1.0, theme.line)
+        .child(summary.grow(1.0));
+    let verdicts = [Verdict::Comment, Verdict::Approve, Verdict::RequestChanges];
+    let names = [texts.review_comment, texts.review_approve, texts.review_request_changes];
+    let chosen = verdicts.iter().position(|it| *it == pulls.verdict);
+    let verdict = SegmentedControl::new(&names, chosen)
+        .key("verdict")
+        .label(texts.review_kind)
+        .width(None)
+        .look(theme.segmented())
+        .on_pick(move |app: &mut App, at, _| app.pulls.verdict = verdicts[at])
+        .build(&theme.kit);
+    let comments = pulls.files.comments().len();
+    let count = (comments > 0)
+        .then(|| text((texts.comments)(comments)).key("count").font(font::UI).color(theme.muted));
+    let to_agent = (comments > 0).then(|| {
+        button(look, texts.review_to_agent, false, true, move |app: &mut App| {
+            app.pull_comments_to_agent(texts)
+        })
+        .key("to-agent")
+    });
+    let send = button(look, texts.review_send, true, app.can_send_review(), App::send_review).key("send");
+    let verdict = row().key("verdict-row").w_full().max_w(480.0).child(verdict);
+    let line = row()
+        .key("line")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .flex_wrap()
+        .child(spacer())
+        .children(pulls.sending.then(|| working(look, theme.muted)))
+        .children(count)
+        .children(to_agent)
+        .child(send);
+    let said = match &pulls.sent {
+        Some(Ok(())) => Some(text(texts.review_sent).font(font::SMALL).color(theme.added)),
+        Some(Err(failure)) => {
+            Some(text(reason::said(failure, texts)).font(font::SMALL).color(theme.error).wrap())
+        }
+        None => None,
+    };
+    col()
+        .key("review")
+        .w_full()
+        .px(16.0)
+        .py(10.0)
+        .gap(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
+        .child(summary)
+        .child(verdict)
+        .child(line)
+        .children(said.map(|it| it.key("said")))
 }
 
 fn part(key: &str, name: &str, rows: Vec<El>, look: &Look) -> El {

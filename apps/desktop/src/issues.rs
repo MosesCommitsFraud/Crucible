@@ -263,6 +263,7 @@ pub fn list(app: &App, look: &Look) -> El {
         .py(4.0)
         .gap(8.0)
         .center_y()
+        .flex_wrap()
         .child(state)
         .child(search)
         .children(issues.asking.then(|| working(look, theme.muted)))

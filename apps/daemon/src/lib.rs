@@ -30,6 +30,7 @@ mod runs;
 mod said;
 mod servers;
 mod setup;
+mod setups;
 mod storage;
 mod tasks;
 mod terminals;

@@ -221,6 +221,7 @@ pub enum Page {
     SourceControl,
     Storage,
     Environments,
+    Mcp,
 }
 
 /// What the pages are sorted by in the list.
@@ -247,7 +248,7 @@ impl Kind {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Appearance,
         Self::Notices,
         Self::Shortcuts,
@@ -258,6 +259,7 @@ impl Page {
         Self::SourceControl,
         Self::Storage,
         Self::Environments,
+        Self::Mcp,
     ];
 
     fn kind(self) -> Kind {
@@ -265,7 +267,7 @@ impl Page {
             Self::Appearance | Self::Notices | Self::Shortcuts | Self::About => Kind::General,
             Self::Agents | Self::Usage => Kind::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Kind::Code,
-            Self::Environments => Kind::Connections,
+            Self::Environments | Self::Mcp => Kind::Connections,
         }
     }
 
@@ -275,6 +277,7 @@ impl Page {
             Self::Agents => texts.providers,
             Self::SourceControl => texts.source_control,
             Self::Environments => texts.environments,
+            Self::Mcp => texts.mcp_set_page,
             Self::Usage => texts.usage,
             Self::Projects => texts.projects,
             Self::Notices => texts.notices,
@@ -290,6 +293,7 @@ impl Page {
             Self::Agents => &icons::ROBOT,
             Self::SourceControl => &icons::GIT_BRANCH,
             Self::Environments => &icons::SERVER,
+            Self::Mcp => &icons::TOOL,
             Self::Usage => &icons::CHART_BAR,
             Self::Projects => &icons::FOLDER,
             Self::Notices => &icons::BELL,
@@ -314,6 +318,7 @@ impl App {
             Page::Agents => self.look_at_extensions(),
             Page::Usage => self.ask_spent(),
             Page::SourceControl | Page::Environments => self.ask_machine(),
+            Page::Mcp => self.look_at_mcp(),
             _ => {}
         }
     }
@@ -356,6 +361,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "hosting", texts.issues_and_pulls),
         (Page::Environments, "here", texts.this_machine),
         (Page::Environments, "others", texts.other_machines),
+        (Page::Mcp, "add", texts.mcp_set_new),
         (Page::About, "head/which/version", texts.version),
         (Page::About, "about/rows/license", texts.license),
         (Page::About, "notices", texts.work_of_others),
@@ -497,6 +503,7 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         Page::Usage => usage::page(app, look, room.min(WIDTH) - 48.0),
         Page::SourceControl => machine::source_control(app, look),
         Page::Environments => machine::environments(app, look, layer),
+        Page::Mcp => crate::mcp::page(app, look),
         Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),

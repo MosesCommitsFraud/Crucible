@@ -331,6 +331,8 @@ pub struct App {
     pub storage: Storage,
     pub spending: Spending,
     pub machine: Machine,
+    /// MCP servers set up in Crucible.
+    pub set_up: crate::mcp::Mcp,
     pub sidebar: bool,
     pub settings: Settings,
     pub shortcuts: Shortcuts,
@@ -464,6 +466,7 @@ impl App {
             storage: Storage::default(),
             spending: Spending::default(),
             machine: Machine::default(),
+            set_up: crate::mcp::Mcp::default(),
             sidebar: true,
             settings: Settings::default(),
             shortcuts: Shortcuts::default(),
@@ -669,6 +672,11 @@ impl App {
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
+            News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),
+            News::Mcp(Err(failure)) => {
+                self.set_up.failed = Some(failure);
+                self.look_at_mcp();
+            }
             News::Tasks(tasks, advised) => {
                 self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
                 self.advised = Some(advised.into_iter().collect());

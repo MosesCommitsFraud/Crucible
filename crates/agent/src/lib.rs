@@ -37,6 +37,21 @@ pub struct SessionSpec {
     pub off: Vec<String>,
     /// Crucible's own tools, for this thread alone.
     pub crucible: Option<Crucible>,
+    /// The MCP servers set up in Crucible for this thread's project.
+    pub servers: Vec<crucible_proto::McpSetup>,
+}
+
+/// A server set up in Crucible as an agent that reads MCP servers as JSON starts it, with its name.
+pub fn set_up(server: &crucible_proto::McpSetup) -> (String, serde_json::Value) {
+    let value = match &server.url {
+        Some(url) => serde_json::json!({ "type": "http", "url": url }),
+        None => {
+            let env: serde_json::Map<String, serde_json::Value> =
+                server.env.iter().map(|(name, value)| (name.clone(), value.as_str().into())).collect();
+            serde_json::json!({ "type": "stdio", "command": server.command, "args": server.args, "env": env })
+        }
+    };
+    (server.name.clone(), value)
 }
 
 /// What a skill that is switched off begins with in [`SessionSpec::off`].

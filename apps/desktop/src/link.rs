@@ -57,6 +57,8 @@ pub enum News {
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
+    /// The MCP servers set up in Crucible, or why a change of them failed.
+    Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -202,6 +204,7 @@ enum Wish {
     Advised(ThreadId, bool),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
+    Mcp(Call),
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
@@ -601,6 +604,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn advised(&self, thread: ThreadId, on: bool) {
         self.wish(Wish::Advised(thread, on));
+    }
+
+    /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
+    pub fn mcp(&self, call: Call) {
+        self.wish(Wish::Mcp(call));
     }
 
     /// Answered with [`News::ModelClasses`], after putting a model into a class if one is named.
@@ -1831,6 +1839,16 @@ async fn serve(
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
                         _ => None,
+                    });
+                }
+                Some(Wish::Mcp(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(call).await {
+                            Ok(Reply::McpSetups { servers }) => News::Mcp(Ok(servers)),
+                            Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
+                            Err(error) => News::Mcp(Err(error.into())),
+                        });
                     });
                 }
                 Some(Wish::ModelClasses(set)) => {

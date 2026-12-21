@@ -596,6 +596,13 @@ async fn read(
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::AccountTasks => engine.account_tasks(None).await,
             Call::ModelClasses => engine.model_classes(None).await,
+            Call::McpSetups => engine.mcp_setups(None).await,
+            Call::SetUpMcp { server } => {
+                engine.mcp_setups(Some(crate::engine::McpChange::Set(Box::new(server)))).await
+            }
+            Call::RemoveMcp { name, project } => {
+                engine.mcp_setups(Some(crate::engine::McpChange::Remove(name, project))).await
+            }
             Call::ModelClass { account, model, class } => {
                 engine.model_classes(Some((account, model, class))).await
             }

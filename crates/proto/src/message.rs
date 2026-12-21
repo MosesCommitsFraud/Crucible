@@ -8,9 +8,9 @@ use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
-    IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
-    ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull,
-    PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
+    IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
+    Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program,
+    Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
     RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
     Verdict, VmAct, Vms, WorktreeSetup,
 };
@@ -387,6 +387,17 @@ pub enum Call {
     AccountTasks,
     /// Which models are in which class. Answered with [`Reply::ModelClasses`].
     ModelClasses,
+    /// The MCP servers set up in Crucible. Answered with [`Reply::McpSetups`], as all calls about them.
+    McpSetups,
+    /// Adds the server, or replaces the one of the same name for the same project.
+    SetUpMcp {
+        server: McpSetup,
+    },
+    RemoveMcp {
+        name: String,
+        #[serde(default)]
+        project: Option<ProjectId>,
+    },
     /// Puts a model at the end of a class, or takes it out of every class with `None`. Answered with
     /// [`Reply::ModelClasses`].
     ModelClass {
@@ -868,6 +879,9 @@ pub enum Reply {
     ModelClasses {
         classes: Vec<ClassModel>,
     },
+    McpSetups {
+        servers: Vec<McpSetup>,
+    },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -1096,6 +1110,11 @@ mod tests {
             Call::TasksAtOnce { most: 4 },
             Call::AccountTasks,
             Call::ModelClasses,
+            Call::McpSetups,
+            Call::SetUpMcp {
+                server: McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() },
+            },
+            Call::RemoveMcp { name: "docs".into(), project: None },
             Call::ModelClass {
                 account: "claude-1".into(),
                 model: "claude-haiku-5-5".into(),

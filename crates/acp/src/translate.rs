@@ -102,7 +102,8 @@ impl Translator {
 
     /// Opens or continues the session, in the way this version offers.
     fn session(&self, abilities: &Value) -> Result<String, String> {
-        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec) });
+        let http = abilities["mcpCapabilities"]["http"] == true;
+        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec, http) });
         let method = match &self.spec.native {
             None => "session/new",
             Some(native) => {
@@ -523,18 +524,21 @@ fn failure(error: &Value) -> String {
 #[cfg(test)]
 mod tests;
 
-/// Crucible's own server, in the form ACP gives an MCP server that runs as a program.
-fn servers(spec: &SessionSpec) -> Value {
-    let Some(crucible) = &spec.crucible else { return json!([]) };
-    let env: Vec<Value> = crucible
-        .environment()
-        .into_iter()
-        .map(|(name, value)| json!({ "name": name, "value": value }))
-        .collect();
-    json!([{
-        "name": crucible_agent::Crucible::NAME,
-        "command": crucible.program,
-        "args": crucible.arguments(),
-        "env": env,
-    }])
+/// Crucible's own server and those set up in Crucible, in the form ACP gives them. One over HTTP only goes
+/// where the agent said it can reach it.
+fn servers(spec: &SessionSpec, http: bool) -> Value {
+    let program = |name: &str, command: Value, args: Value, env: &[(String, String)]| {
+        let env: Vec<Value> =
+            env.iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
+        json!({ "name": name, "command": command, "args": args, "env": env })
+    };
+    let set_up = spec.servers.iter().filter_map(|it| match &it.url {
+        Some(url) => http.then(|| json!({ "type": "http", "name": it.name, "url": url, "headers": [] })),
+        None => Some(program(&it.name, it.command.as_str().into(), json!(it.args), &it.env)),
+    });
+    let own = spec.crucible.as_ref().map(|crucible| {
+        let env: Vec<(String, String)> = crucible.environment();
+        program(crucible_agent::Crucible::NAME, json!(crucible.program), json!(crucible.arguments()), &env)
+    });
+    set_up.chain(own).collect()
 }

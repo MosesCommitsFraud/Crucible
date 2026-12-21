@@ -131,6 +131,14 @@ pub fn thread(spec: &SessionSpec) -> String {
             .filter(|it| crucible_agent::server_off(it))
             .map(|it| (format!("mcp_servers.{it}.enabled"), false.into()))
             .collect();
+    for server in &spec.servers {
+        let (name, mut value) = crucible_agent::set_up(server);
+        // Codex knows a server over HTTP by its address alone.
+        if let Some(it) = value.as_object_mut() {
+            it.remove("type");
+        }
+        config.insert(format!("mcp_servers.{name}"), value);
+    }
     if let Some(crucible) = &spec.crucible {
         config.insert(format!("mcp_servers.{}", crucible_agent::Crucible::NAME), crucible.server());
     }
@@ -201,6 +209,7 @@ mod tests {
             mode: Mode::Supervised,
             off: vec!["docs".into()],
             crucible: None,
+            servers: Vec::new(),
         };
         let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
         assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));
@@ -212,14 +221,31 @@ mod tests {
             data: "/data".into(),
             token: "t".into(),
         };
-        let own: Value =
-            serde_json::from_str(&thread(&SessionSpec { off: Vec::new(), crucible: Some(crucible), ..spec }))
-                .unwrap();
+        let own: Value = serde_json::from_str(&thread(&SessionSpec {
+            off: Vec::new(),
+            crucible: Some(crucible),
+            ..spec.clone()
+        }))
+        .unwrap();
         let server = &own["params"]["config"]["mcp_servers.crucible"];
         assert_eq!(
             (server["command"].as_str(), server["env"]["CRUCIBLE_TOKEN"].as_str()),
             (Some("/bin/crucible"), Some("t"))
         );
+        let web = crucible_proto::McpSetup {
+            name: "web".into(),
+            url: Some("https://example.com/mcp".into()),
+            ..Default::default()
+        };
+        let docs = crucible_proto::McpSetup {
+            name: "docs".into(),
+            command: "docs-mcp".into(),
+            ..Default::default()
+        };
+        let set_up = SessionSpec { off: Vec::new(), servers: vec![web, docs], ..spec };
+        let sent: Value = serde_json::from_str(&thread(&set_up)).unwrap();
+        assert_eq!(sent["params"]["config"]["mcp_servers.web"], json!({ "url": "https://example.com/mcp" }));
+        assert_eq!(sent["params"]["config"]["mcp_servers.docs"]["command"], "docs-mcp");
     }
 
     #[test]

@@ -691,6 +691,8 @@ Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branc
 
 Fühlt sich das lokal zu träge an, kann eine eingebettete Engine den lokalen Fall übernehmen. Entscheidung nach Spike S4.
 
+S4 hat entschieden: gestreamt. Was daraus wurde, steht in [0011](entscheidungen/0011-browser.md).
+
 ### 7.8 Umgebungen: der Linux-Server
 
 - **Einrichten** über SSH mit bestätigtem Hostschlüssel. Crucible installiert `crucibled` unter deinem Benutzer. Vorher Architektur, freien Speicher, Benutzerverwaltung und Weiterbetrieb nach SSH-Abmeldung prüfen, etwa [systemd-Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Nach Trennung und erneutem Verbinden testen. Fehlen Voraussetzungen, den eingeschränkten Betrieb und nötige Einrichtung anzeigen. Kein stiller Wechsel zu Root, kein zusätzlicher öffentlicher Port.

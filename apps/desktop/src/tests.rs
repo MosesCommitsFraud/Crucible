@@ -7138,3 +7138,58 @@ fn a_running_machine_is_added_as_a_computer_through_the_one_it_runs_on() {
     assert_eq!(said, "anna@server,192.168.122.5");
     assert!(crucible_client::ssh::Host::parse(&said).is_some());
 }
+
+#[test]
+fn the_browser_shows_its_page_beside_the_chat_and_gives_it_that_size() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("browser"));
+    window.settle();
+    let page = window.rect("page", |it| it.path.ends_with(crate::browser::PAGE));
+    let beside = window.rect("beside", |it| it.path.ends_with("/beside"));
+    let bar = window.rect("bar", |it| it.path.ends_with("/browser-bar"));
+    // Below the bar, and not past the bottom of what is beside the chat.
+    assert!(page[1] >= bar[1] + bar[3] - 0.5, "{page:?} {bar:?}");
+    assert!(page[1] + page[3] <= beside[1] + beside[3] + 0.5, "{page:?} {beside:?}");
+    let (width, height, _) = window.rt.state.browser.size;
+    assert_eq!((width, height), (page[2].round() as u32, page[3].round() as u32));
+    let elements = window.rt.elements();
+    let button = |name: &str| {
+        let path = format!("/browser-bar/{name}");
+        elements.iter().find(|it| it.path.ends_with(&path)).unwrap_or_else(|| panic!("no {name}")).disabled
+    };
+    // The page came from another, and nothing came after it.
+    assert!(!button("back") && button("forward"));
+    assert!(window.shows("http://localhost:5173/settings"));
+    assert!(window.shows("Writer"));
+}
+
+/// Needs a Chromium: `cargo test -p crucible-desktop -- --ignored a_real_browser`.
+#[test]
+#[ignore = "starts a Chromium"]
+fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.browser.start(std::sync::Arc::new(|| {}));
+        window.send("hello");
+        window.until(|app| app.thread().is_some());
+        window.rt.update(|app, tx| app.show_tab(crate::tabs::Tab::Browser, tx));
+        window.until(|app| app.browser.pixels.size().0 > 0);
+        let title = |app: &App| app.browser.live.lock().unwrap().page.title.clone();
+        window.rt.update(|app, _| app.browser.address = rune::TextEdit::new(""));
+        window.click("/browser-address");
+        let page = "data:text/html,<title>Ready</title><body style='margin:0;height:100vh' \
+                    onmousedown=\"document.title='Pressed'\" onkeydown=\"document.title='Key '+event.key\">";
+        window.rt.key(KeyEvent::from(Key::Text(page.into())));
+        window.frame();
+        window.rt.key(KeyEvent::from(Key::Enter));
+        window.until(|app| title(app) == "Ready");
+        assert!(window.rt.state.browser.address.text.starts_with("data:text/html"));
+        window.click(&format!("/{}", crate::browser::PAGE));
+        window.until(|app| title(app) == "Pressed");
+        window.rt.key(KeyEvent::from(Key::Enter));
+        window.until(|app| title(app) == "Key Enter");
+        // As wide as its place: the window is drawn at one pixel a point.
+        let (wide, _) = window.rt.state.browser.pixels.size();
+        assert_eq!(wide, window.rt.state.browser.size.0);
+    });
+}

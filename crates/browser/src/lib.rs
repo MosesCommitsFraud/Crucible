@@ -1,7 +1,8 @@
 //! A Chromium without a window, driven over the DevTools protocol (CDP). The window shows its pictures and sends back
 //! the mouse and the keys, so there is one way for this computer, a server and the agents alike.
 //!
-//! So far this is what spike S4 measures with: how soon a press shows in a picture, and how sharp the pictures are.
+//! Spike S4 measured with it how soon a press shows in a picture: fast enough that the window streams the pictures
+//! instead of embedding an engine of its own.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 type Socket = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>;
+type Routes = Arc<std::sync::Mutex<HashMap<String, mpsc::UnboundedSender<Event>>>>;
 
 /// How long Chromium may take to start and to answer.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -61,7 +63,7 @@ pub fn find() -> Option<PathBuf> {
 }
 
 /// Something Chromium tells without being asked, such as a new picture.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Event {
     pub method: String,
     pub params: Value,
@@ -74,16 +76,43 @@ pub struct Browser {
     child: Child,
     socket: Arc<Mutex<Socket>>,
     waiting: Waiting,
-    events: mpsc::UnboundedReceiver<Event>,
+    events: mpsc::Receiver<Event>,
+    /// Where the events of a page go that someone listens to.
+    routes: Routes,
+    /// Who hears what Chromium tells about itself and all its pages.
+    root: Arc<std::sync::Mutex<Vec<mpsc::UnboundedSender<Event>>>>,
+    gone: Arc<std::sync::atomic::AtomicBool>,
     next: AtomicU64,
-    _profile: tempfile::TempDir,
+    _profile: Option<tempfile::TempDir>,
+}
+
+fn routes(routes: &Routes) -> std::sync::MutexGuard<'_, HashMap<String, mpsc::UnboundedSender<Event>>> {
+    routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Browser {
     /// Starts `program` without a window, with an empty profile, drawing `scale` pixels to a point as the screen of
     /// the window does. Only then are its pictures sharp: the emulated scale of a page does not reach them.
     pub async fn launch(program: &Path, scale: f64) -> Result<Self> {
-        let profile = tempfile::tempdir()?;
+        Self::launch_in(program, scale, None).await
+    }
+
+    /// Like [`Browser::launch`], with the profile in `folder`, where it stays for the next time. `None` for one
+    /// that goes with the browser.
+    pub async fn launch_in(program: &Path, scale: f64, folder: Option<&Path>) -> Result<Self> {
+        let temporary = match folder {
+            Some(_) => None,
+            None => Some(tempfile::tempdir()?),
+        };
+        let profile = match (folder, &temporary) {
+            (Some(folder), _) => folder.to_owned(),
+            (None, Some(temporary)) => temporary.path().to_owned(),
+            (None, None) => unreachable!(),
+        };
+        std::fs::create_dir_all(&profile)?;
+        // The port of the last time would be read before the new one is written.
+        let written = profile.join("DevToolsActivePort");
+        let _ = std::fs::remove_file(&written);
         let child = Command::new(program)
             .args([
                 "--headless=new",
@@ -97,7 +126,7 @@ impl Browser {
                 "--disable-sync",
                 "--mute-audio",
             ])
-            .arg(format!("--user-data-dir={}", profile.path().display()))
+            .arg(format!("--user-data-dir={}", profile.display()))
             .arg(format!("--force-device-scale-factor={scale}"))
             .arg("about:blank")
             .stdin(Stdio::null())
@@ -107,7 +136,6 @@ impl Browser {
             .spawn()
             .with_context(|| format!("could not start {}", program.display()))?;
         // Chromium writes the port it took and the path of the browser into this file once it listens.
-        let written = profile.path().join("DevToolsActivePort");
         let started = Instant::now();
         let address = loop {
             if let Ok(text) = std::fs::read_to_string(&written)
@@ -124,8 +152,15 @@ impl Browser {
             tokio_tungstenite::connect_async(address).await.context("could not reach the DevTools")?;
         let (socket, mut incoming) = stream.split();
         let waiting: Waiting = Arc::default();
-        let (tell, events) = mpsc::unbounded_channel();
+        // Bounded: what nobody asks for with `event` is dropped instead of kept.
+        let (tell, events) = mpsc::channel(1024);
         let answered = waiting.clone();
+        let routed = Routes::default();
+        let routed_ = routed.clone();
+        let root: Arc<std::sync::Mutex<Vec<mpsc::UnboundedSender<Event>>>> = Arc::default();
+        let root_ = root.clone();
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gone_ = gone.clone();
         tokio::spawn(async move {
             while let Some(Ok(message)) = incoming.next().await {
                 let Message::Text(text) = message else { continue };
@@ -141,19 +176,38 @@ impl Browser {
                 } else if let Some(method) = said["method"].as_str() {
                     let session = said["sessionId"].as_str().map(str::to_owned);
                     let event = Event { method: method.to_owned(), params: said["params"].take(), session };
-                    if tell.send(event).is_err() {
-                        break;
+                    let route = event.session.as_ref().and_then(|it| routes(&routed_).get(it).cloned());
+                    match route {
+                        Some(route) => {
+                            let _ = route.send(event);
+                        }
+                        None => {
+                            if event.session.is_none() {
+                                let mut root =
+                                    root_.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                root.retain(|it| it.send(event.clone()).is_ok());
+                            }
+                            let _ = tell.try_send(event);
+                        }
                     }
                 }
             }
+            // Those who listen hear the end.
+            gone_.store(true, Ordering::Relaxed);
+            routes(&routed_).clear();
+            root_.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            answered.lock().await.clear();
         });
         Ok(Self {
             child,
             socket: Arc::new(Mutex::new(socket)),
             waiting,
             events,
+            routes: routed,
+            root,
+            gone,
             next: AtomicU64::new(1),
-            _profile: profile,
+            _profile: temporary,
         })
     }
 
@@ -171,6 +225,34 @@ impl Browser {
             .await
             .with_context(|| format!("no answer to {method}"))?
             .context("the browser went away")?
+    }
+
+    /// Whether Chromium has ended, or the connection to it.
+    pub fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::Relaxed)
+    }
+
+    /// What Chromium tells about the page of `session` from now on, which [`Browser::event`] then no longer
+    /// gets. Ends once Chromium is gone.
+    pub fn listen(&self, session: &str) -> mpsc::UnboundedReceiver<Event> {
+        let (tell, heard) = mpsc::unbounded_channel();
+        if !self.is_gone() {
+            routes(&self.routes).insert(session.to_owned(), tell);
+        }
+        heard
+    }
+
+    /// What Chromium tells about itself, such as `Target.targetInfoChanged`, from now on. Ends once it is gone.
+    pub fn listen_to_all(&self) -> mpsc::UnboundedReceiver<Event> {
+        let (tell, heard) = mpsc::unbounded_channel();
+        if !self.is_gone() {
+            self.root.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(tell);
+        }
+        heard
+    }
+
+    pub fn forget(&self, session: &str) {
+        routes(&self.routes).remove(session);
     }
 
     /// The next thing Chromium tells, or `None` once it is gone.

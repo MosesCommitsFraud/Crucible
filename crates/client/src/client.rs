@@ -9,7 +9,7 @@ use std::time::Duration;
 use crucible_proto::message::Outcome;
 use crucible_proto::{
     Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, FrameError,
-    Hello, Overview, Reply, ServerMessage, Terminal, TerminalData, TerminalId, Time,
+    Hello, Overview, ProjectId, Reply, ServerMessage, Terminal, TerminalData, TerminalId, Time,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -54,7 +54,7 @@ pub enum Update {
 /// Gets what a terminal shows, in order. The connection waits until it returns, so that nothing piles up.
 pub type Sink = Box<dyn FnMut(TerminalData) + Send>;
 
-/// What comes from the screen of a virtual machine.
+/// What comes from the screen of a virtual machine or a tab of a browser.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ScreenBytes {
     /// A new session begins, also after the connection was lost: what came before no longer counts.
@@ -104,7 +104,8 @@ enum Order {
     },
     Screen {
         channel: u32,
-        vm: String,
+        /// What starts it, also again after the connection was lost.
+        call: Box<Call>,
         sink: ScreenSink,
     },
     SendScreen {
@@ -216,7 +217,23 @@ impl Client {
     /// [`ScreenBytes::Start`] after the connection was lost.
     pub fn screen(&self, vm: &str, sink: impl FnMut(ScreenBytes) + Send + 'static) -> Screening {
         let channel = self.channels.fetch_add(1, Ordering::Relaxed);
-        let _ = self.orders.send(Order::Screen { channel, vm: vm.to_owned(), sink: Box::new(sink) });
+        let call = Call::WatchScreen { vm: vm.to_owned(), channel };
+        let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
+        Screening { channel, orders: self.orders.clone() }
+    }
+
+    /// Shows a tab of the browser of `project`, each frame a [`crucible_proto::BrowserSeen`]; what is sent is a
+    /// [`crucible_proto::BrowserInput`]. Begins again with [`ScreenBytes::Start`] after the connection was lost.
+    pub fn browser(
+        &self,
+        project: Option<ProjectId>,
+        tab: &str,
+        (width, height, scale): (u32, u32, f32),
+        sink: impl FnMut(ScreenBytes) + Send + 'static,
+    ) -> Screening {
+        let channel = self.channels.fetch_add(1, Ordering::Relaxed);
+        let call = Call::WatchBrowser { project, tab: tab.to_owned(), channel, width, height, scale };
+        let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
         Screening { channel, orders: self.orders.clone() }
     }
 }
@@ -251,7 +268,7 @@ struct Task {
     /// The terminals that are shown, by channel, and the last size and colors they were given.
     shown: BTreeMap<u32, Shown>,
     /// The screens that are shown, by channel.
-    screens: BTreeMap<u32, (String, ScreenSink)>,
+    screens: BTreeMap<u32, (Box<Call>, ScreenSink)>,
     next: u64,
     /// The last event seen.
     seq: Option<u64>,
@@ -403,8 +420,8 @@ impl Task {
             Order::Unwatch { channel } => {
                 self.shown.remove(&channel).map_or(Noted::Nothing, |_| Noted::Hide(channel))
             }
-            Order::Screen { channel, vm, sink } => {
-                self.screens.insert(channel, (vm, sink));
+            Order::Screen { channel, call, sink } => {
+                self.screens.insert(channel, (call, sink));
                 Noted::ShowScreen(channel)
             }
             Order::SendScreen { channel, bytes } if self.screens.contains_key(&channel) => {
@@ -437,9 +454,9 @@ impl Task {
         channel: u32,
         writer: &mut Writer<S>,
     ) -> Result<(), ConnectionError> {
-        let Some((vm, sink)) = self.screens.get_mut(&channel) else { return Ok(()) };
+        let Some((call, sink)) = self.screens.get_mut(&channel) else { return Ok(()) };
         sink(ScreenBytes::Start);
-        let call = Call::WatchScreen { vm: vm.clone(), channel };
+        let call = Call::clone(call);
         self.next += 1;
         self.waiting.insert(self.next, Sent::Screen(channel));
         writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await

@@ -10,6 +10,7 @@ mod app;
 mod attach;
 mod branch;
 mod broken;
+mod browser;
 mod commit;
 mod composer;
 mod confirm;
@@ -100,6 +101,7 @@ fn window() -> Window<App> {
         setup: Some(|app: &mut App, waker| {
             app.pictures.start(waker.clone());
             app.screens.start(waker.clone());
+            app.browser.start(waker.clone());
             app.emblems.start(waker);
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {

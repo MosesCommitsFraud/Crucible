@@ -28,7 +28,7 @@ use crate::{clones, files, logfile, programs, said, tools};
 const OUTGOING: usize = 256;
 
 /// Something to send, in the order it was queued.
-enum Out {
+pub(crate) enum Out {
     Message(ServerMessage),
     Frame(Frame),
 }
@@ -47,6 +47,7 @@ pub struct Common {
     pub terminals: Terminals,
     pub attachments: Attachments,
     pub clones: Clones,
+    pub browsers: crate::browser::Browsers,
     pub profile: Profile,
 }
 
@@ -89,7 +90,7 @@ async fn read(
     wants_terminals: bool,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
-    let Common { engine, terminals, attachments, clones, profile } = common;
+    let Common { engine, terminals, attachments, clones, browsers, profile } = common;
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // What the client sends to the screens it watches. Dropping one ends its relay.
@@ -742,6 +743,28 @@ async fn read(
                     })?;
                     tokio::spawn(relay(stream, Channel(channel), taken, outgoing_));
                     Ok(Reply::Done)
+                }));
+                continue;
+            }
+            Call::Browse { project, act } => {
+                let browsers = browsers.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { browsers.act(project, act).await }));
+                continue;
+            }
+            Call::WatchBrowser { channel, .. }
+                if channel == Channel::CONTROL.0
+                    || views.contains_key(&channel)
+                    || screens.contains_key(&channel) =>
+            {
+                Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
+            }
+            Call::WatchBrowser { project, tab, channel, width, height, scale } => {
+                let (input, taken) = mpsc::unbounded_channel();
+                screens.insert(channel, input);
+                let (browsers, outgoing_) = (browsers.clone(), outgoing.downgrade());
+                let watched = crate::browser::Watched { tab, channel, width, height, scale };
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    browsers.watch(project, watched, taken, outgoing_).await.map(|()| Reply::Done)
                 }));
                 continue;
             }

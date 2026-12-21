@@ -19,6 +19,7 @@ pub enum Tab {
     Changes,
     Files,
     Context,
+    Browser,
     Terminal(TerminalId),
 }
 
@@ -30,8 +31,11 @@ impl App {
             match tab {
                 Tab::Changes => self.look_at_changes(),
                 Tab::Files => self.look_at_files(),
-                Tab::Context | Tab::Terminal(_) => {}
+                Tab::Context | Tab::Browser | Tab::Terminal(_) => {}
             }
+        }
+        if tab == Tab::Browser && self.reviewing {
+            self.open_browser();
         }
         self.look_at_terminal();
     }
@@ -108,6 +112,10 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Context, tx))
         .child(icon(&icons::LIST_DETAILS, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.context).font(font::UI).color(theme.text));
+    let browser = tab(look, "browser-tab", texts.browser, app.tab == Tab::Browser)
+        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Browser, tx))
+        .child(icon(&icons::WORLD, size::ICON).color(theme.muted).a11y_hidden())
+        .child(text(texts.browser).font(font::UI).color(theme.text));
     let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
         let id = it.id;
         let name =
@@ -155,6 +163,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .child(changes)
                 .child(files)
                 .child(context)
+                .child(browser)
                 .children(terminals),
         )
         .child(more(app, look, layer))
@@ -253,6 +262,7 @@ pub fn beside(
         Tab::Changes => changes(layer),
         Tab::Files => crate::files::files(app, look, layer),
         Tab::Context => crate::context::context(app, look),
+        Tab::Browser => crate::browser::browser(app, look),
         Tab::Terminal(_) => terminal(app, look),
     };
     let tabs = tabs(app, look, layer).pr(buttons.max(8.0));

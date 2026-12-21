@@ -278,7 +278,9 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
         .key("participating")
         .label(texts.inbox_participating)
         .on_toggle(move |app: &mut App| app.turn_inbox(all, !participating))
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
     let controls = row()
         .key("controls")
         .w_full()

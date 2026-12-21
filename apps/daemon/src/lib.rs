@@ -4,6 +4,7 @@ mod attachments;
 mod backups;
 mod broken;
 mod browser;
+mod classes;
 mod clones;
 mod connection;
 mod elsewhere;

@@ -6,13 +6,13 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Discussing,
-    Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
+    Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
+    Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
-    ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail,
-    PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
-    Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct,
-    Vms, WorktreeSetup,
+    ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull,
+    PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
+    RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
+    Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -386,6 +386,16 @@ pub enum Call {
     },
     /// The accounts whose subagents are limited. Answered with [`Reply::AccountTasks`].
     AccountTasks,
+    /// Which models are in which class. Answered with [`Reply::ModelClasses`].
+    ModelClasses,
+    /// Puts a model at the end of a class, or takes it out of every class with `None`. Answered with
+    /// [`Reply::ModelClasses`].
+    ModelClass {
+        account: String,
+        model: String,
+        #[serde(default)]
+        class: Option<ModelClass>,
+    },
     /// How many subagents of the account may work at once, or `None` for as many as the computer allows.
     AccountTasksAtOnce {
         account: String,
@@ -875,6 +885,9 @@ pub enum Reply {
     AccountTasks {
         limits: std::collections::BTreeMap<String, u32>,
     },
+    ModelClasses {
+        classes: Vec<ClassModel>,
+    },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -1120,6 +1133,12 @@ mod tests {
             Call::Tasks,
             Call::TasksAtOnce { most: 4 },
             Call::AccountTasks,
+            Call::ModelClasses,
+            Call::ModelClass {
+                account: "claude-1".into(),
+                model: "claude-haiku-5-5".into(),
+                class: Some(ModelClass::Cheap),
+            },
             Call::Advised { thread: ThreadId::new(), on: true },
             Call::AccountTasksAtOnce { account: "codex-1".into(), most: Some(2) },
             Call::ToolGroups,

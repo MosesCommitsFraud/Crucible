@@ -1,0 +1,571 @@
+//! Four made-up projects with a thread in every state. `cargo xtask bilder` holds each of these scenes against
+//! the picture of the same content in the app it is modelled on, so words and times are the same there.
+
+use crucible_proto::*;
+use rune::{TextEdit, Tx};
+
+use super::{MINUTE, NOW, Scene, overview};
+use crate::app::App;
+use crate::link::News;
+use crucible_client::Update;
+
+const HOUR: Time = 60 * MINUTE;
+const DAY: Time = 24 * HOUR;
+
+pub const SCENES: [Scene; 13] = [
+    ("harbor", |app| show(app, "Sync offline edits on reconnect")),
+    ("harbor-work", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.chat.open_all();
+    }),
+    ("harbor-code", |app| show(app, "Fix the flaky checkout test")),
+    ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
+    ("harbor-question", |app| show(app, "Speed up zsh startup")),
+    ("harbor-plan", |app| show(app, "Cache search results")),
+    ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
+    ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
+    ("harbor-new", |app| seed(app)),
+    ("harbor-palette", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.toggle_palette(&mut Tx::default());
+    }),
+    ("harbor-diff", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.toggle_changes();
+    }),
+    ("harbor-settings", |app| {
+        seed(app);
+        app.page = Some(crate::settings::Page::Appearance);
+    }),
+    ("harbor-draft", |app| {
+        show(app, "Sync offline edits on reconnect");
+        *app.draft_mut() = TextEdit::new("Open a pull request.\nMention that the last write wins.");
+    }),
+];
+
+/// What one thread holds, before it gets its ids.
+struct Told {
+    thread: Thread,
+    turns: Vec<Said>,
+}
+
+struct Said {
+    state: TurnState,
+    /// When it began, before now, and how long it took or has taken.
+    ago: Time,
+    took: Time,
+    user: &'static str,
+    /// Each with the second it began in and how long it took.
+    items: Vec<(Time, Time, ItemKind)>,
+    asks: Option<RequestKind>,
+    error: Option<&'static str>,
+}
+
+impl Said {
+    fn new(ago: Time, took: Time, user: &'static str, items: Vec<(Time, Time, ItemKind)>) -> Self {
+        Self { state: TurnState::Finished, ago, took: took * 1000, user, items, asks: None, error: None }
+    }
+
+    fn state(self, state: TurnState) -> Self {
+        Self { state, ..self }
+    }
+}
+
+fn words(at: Time, text: &str) -> (Time, Time, ItemKind) {
+    (at, 2, ItemKind::Text { text: text.into() })
+}
+
+fn tool(at: Time, took: Time, class: ToolClass, title: &str, output: &str) -> (Time, Time, ItemKind) {
+    let tool = Tool {
+        call: format!("{title}-{at}"),
+        name: "Tool".into(),
+        class,
+        title: title.into(),
+        input: Default::default(),
+        output: output.into(),
+        diff: None,
+        state: ToolState::Done,
+        parent: None,
+    };
+    (at, took, ItemKind::Tool(tool))
+}
+
+fn read(at: Time, file: &str) -> (Time, Time, ItemKind) {
+    tool(at, 1, ToolClass::Read, file, "")
+}
+
+fn command(at: Time, took: Time, line: &str, output: &str) -> (Time, Time, ItemKind) {
+    tool(at, took, ToolClass::Command, line, output)
+}
+
+fn edit(at: Time, file: &str, old: &str, new: &str) -> (Time, Time, ItemKind) {
+    let (from, was) = if old.is_empty() { ("/dev/null".to_owned(), 0) } else { (format!("a/{file}"), 1) };
+    let marked = |sign: char, text: &str| text.lines().map(|it| format!("{sign}{it}\n")).collect::<String>();
+    let (gone, come) = (old.lines().count(), new.lines().count());
+    let diff = format!(
+        "--- {from}\n+++ b/{file}\n@@ -{was},{gone} +1,{come} @@\n{}{}",
+        marked('-', old),
+        marked('+', new)
+    );
+    let (at, took, mut kind) = tool(at, 1, ToolClass::Edit, file, "");
+    if let ItemKind::Tool(tool) = &mut kind {
+        tool.diff = Some(diff);
+    }
+    (at, took, kind)
+}
+
+fn with_state(mut item: (Time, Time, ItemKind), state: ToolState) -> (Time, Time, ItemKind) {
+    if let ItemKind::Tool(tool) = &mut item.2 {
+        tool.state = state;
+    }
+    item
+}
+
+fn choice(label: &str, description: &str) -> Choice {
+    Choice { label: label.into(), description: description.into() }
+}
+
+const SYNCED: &str = "Offline edits now survive a reload and sync when the connection returns.
+
+- **Queue first.** Every edit is written to IndexedDB before it is sent, in [queue.ts](src/queue.ts).
+- **Replay in order.** On reconnect the queue drains oldest first and stops at the first failure.
+- **Conflicts.** Last write wins per note. The server timestamp breaks ties.
+
+| Check | Result |
+| --- | --- |
+| Unit tests | 14 passed |
+| Typecheck | Clean |
+| Bundle size | +1.2 kB |
+
+I tested it by hand too: typed with the network off, reloaded, went back online, and the note saved. Want me to open a pull request?";
+
+const PLAN: &str = "# Cache search results in memory
+
+Keep the 500 most recent queries in the process and drop them when a note changes.
+
+## Steps
+
+1. Add `src/cache.ts` with a map that evicts the oldest entry.
+2. Read the cache in `search()` before the database.
+3. Clear matching entries in the write path.
+4. Add a counter for hits and misses.
+
+## Not included
+
+- A cache shared between processes
+- Caching of empty results
+
+## Checks
+
+- `pnpm test`
+- 95th percentile below 40 ms with 200 requests per second";
+
+fn told(projects: &[Project]) -> Vec<Told> {
+    let thread = |project: usize, title: &str, account: &str, branch: &str, ago: Time| {
+        let project = &projects[project];
+        Thread {
+            project: Some(project.id),
+            account: account.into(),
+            branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
+            workdir: if branch.is_empty() {
+                project.root.clone()
+            } else {
+                format!("/work/worktrees/{}/{}", project.name, branch.replace('/', "-"))
+            },
+            mode: Mode::Full,
+            created: NOW - ago,
+            updated: NOW - ago,
+            ..super::thread(project.id, title)
+        }
+    };
+    let (claude, codex) = ("claude", "codex");
+    let (harbor, api, notes, dot) = (0, 1, 2, 3);
+    let limit = Said {
+        asks: Some(RequestKind::Permission {
+            tool: "Bash".into(),
+            class: ToolClass::Command,
+            title: "pnpm db:migrate".into(),
+            input: serde_json::json!({
+                "description": "Creates the table search_rate_limits in the development database."
+            }),
+        }),
+        ..Said::new(
+            4 * MINUTE,
+            90,
+            "Add a rate limit to the public search endpoint. 60 requests per minute per API key.",
+            vec![
+                read(8, "src/search.ts"),
+                words(
+                    20,
+                    "Search has no limit today. I added a sliding window of 60 requests per minute per API key. The counters need a new table, so I have to run the migration.",
+                ),
+                with_state(command(60, 1, "pnpm db:migrate", ""), ToolState::Running),
+            ],
+        )
+    };
+    let sync = Said::new(
+        26 * MINUTE,
+        134,
+        "Notes typed offline are lost on reload. Queue edits locally and sync them when we reconnect.",
+        vec![
+            words(4, "I'll look at how notes are saved today."),
+            read(6, "src/sync.ts"),
+            read(8, "src/editor.ts"),
+            tool(11, 1, ToolClass::Search, "saveNote", ""),
+            words(
+                16,
+                "Every edit goes straight to the server, so nothing survives a reload. I'll write edits to IndexedDB first.",
+            ),
+            edit(
+                40,
+                "src/queue.ts",
+                "",
+                "export async function enqueue(note: Note) {\n  const database = await open();\n  const store = database.transaction(STORE, \"readwrite\").objectStore(STORE);\n  store.add({ note, editedAt: Date.now() });\n}",
+            ),
+            edit(
+                62,
+                "src/sync.ts",
+                "  window.addEventListener(\"online\", () => location.reload());",
+                "  window.addEventListener(\"online\", () => void drain(send));\n  void drain(send);",
+            ),
+            command(
+                80,
+                12,
+                "pnpm test",
+                " ✓ tests/queue.test.ts (6 tests)\n ✓ tests/checkout.test.ts (8 tests)\n\n Test Files  2 passed (2)\n      Tests  14 passed (14)\n",
+            ),
+            command(100, 9, "pnpm typecheck", ""),
+            words(130, SYNCED),
+        ],
+    );
+    let flaky = vec![
+        Said::new(
+            48 * MINUTE,
+            71,
+            "tests/checkout.test.ts fails about once in ten runs. Why?",
+            vec![
+                read(4, "tests/checkout.test.ts"),
+                tool(9, 1, ToolClass::Search, "setTimeout", ""),
+                with_state(
+                    command(
+                        14,
+                        31,
+                        "pnpm test tests/checkout.test.ts --repeat 20",
+                        " ✓ 18 passed\n ✗ 2 failed\n   Error: Test timed out in 45ms.\n",
+                    ),
+                    ToolState::Failed,
+                ),
+                tool(50, 2, ToolClass::Web, "vitest test timeout fake timers", ""),
+                words(
+                    68,
+                    "The test sleeps for 50 ms while its time limit is 45 ms, so a busy machine fails it.\n\n```ts\nawait new Promise((resolve) => setTimeout(resolve, 50));\n```\n\nNothing in `total` is asynchronous. The wait can go.",
+                ),
+            ],
+        ),
+        Said::new(
+            43 * MINUTE,
+            52,
+            "Remove it then.",
+            vec![
+                edit(
+                    6,
+                    "tests/checkout.test.ts",
+                    "test(\"adds the prices\", async () => {\n  await new Promise((resolve) => setTimeout(resolve, 50));",
+                    "test(\"adds the prices\", () => {",
+                ),
+                command(12, 30, "pnpm test tests/checkout.test.ts --repeat 200", " ✓ 200 passed\n"),
+                words(
+                    50,
+                    "Gone. The test now passes 200 times in a row and takes 2 ms:\n\n```ts\ntest(\"adds the prices\", () => {\n  expect(total([4, 8])).toBe(12);\n});\n```",
+                ),
+            ],
+        ),
+    ];
+    let todo = "- [x] Collect the editor colours\n- [x] Add dark values for the page and the ink\n- [~] Check the contrast in both modes\n- [ ] Add a setting to override the system";
+    let dark = Said::new(95_000, 95, "Give the editor a dark mode that follows the system.", vec![
+        read(5, "src/theme.css"),
+        read(7, "src/editor.ts"),
+        tool(12, 1, ToolClass::Todo, "", todo),
+        words(20, "The editor uses two colours. `light-dark()` covers both without a second stylesheet."),
+        edit(34, "src/theme.css", "  --page: #ffffff;\n  --ink: #17181c;", "  color-scheme: light dark;\n  --page: light-dark(#ffffff, #101114);\n  --ink: light-dark(#17181c, #e8e9ec);"),
+        with_state(command(60, 1, "pnpm exec playwright test contrast", "Running 6 tests using 2 workers\n"), ToolState::Running),
+    ])
+    .state(TurnState::Running);
+    let shell = Said {
+        asks: Some(RequestKind::Question {
+            questions: vec![
+                Question {
+                    header: "Node versions".into(),
+                    text: "How should the shell load nvm?".into(),
+                    multiple: false,
+                    options: vec![
+                        choice(
+                            "Load on first use",
+                            "Startup drops to 90 ms. The first node command is slower.",
+                        ),
+                        choice("Switch to fnm", "Startup drops to 80 ms. Needs a new tool."),
+                        choice("Keep it as it is", "Only compinit gets faster."),
+                    ],
+                },
+                Question {
+                    header: "Cache".into(),
+                    text: "Which caches may I keep between shells?".into(),
+                    multiple: true,
+                    options: vec![
+                        choice("Completions", "Rebuilt once a day."),
+                        choice("Prompt", "Rebuilt when the prompt changes."),
+                    ],
+                },
+            ],
+        }),
+        ..Said::new(
+            5 * HOUR,
+            40,
+            "A new shell takes 900 ms. Make it fast.",
+            vec![
+                command(
+                    6,
+                    2,
+                    "time zsh -i -c exit",
+                    "zsh -i -c exit  0.61s user 0.27s system 98% cpu 0.893 total\n",
+                ),
+                words(24, "Two things cost the most: `nvm.sh` takes 640 ms and `compinit` takes 180 ms."),
+            ],
+        )
+    };
+    let cache = Said {
+        asks: Some(RequestKind::Plan { plan: PLAN.into() }),
+        ..Said::new(
+            7 * HOUR,
+            96,
+            "Plan a cache for the search results. No new services.",
+            vec![read(6, "src/search.ts"), read(9, "src/server.ts")],
+        )
+    };
+    let node = Said {
+        error: Some("The connection to the model was lost. Check the network and send the message again."),
+        ..Said::new(
+            2 * HOUR,
+            33,
+            "Move the service to Node 24.",
+            vec![
+                edit(9, ".node-version", "22", "24"),
+                command(14, 6, "pnpm install", "Lockfile is up to date\n"),
+            ],
+        )
+        .state(TurnState::Failed)
+    };
+    let guide = Said::new(
+        58 * MINUTE,
+        184,
+        "Rewrite the quickstart so that a new user has a note on two devices in five minutes.",
+        vec![
+            read(5, "docs/quickstart.md"),
+            words(
+                180,
+                "The guide now has four steps and ends with the same note on two devices.\n\n1. Install Harbor.\n2. Write a note.\n3. Pair the second device.\n4. Check that the note arrives.",
+            ),
+        ],
+    );
+    let csv = Said::new(
+        DAY + HOUR,
+        64,
+        "Add an export of all notes as CSV.",
+        vec![
+            edit(
+                20,
+                "src/export.ts",
+                "",
+                "export const toCsv = (rows: string[][]) => rows.map((row) => row.join(\",\")).join(\"\\n\");",
+            ),
+            words(60, "`toCsv` turns the notes into one line each. The button comes next."),
+        ],
+    );
+    let short =
+        |days: Time, user, answer: &str| vec![Said::new(days * DAY, 48, user, vec![words(40, answer)])];
+    let settled = |project, title: &str, account: &str, days: Time| Thread {
+        state: ThreadState::Settled,
+        ..thread(project, title, account, "", days * DAY)
+    };
+    let queue = vec![Queued {
+        turn: TurnId::new(),
+        text: "Also check the selection colour while you are there.".into(),
+        attachments: Vec::new(),
+    }];
+    let waits = TurnState::Waiting;
+    let one = |thread, said| Told { thread, turns: vec![said] };
+    vec![
+        one(
+            Thread {
+                mode: Mode::Supervised,
+                ..thread(
+                    api,
+                    "Rate limit the public search endpoint",
+                    codex,
+                    "feat/search-rate-limit",
+                    4 * MINUTE,
+                )
+            },
+            limit.state(waits),
+        ),
+        one(
+            thread(harbor, "Sync offline edits on reconnect", claude, "feat/offline-sync", 24 * MINUTE),
+            sync,
+        ),
+        Told {
+            thread: thread(
+                harbor,
+                "Fix the flaky checkout test",
+                codex,
+                "fix/flaky-checkout-test",
+                42 * MINUTE,
+            ),
+            turns: flaky,
+        },
+        one(
+            Thread { unread: true, ..thread(notes, "Rewrite the quickstart guide", codex, "", 55 * MINUTE) },
+            guide,
+        ),
+        one(
+            Thread {
+                queue,
+                ..thread(
+                    harbor,
+                    "Dark mode for the notes editor",
+                    claude,
+                    "feat/editor-dark-mode",
+                    2 * MINUTE,
+                )
+            },
+            dark,
+        ),
+        one(thread(dot, "Speed up zsh startup", claude, "", 5 * HOUR), shell.state(waits)),
+        one(thread(api, "Cache search results", claude, "perf/search-cache", 7 * HOUR), cache.state(waits)),
+        one(thread(api, "Upgrade to Node 24", codex, "chore/node-24", 2 * HOUR), node),
+        one(
+            Thread {
+                pinned: true,
+                ..thread(harbor, "Export notes as CSV", claude, "feat/csv-export", DAY + HOUR)
+            },
+            csv,
+        ),
+        Told {
+            thread: Thread {
+                snoozed_until: Some(NOW + 17 * HOUR),
+                ..thread(notes, "Publish the handbook", claude, "", 2 * DAY)
+            },
+            turns: short(
+                2,
+                "Publish the handbook once the sync page is ready.",
+                "The sync page still has two open sections. I'll publish after that.",
+            ),
+        },
+        Told {
+            thread: settled(notes, "Fix the broken links", codex, 3),
+            turns: short(
+                3,
+                "Find and fix broken links in the handbook.",
+                "Three links pointed to moved pages. All of them work again.",
+            ),
+        },
+        Told {
+            thread: settled(api, "Describe the API with OpenAPI", claude, 4),
+            turns: short(
+                4,
+                "Write an OpenAPI file for the service.",
+                "`openapi.yaml` covers both endpoints.",
+            ),
+        },
+        Told {
+            thread: settled(harbor, "Replace the toolbar icons", claude, 5),
+            turns: short(5, "Use one icon set in the toolbar.", "The toolbar uses Lucide everywhere."),
+        },
+    ]
+}
+
+/// Fills the app with the projects and says what each thread holds.
+fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
+    overview(app);
+    let project = |name: &str| Project {
+        id: ProjectId::new(),
+        name: name.into(),
+        root: format!("/work/{name}"),
+        trusted: true,
+        setup: None,
+        folder: None,
+        keep_builds: false,
+        actions: (name == "harbor")
+            .then(|| ProjectAction { name: "Dev server".into(), command: "pnpm dev".into() })
+            .into_iter()
+            .collect(),
+    };
+    let projects = ["harbor", "harbor-api", "fieldnotes", "dotfiles"].map(project).to_vec();
+    let (mut threads, mut turns, mut requests, mut held) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for told in told(&projects) {
+        let id = told.thread.id;
+        let (mut own, mut items) = (Vec::new(), Vec::new());
+        for said in told.turns {
+            let began = NOW - said.ago;
+            let over = matches!(said.state, TurnState::Finished | TurnState::Failed);
+            let turn = Turn {
+                started: began,
+                ended: over.then_some(began + said.took),
+                error: said.error.map(str::to_owned),
+                ..super::turn(id, said.state)
+            };
+            let item = |started, ended, kind| Item {
+                id: ItemId::new(),
+                thread: id,
+                turn: turn.id,
+                started,
+                ended,
+                kind,
+            };
+            items.push(item(None, None, ItemKind::User { text: said.user.into(), attachments: Vec::new() }));
+            for (at, took, kind) in said.items {
+                let runs = matches!(&kind, ItemKind::Tool(it) if it.state == ToolState::Running);
+                let from = began + at * 1000;
+                items.push(item(Some(from), (!runs).then_some(from + took * 1000), kind));
+            }
+            requests.extend(said.asks.map(|kind| Request {
+                id: RequestId::new(),
+                thread: id,
+                turn: turn.id,
+                generation: 1,
+                native: "1".into(),
+                kind,
+            }));
+            own.push(turn);
+        }
+        turns.extend(own.last().cloned());
+        held.push((id, Conversation { seq: 1, turns: own, items }));
+        threads.push(told.thread);
+    }
+    app.project = Some(projects[0].id);
+    app.repositories.insert(
+        projects[0].id,
+        Some(Repository {
+            branch: Some("main".into()),
+            branches: ["main", "feat/offline-sync", "fix/flaky-checkout-test", "origin/main"]
+                .map(str::to_owned)
+                .to_vec(),
+        }),
+    );
+    let overview = Overview { projects, threads, turns, requests, terms: Terms::default() };
+    app.hear(News::from(Update::Snapshot { seq: 0, overview }));
+    held
+}
+
+fn seed(app: &mut App) {
+    fill(app);
+}
+
+fn show(app: &mut App, title: &str) {
+    let held = fill(app);
+    let named =
+        |it: &&(ThreadId, Conversation)| app.state.threads.get(&it.0).is_some_and(|it| it.title == title);
+    let (id, conversation) = held.iter().find(named).expect("it is one of the threads").clone();
+    app.open(id);
+    app.hear(News::Conversation(id, conversation));
+    *app.draft_mut() = TextEdit::new("");
+}

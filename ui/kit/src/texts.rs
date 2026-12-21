@@ -305,6 +305,8 @@ texts! {
     tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
     tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
     tools_model_control: "Lokale Modelle steuern", "Control local models";
+    tools_forge_write: "Issues und Pull Requests ändern", "Change issues and pull requests";
+    tools_forge_write_detail: "Issues anlegen und schließen, Issues und Pull Requests kommentieren, in deinem Namen. Aus, bis du es einschaltest.", "Open and close issues, comment on issues and pull requests, in your name. Off until you switch it on.";
     tools_browser_detail: "Seiten im Browser des Projekts öffnen, lesen, anklicken, ausfüllen und fotografieren. Du siehst es im Tab Browser, auch mit deinen Anmeldungen dort. Aus, bis du es einschaltest.", "Open, read, click, fill in and take pictures of pages in the project's browser. You see it in the Browser tab, also with your logins there. Off until you switch it on.";
     tools_model_control_detail: "Modelle von Ollama laden und entladen, llama-server starten und stoppen. Aus, bis du es einschaltest.", "Load and unload models of Ollama, start and stop llama-server. Off until you switch it on.";
     tools_forge: "Issues und Pull Requests", "Issues and pull requests";

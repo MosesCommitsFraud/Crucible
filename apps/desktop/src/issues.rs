@@ -69,7 +69,7 @@ impl App {
     /// Whether the forge may be asked. Templates come from the project's folder instead.
     #[cfg(test)]
     fn reaches_forge(&self) -> bool {
-        !self.issues.held
+        !self.issues.held && !self.inbox.held
     }
 
     #[cfg(not(test))]

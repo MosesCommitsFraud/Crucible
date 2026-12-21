@@ -32,7 +32,7 @@ pub struct Inbox {
     /// Marked done, and when the forge is told so.
     pub leaving: Option<(Notice, Time)>,
     pub failed: Option<Failure>,
-    /// A test fills it itself, since the forge cannot be reached from there.
+    /// A test fills it itself, and what its notices lead to. The forge must hear of neither.
     #[cfg(test)]
     pub held: bool,
 }
@@ -118,6 +118,10 @@ impl App {
     }
 
     fn act_on_notice(&mut self, id: &str, act: NoticeAct) {
+        #[cfg(test)]
+        if self.inbox.held {
+            return;
+        }
         if let Some(link) = &self.link {
             link.act_on_notice(id.to_owned(), act);
         }

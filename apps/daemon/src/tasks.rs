@@ -7,16 +7,30 @@ use crucible_client::Profile;
 use crucible_proto::{Failure, FailureKind, ThreadId};
 
 const FILE: &str = "tasks.json";
+/// How many subagents may work at once on this computer, as the user chose it.
+const MOST_FILE: &str = "tasks-at-once.json";
+/// Unless the user chose otherwise.
+pub const MOST: usize = 6;
+/// What the user may choose.
+pub const MOST_CHOICES: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
 /// How deep tasks may go: a subagent may give one task more, and that one none.
 pub const DEPTH: usize = 2;
 /// How many subagents of one thread may be busy at once.
 pub const CHILDREN: usize = 6;
 
-#[derive(Default)]
 pub struct Tasks {
     path: Option<PathBuf>,
     /// The thread that gave each task.
     parent: BTreeMap<ThreadId, ThreadId>,
+    /// How many subagents may work at once, over all threads.
+    most: usize,
+    most_path: Option<PathBuf>,
+}
+
+impl Default for Tasks {
+    fn default() -> Self {
+        Self { path: None, parent: BTreeMap::new(), most: MOST, most_path: None }
+    }
 }
 
 impl Tasks {
@@ -30,7 +44,27 @@ impl Tasks {
         let path = profile.data().join(FILE);
         let parent =
             std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
-        Self { path: Some(path), parent }
+        let most_path = profile.data().join(MOST_FILE);
+        let most = std::fs::read(&most_path)
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .filter(|it| MOST_CHOICES.contains(it))
+            .unwrap_or(MOST);
+        Self { path: Some(path), parent, most, most_path: Some(most_path) }
+    }
+
+    pub fn most(&self) -> usize {
+        self.most
+    }
+
+    pub fn set_most(&mut self, most: usize) -> Result<(), Failure> {
+        if !MOST_CHOICES.contains(&most) {
+            return Err(Failure::new(FailureKind::Invalid, format!("{most} subagents at once is no choice")));
+        }
+        self.most = most;
+        let Some(path) = &self.most_path else { return Ok(()) };
+        std::fs::write(path, most.to_string())
+            .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
     }
 
     pub fn parent_of(&self, child: ThreadId) -> Option<ThreadId> {
@@ -76,6 +110,14 @@ impl Tasks {
                 format!("{CHILDREN} tasks of this thread are still busy: wait for a report or cancel one");
             return Err(Failure::new(FailureKind::NotAllowed, said));
         }
+        let working = self.parent.keys().filter(|it| busy(**it)).count();
+        if working >= self.most {
+            let said = format!(
+                "the user allows {} subagents at once on this computer, and so many work now: wait for a report",
+                self.most
+            );
+            return Err(Failure::new(FailureKind::NotAllowed, said));
+        }
         Ok(())
     }
 
@@ -95,6 +137,8 @@ mod tests {
     #[test]
     fn tasks_go_two_deep_and_six_wide() {
         let mut tasks = Tasks::default();
+        // Only the limits of a thread count here.
+        tasks.set_most(12).unwrap();
         let top = ThreadId::new();
         let children: Vec<_> = (0..CHILDREN).map(|_| ThreadId::new()).collect();
         for child in &children {
@@ -112,5 +156,17 @@ mod tests {
         let below = tasks.descendants(top);
         assert_eq!(below.len(), CHILDREN + 1);
         assert!(below.contains(&grandchild));
+    }
+
+    #[test]
+    fn the_computer_has_its_own_limit_over_all_threads() {
+        let mut tasks = Tasks::default();
+        tasks.set_most(2).unwrap();
+        assert!(tasks.set_most(5).is_err());
+        let (a, b) = (ThreadId::new(), ThreadId::new());
+        tasks.add(a, ThreadId::new()).unwrap();
+        tasks.add(b, ThreadId::new()).unwrap();
+        assert!(tasks.may_start(ThreadId::new(), |_| true).is_err(), "two work already");
+        tasks.may_start(ThreadId::new(), |_| false).unwrap();
     }
 }

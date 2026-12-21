@@ -347,6 +347,10 @@ pub enum Call {
     },
     /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
     Tasks,
+    /// How many subagents may work at once on this computer, one of a few choices.
+    TasksAtOnce {
+        most: u32,
+    },
     /// Holds every message between agents from now on, or lets them go on, with those that waited.
     PauseAgents {
         paused: bool,
@@ -830,6 +834,9 @@ pub struct Status {
     /// Whether the user paused the messages between agents.
     #[serde(default)]
     pub agents_paused: bool,
+    /// How many subagents may work at once. Zero from an older daemon.
+    #[serde(default)]
+    pub tasks_at_once: u32,
     /// The messages between agents that wait meanwhile.
     #[serde(default)]
     pub held: u32,
@@ -993,6 +1000,7 @@ mod tests {
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },
             Call::Tasks,
+            Call::TasksAtOnce { most: 4 },
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,

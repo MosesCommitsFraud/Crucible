@@ -198,6 +198,10 @@ enum Message {
     TaskLinks {
         reply: oneshot::Sender<Answered>,
     },
+    TasksAtOnce {
+        most: u32,
+        reply: oneshot::Sender<Answered>,
+    },
     /// With `switch`, switches a group first.
     ToolGroups {
         switch: Option<(String, bool)>,
@@ -1160,6 +1164,10 @@ impl Engine {
         }
     }
 
+    pub async fn tasks_at_once(&self, most: u32) -> Answered {
+        self.ask(|reply| Message::TasksAtOnce { most, reply }).await
+    }
+
     pub async fn task_links(&self) -> Answered {
         self.ask(|reply| Message::TaskLinks { reply }).await
     }
@@ -1530,6 +1538,9 @@ impl Worker {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
                 let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
             }
+            Message::TasksAtOnce { most, reply } => {
+                let _ = reply.send(self.tasks.set_most(most as usize).map(|()| Reply::Done));
+            }
             Message::TaskLinks { reply } => {
                 let tasks = self.tasks.links().into_iter();
                 let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
@@ -1868,6 +1879,7 @@ impl Worker {
             open_requests: self.state.requests.len() as u32,
             terminals: 0,
             agents_paused: self.quiet.paused(),
+            tasks_at_once: self.tasks.most() as u32,
             held: self.quiet.held() as u32,
         }
     }

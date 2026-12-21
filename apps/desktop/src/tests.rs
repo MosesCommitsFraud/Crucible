@@ -3847,6 +3847,17 @@ fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
 }
 
 #[test]
+fn how_many_subagents_work_at_once_is_chosen_for_the_computer() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    window.click("/at-once/line/choice-trigger");
+    window.settle();
+    window.click("/choice-option-3");
+    window.settle();
+    assert_eq!(window.rt.state.machine.known.as_ref().unwrap().0.tasks_at_once, 3);
+}
+
+#[test]
 fn the_shell_of_the_terminals_is_chosen_where_the_computer_is() {
     let mut window = Window::new(|app| *app = scene("environments"));
     window.settle();
@@ -6724,7 +6735,7 @@ fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
 
 #[test]
 fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
-    let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("environments"));
     window.settle();
     let laptop = |window: &Window| {
         window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap().reach.clone()

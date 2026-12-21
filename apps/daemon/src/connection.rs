@@ -549,6 +549,7 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, work));
                 continue;
             }
+            Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {
                     match crate::power::now(restart).await {

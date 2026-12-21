@@ -1139,6 +1139,10 @@ mod tests {
         assert_eq!(BrowserSeen::decode(&page.encode()), Some(page));
         let tabs = BrowserSeen::Tabs(vec![crate::model::BrowserTab { id: "A".into(), ..Default::default() }]);
         assert_eq!(BrowserSeen::decode(&tabs.encode()), Some(tabs));
+        let said =
+            BrowserSeen::Said(crate::model::BrowserSaid { level: "error".into(), text: "broken".into() });
+        assert_eq!(BrowserSeen::decode(&said.encode()), Some(said));
+        assert_eq!(BrowserSeen::decode(&BrowserSeen::Loaded.encode()), Some(BrowserSeen::Loaded));
         assert_eq!(BrowserSeen::decode(&[]), None);
         assert_eq!(BrowserSeen::decode(&[9, 1]), None);
         let press = BrowserInput::Press { x: 4.5, y: 8.0, button: PointerButton::Left, clicks: 2 };

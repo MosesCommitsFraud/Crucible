@@ -1107,6 +1107,9 @@ texts! {
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";
+    browser_console: "Konsole", "Console";
+    browser_console_close: "Konsole schließen", "Close the console";
+    browser_console_empty: "Keine Warnungen und Fehler.", "No warnings or errors.";
     browser_view: "Ansicht", "View";
     browser_zoom: "Zoom", "Zoom";
     browser_width: "Breite", "Width";

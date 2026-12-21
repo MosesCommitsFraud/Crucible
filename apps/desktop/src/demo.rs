@@ -1065,6 +1065,22 @@ pub const SCENES: &[Scene] = &[
         app.browser.size.0 = 390;
         app.browser.view_menu.open();
     }),
+    ("browser-console", |app| {
+        browsing(app, 600);
+        let said = |level: &str, text: &str| BrowserSaid { level: level.into(), text: text.into() };
+        app.browser.live.lock().expect("nobody else holds it").said = vec![
+            said("warning", "The resource /fonts/inter.woff2 was preloaded but not used"),
+            said(
+                "error",
+                "Failed to load resource: the server responded with a status of 404 (http://localhost:5173/api/me)",
+            ),
+            said(
+                "error",
+                "TypeError: Cannot read properties of undefined (reading 'name')\n    at Settings (settings.tsx:12:20)",
+            ),
+        ];
+        app.browser.console = true;
+    }),
     ("vm-revert", |app| {
         machines(app);
         app.page = Some(Page::Environments);

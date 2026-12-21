@@ -30,6 +30,21 @@ pub struct TaskWish {
     pub worktree: bool,
     /// Another account than the parent's, by its id.
     pub account: Option<String>,
+    /// The class of model the kind of task calls for.
+    pub class: Option<crucible_proto::ModelClass>,
+}
+
+/// The kinds of task `task_start` knows, and the class of model each calls for.
+pub const KINDS: [(&str, crucible_proto::ModelClass); 4] = [
+    ("search", crucible_proto::ModelClass::Cheap),
+    ("light", crucible_proto::ModelClass::Cheap),
+    ("normal", crucible_proto::ModelClass::Cheap),
+    ("hard", crucible_proto::ModelClass::Medium),
+];
+
+/// The class for a kind of task, `None` for a kind there is not.
+pub fn class_for(kind: &str) -> Option<crucible_proto::ModelClass> {
+    KINDS.iter().find(|(it, _)| *it == kind).map(|(_, class)| *class)
 }
 
 pub const MACHINE: &str = "machine_status";
@@ -225,7 +240,11 @@ pub fn tools() -> Vec<OwnTool> {
                           It works on its own and reports back with a message; you do not need to ask. Tasks go \
                           two deep and six at once. With worktree it works in a folder of its own on a new branch \
                           that starts at yours, so that it changes none of your files. With account it runs with \
-                          another account, even another agent, from list_accounts, with that account's usual model."
+                          another account, even another agent, from list_accounts, with that account's usual model. \
+                          With kind and no account it runs with the first model the user put in the class that \
+                          kind calls for: cheap for search, light and normal, medium for hard. Without either it \
+                          keeps your model. Explaining a task that is quicker done than said costs more than \
+                          doing it yourself."
                 .into(),
             schema: json!({
                 "type": "object",
@@ -234,6 +253,11 @@ pub fn tools() -> Vec<OwnTool> {
                     "task": { "type": "string", "description": "What to do, with all it needs to know" },
                     "worktree": { "type": "boolean", "description": "A folder and a branch of its own" },
                     "account": { "type": "string", "description": "The id of an account, from list_accounts" },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["search", "light", "normal", "hard"],
+                        "description": "How hard the task is, which decides the class of model",
+                    },
                 },
                 "required": ["title", "task"],
             }),

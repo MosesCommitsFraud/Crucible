@@ -1203,7 +1203,13 @@ impl Engine {
             },
             crate::own::TASK_START => {
                 let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                let kind = text("kind").filter(|it| !it.is_empty());
+                let class = kind.and_then(crate::own::class_for);
                 match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
+                    _ if kind.is_some() && class.is_none() => Err(Failure::new(
+                        FailureKind::Invalid,
+                        "kind is one of search, light, normal and hard",
+                    )),
                     (Some(title), Some(task)) => {
                         let wish = crate::own::TaskWish {
                             title: title.to_owned(),
@@ -1211,6 +1217,7 @@ impl Engine {
                             worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
                                 == Some(true),
                             account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
+                            class,
                         };
                         self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
                     }
@@ -2395,7 +2402,7 @@ impl Worker {
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
     fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
         self.only_reads(from)?;
-        let crate::own::TaskWish { title, task, worktree, account } = wish;
+        let crate::own::TaskWish { title, task, worktree, account, class } = wish;
         let worktree = *worktree;
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
         if worktree && parent.project.is_none() {
@@ -2417,12 +2424,25 @@ impl Worker {
             }
             _ => None,
         };
+        // A kind of task without an account takes the first model of its class that may work as the parent may.
+        let classed = match (class, account) {
+            (Some(class), None) => {
+                let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+                let mode = parent.mode;
+                self.classes.pick(&accounts, *class, |it| it.capabilities.modes.contains(&mode))
+            }
+            _ => None,
+        };
+        let other = match &classed {
+            Some((account, _)) if *account != parent.account => Some(account.clone()),
+            _ => other,
+        };
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
         self.tasks.may_start(from, busy)?;
         let threads = &self.state.threads;
         let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
-        let chosen = account.as_deref().unwrap_or(&parent.account);
+        let chosen = other.as_deref().unwrap_or(&parent.account);
         self.tasks.account_allows(chosen, busy, account_of)?;
         let child = ThreadId::new();
         let create = Command::CreateThread {
@@ -2434,8 +2454,12 @@ impl Worker {
             // Where the parent's own branch is, or else what the project is on.
             base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
             origin: None,
-            model: if other.is_some() { None } else { parent.model.clone() },
-            effort: if other.is_some() { None } else { parent.effort.clone() },
+            model: match &classed {
+                Some((_, model)) => Some(model.clone()),
+                None if other.is_some() => None,
+                None => parent.model.clone(),
+            },
+            effort: if other.is_some() || classed.is_some() { None } else { parent.effort.clone() },
             // Never more than the parent may.
             mode: parent.mode,
         };
@@ -2456,7 +2480,11 @@ impl Worker {
             Some(branch) => format!(" on the branch {branch}"),
             None => String::new(),
         };
-        Ok(format!("The task runs in the thread {child}{place}. Its result comes as a message."))
+        let with = match &classed {
+            Some((account, model)) => format!(" with {model} of {account}"),
+            None => String::new(),
+        };
+        Ok(format!("The task runs in the thread {child}{place}{with}. Its result comes as a message."))
     }
 
     fn task_links(&self) -> Reply {

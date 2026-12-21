@@ -332,6 +332,12 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// Leaves a skill out of the account's sessions from now on, or lets them use it again.
+    SwitchSkill {
+        account: String,
+        name: String,
+        on: bool,
+    },
     /// Crucible's own tools that the session with this token may use. Answered with [`Reply::OwnTools`].
     OwnTools {
         token: String,
@@ -879,6 +885,7 @@ mod tests {
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
+            Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {
                 token: "t".into(),

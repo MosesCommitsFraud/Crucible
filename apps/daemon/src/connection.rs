@@ -522,6 +522,9 @@ async fn read(
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
+            Call::SwitchSkill { account, name, on } => {
+                engine.switch_server(account, format!("{}{name}", crucible_agent::SKILL), on).await
+            }
             Call::OwnTools { token } => engine.own_tools(token).await,
             Call::UseTool { token, name, arguments } => engine.use_tool(token, name, arguments).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,

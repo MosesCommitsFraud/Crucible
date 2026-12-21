@@ -304,6 +304,7 @@ fn commands_are_known_before_the_first_message() {
         &mut agent,
         json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands }),
     );
-    let skill = Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into() };
+    let skill =
+        Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
     assert_eq!(events, [ProviderEvent::Skills(vec![skill])]);
 }

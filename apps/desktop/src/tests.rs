@@ -571,6 +571,26 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn a_skill_is_switched_off_for_a_claude_account() {
+    let texts = texts();
+    // Tall enough that the skills are in sight.
+    let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("agents"));
+    window.settle();
+    assert_eq!(window.rt.state.accounts[0].provider, "claude");
+    let review = |window: &Window| {
+        window.rt.state.skills.values().flatten().find(|it| it.name == "review").map(|it| it.switched_off)
+    };
+    assert_eq!(review(&window), Some(false));
+    let label = format!("{}: review", texts.skill_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the skill").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(review(&window), Some(true));
+    assert!(window.shows(texts.skill_switched_off) && !window.shows(texts.skills_only_claude));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));

@@ -238,6 +238,24 @@ impl Colors {
         grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
     }
 
+    /// The nearest colour to this one that can be read where it stands: the same, a little lighter or a little
+    /// darker, whichever needs the smaller step. `None` if it can be read already or has nothing to stand on.
+    pub fn legible(&self, role: Role) -> Option<Rgb> {
+        const STEPS: u16 = 100;
+        if self.contrast(role)? >= LEGIBLE {
+            return None;
+        }
+        let own = self.get(role);
+        let fits = |color: Rgb| {
+            let mut tried = *self;
+            tried.set(role, color);
+            tried.contrast(role).is_some_and(|it| it >= LEGIBLE)
+        };
+        (1..=STEPS).map(|step| f32::from(step) / f32::from(STEPS)).find_map(|share| {
+            [WHITE, BLACK].into_iter().map(|ink| own.under(ink, share)).find(|it| fits(*it))
+        })
+    }
+
     /// The same colours for a system that asks for more contrast: second lines halfway to the text, and lines a
     /// third of the way, so that an edge is seen as one.
     pub fn clearer(&self) -> Self {
@@ -553,6 +571,22 @@ impl Code {
 mod tests {
     use super::*;
     use crate::Named;
+
+    #[test]
+    fn a_colour_that_cannot_be_read_gets_the_nearest_one_that_can() {
+        for theme in Named::ALL {
+            for dark in [true, false] {
+                let mut colors = *theme.colors(dark);
+                assert_eq!(colors.legible(Role::Muted), None, "{theme:?}");
+                // Second lines as faint as the lines between rows.
+                colors.muted = colors.line;
+                let better = colors.legible(Role::Muted).expect("it can be made readable");
+                colors.muted = better;
+                assert!(colors.contrast(Role::Muted).unwrap() >= LEGIBLE, "{theme:?} {dark}");
+                assert_eq!(colors.legible(Role::Card), None);
+            }
+        }
+    }
 
     #[test]
     fn all_text_can_be_read() {

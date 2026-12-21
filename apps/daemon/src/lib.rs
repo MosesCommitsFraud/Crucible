@@ -157,12 +157,13 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
+    let browsers = engine.browsers();
     let common = Common {
         engine,
+        browsers,
         terminals,
         attachments,
         clones: Clones::default(),
-        browsers: browser::Browsers::new(home.profile.data().join("browser")),
         profile: home.profile.clone(),
     };
     let mut connections = JoinSet::new();

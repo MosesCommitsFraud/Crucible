@@ -30,10 +30,23 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
 - Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
 
+## Agenten
+
+**Entschieden** (Plan 7.7): Agenten öffnen, lesen, klicken, tippen, warten, führen Skripte aus und machen Bildschirmfotos. Solange du steuerst, wartet der Agent.
+
+**Abgeleitet:**
+
+- Die Werkzeuge sind eine eigene Gruppe „Browser“ der Werkzeuge von Crucible und aus, bis der Nutzer sie einschaltet. Sie klicken und tippen, und das im Profil des Projekts, also mit den Anmeldungen des Nutzers dort. Das Einschalten ist die Freigabe dafür.
+- Agenten arbeiten im selben Browser, den der Nutzer neben dem Chat sieht. Jeder Schritt ist dort zu sehen, und der Nutzer kann jederzeit eingreifen.
+- `browser_read` gibt Titel, Adresse, Text und nummerierte Elemente. `browser_click` und `browser_type` nehmen diese Nummern und drücken wie mit der Maus. Die Nummern gelten bis zum nächsten Lesen.
+- Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
+- Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
+- „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
+
 ## Offen
 
-- Agenten: öffnen, Seitenstruktur lesen, klicken, tippen, warten, Skript, Bildschirmfoto. Dazu „Steuerung übernehmen“, solange ein Agent bedient.
-- Temporäre Profile für selbstständige Agenten, Anmeldungen nur nach Freigabe teilen.
+- Temporäre Profile für selbstständige Agenten, Anmeldungen getrennt freigeben.
+- Bildschirmfotos nach einer Weile löschen.
 - Zoom, Gerätegrößen, hell und dunkel, Konsole und Netzwerkfehler.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.
 - Erkannte lokale Ports öffnen sich im Browser der Arbeitsfläche.

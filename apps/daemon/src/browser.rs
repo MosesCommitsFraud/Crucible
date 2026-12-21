@@ -17,6 +17,9 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::connection::Out;
 
+mod agents;
+pub use agents::{ALL as TOOLS, tools as agent_tools};
+
 /// Pictures are drawn at this many pixels a point and made smaller for a window that needs fewer. Chromium only
 /// draws sharp at the scale it was started with.
 const DRAWN: f64 = 2.0;
@@ -26,6 +29,12 @@ const DRAWN: f64 = 2.0;
 pub struct Browsers {
     folder: PathBuf,
     running: Arc<Mutex<HashMap<Option<ProjectId>, Arc<Browser>>>>,
+    /// The tab the agents of a project used last.
+    used: Arc<Mutex<HashMap<Option<ProjectId>, String>>>,
+    /// Where pictures for agents go.
+    shots: PathBuf,
+    /// The browsers the user controls now, which agents wait for.
+    held: Arc<std::sync::Mutex<std::collections::HashSet<Option<ProjectId>>>>,
 }
 
 fn failed(error: impl std::fmt::Display) -> Failure {
@@ -33,8 +42,8 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 }
 
 impl Browsers {
-    pub fn new(folder: PathBuf) -> Self {
-        Self { folder, running: Arc::default() }
+    pub fn new(folder: PathBuf, shots: PathBuf) -> Self {
+        Self { folder, running: Arc::default(), used: Arc::default(), shots, held: Arc::default() }
     }
 
     /// The browser of `project`, started if it does not run.
@@ -64,6 +73,14 @@ impl Browsers {
                     .call(None, "Target.createTarget", json!({ "url": address(&url) }))
                     .await
                     .map_err(failed)?;
+            }
+            BrowserAct::Hold { held } => {
+                let mut holding = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if held {
+                    holding.insert(project);
+                } else {
+                    holding.remove(&project);
+                }
             }
             BrowserAct::Close { tab } => {
                 browser.call(None, "Target.closeTarget", json!({ "targetId": tab })).await.map_err(failed)?;
@@ -358,7 +375,7 @@ mod tests {
     #[ignore = "starts a Chromium"]
     async fn a_tab_is_shown_and_goes_where_it_is_told() {
         let folder = tempfile::tempdir().unwrap();
-        let browsers = Browsers::new(folder.path().to_owned());
+        let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("shots"));
         let page = "data:text/html,<title>First</title><body style='background:red'>";
         let Reply::Browser { tabs } =
             browsers.act(None, BrowserAct::Open { url: page.into() }).await.unwrap()

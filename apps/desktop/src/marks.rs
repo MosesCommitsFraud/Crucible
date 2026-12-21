@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crucible_kit::Look;
 use crucible_proto::{ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
-use rune::{El, KeyEvent, Mods, Tx, row, spacer, text};
+use rune::{El, Mods, Tx, row, spacer, text};
 
 use crate::app::App;
 use crate::overview;
@@ -59,15 +59,30 @@ impl App {
     }
 
     /// Opens one of the first nine with its number, to write in it.
-    pub fn thread_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(index) = ('1'..='9').position(|it| key.is_command(it)) else { return false };
+    pub fn open_numbered(&mut self, index: usize, tx: &mut Tx) {
         // What was shown counts, also if the list has changed since.
         let shown =
             if self.list.numbered.is_empty() { self.first_nine() } else { self.list.numbered.clone() };
-        let Some(thread) = shown.get(index) else { return false };
-        self.open(*thread);
-        self.write(tx);
-        true
+        if let Some(thread) = shown.get(index) {
+            self.open(*thread);
+            self.write(tx);
+        }
+    }
+
+    /// The next thread of the list, or the one before.
+    pub fn step_thread(&mut self, down: bool, tx: &mut Tx) {
+        let listed: Vec<_> = overview::listed(self).iter().map(|it| it.id).collect();
+        let at = self.open.and_then(|open| listed.iter().position(|it| *it == open));
+        let next = match at {
+            Some(at) if down => at + 1,
+            Some(at) => at.wrapping_sub(1),
+            None if down => 0,
+            None => listed.len().wrapping_sub(1),
+        };
+        if let Some(thread) = listed.get(next) {
+            self.open(*thread);
+            self.write(tx);
+        }
     }
 
     fn mark_up_to(&mut self, thread: ThreadId) {

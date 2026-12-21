@@ -117,7 +117,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 ### 7. Einstellungen und Bedienung
 
 - [ ] Alle Seiten der Einstellungen, auch je Projekt
-- [ ] Befehlspalette, frei belegbare Tastenkürzel, Benachrichtigungen, erster Start
+- [x] Frei belegbare Tastenkürzel (die Befehle der Teile, die noch fehlen, kommen mit diesen)
+- [ ] Befehlspalette, Benachrichtigungen, erster Start
 
 ### 8. Anbieter
 

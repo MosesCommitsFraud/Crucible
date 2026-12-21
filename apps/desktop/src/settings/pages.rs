@@ -120,7 +120,7 @@ impl Page {
         match self {
             Self::General => general::page(app, look, layer),
             Self::Appearance => looks::page(app, look, room, layer),
-            Self::Shortcuts => shortcuts::page(app, look),
+            Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => agents::page(app, look, room),
             Self::Mcp => crate::mcp::page(app, look),
             Self::Threads => general::threads(app, look),
@@ -145,7 +145,8 @@ impl App {
     }
 
     pub fn close_settings(&mut self) {
-        (self.page, self.waiting_shortcut) = (None, None);
+        self.page = None;
+        self.binding = Default::default();
         self.stop_searching_settings();
         self.picks.clear();
     }
@@ -156,7 +157,7 @@ impl App {
 
     pub fn show_page(&mut self, page: Page) {
         self.page = Some(page);
-        self.waiting_shortcut = None;
+        self.binding = Default::default();
         self.picks.clear();
         match page {
             Page::Storage => self.measure_storage(),

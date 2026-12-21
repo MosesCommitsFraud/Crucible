@@ -86,6 +86,8 @@ The colours of the themes Grove, Ocean, Ember and Iris in `ui/theme/src/palette.
 
 The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`. So do the filled signs of the states of a thread in `ui/theme/src/icons.rs` (`apps/web/src/components/Icons.tsx`), the colours of projects in `ui/theme/src/lib.rs` (`apps/web/src/projectIdentity.ts`) and the look of the sidebar in `apps/desktop/src/sidebar` (`apps/web/src/components/sidebar`, and that of DevBench at commit `1699841f`).
 
+The names, keys and conditions of the shortcuts in `apps/desktop/src/shortcuts.rs` and the form of `keybindings.json` follow `packages/shared/src/keybindings.ts` at the same commit, the page that changes them follows `apps/web/src/components/settings/KeybindingsSettings.tsx`. The code is new.
+
 ```text
 MIT License
 

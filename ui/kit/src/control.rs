@@ -497,21 +497,26 @@ pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
         .child(text(words.to_owned()).key("words").font(style).color(ink))
 }
 
+/// The ground of everything something is written into or chosen in.
+pub fn well(look: &Look) -> El {
+    let (theme, t) = (&look.theme, &look.theme.t);
+    row()
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .fill(if theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background })
+        .border(1.0, t.input)
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+}
+
 /// The closed face of a list of choices: what is chosen, and an arrow.
 pub fn field(look: &Look, words: &str, wide: f32, open: bool) -> El {
-    let (theme, t) = (&look.theme, &look.theme.t);
-    let fill = if theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background };
+    let t = &look.theme.t;
     let arrow = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
-    let face = row()
+    let face = well(look)
         .w(wide)
         .h(28.0)
         .px(9.0)
         .gap(6.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .fill(fill)
-        .border(1.0, t.input)
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
         .cursor(Cursor::Pointer)
         .focus_ring(2.0, 0.0, look.focus)
         .child(

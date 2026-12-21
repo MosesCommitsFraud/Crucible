@@ -61,7 +61,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let projects = overview::projects(app).into_iter();
     let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
     let keys =
-        shortcuts::names(texts).map(|(key, name)| at(Page::Shortcuts, name, Some(format!("rows/{key}"))));
+        shortcuts::names(texts).map(|(key, name)| at(Page::Shortcuts, &name, Some(format!("rows/{key}"))));
     pages.into_iter().chain(fixed).chain(accounts).chain(projects).chain(keys).collect()
 }
 
@@ -130,7 +130,7 @@ impl App {
 
     /// Anywhere in the settings but where text is written.
     pub(super) fn settings_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.waiting_shortcut.is_some() || self.page == Some(Page::Usage) {
+        if self.binding.is_waiting() || self.page == Some(Page::Usage) {
             return false;
         }
         let typed = |it: &str| matches!(&key.key, Key::Text(text) if text.eq_ignore_ascii_case(it));

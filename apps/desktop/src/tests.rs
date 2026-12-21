@@ -603,6 +603,29 @@ fn earlier_messages_come_back_with_the_arrows() {
 }
 
 #[test]
+fn the_tabs_of_a_project_say_how_many_there_are() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("project"));
+    window.settle();
+    let tabs: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.ends_with("-tab"))
+        .filter_map(|it| it.label)
+        .collect();
+    let said = |name: &str| tabs.iter().find(|it| it.starts_with(name)).cloned();
+    // Only the threads that are active, as the others have their own heading.
+    assert_eq!(said(texts.threads).as_deref(), Some(format!("{}, 2", texts.threads).as_str()));
+    let app = &window.rt.state;
+    let actions =
+        app.project().and_then(|it| app.state.projects.get(&it)).map(|it| it.actions.len()).unwrap();
+    assert_eq!(said(texts.actions), Some(format!("{}, {actions}", texts.actions)));
+    // Not known yet, so no number.
+    assert_eq!(said(texts.pull_requests).as_deref(), Some(texts.pull_requests));
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

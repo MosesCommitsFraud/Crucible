@@ -214,7 +214,9 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 
 fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
     let texts = look.texts;
-    let tab = |name: &str, key: &str, listed: Listed| {
+    // A number behind a tab, grey, where one says something.
+    let tab = |name: &str, key: &str, listed: Listed, count: Option<usize>| {
+        let count = count.filter(|it| *it > 0);
         let shown = app.listed == listed;
         let color = if shown { look.theme.text } else { look.theme.muted };
         let face = row().key(key.to_owned()).h(size::ROW).px(10.0).center_y().radius(size::CONTROL_RADIUS);
@@ -222,24 +224,34 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
         let face = if shown { crucible_kit::raised(look, face) } else { face.hover_fill(look.theme.raised) };
         face.cursor(Cursor::Pointer)
             .role("tab")
-            .label(name.to_owned())
+            .label(count.map_or_else(|| name.to_owned(), |it| format!("{name}, {it}")))
             .a11y_selected(shown)
             .focusable(true)
+            .gap(6.0)
             .child(text(name.to_owned()).font(font::UI_MEDIUM).color(color))
+            .children(
+                count.map(|it| text(it.to_string()).key("count").font(font::SMALL).color(look.theme.muted)),
+            )
             .on_press(move |app: &mut App| app.list_on_page(listed))
     };
+    let id = project.map(|it| it.id);
+    let active = overview::all_of(app, id, Shelf::Active).len();
     let tabs = row()
         .key("lists")
         .w_full()
         // Without room for all of them in one line, they take two.
         .flex_wrap()
         .role("tablist")
-        .child(tab(texts.threads, "threads-tab", Listed::Threads))
+        .child(tab(texts.threads, "threads-tab", Listed::Threads, Some(active)))
         // Only a project has any.
-        .children(project.map(|_| tab(texts.actions, "actions-tab", Listed::Actions)))
-        .children(project.map(|_| tab(texts.pull_requests, "pulls-tab", Listed::Pulls)))
-        .children(project.map(|_| tab(texts.history, "history-tab", Listed::History)))
-        .children(project.map(|_| tab(texts.names, "names-tab", Listed::Names)));
+        .children(
+            project.map(|it| tab(texts.actions, "actions-tab", Listed::Actions, Some(it.actions.len()))),
+        )
+        .children(
+            project.map(|it| tab(texts.pull_requests, "pulls-tab", Listed::Pulls, app.pulls.waiting(it.id))),
+        )
+        .children(project.map(|_| tab(texts.history, "history-tab", Listed::History, None)))
+        .children(project.map(|_| tab(texts.names, "names-tab", Listed::Names, None)));
     let list = match (project, app.listed) {
         (Some(project), Listed::Actions) => actions(project, look),
         (Some(_), Listed::Pulls) => pulls::list(app, look),

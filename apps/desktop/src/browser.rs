@@ -85,6 +85,10 @@ pub struct Browsing {
     pub tabs: Vec<BrowserTab>,
     pub shown: Option<String>,
     pub failed: Option<String>,
+    /// The computer has no Chromium, and one can be downloaded.
+    pub missing: bool,
+    /// One is being downloaded.
+    pub installing: bool,
     /// The user controls the browser, and agents wait.
     pub controlled: bool,
     pub address: TextEdit,
@@ -116,6 +120,8 @@ impl Default for Browsing {
             tabs: Vec::new(),
             shown: None,
             failed: None,
+            missing: false,
+            installing: false,
             controlled: false,
             address: TextEdit::new(""),
             editing: false,
@@ -245,11 +251,13 @@ impl App {
         let (tabs, opened) = match tabs {
             Ok(told) => told,
             Err(failure) => {
+                browsing.missing = failure.kind == crucible_proto::FailureKind::NotFound;
+                browsing.installing = false;
                 browsing.failed = Some(failure.message);
                 return;
             }
         };
-        browsing.failed = None;
+        (browsing.failed, browsing.missing, browsing.installing) = (None, false, false);
         let wanted = match (opened, &browsing.shown) {
             (Some(opened), _) => Some(opened),
             (None, Some(shown)) if tabs.iter().any(|it| it.id == *shown) => None,
@@ -316,6 +324,12 @@ impl App {
     fn hold_browser(&mut self) {
         self.browser.controlled = !self.browser.controlled;
         self.act_on_browser(BrowserAct::Hold { held: self.browser.controlled });
+    }
+
+    /// Downloads a Chromium for the computer of the thread, which has none.
+    fn install_browser(&mut self) {
+        self.browser.installing = true;
+        self.act_on_browser(BrowserAct::Install);
     }
 
     fn new_browser_tab(&mut self) {
@@ -602,6 +616,23 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .child(text(said).font(font::UI).color(theme.muted).wrap())
     };
     let shown = match (&browsing.failed, &live.ended) {
+        (Some(_), _) if browsing.missing => {
+            let install = if browsing.installing {
+                text(texts.browser_installing).key("installing").font(font::UI).color(theme.muted)
+            } else {
+                button(look, texts.browser_install, true, true, App::install_browser).key("install")
+            };
+            col()
+                .key("missing")
+                .w_full()
+                .grow(1.0)
+                .center()
+                .gap(12.0)
+                .px(24.0)
+                .py(16.0)
+                .child(text(texts.browser_missing).font(font::UI).color(theme.muted).wrap().max_w(420.0))
+                .child(install)
+        }
         (Some(failed), _) => said("failed", failed.clone()),
         (None, Some(ended)) if ended.is_empty() => said("ended", texts.browser_gone.to_owned()),
         (None, Some(ended)) => said("ended", format!("{}: {ended}", texts.browser_gone)),

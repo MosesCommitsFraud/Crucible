@@ -215,6 +215,8 @@ pub enum BrowserAct {
     Close {
         tab: String,
     },
+    /// Downloads a Chromium for this computer, which has none. Only when the user asks.
+    Install,
     /// The user takes over the browser: agents wait until it is given back.
     Hold {
         held: bool,

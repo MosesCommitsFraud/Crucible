@@ -1065,6 +1065,13 @@ pub const SCENES: &[Scene] = &[
         app.browser.size.0 = 390;
         app.browser.view_menu.open();
     }),
+    ("browser-missing", |app| {
+        browsing(app, 600);
+        app.browsed(
+            None,
+            Err(Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed")),
+        );
+    }),
     ("browser-console", |app| {
         browsing(app, 600);
         let said = |level: &str, text: &str| BrowserSaid { level: level.into(), text: text.into() };

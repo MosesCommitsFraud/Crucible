@@ -29,8 +29,10 @@ type Routes = Arc<std::sync::Mutex<HashMap<String, mpsc::UnboundedSender<Event>>
 /// How long Chromium may take to start and to answer.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+pub mod fetch;
+
 /// A Chromium that is installed here: the one named in `CRUCIBLE_CHROMIUM`, else one in its usual place or on the
-/// path. Crucible does not download one by itself.
+/// path. Crucible downloads one only when the user asks, see [`fetch`].
 pub fn find() -> Option<PathBuf> {
     if let Some(named) = std::env::var_os("CRUCIBLE_CHROMIUM") {
         return Some(PathBuf::from(named)).filter(|it| it.is_file());

@@ -475,6 +475,23 @@ impl Engine {
         Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
     }
 
+    /// Asks the server first with `fetch`. Without a server or a sign-in, what is known here still counts.
+    pub async fn tracking(&self, project: ProjectId, fetch: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
+        if fetch && let Err(error) = crucible_git::fetch(&root).await {
+            log::info!("fetching failed: {error:#}");
+        }
+        let found = crucible_git::tracking(&root).await.map_err(refused)?;
+        Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    pub async fn sync(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::sync(&root).await.map_err(refused)?;
+        Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
     pub async fn releases(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Releases { releases: crate::releases::list(&root).await? })
@@ -2101,6 +2118,10 @@ async fn collect(
             Err(_) => {}
         }
     }
+}
+
+fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
+    crucible_proto::Tracking { branch: it.branch, upstream: it.upstream, ahead: it.ahead, behind: it.behind }
 }
 
 #[cfg(test)]

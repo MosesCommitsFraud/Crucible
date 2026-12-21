@@ -62,6 +62,8 @@ pub enum News {
     CommitDiff(ProjectId, String, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
+    /// With `true` after a sync that was asked for.
+    Tracking(ProjectId, Result<Option<crucible_proto::Tracking>, Failure>, bool),
     ReleaseDetail(ProjectId, String, Result<ReleaseDetail, Failure>),
     /// A release was saved under this tag, or with `None` deleted.
     ReleaseChanged(ProjectId, Option<String>, Result<(), Failure>),
@@ -180,6 +182,8 @@ enum Wish {
     CommitDiff(ProjectId, String),
     Names(ProjectId),
     Releases(ProjectId),
+    Tracking(ProjectId, bool),
+    Sync(ProjectId),
     ReleaseDetail(ProjectId, String),
     SaveRelease(ProjectId, Option<String>, ReleaseDraft),
     DeleteRelease(ProjectId, String),
@@ -282,6 +286,8 @@ impl Wish {
             | Self::CommitDiff(it, _)
             | Self::Names(it)
             | Self::Releases(it)
+            | Self::Tracking(it, _)
+            | Self::Sync(it)
             | Self::ReleaseDetail(it, _)
             | Self::SaveRelease(it, ..)
             | Self::DeleteRelease(it, _)
@@ -546,6 +552,16 @@ impl Link {
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDiff(project, number));
+    }
+
+    /// Answered with [`News::Tracking`]. With `fetch` the server is asked first.
+    pub fn tracking(&self, project: ProjectId, fetch: bool) {
+        self.wish(Wish::Tracking(project, fetch));
+    }
+
+    /// Answered with [`News::Tracking`].
+    pub fn sync(&self, project: ProjectId) {
+        self.wish(Wish::Sync(project));
     }
 
     /// Answered with [`News::Releases`].
@@ -943,6 +959,28 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, found));
+                    });
+                }
+                Some(Wish::Tracking(project, fetch)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Tracking { project, fetch }).await {
+                            Ok(Reply::Tracking { tracking }) => Ok(tracking),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Tracking(project, found, false));
+                    });
+                }
+                Some(Wish::Sync(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Sync { project }).await {
+                            Ok(Reply::Tracking { tracking }) => Ok(tracking),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Tracking(project, found, true));
                     });
                 }
                 Some(Wish::Releases(project)) => {

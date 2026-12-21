@@ -1324,6 +1324,21 @@ pub struct Commit {
     pub credits_agent: bool,
 }
 
+/// How the branch a project's folder has checked out stands to its branch on the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tracking {
+    pub branch: String,
+    /// Such as `origin/main`. `None` while the branch is not on a server.
+    #[serde(default)]
+    pub upstream: Option<String>,
+    /// Commits here that the server does not have.
+    #[serde(default)]
+    pub ahead: usize,
+    /// Commits on the server that are not here.
+    #[serde(default)]
+    pub behind: usize,
+}
+
 /// A release of a project, as its forge lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {

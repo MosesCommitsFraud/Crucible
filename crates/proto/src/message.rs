@@ -9,7 +9,8 @@ use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
     Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Said, Section, Server, Skill, Span, Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Repository, Said, Section, Server, Skill, Span, Spent, Terminal, TerminalPlace, Tracking, Verdict,
+    WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +114,17 @@ pub enum Call {
     PullDetail {
         project: ProjectId,
         number: u64,
+    },
+    /// How the project's branch stands to the server's, after asking the server what is new with `fetch`.
+    Tracking {
+        project: ProjectId,
+        #[serde(default)]
+        fetch: bool,
+    },
+    /// Takes what the server has and gives it what it lacks, only ever forward. Answered with
+    /// [`Reply::Tracking`].
+    Sync {
+        project: ProjectId,
     },
     /// The releases of the project on its forge, the newest first.
     Releases {
@@ -509,6 +521,10 @@ pub enum Reply {
         #[serde(default)]
         releases: Vec<Release>,
     },
+    /// `None` without a branch.
+    Tracking {
+        tracking: Option<Tracking>,
+    },
     ReleaseDetail(ReleaseDetail),
     ReleaseNotes {
         #[serde(default)]
@@ -676,6 +692,7 @@ reasons! {
     PrivateEmail NotAllowed "a commit shows an email address that is private on GitHub",
     NoPermission NotAllowed "this account may not push to this repository",
     NoSignIn NotAllowed "Git could not sign in to the server",
+    Diverged Conflict "the branch and its branch on the server went apart",
     NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
     NoFit Conflict "the changes do not fit the files there",
@@ -771,6 +788,8 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
+            Call::Tracking { project: ProjectId::new(), fetch: true },
+            Call::Sync { project: ProjectId::new() },
             Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },
             Call::SaveRelease {
                 project: ProjectId::new(),

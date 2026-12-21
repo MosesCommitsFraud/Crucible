@@ -254,6 +254,7 @@ texts! {
     because_large_file: "Ein Commit enthält eine Datei über 100 MB, die GitHub nicht annimmt. Nimm sie aus dem Commit oder nutze Git LFS.", "A commit holds a file over 100 MB, which GitHub refuses. Take it out of the commit or use Git LFS.";
     because_private_email: "Ein Commit trägt eine E-Mail-Adresse, die auf GitHub privat ist. Stell in Git die noreply-Adresse aus deinen GitHub-Einstellungen ein und committe neu.", "A commit carries an email address that is private on GitHub. Set the noreply address from your GitHub settings in Git and commit again.";
     because_no_permission: "Dein Konto darf in dieses Repository nicht pushen. Push in einen eigenen Fork oder bitte um Schreibrechte.", "Your account may not push to this repository. Push to a fork of your own or ask for write access.";
+    because_diverged: "Hier und auf dem Server gibt es je eigene Commits. Führ die beiden mit einem Merge oder Rebase zusammen, dann klappt das Abgleichen.", "There are commits here and on the server that the other does not have. Bring them together with a merge or a rebase, then syncing works.";
     because_no_sign_in: "Git konnte sich beim Server nicht anmelden. Prüf die Anmeldung von Git, etwa mit `gh auth setup-git` oder deinem SSH-Schlüssel.", "Git could not sign in to the server. Check how Git signs in, for example with `gh auth setup-git` or your SSH key.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
@@ -423,6 +424,8 @@ texts! {
     stand_gone: "Diesen Stand gibt es nicht mehr.", "This no longer exists.";
     stand_files: "Dateien ansehen", "Browse files";
     releases: "Releases", "Releases";
+    sync: "Abgleichen", "Sync";
+    sync_publish: "Veröffentlichen", "Publish";
     releases_loading: "Releases werden gelesen", "Reading the releases";
     releases_none: "Noch kein Release", "No release yet";
     release_new: "Neues Release", "New release";
@@ -898,6 +901,8 @@ texts! {
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
     minutes_ago: ("vor 1 Minute", "vor {n} Minuten"), ("1 minute ago", "{n} minutes ago");
+    sync_behind: ("1 neuer Commit auf dem Server", "{n} neue Commits auf dem Server"), ("1 new commit on the server", "{n} new commits on the server");
+    sync_ahead: ("1 Commit noch nicht dort", "{n} Commits noch nicht dort"), ("1 commit not there yet", "{n} commits not there yet");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");

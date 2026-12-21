@@ -1,0 +1,73 @@
+//! How the checked-out branch stands to its branch on the server, and bringing the two together.
+
+use std::path::Path;
+
+use anyhow::{Result, bail};
+
+use crate::{Refusal, done, push, run, text};
+
+/// The checked-out branch and its branch on the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tracking {
+    pub branch: String,
+    /// Such as `origin/main`. `None` while the branch is not on a server.
+    pub upstream: Option<String>,
+    /// Commits here that the server does not have.
+    pub ahead: usize,
+    /// Commits on the server that are not here.
+    pub behind: usize,
+}
+
+/// `None` without a branch, or before the first commit.
+pub async fn tracking(folder: &Path) -> Result<Option<Tracking>> {
+    let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
+    if !head.status.success()
+        || !run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).await?.status.success()
+    {
+        return Ok(None);
+    }
+    let branch = text(&head.stdout);
+    let upstream = run(folder, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).await?;
+    let Some(upstream) = upstream.status.success().then(|| text(&upstream.stdout)) else {
+        return Ok(Some(Tracking { branch, ..Tracking::default() }));
+    };
+    let counted = run(folder, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]).await?;
+    let said = text(&counted.stdout);
+    done(counted)?;
+    let mut counts = said.split_whitespace().map(|it| it.parse().unwrap_or(0));
+    let (ahead, behind) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
+    Ok(Some(Tracking { branch, upstream: Some(upstream), ahead, behind }))
+}
+
+/// Asks the servers what is new. Nothing here changes but what is known of them.
+pub async fn fetch(folder: &Path) -> Result<()> {
+    let fetched = run(folder, ["fetch", "--quiet", "--prune"]).await?;
+    if !fetched.status.success()
+        && let Some(refusal) = crate::outgoing::rejected(&String::from_utf8_lossy(&fetched.stderr))
+    {
+        bail!(refusal);
+    }
+    done(fetched)
+}
+
+/// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch
+/// that is not on a server yet is put there. Branches that went apart stay as they are, since only a merge or a
+/// rebase brings them together, and that is the user's choice.
+pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
+    let Some(before) = tracking(folder).await? else { bail!(Refusal::NoBranch) };
+    if before.upstream.is_some() {
+        fetch(folder).await?;
+    }
+    let Some(now) = tracking(folder).await? else { bail!(Refusal::NoBranch) };
+    if now.behind > 0 {
+        if now.ahead > 0 {
+            bail!(Refusal::Diverged);
+        }
+        // Only forward: files the user changed and the server changed too stop it, and nothing is lost.
+        done(run(folder, ["merge", "--ff-only", "--quiet", "@{upstream}"]).await?)?;
+    }
+    if now.upstream.is_none() || now.ahead > 0 {
+        push(folder).await?;
+    }
+    tracking(folder).await
+}

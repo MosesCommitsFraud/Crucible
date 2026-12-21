@@ -212,6 +212,7 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::PrivateEmail => Reason::PrivateEmail,
         Git::NoPermission => Reason::NoPermission,
         Git::NoSignIn => Reason::NoSignIn,
+        Git::Diverged => Reason::Diverged,
     });
     match disk.or(git) {
         Some(reason) => reason.into(),

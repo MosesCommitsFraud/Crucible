@@ -1034,6 +1034,15 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, None);
     }),
+    ("sync", |app| {
+        overview(app);
+        let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+        app.new_thread(Some(project));
+        app.look_at_sync();
+        let tracking =
+            Tracking { branch: "main".into(), upstream: Some("origin/main".into()), ahead: 2, behind: 3 };
+        app.tracking_known(project, Ok(Some(tracking)), false);
+    }),
     ("releases", |app| {
         overview(app);
         releases(app, 0);

@@ -545,6 +545,16 @@ pub enum ThreadState {
     Archived,
 }
 
+/// What is known of a watched pull request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Watching {
+    /// What its agent was told already, such as `check:<name>:<commit>`.
+    pub told: std::collections::BTreeSet<String>,
+    /// Remarks up to then were there when watching began, or were told.
+    pub since: Time,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub id: ThreadId,
@@ -573,6 +583,9 @@ pub struct Thread {
     pub state: ThreadState,
     #[serde(default)]
     pub pinned: bool,
+    /// Its pull request is watched, and what fails or is said there goes to its agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watching: Option<Watching>,
     #[serde(default)]
     pub snoozed_until: Option<Time>,
     /// When the user last brought it back from the settled or archived ones.
@@ -1346,6 +1359,17 @@ pub enum Command {
     Pin {
         thread: ThreadId,
         pinned: bool,
+    },
+    /// Starts or stops watching the pull request of its branch. What was said there before is not told.
+    Watch {
+        thread: ThreadId,
+        on: bool,
+    },
+    /// Notes what the agent of a watched thread was told, and the remarks it knows up to.
+    Told {
+        thread: ThreadId,
+        told: Vec<String>,
+        since: Time,
     },
     /// Saved files of a kept turn do not expire.
     KeepFiles {

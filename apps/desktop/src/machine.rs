@@ -591,6 +591,7 @@ fn own_tools(app: &App, look: &Look) -> Option<El> {
         ("agents", texts.tools_agents, texts.tools_agents_detail),
         ("machine", texts.tools_machine, texts.tools_machine_detail),
         ("models", texts.local_models, texts.tools_models_detail),
+        ("model-control", texts.tools_model_control, texts.tools_model_control_detail),
         ("vms", texts.vms, texts.tools_vms_detail),
         ("forge", texts.tools_forge, texts.tools_forge_detail),
     ];

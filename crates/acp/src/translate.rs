@@ -102,7 +102,7 @@ impl Translator {
 
     /// Opens or continues the session, in the way this version offers.
     fn session(&self, abilities: &Value) -> Result<String, String> {
-        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": [] });
+        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec) });
         let method = match &self.spec.native {
             None => "session/new",
             Some(native) => {
@@ -522,3 +522,19 @@ fn failure(error: &Value) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Crucible's own server, in the form ACP gives an MCP server that runs as a program.
+fn servers(spec: &SessionSpec) -> Value {
+    let Some(crucible) = &spec.crucible else { return json!([]) };
+    let env: Vec<Value> = crucible
+        .environment()
+        .into_iter()
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    json!([{
+        "name": crucible_agent::Crucible::NAME,
+        "command": crucible.program,
+        "args": crucible.arguments(),
+        "env": env,
+    }])
+}

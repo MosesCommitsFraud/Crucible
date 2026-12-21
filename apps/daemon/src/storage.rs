@@ -294,6 +294,7 @@ mod tests {
             origin: None,
             state: ThreadState::Settled,
             pinned: false,
+            watching: None,
             snoozed_until: None,
             revived: None,
             settled: Some(1),

@@ -393,7 +393,7 @@ Offene Freigaben aller Threads stehen gesammelt an einer Stelle, auch die von Su
 - Das Ergebnis weckt den Elternthread. Er muss nicht abfragen.
 - Standardgrenzen sind zwei Ebenen und sechs gleichzeitige Kinder je Thread. Zusätzlich gelten über den ganzen Aufgabenbaum höchstens sechs aktive Kinder, in der Teamvorlage drei Arbeiter. Konto und Rechner haben eigene konfigurierbare Obergrenzen. Vor dem Start einen Platz reservieren. Native Kinder mitzählen, wo beobachtbar. Bei verbindlichen Grenzen nur kontrollierbare Wege anbieten.
 
-Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread mit demselben Konto im selben Ordner. Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. Ein Stopp am Elternthread stoppt alle Nachkommen. Es fehlen noch: ein eigener Worktree, ein anderer Anbieter oder eine andere Umgebung für das Kind, Grenzen je Konto und Rechner und eine Ansicht im Fenster, wer wem eine Aufgabe gab (#24).
+Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread im selben Ordner, auf Wunsch in einem eigenen Worktree auf einem eigenen Branch und mit einem anderen Konto, auch eines anderen Anbieters (`list_accounts`). Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. Auf der Seite „Dieser Rechner“ legst du fest, wie viele Subagenten dort zugleich arbeiten, auf der Seite eines Kontos, wie viele mit diesem Konto. Ein Stopp am Elternthread stoppt alle Nachkommen. Die Seitenspalte eines Threads zeigt, von wem er seine Aufgabe hat und welche er vergab. Es fehlt noch eine andere Umgebung für das Kind (#24, nach #27).
 
 ### 6.6 Agenten reden miteinander
 
@@ -427,7 +427,7 @@ Jeder Thread hat ein Postfach. Agenten benutzen es über MCP, deshalb geht es au
 
 **Gemeinsame Arbeit an einem Repo:** Standard ist ein Worktree pro Agent. Arbeiten zwei im selben Ordner, zeigt Crucible eine Warnung und beiden Agenten, welche Dateien der andere gerade geändert hat.
 
-Stand: Über Crucibles eigenen MCP-Server schreiben sich die Agenten eines Projekts mit `agent_send` und lesen mit `agent_read`. Jede Nachricht ist als „von Agent X“ gekennzeichnet. Eine Kette pausiert nach acht Weitergaben, und eine Nachricht von dir setzt sie zurück. Es fehlen noch: dringende Nachrichten, die einen laufenden Turn steuern, der Schalter, der alle Nachrichten pausiert, die Projektansicht und Nachrichten zwischen Projekten (#24).
+Stand: Über Crucibles eigenen MCP-Server schreiben sich die Agenten eines Projekts mit `agent_send` und lesen mit `agent_read`. Jede Nachricht ist als „von Agent X“ gekennzeichnet. Eine Kette pausiert nach acht Weitergaben, und eine Nachricht von dir setzt sie zurück. Mit `urgent` geht eine Nachricht in den laufenden Turn, wo der Anbieter das kann. Ein Schalter auf der Seite „Dieser Rechner“ hält alle Nachrichten zwischen Agenten an und zeigt, wie viele warten. Es fehlen noch die Projektansicht und Nachrichten zwischen Projekten (#24).
 
 ### 6.7 MCP
 
@@ -449,7 +449,7 @@ Der Agent sieht nur aktivierte Gruppen. Seltene Werkzeuge lassen sich per Suche 
 
 **Fremde MCP-Server** werden einmal global oder pro Projekt eingerichtet. Die Einstellungsseite zeigt Verbindung, Werkzeuge, Freigabe, Anmeldung und Fehler. Die Übergabe erfolgt pro Sitzung über den unterstützten Adapterweg. Bestehende CLI-Konfigurationen bleiben unverändert. Kann der Anbieter Anmeldung oder Isolation nicht abbilden, bleibt der Server dort deaktiviert und die Oberfläche erklärt den Grund.
 
-Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code und Codex bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Er bietet bisher die Gruppe „Threads und Projekte“ an: Thread umbenennen, Auskunft über den Thread und die anderen Threads des Projekts. Er bietet außerdem das Postfach und die Subagenten an (6.5, 6.6). Ein Server, der eine Anmeldung braucht, hat einen Knopf „Anmelden“. Er öffnet das Programm des Agenten in einem Terminal: Codex mit `codex mcp login`, Claude Code mit dem Hinweis auf `/mcp`. Einzelne Skills und Plugins von Claude Code lassen sich ebenso abschalten, sie stehen dann in `--disallowedTools` oder in `enabledPlugins`. Es fehlen noch: Server in Crucible selbst einrichten, die übrigen Werkzeuggruppen mit eigenen Rechten und der Server für OpenCode (#23).
+Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code und Codex bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Seine Werkzeuge kommen in Gruppen, die sich auf der Seite „Dieser Rechner“ einzeln abschalten lassen: Threads und Projekte, Agenten (Postfach, Subagenten, Advisor; 6.5, 6.6, 6.8), dieser Rechner, lokale Modelle (7.10), VMs und Issues mit Pull Requests. Die beiden letzten lesen nur. Ein Server, der eine Anmeldung braucht, hat einen Knopf „Anmelden“. Er öffnet das Programm des Agenten in einem Terminal: Codex mit `codex mcp login`, Claude Code mit dem Hinweis auf `/mcp`. Einzelne Skills und Plugins von Claude Code lassen sich ebenso abschalten, sie stehen dann in `--disallowedTools` oder in `enabledPlugins`. Es fehlen noch: Server in Crucible selbst einrichten, Werkzeuge über eine Suche laden, Werkzeuge, die ändern, mit eigenen Rechten, und der Server für OpenCode (#23).
 
 ### 6.8 Team: Orchestrator, Advisor, Arbeiter
 
@@ -589,6 +589,8 @@ Die Infos zum Thread zeigen Orchestrator, Advisor und Arbeiter mit Zustand und a
 
 Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Modell und kleine führen aus. Beim Advisor arbeitet ein kleines und fragt ein großes. In [Anthropics eigenen Tests](https://claude.com/blog/the-advisor-strategy) löste Sonnet mit Opus als Advisor 2,7 Prozentpunkte mehr Aufgaben als Sonnet allein und kostete pro Aufgabe 11,9 % weniger. Das waren ältere Modelle und keine Teams. Für die Kombination aus beiden Mustern gibt es keine solche Messung, deshalb misst Crucible sie in Phase 5 selbst.
 
+Stand: Der eigene Weg des Advisors ist da. In der Seitenspalte eines Threads schaltet „Mit Advisor“ das Werkzeug `advisor_ask` frei. Mit der ersten Frage entsteht ein Thread im Modus „Nur lesen“ mit dem Konto des Fragenden oder einem anderen. Er bekommt die neuesten Nachrichten und die Frage und antwortet mit Einschätzung, nächstem Schritt und größtem Risiko. Bis du wieder schreibst, sind drei Fragen erlaubt. Der Advisor gibt keine Aufgaben und schickt nichts weiter. Es fehlen noch: die Wahl „Allein / Mit Advisor / Team“ mit Vorlagen und Modellklassen, der eigene Advisor von Claude Code und das Team mit Orchestrator und Arbeitern (#24).
+
 ---
 
 ## 7. Funktionsbereiche
@@ -719,7 +721,7 @@ Wake-on-LAN braucht ein Gerät im selben Netz. Von unterwegs geht es nur über e
 - Nach einstellbarer Leerlaufzeit stoppen.
 - Agenten dürfen Modelle nur steuern, wenn du es für die Maschine erlaubst.
 
-Stand: Die Seite „Dieser Rechner“ zeigt die Grafikkarten von NVIDIA mit Speicher und Auslastung, die Programme, die sie gerade nutzen, Ollama mit seinen Modellen und den geladenen darunter und ob llama-server installiert ist. Es fehlt alles Steuern: Starten, Stoppen, Laden, Löschen, Logs, die Übergänge der GPU und der Stopp nach Leerlauf (#29).
+Stand: Die Seite „Dieser Rechner“ zeigt die Grafikkarten von NVIDIA mit Speicher und Auslastung, die Programme, die sie gerade nutzen, und Ollama mit seinen Modellen. Jedes Modell lässt sich laden, entladen und nach einer Rückfrage löschen, ein neues über seinen Namen herunterladen. llama-server startet dort mit einer GGUF-Datei, einem gewählten Kontext und auf der Grafikkarte oder dem Prozessor, auf dem ersten freien Port ab 8080 und nur für diesen Rechner. Vorher gibt Ollama auf Wunsch die Grafikkarte frei. Die Seite zeigt, was er ausführt und was er zuletzt schrieb, und hält ihn an. Agenten lesen all das mit `local_models`. Es fehlen noch: Teilmengen von GPU-Schichten, der Fortschritt beim Herunterladen, der Stopp nach Leerlauf, Modelle für OpenCode und eine Erlaubnis für Agenten, Modelle zu steuern (#29).
 
 ### 7.11 Updates
 

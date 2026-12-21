@@ -5235,10 +5235,11 @@ fn projects_are_cloned_and_made_from_the_window() {
             assert!(window.rt.state.making.is_none());
         };
         begin(&mut window, "/clone", from.to_str().unwrap());
-        window.until(|app| on(app, "tool"));
+        // The project may be told of just before the answer that ends the clone.
+        window.until(|app| on(app, "tool") && app.clones.is_empty());
         assert_eq!(std::fs::read_to_string(dir.path().join("tool/file")).unwrap(), "one");
         // Somebody else's code is not trusted just because it is here.
-        assert!(window.rt.state.untrusted().is_some() && window.rt.state.clones.is_empty());
+        assert!(window.rt.state.untrusted().is_some());
 
         begin(&mut window, "/empty", "new one");
         window.until(|app| on(app, "new one"));

@@ -13,6 +13,7 @@ Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Auspr
 | Konten der Anbieter, Nutzung, Quellcodeverwaltung, Pull Requests, Umgebungen | DevBench |
 | Knöpfe, Schalter, Einstellungen | Raycast, DevBench, T3 Code |
 | Arbeit mit Git und GitHub: Review, Actions, Issues, Posteingang, Verlauf, Releases; ruhiges, dunkles Aussehen | Lycoris |
+| Limits der Abos immer im Blick, mehrere Konten, Rückmeldungen aus GitHub an den Agenten | Orca |
 
 Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
 
@@ -33,6 +34,7 @@ Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Proj
 - Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.
 - OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`.
 - Lycoris steht unter der GPL-3.0, Crucible unter MIT. Von dort kommen nur Abläufe und Gestaltung, kein Code. Was fehlt, steht in den Issues #404 bis #409.
+- Orca steht unter der MIT-Lizenz. Was davon übernommen wird, steht in den Issues #414 bis #417.
 - Texte in Crucible vergleichen nicht mit anderen Programmen.
 
 ## Zurückgehen und Abzweigen
@@ -65,3 +67,14 @@ Ein Ring im Kopf des Chats zeigt, wie voll der Kontext ist. Er öffnet den Reite
 | Nicht zugeordnet | was dann noch übrig ist. Codex und OpenCode über ACP nennen ihre Grundausstattung nicht, dort steht sie hier. |
 
 Nach einer Zusammenfassung zählt nur, was danach kam. Was ein Subagent liest, zählt nicht, weil es in seinem eigenen Kontext liegt.
+
+## Limits der Abos
+
+Unten in der Seitenleiste steht je Abo das Zeitfenster, das seinem Limit am nächsten ist, darüber auf Druck alle Fenster mit Stand und Neubeginn. Es zählt nur, was die Programme der Anbieter selbst sagen:
+
+| Anbieter | Weg |
+|---|---|
+| Claude Code | `rate_limit_event` in einer laufenden Sitzung |
+| Codex | `account/rateLimits/read` am `app-server`, beim Start und in jeder Sitzung |
+
+Crucible liest keine Zugangsdaten der Anbieter und fragt keine Schnittstellen der Anbieter selbst ab. Anthropic erlaubt Programmen anderer nur, das unveränderte Claude Code zu starten, mit der Anmeldung, die die Person dort selbst vorgenommen hat.

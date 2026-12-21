@@ -136,16 +136,26 @@ pub fn button<M>(
     if !enabled {
         return button.opacity(0.4).disabled(true);
     }
-    // A click leaves the keyboard in the list or field the user works in. Tab still reaches the button.
     button
-        .focusable(true)
-        .keyboard_focus_only()
-        .preserve_focus_on_press(true)
+        .keeps_focus()
         .cursor(Cursor::Pointer)
         .hover(ink.alpha(if main { 0.10 } else { 0.05 }))
         .press(Color::BLACK.alpha(0.10))
         .press_scale(0.98)
         .on_press(on_press)
+}
+
+/// What every button has instead of plain `focusable(true)`.
+pub trait KeepsFocus {
+    /// Tab reaches it, but a click leaves the keyboard in the list or field the user works in. Only something whose
+    /// press is meant to move the keyboard to it, such as a row of a list, takes plain `focusable(true)`.
+    fn keeps_focus(self) -> Self;
+}
+
+impl KeepsFocus for El {
+    fn keeps_focus(self) -> Self {
+        self.focusable(true).keyboard_focus_only().preserve_focus_on_press(true)
+    }
 }
 
 /// A quiet word that does something. Like [`button`], a click leaves the keyboard where it was.
@@ -159,9 +169,7 @@ pub fn word(look: &Look, said: &str) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(said.to_owned())
-        .focusable(true)
-        .keyboard_focus_only()
-        .preserve_focus_on_press(true)
+        .keeps_focus()
         .child(text(said.to_owned()).font(font::UI).color(look.theme.muted))
 }
 
@@ -176,9 +184,7 @@ pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
         .role("button")
         .label(label)
         .help(label)
-        .focusable(true)
-        .keyboard_focus_only()
-        .preserve_focus_on_press(true)
+        .keeps_focus()
         .child(icon(glyph, crucible_theme::size::ICON).color(look.theme.muted).a11y_hidden())
 }
 

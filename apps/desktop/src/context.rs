@@ -2,7 +2,7 @@
 //! context view of OpenCode Desktop (MIT, see `THIRD_PARTY_NOTICES.md`).
 
 use crucible_chat::{Bucket, Filling, Part, Piece};
-use crucible_kit::{Look, Texts, panel};
+use crucible_kit::{KeepsFocus, Look, Texts, panel};
 use crucible_proto::{ItemId, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -148,7 +148,7 @@ pub fn ring(app: &App, look: &Look) -> Option<El> {
             .role("button")
             .label(said.clone())
             .help(said)
-            .focusable(true)
+            .keeps_focus()
             .child(ring)
             .on_press(App::toggle_context),
     )
@@ -488,7 +488,7 @@ fn pieces(app: &App, bucket: &Bucket<'_>, look: &Look) -> Vec<El> {
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(said.clone())
-                .focusable(true)
+                .keeps_focus()
                 .on_press(|app: &mut App| app.inspected.all = true)
                 .child(text(said).font(font::SMALL).color(theme.muted)),
         );

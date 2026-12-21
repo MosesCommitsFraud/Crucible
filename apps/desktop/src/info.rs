@@ -2,7 +2,7 @@
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
 use crucible_chat::{Agent, Mark, Todo, duration};
-use crucible_kit::{Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
+use crucible_kit::{KeepsFocus, Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
 use crucible_proto::{Background, Context, PullState, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -553,7 +553,7 @@ fn going_on(
         .role("button")
         .label(format!("{}: {name}", look.texts.stop))
         .help(look.texts.stop)
-        .focusable(true)
+        .keeps_focus()
         .child(icon(&icons::X, 14.0).color(theme.muted).a11y_hidden())
         .on_press(stop);
     let ports = ports.iter().map(|port| {

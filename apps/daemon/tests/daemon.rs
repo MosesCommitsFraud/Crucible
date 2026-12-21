@@ -1610,6 +1610,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "about_thread",
             "list_threads",
             "agent_send",
+            "list_accounts",
             "task_start",
             "task_status",
             "task_cancel",
@@ -1772,6 +1773,15 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
         name: name.into(),
         arguments,
     };
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "list_accounts", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("- scripted:"), "{text}");
+    let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
+    let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
     let task = serde_json::json!({ "title": "Look it up", "task": "crucible" });
     let Reply::Used { text, failed: false } =
         soon(app.client.call(using(&token, "task_start", task))).await.unwrap()

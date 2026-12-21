@@ -1,20 +1,29 @@
 //! What the agents used outside Crucible. It is read from their own records, and only from those the user
 //! allowed. Nothing of it leaves this computer, and what was said is not looked at.
+//!
+//! The programs remove their old records after a while, so each answer that was read is kept here as well: its
+//! tokens, model, effort, folder and time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::Metadata;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use crucible_agent::history::{Answer, Conversation, History};
+use crucible_agent::history::{Answer, Conversation, History, Tokens};
 use crucible_client::Profile;
 use crucible_proto::{Elsewhere, Failure, FailureKind, Records, Time, Use};
+use serde::{Deserialize, Serialize};
 
 const FILE: &str = "elsewhere.json";
+/// The answers that were read, one a line. A later line of the same answer is its newer state.
+const KEPT: &str = "elsewhere-answers.jsonl";
 const HOUR: Time = 3_600_000;
+/// More than a year back is not shown anywhere.
+const KEEP: Time = 400 * 24 * HOUR;
 /// More would only wait for the disk, and the agents want to work meanwhile.
 const READERS: usize = 4;
 
@@ -45,19 +54,160 @@ pub struct Reading {
     file: PathBuf,
     allowed: BTreeMap<String, bool>,
     known: HashMap<PathBuf, Known>,
+    /// Every answer that was read, also of records that are gone since, by account, answer and conversation.
+    kept: HashMap<(String, u64, Arc<str>), Answer>,
+}
+
+/// An answer as it is kept, without anything that was said.
+#[derive(Serialize, Deserialize)]
+struct Line {
+    account: String,
+    key: u64,
+    session: String,
+    at: Time,
+    model: String,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    folder: Option<String>,
+    #[serde(default)]
+    input: u64,
+    #[serde(default)]
+    output: u64,
+    #[serde(default)]
+    cache_read: u64,
+    #[serde(default)]
+    cache_write: u64,
+    #[serde(default)]
+    cache_long: u64,
+    #[serde(default)]
+    fast: bool,
+    #[serde(default)]
+    cost: Option<f64>,
+    #[serde(default)]
+    asked: u32,
+}
+
+impl Line {
+    fn of(account: &str, it: &Answer) -> Self {
+        Self {
+            account: account.to_owned(),
+            key: it.key,
+            session: it.session.to_string(),
+            at: it.at,
+            model: it.model.to_string(),
+            effort: it.effort.as_deref().map(str::to_owned),
+            folder: it.folder.as_deref().map(str::to_owned),
+            input: it.tokens.input,
+            output: it.tokens.output,
+            cache_read: it.tokens.cache_read,
+            cache_write: it.tokens.cache_write,
+            cache_long: it.tokens.cache_long,
+            fast: it.fast,
+            cost: it.cost,
+            asked: it.asked,
+        }
+    }
+
+    fn answer(self) -> (String, Answer) {
+        let tokens = Tokens {
+            input: self.input,
+            output: self.output,
+            cache_read: self.cache_read,
+            cache_write: self.cache_write,
+            cache_long: self.cache_long,
+        };
+        let answer = Answer {
+            key: self.key,
+            session: self.session.into(),
+            at: self.at,
+            model: self.model.into(),
+            effort: self.effort.map(Into::into),
+            folder: self.folder.map(Into::into),
+            tokens,
+            fast: self.fast,
+            cost: self.cost,
+            asked: self.asked,
+        };
+        (self.account, answer)
+    }
 }
 
 pub type Shared = Arc<Mutex<Reading>>;
 
 impl Reading {
-    pub fn open(profile: &Profile) -> Result<Self> {
+    pub fn open(profile: &Profile, now: Time) -> Result<Self> {
         let file = profile.data().join(FILE);
-        let allowed = match std::fs::read(&file) {
+        let allowed: BTreeMap<String, bool> = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes).context("elsewhere.json cannot be read")?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(error) => return Err(error).context("elsewhere.json cannot be read"),
         };
-        Ok(Self { file, allowed, known: HashMap::new() })
+        let mut reading = Self { file, allowed, known: HashMap::new(), kept: HashMap::new() };
+        let said = match std::fs::read_to_string(reading.kept_file()) {
+            Ok(said) => said,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error).context("elsewhere-answers.jsonl cannot be read"),
+        };
+        let mut lines = 0;
+        // A line that was cut off when the computer stopped says nothing.
+        for line in said.lines().filter_map(|it| serde_json::from_str::<Line>(it).ok()) {
+            lines += 1;
+            let (account, answer) = line.answer();
+            if answer.at + KEEP >= now && reading.allowed.get(&account) == Some(&true) {
+                reading.kept.insert((account, answer.key, answer.session.clone()), answer);
+            }
+        }
+        // Without what is old, forbidden or repeated.
+        if lines > reading.kept.len() {
+            reading.write_kept();
+        }
+        Ok(reading)
+    }
+
+    fn kept_file(&self) -> PathBuf {
+        self.file.with_file_name(KEPT)
+    }
+
+    /// Writes all that is kept anew. It is only kept for longer, so a failure loses nothing that is shown now.
+    fn write_kept(&self) {
+        let mut text = String::new();
+        for ((account, ..), answer) in &self.kept {
+            if let Ok(line) = serde_json::to_string(&Line::of(account, answer)) {
+                text.push_str(&line);
+                text.push('\n');
+            }
+        }
+        let fresh = self.kept_file().with_extension("jsonl.new");
+        let written = std::fs::write(&fresh, text).and_then(|()| std::fs::rename(&fresh, self.kept_file()));
+        if let Err(error) = written {
+            log::warn!("the answers read elsewhere could not be kept: {error}");
+        }
+    }
+
+    /// Keeps what is new or has grown since it was last read.
+    fn keep(&mut self) {
+        let mut text = String::new();
+        for known in self.known.values() {
+            for answer in known.conversation.answers() {
+                let place = (known.account.clone(), answer.key, answer.session.clone());
+                if self.kept.get(&place) == Some(answer) {
+                    continue;
+                }
+                if let Ok(line) = serde_json::to_string(&Line::of(&known.account, answer)) {
+                    text.push_str(&line);
+                    text.push('\n');
+                }
+                self.kept.insert(place, answer.clone());
+            }
+        }
+        if text.is_empty() {
+            return;
+        }
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(self.kept_file());
+        if let Err(error) = file.and_then(|mut file| file.write_all(text.as_bytes())) {
+            log::warn!("the answers read elsewhere could not be kept: {error}");
+        }
     }
 
     /// What was read of an account is forgotten with the permission.
@@ -75,6 +225,11 @@ impl Reading {
         self.allowed = next;
         if !allowed {
             self.known.retain(|_, it| it.account != account);
+            let before = self.kept.len();
+            self.kept.retain(|place, _| place.0 != account);
+            if self.kept.len() < before {
+                self.write_kept();
+            }
         }
         Ok(())
     }
@@ -90,6 +245,7 @@ impl Reading {
         let allowed: Vec<_> =
             sources.iter().filter(|it| self.allowed.get(&it.account) == Some(&true)).collect();
         self.read(&allowed, since);
+        self.keep();
         Elsewhere { records, uses: self.sum(&allowed, own, since) }
     }
 
@@ -142,8 +298,8 @@ impl Reading {
     fn sum(&self, sources: &[&Source], own: &HashSet<String>, since: Time) -> Vec<Use> {
         let mut answers: Vec<(&Source, &Answer)> = Vec::new();
         for source in sources {
-            let read = self.known.values().filter(|it| it.account == source.account);
-            let said = read.flat_map(|it| it.conversation.answers()).filter(|it| it.at >= since);
+            let kept = self.kept.iter().filter(|(place, _)| place.0 == source.account);
+            let said = kept.map(|(_, it)| it).filter(|it| it.at >= since);
             answers.extend(said.map(|it| (*source, it)));
         }
         // A conversation that goes on from another one repeats it. What Crucible had comes first, so that a copy
@@ -254,7 +410,7 @@ mod tests {
         };
         let sources = [Source { account: "one".into(), history }];
         let own = HashSet::from(["own".to_owned()]);
-        let mut reading = Reading::open(&profile).unwrap();
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
         let spent = reading.spent(&sources, &own, hour(1));
         assert_eq!((spent.records[0].allowed, spent.uses.len(), reading.known.len()), (None, 0, 0));
 
@@ -265,14 +421,35 @@ mod tests {
         let both = [(hour(50) + 9, 2, 20, Some(1.0)), (hour(52), 1, 10, None), (hour(52), 1, 10, Some(0.5))];
         assert_eq!(said(&reading.spent(&sources, &own, hour(1))), both);
 
-        // One grows, one is gone, and the choice is still known after a restart.
+        // One grows, and one is gone but still counts. All of it and the choice are still known after a restart,
+        // also once the records are gone.
         std::fs::write(folder.join("one.jsonl"), format!("{first}s e {} m\n", hour(53))).unwrap();
         std::fs::remove_file(folder.join("deep/two.jsonl")).unwrap();
-        let later = [(hour(52), 1, 10, Some(0.5)), (hour(53), 1, 10, Some(0.5))];
+        let later = [(hour(52), 1, 10, None), (hour(52), 1, 10, Some(0.5)), (hour(53), 1, 10, Some(0.5))];
         assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
-        let mut reading = Reading::open(&profile).unwrap();
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
         assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
+        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
+        // What was said is not kept.
+        let kept = std::fs::read_to_string(profile.data().join(KEPT)).unwrap();
+        assert!(kept.lines().count() >= 5 && !kept.contains("one.jsonl"), "{kept}");
+
+        // Long ago is forgotten.
+        let mut reading = Reading::open(&profile, hour(53) + KEEP + 1).unwrap();
+        assert_eq!(reading.spent(&sources, &own, 0).uses.len(), 0);
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
+        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), []);
+
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("one.jsonl"), &first).unwrap();
+        reading.spent(&sources, &own, hour(1));
         reading.allow("one", false).unwrap();
         assert_eq!((reading.spent(&sources, &own, 0).uses.len(), reading.known.len()), (0, 0));
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
+        reading.allow("one", true).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(reading.spent(&sources, &own, 0).uses.len(), 0);
     }
 }

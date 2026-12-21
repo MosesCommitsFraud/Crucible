@@ -1514,7 +1514,7 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
-    let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile)?));
+    let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
     let mut worker = Worker {
         store,
         state,

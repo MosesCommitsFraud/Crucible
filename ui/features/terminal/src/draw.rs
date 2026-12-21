@@ -187,7 +187,7 @@ mod tests {
     fn every_character_keeps_its_column() {
         let mut screen = Screen::new(20, 1);
         screen.feed("a日\x1b[41mb\x1b[0m ✓\x1b[7mc\x1b[0m".as_bytes());
-        let theme = Theme::new(Named::default().colors(true), true, false, false);
+        let theme = Theme::new(Named::default().colors(true), true, false, None);
         let rows = Drawn::default().rows(
             &theme,
             font::CODE,
@@ -203,7 +203,7 @@ mod tests {
     fn frames_are_drawn_but_still_read() {
         let mut screen = Screen::new(6, 1);
         screen.feed("│a┼▄日".as_bytes());
-        let theme = Theme::new(Named::default().colors(true), true, false, false);
+        let theme = Theme::new(Named::default().colors(true), true, false, None);
         let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), Vec::new())]);
         assert_eq!(rows[0].text(), " a    ");
         assert_eq!(rows[0].reading().0, "│a┼▄日");
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_row_that_stays_the_same_is_drawn_once() {
-        let theme = |dark| Theme::new(Named::default().colors(dark), dark, false, false);
+        let theme = |dark| Theme::new(Named::default().colors(dark), dark, false, None);
         let (mut drawn, mut screen) = (Drawn::default(), Screen::new(10, 2));
         screen.feed(b"one\r\ntwo");
         let mut rows = |screen: &Screen, theme: &Theme| {

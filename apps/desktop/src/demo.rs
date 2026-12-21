@@ -926,6 +926,7 @@ pub const SCENES: &[Scene] = &[
             llama_server: None,
         };
         app.hear(News::Local(Ok(local)));
+        app.hear(News::ToolGroups(vec!["models".into()]));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("pwsh", "PowerShell 7", false),

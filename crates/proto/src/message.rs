@@ -338,6 +338,13 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// The groups of Crucible's own tools that are switched off. Answered with [`Reply::ToolGroups`].
+    ToolGroups,
+    /// Hides a group of Crucible's own tools from the agents and refuses it, or gives it back.
+    SwitchToolGroup {
+        group: String,
+        on: bool,
+    },
     /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
     Tasks,
     /// Holds every message between agents from now on, or lets them go on, with those that waited.
@@ -714,6 +721,9 @@ pub enum Reply {
     Tasks {
         tasks: Vec<TaskLink>,
     },
+    ToolGroups {
+        off: Vec<String>,
+    },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -929,6 +939,8 @@ mod tests {
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },
             Call::Tasks,
+            Call::ToolGroups,
+            Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

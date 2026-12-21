@@ -5106,6 +5106,20 @@ fn what_an_account_said_last_about_its_limits_counts() {
 }
 
 #[test]
+fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
+    let mut window = Window::new(|app| *app = scene("thread-menu"));
+    window.settle();
+    let thread = window.rt.state.list.menu.expect("the menu is open").0;
+    assert!(!window.rt.state.watches(thread));
+    window.click_text(texts().watch_pull);
+    window.settle();
+    assert!(window.rt.state.watches(thread) && window.rt.state.list.menu.is_none());
+    // It goes off the same way.
+    window.rt.update(|app, _| app.toggle_watch(thread));
+    assert!(!window.rt.state.watches(thread));
+}
+
+#[test]
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).

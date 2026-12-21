@@ -162,6 +162,14 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
     if app.can_mark_unread(id) {
         menu = menu.item(item(texts.mark_unread, "unread", App::mark_unread));
     }
+    // Only a branch of a project can have a pull request.
+    if thread.project.is_some() {
+        let watch = MenuItem::new(texts.watch_pull).key("watch").checked(app.watches(id));
+        menu = menu.item(watch.on_select(move |app: &mut App| {
+            app.list.menu = None;
+            app.toggle_watch(id);
+        }));
+    }
     // Others would have to be loaded first.
     if app.open == Some(id) && !app.chat.items().is_empty() {
         menu = menu.item(MenuItem::new(texts.copy_thread).key("copy-thread").on_select_tx(

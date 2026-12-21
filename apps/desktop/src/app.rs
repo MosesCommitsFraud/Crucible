@@ -60,6 +60,7 @@ use crate::storage::Storage;
 use crate::tabs::Tab;
 use crate::themes::{Own, Themes};
 use crate::usage::Spending;
+use crate::watch::Watch;
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
 use crucible_terminal::Pane;
@@ -262,6 +263,10 @@ pub struct App {
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
     pub starred: BTreeSet<(String, String)>,
+    /// Threads whose pull request is watched for their agent.
+    pub watched: BTreeMap<ThreadId, Watch>,
+    /// When the watched ones were asked about last.
+    pub watching_asked: Option<Time>,
     pub modes: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
@@ -384,6 +389,8 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
+            watched: BTreeMap::new(),
+            watching_asked: None,
             starred: BTreeSet::new(),
             modes: MenuState::new(),
             places: ComboboxState::default(),
@@ -452,6 +459,7 @@ impl App {
         self.shell = kept.shell;
         self.hidden = kept.hidden;
         self.starred = kept.starred;
+        self.watched = kept.watched;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
@@ -487,6 +495,7 @@ impl App {
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
+            watched: self.watched.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
@@ -546,6 +555,7 @@ impl App {
             self.now = now;
             self.recall_storage();
             self.recall_spent();
+            self.recall_watched(now);
             self.watch_clones();
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
@@ -600,10 +610,19 @@ impl App {
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
-            News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
+            News::Pull(thread, pull, missing) => {
+                self.watch_pull(thread, pull.as_ref());
+                self.pulled(thread, pull, missing);
+            }
             News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
-            News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
-            News::CheckLog(url, log) => self.log_known(&url, log),
+            News::PullDetail(project, number, result) => {
+                self.watch_detail(project, number, &result);
+                self.pull_detail_known(project, number, result);
+            }
+            News::CheckLog(url, log) => {
+                self.watch_log(&url, &log);
+                self.log_known(&url, log);
+            }
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),

@@ -283,8 +283,10 @@ texts! {
     llama_free_gpu_detail: "Entlädt die Modelle, die Ollama gerade geladen hat, damit ihr Speicher für dieses Modell reicht.", "Unloads the models Ollama holds now, so that their memory is there for this model.";
     llama_context: "Kontext", "Context";
     llama_context_detail: "Wie viele Tokens das Modell auf einmal sieht. Mehr braucht mehr Speicher.", "How many tokens the model sees at once. More needs more memory.";
-    llama_gpu: "Auf der Grafikkarte", "On the graphics card";
-    llama_gpu_detail: "Alle Schichten des Modells auf die Grafikkarte, sonst rechnet der Prozessor.", "All layers of the model on the graphics card, otherwise the processor computes.";
+    llama_gpu: "Schichten auf der Grafikkarte", "Layers on the graphics card";
+    llama_gpu_detail: "Was nicht auf die Grafikkarte passt, rechnet der Prozessor, langsamer. Weniger Schichten lassen Speicher für andere Programme.", "What does not fit on the graphics card the processor computes, more slowly. Fewer layers leave memory for other programs.";
+    all_layers: "Alle", "All";
+    no_layers: "Keine", "None";
     llama_stop: "Stoppen", "Stop";
     llama_runs: "Läuft auf Port", "Runs on port";
     llama_ended: "Beendet", "Ended";

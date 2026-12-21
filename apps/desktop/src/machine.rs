@@ -36,8 +36,8 @@ pub struct Machine {
     pub llama_model: TextEdit,
     /// Which of [`CONTEXTS`] llama-server gets.
     pub llama_context: usize,
-    /// Whether the model runs on the graphics card; it does unless the user says otherwise.
-    pub llama_cpu: bool,
+    /// Which of [`LAYERS`] go to the graphics card; all, unless the user says otherwise.
+    pub llama_layers: usize,
     /// Which of [`IDLE`] llama-server rests at most.
     pub llama_idle: usize,
     /// Whether the models of Ollama stay on the graphics card when llama-server starts there.
@@ -104,7 +104,7 @@ impl App {
         let start = start.then(|| crucible_proto::LlamaStart {
             model,
             context: CONTEXTS[self.machine.llama_context.min(CONTEXTS.len() - 1)],
-            gpu_layers: if self.machine.llama_cpu { 0 } else { 999 },
+            gpu_layers: LAYERS[self.machine.llama_layers.min(LAYERS.len() - 1)],
             port: 0,
             free_gpu: !self.machine.llama_keep_ollama,
             idle_minutes: IDLE[self.machine.llama_idle.min(IDLE.len() - 1)],
@@ -421,6 +421,9 @@ fn local(app: &App, look: &Look) -> Vec<El> {
     ]
 }
 
+/// How many layers of the model go to the graphics card: all of them first, none last.
+const LAYERS: [u32; 5] = [999, 32, 16, 8, 0];
+
 /// After how many minutes without a request llama-server stops; the first is never.
 const IDLE: [Option<u32>; 4] = [None, Some(15), Some(30), Some(60)];
 
@@ -511,16 +514,25 @@ fn llama(app: &App, running: Option<&crucible_proto::LlamaRunning>, look: &Look)
         (Some(app.machine.llama_idle), Some(0)),
         |app: &mut App, at, _: &mut Tx| app.machine.llama_idle = at,
     ));
-    let on = !app.machine.llama_cpu;
-    let switch = Switch::new(on)
-        .key("switch")
-        .label(texts.llama_gpu)
-        .hide_label()
-        .on_toggle(move |app: &mut App| app.machine.llama_cpu = on)
-        .build(&theme.kit)
-        .min_h(crucible_theme::size::TARGET)
-        .center_y();
-    rows.push(line(look, texts.llama_gpu, Some(texts.llama_gpu_detail)).key("llama-gpu").child(switch));
+    let names: Vec<String> = LAYERS
+        .iter()
+        .map(|it| match it {
+            999 => texts.all_layers.to_owned(),
+            0 => texts.no_layers.to_owned(),
+            it => it.to_string(),
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    rows.push(crate::settings::setting(
+        look,
+        "llama-gpu",
+        texts.llama_gpu,
+        Some(texts.llama_gpu_detail),
+        &names,
+        (Some(app.machine.llama_layers), Some(0)),
+        |app: &mut App, at, _: &mut Tx| app.machine.llama_layers = at,
+    ));
+    let on = LAYERS.get(app.machine.llama_layers).is_some_and(|it| *it > 0);
     // Only of use where it goes to the graphics card.
     if on {
         let free = !app.machine.llama_keep_ollama;

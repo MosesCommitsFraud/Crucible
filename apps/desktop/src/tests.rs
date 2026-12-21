@@ -672,9 +672,12 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     window.click("/llama-free/switch");
     window.settle();
     assert!(window.rt.state.machine.llama_keep_ollama);
-    window.click("/llama-gpu/switch");
+
+    let [x, y, w, h] = window
+        .rect("none", |it| it.path.contains("/llama-gpu/") && it.text.as_deref() == Some(texts.no_layers));
+    window.press_at(x + w / 2.0, y + h / 2.0);
     window.settle();
-    assert!(window.rt.state.machine.llama_cpu);
+    assert_eq!(window.rt.state.machine.llama_layers, 4);
     assert!(!freeing(&window));
 }
 

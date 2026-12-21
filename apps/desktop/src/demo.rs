@@ -28,6 +28,7 @@ use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
 use crate::project::Listed;
 use crate::restore::GoingBack;
+use crate::said::Seeker;
 use crate::settings::{Language, Page};
 use crate::sorting::Row;
 use crate::tabs::Tab;
@@ -375,7 +376,7 @@ const OWN: &[Scene] = &[
             line(0, "Schau bitte ins Log, warum der Build abbricht."),
             line(2, "…en sich im Logger zwei Schreiber um dieselbe Datei."),
         ];
-        app.hear(News::Said("log".into(), Only::default(), Ok(Said { lines, cut: false })));
+        app.hear(News::Said("log".into(), Seeker::List(Only::default()), Ok(Said { lines, cut: false })));
     }),
     ("outdated", |app| {
         overview(app);

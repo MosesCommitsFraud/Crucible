@@ -65,6 +65,7 @@ mod said;
 mod screen;
 mod sending;
 mod settings;
+mod settled;
 mod sheet;
 mod shortcuts;
 mod sidebar;

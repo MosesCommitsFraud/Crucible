@@ -18,7 +18,7 @@ pub use project::project_menu;
 pub use thread::thread_menu;
 
 /// The picture stands closer to the edge than the kit puts it.
-const LEAD: f32 = -4.0;
+pub const LEAD: f32 = -4.0;
 
 /// The part of a menu that is open beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ impl App {
 }
 
 /// A line of a menu, with its picture as the reference draws it.
-fn item(look: &Look, glyph: &'static Icon, name: impl Into<String>, key: &'static str) -> MenuItem {
+pub fn item(look: &Look, glyph: &'static Icon, name: impl Into<String>, key: &str) -> MenuItem {
     let sign = icon(glyph, size::ICON).color(look.theme.t.muted_foreground).ml(LEAD).a11y_hidden();
     MenuItem::new(name).key(key).lead(sign)
 }

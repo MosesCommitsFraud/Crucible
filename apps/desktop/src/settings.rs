@@ -183,7 +183,7 @@ pub fn spoken(system: Option<&str>) -> &'static Texts {
 }
 
 impl Language {
-    fn texts(self, system: Option<&str>) -> &'static Texts {
+    pub fn texts(self, system: Option<&str>) -> &'static Texts {
         match self {
             Self::System => Texts::of(system),
             Self::German => Texts::of(Some("de")),

@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, col, el, row, text};
+use rune::{Cursor, El, col, el, icon, row, text};
 
 use super::{button, hint, sentence};
 use crate::app::{App, Connection, Notice};
@@ -39,6 +39,12 @@ fn ways(app: &App, look: &Look) -> El {
         let dot = el().key("dot").absolute(SIDE - 11.0, 6.0).size(6.0, 6.0).radius(3.0);
         button.child(dot.fill(color).a11y_hidden())
     };
+    // Such a page leads back to where the user was.
+    if app.settled.shown {
+        let back = back(look).on_press(App::leave_settled);
+        let notice = app.list.notice.as_ref().map(|it| notice(it, look));
+        return row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice);
+    }
     let connected = app.others.all.iter().any(|it| it.reach == Reach::Connected);
     let machines = (!app.others.all.is_empty()).then(|| {
         let way = way(&icons::HARD_DRIVE, texts.environments, "environments");
@@ -63,6 +69,29 @@ fn ways(app: &App, look: &Look) -> El {
         .children(machines)
         .children(inbox)
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
+}
+
+fn back(look: &Look) -> El {
+    let t = &look.theme.t;
+    let sign = icon(&icons::ARROW_LEFT, size::ICON).color(super::quiet(look)).a11y_hidden();
+    let word = text(look.texts.back).font(font::UI_MEDIUM).color(t.sidebar_muted);
+    row()
+        .key("back")
+        .h(SIDE)
+        .grow(1.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover(t.row_hover)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(look.texts.back)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(sign)
+        .child(word.group_color(t.sidebar_foreground))
 }
 
 fn connection(app: &App, look: &Look) -> Option<El> {

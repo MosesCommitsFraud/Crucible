@@ -104,7 +104,9 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
         }));
     }
     let choice = |name, key, chosen, on: bool| {
-        MenuEntry::item(MenuItem::new(name).key(key).radio(chosen).on_select(move |app: &mut App| {
+        let line = MenuItem::new(name).key(key).selected(chosen);
+        let line = if chosen { line.a11y_description(texts.marked) } else { line };
+        MenuEntry::item(line.on_select(move |app: &mut App| {
             app.close_menu();
             app.settle_alone(id, on);
         }))

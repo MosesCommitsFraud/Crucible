@@ -1,5 +1,6 @@
 //! Which threads the sidebar shows, in what order and in which state.
 
+use crucible_kit::Texts;
 use crucible_proto::{
     Project, ProjectId, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnState,
 };
@@ -200,14 +201,14 @@ pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
 
 /// Everything, also archived threads, whose title, project or branch has all of the words.
 pub fn found<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
-    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-    let matches = |thread: &&Thread| {
-        let project = project(app, thread).map_or("", |it| it.name.as_str());
-        let text = format!("{} {project} {}", thread.title, thread.branch.as_deref().unwrap_or_default());
-        let text = text.to_lowercase();
-        words.iter().all(|word| text.contains(word))
-    };
-    sorted(app, app.state.threads.values().filter(matches).collect())
+    sorted(app, app.state.threads.values().filter(|it| has_words(app, it, search)).collect())
+}
+
+pub fn has_words(app: &App, thread: &Thread, search: &str) -> bool {
+    let project = project(app, thread).map_or("", |it| it.name.as_str());
+    let text = format!("{} {project} {}", thread.title, thread.branch.as_deref().unwrap_or_default());
+    let text = text.to_lowercase();
+    search.split_whitespace().all(|word| text.contains(&word.to_lowercase()))
 }
 
 pub fn project<'a>(app: &'a App, thread: &Thread) -> Option<&'a Project> {
@@ -293,6 +294,17 @@ pub fn short(since: Time, now: Time) -> Option<String> {
         3600..86_400 => format!("{}h", seconds / 3600),
         _ => format!("{}d", seconds / 86_400),
     })
+}
+
+/// When something was, in as few letters as a line below a name has room for.
+pub fn ago(at: Time, now: Time, texts: &Texts) -> String {
+    let minutes = usize::try_from(now.saturating_sub(at) / 60_000).unwrap_or(usize::MAX);
+    match minutes {
+        0 => texts.just_now.to_owned(),
+        1..60 => (texts.minutes_since)(minutes),
+        60..1440 => (texts.hours_since)(minutes / 60),
+        _ => (texts.days_since)(minutes / 1440),
+    }
 }
 
 /// How long something runs already.

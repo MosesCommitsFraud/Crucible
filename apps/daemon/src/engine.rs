@@ -1734,6 +1734,11 @@ impl Place {
             onto,
             beyond: beyond.into_iter().map(commit).collect(),
             large: found.large.into_iter().map(|(path, bytes)| LargeFile { path, bytes }).collect(),
+            pushed_large: found
+                .pushed_large
+                .into_iter()
+                .map(|(path, bytes)| LargeFile { path, bytes })
+                .collect(),
         }))
     }
 

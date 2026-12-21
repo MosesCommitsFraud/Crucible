@@ -506,6 +506,7 @@ texts! {
     next_message: "Nächste Nachricht", "Next message";
     large_refused: "Über 100 MB, GitHub nimmt das nicht an:", "Over 100 MB, which GitHub refuses:";
     large_warned: "Über 50 MB, GitHub warnt davor:", "Over 50 MB, which GitHub warns about:";
+    large_in_commits: "Ein Commit, der noch nicht gepusht ist, enthält eine Datei über 100 MB. GitHub lehnt den Push ab, auch wenn ein späterer Commit sie löscht:", "A commit that is not pushed yet holds a file over 100 MB. GitHub refuses the push even if a later commit deletes it:";
     previous_message: "Vorige Nachricht", "Previous message";
     previous_project: "Vorheriges Projekt", "Previous project";
     allow_request: "Freigabe erlauben", "Allow what the agent asks";

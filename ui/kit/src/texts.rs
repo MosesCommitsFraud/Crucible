@@ -1033,6 +1033,13 @@ texts! {
     effort_high: "Hoch", "High";
     effort_xhigh: "Sehr hoch", "Very high";
     effort_max: "Maximal", "Maximum";
+    effort_ultra: "Ultra", "Ultra";
+    effort_persistent: "Ausdauernd", "Persistent";
+    extra_speed: "Tempo", "Speed";
+    extra_thinking: "Nachdenken", "Thinking";
+    extra_normal: "Normal", "Normal";
+    extra_fast: "Schnell", "Fast";
+    extra_large: "1 Mio. Tokens", "1M tokens";
     read_only: "Nur lesen", "Read only";
     read_only_detail: "Sieht sich um und ändert nichts.", "Looks around and changes nothing.";
     supervised: "Beaufsichtigt", "Supervised";

@@ -71,6 +71,7 @@ impl Engine {
             story: story(&conversation),
             model: known.model,
             effort: known.effort,
+            extras: known.extras,
         })))
     }
 
@@ -140,6 +141,7 @@ impl Engine {
             account,
             model: parcel.model,
             effort: parcel.effort,
+            extras: parcel.extras,
             mode: Mode::default(),
             workdir: found.folder.to_string_lossy().into_owned(),
             branch: Some(branch),

@@ -2,13 +2,13 @@ use crucible_agent::prompt::Image;
 use crucible_proto::Blob;
 
 use super::*;
-use crucible_proto::ServerState;
+use crucible_proto::{Model, ServerState};
 
 struct Run(Translator);
 
 impl Run {
     fn new() -> Self {
-        let mut translator = Translator::new("/work".into());
+        let mut translator = Translator::new("/work".into(), &[]);
         translator.send("m1", &"go".into());
         Self(translator)
     }

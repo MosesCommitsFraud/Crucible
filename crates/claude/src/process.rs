@@ -4,12 +4,12 @@ use std::path::Path;
 
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Crucible, Prompt, SessionSpec};
-use crucible_proto::{Answer, Mode};
+use crucible_proto::{Answer, Extra, Mode};
 use tokio::process::Command;
 use uuid::Uuid;
 
-use crate::protocol;
 use crate::translate::{INITIALIZE, Translator};
+use crate::{models, protocol};
 
 /// What may look at things but change nothing.
 const READ_ONLY_TOOLS: &str = "Read,Grep,Glob,WebFetch,WebSearch,AskUserQuestion,TodoWrite";
@@ -28,12 +28,15 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         // Permission requests arrive as control requests.
         "--permission-prompt-tool",
         "stdio",
-        "--thinking-display",
-        "summarized",
     ]
     .map(str::to_owned)
     .to_vec();
+    let chosen = |extra, id| spec.extras.get(&extra).is_some_and(|it| it == id);
+    let thinks = !chosen(Extra::Thinking, models::OFF);
     let mut add = |flag: &str, value: &str| arguments.extend([flag.to_owned(), value.to_owned()]);
+    if thinks {
+        add("--thinking-display", "summarized");
+    }
     if let Some(native) = &spec.native {
         add("--resume", native);
     } else if let Some(from) = &spec.from {
@@ -41,7 +44,8 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         add("--resume-session-at", &from.at);
     }
     if let Some(model) = &spec.model {
-        add("--model", model);
+        let large = chosen(Extra::Window, models::LARGE) && !model.ends_with(models::LARGE_NAME);
+        add("--model", &format!("{model}{}", if large { models::LARGE_NAME } else { "" }));
     }
     if let Some(effort) = &spec.effort {
         add("--effort", effort);
@@ -80,8 +84,18 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         .filter_map(|it| it.strip_prefix(crucible_agent::PLUGIN))
         .map(|it| (it.to_owned(), false.into()))
         .collect();
+    let mut settings = serde_json::Map::new();
     if !plugins.is_empty() {
-        add_more(&mut arguments, "--settings", &serde_json::json!({ "enabledPlugins": plugins }).to_string());
+        settings.insert("enabledPlugins".into(), plugins.into());
+    }
+    if chosen(Extra::Speed, models::FAST) {
+        settings.insert("fastMode".into(), true.into());
+    }
+    if !thinks {
+        settings.insert("alwaysThinkingEnabled".into(), false.into());
+    }
+    if !settings.is_empty() {
+        add_more(&mut arguments, "--settings", &serde_json::Value::Object(settings).to_string());
     }
     let mut servers: serde_json::Map<String, serde_json::Value> =
         spec.servers.iter().map(crucible_agent::set_up).collect();
@@ -166,6 +180,7 @@ mod tests {
             from: from.clone(),
             model: None,
             effort: None,
+            extras: Default::default(),
             mode: Mode::Supervised,
             off: Vec::new(),
             crucible: None,
@@ -219,6 +234,11 @@ mod tests {
         assert!(has(&plugin, &["--settings", r#"{"enabledPlugins":{"notes@market":false}}"#]));
         assert!(!has(&plugin, &["--disallowedTools"]));
         assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));
+        let extras = [(Extra::Speed, "fast"), (Extra::Thinking, "off"), (Extra::Window, "1m")];
+        let extras = extras.map(|(extra, id)| (extra, id.to_owned())).into();
+        let told = arguments(&SessionSpec { extras, model: Some("claude-opus-4-6".into()), ..spec(None) });
+        assert!(has(&told, &["--settings", r#"{"alwaysThinkingEnabled":false,"fastMode":true}"#]));
+        assert!(has(&told, &["--model", "claude-opus-4-6[1m]"]) && !has(&told, &["--thinking-display"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));
         assert!(has(&branches, &["--fork-session"]));

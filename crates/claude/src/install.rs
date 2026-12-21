@@ -1,10 +1,22 @@
-//! Asking Claude Code for its version and login. Nothing here opens a project.
+//! Asking Claude Code for its version, login, models and limits. Nothing here opens a project or asks a model.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 use crucible_agent::Environment;
 use crucible_agent::process::{self, ask};
+use crucible_proto::{Limit, Model};
 use serde_json::Value;
+
+use crate::translate::INITIALIZE;
+use crate::{limits, models, protocol};
+
+/// How long it may take to answer. Its start alone can take seconds.
+const PATIENCE: Duration = Duration::from_secs(25);
+
+/// The id of the request for the limits.
+const USAGE: &str = "usage";
 
 pub fn find() -> Option<PathBuf> {
     process::find("claude")
@@ -16,16 +28,21 @@ pub fn projects(settings: &str) -> Vec<PathBuf> {
     settings["projects"].as_object().into_iter().flat_map(|it| it.keys()).map(PathBuf::from).collect()
 }
 
+#[derive(Default)]
 pub struct Found {
     pub version: Option<String>,
     pub problem: Option<String>,
     /// See [`Account::who`](crucible_proto::Account::who).
     pub who: Option<u64>,
+    /// Empty if it did not say.
+    pub models: Vec<Model>,
+    /// Empty for older versions and with an API key.
+    pub limits: Vec<Limit>,
 }
 
 pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let Some(version) = ask(program, &["--version"], environment) else {
-        return Found { version: None, problem: Some("Claude Code does not start".into()), who: None };
+        return Found { problem: Some("Claude Code does not start".into()), ..Found::default() };
     };
     // Fails when signed out but still answers. Older versions cannot tell; then the first turn shows whether the login works. The answer also
     // names the account, which is nobody's business here: only whether it is the same as another.
@@ -34,11 +51,44 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
     // One person may belong to several organizations, each with limits of its own.
     let who = login.and_then(|it| process::who(it["email"].as_str(), it["orgId"].as_str()));
+    let (models, limits) = if signed_out { Default::default() } else { question(program, environment) };
     Found {
         version: version.split_whitespace().next().map(str::to_owned),
         problem: signed_out.then(|| "Claude Code is not signed in".into()),
         who: who.filter(|_| !signed_out),
+        models,
+        limits,
     }
+}
+
+/// Asks a short-lived session for the models and the limits. It gets no message, so nothing reaches a model, and it
+/// runs no hook, starts no server and leaves no conversation behind.
+pub fn question(program: &Path, environment: &Environment) -> (Vec<Model>, Vec<Limit>) {
+    let mut command = Command::new(program);
+    command
+        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+        .args(["--no-session-persistence", "--strict-mcp-config"])
+        .args(["--settings", r#"{"disableAllHooks":true}"#])
+        .current_dir(std::env::temp_dir())
+        .envs(environment.clone())
+        .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
+        .env("CLAUDE_CODE_AUTO_CONNECT_IDE", "0")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT");
+    let first = [protocol::control(INITIALIZE, "initialize"), protocol::usage(USAGE)];
+    let mut found = (Vec::new(), Vec::new());
+    process::converse(command, "Claude Code", PATIENCE, &first, |line, _| {
+        let answer = &line["response"];
+        if answer["request_id"] == INITIALIZE {
+            found.0 = models::read(&answer["response"]).unwrap_or_default();
+        }
+        let last = answer["request_id"] == USAGE;
+        if last {
+            found.1 = limits::asked(&answer["response"]);
+        }
+        last
+    });
+    found
 }
 
 #[cfg(test)]

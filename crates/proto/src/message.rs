@@ -1460,7 +1460,18 @@ mod tests {
 #[cfg(test)]
 mod parcel_wire {
     use super::*;
-    use crate::{Blob, Parcel};
+    use crate::{Blob, Extra, Extras, Parcel};
+
+    #[test]
+    fn a_kind_of_choice_from_a_newer_version_is_no_mistake() {
+        let read: Extras = serde_json::from_str(r#"{ "speed": "fast", "taste": "sweet" }"#).unwrap();
+        assert_eq!(read.get(&Extra::Speed).map(String::as_str), Some("fast"));
+        assert_eq!(read.get(&Extra::Unknown).map(String::as_str), Some("sweet"));
+        assert_eq!(
+            serde_json::to_string(&Extras::from([(Extra::Window, "1m".into())])).unwrap(),
+            r#"{"window":"1m"}"#
+        );
+    }
 
     #[test]
     fn a_parcel_survives_the_wire() {
@@ -1481,6 +1492,7 @@ mod parcel_wire {
             story: "x".into(),
             model: None,
             effort: None,
+            extras: Default::default(),
         };
         let message = ServerMessage::Response { id: 1, result: Outcome::Ok(Reply::Parcel(Box::new(parcel))) };
         let text = serde_json::to_string(&message).unwrap();

@@ -427,6 +427,7 @@ impl State {
                     account,
                     model,
                     effort,
+                    extras: Default::default(),
                     mode,
                     workdir,
                     branch,
@@ -507,6 +508,7 @@ impl State {
                 it.effort = effort;
                 it.mode = mode;
             }),
+            Command::SetExtras { thread, extras } => self.change(thread, |it| it.extras = extras),
             Command::KeepFiles { thread, turn, keep } => self.change(thread, |it| {
                 it.kept.retain(|known| *known != turn);
                 if keep {

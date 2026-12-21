@@ -29,7 +29,11 @@ fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("--version") => return println!("9.8.7 (Claude Code)"),
-        Some("auth") => return println!(r#"{{"loggedIn": false}}"#),
+        // Another login has a folder of its own.
+        Some("auth") => {
+            let signed_in = std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
+            return println!("{}", json!({ "loggedIn": signed_in }));
+        }
         _ => {}
     }
     let resumed = arguments.iter().position(|it| it == "--resume").map(|at| arguments[at + 1].clone());
@@ -38,8 +42,15 @@ fn main() {
         let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
         match line["type"].as_str().unwrap() {
             "control_request" if line["request"]["subtype"] == "initialize" => {
-                let models = json!([{ "value": "best", "displayName": "Best" }]);
+                let models = json!([{ "value": "best", "displayName": "Best", "supportsFastMode": true }]);
                 let response = json!({ "subtype": "success", "request_id": line["request_id"], "response": { "models": models } });
+                say(json!({ "type": "control_response", "response": response }));
+            }
+            "control_request" if line["request"]["subtype"] == "get_usage" => {
+                assert!(arguments.iter().any(|it| it == "--no-session-persistence"));
+                let limits = json!({ "rate_limits": { "five_hour": { "utilization": 25 } } });
+                let response =
+                    json!({ "subtype": "success", "request_id": line["request_id"], "response": limits });
                 say(json!({ "type": "control_response", "response": response }));
             }
             "control_request" if line["request"]["subtype"] == "interrupt" => {

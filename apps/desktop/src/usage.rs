@@ -519,7 +519,7 @@ fn limits(app: &App, now: Time, look: &Look) -> Vec<El> {
         rows.push(line(look, it.name, None).key(format!("account-{}", it.account)));
         let windows = it.limits.iter().map(|limit| window(limit, now, left, look));
         rows.extend(
-            windows.zip(it.limits).map(|(row, limit)| row.key(format!("{}-{}", it.account, limit.window))),
+            windows.zip(&it.limits).map(|(row, limit)| row.key(format!("{}-{}", it.account, limit.window))),
         );
     }
     rows

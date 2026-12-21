@@ -11,7 +11,7 @@ pub const AGAIN: Time = 10 * 60_000;
 pub struct Reported<'a> {
     pub account: &'a str,
     pub name: &'a str,
-    pub limits: &'a [Limit],
+    pub limits: Vec<Limit>,
 }
 
 impl App {
@@ -30,8 +30,8 @@ impl App {
         }
     }
 
-    /// What each account said last about its limits, in a turn or when its program was looked at. The one closest
-    /// to a limit comes first.
+    /// What each account said last about its limits, in a turn or when its program was looked at. A turn may not name
+    /// every window. The account closest to a limit comes first.
     pub fn reported(&self) -> Vec<Reported<'_>> {
         let mut last: Vec<(&str, Time, &[Limit])> = Vec::new();
         let turns = self.spending.known.iter().flat_map(|it| &it.1).filter(|it| !it.limits.is_empty());
@@ -56,10 +56,13 @@ impl App {
             .into_iter()
             .map(|(account, _, limits)| {
                 let found = self.accounts.iter().find(|it| it.id == account);
+                let asked = found.into_iter().flat_map(|it| &it.limits);
+                let more = asked.filter(|it| limits.iter().all(|known| known.window != it.window));
+                let limits = limits.iter().chain(more).cloned().collect();
                 Reported { account, name: found.map_or(account, |it| it.name.as_str()), limits }
             })
             .collect();
-        let closeness = |it: &Reported| tightest(it.limits, now).map_or(-1.0, used);
+        let closeness = |it: &Reported| tightest(&it.limits, now).map_or(-1.0, used);
         reported.sort_by(|a, b| closeness(b).total_cmp(&closeness(a)));
         reported
     }
@@ -70,7 +73,7 @@ impl App {
     pub fn tightest(&self, account: &str) -> Option<Limit> {
         let reported = self.reported();
         let found = reported.iter().find(|it| it.account == account)?;
-        tightest(found.limits, (self.clock)()).cloned()
+        tightest(&found.limits, (self.clock)()).cloned()
     }
 
     /// Whether an account cannot work until a window of it starts over.

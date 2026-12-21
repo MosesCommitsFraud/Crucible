@@ -3,6 +3,8 @@
 
 mod history;
 mod install;
+mod limits;
+mod models;
 mod process;
 mod protocol;
 mod todos;
@@ -16,7 +18,7 @@ use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
-use crucible_proto::{Account, Capabilities, Mode, Model};
+use crucible_proto::{Account, Capabilities, Limit, Mode, Model};
 
 pub use install::find;
 use translate::Translator;
@@ -31,7 +33,7 @@ pub struct Claude {
 }
 
 impl Claude {
-    /// Takes the installed program and looks at its version and login in the background.
+    /// Takes the installed program and looks at its version, login and models in the background.
     pub fn detect(program: Option<PathBuf>) -> Self {
         let claude = Self::new(Program::new(program), None);
         claude.check_later();
@@ -67,6 +69,7 @@ impl Claude {
             account.version = found.version;
             account.problem = found.problem;
             account.who = found.who;
+            tell(&mut account, found.models, found.limits);
         }
     }
 }
@@ -79,6 +82,16 @@ impl Provider for Claude {
     fn check(&self) {
         self.program.look(find);
         self.look()();
+    }
+
+    fn check_limits(&self) {
+        if self.account().problem.is_some() {
+            return;
+        }
+        if let Some(program) = self.program.path() {
+            let (models, limits) = install::question(&program, &self.environment());
+            tell(&mut self.account.lock(), models, limits);
+        }
     }
 
     fn sign_in(&self) -> Option<SignIn> {
@@ -119,10 +132,21 @@ impl Provider for Claude {
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context("Claude Code is not installed")?;
-        let translator = Translator::new(spec.workdir.clone());
+        let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits);
         let mut command = process::command(&program, spec);
         command.envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())
+    }
+}
+
+/// What it did not say stays as it was.
+fn tell(account: &mut Account, models: Vec<Model>, limits: Vec<Limit>) {
+    if !models.is_empty() {
+        account.models = models;
+    }
+    if !limits.is_empty() {
+        account.limits = limits;
+        account.limits_at = Some(crucible_agent::now());
     }
 }
 
@@ -145,7 +169,7 @@ fn undetected(installed: bool) -> Account {
             resume: true,
             fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
-            efforts: ["low", "medium", "high", "xhigh", "max"].map(str::to_owned).to_vec(),
+            efforts: models::EFFORTS.map(str::to_owned).to_vec(),
         },
         // Aliases every version knows, until a session has reported the real list.
         models: vec![

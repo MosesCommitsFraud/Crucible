@@ -406,6 +406,19 @@ const OWN: &[Scene] = &[
         let projects = website.into_iter().collect();
         app.limit(Only { projects, account: Some("claude".into()) });
     }),
+    ("picker-speed", |app| {
+        overview(app);
+        let pick = |id: &str| crucible_proto::Pick { id: id.into(), name: id.into(), detail: String::new() };
+        let offer = |extra, ids: &[&str]| crucible_proto::Offer {
+            extra,
+            choices: ids.iter().map(|it| pick(it)).collect(),
+        };
+        app.accounts[0].models[0].offers =
+            vec![offer(Extra::Speed, &["fast"]), offer(Extra::Thinking, &["off"])];
+        let extras = [(Extra::Speed, "fast".to_owned())].into();
+        app.configure(Setup { effort: Some("high".into()), extras, ..app.setup() });
+        app.pick_effort(&mut Tx::default());
+    }),
     ("picker", |app| {
         overview(app);
         app.configure(Setup { effort: Some("high".into()), ..app.setup() });
@@ -1172,6 +1185,7 @@ const OWN: &[Scene] = &[
                     .into(),
             model: None,
             effort: None,
+            extras: Default::default(),
         };
         app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel)))));
     }),
@@ -2611,6 +2625,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         account: "claude".into(),
         model: None,
         effort: None,
+        extras: Default::default(),
         mode: Mode::Supervised,
         workdir: String::new(),
         branch: None,

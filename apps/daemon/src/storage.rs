@@ -287,6 +287,7 @@ mod tests {
             account: String::new(),
             model: None,
             effort: None,
+            extras: Default::default(),
             mode: Mode::default(),
             workdir: path(&tree),
             branch: Some("work".into()),

@@ -13,6 +13,7 @@ fn spec(mode: Mode) -> SessionSpec {
         native: None,
         model: Some("spark".into()),
         effort: Some("high".into()),
+        extras: Default::default(),
         mode,
         off: Vec::new(),
         crucible: None,

@@ -314,6 +314,8 @@ pub struct App {
     pub preparing: Option<Preparing>,
     /// The thread that the user wants to have in another place.
     pub moving: Option<ThreadId>,
+    /// The virtual machines of each computer.
+    pub vms: crate::vms::Machines,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -446,6 +448,7 @@ impl App {
             declined: HashMap::new(),
             preparing: None,
             moving: None,
+            vms: Default::default(),
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -654,6 +657,7 @@ impl App {
                 (self.machine.acting, self.machine.model_failed) = (None, Some(failure))
             }
             News::Load(result) => self.machine.load = result.ok(),
+            News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),
             News::LastStorage(found) => self.storage_known(found),

@@ -11,7 +11,7 @@ use crate::model::{
     KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
     NoticeAct, Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
     Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
-    Verdict, WorktreeSetup,
+    Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -364,6 +364,13 @@ pub enum Call {
     },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
+    /// The virtual machines of this computer. Answered with [`Reply::Vms`].
+    Vms,
+    /// Starts, stops or keeps a virtual machine. Answered with [`Reply::Vms`] as they are then.
+    VmAct {
+        vm: String,
+        act: VmAct,
+    },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
     Power {
         restart: bool,
@@ -734,6 +741,7 @@ pub enum Reply {
     },
     Local(Local),
     Load(Load),
+    Vms(Vms),
     Tasks {
         tasks: Vec<TaskLink>,
     },
@@ -964,6 +972,8 @@ mod tests {
             Call::Local,
             Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
             Call::Load,
+            Call::Vms,
+            Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

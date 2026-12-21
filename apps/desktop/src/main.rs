@@ -68,6 +68,7 @@ mod typefaces;
 mod usage;
 mod used_up;
 mod view;
+mod vms;
 mod watch;
 mod worktree;
 

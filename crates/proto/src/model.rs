@@ -131,6 +131,64 @@ pub enum ModelAct {
     Delete,
 }
 
+/// What happens to a virtual machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmAct {
+    Start,
+    /// Asks the guest to shut itself down.
+    ShutDown,
+    /// Asks the guest to start again.
+    Reboot,
+    /// Pulls the plug, for a guest that does not listen.
+    PowerOff,
+    /// Keeps the state of the machine under this name.
+    Snapshot {
+        name: String,
+    },
+    /// Goes back to a kept state. What happened since is lost.
+    Revert {
+        snapshot: String,
+    },
+    DeleteSnapshot {
+        snapshot: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmState {
+    Running,
+    Paused,
+    Off,
+    /// Starting, shutting down, crashed: on the way somewhere.
+    #[serde(other)]
+    Other,
+}
+
+/// A virtual machine, as libvirt says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vm {
+    pub name: String,
+    pub state: VmState,
+    #[serde(default)]
+    pub cpus: u32,
+    /// In bytes, the most it may use.
+    #[serde(default)]
+    pub memory: u64,
+    /// Oldest first.
+    #[serde(default)]
+    pub snapshots: Vec<String>,
+}
+
+/// The virtual machines of a computer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vms {
+    /// `None` if libvirt is not installed, else what it said when asked.
+    #[serde(default)]
+    pub libvirt: Option<Result<Vec<Vm>, String>>,
+}
+
 /// Local models on a computer, and the graphics cards they run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {

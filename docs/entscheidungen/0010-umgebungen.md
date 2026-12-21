@@ -47,10 +47,22 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Einen Ordner dort sucht man im Fenster aus, weil der Dialog des Systems ihn nicht kennt.
 - Einen Rechner zu entfernen trennt nur die Verbindung. Dort bleibt alles, wie es ist.
 
+## VMs
+
+**Entschieden** (Plan 7.9): libvirt, Bildschirm über VNC durch SSH, Rechte für Agenten je Maschine und VM standardmäßig aus.
+
+**Abgeleitet:**
+
+- Der Daemon fragt `virsh` und braucht dafür keine Bibliothek. Ohne Angabe gilt `qemu:///system`, `LIBVIRT_DEFAULT_URI` ändert das. Ist `virsh` nicht da, zeigt das Fenster für diesen Rechner keine VMs.
+- Starten, Herunterfahren, Neustart und Snapshot anlegen gehen sofort. Hart ausschalten, Zurücksetzen und einen Snapshot löschen erst nach einer Rückfrage, die sagt, was verloren geht.
+- Snapshots heißen `crucible-1`, `crucible-2` und so weiter, die vorhandenen anderen Namen bleiben.
+- Namen, die `virsh` für eine Option halten könnte, nimmt der Daemon nicht an.
+
 ## Offen
 
 - Threads eines Rechners lesen, der nicht erreichbar ist, nachdem das Fenster neu gestartet wurde.
 - Suche in Nachrichten und fremden Projekten auf anderen Rechnern.
 
 - Pakete, die den Daemon für Linux mitbringen.
+- Bildschirm einer VM über VNC durch SSH und „Steuerung übernehmen“. Befehle in der VM, Gast-Daemon für „Arbeiten auf“, Rechte für Agenten (#28).
 - Wecken, Herunterfahren und Übergabe eines Threads an einen anderen Rechner.

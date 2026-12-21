@@ -609,9 +609,10 @@ impl Engine {
         Ok(Reply::History { commits })
     }
 
-    pub async fn commit_diff(&self, project: ProjectId, id: &str) -> Answered {
+    pub async fn commit_diff(&self, project: ProjectId, id: &str, since: Option<&str>) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let found = crucible_git::changes_of(&root, id, LONGEST_PATCH, false).await.map_err(refused)?;
+        let found =
+            crucible_git::changes_of(&root, id, since, LONGEST_PATCH, false).await.map_err(refused)?;
         let found = found.ok_or(Failure::from(Reason::NoCommit))?;
         let changes = Changes { patch: found.patch, cut: found.cut, apart: Vec::new() };
         Ok(Reply::Changes { changes: Some(changes) })
@@ -1926,7 +1927,7 @@ impl Place {
             return Ok(None);
         }
         if let Span::Commit { id } = span {
-            return crucible_git::changes_of(folder, id, LONGEST_PATCH, ignore_space).await;
+            return crucible_git::changes_of(folder, id, None, LONGEST_PATCH, ignore_space).await;
         }
         if let Some(AskedTurn { start, end, running }) = &self.turn {
             return if !crucible_git::known(folder, start).await? {

@@ -350,13 +350,22 @@ async fn a_single_commit_has_its_own_changes() {
     say(root, &["commit", "--quiet", "--message", "second"]).await;
     std::fs::write(root.join("third"), "three\n").unwrap();
     let id = async |name: &str| text(&run(root, ["rev-parse", name]).await.unwrap().stdout);
-    let of = async |id: &str| changes_of(root, id, 10_000, false).await.unwrap();
+    let of = async |id: &str| changes_of(root, id, None, 10_000, false).await.unwrap();
     let found = of(&id("HEAD").await).await.unwrap().patch;
     assert!(found.contains("+two") && !found.contains("three"), "{found}");
     let first = id("HEAD~1").await;
     assert!(of(&first).await.is_some_and(|it| !it.cut));
     for other in ["", "HEAD", "--output=x", &"0".repeat(40)] {
         assert_eq!(of(other).await, None, "{other}");
+    }
+    // From any other commit, also a later one, which turns the changes around.
+    let head = id("HEAD").await;
+    let since = async |from: &str, to: &str| changes_of(root, to, Some(from), 10_000, false).await.unwrap();
+    let back = since(&head, &first).await.unwrap().patch;
+    assert!(back.contains("-two"), "{back}");
+    assert_eq!(since(&first, &head).await.unwrap().patch, found);
+    for other in ["", "HEAD", "--output=x", &"0".repeat(40)] {
+        assert_eq!(since(other, &head).await, None, "{other}");
     }
 }
 

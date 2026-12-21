@@ -445,15 +445,17 @@ pub async fn changes_between(
     Scratch::new(folder).await?.diff(&[from, to], limit, ignore_space).await
 }
 
-/// What one commit changed, compared to the one before it. `None` if there is no such commit.
+/// What one commit changed, compared to the one before it, or to `since`. `None` if there is no such commit.
 pub async fn changes_of(
     folder: &Path,
     commit: &str,
+    since: Option<&str>,
     limit: usize,
     ignore_space: bool,
 ) -> Result<Option<Changes>> {
     // Git also understands names and options here, but only an id is meant.
-    if commit.is_empty() || !commit.bytes().all(|it| it.is_ascii_hexdigit()) {
+    let an_id = |it: &str| !it.is_empty() && it.bytes().all(|it| it.is_ascii_hexdigit());
+    if !an_id(commit) || !since.is_none_or(an_id) {
         return Ok(None);
     }
     let find = async |name: String| -> Result<Option<String>> {
@@ -461,6 +463,10 @@ pub async fn changes_of(
         Ok(found.status.success().then(|| text(&found.stdout)))
     };
     let Some(own) = find(format!("{commit}^{{commit}}")).await? else { return Ok(None) };
+    if let Some(since) = since {
+        let Some(since) = find(format!("{since}^{{commit}}")).await? else { return Ok(None) };
+        return changes_between(folder, &since, &own, limit, ignore_space).await.map(Some);
+    }
     let before = match find(format!("{own}^1")).await? {
         Some(before) => before,
         // The very first commit follows on nothing, which Git knows as the empty tree.

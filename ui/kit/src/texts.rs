@@ -249,6 +249,8 @@ texts! {
     search_history: "Commits suchen", "Search commits";
     file_history: "Verlauf der Datei", "History of the file";
     whole_history: "Ganzer Verlauf", "Whole history";
+    compared_to: "Verglichen mit", "Compared to";
+    the_one_before: "dem Commit davor", "the commit before";
     commit_files: "Geänderte Dateien", "Changed files";
     copy_id: "ID kopieren", "Copy ID";
     because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";

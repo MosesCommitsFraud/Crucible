@@ -59,7 +59,7 @@ pub enum News {
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
-    CommitDiff(ProjectId, String, Result<Changes, Failure>),
+    CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
     /// With `true` after a sync that was asked for.
@@ -179,7 +179,7 @@ enum Wish {
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
     History(ProjectId, Option<String>),
-    CommitDiff(ProjectId, String),
+    CommitDiff(ProjectId, String, Option<String>),
     Names(ProjectId),
     Releases(ProjectId),
     Tracking(ProjectId, bool),
@@ -283,7 +283,7 @@ impl Wish {
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, _)
             | Self::History(it, _)
-            | Self::CommitDiff(it, _)
+            | Self::CommitDiff(it, _, _)
             | Self::Names(it)
             | Self::Releases(it)
             | Self::Tracking(it, _)
@@ -545,8 +545,8 @@ impl Link {
     }
 
     /// Answered with [`News::CommitDiff`].
-    pub fn commit_diff(&self, project: ProjectId, id: String) {
-        self.wish(Wish::CommitDiff(project, id));
+    pub fn commit_diff(&self, project: ProjectId, id: String, since: Option<String>) {
+        self.wish(Wish::CommitDiff(project, id, since));
     }
 
     /// Answered with [`News::PullDiff`].
@@ -939,15 +939,15 @@ async fn serve(
                         report(News::History(project, file, found));
                     });
                 }
-                Some(Wish::CommitDiff(project, id)) => {
+                Some(Wish::CommitDiff(project, id, since)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::CommitDiff { project, commit: id.clone() }).await {
+                        let found = match client.call(Call::CommitDiff { project, commit: id.clone(), since: since.clone() }).await {
                             Ok(Reply::Changes { changes: Some(changes) }) => Ok(changes),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::CommitDiff(project, id, found));
+                        report(News::CommitDiff(project, id, since, found));
                     });
                 }
                 Some(Wish::PullDiff(project, number)) => {

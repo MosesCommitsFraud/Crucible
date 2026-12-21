@@ -1087,7 +1087,12 @@ pub const SCENES: &[Scene] = &[
         let id = HISTORY[0].0.to_owned();
         app.view_commit(id.clone());
         if let Some(project) = app.project() {
-            app.commit_diff_known(project, &id, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
+            app.commit_diff_known(
+                project,
+                &id,
+                None,
+                Ok(Changes { patch: CHANGES.into(), ..Changes::default() }),
+            );
         }
     }),
     ("history-file", |app| {

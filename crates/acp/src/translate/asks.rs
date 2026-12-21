@@ -6,7 +6,6 @@ use crucible_proto::{Answer, Choice, Question, RequestId, RequestKind};
 use serde_json::{Value, json};
 
 use super::{Translator, line};
-use crate::agent::Whose;
 use crate::form::{self, Field};
 use crate::rights::{self, Touched};
 use crate::tools::text;
@@ -72,7 +71,12 @@ impl Ask {
 
 impl Translator {
     pub(super) fn ask(&mut self, request: &Value, params: &Value, step: &mut Step) {
+        self.rouse();
         self.work(step);
+        if self.agent.questions(params) {
+            let title = text(&params["toolCall"]["title"]).to_owned();
+            return self.choose(request, params, String::new(), title, step);
+        }
         let of = |kind: &str| {
             let options = params["options"].as_array().into_iter().flatten();
             options.clone().find(|it| it["kind"] == kind).map_or(Value::Null, |it| it["optionId"].clone())
@@ -89,7 +93,8 @@ impl Translator {
                 if told["_meta"].is_null() {
                     told["_meta"] = params["_meta"].clone();
                 }
-                self.call(&told, &Whose::Own, step);
+                let whose = self.agent.asker(call);
+                self.call(&told, &whose, step);
                 let Some(call) = self.calls.get(text(&call["toolCallId"])) else {
                     return step.replies.push(line(&json!({ "id": request, "result": selected(&deny) })));
                 };
@@ -101,31 +106,32 @@ impl Translator {
         if !allow.is_null() && rights::allowed(mode, class, &touched, &self.spec.workdir) {
             return step.replies.push(line(&json!({ "id": request, "result": selected(&allow) })));
         }
-        let options = || params["options"].as_array().into_iter().flatten();
-        if allow.is_null() && options().next().is_some() {
+        if allow.is_null() && params["options"].as_array().is_some_and(|it| !it.is_empty()) {
             // What it offers instead goes further, which the user has to know.
-            let named = options().map(|it| {
-                let name = it["name"].as_str().unwrap_or(text(&it["optionId"]));
-                (name.to_owned(), it["optionId"].clone())
-            });
-            let named: Vec<_> = named.collect();
-            let choice = |it: &(String, Value)| Choice { label: it.0.clone(), description: String::new() };
-            let question = Question {
-                header: name,
-                text: title,
-                multiple: false,
-                options: named.iter().map(choice).collect(),
-            };
-            let kind = RequestKind::Question { questions: vec![question] };
-            return self.opens(request, kind, Wants::Option(named), step);
+            return self.choose(request, params, name, title, step);
         }
         let kind = RequestKind::Permission { tool: name, class, title, input };
         self.opens(request, kind, Wants::Permission { allow, deny }, step);
     }
 
+    /// Lets the user pick one of the options themselves.
+    fn choose(&mut self, request: &Value, params: &Value, header: String, text: String, step: &mut Step) {
+        let options = params["options"].as_array().into_iter().flatten().map(|it| {
+            let name = it["name"].as_str().or(it["optionId"].as_str()).unwrap_or_default();
+            (name.to_owned(), it["optionId"].clone())
+        });
+        let options: Vec<_> = options.collect();
+        let choice = |it: &(String, Value)| Choice { label: it.0.clone(), description: String::new() };
+        let question =
+            Question { header, text, multiple: false, options: options.iter().map(choice).collect() };
+        let kind = RequestKind::Question { questions: vec![question] };
+        self.opens(request, kind, Wants::Option(options), step);
+    }
+
     pub(super) fn form(&mut self, request: &Value, params: &Value, step: &mut Step) {
+        self.rouse();
         // One outside a turn would never be seen.
-        let form = form::questions(params).filter(|_| params["mode"] != "url" && !self.prompts.is_empty());
+        let form = form::questions(params).filter(|_| params["mode"] != "url" && !self.idle());
         let Some((questions, fields)) = form else {
             return step.replies.push(line(&json!({ "id": request, "result": { "action": "decline" } })));
         };

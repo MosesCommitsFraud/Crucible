@@ -1,7 +1,7 @@
 //! What sets one agent apart from the others that speak the protocol.
 
 use crucible_agent::SessionSpec;
-use crucible_proto::{Mode, Tool, ToolClass};
+use crucible_proto::{Mode, Model, Tool, ToolClass};
 use serde_json::Value;
 
 /// A setting of the session. They are made one after another, because one may change what the next offers.
@@ -91,8 +91,16 @@ pub trait Agent: Send + 'static {
     }
 
     /// `_meta` of every session.
-    fn session(&self) -> Value {
+    fn session(&self, _hello: &Value) -> Value {
         Value::Null
+    }
+
+    /// The name of the session that was opened.
+    fn opened(&mut self, _native: &str) {}
+
+    /// Whether it reaches MCP servers over HTTP without saying so.
+    fn http(&self) -> bool {
+        false
     }
 
     fn wishes(&self, spec: &SessionSpec) -> Vec<Wish>;
@@ -100,6 +108,16 @@ pub trait Agent: Send + 'static {
     /// Whether the models a session offers are all there are, by the names Crucible knows them.
     fn lists_models(&self) -> bool {
         true
+    }
+
+    /// The model that stands for its own choice, where it does not list one.
+    fn usual(&self) -> Option<Model> {
+        None
+    }
+
+    /// The setting that says how long the current model thinks.
+    fn thinking(&self) -> Option<&'static str> {
+        None
     }
 
     fn steering(&self, _hello: &Value) -> Option<Steering> {
@@ -121,6 +139,26 @@ pub trait Agent: Send + 'static {
         false
     }
 
+    /// Whether prompts may overtake each other until it began to work on the first.
+    fn mixes_prompts(&self) -> bool {
+        false
+    }
+
+    /// Whether it goes on without a prompt, and ends that with a `usage_update`.
+    fn wakes(&self) -> bool {
+        false
+    }
+
+    /// Whether a call that still runs at the end of a turn goes on in the background.
+    fn outlives(&self, _tool: &Tool) -> bool {
+        false
+    }
+
+    /// Why the turn failed, for a reason of its own to stop.
+    fn stopped(&self, _reason: &str) -> Option<&'static str> {
+        None
+    }
+
     /// The mode by which Crucible answers what the agent asks. One that reviews by itself only asks what the user
     /// has to decide.
     fn asks_in(&self, mode: Mode) -> Mode {
@@ -130,6 +168,21 @@ pub trait Agent: Send + 'static {
     /// Looks at an update before it is read, and may change it.
     fn see(&mut self, _update: &mut Value) -> (Whose, Option<News>) {
         (Whose::Own, None)
+    }
+
+    /// Words a call as the protocol does, where it has names of its own.
+    fn tidy(&self, update: &Value) -> Value {
+        update.clone()
+    }
+
+    /// Whose the call is that a request is about.
+    fn asker(&self, _call: &Value) -> Whose {
+        Whose::Own
+    }
+
+    /// Whether a request for permission is a question to the user, with the options as its answers.
+    fn questions(&self, _params: &Value) -> bool {
+        false
     }
 
     /// Corrects how a call is shown.

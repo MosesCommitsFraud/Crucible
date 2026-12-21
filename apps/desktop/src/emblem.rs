@@ -54,6 +54,7 @@ const KEPT: f32 = 64.0;
 
 /// Readable on dark and on light.
 const CLAUDE: u32 = 0xd97757;
+const ANTIGRAVITY: u32 = 0x3186ff;
 const KIRO: u32 = 0x9046ff;
 
 /// How much of a project's colour lies behind its letters.
@@ -221,6 +222,7 @@ pub fn monogram(name: &str, color: Color, side: f32) -> El {
 /// The logo of an agent, and its colour if it has one.
 fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
     match provider {
+        "antigravity" => (&icons::ANTIGRAVITY, Some(Color::srgb(ANTIGRAVITY))),
         "claude" => (&icons::CLAUDE, Some(Color::srgb(CLAUDE))),
         "codex" => (&icons::OPENAI, None),
         "fx" => (&icons::FX, None),

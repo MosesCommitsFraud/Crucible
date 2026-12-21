@@ -34,6 +34,7 @@ const SIGN_IN: Access<App> = Access {
 /// The agent's own instructions. Installing is up to the user.
 fn guide(provider: &str) -> Option<&'static str> {
     match provider {
+        "antigravity" => Some("https://antigravity.google/docs/getting-started"),
         "claude" => Some("https://code.claude.com/docs/en/setup"),
         "codex" => Some("https://developers.openai.com/codex/cli"),
         "fx" => Some("https://fx.sh"),

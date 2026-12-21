@@ -45,12 +45,19 @@ pub fn questions(params: &Value) -> Option<(Vec<Question>, Vec<Field>)> {
     };
     let folded: Vec<String> = properties
         .iter()
-        .filter(|(_, it)| kind(it) == Some(Kind::Choice))
+        .filter(|(_, it)| matches!(kind(it), Some(Kind::Choice | Kind::Several)))
         .filter_map(|it| other(it.0))
         .collect();
     let mut questions = Vec::new();
     let mut fields = Vec::new();
-    for (key, field) in properties.iter().filter(|it| !folded.contains(it.0)) {
+    let mut shown: Vec<(&String, &Value)> = properties.iter().filter(|it| !folded.contains(it.0)).collect();
+    // The tenth would come before the second.
+    let number = |key: &str| key.strip_prefix('q').and_then(|it| it.parse::<u32>().ok());
+    let counted = shown.iter().all(|it| number(it.0).is_some());
+    if counted {
+        shown.sort_by_key(|it| number(it.0));
+    }
+    for (key, field) in shown {
         let kind = kind(field)?;
         let (choices, options) = match kind {
             Kind::Decision => {
@@ -68,13 +75,16 @@ pub fn questions(params: &Value) -> Option<(Vec<Question>, Vec<Field>)> {
         };
         let filled = |it: &Value| it.as_str().map(str::trim).filter(|it| !it.is_empty()).map(str::to_owned);
         let message = text(&params["message"]);
-        questions.push(Question {
-            header: filled(&field["title"]).unwrap_or_else(|| key.clone()),
-            text: filled(&field["description"]).unwrap_or_else(|| message.into()),
-            multiple: kind == Kind::Several,
-            options: choices,
-        });
-        let other = (kind == Kind::Choice).then(|| other(key)).flatten();
+        let (title, description) = (filled(&field["title"]), filled(&field["description"]));
+        let (header, text) = match (title, description) {
+            // Numbered ones have the question itself as their title.
+            (Some(title), None) if counted => (String::new(), title),
+            (title, description) => {
+                (title.unwrap_or_else(|| key.clone()), description.unwrap_or_else(|| message.into()))
+            }
+        };
+        questions.push(Question { header, text, multiple: kind == Kind::Several, options: choices });
+        let other = matches!(kind, Kind::Choice | Kind::Several).then(|| other(key)).flatten();
         fields.push(Field { key: key.clone(), kind, needed: needed(key), options, other });
     }
     (!fields.is_empty()).then_some((questions, fields))
@@ -131,6 +141,14 @@ pub fn reply(fields: &[Field], choices: &[Vec<String>]) -> Option<Value> {
             Kind::Whole => first.and_then(|it| it.parse::<i64>().ok()).map(Value::from),
             Kind::Decision => first.map(|it| (it == YES).into()),
         };
+        if let (Kind::Several, Some(other)) = (field.kind, &field.other) {
+            let own: Vec<&str> = said.iter().copied().filter(|it| value(it).is_none()).collect();
+            if !own.is_empty() {
+                content.insert(other.clone(), own.join("\n").into());
+                content.extend(answer.map(|it| (field.key.clone(), it)));
+                continue;
+            }
+        }
         match (answer, &field.other) {
             (Some(answer), _) => drop(content.insert(field.key.clone(), answer)),
             (None, Some(other)) if first.is_some() => {
@@ -182,6 +200,22 @@ mod tests {
         let choices = said(&[&["b"], &["often"], &[], &["z"], &["me"]]);
         assert_eq!(reply(&fields, &choices), Some(json!({ "how": "b", "who": "me" })));
         assert_eq!(reply(&fields, &said(&[&["neither"]])), None, "it has to be one of the two");
+    }
+
+    #[test]
+    fn numbered_questions_keep_their_order_and_take_own_words() {
+        let list = |title: &str| {
+            json!({ "type": "array", "title": title,
+            "items": { "anyOf": [{ "const": "1", "title": "Red" }, { "const": "2", "title": "Blue" }] } })
+        };
+        let own = json!({ "type": "string", "title": "Other" });
+        let params = json!({ "message": "3 questions", "requestedSchema": { "properties": {
+            "q1": list("Colours?"), "q1_other": own, "q10": list("Last?"), "q2": list("Next?") } } });
+        let (questions, fields) = questions(&params).unwrap();
+        let shown: Vec<_> = questions.iter().map(|it| (it.header.as_str(), it.text.as_str())).collect();
+        assert_eq!(shown, [("", "Colours?"), ("", "Next?"), ("", "Last?")]);
+        let answer = reply(&fields, &said(&[&["Blue", "Green"], &["Red"], &[]]));
+        assert_eq!(answer, Some(json!({ "q1": ["2"], "q1_other": "Green", "q2": ["1"] })));
     }
 
     #[test]

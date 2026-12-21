@@ -303,7 +303,8 @@ async fn run(
         let Step { events: news, replies, models, fatal } = step;
         busy.store(dialect.busy(), Ordering::Relaxed);
         if let Some(models) = models {
-            account.lock().models = models;
+            let mut account = account.lock();
+            account.models = with_efforts(models, &account.models);
         }
         write(replies);
         for event in news {
@@ -332,6 +333,16 @@ async fn run(
         Some(ended(name, &said, status))
     };
     let _ = events.send(ProviderEvent::Exited { error }).await;
+}
+
+/// Some sessions only know the efforts of the model they use. What an earlier one said of the others stays.
+fn with_efforts(mut models: Vec<Model>, before: &[Model]) -> Vec<Model> {
+    for model in models.iter_mut().filter(|it| it.efforts.is_empty()) {
+        if let Some(known) = before.iter().find(|it| it.id == model.id) {
+            model.efforts.clone_from(&known.efforts);
+        }
+    }
+    models
 }
 
 /// A command of the user's, as if it was typed into a terminal. It ends with everything it started once this is
@@ -481,6 +492,17 @@ pub async fn tail(mut output: impl AsyncRead + Unpin) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_known_of_a_model_stays() {
+        let model = |id: &str, efforts: &[&str]| {
+            let efforts = efforts.iter().map(|it| (*it).to_owned()).collect();
+            Model { efforts, ..Model::new(id, id) }
+        };
+        let before = [model("a", &["low"]), model("b", &["high"]), model("gone", &[])];
+        let now = with_efforts(vec![model("a", &[]), model("b", &["max"]), model("c", &[])], &before);
+        assert_eq!(now, [model("a", &["low"]), model("b", &["max"]), model("c", &[])]);
+    }
 
     #[test]
     fn a_program_can_be_installed_later_and_moved() {

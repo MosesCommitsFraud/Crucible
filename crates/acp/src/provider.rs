@@ -25,6 +25,8 @@ pub struct Kind {
     pub program: &'static str,
     /// Make it speak the protocol.
     pub arguments: &'static [&'static str],
+    /// What it finds in its environment besides the user's own.
+    pub variables: &'static [(&'static str, &'static str)],
     pub modes: &'static [Mode],
     pub sign_in: &'static [&'static str],
     pub agent: fn() -> Box<dyn Agent>,
@@ -35,6 +37,7 @@ pub struct Kind {
 /// A program that is asked about itself.
 pub struct Look {
     program: PathBuf,
+    variables: &'static [(&'static str, &'static str)],
 }
 
 impl Look {
@@ -59,6 +62,7 @@ impl Look {
         process::quiet(&mut command);
         let mut command = Command::from(command);
         command.args(arguments).current_dir(std::env::temp_dir()).kill_on_drop(true);
+        command.envs(self.variables.iter().copied());
         command
     }
 
@@ -103,7 +107,7 @@ impl Speaker {
 
     fn look(&self) -> impl FnOnce() + Send + 'static {
         let (kind, account) = (self.kind, self.account.clone());
-        let look = self.program.path().map(|program| Look { program });
+        let look = self.program.path().map(|program| Look { program, variables: kind.variables });
         move || {
             if let Some(look) = look {
                 inspect(kind, &look, &account);
@@ -170,7 +174,7 @@ impl Provider for Speaker {
         let program = self.program.path().with_context(|| format!("{name} is not installed"))?;
         let mut command = Command::new(program);
         command.args(self.kind.arguments).current_dir(&spec.workdir);
-        command.env(MARK, &spec.thread);
+        command.envs(self.kind.variables.iter().copied()).env(MARK, &spec.thread);
         let translator = Translator::new((self.kind.agent)(), spec.clone());
         process::start(command, name, translator, events, self.account.clone())
     }

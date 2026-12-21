@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use crucible_agent::process::{self, Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use crucible_proto::{
-    Answer, COMPACT, COMPACTED, Context, ItemId, ItemKind, Skill, Tool, ToolClass, ToolState, TurnId, Usage,
+    Answer, Background, COMPACT, COMPACTED, Context, ItemId, ItemKind, Skill, Tool, ToolClass, ToolState,
+    TurnId, Usage,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -27,6 +28,9 @@ const TOO_LATE: i64 = -32600;
 
 /// How long the agent gets for what it does not have to do.
 const PATIENCE: Duration = Duration::from_secs(2);
+
+/// Stands for the prompt of a turn that the agent began without one. No prompt has the id of the greeting.
+const WOKEN: u64 = session::INITIALIZE;
 
 /// A part of the answer that is still being written.
 struct Writing {
@@ -91,6 +95,10 @@ pub struct Translator {
     interrupted: bool,
     /// A stop that waits for the agent to begin, and until when.
     held: Option<Instant>,
+    /// When a stopped turn without a prompt is over, unless the agent ends it before.
+    fading: Option<Instant>,
+    /// The calls that go on after their turn.
+    beyond: Vec<Background>,
     /// Where the session can be branched off once the turn is over.
     point: Option<String>,
     writing: Option<Writing>,
@@ -183,6 +191,8 @@ impl Translator {
             began: false,
             interrupted: false,
             held: None,
+            fading: None,
+            beyond: Vec::new(),
             point: None,
             writing: None,
             calls: HashMap::new(),
@@ -277,6 +287,9 @@ impl Translator {
             (_, "cancelled") => Ended::Stopped,
             (Some(_), _) if self.interrupted => Ended::Stopped,
             (Some(error), _) => Ended::Failed(error),
+            (None, reason) if self.agent.stopped(reason).is_some() => {
+                Ended::Failed(self.agent.stopped(reason).unwrap_or_default().into())
+            }
             (None, "max_tokens") => Ended::Failed("The answer reached the model's limit".into()),
             (None, "max_turn_requests") => Ended::Failed("The turn took too many steps".into()),
             (None, "refusal") => Ended::Failed("The model refused to go on".into()),
@@ -315,9 +328,11 @@ impl Translator {
         if self.own.is_some() {
             self.work(step);
         }
+        self.leave(step);
         self.open = false;
         self.working = false;
         self.held = None;
+        self.fading = None;
         self.prompts.clear();
         self.added.clear();
         self.unread.clear();
@@ -335,6 +350,43 @@ impl Translator {
             Some((turn, _)) => ProviderEvent::OwnTurnEnded { turn, how, usage },
             None => ProviderEvent::TurnEnded { how, usage },
         });
+    }
+
+    /// What goes on after the turn is no part of it any more.
+    fn leave(&mut self, step: &mut Step) {
+        let before = self.beyond.len();
+        if self.interrupted {
+            self.beyond.clear();
+        }
+        for (name, call) in &mut self.calls {
+            let tool = &mut call.tool;
+            if self.interrupted || tool.state != ToolState::Running || !self.agent.outlives(tool) {
+                continue;
+            }
+            let title = if tool.title.is_empty() { &tool.name } else { &tool.title };
+            self.beyond.push(Background { id: name.clone(), title: title.clone(), since: 0 });
+            tool.state = ToolState::Done;
+            step.events.push(ProviderEvent::Item { id: call.id, kind: ItemKind::Tool(tool.clone()) });
+        }
+        if self.beyond.len() != before {
+            step.events.push(ProviderEvent::Background(self.beyond.clone()));
+        }
+    }
+
+    /// Whether there is no turn that something could belong to.
+    fn idle(&self) -> bool {
+        self.prompts.is_empty() && !self.woken()
+    }
+
+    fn woken(&self) -> bool {
+        self.own.is_some_and(|it| it.1 == WOKEN)
+    }
+
+    /// Begins a turn without a prompt if there is none and the agent does so.
+    fn rouse(&mut self) {
+        if self.idle() && self.ready && !self.interrupted && self.agent.wakes() {
+            self.own = Some((TurnId::new(), WOKEN));
+        }
     }
 
     /// Ends the part that is being written.
@@ -384,7 +436,13 @@ impl Translator {
         }
         match text(&update["sessionUpdate"]) {
             _ if whose == Whose::Nobody => return,
-            "usage_update" => return self.spent(&update, step),
+            "usage_update" => {
+                self.spent(&update, step);
+                if self.woken() {
+                    self.finish(if self.interrupted { Ended::Stopped } else { Ended::Finished }, step);
+                }
+                return;
+            }
             "available_commands_update" => {
                 step.events.push(ProviderEvent::Skills(skills(&update)));
                 return;
@@ -392,11 +450,22 @@ impl Translator {
             "config_option_update" | "current_mode_update" => return self.changed(&update, step),
             _ => {}
         }
-        // Also what `session/load` repeats.
-        if self.prompts.is_empty() {
+        let kind = text(&update["sessionUpdate"]).to_owned();
+        let call = text(&update["toolCallId"]);
+        if let Some(at) = self.beyond.iter().position(|it| kind == "tool_call_update" && it.id == call) {
+            if matches!(text(&update["status"]), "completed" | "failed") {
+                self.beyond.remove(at);
+                step.events.push(ProviderEvent::Background(self.beyond.clone()));
+            }
             return;
         }
-        let kind = text(&update["sessionUpdate"]).to_owned();
+        if matches!(kind.as_str(), "agent_message_chunk" | "agent_thought_chunk" | "tool_call") {
+            self.rouse();
+        }
+        // Also what `session/load` repeats.
+        if self.idle() {
+            return;
+        }
         if matches!(
             kind.as_str(),
             "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "plan"
@@ -444,6 +513,7 @@ impl Translator {
     }
 
     fn call(&mut self, update: &Value, whose: &Whose, step: &mut Step) {
+        let update = &self.agent.tidy(update);
         let name = text(&update["toolCallId"]);
         // The plan says the same.
         if update["rawInput"]["todos"].is_array() {
@@ -492,6 +562,16 @@ impl Translator {
         }
     }
 
+    /// Adds what had to wait for the agent to begin.
+    fn catch_up(&mut self, step: &mut Step) {
+        let Some(Steering::Prompt(meta)) = self.steering.clone() else { return };
+        for message in std::mem::take(&mut self.unread) {
+            let (id, line) = self.prompt(&message.message, &meta);
+            self.added.insert(id, message.message);
+            step.replies.push(line);
+        }
+    }
+
     fn cancel(&mut self) -> String {
         self.held = None;
         line(&json!({ "method": "session/cancel", "params": { "sessionId": self.native } }))
@@ -506,6 +586,12 @@ impl Dialect for Translator {
     fn send(&mut self, message: Prompt) -> Vec<String> {
         self.open = true;
         self.interrupted = false;
+        if self.woken() {
+            // The user was faster than the news of that turn, so the rest of it belongs to theirs.
+            self.own = None;
+            self.working = false;
+            self.fading = None;
+        }
         if !self.ready {
             self.early.push(message);
             return Vec::new();
@@ -519,12 +605,15 @@ impl Dialect for Translator {
             return Vec::new();
         }
         if self.prompts.is_empty() && self.compacting.is_none() {
-            // The turn is over by now. The daemon hears of the new one with the first sign of work.
+            // The turn is over by now, or never had a prompt. The daemon hears of a new one with the first
+            // sign of work.
             let (id, line) = self.prompt(&message, &Value::Null);
-            self.own = Some((TurnId::new(), id));
+            let turn = self.own.map_or_else(TurnId::new, |it| it.0);
+            self.own = Some((turn, id));
             return vec![line];
         }
         let request = match self.steering.clone() {
+            Some(Steering::Prompt(_)) if !self.began && self.agent.mixes_prompts() => None,
             Some(Steering::Prompt(meta)) if self.compacting.is_none() => {
                 let (id, line) = self.prompt(&message, &meta);
                 self.added.insert(id, message);
@@ -546,6 +635,12 @@ impl Dialect for Translator {
 
     fn interrupt(&mut self) -> Vec<String> {
         self.interrupted = true;
+        if self.woken() && self.prompts.is_empty() {
+            self.fading = Some(Instant::now() + PATIENCE);
+            let mut lines = vec![self.cancel()];
+            lines.extend(self.asks.drain().map(|(_, ask)| ask.cancel()));
+            return lines;
+        }
         if self.prompts.is_empty() && self.compacting.is_none() {
             return Vec::new();
         }
@@ -589,11 +684,18 @@ impl Dialect for Translator {
         if self.held.is_some() && self.began {
             step.replies.push(self.cancel());
         }
+        if self.began && !self.unread.is_empty() && self.agent.mixes_prompts() && !self.interrupted {
+            self.catch_up(&mut step);
+        }
         step
     }
 
+    fn busy(&self) -> bool {
+        !self.beyond.is_empty()
+    }
+
     fn due(&self) -> Option<Instant> {
-        self.held.or(self.patience)
+        self.held.or(self.fading).or(self.patience)
     }
 
     fn wake(&mut self) -> Step {
@@ -601,6 +703,9 @@ impl Dialect for Translator {
         let now = Instant::now();
         if self.held.is_some_and(|it| it <= now) {
             step.replies.push(self.cancel());
+        }
+        if self.fading.is_some_and(|it| it <= now) {
+            self.finish(Ended::Stopped, &mut step);
         }
         if self.patience.is_some_and(|it| it <= now) {
             log::warn!("{} does not say what its model can", self.agent.name());

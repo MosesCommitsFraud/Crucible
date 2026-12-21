@@ -247,7 +247,8 @@ impl App {
         let Some(issue) = self.shown_issue().cloned() else { return };
         let body =
             self.issues.detail.as_ref().and_then(|it| it.1.as_ref().ok()).map(|it| it.body.trim().to_owned());
-        let mut said = format!("#{}: {}", issue.number, issue.title);
+        // The branch is named after the first line, and so a pull request from it knows which issue it closes.
+        let mut said = format!("Issue #{}: {}", issue.number, issue.title);
         if let Some(body) = body.filter(|it| !it.is_empty()) {
             said.push_str(&format!("\n\n{body}"));
         }

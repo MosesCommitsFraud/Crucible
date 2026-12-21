@@ -64,6 +64,11 @@ pub fn deny(id: &str, message: &str) -> String {
     answer(id, &json!({ "behavior": "deny", "message": message }))
 }
 
+/// What an MCP server asked through Claude.
+pub fn elicited(id: &str, reply: &Value) -> String {
+    answer(id, reply)
+}
+
 /// Claude waits for an answer to every request, also to those we do not know.
 pub fn unsupported(id: &str, subtype: &str) -> String {
     let error = format!("Crucible does not handle {subtype}");

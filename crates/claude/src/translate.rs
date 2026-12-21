@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
@@ -19,6 +20,9 @@ pub const INITIALIZE: &str = "initialize";
 
 /// The id of the request for what fills the context.
 const CONTEXT: &str = "context";
+
+/// What a request in the name of an MCP server is called.
+const ELICITATION: &str = "elicitation";
 
 /// A part of the answer that is still being written.
 enum Block {
@@ -41,6 +45,8 @@ struct Ask {
     questions: bool,
     /// What Claude would add to its rules to not ask for this again.
     rules: Value,
+    /// Set if an MCP server asks.
+    elicited: Option<Elicited>,
 }
 
 #[derive(Default)]
@@ -121,6 +127,11 @@ impl Translator {
     /// The line that answers a request, unless it was withdrawn.
     pub fn answer(&mut self, native: &str, answer: &Answer) -> Option<String> {
         let ask = self.asks.remove(native);
+        if let Some(asked) = ask.as_ref().and_then(|it| it.elicited.as_ref()) {
+            // A stop is not a no.
+            let reply = if self.interrupted { elicit::unseen() } else { asked.reply(answer) };
+            return Some(protocol::elicited(native, &reply));
+        }
         Some(match (answer, ask) {
             // Also when the request is unknown: the daemon refuses what comes after a stop.
             (Answer::Deny { reason }, _) if reason.trim().is_empty() => {
@@ -470,6 +481,9 @@ impl Translator {
     fn request(&mut self, line: &Value, step: &mut Step) {
         let native = text(&line["request_id"]).to_owned();
         let request = &line["request"];
+        if request["subtype"] == ELICITATION {
+            return self.elicit(native, request, step);
+        }
         if request["subtype"] != "can_use_tool" {
             step.replies.push(protocol::unsupported(&native, text(&request["subtype"])));
             return;
@@ -489,7 +503,23 @@ impl Translator {
         };
         let id = RequestId::new();
         let rules = tools::rules(name, &request["permission_suggestions"]);
-        self.asks.insert(native.clone(), Ask { id, input, questions: name == "AskUserQuestion", rules });
+        let questions = name == "AskUserQuestion";
+        self.asks.insert(native.clone(), Ask { id, input, questions, rules, elicited: None });
+        step.events.push(ProviderEvent::RequestOpened { id, native, kind });
+    }
+
+    /// An MCP server wants to know something. Outside a turn nobody would see it.
+    fn elicit(&mut self, native: String, request: &Value, step: &mut Step) {
+        let server = request["display_name"].as_str().unwrap_or(text(&request["mcp_server_name"]));
+        let params = json!({
+            "mode": request["mode"], "message": request["message"], "requestedSchema": request["requested_schema"],
+        });
+        let Some((kind, asked)) = elicit::request(server, &params).filter(|_| self.turn) else {
+            return step.replies.push(protocol::elicited(&native, &elicit::unseen()));
+        };
+        let id = RequestId::new();
+        let ask = Ask { id, input: Value::Null, questions: false, rules: Value::Null, elicited: Some(asked) };
+        self.asks.insert(native.clone(), ask);
         step.events.push(ProviderEvent::RequestOpened { id, native, kind });
     }
 }

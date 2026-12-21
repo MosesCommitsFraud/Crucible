@@ -3,7 +3,9 @@
 use crucible_proto::{Choice, Question};
 use serde_json::{Map, Value, json};
 
-use crate::tools::text;
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
 
 /// What the options of a field are called, and what they stand for.
 type Options = Vec<(String, String)>;

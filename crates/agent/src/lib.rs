@@ -2,6 +2,8 @@
 //! [`ProviderEvent`]s; nothing outside an adapter asks which provider it talks to.
 
 pub mod catalog;
+pub mod elicit;
+mod form;
 pub mod history;
 pub mod process;
 pub mod prompt;

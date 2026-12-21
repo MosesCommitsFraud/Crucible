@@ -33,8 +33,10 @@ pub fn unsupported(id: &Value, method: &str) -> String {
 /// What has to be said before anything else.
 pub fn greeting() -> Vec<String> {
     let client = json!({ "name": "crucible", "title": "Crucible", "version": env!("CARGO_PKG_VERSION") });
+    // Without them it refuses rights that are more than one word, see `thread`.
+    let abilities = json!({ "experimentalApi": true });
     vec![
-        request(INITIALIZE, "initialize", &json!({ "clientInfo": client })),
+        request(INITIALIZE, "initialize", &json!({ "clientInfo": client, "capabilities": abilities })),
         format!("{}\n", json!({ "method": "initialized" })),
         request(MODELS, "model/list", &json!({})),
     ]
@@ -107,12 +109,17 @@ pub fn read_limits() -> String {
 
 /// Starts or continues the thread. What needs the user's consent depends on the mode.
 pub fn thread(spec: &SessionSpec) -> String {
+    // Under `never` Codex also refuses what an MCP server wants to know, without a word to the user.
+    let only_servers = json!({ "granular": {
+        "mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false,
+        "skill_approval": false,
+    } });
     let (policy, sandbox, reviewer) = match spec.mode {
-        Mode::ReadOnly => ("never", "read-only", "user"),
-        Mode::Supervised => ("untrusted", "read-only", "user"),
-        Mode::AcceptEdits => ("on-request", "workspace-write", "user"),
-        Mode::Automatic => ("on-request", "workspace-write", "auto_review"),
-        Mode::Full => ("never", "danger-full-access", "user"),
+        Mode::ReadOnly => ("never".into(), "read-only", "user"),
+        Mode::Supervised => ("untrusted".into(), "read-only", "user"),
+        Mode::AcceptEdits => ("on-request".into(), "workspace-write", "user"),
+        Mode::Automatic => ("on-request".into(), "workspace-write", "auto_review"),
+        Mode::Full => (only_servers, "danger-full-access", "user"),
     };
     let mut params = json!({
         "cwd": spec.workdir,

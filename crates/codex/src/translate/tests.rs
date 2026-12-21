@@ -97,6 +97,9 @@ fn a_thread_continues_with_the_rights_of_its_mode() {
     let (method, params) = start(Mode::Full, Some("before"));
     assert_eq!((method.as_str(), &params["threadId"]), ("thread/resume", &json!("before")));
     assert_eq!(params["sandbox"], "danger-full-access");
+    // A server may still ask the user something.
+    assert_eq!(params["approvalPolicy"]["granular"]["mcp_elicitations"], true);
+    assert_eq!(params["approvalPolicy"]["granular"]["sandbox_approval"], false);
     let (method, params) = start(Mode::ReadOnly, None);
     assert_eq!(method, "thread/start");
     // Nothing to ask for: it stays in the sandbox.
@@ -202,6 +205,51 @@ fn questions_are_answered_by_their_ids() {
     assert!(codex.answer(native, &Answer::Allow).is_empty());
     // Already answered, so there is nothing to withdraw.
     assert!(note(&mut codex, "serverRequest/resolved", json!({ "requestId": "x" })).is_empty());
+}
+
+#[test]
+fn an_mcp_server_asks_through_codex() {
+    let leave = json!({ "threadId": "t", "serverName": "computer", "mode": "form", "message": "Use Safari?",
+        "_meta": { "app_name": "Safari", "persist": ["session"] },
+        "requestedSchema": { "type": "object", "properties": {} } });
+    let ask =
+        |params: &Value| json!({ "id": 4, "method": "mcpServer/elicitation/request", "params": params });
+    let said = |line: &str| serde_json::from_str::<Value>(line).unwrap()["result"].clone();
+
+    let mut codex = working();
+    let step = read(&mut codex, ask(&leave));
+    let [ProviderEvent::RequestOpened { kind: RequestKind::Permission { tool, title, lasting, .. }, .. }] =
+        &step.events[..]
+    else {
+        panic!("{step:?}")
+    };
+    assert_eq!((tool.as_str(), title.as_str(), *lasting), ("Safari", "Use Safari?", true));
+    let answer = said(&codex.answer("4", &Answer::AllowSession)[0]);
+    assert_eq!(answer, json!({ "action": "accept", "content": {}, "_meta": { "persist": "session" } }));
+
+    // Codex would remember a no.
+    read(&mut codex, ask(&leave));
+    codex.interrupt();
+    let lines = codex.answer("4", &Answer::Deny { reason: String::new() });
+    assert_eq!(said(&lines[0]), json!({ "action": "cancel" }));
+
+    let mut page = leave.clone();
+    page["mode"] = "url".into();
+    let step = read(&mut working(), ask(&page));
+    assert!(step.events.is_empty() && said(&step.replies[0])["action"] == "cancel");
+
+    // All rights include this one, but not the answers to a form.
+    let mut codex = working();
+    codex.spec.mode = Mode::Full;
+    let step = read(&mut codex, ask(&leave));
+    assert!(step.events.is_empty() && said(&step.replies[0])["action"] == "accept");
+    let mut form = leave;
+    form["requestedSchema"]["properties"] = json!({ "name": { "type": "string" } });
+    let step = read(&mut codex, ask(&form));
+    assert!(matches!(
+        &step.events[..],
+        [ProviderEvent::RequestOpened { kind: RequestKind::Question { .. }, .. }]
+    ));
 }
 
 #[test]

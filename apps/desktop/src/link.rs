@@ -45,6 +45,8 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
+    /// A model could not be loaded, unloaded or deleted. What was known stays.
+    LocalFailed(Failure),
     Load(Result<crucible_proto::Load, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
@@ -180,6 +182,7 @@ enum Wish {
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
+    LocalModel(String, crucible_proto::ModelAct),
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
@@ -539,6 +542,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn tasks(&self) {
         self.wish(Wish::Tasks);
+    }
+
+    /// Answered with [`News::Local`], or [`News::LocalFailed`].
+    pub fn local_model(&self, model: String, act: crucible_proto::ModelAct) {
+        self.wish(Wish::LocalModel(model, act));
     }
 
     pub fn pause_agents(&self, paused: bool) {
@@ -1611,6 +1619,16 @@ async fn serve(
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks } => Some(News::Tasks(tasks)),
                         _ => None,
+                    });
+                }
+                Some(Wish::LocalModel(model, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(Call::LocalModel { model, act }).await {
+                            Ok(Reply::Local(local)) => News::Local(Ok(local)),
+                            Ok(_) => News::LocalFailed(Reason::Unknown.into()),
+                            Err(error) => News::LocalFailed(error.into()),
+                        });
                     });
                 }
                 Some(Wish::PauseAgents(paused)) => {

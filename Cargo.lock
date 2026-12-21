@@ -211,12 +211,9 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 name = "crucible-acp"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "crucible-agent",
  "crucible-proto",
  "serde_json",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -405,6 +402,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-opencode"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crucible-acp",
+ "crucible-agent",
+ "crucible-proto",
+ "log",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "crucible-proto"
 version = "0.0.1"
 dependencies = [
@@ -479,7 +492,6 @@ name = "crucibled"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "crucible-acp",
  "crucible-agent",
  "crucible-browser",
  "crucible-claude",
@@ -488,6 +500,7 @@ dependencies = [
  "crucible-core",
  "crucible-disk",
  "crucible-git",
+ "crucible-opencode",
  "crucible-proto",
  "crucible-pty",
  "crucible-running",

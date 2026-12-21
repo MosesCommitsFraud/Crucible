@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use crucible_acp::OpenCode;
 use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
-use crucible_proto::{Answer, ItemKind, Mode};
+use crucible_opencode::OpenCode;
+use crucible_proto::{Account, Answer, ItemKind, Mode, Model};
 use tokio::sync::mpsc::{Receiver, channel};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -72,13 +72,73 @@ impl Run {
     }
 }
 
-fn fake() -> OpenCode {
+fn second() -> OpenCode {
     OpenCode::detect(Some(env!("CARGO_BIN_EXE_fake-opencode").into()))
+}
+
+fn first() -> OpenCode {
+    OpenCode::detect(Some(env!("CARGO_BIN_EXE_fake-opencode-1").into()))
+}
+
+async fn seen(opencode: &OpenCode) -> Account {
+    let seen = async {
+        while opencode.account().models.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, seen).await.unwrap();
+    opencode.account()
+}
+
+#[tokio::test]
+async fn several_turns_share_one_server() {
+    let opencode = second();
+    let mut run = open(&opencode, &spec());
+    run.session.send("hello".into()).unwrap();
+    let (_, session) = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await;
+    assert_eq!(session, ProviderEvent::Session { native: "ses_1".into() });
+    assert_eq!(run.turn().await, ("hello".into(), Ended::Finished));
+    let opened = |event: &ProviderEvent| matches!(event, ProviderEvent::RequestOpened { .. });
+    run.session.send("ask".into()).unwrap();
+    let request = run.until(opened).await.1;
+    let ProviderEvent::RequestOpened { native, .. } = request else { panic!("{request:?}") };
+    run.session.answer(&native, &Answer::Deny { reason: "not now".into() }).unwrap();
+    assert_eq!(run.turn().await, ("not now".into(), Ended::Finished));
+    run.session.send("question".into()).unwrap();
+    let request = run.until(opened).await.1;
+    let ProviderEvent::RequestOpened { native, .. } = request else { panic!("{request:?}") };
+    run.session.answer(&native, &Answer::Choices { choices: vec![vec!["This one".into()]] }).unwrap();
+    assert_eq!(run.turn().await, ("v".into(), Ended::Finished));
+    run.session.send("hang".into()).unwrap();
+    run.session.interrupt().unwrap();
+    assert_eq!(run.turn().await.1, Ended::Stopped);
+    run.session.kill();
+    assert_eq!(run.exit().await, None);
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_go_on_says_why() {
+    let mut run = open(&second(), &spec());
+    run.session.send("crash".into()).unwrap();
+    assert_eq!(run.exit().await.unwrap(), "out of memory");
+    let mut run = open(&second(), &SessionSpec { native: Some("gone".into()), ..spec() });
+    run.session.send("hello".into()).unwrap();
+    assert_eq!(run.exit().await.unwrap(), "no such session");
+}
+
+#[tokio::test]
+async fn the_second_version_says_more_about_itself() {
+    let account = seen(&second()).await;
+    assert_eq!(account.version.unwrap(), "2.9.8");
+    assert_eq!(account.problem, None);
+    assert!(account.capabilities.steer && account.capabilities.fork);
+    let model = Model { efforts: vec!["high".into()], ..Model::new("some/model", "Some Model") };
+    assert_eq!(account.models, [model]);
 }
 
 #[tokio::test]
 async fn several_turns_share_one_process() {
-    let opencode = fake();
+    let opencode = first();
     let mut run = open(&opencode, &spec());
     run.session.send("hello".into()).unwrap();
     let (_, session) = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await;
@@ -98,50 +158,52 @@ async fn several_turns_share_one_process() {
 
 #[tokio::test]
 async fn a_session_that_cannot_go_on_says_why() {
-    let mut run = open(&fake(), &spec());
+    let mut run = open(&first(), &spec());
     run.session.send("crash".into()).unwrap();
     assert_eq!(run.exit().await.unwrap(), "out of memory");
-    let mut run = open(&fake(), &SessionSpec { native: Some("gone".into()), ..spec() });
+    let mut run = open(&first(), &SessionSpec { native: Some("gone".into()), ..spec() });
     run.session.send("hello".into()).unwrap();
     assert_eq!(run.exit().await.unwrap(), "no such thread");
 }
 
 #[tokio::test]
-async fn the_installation_is_looked_at_once() {
-    let opencode = fake();
-    let seen = async {
-        while opencode.account().version.is_none() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(PATIENCE, seen).await.unwrap();
-    let account = opencode.account();
-    assert_eq!(account.version.unwrap(), "9.8.7");
+async fn the_first_version_does_less() {
+    let account = seen(&first()).await;
+    assert!(!account.capabilities.steer && !account.capabilities.fork);
+    assert_eq!(account.version.unwrap(), "1.8.7");
     assert_eq!(account.problem, None);
     assert_eq!(account.models.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["some/model"]);
     assert!(OpenCode::detect(None).open(&spec(), channel(1).0).is_err());
 }
 
-/// Opens a thread in the installed program without sending anything: `cargo test -p crucible-acp -- --ignored opens`.
+/// Opens a thread in the installed program without sending anything: `cargo test -p crucible-opencode -- --ignored opens`.
 #[tokio::test]
 #[ignore = "needs an installed and signed in OpenCode"]
 async fn the_installed_opencode_opens_a_thread() {
     let folder = tempfile::tempdir().unwrap();
-    let opencode = OpenCode::detect(crucible_acp::find());
+    let opencode = OpenCode::detect(crucible_opencode::find());
     for mode in opencode.account().capabilities.modes {
         let mut run = open(&opencode, &SessionSpec { workdir: folder.path().into(), mode, ..spec() });
-        run.until(|event| matches!(event, ProviderEvent::Session { .. })).await;
+        let session = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await.1;
+        let ProviderEvent::Session { native } = session else { panic!("{session:?}") };
+        run.session.kill();
+        assert_eq!(run.exit().await, None);
+        // It goes on where it was, also with another choice of rights.
+        let again = SessionSpec { workdir: folder.path().into(), native: Some(native.clone()), ..spec() };
+        let mut run = open(&opencode, &again);
+        let session = run.until(|event| matches!(event, ProviderEvent::Session { .. })).await.1;
+        assert_eq!(session, ProviderEvent::Session { native });
         run.session.kill();
         assert_eq!(run.exit().await, None);
     }
 }
 
-/// Uses the installed program and a little of the plan: `cargo test -p crucible-acp -- --ignored`.
+/// Uses the installed program and a little of the plan: `cargo test -p crucible-opencode -- --ignored`.
 #[tokio::test]
 #[ignore = "costs usage, start it by hand"]
 async fn the_installed_opencode_answers() {
     let folder = tempfile::tempdir().unwrap();
-    let opencode = OpenCode::detect(crucible_acp::find());
+    let opencode = OpenCode::detect(crucible_opencode::find());
     let spec = SessionSpec { workdir: folder.path().into(), ..spec() };
     let mut run = open(&opencode, &spec);
     run.session.send("Create a file named a.txt with the word yes in it, then say done.".into()).unwrap();

@@ -120,7 +120,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     // Read now: later an update may have put another file in its place.
     hello();
     // OpenCode is offered llama-server while it runs and has not ended.
-    crucible_acp::llama_from(|| {
+    crucible_opencode::llama_from(|| {
         let running = llama::running().filter(|it| it.ended.is_none())?;
         Some((running.start.port, running.start.model))
     });

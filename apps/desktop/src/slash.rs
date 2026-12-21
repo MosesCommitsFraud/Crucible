@@ -6,6 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, spacer, text};
 
 use crate::app::App;
+use crate::picker::efforts_of;
 
 /// Lines that are visible without scrolling.
 const LINES: f32 = 8.0;
@@ -148,7 +149,7 @@ impl App {
     fn has(&self, offer: Offer) -> bool {
         match offer {
             Offer::Model => self.account().is_some_and(|it| !it.models.is_empty()),
-            Offer::Effort => self.account().is_some_and(|it| !it.capabilities.efforts.is_empty()),
+            Offer::Effort => !efforts_of(self).is_empty(),
             Offer::Mode => self.account().is_some(),
             Offer::Worktree => self.open.is_some_and(|it| self.has_other_place(it)),
             Offer::Undo => self.takes_back().is_some(),

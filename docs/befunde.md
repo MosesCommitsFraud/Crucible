@@ -30,16 +30,22 @@ Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle T
 
 ## S3 OpenCode
 
-Geprüft mit OpenCode 1.19.6 über `opencode acp`.
+Version 1, geprüft mit OpenCode 1.19.6 über `opencode acp`:
 
 - In der Grundeinstellung fragt OpenCode fast nie. Crucible gibt die Rechte beim Start über die Umgebung mit. Bestätigt OpenCode sie nicht, beginnt die Sitzung nicht.
 - Jede Sitzung ist ein eigener Prozess. Zwei Sitzungen im selben Ordner haben deshalb getrennte Rechte.
 - Das Protokoll kann keine Nachricht in einen laufenden Turn geben. Crucible reiht sie ein.
 - „Automatisch“ gibt es bei OpenCode nicht und steht dort nicht zur Wahl.
 
-**Offen:** Ein Turn mit echtem Modell läuft nur von Hand, weil er Nutzung kostet: `cargo test -p crucible-acp -- --ignored answers`.
+Ab Version 2 über den HTTP-Server von `opencode serve`, geprüft mit OpenCode 2.6.6, aber ohne eine Nachricht an ein Modell:
 
-**Ausweichweg:** die HTTP-Schnittstelle von `opencode serve`.
+- Auch hier hat jede Sitzung ihren eigenen Prozess. Der Server lauscht nur auf diesem Rechner und verlangt ein Passwort, das mit dem Prozess vergeht.
+- Die Rechte gehören zur Sitzung und kommen nach denen des Nutzers und des Projekts. Lesen, Ändern, Befehle, fremde Ordner und abgeschaltete Server und Skills antworten in jeder Stufe wie gewollt.
+- Befehle des Agenten sähen das Passwort des Servers in ihrer Umgebung und könnten sich damit selbst Rechte geben. Crucible setzt deshalb die Umgebung der Sitzung neu.
+- MCP-Server kommen über die Verbindung dazu, damit ihre Geheimnisse nicht in der Umgebung stehen.
+- Die Liste der Modelle ist direkt nach dem Start noch leer.
+
+**Offen:** Ein Turn mit echtem Modell läuft nur von Hand, weil er Nutzung kostet: `cargo test -p crucible-opencode -- --ignored answers`.
 
 ## S4 Browser
 

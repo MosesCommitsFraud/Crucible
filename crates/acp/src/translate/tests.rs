@@ -5,6 +5,8 @@ use crucible_proto::Blob;
 
 use super::*;
 
+const AGENT: Agent = Agent { name: "OpenCode", read_only: "crucible-read-only" };
+
 fn spec() -> SessionSpec {
     SessionSpec {
         thread: "t".into(),
@@ -41,14 +43,14 @@ fn hello(agent: &mut Translator) -> Step {
 fn session(agent: &mut Translator) -> Step {
     let select = |category: &str, now: &str, options: Value| json!({ "id": category, "category": category, "currentValue": now, "options": options });
     let models = json!([{ "value": "a/one", "name": "One" }, { "value": "a/two", "name": "Two" }]);
-    let modes = json!([{ "value": "build" }, { "value": READ_ONLY }]);
+    let modes = json!([{ "value": "build" }, { "value": AGENT.read_only }]);
     let options = [select("model", "a/one", models), select("mode", "build", modes)];
     read(agent, json!({ "id": SESSION, "result": { "sessionId": "s", "configOptions": options } }))
 }
 
 /// A session that answers a prompt, and the id of that prompt.
 fn working() -> (Translator, Value) {
-    let mut agent = Translator::new(spec());
+    let mut agent = Translator::new(AGENT, spec());
     hello(&mut agent);
     session(&mut agent);
     let prompt = parsed(&agent.send("go".into())[0]);
@@ -82,7 +84,7 @@ fn tool(event: &ProviderEvent) -> &Tool {
 #[test]
 fn a_message_waits_for_the_session_and_its_settings() {
     let spec = SessionSpec { model: Some("a/two".into()), mode: Mode::ReadOnly, ..spec() };
-    let mut agent = Translator::new(spec);
+    let mut agent = Translator::new(AGENT, spec);
     assert_eq!(agent.start().len(), 1);
     assert!(agent.send("hello".into()).is_empty());
     assert_eq!(parsed(&hello(&mut agent).replies[0])["method"], "session/new");
@@ -91,7 +93,7 @@ fn a_message_waits_for_the_session_and_its_settings() {
     assert!(step.events.is_empty());
     let settings: Vec<Value> = step.replies.iter().map(|it| parsed(it)).collect();
     let wanted: Vec<_> = settings.iter().map(|it| it["params"]["value"].as_str().unwrap()).collect();
-    assert_eq!(wanted, ["a/two", READ_ONLY]);
+    assert_eq!(wanted, ["a/two", AGENT.read_only]);
     let confirm = |agent: &mut Translator, index: usize| {
         read(agent, json!({ "id": settings[index]["id"], "result": {} }))
     };
@@ -103,13 +105,13 @@ fn a_message_waits_for_the_session_and_its_settings() {
 
 #[test]
 fn nothing_starts_with_more_rights_than_chosen() {
-    let mut agent = Translator::new(SessionSpec { mode: Mode::ReadOnly, ..spec() });
+    let mut agent = Translator::new(AGENT, SessionSpec { mode: Mode::ReadOnly, ..spec() });
     agent.send("hello".into());
     hello(&mut agent);
     let step = read(&mut agent, json!({ "id": SESSION, "result": { "sessionId": "s" } }));
     assert!(step.fatal.is_some() && step.replies.is_empty());
 
-    let mut agent = Translator::new(SessionSpec { mode: Mode::ReadOnly, ..spec() });
+    let mut agent = Translator::new(AGENT, SessionSpec { mode: Mode::ReadOnly, ..spec() });
     agent.send("hello".into());
     hello(&mut agent);
     let setting = parsed(&session(&mut agent).replies[0]);
@@ -120,7 +122,7 @@ fn nothing_starts_with_more_rights_than_chosen() {
 
 #[test]
 fn a_session_continues_the_way_the_version_offers() {
-    let before = || Translator::new(SessionSpec { native: Some("old".into()), ..spec() });
+    let before = || Translator::new(AGENT, SessionSpec { native: Some("old".into()), ..spec() });
     let resume = parsed(&hello(&mut before()).replies[0]);
     assert_eq!(
         (&resume["method"], &resume["params"]["sessionId"]),
@@ -233,7 +235,7 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
 
 #[test]
 fn a_turn_costs_what_was_added_to_the_session() {
-    let mut agent = Translator::new(spec());
+    let mut agent = Translator::new(AGENT, spec());
     hello(&mut agent);
     session(&mut agent);
     let cost = |amount: f64| json!({ "sessionUpdate": "usage_update", "used": 900, "size": 1000, "cost": { "amount": amount, "currency": "USD" } });
@@ -256,7 +258,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
 
 #[test]
 fn a_stop_before_the_session_is_there_counts() {
-    let mut agent = Translator::new(spec());
+    let mut agent = Translator::new(AGENT, spec());
     agent.send("go".into());
     hello(&mut agent);
     assert!(agent.interrupt().is_empty());
@@ -280,7 +282,7 @@ fn what_is_not_about_this_turn_is_ignored() {
 #[test]
 fn images_are_sent_unless_the_agent_is_blind() {
     let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1, 2, 3]) };
-    let mut agent = Translator::new(spec());
+    let mut agent = Translator::new(AGENT, spec());
     let content = agent.prompt(&Prompt { text: "look".into(), images: vec![image] });
     assert_eq!(
         parsed(&content)["params"]["prompt"],
@@ -297,7 +299,7 @@ fn images_are_sent_unless_the_agent_is_blind() {
 
 #[test]
 fn commands_are_known_before_the_first_message() {
-    let mut agent = Translator::new(spec());
+    let mut agent = Translator::new(AGENT, spec());
     hello(&mut agent);
     session(&mut agent);
     let commands = json!([{ "name": "compact", "description": "Compact" }, { "name": "notes", "description": "Writes" }]);
@@ -317,7 +319,7 @@ fn crucibles_own_server_comes_with_the_session() {
         data: "/data".into(),
         token: "t0k".into(),
     };
-    let mut agent = Translator::new(SessionSpec { crucible: Some(crucible), ..spec() });
+    let mut agent = Translator::new(AGENT, SessionSpec { crucible: Some(crucible), ..spec() });
     let step = hello(&mut agent);
     let new = parsed(&step.replies[0]);
     assert_eq!(new["method"], "session/new");
@@ -329,7 +331,7 @@ fn crucibles_own_server_comes_with_the_session() {
     assert_eq!(server["args"], json!(["mcp"]));
     assert_eq!(server["env"][1], json!({ "name": "CRUCIBLE_TOKEN", "value": "t0k" }));
     // Without it, the list is empty.
-    let mut plain = Translator::new(spec());
+    let mut plain = Translator::new(AGENT, spec());
     assert_eq!(parsed(&hello(&mut plain).replies[0])["params"]["mcpServers"], json!([]));
 }
 
@@ -347,14 +349,14 @@ fn servers_set_up_in_crucible_come_with_the_session() {
         ..Default::default()
     };
     let with = SessionSpec { servers: vec![docs, web], ..spec() };
-    let mut agent = Translator::new(with.clone());
+    let mut agent = Translator::new(AGENT, with.clone());
     let servers = parsed(&hello(&mut agent).replies[0])["params"]["mcpServers"].clone();
     // This agent did not say it reaches servers over HTTP.
     assert_eq!(
         servers,
         json!([{ "name": "docs", "command": "docs-mcp", "args": [], "env": [{ "name": "KEY", "value": "v" }] }])
     );
-    let mut agent = Translator::new(with);
+    let mut agent = Translator::new(AGENT, with);
     let abilities = json!({ "loadSession": true, "mcpCapabilities": { "http": true } });
     let step = read(&mut agent, json!({ "id": INITIALIZE, "result": { "agentCapabilities": abilities } }));
     let servers = parsed(&step.replies[0])["params"]["mcpServers"].clone();

@@ -1,4 +1,4 @@
-//! Behaves like `opencode acp`, as far as the tests need it. Its message says what to do.
+//! Behaves like `opencode acp` of version 1, as far as the tests need it. Its message says what to do.
 
 #![allow(clippy::unwrap_used)]
 
@@ -21,7 +21,7 @@ fn text(words: &str) {
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
-        Some("--version") => return println!("9.8.7"),
+        Some("--version") => return println!("1.8.7"),
         Some("models") => return println!("some/model"),
         _ => {}
     }

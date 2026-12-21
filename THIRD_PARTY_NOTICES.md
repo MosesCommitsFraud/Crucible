@@ -80,6 +80,8 @@ SOFTWARE.
 
 The colours of the themes Grove, Ocean, Ember and Iris in `ui/theme/src/palette.rs` come from `packages/shared/src/themePalettes.ts` of [T3 Code](https://github.com/pingdotgg/t3code) at commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, converted from OKLCH to sRGB.
 
+`crates/opencode` follows how `packages/provider-opencode` at the same commit drives the server of OpenCode 2. The code is new.
+
 The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`.
 
 ```text

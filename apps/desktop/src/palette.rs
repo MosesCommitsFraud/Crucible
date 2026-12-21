@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::emblem::emblem;
 use crate::making::Kind;
 use crate::overview;
-use crate::picker::title;
+use crate::picker::{efforts_of, title};
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
 
@@ -304,7 +304,7 @@ fn actions(app: &App) -> Vec<Action> {
     if app.account().is_some_and(|it| !it.models.is_empty()) {
         actions.push(Action::Model);
     }
-    if app.account().is_some_and(|it| !it.capabilities.efforts.is_empty()) {
+    if !efforts_of(app).is_empty() {
         actions.push(Action::Effort);
     }
     actions.extend([

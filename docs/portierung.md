@@ -121,7 +121,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 ### 8. Anbieter
 
-- [ ] OpenCode über HTTP: Fragen und Abzweigen
+- [x] OpenCode ab Version 2 über HTTP: Fragen, Abzweigen, Steuern und Aufwand je Modell. Version 1 läuft weiter über ACP und kann das nicht.
 - [ ] `crates/acp` für beliebige Agenten über ACP, danach fx und Kiro, die in T3 Code ACP nutzen
 - [ ] Antigravity, Pi, Muse Code
 - [ ] Grok Build (früher Cursor). T3 Code nutzt dafür ein SDK für Node. Vorher klären, ob es ohne geht.

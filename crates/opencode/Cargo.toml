@@ -1,0 +1,36 @@
+[package]
+name = "crucible-opencode"
+description = "OpenCode as a provider, over its HTTP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Stand in for OpenCode 2 and 1 in the tests.
+[[bin]]
+name = "fake-opencode"
+path = "fake/second.rs"
+test = false
+
+[[bin]]
+name = "fake-opencode-1"
+path = "fake/first.rs"
+test = false
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+crucible-acp.workspace = true
+crucible-agent.workspace = true
+crucible-proto.workspace = true
+log.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -10,12 +10,9 @@ use crate::model::{
     Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
     ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail,
-<<<<<<< HEAD
-    PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill,
-=======
-    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill,
->>>>>>> origin/main
-    Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
+    Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct,
+    Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

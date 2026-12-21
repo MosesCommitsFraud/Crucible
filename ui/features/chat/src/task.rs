@@ -1,0 +1,49 @@
+//! A subagent: what it was asked, what it did and what it came back with.
+
+use crucible_kit::Step;
+use crucible_proto::{ItemId, ToolState};
+use crucible_theme::{font, icons, size};
+use rune::{El, col, icon, row, text};
+
+use crate::steps::sign;
+use crate::view::Rows;
+
+impl<S: 'static> Rows<'_, S> {
+    pub(crate) fn task(&self, id: ItemId, children: &[ItemId]) -> El {
+        let Some(tool) = self.tool_of(id) else { return col() };
+        let key = id.to_string();
+        let readable = !children.is_empty() || !tool.output.trim().is_empty();
+        let open = readable && self.chat.is_open(&key, false);
+        let head = Step {
+            glyph: &icons::BOT,
+            words: if tool.title.is_empty() { &tool.name } else { &tool.title },
+            running: tool.state == ToolState::Running,
+            failed: tool.state == ToolState::Failed,
+            when: self.at(id),
+            bright: false,
+            inner: false,
+            open: readable.then_some(open),
+        };
+        let body = open.then(|| {
+            let steps = children.iter().filter_map(|it| self.child(*it));
+            let answer = (!tool.output.trim().is_empty()).then(|| {
+                let style = self.look.theme.markdown().text(self.look.theme.muted);
+                self.prose(id, &tool.output, false, style).build(&self.look.theme.kit)
+            });
+            col().gap(8.0).child(col().key("steps").w_full().children(steps)).children(answer)
+        });
+        self.opening(head, key, body, 26.0)
+    }
+
+    /// One thing it did. Where that was about a file, it leads there.
+    fn child(&self, id: ItemId) -> Option<El> {
+        let (theme, tool) = (&self.look.theme, self.tool_of(id)?);
+        let words = text(self.label(id)).key("words").font(font::CHAT).color(theme.muted).truncate().shrink();
+        let line = row().key(id.to_string()).w_full().h(size::STEP - 4.0).gap(8.0).center_y();
+        let line = line.child(icon(sign(tool), 14.0).color(theme.muted).a11y_hidden());
+        Some(match self.file_of(tool) {
+            Some(path) => self.leads(line.child(words.group_color(theme.text)), path),
+            None => line.child(words),
+        })
+    }
+}

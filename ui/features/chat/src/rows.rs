@@ -8,80 +8,92 @@ pub(crate) enum Row {
     Answer(ItemId),
     /// Thoughts and tools directly after one another.
     Steps(Vec<ItemId>),
+    /// The agent's list of things to do, which is never one of several steps.
+    Todo(ItemId),
     /// A subagent and what it did.
     Task(ItemId, Vec<ItemId>),
     Notice(ItemId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
-    /// What a turn did on the way to its answer.
-    Worked(TurnId),
+    /// What a turn did on the way to its answer, or only what it did after a message that came in between.
+    Worked(TurnId, Option<ItemId>),
+    /// How long the turn under way has lasted.
+    Since(TurnId),
     /// The agent works, but nothing shown so far says so.
     Working(TurnId),
     /// A turn that did not simply finish.
     Ended(TurnId),
-    /// The files it changed.
-    Changed(TurnId),
 }
 
 impl Row {
     /// Stays the same while the row grows.
     pub(crate) fn key(&self) -> String {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => id.to_string(),
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) | Self::Task(id, _) => {
+                id.to_string()
+            }
             Self::Steps(ids) => ids[0].to_string(),
             Self::Working(turn) => format!("working-{turn}"),
+            Self::Since(turn) => format!("since-{turn}"),
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
-            Self::Worked(turn) => worked(*turn),
-            Self::Changed(turn) => format!("changes-{turn}"),
+            Self::Worked(turn, after) => worked(*turn, *after),
         }
     }
 
     /// Whether this item is shown there, be it folded up.
     pub(crate) fn holds(&self, item: ItemId) -> bool {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) => *id == item,
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) => *id == item,
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
-            Self::OnItsOwn(_) | Self::Worked(_) | Self::Working(_) | Self::Ended(_) | Self::Changed(_) => {
+            Self::OnItsOwn(_) | Self::Worked(..) | Self::Since(_) | Self::Working(_) | Self::Ended(_) => {
                 false
             }
         }
     }
 
+    /// Whether it says what the agent did, and not what it said.
+    pub(crate) fn is_step(&self) -> bool {
+        matches!(self, Self::Steps(_) | Self::Todo(_) | Self::Task(..) | Self::Working(_) | Self::Notice(_))
+    }
+
     fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Task(id, _) => of(*id),
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) | Self::Task(id, _) => {
+                of(*id)
+            }
             Self::Steps(ids) => of(ids[0]),
             Self::Working(turn)
+            | Self::Since(turn)
             | Self::Ended(turn)
             | Self::OnItsOwn(turn)
-            | Self::Worked(turn)
-            | Self::Changed(turn) => Some(*turn),
+            | Self::Worked(turn, _) => Some(*turn),
         }
     }
 }
 
-/// The key of the row that opens an older turn.
-pub(crate) fn worked(turn: TurnId) -> String {
-    format!("worked-{turn}")
+/// The key of the row that opens what a turn did, from its beginning or after a message that came in between.
+pub(crate) fn worked(turn: TurnId, after: Option<ItemId>) -> String {
+    match after {
+        Some(after) => format!("worked-{turn}-{after}"),
+        None => format!("worked-{turn}"),
+    }
 }
 
-/// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. The
-/// newest one stays as it is while it has no answer, because then the way is all there is. What it `changed` comes
-/// last.
+/// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. Only a
+/// turn that the user stopped stays as it is while it is the newest.
 pub(crate) fn fold(
     rows: Vec<Row>,
     turns: &[Turn],
     of: impl Fn(ItemId) -> Option<TurnId>,
-    opened: impl Fn(TurnId) -> bool,
-    changed: impl Fn(TurnId) -> bool,
+    opened: impl Fn(&str) -> bool,
 ) -> Vec<Row> {
     let newest = turns.last().map(|it| it.id);
-    let is_over = |turn: TurnId, group: &[Row]| {
-        let Some(state) = turns.iter().find(|it| it.id == turn).map(|it| it.state) else { return false };
-        let answered = state == TurnState::Finished && matches!(group.last(), Some(Row::Answer(_)));
-        !state.is_active() && (newest != Some(turn) || answered)
+    let state = |turn: TurnId| turns.iter().find(|it| it.id == turn).map(|it| it.state);
+    let is_over = |turn: TurnId| {
+        let stays = newest == Some(turn) && state(turn) == Some(TurnState::Stopped);
+        state(turn).is_some_and(|it| !it.is_active()) && !stays
     };
     let mut shown = Vec::with_capacity(rows.len());
     let mut rows = rows.into_iter().peekable();
@@ -91,32 +103,44 @@ pub(crate) fn fold(
         while let Some(row) = rows.next_if(|it| it.turn(&of) == turn) {
             group.push(row);
         }
-        match turn.filter(|turn| is_over(*turn, &group)) {
-            Some(turn) => fold_turn(group, turn, opened(turn), &mut shown),
+        match turn.filter(|turn| is_over(*turn)) {
+            Some(turn) => {
+                let from = shown.len();
+                fold_turn(group, turn, &opened, &mut shown);
+                // The line about the whole turn says already that the user stopped it.
+                let said = shown[from..].contains(&Row::Worked(turn, None));
+                if said && state(turn) == Some(TurnState::Stopped) {
+                    shown.pop_if(|it| matches!(it, Row::Ended(_)));
+                }
+            }
             None => shown.extend(group),
         }
-        let ended = |turn: &TurnId| turns.iter().any(|it| it.id == *turn && !it.state.is_active());
-        shown.extend(turn.filter(|it| ended(it) && changed(*it)).map(Row::Changed));
     }
     shown
 }
 
-fn fold_turn(group: Vec<Row>, turn: TurnId, opened: bool, shown: &mut Vec<Row>) {
+fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown: &mut Vec<Row>) {
     let is_answer = |it: &Row| matches!(it, Row::Answer(_));
     let end = group.iter().rposition(is_answer).map_or(0, |it| it + 1);
     let start = group[..end].iter().rposition(|it| !is_answer(it)).map_or(0, |it| it + 1);
     let stays = |place: usize, row: &Row| {
-        (start..end).contains(&place) || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_))
+        (start..end).contains(&place)
+            || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_) | Row::Notice(_))
     };
-    let Some(first) = group.iter().enumerate().position(|(place, row)| !stays(place, row)) else {
-        shown.extend(group);
-        return;
-    };
+    // What the user wrote last, unless the turn began with it, and whether the way from there has its line yet.
+    let (mut after, mut folded) = (None, false);
     for (place, row) in group.into_iter().enumerate() {
-        if place == first {
-            shown.push(Row::Worked(turn));
+        if let Row::User(id) = row
+            && place > 0
+        {
+            (after, folded) = (Some(id), false);
         }
-        if opened || stays(place, &row) {
+        let stays = stays(place, &row);
+        if !stays && !folded {
+            shown.push(Row::Worked(turn, after));
+            folded = true;
+        }
+        if stays || opened(&worked(turn, after)) {
             shown.push(row);
         }
     }
@@ -127,6 +151,9 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
     let mut tasks: Vec<(&str, usize)> = Vec::new();
     let mut turns = conversation.turns.iter().peekable();
     let mut busy = false;
+    let active = conversation.turns.last().filter(|it| it.state.is_active()).map(|it| it.id);
+    // Where the turn under way begins, or goes on after a message that came in between.
+    let mut since = None;
 
     for (place, item) in conversation.items.iter().enumerate() {
         let starts_turn = place == 0 || conversation.items[place - 1].turn != item.turn;
@@ -136,11 +163,15 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
                 end(&mut rows, turn.id, turn.state);
             }
             rows.extend(turns.peek().filter(|it| it.on_its_own).map(|it| Row::OnItsOwn(it.id)));
+            since = (active == Some(item.turn)).then_some(rows.len());
         }
         busy = false;
         let id = item.id;
         match &item.kind {
-            ItemKind::User { .. } => rows.push(Row::User(id)),
+            ItemKind::User { .. } => {
+                rows.push(Row::User(id));
+                since = since.map(|_| rows.len());
+            }
             ItemKind::Text { text } => {
                 busy = true;
                 if !text.trim().is_empty() {
@@ -166,11 +197,15 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
                         tasks.push((&tool.call, rows.len()));
                         rows.push(Row::Task(id, Vec::new()));
                     }
+                    ToolClass::Todo => rows.push(Row::Todo(id)),
                     _ => step(&mut rows, id, starts_turn),
                 }
             }
             ItemKind::Unknown => {}
         }
+    }
+    if let (Some(turn), Some(place)) = (active, since) {
+        rows.insert(place, Row::Since(turn));
     }
     for turn in turns {
         match turn.state {

@@ -207,6 +207,7 @@ pub struct Button<'a> {
     round: bool,
     help: Option<&'a str>,
     ink: Option<Color>,
+    sign: Option<f32>,
 }
 
 impl<'a> Button<'a> {
@@ -224,6 +225,7 @@ impl<'a> Button<'a> {
             round: false,
             help: None,
             ink: None,
+            sign: None,
         }
     }
 
@@ -297,11 +299,18 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// How big the picture is, where it is to be quieter than usual.
+    pub fn sign_size(mut self, side: f32) -> Self {
+        self.sign = Some(side);
+        self
+    }
+
     /// Without a press, for whoever wraps it in something that opens.
     pub fn face(self, look: &Look) -> El {
         let theme = &look.theme;
         let paint = Paint::of(self.kind, &theme.t, theme.dark);
         let (padding, gap, radius, side, style) = self.size.measures();
+        let side = self.sign.unwrap_or(side);
         let radius = if self.round || self.kind == Kind::Glass { self.size.height() / 2.0 } else { radius };
         let (fill, edge, ink, sign) = if self.on {
             let sign = if paint.sign == paint.ink { paint.ink_on } else { paint.sign };

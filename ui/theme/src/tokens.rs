@@ -24,6 +24,10 @@ pub struct Tokens {
     pub accent: Color,
     /// Behind a message of the user.
     pub message: Color,
+    /// What the agent writes: a little quieter than the text around it.
+    pub prose: Color,
+    /// A file or a folder that is named in a text.
+    pub mention: Color,
     pub border: Color,
     pub input: Color,
     pub ring: Color,
@@ -91,6 +95,8 @@ impl Tokens {
             muted: if dark { white.alpha(0.03) } else { p.card.under(ink, 0.008).color() },
             muted_foreground: p.muted.color(),
             accent: if dark { white.alpha(0.04) } else { p.card.under(ink, 0.032).color() },
+            prose: text.alpha(0.9),
+            mention: signal(0x0d9ab4, 0x006d80),
             message: p.card.under(ink, if dark { 0.1176 } else { 0.0675 }).color(),
             border: line,
             input: if dark { white.alpha(0.11) } else { p.line.under(BLACK, 0.07).color() },
@@ -125,6 +131,7 @@ impl Tokens {
     /// Everything that is only told apart by a shade gets the same edge: for contrast themes of the system.
     pub(crate) fn edged(mut self, text: Color, edge: Color) -> Self {
         (self.border, self.input, self.sidebar_border, self.sidebar_input) = (edge, edge, edge, edge);
+        self.prose = text;
         (self.accent, self.row_hover) = (text.alpha(0.12), text.alpha(0.12));
         (self.message, self.row_active, self.row_selected) =
             (text.alpha(0.16), text.alpha(0.24), text.alpha(0.24));

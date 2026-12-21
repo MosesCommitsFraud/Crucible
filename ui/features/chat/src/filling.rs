@@ -125,7 +125,7 @@ fn of_item(item: &Item) -> Vec<(Part, Piece<'_>)> {
             vec![piece(Part::Messages, first_line(text), estimate(text.len(), PROSE))]
         }
         ItemKind::Thinking { text, .. } => {
-            let name = crate::view::heading(text).unwrap_or_else(|| first_line(text));
+            let name = heading(text).unwrap_or_else(|| first_line(text));
             vec![piece(Part::Thoughts, name, estimate(text.len(), PROSE))]
         }
         // What a subagent does stays in its own memory.
@@ -246,6 +246,19 @@ impl Chat {
     pub fn first_of(&self, turn: TurnId) -> Option<ItemId> {
         self.items().iter().find(|it| it.turn == turn).map(|it| it.id)
     }
+}
+
+/// The last heading of some thoughts: a Markdown heading or a line that is bold as a whole.
+pub(crate) fn heading(thoughts: &str) -> Option<&str> {
+    thoughts.lines().rev().find_map(|line| {
+        let line = line.trim();
+        let heading = match line.strip_prefix('#') {
+            Some(rest) => rest.trim_start_matches('#').strip_prefix(' ')?,
+            None => line.strip_prefix("**")?.strip_suffix("**")?,
+        };
+        let heading = heading.trim();
+        (!heading.is_empty() && !heading.contains("**")).then_some(heading)
+    })
 }
 
 #[cfg(test)]

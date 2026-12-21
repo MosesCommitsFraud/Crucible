@@ -24,6 +24,11 @@ impl App {
         self.open.is_some_and(|it| self.can_remove_worktree(it))
     }
 
+    /// Whether what a thread changed can be seen beside the chat.
+    pub fn shows_changes(&self) -> bool {
+        self.can_restore() || self.can_branch_off()
+    }
+
     pub fn is_kept(&self, turn: TurnId) -> bool {
         self.thread().is_some_and(|it| it.kept.contains(&turn))
     }

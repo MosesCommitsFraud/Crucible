@@ -96,6 +96,8 @@ impl Entry {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     CopyAnswer,
+    /// The files from before the last message stay for good, or no longer.
+    KeepFiles,
     CopyThread,
     Find,
     Rename,
@@ -186,6 +188,11 @@ impl App {
                     tx.copy(answer);
                 }
             }
+            (Entry::Action(Action::KeepFiles), _) => {
+                if let Some(turn) = self.chat.asked().last() {
+                    self.keep_files(*turn);
+                }
+            }
             (Entry::Action(Action::CopyThread), _) => self.copy_thread(texts, tx),
             (Entry::Action(Action::Find), _) => self.chat.find(tx),
             (Entry::Action(Action::Model), _) => self.pick(tx),
@@ -271,6 +278,9 @@ fn actions(app: &App) -> Vec<Action> {
         if !app.chat.items().is_empty() {
             actions.extend([Action::Find, Action::CopyThread]);
         }
+        if app.shows_changes() && !app.chat.asked().is_empty() {
+            actions.push(Action::KeepFiles);
+        }
         actions.push(Action::Rename);
         // A working thread can only be stopped, not put away.
         if app.state.active_turn(thread.id).is_some() {
@@ -324,6 +334,10 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Pulls => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
         Action::OpenPull => (&icons::GIT_PULL_REQUEST, texts.open_pull),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
+        Action::KeepFiles => {
+            let kept = app.chat.asked().last().is_some_and(|it| app.is_kept(*it));
+            (&icons::PIN, if kept { texts.forget_files } else { texts.keep_files })
+        }
         Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
         Action::Find => (&icons::SEARCH, texts.find_in_thread),
         Action::Rename => (&icons::PENCIL, texts.rename),

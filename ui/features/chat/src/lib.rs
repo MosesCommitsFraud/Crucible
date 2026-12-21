@@ -1,11 +1,16 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
-mod changed;
 mod filling;
 mod find;
+mod message;
+mod opened;
 mod progress;
+mod prose;
 mod request;
 mod rows;
+mod steps;
+mod task;
+mod turn;
 mod view;
 
 use std::collections::HashMap;
@@ -23,8 +28,7 @@ pub use progress::{Agent, Mark, Todo};
 pub use request::request;
 use rows::Row;
 use view::TRANSCRIPT;
-pub use view::duration;
-pub use view::transcript;
+pub use view::{gutter, transcript};
 
 /// The open conversation and what the user opened and closed in it.
 #[derive(Default)]
@@ -33,7 +37,6 @@ pub struct Chat {
     /// Where each item is in the conversation.
     places: HashMap<ItemId, usize>,
     rows: Vec<Row>,
-    changed: HashMap<TurnId, Vec<changed::Changed>>,
     /// What the user opened or closed by hand. It stays that way.
     toggled: HashMap<String, bool>,
     diffs: HashMap<ItemId, DiffState>,
@@ -45,6 +48,8 @@ pub struct Chat {
     /// The turn the user went back to. It and all after it are not shown.
     rewound: Option<TurnId>,
     finding: Option<find::Finding>,
+    /// The end of the conversation is out of sight.
+    far: bool,
 }
 
 impl Chat {
@@ -75,7 +80,8 @@ impl Chat {
         if !self.rows.iter().any(|it| it.holds(item))
             && let Some(turn) = self.item(item).map(|it| it.turn)
         {
-            self.toggled.insert(rows::worked(turn), true);
+            let folds = folds(self.items().iter().filter(|it| it.turn == turn));
+            self.toggled.extend(folds.map(|it| (it, true)).collect::<Vec<_>>());
             self.arrange();
         }
         // One of several steps is only seen once they are listed.
@@ -191,11 +197,9 @@ impl Chat {
             crucible_core::cut(left.insert(whole.clone()), turn);
         }
         let conversation = left.as_ref().unwrap_or(whole);
-        self.changed = changed::changed(conversation, &self.diffs);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
-        let opened = |turn| self.is_open(&rows::worked(turn), false);
-        let changed = |turn| self.changed.contains_key(&turn);
-        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened, changed);
+        let opened = |key: &str| self.is_open(key, false);
+        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened);
     }
 
     /// Hides everything from this turn on, or nothing.
@@ -225,6 +229,12 @@ impl Chat {
         turns.iter().filter(|it| !it.on_its_own).map(|it| it.id).collect()
     }
 
+    /// The turn after this one.
+    pub fn after(&self, turn: TurnId) -> Option<TurnId> {
+        let turns = &self.conversation.as_ref()?.1.turns;
+        turns.iter().skip_while(|it| it.id != turn).nth(1).map(|it| it.id)
+    }
+
     /// Whether the agent can go on from before this turn.
     pub fn can_go_on(&self, turn: TurnId) -> bool {
         self.conversation.as_ref().is_some_and(|it| crucible_core::can_go_on(&it.1.turns, turn))
@@ -236,6 +246,15 @@ impl Chat {
 
     fn item(&self, id: ItemId) -> Option<&Item> {
         self.places.get(&id).and_then(|place| self.items().get(*place))
+    }
+
+    /// The code blocks of an answer whose long lines are not wrapped.
+    fn unwrapped(&self, id: ItemId) -> Vec<usize> {
+        let of = prose::unwrapped_of(id);
+        let blocks = self.toggled.iter().filter(|it| *it.1);
+        let mut blocks: Vec<_> = blocks.filter_map(|it| it.0.strip_prefix(&of)?.parse().ok()).collect();
+        blocks.sort_unstable();
+        blocks
     }
 
     fn is_open(&self, key: &str, usually: bool) -> bool {
@@ -283,7 +302,7 @@ impl Chat {
     /// Shows everything there is, for stills.
     pub fn open_all(&mut self) {
         let Some((_, conversation)) = &self.conversation else { return };
-        let turns = conversation.turns.iter().map(|it| rows::worked(it.id));
+        let turns = folds(conversation.items.iter());
         let items = conversation.items.iter().flat_map(|it| [it.id.to_string(), format!("step-{}", it.id)]);
         self.toggled = turns.chain(items).map(|key| (key, true)).collect();
         self.arrange();
@@ -304,6 +323,14 @@ impl Chat {
     }
 }
 
+/// The keys of all lines that these items may be folded up behind.
+fn folds<'a>(items: impl Iterator<Item = &'a Item>) -> impl Iterator<Item = String> {
+    items.flat_map(|it| {
+        let after = matches!(it.kind, ItemKind::User { .. }).then(|| rows::worked(it.turn, Some(it.id)));
+        std::iter::once(rows::worked(it.turn, None)).chain(after)
+    })
+}
+
 /// How the interface's state leads to its [`Chat`].
 pub struct Access<S> {
     pub read: fn(&S) -> &Chat,
@@ -317,13 +344,13 @@ pub struct Access<S> {
     /// Whether the conversation can go back to before a turn, or go on from there in another thread.
     pub can_rewind: fn(&S, TurnId) -> bool,
     pub rewind: fn(&mut S, TurnId, &mut Tx),
+    /// Whether another thread can go on from after a turn.
+    pub can_fork: fn(&S, TurnId) -> bool,
     pub fork: fn(&mut S, TurnId),
+    /// Whether what was changed can be shown beside the conversation.
+    pub shows_changes: fn(&S) -> bool,
     /// Shows what a turn changed, or one file of it.
     pub show_changes: fn(&mut S, TurnId, Option<&str>, &mut Tx),
-    /// Whether the files from before a turn never expire.
-    pub is_kept: fn(&S, TurnId) -> bool,
-    /// Changes that.
-    pub keep: fn(&mut S, TurnId),
     /// The image in this file, as soon as it is loaded.
     pub picture: fn(&S, &str) -> Option<Image>,
     /// Shows it in full size.

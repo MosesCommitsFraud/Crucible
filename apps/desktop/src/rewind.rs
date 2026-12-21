@@ -74,6 +74,24 @@ impl App {
         self.fork_with(before, None);
     }
 
+    /// Whether another thread can go on from after this turn.
+    pub fn can_fork_after(&self, turn: TurnId) -> bool {
+        match self.chat.after(turn) {
+            Some(next) => self.can_rewind(next),
+            None => self.forks() && !self.chat.working(),
+        }
+    }
+
+    /// Another thread that goes on from the answer of this turn.
+    pub fn fork_after(&mut self, turn: TurnId) {
+        let before = self.chat.after(turn);
+        self.fork(before);
+        // Unlike before a message, nothing is to be written again.
+        if let Some(coming) = &mut self.coming {
+            coming.said = Default::default();
+        }
+    }
+
     /// The same with the files from back then, in a worktree of its own.
     pub fn fork_apart(&mut self, before: TurnId) {
         let id = ThreadId::new();

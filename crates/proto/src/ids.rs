@@ -17,6 +17,12 @@ macro_rules! ids {
             pub fn new() -> Self {
                 Self(Uuid::now_v7())
             }
+
+            /// When it was made, in milliseconds since 1970. Other ids than its own know nothing of that.
+            pub fn made(&self) -> Option<u64> {
+                let (seconds, nanos) = self.0.get_timestamp()?.to_unix();
+                Some(seconds * 1000 + u64::from(nanos) / 1_000_000)
+            }
         }
 
         impl fmt::Display for $name {

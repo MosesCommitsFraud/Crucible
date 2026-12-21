@@ -1,8 +1,10 @@
 //! What there is to know about the open thread: where it works, what it changed, what is still to do and who
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
-use crucible_chat::{Agent, Mark, Todo, duration};
-use crucible_kit::{KeepsFocus, Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
+use crucible_chat::{Agent, Mark, Todo};
+use crucible_kit::{
+    KeepsFocus, Look, Texts, change_bars, counts, duration, file_name, icon_button, meter, working,
+};
 use crucible_proto::{Background, Context, PullState, ThreadId, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -586,7 +588,7 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
         .gap(8.0)
         .child(task)
         .child(spacer())
-        .children(agent.time.as_deref().map(|it| muted(it).key("time")));
+        .children(agent.took.map(|it| muted(&duration(look.texts, it)).key("time")));
     let step = agent.step.filter(|_| agent.state == ToolState::Running);
     row()
         .key(agent.call.to_owned())
@@ -614,8 +616,8 @@ fn running(app: &App, look: &Look) -> Option<El> {
     let tasks = tasks.iter().enumerate().map(|(index, task)| {
         let own = app.servers.iter().zip(&owners).filter(|it| *it.1 == Some(index));
         let ports: Vec<u16> = own.flat_map(|it| it.0.ports.iter().copied()).filter(|_| !far).collect();
-        let time =
-            duration(app.now.saturating_sub(task.since)).filter(|_| ports.is_empty() && task.since > 0);
+        let time = (ports.is_empty() && task.since > 0)
+            .then(|| duration(look.texts, app.now.saturating_sub(task.since)));
         let id = task.id.clone();
         going_on(&task.id, &task.title, &ports, time, look, move |app| app.stop_background(id.clone()))
     });

@@ -1,10 +1,13 @@
+use crucible_kit::{ENGLISH, GERMAN};
 use crucible_proto::{
     Context, Conversation, Event, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass, ToolState,
     Turn, TurnId, TurnState, Usage,
 };
 
+use crate::filling::heading;
+use crate::opened::end_of;
 use crate::rows::{Row, fold, rows};
-use crate::view::{duration, end_of, heading};
+use crate::steps::summary;
 use crate::{Chat, Mark};
 
 struct Talk {
@@ -125,35 +128,61 @@ fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
     let shown = |talk: &Talk, opened: bool| {
         let items = &talk.conversation.items;
         let of = |id| items.iter().find(|it| it.id == id).map(|it| it.turn);
-        fold(talk.rows(), &talk.conversation.turns, of, |_| opened, |_| false)
+        fold(talk.rows(), &talk.conversation.turns, of, |_| opened)
     };
-    let folded = [Row::User(asked), Row::Worked(old), Row::User(steered), Row::Answer(answered)];
+    let later = Row::Worked(old, Some(steered));
+    let folded =
+        [Row::User(asked), Row::Worked(old, None), Row::User(steered), later.clone(), Row::Answer(answered)];
     assert_eq!(shown(&talk, false), folded);
-    // Without an answer, the way is all there is to see. And while it works, it is what matters.
-    for state in [TurnState::Failed, TurnState::Running] {
-        talk.conversation.turns[0].state = state;
-        assert_eq!(shown(&talk, false), talk.rows());
-    }
+    // While it works, the way is what matters.
+    talk.conversation.turns[0].state = TurnState::Running;
+    assert_eq!(shown(&talk, false), talk.rows());
+    // What went wrong is said as well.
+    talk.conversation.turns[0].state = TurnState::Failed;
+    assert_eq!(shown(&talk, false), [&folded[..], &[Row::Ended(old)]].concat());
+    // A stopped turn stays as it is until the next one. Then its line says that it was stopped.
+    talk.conversation.turns[0].state = TurnState::Stopped;
+    assert_eq!(shown(&talk, false), talk.rows());
+    let quick = talk.turn(TurnState::Finished);
+    assert_eq!(shown(&talk, false), folded);
     talk.conversation.turns[0].state = TurnState::Finished;
 
-    let quick = talk.turn(TurnState::Finished);
     let thanks = talk.add(user("thanks"));
     let welcome = talk.add(answer("gladly"));
-    talk.turn(TurnState::Running);
-    let next = talk.add(user("two"));
-    let rest = [Row::User(thanks), Row::Answer(welcome), Row::User(next)];
-    assert_eq!(shown(&talk, false)[..7], [&folded[..], &rest[..]].concat());
+    let rest = [Row::User(thanks), Row::Answer(welcome)];
+    assert_eq!(shown(&talk, false), [&folded[..], &rest].concat());
     let opened = [
         Row::User(asked),
-        Row::Worked(old),
+        Row::Worked(old, None),
         Row::Steps(vec![step]),
         Row::Answer(between),
         Row::User(steered),
+        later,
         Row::Steps(vec![change]),
         Row::Answer(answered),
     ];
-    assert_eq!(shown(&talk, true)[..7], opened);
-    assert!(!shown(&talk, true).contains(&Row::Worked(quick)), "there is nothing to open");
+    assert_eq!(shown(&talk, true)[..8], opened);
+    assert!(!shown(&talk, true).contains(&Row::Worked(quick, None)), "there is nothing to open");
+}
+
+#[test]
+fn what_was_done_is_summed_up_by_what_matters_most() {
+    let tools = [
+        tool("a.rs", ToolClass::Read, ToolState::Done),
+        tool("b.rs", ToolClass::Read, ToolState::Done),
+        tool("b.rs", ToolClass::Edit, ToolState::Done),
+        tool("b.rs", ToolClass::Edit, ToolState::Done),
+        tool("test", ToolClass::Command, ToolState::Done),
+        tool("mail", ToolClass::Other, ToolState::Done),
+    ];
+    let said = |tools: &[Tool], texts| summary(&tools.iter().collect::<Vec<_>>(), texts);
+    assert_eq!(said(&tools[..2], &ENGLISH), "Read 2 files");
+    assert_eq!(said(&tools[..3], &ENGLISH), "Read 2 files and changed 1 file");
+    assert_eq!(said(&tools, &ENGLISH), "Changed 1 file, ran 1 command, and performed 3 other actions");
+    assert_eq!(
+        said(&tools, &GERMAN),
+        "1 Datei geändert, 1 Befehl ausgeführt und 3 weitere Aktionen ausgeführt"
+    );
 }
 
 #[test]
@@ -164,7 +193,8 @@ fn a_subagent_keeps_its_steps_and_is_never_grouped() {
     let outside = talk.add(ItemKind::Tool(tool("x", ToolClass::Command, ToolState::Done)));
     let inside = Tool { parent: Some("task".into()), ..tool("y", ToolClass::Read, ToolState::Running) };
     let inside = talk.add(ItemKind::Tool(inside));
-    assert_eq!(talk.rows(), [Row::Task(task, vec![inside]), Row::Steps(vec![outside])]);
+    let turn = talk.conversation.turns[0].id;
+    assert_eq!(talk.rows(), [Row::Since(turn), Row::Task(task, vec![inside]), Row::Steps(vec![outside])]);
 }
 
 #[test]
@@ -174,7 +204,8 @@ fn a_silent_turn_shows_that_it_works_and_a_failed_one_that_it_failed() {
     let first = talk.add(user("one"));
     let working = talk.turn(TurnState::Running);
     let second = talk.add(user("two"));
-    assert_eq!(talk.rows(), [Row::User(first), Row::Ended(failed), Row::User(second), Row::Working(working)]);
+    let before = [Row::User(first), Row::Ended(failed), Row::User(second), Row::Since(working)];
+    assert_eq!(talk.rows(), [&before[..], &[Row::Working(working)]].concat());
 
     let text = talk.add(answer("now it streams"));
     assert_eq!(talk.rows().last(), Some(&Row::Answer(text)));
@@ -192,9 +223,9 @@ fn a_row_keeps_its_key_while_it_grows() {
     let mut talk = Talk::new();
     talk.turn(TurnState::Running);
     talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done)));
-    let before = talk.rows()[0].key();
+    let before = talk.rows()[1].key();
     talk.add(ItemKind::Tool(tool("b", ToolClass::Read, ToolState::Running)));
-    assert_eq!(talk.rows()[0].key(), before);
+    assert_eq!(talk.rows()[1].key(), before);
 }
 
 #[test]
@@ -237,17 +268,6 @@ fn headings_paths_and_long_output_are_cut_correctly() {
     assert_eq!(heading("#!/bin/sh\n#hash"), None);
     assert_eq!(end_of("ää\nbc", 5), "bc");
     assert_eq!(end_of("abc", 5), "abc");
-}
-
-#[test]
-fn times_are_short_to_read() {
-    let of = |seconds: u64| duration(seconds * 1000);
-    assert_eq!(duration(999), None);
-    assert_eq!(of(1).unwrap(), "1 s");
-    assert_eq!(of(60).unwrap(), "1 min");
-    assert_eq!(of(125).unwrap(), "2 min 5 s");
-    assert_eq!(of(3600).unwrap(), "1 h");
-    assert_eq!(of(3720).unwrap(), "1 h 2 min");
 }
 
 #[test]
@@ -315,36 +335,4 @@ fn an_answer_is_found_only_by_what_it_shows() {
     assert_eq!(found(&mut chat, "example.org"), [false, false]);
     assert_eq!(found(&mut chat, "**bold"), [false, false]);
     assert_eq!(found(&mut chat, "bold words"), [false, true]);
-}
-
-#[test]
-fn a_turn_that_is_over_ends_with_what_it_changed() {
-    let mut talk = Talk::new();
-    let turn = talk.turn(TurnState::Running);
-    let edit = |title: &str, patch: &str, state| {
-        ItemKind::Tool(Tool {
-            title: title.into(),
-            diff: Some(patch.into()),
-            ..tool(title, ToolClass::Edit, state)
-        })
-    };
-    let small = "--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n";
-    let new = "--- /dev/null\n+++ b/b.rs\n@@ -0,0 +1,4 @@\n+1\n+2\n+3\n+4\n";
-    talk.add(edit("a.rs", small, ToolState::Done));
-    talk.add(edit("b.rs", new, ToolState::Done));
-    talk.add(edit("a.rs", small, ToolState::Done));
-    talk.add(edit("c.rs", small, ToolState::Failed));
-    talk.add(answer("done"));
-    let mut chat = Chat::default();
-    chat.show(talk.thread, talk.conversation.clone());
-    // While it works there is more to come.
-    assert!(!chat.rows.contains(&Row::Changed(turn)));
-
-    talk.conversation.turns[0].state = TurnState::Finished;
-    chat.show(talk.thread, talk.conversation.clone());
-    assert_eq!(chat.rows.last(), Some(&Row::Changed(turn)));
-    let files: Vec<_> =
-        chat.changed[&turn].iter().map(|it| (it.path.as_str(), it.added, it.removed)).collect();
-    // The same file twice is one, and a refused edit changed nothing. With the same size, the first comes first.
-    assert_eq!(files, [("a.rs", 2, 2), ("b.rs", 4, 0)]);
 }

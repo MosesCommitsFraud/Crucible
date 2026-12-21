@@ -101,7 +101,7 @@ pub mod font {
     pub const TINY_MEDIUM: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
     /// What a dialog is about.
     pub const DIALOG: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
-    pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(23.0);
+    pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
     /// What a group of settings is about.
     pub const SECTION: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
@@ -419,15 +419,51 @@ impl Theme {
 
     /// How an agent's answer looks.
     pub fn markdown(&self) -> MarkdownStyle {
-        MarkdownStyle::from_kit(&self.kit)
-            .text(self.text)
-            .muted(self.muted)
+        let t = &self.t;
+        let heading = |size: f32| TextStyle::new(size, 600.0).lh(size * 1.3);
+        let code = TextStyle { size: 13.0, ..self.code_font }.lh(17.875);
+        // Between two blocks, and from the edge of a code block to its words.
+        const APART: f32 = 10.4;
+        const CODE_PAD: [f32; 2] = [14.4, 12.8];
+        let faint = t.border.alpha(t.border.a * 0.6);
+        let style = [(1, 20.0), (2, 18.0), (3, 16.0), (4, 14.0), (5, 14.0), (6, 14.0)]
+            .into_iter()
+            .fold(MarkdownStyle::from_kit(&self.kit), |style, (level, size)| {
+                style.heading_font(level, heading(size)).heading_margin(level, 20.0, 8.0)
+            });
+        style
+            .text(t.prose)
+            .heading_color(self.text)
+            .strong_weight(700.0)
+            .paragraph_margin(APART, APART)
+            .list_margin(APART, APART)
+            .quote_margin(APART, APART)
+            .code_margin(APART, APART)
+            .table_margin(APART, APART)
+            .list(20.0, 4.0)
+            .link(t.info_foreground)
+            .inline_code_font(0.85, 400.0)
+            .inline_code_text(self.text)
+            .quote(t.prose.alpha(t.prose.a * 0.35), 2.0, 12.8, t.prose)
+            .code_block_padding(CODE_PAD[0], CODE_PAD[1])
+            .code_block_radius(8.0)
+            .table(faint, Color::TRANSPARENT)
+            .table_outline(None)
+            .table_rules(faint)
+            .table_header_rule(faint)
+            .table_header_text(t.prose)
+            .table_header_weight(600.0)
+            .table_font(TextStyle::new(14.0, 400.0).lh(22.75))
+            .table_cell_padding(12.0, 7.2)
+            .table_header_pad(12.0, 8.8)
+            .table_flush_left(true)
+            .table_full_width(true)
+            .muted(t.prose)
             .body_font(font::CHAT)
-            .code_block_font(self.code_font)
-            .code_block(self.code, self.line)
-            .inline_code_bg(self.raised)
+            .code_block_font(code)
+            .code_block(t.muted, t.border)
+            .inline_code_bg(self.text.alpha(0.1))
             .rule(self.line)
-            .quote_rule(self.line)
             .code_block_text(self.text)
             .syntax_theme(self.syntax)
             .diff(self.added, self.removed)

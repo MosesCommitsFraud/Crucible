@@ -3,7 +3,6 @@
 use crucible_proto::{Context, Item, ItemKind, Time, Tool, ToolClass, ToolState};
 
 use crate::Chat;
-use crate::view::duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -26,7 +25,8 @@ pub struct Agent<'a> {
     pub state: ToolState,
     /// The last thing it did.
     pub step: Option<&'a str>,
-    pub time: Option<String>,
+    /// How long it has worked, or did.
+    pub took: Option<Time>,
 }
 
 impl Chat {
@@ -84,14 +84,14 @@ impl Chat {
                 task: if tool.title.is_empty() { &tool.name } else { &tool.title },
                 state: tool.state,
                 step: step(tool),
-                time: item.started.and_then(|it| duration(item.ended.unwrap_or(now).saturating_sub(it))),
+                took: item.started.map(|it| item.ended.unwrap_or(now).saturating_sub(it)),
             })
             .collect()
     }
 }
 
 /// `- [x] text`, as every adapter writes it.
-fn todo(line: &str) -> Option<Todo<'_>> {
+pub(crate) fn todo(line: &str) -> Option<Todo<'_>> {
     let (mark, text) = line.strip_prefix("- [")?.split_once("] ")?;
     let mark = match mark {
         "x" => Mark::Done,

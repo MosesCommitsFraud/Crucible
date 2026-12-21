@@ -223,6 +223,8 @@ pub struct App {
     loading: Option<Loading>,
     /// What was typed but not sent, for each thread and for the new one.
     drafts: HashMap<Option<ThreadId>, TextEdit>,
+    /// An earlier message shown in the field: in which thread, how far back and as it was put there.
+    pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
@@ -277,6 +279,7 @@ pub struct App {
     pub listed: Listed,
     pub pulls: Pulls,
     pub history: crate::history::History,
+    pub stand: crate::stand::Stand,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -372,6 +375,7 @@ impl App {
             open: None,
             loading: None,
             drafts: HashMap::new(),
+            recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,
@@ -404,6 +408,7 @@ impl App {
             listed: Listed::default(),
             pulls: Pulls::default(),
             history: crate::history::History::default(),
+            stand: crate::stand::Stand::default(),
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -637,6 +642,11 @@ impl App {
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::History(project, found) => self.history_known(project, found),
             News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
+            News::Names(project, found) => self.names_known(project, found),
+            News::FilesAt(project, at, found) => self.stand_known(project, &at, found),
+            News::FileAt(project, commit, path, found) => {
+                self.stand_file_known(project, &commit, &path, found)
+            }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
@@ -1128,6 +1138,7 @@ impl App {
     pub fn look_at_project(&mut self) {
         self.look_at_skills();
         self.look_at_pulls();
+        self.look_at_names();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),

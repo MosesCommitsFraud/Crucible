@@ -1092,6 +1092,63 @@ async fn work_is_committed_at_rest_and_pushed() {
 }
 
 #[tokio::test]
+async fn the_files_of_a_tag_are_read_without_checking_it_out() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("notes.md"), "old\n").unwrap();
+    std::fs::write(root.join("dot.png"), [0x89, b'P', b'N', b'G', 0, 1]).unwrap();
+    git(&root, &["add", "--all"]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    git(&root, &["tag", "v1"]);
+    std::fs::write(root.join("notes.md"), "new\n").unwrap();
+    git(&root, &["commit", "--quiet", "--all", "--message", "second"]);
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let command =
+        Command::AddProject { id: project, name: "p".into(), root: root.to_string_lossy().into_owned() };
+    soon(app.client.run(command)).await.unwrap();
+
+    let names = match soon(app.client.call(Call::Names { project })).await.unwrap() {
+        Reply::Names { names } => names,
+        other => panic!("{other:?}"),
+    };
+    assert!(names.contains(&Named { name: "v1".into(), kind: NameKind::Tag }), "{names:?}");
+    let at =
+        async |at: &str| match soon(app.client.call(Call::FilesAt { project, at: at.into() })).await.unwrap()
+        {
+            Reply::FilesAt { commit, files } => (commit, files.paths),
+            other => panic!("{other:?}"),
+        };
+    let (commit, paths) = at("v1").await;
+    assert_eq!(paths, ["dot.png", "notes.md"]);
+    assert_eq!(at("--help").await, (None, Vec::new()));
+    let file = async |commit: &str, path: &str| match soon(app.client.call(Call::FileAt {
+        project,
+        commit: commit.into(),
+        path: path.into(),
+    }))
+    .await
+    .unwrap()
+    {
+        Reply::FileAt { content, data } => (content, data),
+        other => panic!("{other:?}"),
+    };
+    let commit = commit.unwrap();
+    let (content, _) = file(&commit, "notes.md").await;
+    assert_eq!(content, Some(Content::Text { text: "old\n".into(), version: commit.clone() }));
+    let (content, data) = file(&commit, "dot.png").await;
+    assert!(matches!(content, Some(Content::Binary { bytes: 6, .. })), "{content:?}");
+    assert_eq!(data.map(|it| it.0.len()), Some(6));
+    // Only by what the commit is: a name may have moved since the files were listed.
+    assert_eq!(file("v1", "notes.md").await, (None, None));
+    assert_eq!(file(&commit, "nowhere").await, (None, None));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

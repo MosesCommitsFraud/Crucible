@@ -588,6 +588,38 @@ fn an_mcp_server_is_switched_off_for_an_account() {
 }
 
 #[test]
+fn earlier_messages_come_back_with_the_arrows() {
+    let mut window = Window::new(|app| *app = scene("older"));
+    window.settle();
+    let mine: Vec<String> = window
+        .rt
+        .state
+        .chat
+        .items()
+        .iter()
+        .rev()
+        .filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(mine.len() >= 2, "{mine:?}");
+    let press = |window: &mut Window, key: Key| {
+        window.rt.update(|app, _| {
+            app.recall_key(&KeyEvent { key, mods: Mods::default() });
+        });
+        window.rt.state.draft().text.clone()
+    };
+    assert_eq!(press(&mut window, Key::Up), mine[0]);
+    assert_eq!(press(&mut window, Key::Up), mine[1]);
+    assert_eq!(press(&mut window, Key::Down), mine[0]);
+    assert_eq!(press(&mut window, Key::Down), "");
+    // What is typed stays, and the arrows move in it as always.
+    window.rt.update(|app, _| *app.draft_mut() = rune::TextEdit::new("Neu"));
+    assert_eq!(press(&mut window, Key::Up), "Neu");
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
@@ -4064,6 +4096,43 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
     });
+}
+
+#[test]
+fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(root.join("notes.md"), "# Old notes\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+        git(root, &["tag", "v1"]);
+        std::fs::write(root.join("notes.md"), "# New notes\n").unwrap();
+        git(root, &["commit", "--quiet", "--all", "--message", "second"]);
+        let mut window = Window::in_project(profile, root);
+        window.click("/names-tab");
+        window.until(|app| app.stand.names.is_some());
+        window.settle();
+        window.click("/Tag-v1");
+        window.until(|app| app.stand.commit.is_some());
+        window.settle();
+        window.click("/notes.md");
+        window.until(|app| app.stand.files.opened().is_some() && window_text_known(app));
+        window.settle();
+        assert!(window.shows("# Old notes") && !window.shows("New notes"));
+        // As it reads, and only to be read.
+        window.click("/file-bar/rendered");
+        window.settle();
+        assert!(window.shows("Old notes") && !window.shows("# Old notes"));
+        window.click("/stand-page/head/back");
+        window.settle();
+        assert!(window.shows("v1") && window.rt.state.stand.viewing.is_none());
+    });
+}
+
+fn window_text_known(app: &App) -> bool {
+    app.stand.files.opened_text().is_some()
 }
 
 #[test]

@@ -8,8 +8,8 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    Merging, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span,
-    Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill,
+    Span, Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +113,21 @@ pub enum Call {
     PullDetail {
         project: ProjectId,
         number: u64,
+    },
+    /// The branches and tags of the project.
+    Names {
+        project: ProjectId,
+    },
+    /// The files of the project as a branch, tag or commit has them, read without checking anything out.
+    FilesAt {
+        project: ProjectId,
+        at: String,
+    },
+    /// What one of [`Call::FilesAt`] holds, in the commit that it named.
+    FileAt {
+        project: ProjectId,
+        commit: String,
+        path: String,
     },
     /// What a pull request changes. Answered with [`Reply::Changes`].
     PullDiff {
@@ -459,6 +474,22 @@ pub enum Reply {
         #[serde(default)]
         pulls: Vec<Pull>,
     },
+    Names {
+        #[serde(default)]
+        names: Vec<Named>,
+    },
+    /// `commit` is what was asked for, `None` if it does not name one.
+    FilesAt {
+        commit: Option<String>,
+        #[serde(default)]
+        files: Files,
+    },
+    /// `None` if the commit has no such file. A file that is no text comes with its bytes, unless it is large.
+    FileAt {
+        content: Option<Content>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<Blob>,
+    },
     History {
         #[serde(default)]
         commits: Vec<Logged>,
@@ -700,6 +731,9 @@ mod tests {
             Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::Names { project: ProjectId::new() },
+            Call::FilesAt { project: ProjectId::new(), at: "v1".into() },
+            Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new() },

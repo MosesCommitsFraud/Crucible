@@ -340,6 +340,26 @@ async fn read(
                 ));
                 continue;
             }
+            Call::Names { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.names(project).await }));
+                continue;
+            }
+            Call::FilesAt { project, at } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.files_at(project, at).await },
+                ));
+                continue;
+            }
+            Call::FileAt { project, commit, path } => {
+                let engine = engine.clone();
+                let look = async move { engine.file_at(project, commit, path).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::PullDetail { project, number } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_detail(project, number).await };

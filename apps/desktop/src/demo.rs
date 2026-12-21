@@ -1472,14 +1472,18 @@ fn history(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
     app.list_on_page(Listed::History);
+    // The newest merges a branch that began before the second.
+    const PARENTS: [&[usize]; 5] = [&[1, 2], &[3], &[3], &[4], &[]];
     let commits = HISTORY
         .iter()
-        .map(|(id, title, author, minutes, refs)| Logged {
+        .zip(PARENTS)
+        .map(|((id, title, author, minutes, refs), parents)| Logged {
             id: (*id).into(),
             title: (*title).into(),
             author: (*author).into(),
             at: NOW - minutes * MINUTE,
             refs: refs.iter().map(|it| (*it).to_owned()).collect(),
+            parents: parents.iter().map(|it| HISTORY[*it].0.to_owned()).collect(),
         })
         .collect();
     app.history_known(project, None, Ok(commits));

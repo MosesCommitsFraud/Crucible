@@ -604,6 +604,7 @@ impl Engine {
                 author: it.author,
                 at: it.at * 1000,
                 refs: it.refs,
+                parents: it.parents,
             })
             .collect();
         Ok(Reply::History { commits })

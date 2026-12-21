@@ -6,7 +6,7 @@ use anyhow::Result;
 
 use crate::{done, run};
 
-const FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%at%x1f%D%x1e";
+const FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%at%x1f%D%x1f%P%x1e";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logged {
@@ -17,6 +17,8 @@ pub struct Logged {
     pub at: u64,
     /// The branches and tags that point at it, as Git names them.
     pub refs: Vec<String>,
+    /// The commits it follows on, the first one first. A merge has more than one.
+    pub parents: Vec<String>,
 }
 
 /// At most `most` commits of what is checked out, the newest first, or of those that changed one file, under
@@ -40,7 +42,7 @@ pub async fn history(folder: &Path, most: usize, file: Option<&str>) -> Result<V
 }
 
 fn logged(entry: &str) -> Option<Logged> {
-    let mut fields = entry.trim_start().splitn(5, '\x1f');
+    let mut fields = entry.trim_start().splitn(6, '\x1f');
     let (id, title, author) = (fields.next()?, fields.next()?, fields.next()?);
     let at = fields.next()?.trim().parse().ok()?;
     let refs = fields
@@ -51,5 +53,6 @@ fn logged(entry: &str) -> Option<Logged> {
         .filter(|it| !it.is_empty() && *it != "HEAD")
         .map(str::to_owned)
         .collect();
-    Some(Logged { id: id.to_owned(), title: title.to_owned(), author: author.to_owned(), at, refs })
+    let parents = fields.next().unwrap_or_default().split_whitespace().map(str::to_owned).collect();
+    Some(Logged { id: id.to_owned(), title: title.to_owned(), author: author.to_owned(), at, refs, parents })
 }

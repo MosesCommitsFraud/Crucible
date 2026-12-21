@@ -7,6 +7,7 @@ use rune::{Cursor, El, Key, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, el
 use rune_kit::{Placement, Popover, TextInput};
 
 use crate::app::{App, Setup};
+use crate::composer::control;
 use crate::emblem::agent;
 use crate::limits::used;
 use crate::shortcuts::caps;
@@ -365,6 +366,16 @@ pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
     }
 }
 
+/// The name of a model without that of its family, which the sign of the agent beside it says.
+fn short_name(name: &str) -> &str {
+    let families = ["Claude ", "GPT-", "GPT ", "Gemini "];
+    let short = families.iter().find_map(|it| name.strip_prefix(it)).map(str::trim);
+    // Only a number is left of some, which names nothing.
+    let names =
+        |it: &&str| it.split([' ', '-']).any(|it| !it.starts_with(|first: char| first.is_ascii_digit()));
+    short.filter(names).unwrap_or(name)
+}
+
 /// The button that opens the window, saying which model is chosen and how hard it thinks. Without room for the
 /// word, the effort is a sign.
 pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
@@ -381,30 +392,25 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
     let effort = efforts.get(level).filter(|it| it.is_some()).map(|it| effort_name(it.as_deref(), texts));
     let said = effort.as_ref().map(|it| {
         if worded {
-            text(it.clone()).key("effort").font(font::UI).color(theme.muted)
+            // A word space after the name, less than the gap between the parts of a button.
+            text(it.clone()).key("effort").font(font::UI_MEDIUM).color(theme.t.muted_foreground).ml(-2.0)
         } else {
             strength(level, efforts.len().saturating_sub(1), look).key("effort-sign")
         }
     });
     let label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();
     let provider = app.account().map(|it| it.provider.as_str()).unwrap_or_default();
-    let trigger = row()
-        .h(size::ROW)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .min_w(0.0)
-        .shrink()
-        .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
+    let trigger = control(look)
         .label(format!("{}: {}{label}", texts.model, model.name))
         .expanded(open)
-        .focusable(true)
         .child(agent(provider, look, 16.0))
         .child(
-            text(model.name.clone()).key("model").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),
+            text(short_name(&model.name).to_owned())
+                .key("model")
+                .font(font::UI_MEDIUM)
+                .color(theme.t.foreground.alpha(0.8))
+                .truncate()
+                .shrink(),
         )
         .children(said)
         .children(others.map(|it| text(it).key("others").font(font::UI).color(theme.muted)))

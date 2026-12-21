@@ -30,6 +30,8 @@ pub struct Tokens {
     pub prose: Color,
     /// A file or a folder that is named in a text.
     pub mention: Color,
+    /// Around the field where messages are written.
+    pub composer_edge: Color,
     pub border: Color,
     pub input: Color,
     pub ring: Color,
@@ -102,6 +104,7 @@ impl Tokens {
             accent: if dark { white.alpha(0.04) } else { p.card.under(ink, 0.032).color() },
             prose: text.alpha(0.9),
             mention: signal(0x0d9ab4, 0x006d80),
+            composer_edge: if dark { white.alpha(0.05) } else { BLACK.color().alpha(0.08) },
             message: p.card.under(ink, if dark { 0.1176 } else { 0.0675 }).color(),
             border: line,
             input: if dark { white.alpha(0.11) } else { p.line.under(BLACK, 0.07).color() },

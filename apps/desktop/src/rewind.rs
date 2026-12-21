@@ -2,10 +2,11 @@
 
 use crucible_kit::{Look, word};
 use crucible_proto::{Attachment, Command, ThreadId, TurnId};
-use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, Tx, icon, row, spacer, text};
+use crucible_theme::icons;
+use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
+use crate::banner::{note, plain};
 use crate::branch;
 
 /// The message that is written again once the daemon has gone back or made the other thread.
@@ -130,26 +131,13 @@ impl App {
 
 /// Says above the composer what was taken back, and how it comes back.
 pub fn bar(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
+    let texts = look.texts;
     let turn = app.rewound()?;
     let count = app.chat.asked().iter().skip_while(|it| **it != turn).count().max(1);
     let files = app
         .can_restore()
         .then(|| word(look, texts.files_too).key("files").on_press(move |app: &mut App| app.go_back(turn)));
-    let said = text((texts.taken_back)(count)).font(font::UI).color(theme.muted).truncate().shrink();
-    Some(
-        row()
-            .key("rewound")
-            .w_full()
-            .h(size::ROW + 8.0)
-            .pl(14.0)
-            .pr(8.0)
-            .gap(8.0)
-            .center_y()
-            .child(icon(&icons::ARROW_BACK_UP, size::ICON).color(theme.muted).a11y_hidden())
-            .child(said)
-            .child(spacer())
-            .children(files)
-            .child(word(look, texts.bring_back_messages).key("bring-back").on_press(App::bring_back)),
-    )
+    let back = word(look, texts.bring_back_messages).key("bring-back").on_press(App::bring_back);
+    let acts = files.into_iter().chain([back]).collect();
+    Some(note(look, plain(look, &icons::ARROW_BACK_UP), (texts.taken_back)(count), acts).key("rewound"))
 }

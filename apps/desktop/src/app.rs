@@ -293,7 +293,10 @@ pub struct App {
     pub usual: BTreeMap<ProjectId, (String, String)>,
     /// When the limits were asked about last.
     pub limits_asked: Option<Time>,
-    pub modes: MenuState,
+    /// What the agent may do, while that is chosen: the mode that is explained.
+    pub modes: Option<Mode>,
+    /// Shows all messages that wait, instead of the first few.
+    pub all_waiting: bool,
     pub places: ComboboxState,
     /// What the page of a project lists.
     pub listed: Listed,
@@ -367,6 +370,8 @@ pub struct App {
     /// The page of the settings that is open.
     pub page: Option<Page>,
     pub problem: Option<Failure>,
+    /// The failed turn whose error was put away.
+    pub seen_failed: Option<TurnId>,
     /// Whether the user works in this window.
     pub focused: bool,
     pub teller: Option<Teller>,
@@ -456,7 +461,8 @@ impl App {
             usual: BTreeMap::new(),
             limits_asked: None,
             starred: BTreeSet::new(),
-            modes: MenuState::new(),
+            modes: None,
+            all_waiting: false,
             places: ComboboxState::default(),
             listed: Listed::default(),
             pulls: Pulls::default(),
@@ -511,6 +517,7 @@ impl App {
             page: None,
             drawn: Cell::new(1.0),
             problem: None,
+            seen_failed: None,
             focused: true,
             teller: None,
         }
@@ -1395,7 +1402,22 @@ impl App {
         })
     }
 
+    /// Whether the agent takes messages while it works.
+    pub fn steers(&self) -> bool {
+        self.account().is_some_and(|it| it.capabilities.steer)
+    }
+
+    /// How a message gets to the agent: into the running turn where it takes that, unless it is sent the `other` way.
+    pub fn delivery(&self, other: bool) -> Delivery {
+        let steers = self.open.is_some() && self.chat.working() && self.steers();
+        if steers && !other { Delivery::Steer } else { Delivery::Queue }
+    }
+
     pub fn send(&mut self) {
+        self.send_as(self.delivery(false));
+    }
+
+    pub fn send_as(&mut self, delivery: Delivery) {
         if !self.can_send() {
             return;
         }
@@ -1431,7 +1453,7 @@ impl App {
             let (text, attachments) = (text.clone(), attachments.clone());
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
-        self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
+        self.run(Command::Send { thread, text, attachments, delivery });
         self.take_draft(Some(thread));
         self.save();
         if self.open.is_none() {
@@ -1513,7 +1535,7 @@ impl App {
             return self.save();
         }
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
-        let steer = self.account().is_some_and(|it| it.capabilities.steer);
+        let steer = self.steers();
         // An agent that takes nothing while it works does not hear reasons either, so it is told afterwards.
         let told = steer && attachments.is_empty();
         let reason = if told { words.clone() } else { String::new() };

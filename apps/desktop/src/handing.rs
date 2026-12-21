@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use crucible_kit::{Look, button, chips, word, working};
 use crucible_proto::{Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
-use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, col, icon, row, spacer, text};
+use crucible_theme::{font, icons};
+use rune::{El, TextEdit, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea};
 
 use crate::app::App;
+use crate::banner::{note, plain};
 use crate::others::{Reach, Thing};
 use crate::reason::said;
 
@@ -271,7 +272,7 @@ pub fn here() -> String {
 
 /// What the composer shows in place of the field while a thread is away or on its way.
 pub fn bar(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
+    let texts = look.texts;
     let thread = app.thread()?;
     let busy = app.handing.as_ref().is_some_and(|it| it.thread == thread.id);
     let find = |id: HandoverId, came: bool| {
@@ -320,20 +321,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         }
         _ => return None,
     };
-    Some(
-        row()
-            .key("handed")
-            .w_full()
-            .h(size::ROW + 8.0)
-            .pl(14.0)
-            .pr(8.0)
-            .gap(8.0)
-            .center_y()
-            .child(icon(&icons::SERVER, size::ICON).color(theme.muted).a11y_hidden())
-            .child(text(said).key("said").font(font::UI).color(theme.muted).truncate().shrink())
-            .child(spacer())
-            .children(acts),
-    )
+    Some(note(look, plain(look, &icons::SERVER), said, acts).key("handed"))
 }
 
 pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {

@@ -1431,7 +1431,7 @@ fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
     window.frame();
     let field = focused(&window);
     assert!(field.contains("/composer/"), "{field}");
-    window.click("/write/actions/attach");
+    window.click("/actions/attach");
     window.frame();
     assert_eq!(focused(&window), field);
     // The keyboard still reaches the button.
@@ -1490,7 +1490,7 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
 fn a_low_window_keeps_what_a_popup_holds_inside_it() {
     let cases: [(&str, &str, &[&str]); 6] = [
         ("picker", "picker-content", &["/model-list", "/search"]),
-        ("modes", "modes-menu", &[]),
+        ("modes", "modes-content", &["/all", "/detail"]),
         ("info-menu", "info-menu-content", &["/info"]),
         ("palette", "palette-dialog", &["/entries"]),
         // The fields scroll, and what saves them stays in sight.
@@ -2657,12 +2657,12 @@ fn a_waiting_message_can_be_changed_and_removed() {
         window.send("say later");
         window.until(|app| queue(app) == 1);
         assert!(window.shows("say later"));
-        window.click("/bubble/actions/edit");
+        window.click("/actions/edit");
         window.until(|app| queue(app) == 0);
         assert_eq!(window.rt.state.draft().text, "say later");
         window.click("/controls/send");
         window.until(|app| queue(app) == 1);
-        window.click("/bubble/actions/remove");
+        window.click("/actions/remove");
         window.until(|app| queue(app) == 0);
         assert_eq!(window.rt.state.draft().text, "");
         window.click("/stop");
@@ -3288,8 +3288,10 @@ fn a_narrow_chat_drops_words_before_buttons() {
         assert!(x + send <= width, "{width}: sending has its place");
         let model = window.rect("model", |it| it.path.ends_with("/picker-trigger"));
         assert!(model[0] + model[2] <= x, "{width}: nothing overlaps");
+        let mut new = Window::sized((width, 700.0), |app| *app = scene("new"));
+        new.frame();
         let [from, to] =
-            ["/around/where", "/around/how"].map(|end| window.rect(end, |it| it.path.ends_with(end)));
+            ["/around/where", "/around/how"].map(|end| new.rect(end, |it| it.path.ends_with(end)));
         assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
@@ -4337,16 +4339,13 @@ fn files_and_images_go_along_with_a_message() {
         assert_eq!(image(&window.rt.state), 1);
         assert!(window.shows("n.md") && window.shows("b.PNG"));
 
-        // Once it is loaded, it is as wide as it should be.
+        // Looked at in full size it has the shape of the image.
         let shown = window.rt.state.attached().iter().position(|it| it.image).unwrap();
-        window.wait("the image's shape", |window| {
-            let shown = format!("/attached/{shown}/shown");
-            let [_, _, width, height] = window.rect(&shown, |it| it.path.ends_with(&shown));
-            width == 2.0 * height
-        });
         window.click(&format!("/attached/{shown}/shown"));
-        window.settle();
-        assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/image")));
+        window.wait("the image's shape", |window| {
+            let image = window.rt.elements().into_iter().find(|it| it.path.ends_with("/image"));
+            image.is_some_and(|it| it.rect[2] == 2.0 * it.rect[3])
+        });
         window.press(Key::Escape);
         assert!(window.rt.state.enlarged.is_none());
         window.settle();
@@ -5541,11 +5540,11 @@ fn a_slash_offers_commands() {
     window.press(Key::Text("permi".into()));
     assert_eq!(lines(&window), 1);
     window.press(Key::Tab);
-    assert!(window.rt.state.modes.is_open());
+    assert!(window.rt.state.modes.is_some());
     assert_eq!(written(&window), "");
     window.press(Key::Escape);
     window.settle();
-    assert!(!window.rt.state.modes.is_open());
+    assert!(!window.rt.state.modes.is_some());
 
     window.click("/line/text/input");
     window.press(Key::Text("/".into()));
@@ -6353,12 +6352,18 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let mut window = Window::new(|app| *app = scene("pull-request"));
     window.frame();
     let pull =
-        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/around/how/pull"));
-    let label = pull(&window).and_then(|it| it.label).expect("the pull request is below the composer");
+        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/git/pull-line"));
+    let label = pull(&window).and_then(|it| it.label).expect("the pull request is among the infos");
     let said =
         format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
-    assert!(label.ends_with(&said), "{label}");
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/around/how/pull/checks")));
+    assert!(label.contains(&said), "{label}");
+    assert!(
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| it.path.contains("/git/pull-line/") && it.path.ends_with("/checks"))
+    );
     // What is said about another thread, and what was said once another one is open, is not shown.
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();

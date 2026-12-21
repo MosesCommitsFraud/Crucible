@@ -4,11 +4,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crucible_kit::{Look, button, file, icon_button, picture, working};
+use crucible_kit::{Button, Look, Size, button, file, file_sign, icon_button, picture, working};
 use crucible_proto::{Attachment, Failure, Reason, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageCache, Tx, Waker, col, row, spacer, text,
+    ClipboardContent, Color, Cursor, El, FileDialogOptions, Image, ImageCache, SurfaceFit, Tx, Waker, col,
+    icon, row, spacer, text,
 };
 use rune_kit::Dialog;
 
@@ -18,8 +19,6 @@ use crate::others::Thing;
 use crate::picker::current;
 use crate::reason::own;
 
-/// How high an image is where the message is written.
-const SMALL: f32 = 56.0;
 /// The longest side that is kept in memory, in points and for sharp screens.
 const KEPT: (f32, f32) = (340.0, 2.0);
 
@@ -255,38 +254,70 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
         .build(&look.theme.kit, layer);
 }
 
+/// How large an image is beside what is written.
+const TILE: f32 = 64.0;
+
+fn tile(app: &App, look: &Look, it: &Attachment) -> El {
+    let face = row()
+        .size(TILE, TILE)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .clip_rounded(size::CONTROL_RADIUS)
+        .fill(look.theme.t.background)
+        .border(1.0, look.theme.t.border)
+        .role("img")
+        .label(it.name.clone())
+        .help(it.name.clone());
+    match app.pictures.get(&it.path).as_ref().filter(|it| it.error().is_none()) {
+        Some(image) => face.pixels_fit(image.pixels(), SurfaceFit::Fill),
+        None => {
+            face.child(icon(&icons::IMAGE, size::ICON).color(look.theme.t.muted_foreground).a11y_hidden())
+        }
+    }
+}
+
 /// What the message being written has, each with a button to take it away.
 pub fn attached(app: &App, look: &Look) -> Option<El> {
     let files = app.attached();
     if files.is_empty() && !app.attaching() {
         return None;
     }
-    let entries = files.iter().enumerate().map(|(index, it)| {
+    let away = |it: &Attachment| {
         let path = it.path.clone();
         let label = format!("{}: {}", look.texts.remove, it.name);
-        let remove = icon_button(look, &icons::X, &label)
-            .key("remove")
-            .size(size::TARGET, size::TARGET)
-            .on_press(move |app: &mut App| app.detach(&path));
-        row()
-            .key(index.to_string())
-            .center_y()
-            .child(
-                if it.image { opened(shown(app, look, it, SMALL), it) } else { shown(app, look, it, SMALL) }
-                    .key("shown"),
-            )
-            .child(remove)
+        Button::sign(&icons::X, &label).size(Size::Xs).build(look, move |app: &mut App| app.detach(&path))
+    };
+    let entries = files.iter().enumerate().map(|(index, it)| {
+        let entry = row().key(index.to_string()).center_y();
+        if it.image && app.elsewhere().is_none() {
+            // The picture shows through around the button that takes it away.
+            let away = away(it).key("remove").fill(Color::BLACK.alpha(0.65)).absolute(TILE - 29.0, 5.0);
+            return entry.size(TILE, TILE).child(opened(tile(app, look, it), it).key("shown")).child(away);
+        }
+        let name = text(it.name.clone()).font(font::UI_MEDIUM).color(look.theme.t.foreground);
+        let shown = row().key("shown").gap(3.0).min_w(0.0).shrink().center_y().help(it.path.clone());
+        entry
+            .max_w(260.0)
+            .child(shown.child(file_sign(look, &it.name, 14.0)).child(name.truncate().shrink()))
+            .child(away(it).key("remove"))
     });
     let pending = app.attaching().then(|| {
-        row().key("pending").size(size::ROW, size::ROW).center().child(working(look, look.theme.muted))
+        row()
+            .key("pending")
+            .size(TILE, TILE)
+            .center()
+            .radius(size::CONTROL_RADIUS)
+            .border(1.0, look.theme.t.border)
+            .child(working(look, look.theme.t.muted_foreground))
     });
     Some(
         row()
             .key("attached")
             .w_full()
-            .px(4.0)
-            .pt(4.0)
+            .px(16.0)
+            .pt(16.0)
             .gap(8.0)
+            .center_y()
             .flex_wrap()
             .children(entries)
             .children(pending),
@@ -297,5 +328,5 @@ pub fn attached(app: &App, look: &Look) -> Option<El> {
 pub fn blind(app: &App, look: &Look) -> Option<El> {
     let model = current(app).filter(|it| it.blind && app.attached().iter().any(|it| it.image))?;
     let note = format!("{} {}", model.name, look.texts.is_blind);
-    Some(text(note).key("blind").font(font::SMALL).color(look.theme.attention).wrap().px(8.0))
+    Some(text(note).key("blind").font(font::SMALL).color(look.theme.attention).wrap().px(16.0).pt(8.0))
 }

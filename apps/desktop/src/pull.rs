@@ -147,30 +147,3 @@ pub fn line(app: &App, look: &Look) -> Option<El> {
             .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
     )
 }
-
-/// Its number and state, and how its checks went. It opens in the browser.
-pub fn chip(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let pull = app.shown_pull()?;
-    let (glyph, color, mark, label) = signs(pull, look);
-    let url = pull.url.clone();
-    Some(
-        row()
-            .key("pull")
-            .h(size::AROUND)
-            .px(8.0)
-            .gap(6.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover_fill(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("link")
-            .label(label)
-            .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
-            .focusable(true)
-            .child(icon(glyph, 14.0).color(color).a11y_hidden())
-            .child(text(format!("#{}", pull.number)).font(font::SMALL_MEDIUM).color(color).a11y_hidden())
-            .children(mark.map(|it| it.key("checks").a11y_hidden()))
-            .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
-    )
-}

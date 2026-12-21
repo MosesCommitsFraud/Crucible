@@ -80,6 +80,8 @@ pub mod size {
     pub const SMALL_ROW_RADIUS: f32 = 6.0;
     /// A step of the conversation that opens and closes.
     pub const STEP: f32 = 28.0;
+    /// The round button that sends a message.
+    pub const SEND: f32 = 32.0;
     /// The header of a block, such as a change to a file.
     pub const BLOCK_HEADER: f32 = 36.0;
     pub const CHAT: f32 = 736.0;
@@ -98,9 +100,9 @@ pub mod size {
     pub const DETAIL: f32 = 32.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 960.0;
-    /// On a narrower chat the word of the permission mode gives way,
-    pub const CHAT_TIGHT: f32 = 520.0;
-    /// and here that of the effort too.
+    /// What the page of a project keeps to its sides.
+    pub const PAGE_SIDE: f32 = 24.0;
+    /// On a narrower chat the words of the mode and of the effort give way.
     pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
     /// The least that anything to press measures, after WCAG 2.2 (2.5.8). A line of code is lower, and what stands

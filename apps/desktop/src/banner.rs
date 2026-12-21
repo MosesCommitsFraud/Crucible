@@ -1,0 +1,78 @@
+//! What is to know before the next message, on a card that reaches out from behind the field it is written in.
+
+use crucible_kit::Look;
+use crucible_theme::{font, icons, size};
+use rune::{Color, El, Icon, col, icon, row, text};
+
+use crate::app::App;
+use crate::{handing, rewind, used_up};
+
+/// How far the card stands in from the sides of the field.
+const INSET: f32 = 22.0;
+/// How much of it lies behind the field, whose upper corners are round.
+const BEHIND: f32 = size::MESSAGE_RADIUS + 1.0;
+
+/// The field with what stands above it. `asks` comes last, right at the field.
+pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
+    let t = &look.theme.t;
+    let notes = [used_up::bar(app, look), rewind::bar(app, look), handing::bar(app, look), asks];
+    let mut notes = notes.into_iter().flatten().peekable();
+    if notes.peek().is_none() {
+        return field;
+    }
+    let notes = notes.enumerate().map(|(at, it)| {
+        let edge = if at == 0 { 0.0 } else { 1.0 };
+        col()
+            .key(format!("note-{at}"))
+            .w_full()
+            .padding(4.0)
+            .border_sides([edge, 0.0, 0.0, 0.0], t.composer_edge)
+            .child(it)
+    });
+    let card = col()
+        .key("notes")
+        .w_full()
+        .pb(BEHIND)
+        .radius(size::MESSAGE_RADIUS)
+        .fill(t.background.mix(t.card, 0.8))
+        .border(1.0, t.composer_edge)
+        .children(notes);
+    let card = row().key("notes-place").w_full().px(INSET).mb(-BEHIND).child(card);
+    col().key("field-place").w_full().child(card).child(field)
+}
+
+/// One line on that card: a sign, what is said and what can be done about it.
+pub fn note(look: &Look, (glyph, ink): (&'static Icon, Color), said: String, acts: Vec<El>) -> El {
+    row()
+        .w_full()
+        .min_h(size::TARGET)
+        .py(1.0)
+        .gap(4.0)
+        .center_y()
+        .child(
+            row()
+                .key("sign")
+                .size(size::TARGET, size::TARGET)
+                .center()
+                .child(icon(glyph, 12.0).color(ink).a11y_hidden()),
+        )
+        .child(
+            text(said)
+                .key("said")
+                .font(font::SMALL_MEDIUM)
+                .color(look.theme.t.foreground)
+                .wrap()
+                .w(0.0)
+                .grow(1.0),
+        )
+        .children(acts)
+}
+
+/// What only informs.
+pub fn plain(look: &Look, glyph: &'static Icon) -> (&'static Icon, Color) {
+    (glyph, look.theme.t.muted_foreground)
+}
+
+pub fn warning(look: &Look) -> (&'static Icon, Color) {
+    (&icons::TRIANGLE_ALERT, look.theme.t.warning_foreground)
+}

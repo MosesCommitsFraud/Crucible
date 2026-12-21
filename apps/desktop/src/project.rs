@@ -65,7 +65,7 @@ pub fn page(app: &App, look: &Look, dock: El, low: bool, layer: &mut Vec<El>) ->
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(row().w_full().px(24.0).pt(above).pb(24.0).justify_center().child(body))
+        .child(row().w_full().px(size::PAGE_SIDE).pt(above).pb(24.0).justify_center().child(body))
 }
 
 fn missing<'a>(app: &'a App, look: &Look) -> Option<&'a str> {

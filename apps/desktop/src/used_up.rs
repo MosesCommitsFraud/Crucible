@@ -1,10 +1,10 @@
 //! When the agent at hand has used up its subscription for now, the others that can work are offered.
 
 use crucible_kit::{Look, word};
-use crucible_theme::{font, icons, size};
-use rune::{El, icon, row, spacer, text};
+use rune::El;
 
 use crate::app::App;
+use crate::banner::{note, warning};
 use crate::usage::from_now;
 
 /// How many other agents are offered at most.
@@ -38,7 +38,7 @@ impl App {
 
 /// Above the field of the message, while the agent at hand cannot work.
 pub fn bar(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
+    let texts = look.texts;
     let account = app.account()?;
     if !app.used_up(&account.id) {
         return None;
@@ -58,18 +58,5 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .key(format!("with-{}", it.id))
             .on_press(move |app: &mut App| app.continue_with(&id))
     });
-    Some(
-        row()
-            .key("used-up")
-            .w_full()
-            .min_h(size::ROW + 8.0)
-            .pl(14.0)
-            .pr(8.0)
-            .gap(8.0)
-            .center_y()
-            .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.attention).a11y_hidden())
-            .child(text(said).key("said").font(font::UI).color(theme.text).wrap().w(0.0).grow(1.0))
-            .child(spacer())
-            .children(offers),
-    )
+    Some(note(look, warning(look), said, offers.collect()).key("used-up").role("alert"))
 }

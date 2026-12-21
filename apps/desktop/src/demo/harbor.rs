@@ -172,6 +172,7 @@ fn told(projects: &[Project]) -> Vec<Told> {
             } else {
                 format!("/work/worktrees/{}/{}", project.name, branch.replace('/', "-"))
             },
+            effort: Some("medium".into()),
             mode: Mode::Full,
             created: NOW - ago,
             updated: NOW - ago,

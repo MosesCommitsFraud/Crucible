@@ -574,7 +574,7 @@ fn a_project_is_chosen_in_the_rail() {
 fn a_skill_is_switched_off_for_a_claude_account() {
     let texts = texts();
     // Tall enough that the skills are in sight.
-    let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     assert_eq!(window.rt.state.accounts[0].provider, "claude");
     let review = |window: &Window| {
@@ -593,7 +593,7 @@ fn a_skill_is_switched_off_for_a_claude_account() {
 #[test]
 fn an_mcp_server_that_wants_a_sign_in_offers_one() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     // Only linear waits for a sign-in.
     let buttons = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/sign-in")).count();
@@ -608,7 +608,7 @@ fn an_mcp_server_that_wants_a_sign_in_offers_one() {
 #[test]
 fn a_plugin_of_claude_code_is_switched_off_and_on() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     let helper = |window: &Window| {
         window
@@ -751,7 +751,7 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
 #[test]
 fn an_account_limits_how_many_of_its_subagents_work_at_once() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1100.0, 2100.0), |app| *app = scene("agents"));
     window.settle();
     let account = window.rt.state.accounts[0].id.clone();
     let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
@@ -767,6 +767,32 @@ fn an_account_limits_how_many_of_its_subagents_work_at_once() {
     window.press_at(x + w / 2.0, y + h / 2.0);
     window.settle();
     assert_eq!(limit(&window), Some(4));
+}
+
+#[test]
+fn a_model_is_put_into_a_class() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
+    window.settle();
+    let account = window.rt.state.accounts[0].clone();
+    let (first, second) = (account.models[0].id.clone(), account.models[1].id.clone());
+    let class_of = |window: &Window, model: &str| {
+        let classes = window.rt.state.agents.classes.as_ref().unwrap();
+        classes.iter().find(|it| it.account == account.id && it.model == model).map(|it| it.class)
+    };
+    assert_eq!(class_of(&window, &first), Some(crucible_proto::ModelClass::Strong));
+    let row = format!("/model-{}-{}/", account.id, second);
+    let [x, y, w, h] =
+        window.rect("a class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_cheap));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(class_of(&window, &second), Some(crucible_proto::ModelClass::Cheap));
+    let row = format!("/model-{}-{}/", account.id, first);
+    let [x, y, w, h] =
+        window.rect("no class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_none));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(class_of(&window, &first), None);
 }
 
 #[test]

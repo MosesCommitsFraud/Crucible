@@ -260,6 +260,12 @@ texts! {
     with_advisor: "Mit Advisor", "With an advisor";
     with_advisor_detail: "Der Agent darf an Wendepunkten einen zweiten Agenten um Rat fragen, der nur liest. Höchstens dreimal, bis du wieder schreibst.", "At turning points the agent may ask a second agent for advice, one that only reads. At most three times until you write again.";
     account_tasks: "Subagenten dieses Kontos", "Subagents of this account";
+    model_class: "Klasse", "Class";
+    class_none: "–", "–";
+    class_strong: "Stark", "Strong";
+    class_medium: "Mittel", "Medium";
+    class_cheap: "Günstig", "Cheap";
+    class_local: "Lokal", "Local";
     account_tasks_detail: "So viele Subagenten mit diesem Konto dürfen zugleich arbeiten. „Alle“ heißt so viele, wie der Rechner erlaubt.", "So many subagents with this account may work at once. “All” means as many as the computer allows.";
     as_many: "Alle", "All";
     tasks_at_once_detail: "So viele Subagenten dürfen auf diesem Rechner zugleich arbeiten, über alle Threads.", "So many subagents may work at once on this computer, over all threads.";

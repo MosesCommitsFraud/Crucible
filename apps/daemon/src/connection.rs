@@ -563,6 +563,10 @@ async fn read(
             }
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::AccountTasks => engine.account_tasks(None).await,
+            Call::ModelClasses => engine.model_classes(None).await,
+            Call::ModelClass { account, model, class } => {
+                engine.model_classes(Some((account, model, class))).await
+            }
             Call::Advised { thread, on } => engine.advised(thread, on).await,
             Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {

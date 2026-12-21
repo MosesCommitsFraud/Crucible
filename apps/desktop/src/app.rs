@@ -666,6 +666,7 @@ impl App {
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
+            News::ModelClasses(classes) => self.agents.classes = Some(classes),
             News::Tasks(tasks, advised) => {
                 self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
                 self.advised = Some(advised.into_iter().collect());

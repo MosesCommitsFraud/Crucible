@@ -3,6 +3,7 @@
 mod attachments;
 mod backups;
 mod broken;
+mod classes;
 mod clones;
 mod connection;
 mod elsewhere;

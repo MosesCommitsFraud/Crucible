@@ -644,6 +644,7 @@ impl App {
             News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
             News::Local(result) => self.machine.local = Some(result),
+            News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),

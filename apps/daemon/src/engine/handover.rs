@@ -147,6 +147,7 @@ impl Engine {
             origin: None,
             state: ThreadState::Active,
             pinned: false,
+            watching: None,
             snoozed_until: None,
             revived: None,
             settled: None,

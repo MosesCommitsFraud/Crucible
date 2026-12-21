@@ -33,6 +33,7 @@ mod tasks;
 mod terminals;
 mod tools;
 mod vm;
+mod watch;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};

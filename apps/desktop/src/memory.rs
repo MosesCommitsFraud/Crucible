@@ -54,8 +54,6 @@ pub struct Kept {
     pub starred: BTreeSet<(String, String)>,
     /// The agent and model new threads of a project start with: those chosen there last.
     pub usual: BTreeMap<ProjectId, (String, String)>,
-    /// Threads whose pull request is watched for their agent.
-    pub watched: BTreeMap<ThreadId, crate::watch::Watch>,
     /// The user's own.
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.

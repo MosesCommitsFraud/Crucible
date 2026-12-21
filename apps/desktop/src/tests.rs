@@ -2592,6 +2592,21 @@ fn the_palette_is_limited_by_its_tabs() {
 }
 
 #[test]
+fn a_low_window_keeps_room_for_the_lists_below_the_question() {
+    let top = |high: f32| {
+        let mut window = Window::sized((900.0, high), |app| *app = scene("issues"));
+        window.settle();
+        let question = window.rt.elements().iter().find(|it| it.path.ends_with("/question")).unwrap().target;
+        let list = window.rt.elements().iter().find(|it| it.path.ends_with("/issue-52")).unwrap().target;
+        (question[1], question[3], list[1])
+    };
+    let (high_top, high_height, high_list) = top(800.0);
+    let (low_top, low_height, low_list) = top(480.0);
+    assert!(low_top < high_top && low_height < high_height, "the head is smaller");
+    assert!(low_list < 480.0 && low_list < high_list, "the list moves up into sight");
+}
+
+#[test]
 fn branches_are_named_after_the_message() {
     let name = |message: &str| {
         let id = ThreadId::new();

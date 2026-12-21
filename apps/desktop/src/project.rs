@@ -17,6 +17,8 @@ use crate::sidebar::{describe, symbol};
 const FREE: &str = "free";
 /// Over the question, so that the field is where the eye rests.
 const ABOVE: f32 = 112.0;
+/// Below this height the window keeps room for the lists: the question gets smaller and the room above it goes.
+pub const LOW: f32 = 640.0;
 
 /// What is listed below the composer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,16 +33,16 @@ pub enum Listed {
     Issues,
 }
 
-/// `dock` is where the first message is written.
-pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
+/// `dock` is where the first message is written. A `low` window gets a compact head.
+pub fn page(app: &App, look: &Look, dock: El, low: bool, layer: &mut Vec<El>) -> El {
     let project = app.project().and_then(|it| app.state.projects.get(&it));
-    let question =
-        text(look.texts.question).key("question").font(font::QUESTION).color(look.theme.text).wrap();
+    let (size, below, above) = if low { (font::TITLE, 8.0, 16.0) } else { (font::QUESTION, 20.0, ABOVE) };
+    let question = text(look.texts.question).key("question").font(size).color(look.theme.text).wrap();
     let head = col()
         .key("head")
         .w_full()
         .gap(4.0)
-        .child(row().w_full().justify_center().pb(20.0).child(question))
+        .child(row().w_full().justify_center().pb(below).child(question))
         .children(
             others::missing(app, look.texts)
                 .or(missing(app, look).map(str::to_owned))
@@ -61,7 +63,7 @@ pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(row().w_full().px(24.0).pt(ABOVE).pb(24.0).justify_center().child(body))
+        .child(row().w_full().px(24.0).pt(above).pb(24.0).justify_center().child(body))
 }
 
 fn missing<'a>(app: &'a App, look: &Look) -> Option<&'a str> {

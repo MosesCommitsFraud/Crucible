@@ -44,6 +44,7 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
+    Tasks(Vec<crucible_proto::TaskLink>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -176,6 +177,7 @@ enum Wish {
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
+    Tasks,
     Local,
     Listening(ThreadId),
     KnownProjects,
@@ -509,6 +511,11 @@ impl Link {
 
     pub fn switch_skill(&self, account: String, name: String, on: bool) {
         self.wish(Wish::SwitchSkill(account, name, on));
+    }
+
+    /// Answered with [`News::Tasks`].
+    pub fn tasks(&self) {
+        self.wish(Wish::Tasks);
     }
 
     pub fn pause_agents(&self, paused: bool) {
@@ -1560,6 +1567,12 @@ async fn serve(
                             report(News::Problem(error.into()));
                         }
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
+                Some(Wish::Tasks) => {
+                    ask(&client, Call::Tasks, &report, |reply| match reply {
+                        Reply::Tasks { tasks } => Some(News::Tasks(tasks)),
+                        _ => None,
                     });
                 }
                 Some(Wish::PauseAgents(paused)) => {

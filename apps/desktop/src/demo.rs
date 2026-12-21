@@ -557,6 +557,20 @@ pub const SCENES: &[Scene] = &[
         app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
         app.pull = app.open.map(|it| (it, pull()));
     }),
+    ("info-tasks", |app| {
+        conversation(app, TurnState::Running);
+        let open = app.open.expect("a thread is open");
+        let project = app.state.threads[&open].project;
+        let mut others: Vec<_> =
+            app.state.threads.values().filter(|it| it.id != open && it.project == project).collect();
+        others.sort_by(|a, b| a.title.cmp(&b.title));
+        let others: Vec<_> = others.iter().take(3).map(|it| it.id).collect();
+        // One gave this thread its task, the other two got theirs from it.
+        app.tasks.insert(open, others[0]);
+        for child in &others[1..] {
+            app.tasks.insert(*child, open);
+        }
+    }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));

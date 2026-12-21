@@ -93,6 +93,13 @@ pub struct Skill {
     pub switched_off: bool,
 }
 
+/// A task that the agent of one thread gave to a subagent in another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLink {
+    pub child: ThreadId,
+    pub parent: ThreadId,
+}
+
 /// Local models on a computer, and the graphics cards they run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {

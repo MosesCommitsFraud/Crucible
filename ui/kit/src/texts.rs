@@ -396,6 +396,10 @@ texts! {
     you_said: "Du", "You";
     running: "Führt aus", "Running";
     task: "Subagent", "Subagent";
+    tasks: "Aufgaben", "Tasks";
+    task_from: "Aufgabe von {}", "Task from {}";
+    task_given: "Hat diese Aufgabe gegeben", "Gave this task";
+    open_task: "Thread der Aufgabe öffnen: {}", "Open the thread of the task: {}";
     todo: "Aufgabenliste", "To-do list";
     web: "Web", "Web";
     changing: "Ändert", "Editing";

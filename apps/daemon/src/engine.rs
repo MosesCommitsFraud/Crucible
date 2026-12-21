@@ -170,6 +170,9 @@ enum Message {
         paused: bool,
         reply: oneshot::Sender<Answered>,
     },
+    TaskLinks {
+        reply: oneshot::Sender<Answered>,
+    },
     Provider {
         thread: ThreadId,
         instance: u64,
@@ -1089,6 +1092,10 @@ impl Engine {
         self.ask(|reply| Message::Status { reply }).await
     }
 
+    pub async fn task_links(&self) -> Answered {
+        self.ask(|reply| Message::TaskLinks { reply }).await
+    }
+
     pub async fn pause_agents(&self, paused: bool) -> Answered {
         self.ask(|reply| Message::PauseAgents { paused, reply }).await
     }
@@ -1415,6 +1422,11 @@ impl Worker {
             }
             Message::StartTask { from, title, task, worktree, reply } => {
                 let _ = reply.send(self.start_task(from, &title, &task, worktree));
+            }
+            Message::TaskLinks { reply } => {
+                let tasks = self.tasks.links().into_iter();
+                let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
+                let _ = reply.send(Ok(Reply::Tasks { tasks }));
             }
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {

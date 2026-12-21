@@ -160,6 +160,8 @@ pub struct Sidebar {
 }
 
 pub struct App {
+    /// Which thread gave a task to which, by the subagent's thread.
+    pub tasks: std::collections::HashMap<ThreadId, ThreadId>,
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
@@ -342,6 +344,7 @@ impl App {
     pub fn new() -> Self {
         Self {
             now: clock(),
+            tasks: std::collections::HashMap::new(),
             clock,
             list: Sidebar::default(),
             link: None,
@@ -641,6 +644,7 @@ impl App {
             News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
             News::Local(result) => self.machine.local = Some(result),
+            News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
@@ -807,6 +811,12 @@ impl App {
     /// Something happened on one of the computers.
     pub fn happened(&mut self, seq: u64, event: Event) {
         self.tell(&event);
+        // A new thread may be a subagent's.
+        if matches!(&event, Event::Thread(it) if !self.state.threads.contains_key(&it.id))
+            && let Some(link) = &self.link
+        {
+            link.tasks();
+        }
         if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
             self.list.steps.insert(*thread, tool.title.clone());
         }
@@ -1086,6 +1096,9 @@ impl App {
         self.look_at_project();
         self.look_at_programs();
         self.look_at_pull();
+        if let Some(link) = &self.link {
+            link.tasks();
+        }
         self.read();
     }
 

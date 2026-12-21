@@ -578,15 +578,14 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
-        app.review.set_comments(vec![Comment {
-            path: "src/log/writer.rs".into(),
-            from: 17,
-            to: 17,
-            text:
-                "Bitte den Rückgabewert begründen. Andere Programme im Repository beenden sich noch anders."
-                    .into(),
-            ..Comment::default()
-        }]);
+        app.review.set_comments(vec![comment_on_writer(WRITER_LINE)]);
+    }),
+    ("comments-changed", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+        app.reviewing = true;
+        // Written before the agent turned the line into what it is now.
+        app.review.set_comments(vec![comment_on_writer("        writeln!(self.file, \"{text}\").unwrap();")]);
     }),
     ("changes-find", |app| {
         conversation(app, TurnState::Finished);
@@ -1395,6 +1394,22 @@ fn pushed(app: &mut App) {
 }
 
 pub const CHANGES: &str = include_str!("demo.patch");
+/// Line 17 of `src/log/writer.rs` in [`CHANGES`].
+pub const WRITER_LINE: &str =
+    "        let _ = writeln!(self.file, \"{text}\").and_then(|()| self.file.flush());";
+
+/// A comment on line 17 of `src/log/writer.rs`, as it read when the comment was written.
+fn comment_on_writer(code: &str) -> Comment {
+    Comment {
+        path: "src/log/writer.rs".into(),
+        from: 17,
+        to: 17,
+        code: code.into(),
+        text: "Bitte den Rückgabewert begründen. Andere Programme im Repository beenden sich noch anders."
+            .into(),
+        ..Comment::default()
+    }
+}
 const SCREEN: &str = include_str!("demo.screen");
 const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;

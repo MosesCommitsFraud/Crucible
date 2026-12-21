@@ -557,6 +557,8 @@ texts! {
     line: "Zeile", "line";
     lines: "Zeilen", "lines";
     before: "vorher", "before";
+    comment_changed: "Diese Zeilen haben sich seitdem geändert", "These lines have changed since";
+    changed_since: "seitdem geändert", "changed since";
     discard: "Verwerfen", "Discard";
 
     environment: "Umgebung", "Environment";

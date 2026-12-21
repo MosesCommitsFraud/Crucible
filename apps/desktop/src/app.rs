@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crucible_chat::Chat;
 use crucible_client::Update;
 use crucible_core::State;
-use crucible_diff::{Comment, Review, Source, message};
+use crucible_diff::{Comment, Review, Source};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
@@ -1251,7 +1251,7 @@ impl App {
         let Some(thread) = self.open.filter(|_| !comments.is_empty() && self.untrusted().is_none()) else {
             return;
         };
-        let text = message(&comments, texts);
+        let text = self.review.message(texts);
         self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Queue });
         self.review.set_comments(Vec::new());
         self.save();

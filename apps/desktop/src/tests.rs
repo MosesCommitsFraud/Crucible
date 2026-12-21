@@ -4997,6 +4997,18 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
 }
 
 #[test]
+fn a_comment_says_when_its_lines_have_changed_since() {
+    let texts = texts();
+    for (scene_name, changed) in [("comments", false), ("comments-changed", true)] {
+        let mut window = Window::new(|app| *app = scene(scene_name));
+        window.settle();
+        assert_eq!(window.shows(texts.comment_changed), changed, "{scene_name}");
+        let sent = window.rt.state.review.message(texts);
+        assert_eq!(sent.contains(texts.changed_since), changed, "{sent}");
+    }
+}
+
+#[test]
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).

@@ -248,6 +248,9 @@ texts! {
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
     file_history: "Verlauf der Datei", "History of the file";
+    who_wrote_what: "Wer schrieb was", "Who wrote what";
+    commits: "Commits", "Commits";
+    blame_cut: "Nur die ersten 5000 Zeilen", "Only the first 5,000 lines";
     undo_steps: "Rückgängig", "Undo";
     no_steps: "Noch nichts rückgängig zu machen", "Nothing to undo yet";
     undo_hint: "Macht den Schritt und alle neueren rückgängig. Nicht committete Änderungen bleiben.", "Undoes the step and all newer ones. Changes that are not committed stay.";
@@ -418,7 +421,6 @@ texts! {
     changes_all: "Alle Änderungen", "All changes";
     changes_turn: "Letzter Turn", "Last turn";
     changes_uncommitted: "Nicht committet", "Not committed";
-    commits: "Commits", "Commits";
     commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
     file_rendered: "Als Vorschau zeigen", "Show as preview";
     names: "Branches & Tags", "Branches & tags";

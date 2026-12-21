@@ -457,6 +457,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::Blame { project, file } => {
+                let engine = engine.clone();
+                let look = async move { engine.blame(project, &file).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Steps { project } => {
                 let engine = engine.clone();
                 let look = async move { engine.steps(project).await };

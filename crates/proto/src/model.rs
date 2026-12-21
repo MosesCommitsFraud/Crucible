@@ -1302,6 +1302,19 @@ pub struct Logged {
     pub parents: Vec<String>,
 }
 
+/// Lines in a row of a file that one commit last changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blamed {
+    pub commit: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    pub at: Time,
+    /// The number of its first line, from 1.
+    pub first: usize,
+    pub lines: Vec<String>,
+}
+
 /// A step of a project's branch that can be undone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {

@@ -532,6 +532,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::MergeOnPage { project, number, head, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.merge_on_page(project, number, head, act).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::Discuss { project, discussion, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.discuss(project, discussion, act).await };

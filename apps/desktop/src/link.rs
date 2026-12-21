@@ -12,8 +12,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
+    KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
+    Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
     TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
@@ -117,6 +117,8 @@ pub enum News {
     Discussed(ProjectId, u64, String, Result<(), Failure>),
     PullOptions(ProjectId, Result<PullOptions, Failure>),
     PullEdited(ProjectId, u64, Result<(), Failure>),
+    /// The pull request and what was done about its merge.
+    MergedOnPage(ProjectId, u64, MergeAct, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
@@ -278,6 +280,8 @@ enum Wish {
     Discuss(ProjectId, u64, String, Discussing),
     PullOptions(ProjectId),
     EditPull(ProjectId, u64, PullEdit),
+    /// The pull request, its last commit and what is done about its merge.
+    MergeOnPage(ProjectId, u64, String, MergeAct),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -395,7 +399,8 @@ impl Wish {
             | Self::ReviewPull(it, ..)
             | Self::Discuss(it, ..)
             | Self::PullOptions(it)
-            | Self::EditPull(it, ..) => Some(Thing::Project(*it)),
+            | Self::EditPull(it, ..)
+            | Self::MergeOnPage(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -787,6 +792,11 @@ impl Link {
     /// Answered with [`News::PullEdited`].
     pub fn edit_pull(&self, project: ProjectId, number: u64, edit: PullEdit) {
         self.wish(Wish::EditPull(project, number, edit));
+    }
+
+    /// Answered with [`News::MergedOnPage`].
+    pub fn merge_on_page(&self, project: ProjectId, number: u64, head: String, act: MergeAct) {
+        self.wish(Wish::MergeOnPage(project, number, head, act));
     }
 
     /// Answered with [`News::Discussed`].
@@ -1297,6 +1307,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullEdited(project, number, done));
+                    });
+                }
+                Some(Wish::MergeOnPage(project, number, head, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::MergeOnPage { project, number, head, act }).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::MergedOnPage(project, number, act, done));
                     });
                 }
                 Some(Wish::Discuss(project, number, discussion, act)) => {

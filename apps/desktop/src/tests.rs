@@ -6939,6 +6939,64 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
 }
 
 #[test]
+fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("pull-page"));
+    window.settle();
+    assert!(window.shows(texts.merge_clean) && window.shows(texts.delete_branch_after));
+    // A merge is not taken back, so the first click only asks.
+    window.click("/rows/merge-actions/merge");
+    window.settle();
+    assert!(window.rt.state.pulls.confirming);
+    assert!(window.shows(&texts.merge_into.replacen("{}", "#42", 1).replacen("{}", "main", 1)));
+    window.click("/rows/merge-actions/cancel");
+    window.settle();
+    assert!(!window.rt.state.pulls.confirming);
+    // Its branch is kept if the user says so.
+    window.click_text(texts.delete_branch_after);
+    window.settle();
+    assert!(window.rt.state.pulls.keep_branch);
+    // What comes back from the daemon: a failure is said, a merge leaves the page as merged.
+    let project = window.rt.state.pulls_project().unwrap();
+    let act = MergeAct::Merge { how: Merging::Squash, delete: false };
+    window.rt.update(|app, _| app.pulls.merging = Some(act));
+    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    assert!(window.rt.state.pulls.merging.is_none());
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/merge/rows/failed")));
+    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.pull_merged) && !window.shows(texts.merge_clean));
+    // Blocked, it can only be merged by itself, and behind, its branch can be updated.
+    window.rt.update(|app, _| {
+        if let Some(Ok(known)) = &mut app.pulls.known {
+            known.iter_mut().for_each(|it| it.state = PullState::Open);
+        }
+        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+            && let Some(merge) = &mut detail.merge
+        {
+            (merge.state, merge.can_update) = (MergeState::Behind, true);
+        }
+    });
+    window.settle();
+    assert!(
+        window.shows(texts.update_branch)
+            && window.shows(texts.merge_auto)
+            && !window.shows(texts.merge_clean)
+    );
+    window.rt.update(|app, _| {
+        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+            && let Some(merge) = &mut detail.merge
+        {
+            (merge.state, merge.auto) = (MergeState::Blocked, Some(Merging::Rebase));
+        }
+    });
+    window.settle();
+    assert!(window.shows(&texts.merge_auto_on.replacen("{}", texts.merge_rebase, 1)));
+    assert!(window.shows(texts.merge_auto_off) && !window.shows(texts.update_branch));
+}
+
+#[test]
 fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     let texts = texts();
     let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-guarded"));

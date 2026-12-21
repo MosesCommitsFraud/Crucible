@@ -691,6 +691,18 @@ pub enum Refusal {
     NoFolder,
     #[error("it was stopped")]
     Stopped,
+    #[error("the server has newer commits on this branch")]
+    Behind,
+    #[error("the branch is protected on the server")]
+    Protected,
+    #[error("a commit holds a file that is too large for the server")]
+    LargeFile,
+    #[error("a commit shows an email address that is private on GitHub")]
+    PrivateEmail,
+    #[error("this account may not push to this repository")]
+    NoPermission,
+    #[error("Git could not sign in to the server")]
+    NoSignIn,
 }
 
 /// One path from the top of the repository, whatever characters it has.

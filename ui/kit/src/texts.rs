@@ -239,6 +239,12 @@ texts! {
     because_merging: "Schließe zuerst den Merge in diesem Ordner ab oder brich ihn ab.", "Finish or abort the merge in this folder first.";
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
+    because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";
+    because_protected: "Dieser Branch ist auf dem Server geschützt. Leg einen eigenen Branch an und öffne dafür einen Pull Request.", "This branch is protected on the server. Create a branch of your own and open a pull request for it.";
+    because_large_file: "Ein Commit enthält eine Datei über 100 MB, die GitHub nicht annimmt. Nimm sie aus dem Commit oder nutze Git LFS.", "A commit holds a file over 100 MB, which GitHub refuses. Take it out of the commit or use Git LFS.";
+    because_private_email: "Ein Commit trägt eine E-Mail-Adresse, die auf GitHub privat ist. Stell in Git die noreply-Adresse aus deinen GitHub-Einstellungen ein und committe neu.", "A commit carries an email address that is private on GitHub. Set the noreply address from your GitHub settings in Git and commit again.";
+    because_no_permission: "Dein Konto darf in dieses Repository nicht pushen. Push in einen eigenen Fork oder bitte um Schreibrechte.", "Your account may not push to this repository. Push to a fork of your own or ask for write access.";
+    because_no_sign_in: "Git konnte sich beim Server nicht anmelden. Prüf die Anmeldung von Git, etwa mit `gh auth setup-git` oder deinem SSH-Schlüssel.", "Git could not sign in to the server. Check how Git signs in, for example with `gh auth setup-git` or your SSH key.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
     because_stopped: "Abgebrochen.", "It was stopped.";

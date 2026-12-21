@@ -580,14 +580,13 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     .map(|(tab, name, key, count)| {
         let shown = app.pulls.tab == tab;
         let color = if shown { theme.text } else { theme.muted };
-        row()
+        let face = row()
             .key(format!("{key}-tab"))
             .h(size::ROW)
             .px(10.0)
             .gap(6.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .hover_fill(theme.raised)
             .cursor(Cursor::Pointer)
             .role("tab")
             .label(name.to_owned())
@@ -595,7 +594,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             .focusable(true)
             .child(text(name.to_owned()).font(font::UI_MEDIUM).color(color))
             .children(count.map(|it| text(it).key("count").font(font::SMALL).color(theme.muted)))
-            .on_press(move |app: &mut App| app.show_pull_tab(tab))
+            .on_press(move |app: &mut App| app.show_pull_tab(tab));
+        if shown { crucible_kit::raised(look, face) } else { face.hover_fill(theme.raised) }
     });
     let tabs = row().key("tabs").w_full().gap(2.0).role("tablist").children(tabs);
     let head = col()

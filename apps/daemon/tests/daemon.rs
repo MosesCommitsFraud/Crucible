@@ -1617,6 +1617,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "task_status",
             "task_cancel",
             "task_report",
+            "advisor_ask",
             "agent_read"
         ]
     );
@@ -1774,6 +1775,48 @@ async fn a_subagent_works_in_a_worktree_of_its_own() {
     let tree = tree.expect("the subagent's thread");
     assert!(tree.starts_with(profile.worktrees()));
     assert!(git(&tree, &["branch", "--show-current"]).starts_with("task/look-it-up-"));
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_asks_an_advisor_that_only_reads() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let ask = |question: &str| Call::UseTool {
+        token: token.clone(),
+        name: "advisor_ask".into(),
+        arguments: serde_json::json!({ "question": question }),
+    };
+    // The scripted agent says each line back, so the last line of its answer is the question.
+    let Reply::Used { text, failed: false } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.ends_with("Question: which way?"), "{text}");
+    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    let advisor = tasks.iter().find(|it| it.parent == app.thread).expect("the advisor").child;
+    let mode = app
+        .until(|update| match update {
+            Update::Event { event: Event::Thread(thread), .. } if thread.id == advisor => Some(thread.mode),
+            _ => None,
+        })
+        .await;
+    assert_eq!(mode, Mode::ReadOnly);
+    // The same advisor answers twice more, then the agent decides itself.
+    for _ in 0..2 {
+        let Reply::Used { failed: false, .. } = soon(app.client.call(ask("and now?"))).await.unwrap() else {
+            panic!()
+        };
+    }
+    let Reply::Used { text, failed: true } = soon(app.client.call(ask("once more?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.contains("decide yourself"), "{text}");
+    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    assert_eq!(tasks.len(), 1);
     daemon.stop().await;
 }
 

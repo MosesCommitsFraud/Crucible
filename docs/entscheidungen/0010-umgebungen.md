@@ -81,6 +81,8 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Starten, Herunterfahren, Neustart und Snapshot anlegen gehen sofort. Hart ausschalten, Zurücksetzen und einen Snapshot löschen erst nach einer Rückfrage, die sagt, was verloren geht.
 - Snapshots heißen `crucible-1`, `crucible-2` und so weiter, die vorhandenen anderen Namen bleiben.
 - Namen, die `virsh` für eine Option halten könnte, nimmt der Daemon nicht an.
+- Den Bildschirm reicht der Daemon des Rechners Byte für Byte durch seine Verbindung zum Fenster, auf einem eigenen Kanal wie ein Terminal. So geht er durch dieselbe SSH-Verbindung, und kein Port muss offen sein. Das Fenster spricht VNC selbst: ohne Passwort, mit rohen und kopierten Rechtecken und einer Größe, die sich ändern darf.
+- Der Bildschirm wird zuerst nur gezeigt. Zeiger und Tasten gehen erst an die VM, wenn der Nutzer „Steuerung übernehmen“ drückt, und das Bild hat dann einen farbigen Rand.
 
 ## Offen
 
@@ -89,4 +91,4 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 
 - Pakete, die den Daemon für Linux mitbringen.
 - Vorschlag des passenden Projekts am Ziel nach der Adresse des Repositorys, statt nur bei einem einzigen Projekt.
-- Bildschirm einer VM über VNC durch SSH und „Steuerung übernehmen“. Befehle in der VM, Gast-Daemon für „Arbeiten auf“, Rechte für Agenten (#28).
+- VNC mit Passwort und sparsamere Kodierungen als rohe Pixel. Befehle in der VM, Gast-Daemon für „Arbeiten auf“, Rechte für Agenten (#28).

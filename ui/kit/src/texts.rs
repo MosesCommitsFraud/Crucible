@@ -260,6 +260,7 @@ texts! {
     tools_machine: "Rechner", "Computer";
     tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
     tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
+    tools_vms_detail: "Die virtuellen Maschinen dieses Rechners lesen.", "Read the virtual machines of this computer.";
     agents_talk_detail: "Agenten schreiben sich über Crucible und geben einander Aufgaben.", "Agents write to each other through Crucible and give each other tasks.";
     agents_paused_detail: "Angehalten. Was sie sich schreiben, wartet, bis du sie weitermachen lässt.", "Paused. What they write waits until you let them go on.";
     local_models: "Lokale Modelle", "Local models";

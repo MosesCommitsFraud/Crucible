@@ -1611,6 +1611,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "list_threads",
             "machine_status",
             "local_models",
+            "list_vms",
             "agent_send",
             "list_accounts",
             "task_start",

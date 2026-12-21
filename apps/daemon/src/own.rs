@@ -34,9 +34,10 @@ pub struct TaskWish {
 
 pub const MACHINE: &str = "machine_status";
 pub const MODELS: &str = "local_models";
+pub const VMS: &str = "list_vms";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 4] = ["threads", "agents", "machine", "models"];
+pub const GROUPS: [&str; 5] = ["threads", "agents", "machine", "models", "vms"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -44,6 +45,7 @@ pub fn group(tool: &str) -> &'static str {
         RENAME | ABOUT | SIBLINGS => "threads",
         MACHINE => "machine",
         MODELS => "models",
+        VMS => "vms",
         _ => "agents",
     }
 }
@@ -86,7 +88,15 @@ pub fn tools() -> Vec<OwnTool> {
         OwnTool {
             name: MODELS.into(),
             description: "List the graphics cards of this computer with their memory and who uses them, and \
-                          the local models of Ollama and whether llama-server is installed."
+                          the local models of Ollama and llama-server, and what llama-server runs and \
+                          on which port."
+                .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: VMS.into(),
+            description: "List the virtual machines of this computer that libvirt knows, with their state, \
+                          processors, memory, addresses and snapshots. Reads only."
                 .into(),
             schema: none,
         },
@@ -405,12 +415,70 @@ pub fn local(found: &crucible_proto::Local) -> String {
         Some(version) => format!("llama-server {version} is installed."),
         None => "llama-server is not installed.".into(),
     });
+    if let Some(running) = &found.llama_running {
+        let start = &running.start;
+        said.push(match &running.ended {
+            None => format!(
+                "llama-server runs {} on http://127.0.0.1:{} with {} tokens of context.",
+                start.model, start.port, start.context
+            ),
+            Some(how) => format!("llama-server ran {} and {how}.", start.model),
+        });
+    }
     said.join("\n")
+}
+
+/// The virtual machines, for an agent.
+pub fn vms(found: &crucible_proto::Vms) -> String {
+    let vms = match &found.libvirt {
+        None => return "libvirt is not installed.".into(),
+        Some(Err(error)) => return format!("libvirt could not list its machines: {error}"),
+        Some(Ok(vms)) if vms.is_empty() => return "libvirt knows no virtual machine here.".into(),
+        Some(Ok(vms)) => vms,
+    };
+    vms.iter()
+        .map(|it| {
+            let state = match it.state {
+                crucible_proto::VmState::Running => "running",
+                crucible_proto::VmState::Paused => "paused",
+                crucible_proto::VmState::Off => "off",
+                crucible_proto::VmState::Other => "changing",
+            };
+            let mut line =
+                format!("- {}: {state}, {} processors, {} MiB", it.name, it.cpus, it.memory / (1024 * 1024));
+            if !it.addresses.is_empty() {
+                line.push_str(&format!(", at {}", it.addresses.join(", ")));
+            }
+            if !it.snapshots.is_empty() {
+                line.push_str(&format!(", snapshots {}", it.snapshots.join(", ")));
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_machines_are_told_in_a_line_each() {
+        let vm = crucible_proto::Vm {
+            name: "builder".into(),
+            state: crucible_proto::VmState::Running,
+            cpus: 4,
+            memory: 8 * 1024 * 1024 * 1024,
+            snapshots: vec!["clean".into()],
+            addresses: vec!["192.168.122.5".into()],
+        };
+        let found = crucible_proto::Vms { libvirt: Some(Ok(vec![vm])) };
+        assert_eq!(
+            vms(&found),
+            "- builder: running, 4 processors, 8192 MiB, at 192.168.122.5, snapshots clean"
+        );
+        assert_eq!(vms(&crucible_proto::Vms { libvirt: None }), "libvirt is not installed.");
+    }
 
     #[test]
     fn only_usable_accounts_are_listed() {

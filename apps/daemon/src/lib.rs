@@ -20,6 +20,7 @@ mod setup;
 mod storage;
 mod terminals;
 mod tools;
+mod watch;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};

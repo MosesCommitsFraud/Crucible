@@ -48,6 +48,8 @@ const ROUND: Duration = Duration::from_secs(60);
 const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the forge is asked about the pull request of one resting thread. Each time asks a server.
 const PULLS: Duration = Duration::from_secs(30 * 60);
+/// How often the forge is asked about a watched pull request. Each time asks a server.
+const WATCHED: Duration = Duration::from_secs(3 * 60);
 /// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
 const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
@@ -188,6 +190,11 @@ enum Message {
     PullEnded {
         thread: ThreadId,
         ended: Option<Time>,
+    },
+    /// A watched pull request has news for the thread's agent.
+    Watched {
+        thread: ThreadId,
+        found: crate::watch::Found,
     },
     /// Time to look for sessions nobody needs at the moment.
     Round,
@@ -792,6 +799,8 @@ struct Worker {
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
     pulls: HashMap<ThreadId, Instant>,
+    /// When the forge was last asked about a watched pull request.
+    watched: HashMap<ThreadId, Instant>,
     /// What the build folders took last.
     measured: Measured,
     /// A turn ended after that was measured.
@@ -868,6 +877,7 @@ pub fn start(
         servers: HashMap::new(),
         tidied: None,
         pulls: HashMap::new(),
+        watched: HashMap::new(),
         measured: Measured::default(),
         worked: false,
     };
@@ -1056,10 +1066,12 @@ impl Worker {
                 }
             }
             Message::PullEnded { thread, ended } => self.settle_merged(thread, ended),
+            Message::Watched { thread, found } => self.tell_watched(thread, found),
             Message::Round => {
                 self.rest();
                 self.settle();
                 self.watch_pulls();
+                self.look_at_watched();
                 self.tidy();
                 self.measure();
             }
@@ -1548,6 +1560,56 @@ impl Worker {
                 }
             }
         });
+    }
+
+    /// Asks the forge, now and then, about the pull requests that are watched for their agents.
+    fn look_at_watched(&mut self) {
+        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= WATCHED);
+        let watched = self.state.threads.values().filter(|it| it.state == ThreadState::Active);
+        let asked: Vec<_> = watched
+            .filter_map(|it| Some((it.id, PathBuf::from(&it.workdir), it.watching.clone()?)))
+            .filter(|it| due(self.watched.get(&it.0)))
+            .collect();
+        let known: std::collections::HashSet<_> = asked.iter().map(|it| it.0).collect();
+        self.watched.retain(|it, _| known.contains(it));
+        if asked.is_empty() {
+            return;
+        }
+        for (thread, ..) in &asked {
+            self.watched.insert(*thread, Instant::now());
+        }
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            for (thread, folder, watching) in asked {
+                if !folder.exists() {
+                    continue;
+                }
+                if let Some(found) = crate::watch::look(&folder, &watching).await {
+                    let _ = inbox.send(Message::Watched { thread, found }).await;
+                }
+            }
+        });
+    }
+
+    /// Notes what is told first, so that it is told once even if sending fails.
+    fn tell_watched(&mut self, thread: ThreadId, found: crate::watch::Found) {
+        let told = Command::Told { thread, told: found.told, since: found.since };
+        if let Err(failure) = self.step(None, Input::Command(told)) {
+            // It is watched no more, or gone.
+            log::info!("thread {thread}: {failure}");
+            return;
+        }
+        for text in found.said {
+            let send = Command::Send {
+                thread,
+                text,
+                attachments: Vec::new(),
+                delivery: crucible_proto::Delivery::Queue,
+            };
+            if let Err(failure) = self.step(None, Input::Command(send)) {
+                log::warn!("thread {thread}: could not tell its agent about its pull request: {failure}");
+            }
+        }
     }
 
     /// Settles a thread whose pull request ended, unless the user brought it back after that, or it works again.

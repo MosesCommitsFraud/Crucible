@@ -800,9 +800,6 @@ texts! {
     fix_with_agent: "An einen Agenten geben", "Give to an agent";
     fix_with_agent_why: "Schreibt den Fehler mit Log in einen neuen Thread. Du schickst ihn selbst ab.", "Writes the failure with its log into a new thread. You send it yourself.";
     watch_pull: "Rückmeldungen von GitHub an den Agenten", "Pass GitHub feedback to the agent";
-    watch_conflicts: "Der Pull Request #{} hat Konflikte mit {}. Bring den Branch auf den neuesten Stand und löse sie.", "Pull request #{} conflicts with {}. Bring the branch up to date and resolve them.";
-    watch_remarks: "Neue Kommentare zum Pull Request #{}. Geh sie durch und ändere, was nötig ist:", "New comments on pull request #{}. Go through them and change what is needed:";
-    watch_changes_wanted: "Möchte Änderungen, bevor gemergt wird.", "Wants changes before it is merged.";
     fix_check: "Der Check „{}“ des Pull Requests #{} schlägt fehl. Finde im Log die Ursache und behebe sie.", "The check “{}” of pull request #{} fails. Find the cause in the log and fix it.";
     because_no_log: "Nur Checks von GitHub Actions haben hier ein Log.", "Only checks of GitHub Actions have a log here.";
     about_crucible: "Über Crucible", "About Crucible";

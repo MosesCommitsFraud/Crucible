@@ -170,6 +170,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         origin: None,
         state: ThreadState::Settled,
         pinned: false,
+        watching: None,
         snoozed_until: None,
         revived: None,
         settled: Some(1),

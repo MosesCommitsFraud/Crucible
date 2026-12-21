@@ -5279,10 +5279,13 @@ fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
     assert!(!window.rt.state.watches(thread));
     window.click_text(texts().watch_pull);
     window.settle();
-    assert!(window.rt.state.watches(thread) && window.rt.state.list.menu.is_none());
-    // It goes off the same way.
-    window.rt.update(|app, _| app.toggle_watch(thread));
-    assert!(!window.rt.state.watches(thread));
+    assert!(window.rt.state.list.menu.is_none());
+    // The daemon watches it and says so in the thread, for every window.
+    window.rt.update(|app, _| {
+        let watching = Some(crucible_proto::Watching::default());
+        app.state.threads.get_mut(&thread).unwrap().watching = watching;
+    });
+    assert!(window.rt.state.watches(thread));
 }
 
 #[test]

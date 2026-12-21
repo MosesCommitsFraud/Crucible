@@ -12,7 +12,52 @@ use crate::{output, root};
 /// The smallest window, so that what gets tight shows.
 const SIZE: &str = "720x480";
 
-pub fn run(filter: Option<&str>) -> Result<()> {
+/// The scenes whose content is the same as in a picture of the app the interface is modelled on, by the name
+/// of that picture. See docs/portierung.md.
+const BESIDE: &[(&str, &str)] = &[
+    ("harbor", "gespraech"),
+    ("harbor-approval", "freigabe"),
+    ("harbor-code", "gespraech-code"),
+    ("harbor-diff", "panel-diff"),
+    ("harbor-draft", "eingabe-text"),
+    ("harbor-failed", "fehler"),
+    ("harbor-new", "neu"),
+    ("harbor-palette", "palette"),
+    ("harbor-plan", "plan"),
+    ("harbor-question", "frage"),
+    ("harbor-settings", "einstellungen-appearance"),
+    ("harbor-work", "gespraech-arbeit"),
+    ("harbor-working", "laeuft"),
+];
+
+#[derive(Default)]
+struct Wanted<'a> {
+    filter: Option<&'a str>,
+    size: Option<&'a str>,
+    /// The folder of the pictures to stand beside ours, one folder for each app in it.
+    beside: Option<&'a Path>,
+}
+
+impl<'a> Wanted<'a> {
+    fn read(args: &[&'a str]) -> Result<Self> {
+        let mut wanted = Self::default();
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let mut value = || args.next().copied().with_context(|| format!("{arg} needs a value"));
+            match *arg {
+                "--size" => wanted.size = Some(value()?),
+                "--beside" => wanted.beside = Some(Path::new(value()?)),
+                it if it.starts_with("--") => bail!("unknown argument {it}"),
+                it => wanted.filter = Some(it),
+            }
+        }
+        Ok(wanted)
+    }
+}
+
+pub fn run(args: &[&str]) -> Result<()> {
+    let Wanted { filter, size, beside } = Wanted::read(args)?;
+    let size = size.unwrap_or(if beside.is_some() { "1280x820" } else { SIZE });
     let root = root();
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
     // Scenes exist only in a debug build.
@@ -27,6 +72,7 @@ pub fn run(filter: Option<&str>) -> Result<()> {
         .lines()
         .map(str::trim)
         .filter(|it| !it.is_empty() && filter.is_none_or(|f| it.contains(f)))
+        .filter(|it| beside.is_none() || BESIDE.iter().any(|(scene, _)| scene == it))
         .collect();
     if scenes.is_empty() {
         bail!("no scene matches");
@@ -43,7 +89,7 @@ pub fn run(filter: Option<&str>) -> Result<()> {
         for _ in 0..workers {
             scope.spawn(|| {
                 while let Some((scene, theme)) = next.lock().ok().and_then(|mut it| it.next().copied()) {
-                    if let Err(error) = snap(&program, &out, scene, theme) {
+                    if let Err(error) = snap(&program, &out, scene, theme, size) {
                         failed.lock().map(|mut it| it.push(format!("{scene} {theme}: {error:#}"))).ok();
                     }
                 }
@@ -51,34 +97,79 @@ pub fn run(filter: Option<&str>) -> Result<()> {
         }
     });
 
-    std::fs::write(out.join("index.html"), page(&scenes)).context("could not write the page")?;
+    let models = beside.map(|it| models(it, &out, &scenes, size)).transpose()?.unwrap_or_default();
+    std::fs::write(out.join("index.html"), page(&scenes, &models)).context("could not write the page")?;
     println!("{} pictures in {}", jobs.len(), out.join("index.html").display());
     crate::report("pictures", &failed.into_inner().unwrap_or_default())
 }
 
-fn snap(program: &str, out: &Path, scene: &str, theme: &str) -> Result<()> {
+/// A picture that stands beside a scene: the scene, the app and the theme it shows, and its file beside the page.
+struct Model<'a> {
+    scene: &'a str,
+    app: String,
+    theme: &'static str,
+    file: String,
+}
+
+fn models<'a>(from: &Path, out: &Path, scenes: &[&'a str], size: &str) -> Result<Vec<Model<'a>>> {
+    let folders = std::fs::read_dir(from).with_context(|| format!("could not read {}", from.display()))?;
+    let mut apps: Vec<_> = folders.flatten().map(|it| it.path()).filter(|it| it.is_dir()).collect();
+    apps.sort();
+    let mut found = Vec::new();
+    for scene in scenes {
+        let Some((_, view)) = BESIDE.iter().find(|(it, _)| it == scene) else { continue };
+        for folder in &apps {
+            let app = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            for theme in ["dark", "light"] {
+                let picture = folder.join(format!("{view}-{theme}-{size}.png"));
+                if picture.is_file() {
+                    let file = format!("{scene}-{theme}-{app}.png");
+                    std::fs::copy(&picture, out.join(&file))
+                        .with_context(|| format!("could not copy {}", picture.display()))?;
+                    found.push(Model { scene, app: app.clone(), theme, file });
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn snap(program: &str, out: &Path, scene: &str, theme: &str, size: &str) -> Result<()> {
     let file = out.join(format!("{scene}-{theme}.png"));
     let file = file.to_string_lossy();
     let args =
-        ["--scene", scene, "--theme", theme, "--size", SIZE, "--scale", "1", "--at", "1.0", "--snap", &file];
+        ["--scene", scene, "--theme", theme, "--size", size, "--scale", "1", "--at", "1.0", "--snap", &file];
     output(out, program, &args).map(drop)
 }
 
-/// Every scene in one row, dark beside light.
-fn page(scenes: &[&str]) -> String {
+/// Every scene in one row, dark beside light. With pictures to hold it against, each theme has a row of its own.
+fn page(scenes: &[&str], models: &[Model]) -> String {
+    let image = |file: &str, says: &str| {
+        format!(
+            "<figure><img src=\"{file}\" alt=\"{says}\" loading=\"lazy\"><figcaption>{says}</figcaption></figure>"
+        )
+    };
     let rows: String = scenes
         .iter()
         .map(|scene| {
+            let own = |theme| image(&format!("{scene}-{theme}.png"), &format!("{scene}, {theme}"));
+            let of = |theme| -> String {
+                let models = models.iter().filter(|it| it.scene == *scene && it.theme == theme);
+                models.map(|it| image(&it.file, &format!("{}, {theme}", it.app))).collect()
+            };
+            let (dark, light) = (of("dark"), of("light"));
+            let between = if dark.is_empty() && light.is_empty() { "" } else { "</div><div>" };
             format!(
-                "<section id=\"{scene}\"><h2>{scene}</h2><div><img src=\"{scene}-dark.png\" alt=\"{scene}, dark\" \
-                 loading=\"lazy\"><img src=\"{scene}-light.png\" alt=\"{scene}, light\" loading=\"lazy\"></div></section>\n"
+                "<section id=\"{scene}\"><h2>{scene}</h2><div>{}{dark}{between}{}{light}</div></section>\n",
+                own("dark"),
+                own("light")
             )
         })
         .collect();
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Crucible: every scene</title>\n<style>\
          body{{margin:24px;font:13px/20px system-ui,sans-serif;background:#808080;color:#000}}\
-         h2{{font-size:13px;margin:24px 0 8px}}div{{display:flex;gap:16px;flex-wrap:wrap}}\
+         h2{{font-size:13px;margin:24px 0 8px}}div{{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 16px}}figure{{margin:0}}\
          img{{width:720px;max-width:100%;height:auto}}</style></head>\n<body>\n{rows}</body></html>\n"
     )
 }

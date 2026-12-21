@@ -78,13 +78,13 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 ### 1. Vergleichsbilder
 
-- [ ] T3 Code und DevBench am festen Stand mit eigenem Datenordner starten. Beide verlangen Node 26.
+- [x] T3 Code und DevBench am festen Stand mit eigenem Datenordner starten. Beide verlangen Node 26.
 - [ ] Jede Ansicht in festen Größen aufnehmen, hell und dunkel, mit denselben Beispieldaten wie in `demo.rs`
-- [ ] `cargo xtask bilder` zeigt Vorlage und Crucible nebeneinander und nimmt die Größe als Angabe
+- [x] `cargo xtask bilder --beside <Ordner>` zeigt Vorlage und Crucible nebeneinander, `--size` legt die Größe fest. Verglichen werden die Szenen `harbor-*`, die dieselben Beispieldaten haben.
 
 ### 2. Theme und Bausteine
 
-- [ ] Farben, Schriften, Radien, Schatten und Maße
+- [x] Farben, Schriften, Radien, Schatten und Maße
 - [ ] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
 - [ ] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
 

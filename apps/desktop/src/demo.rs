@@ -35,7 +35,9 @@ use crate::themes;
 use crate::usage::{Cause, Measure, Period};
 use crate::worktree::{Tree, Unsaved};
 
-type Scene = (&'static str, fn(&mut App));
+mod harbor;
+
+pub type Scene = (&'static str, fn(&mut App));
 
 /// What the three buttons of a window take on Windows.
 pub const BUTTONS: f32 = 3.0 * rune::Titlebar::CAPTION_BUTTON_WIDTH;
@@ -101,7 +103,21 @@ pub fn language() -> Option<Language> {
     }
 }
 
-pub const SCENES: &[Scene] = &[
+/// Every scene there is.
+pub const SCENES: &[Scene] = {
+    const ALL: [Scene; OWN.len() + harbor::SCENES.len()] = {
+        let mut all = [OWN[0]; OWN.len() + harbor::SCENES.len()];
+        let mut at = 0;
+        while at < all.len() {
+            all[at] = if at < OWN.len() { OWN[at] } else { harbor::SCENES[at - OWN.len()] };
+            at += 1;
+        }
+        all
+    };
+    &ALL
+};
+
+const OWN: &[Scene] = &[
     ("windows", |app| {
         conversation(app, TurnState::Finished);
         app.buttons = Some(BUTTONS);
@@ -2499,38 +2515,10 @@ fn overview(app: &mut App) {
     let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.crucible/icon.svg");
     app.emblems.show(&projects[0].root, Some(own.into()));
     let thread = |project: &Project, title: &str, branch: &str, minutes: Time| Thread {
-        id: ThreadId::new(),
-        project: Some(project.id),
-        title: title.into(),
-        account: "claude".into(),
-        model: None,
-        effort: None,
-        mode: Mode::Supervised,
         workdir: project.root.clone(),
         branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
-        base: None,
-        origin: None,
-        state: ThreadState::Active,
-        pinned: false,
-        watching: None,
-        snoozed_until: None,
-        revived: None,
-        settled: None,
-        restored: false,
-        moved: false,
-        kept: Vec::new(),
-        background: Vec::new(),
-        unread: false,
-        queue: Vec::new(),
-        from: None,
-        rewound: None,
-        ahead: false,
-        gone: None,
-        came: None,
-        native: None,
-        generation: 1,
-        created: 0,
         updated: NOW - minutes * MINUTE,
+        ..thread(project.id, title)
     };
     let (crucible, website) = (&projects[0], &projects[1]);
     let threads = vec![
@@ -2605,6 +2593,44 @@ fn more_accounts(app: &mut App) {
     app.accounts[0].unchecked = Some(Unchecked { checked: "2.1.330".into(), newer: true });
     app.accounts
         .insert(2, Account { id: "codex-1".into(), name: "Arbeit".into(), own: true, problem, ..first });
+}
+
+/// A thread that nothing has happened to yet.
+fn thread(project: ProjectId, title: &str) -> Thread {
+    Thread {
+        id: ThreadId::new(),
+        project: Some(project),
+        title: title.into(),
+        account: "claude".into(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        workdir: String::new(),
+        branch: None,
+        base: None,
+        origin: None,
+        state: ThreadState::Active,
+        pinned: false,
+        watching: None,
+        snoozed_until: None,
+        revived: None,
+        settled: None,
+        restored: false,
+        moved: false,
+        kept: Vec::new(),
+        background: Vec::new(),
+        unread: false,
+        queue: Vec::new(),
+        from: None,
+        rewound: None,
+        ahead: false,
+        gone: None,
+        came: None,
+        native: None,
+        generation: 1,
+        created: 0,
+        updated: NOW,
+    }
 }
 
 fn turn(thread: ThreadId, state: TurnState) -> Turn {

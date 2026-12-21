@@ -6,12 +6,12 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
-    Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
-    NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
-    ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
-    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Discussing,
+    Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
+    IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
+    ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step,
+    TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -256,6 +256,12 @@ pub enum Call {
         body: String,
         #[serde(default)]
         remarks: Vec<LineRemark>,
+    },
+    /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
+    Discuss {
+        project: ProjectId,
+        discussion: String,
+        act: Discussing,
     },
     /// What a check of GitHub Actions wrote, by the address of its job. Of a failed one only its failed steps.
     CheckLog {
@@ -1140,6 +1146,11 @@ mod tests {
                     to: 2,
                     text: "Why?".into(),
                 }],
+            },
+            Call::Discuss {
+                project: ProjectId::new(),
+                discussion: "T1".into(),
+                act: Discussing::Answer("Moved.".into()),
             },
             Call::CheckLog {
                 project: ProjectId::new(),

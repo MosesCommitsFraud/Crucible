@@ -724,6 +724,9 @@ impl App {
                 self.stand_file_known(project, &commit, &path, found)
             }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
+            News::Discussed(project, number, discussion, done) => {
+                self.discussed(project, number, &discussion, done);
+            }
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
             News::Restored(thread, before) => self.restored(thread, before),

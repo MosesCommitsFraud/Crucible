@@ -225,6 +225,39 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     pane.child(col().key("files").w_full().grow(1.0).min_h(0.0).child(diff)).children(more).children(comments)
 }
 
+/// Changes that are only looked at, as high as they are.
+pub fn still<S: 'static>(
+    state: &S,
+    look: &Look,
+    read: fn(&S) -> &Review,
+    write: fn(&mut S) -> &mut Review,
+) -> El {
+    let (theme, header) = (&look.theme, look.clone());
+    DiffView::new(move |state: &S| &read(state).diff, move |state: &mut S| &mut write(state).diff)
+        .key("changes")
+        .look(theme.diff)
+        .syntax_theme(theme.syntax)
+        .header_height(size::BLOCK_HEADER)
+        .whole(true)
+        .sticky_headers(false)
+        .file_header(move |state: &S, file, _| {
+            read(state).diff.files().get(file).map_or_else(row, |it| {
+                row()
+                    .w_full()
+                    .h_full()
+                    .px(12.0)
+                    .gap(8.0)
+                    .center_y()
+                    .fill(header.theme.code)
+                    .child(status(it.status, &header))
+                    .children(file_name(&header, it.path()))
+                    .child(spacer())
+                    .children(counts(&header, it.additions(), it.deletions()))
+            })
+        })
+        .build(state, &theme.kit)
+}
+
 /// What happened to a file, as a letter in a colour of its own.
 fn status(status: FileStatus, look: &Look) -> El {
     let theme = &look.theme;

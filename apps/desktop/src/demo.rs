@@ -769,7 +769,7 @@ const OWN: &[Scene] = &[
         overview(app);
         app.show_page(crate::settings::Page::Appearance);
         app.settings.code_font = crate::typefaces::Typeface(Some("Consolas"));
-        app.typefaces.interface.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+        app.typefaces.open[0].step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
     }),
     ("settings", |app| {
         overview(app);

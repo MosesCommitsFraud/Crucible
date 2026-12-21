@@ -14,7 +14,7 @@ const MIN_WORDS: f32 = 160.0;
 /// Longer lines are hard to read.
 const MAX_WORDS: f32 = 672.0;
 /// How wide a field is that opens a list of choices.
-const FIELD: f32 = 176.0;
+pub(super) const FIELD: f32 = 176.0;
 
 /// What choosing something does: the place of what was chosen among all there is.
 type Choose = fn(&mut App, usize, &mut Tx);
@@ -123,12 +123,27 @@ pub struct Pick<'a> {
 
 impl Pick<'_> {
     pub fn build(self, app: &App, look: &Look, layer: &mut Vec<El>, choose: Choose) -> El {
+        let Self { key, name, detail, usual, .. } = self;
+        let reset = self
+            .chosen
+            .filter(|it| *it != usual)
+            .map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
+        let field = self.field(app, look, layer, choose);
+        line_with(look, name, detail, reset).key(key).child(field)
+    }
+
+    /// Without its line, for one that has more than this.
+    pub fn field(
+        self,
+        app: &App,
+        look: &Look,
+        layer: &mut Vec<El>,
+        choose: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static,
+    ) -> El {
         /// What is in a field besides the words, and how wide it gets at most.
         const BESIDE: f32 = 40.0;
         const WIDEST: f32 = 320.0;
-        let Self { key, name, detail, choices, chosen, usual, wide, picture } = self;
-        let reset =
-            chosen.filter(|it| *it != usual).map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
+        let Self { key, name, choices, chosen, wide, picture, .. } = self;
         let options: Vec<_> =
             choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
         let current = chosen.map(|it| it.to_string());
@@ -154,7 +169,7 @@ impl Pick<'_> {
                 }
             })
             .build_overlay(&look.theme.kit, layer);
-        line_with(look, name, detail, reset).key(key).child(field)
+        field
     }
 }
 

@@ -87,7 +87,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
 fn input(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let mut kit = look.theme.kit.clone();
-    kit.metrics.text_area = Some(TextAreaMetrics { style: font::CHAT, padding: 4.0 });
+    kit.metrics.text_area = Some(TextAreaMetrics { style: look.theme.fonts.prompt, padding: 4.0 });
     kit.c.text_faint = look.theme.t.muted_foreground;
     let input = TextArea::new(app.draft())
         .plain()

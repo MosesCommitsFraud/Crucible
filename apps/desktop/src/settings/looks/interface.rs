@@ -5,6 +5,7 @@ use rune::El;
 
 use super::amount::Amount;
 use crate::app::App;
+use crate::settings::lines::Pick;
 use crate::settings::{CONTRAST, ChatWidth, GLASS, SIZES, Settings, pick};
 
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
@@ -31,21 +32,19 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         step: 5,
         place: |app| &mut app.settings.glass,
     };
-    let width = pick(
-        app,
-        look,
-        layer,
-        "chat-width",
-        (texts.chat_width, Some(texts.chat_width_detail)),
-        (
-            &[texts.comfortable, texts.wide, texts.full_width],
-            Some(now.chat_width as usize),
-            usual.chat_width as usize,
-        ),
-        |app, at, _| {
-            app.settings.chat_width = [ChatWidth::Comfortable, ChatWidth::Wide, ChatWidth::Full][at.min(2)];
-        },
-    );
+    let width = Pick {
+        key: "chat-width",
+        name: texts.chat_width,
+        detail: Some(texts.chat_width_detail),
+        choices: &[texts.comfortable, texts.wide, texts.full_width],
+        chosen: Some(now.chat_width as usize),
+        usual: usual.chat_width as usize,
+        wide: 160.0,
+        picture: None,
+    };
+    let width = width.build(app, look, layer, |app, at, _| {
+        app.settings.chat_width = [ChatWidth::Comfortable, ChatWidth::Wide, ChatWidth::Full][at.min(2)];
+    });
     let sizes = SIZES.map(|it| format!("{it} %"));
     let sizes = sizes.each_ref().map(String::as_str);
     let place = |it: u16| SIZES.iter().position(|size| *size == it);

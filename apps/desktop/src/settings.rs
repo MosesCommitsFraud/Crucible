@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crucible_kit::Texts;
-use crucible_theme::{Both, Wishes, size};
+use crucible_theme::{Both, Fonts, Wishes, Written, fonts, size};
 use rune::{ColorScheme, Spring};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -12,6 +12,7 @@ use crate::notices::Wanted;
 use crate::overview::Below;
 use crate::sending::{Follows, Sends};
 use crate::themes::Choice;
+use crate::typefaces::{Slot, Typeface};
 
 mod chat;
 mod diffs;
@@ -23,6 +24,7 @@ mod search;
 mod window;
 
 pub use lines::{choice, group, led, line, pick, setting};
+pub use looks::Folds;
 pub use pages::Page;
 #[cfg(test)]
 pub use search::leads;
@@ -62,10 +64,23 @@ pub struct Settings {
     pub ligatures: bool,
     /// What the interface is written in, else the font that comes with Crucible.
     #[serde(skip_serializing_if = "is_bundled")]
-    pub font: crate::typefaces::Typeface,
-    /// What code is written in.
+    pub font: Typeface,
+    /// What code is written in, and terminals unless the fonts are apart.
     #[serde(skip_serializing_if = "is_bundled")]
-    pub code_font: crate::typefaces::Typeface,
+    pub code_font: Typeface,
+    pub code_size: u16,
+    /// The field for messages and terminals have fonts of their own.
+    pub fonts_apart: bool,
+    #[serde(skip_serializing_if = "is_bundled")]
+    pub prompt_font: Typeface,
+    pub prompt_size: u16,
+    #[serde(skip_serializing_if = "is_bundled")]
+    pub terminal_font: Typeface,
+    pub terminal_size: u16,
+    /// Letters are as thin as they are drawn. Only macOS makes them bolder otherwise.
+    pub thin_letters: bool,
+    /// Long lines of code go on in the next one.
+    pub wrap: bool,
     #[serde(rename = "second_line")]
     pub below: Below,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
@@ -123,7 +138,7 @@ fn chat_width<'de, D: Deserializer<'de>>(from: D) -> Result<ChatWidth, D::Error>
     })
 }
 
-fn is_bundled(font: &crate::typefaces::Typeface) -> bool {
+fn is_bundled(font: &Typeface) -> bool {
     font.0.is_none()
 }
 
@@ -139,8 +154,16 @@ impl Default for Settings {
             chat_width: ChatWidth::default(),
             lively: false,
             ligatures: false,
-            font: crate::typefaces::Typeface::default(),
-            code_font: crate::typefaces::Typeface::default(),
+            font: Typeface::default(),
+            code_font: Typeface::default(),
+            code_size: size::CODE_TEXT,
+            fonts_apart: false,
+            prompt_font: Typeface::default(),
+            prompt_size: size::PROMPT_TEXT,
+            terminal_font: Typeface::default(),
+            terminal_size: 12,
+            thin_letters: true,
+            wrap: true,
             below: Below::default(),
             least_free: 50,
             most_builds: 50,
@@ -226,13 +249,65 @@ impl Settings {
         }
     }
 
-    /// What the user set about how things are drawn. `code` is the font of code.
-    pub fn wishes(&self, code: &'static str) -> Wishes {
+    /// What the user set about how things are drawn.
+    pub fn wishes(&self) -> Wishes {
+        let written = |slot: Slot| {
+            let (least, most) = slot.sizes();
+            Written { family: self.typeface(slot).0, size: self.type_size(slot).clamp(least, most) }
+        };
+        let code = written(Slot::Code);
+        // The window writes code in its font anyway, unless it is asked for by name.
+        let read =
+            Written { family: self.ligatures.then_some(code.family.unwrap_or(fonts::FAMILIES.1)), ..code };
+        let (terminal, prompt) = if self.fonts_apart {
+            let terminal = written(Slot::Terminal);
+            let family = terminal.family.unwrap_or(fonts::FAMILIES.1);
+            (Written { family: Some(family), ..terminal }, written(Slot::Prompt))
+        } else {
+            (Written { family: None, ..code }, Written { family: None, size: size::PROMPT_TEXT })
+        };
         Wishes {
-            ligatures: self.ligatures.then_some(code),
+            fonts: Fonts::new(read, terminal, prompt, self.ligatures),
             contrast: self.contrast.clamp(CONTRAST.0, CONTRAST.1),
             glass: self.glass.clamp(GLASS.0, GLASS.1),
             blue_orange: self.blue_orange,
+        }
+    }
+
+    pub fn typeface(&self, slot: Slot) -> Typeface {
+        match slot {
+            Slot::Interface => self.font,
+            Slot::Prompt => self.prompt_font,
+            Slot::Code => self.code_font,
+            Slot::Terminal => self.terminal_font,
+        }
+    }
+
+    pub fn typeface_mut(&mut self, slot: Slot) -> &mut Typeface {
+        match slot {
+            Slot::Interface => &mut self.font,
+            Slot::Prompt => &mut self.prompt_font,
+            Slot::Code => &mut self.code_font,
+            Slot::Terminal => &mut self.terminal_font,
+        }
+    }
+
+    /// In points. The interface has the size of everything.
+    pub fn type_size(&self, slot: Slot) -> u16 {
+        match slot {
+            Slot::Interface => size::PROMPT_TEXT,
+            Slot::Prompt => self.prompt_size,
+            Slot::Code => self.code_size,
+            Slot::Terminal => self.terminal_size,
+        }
+    }
+
+    pub fn set_type_size(&mut self, slot: Slot, points: u16) {
+        match slot {
+            Slot::Interface => {}
+            Slot::Prompt => self.prompt_size = points,
+            Slot::Code => self.code_size = points,
+            Slot::Terminal => self.terminal_size = points,
         }
     }
 

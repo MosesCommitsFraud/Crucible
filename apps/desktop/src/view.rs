@@ -73,7 +73,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
     // A contrast theme of Windows brings its own colours, and every app is to draw with them.
     let asked = app.contrast.or(cx.system_contrast());
-    let wishes = app.settings.wishes(app.typeface(crate::typefaces::Slot::Code));
+    let wishes = app.settings.wishes();
     let theme = match &asked {
         Some(asks) => Theme::forced(asks, wishes),
         None => build(&app.tokens(dark), dark, wishes),
@@ -82,6 +82,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         theme: Rc::new(theme),
         texts: app.settings.texts(cx.locale()),
         chat: app.settings.chat(),
+        wrap: app.settings.wrap,
         focus: asked.map_or(cx.focus_color(), |it| it.highlight),
         bar,
     };

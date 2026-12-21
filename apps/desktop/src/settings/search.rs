@@ -37,8 +37,14 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Appearance, "interface/rows/size", texts.size),
         (Page::Appearance, "interface/rows/motion", texts.motion),
         (Page::Appearance, "type/rows/font", texts.font_interface),
+        (Page::Appearance, "type/rows/prompt-font", texts.font_prompt),
         (Page::Appearance, "type/rows/code-font", texts.font_code),
-        (Page::Appearance, "type/rows/ligatures", texts.ligatures),
+        (Page::Appearance, "type/rows/terminal-font", texts.font_terminal),
+        (Page::Appearance, "type/rows/wrap", texts.word_wrap),
+        (Page::Appearance, "type/rows/more/apart", texts.separate_fonts),
+        (Page::Appearance, "type/rows/more/ligatures", texts.ligatures),
+        #[cfg(target_os = "macos")]
+        (Page::Appearance, "type/rows/more/smoothing", texts.font_smoothing),
         (Page::Chat, "composer/rows/sends", texts.send_shortcut),
         (Page::Chat, "follow-ups/rows/follows", texts.follow_up),
         (Page::Chat, "activity/rows/calls", texts.tool_calls),
@@ -102,8 +108,16 @@ impl App {
         self.stop_searching_settings();
         self.show_page(page);
         if let Some(line) = line {
+            self.unfold_setting(&line);
             tx.scroll_into_view(line);
         }
+    }
+
+    /// Opens what a line is behind, if it is behind anything.
+    pub fn unfold_setting(&mut self, line: &str) {
+        self.folds.fonts |= line.starts_with("type/rows/more/");
+        // These are there only while each font is set for itself.
+        self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);
     }
 
     pub(super) fn search_settings(&mut self, tx: &mut Tx) {

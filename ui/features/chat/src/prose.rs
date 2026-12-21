@@ -23,7 +23,7 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn prose(&self, id: &str, said: &str, streaming: bool, style: MarkdownStyle) -> Markdown {
         let theme = &self.look.theme;
         let (follow, dark, mention) = (self.access.follow, theme.dark, theme.t.mention);
-        let unwrapped = self.chat.unwrapped(id);
+        let (wrap, turned) = (self.look.wrap, self.chat.turned(id));
         let frame = self.code_frame(id);
         Markdown::new(said)
             .key(format!("md-{id}"))
@@ -55,8 +55,8 @@ impl<S: 'static> Rows<'_, S> {
                 })
             })
             .on_inline_text_key(dark)
-            .code_wrap_key(unwrapped.clone())
-            .code_wrap(move |index, _| !unwrapped.contains(&index))
+            .code_wrap_key((wrap, turned.clone()))
+            .code_wrap(move |index, _| wrap != turned.contains(&index))
             .code_frame_key((dark, id.to_owned()))
             .code_frame(frame)
             .on_link_key(0)
@@ -69,14 +69,14 @@ impl<S: 'static> Rows<'_, S> {
 
     /// Says above the code what language it is, and has a way to copy it and to wrap its lines.
     fn code_frame(&self, id: &str) -> impl Fn(El, &CodeFrame<'_>) -> El + use<S> {
-        let (look, write, unwrapped) = (self.look.clone(), self.access.write, unwrapped_of(id));
+        let (look, write, turned) = (self.look.clone(), self.access.write, turned_of(id));
         move |card, code| {
             let (theme, texts) = (&look.theme, look.texts);
             let sign = language_icon(code.language.unwrap_or_default());
             let button = |glyph, name| {
                 Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0).help(name)
             };
-            let (key, source) = (format!("{unwrapped}{}", code.index), code.source.to_owned());
+            let (key, source) = (format!("{turned}{}", code.index), code.source.to_owned());
             let wraps = if code.wrapped { texts.no_wrap_lines } else { texts.wrap_lines };
             let wrap = button(&icons::TEXT_WRAP, wraps).on(code.wrapped);
             let wrap = wrap.build(&look, move |state: &mut S| write(state).toggle(&key, false)).key("wrap");
@@ -109,10 +109,10 @@ impl<S: 'static> Rows<'_, S> {
     }
 }
 
-/// What the keys begin with under which code blocks are remembered whose lines are not to be wrapped. The place of
+/// What the keys begin with under which code blocks are remembered whose lines wrap other than usual. The place of
 /// the block follows.
-pub(crate) fn unwrapped_of(id: &str) -> String {
-    format!("unwrapped-{id}-")
+pub(crate) fn turned_of(id: &str) -> String {
+    format!("wrap-{id}-")
 }
 
 /// Where a link of an agent leads.

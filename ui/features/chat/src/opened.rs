@@ -60,7 +60,7 @@ impl<S: 'static> Rows<'_, S> {
         let shown = end_of(tool.output.trim_end(), SHOWN_OUTPUT);
         let running = tool.state == ToolState::Running;
         let shown = if shown.is_empty() && !running { texts.no_output } else { shown };
-        let font = rune::TextStyle { size: 12.0, ..theme.code_font }.lh(17.33);
+        let font = theme.fonts.output();
         let code = |said: &str, color| {
             text(said.to_owned()).font(font).color(color).wrap().wrap_anywhere().selectable(true)
         };

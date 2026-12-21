@@ -212,7 +212,7 @@ pub fn rejected(said: &str) -> Option<Refusal> {
     })
 }
 
-async fn branch(folder: &Path) -> Result<Option<String>> {
+pub(crate) async fn branch(folder: &Path) -> Result<Option<String>> {
     let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     Ok(head.status.success().then(|| text(&head.stdout)))
 }
@@ -243,6 +243,13 @@ async fn remote(folder: &Path, branch: &str) -> Result<Option<String>> {
         (None, Some(only), None) => Some(only.into()),
         _ => None,
     })
+}
+
+/// Where the branches of the folder are pushed by default, as git has it written down.
+pub async fn origin(folder: &Path) -> Result<Option<String>> {
+    let Some(remote) = remote(folder, "").await? else { return Ok(None) };
+    let found = run(folder, ["remote", "get-url", &remote]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)).filter(|it| !it.is_empty()))
 }
 
 fn commit(entry: &str) -> Option<Commit> {

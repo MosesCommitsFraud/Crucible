@@ -3,7 +3,7 @@
 use crucible_kit::{Look, button, icon_button, panel, working};
 use std::collections::HashMap;
 
-use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace};
+use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
@@ -54,6 +54,8 @@ pub struct Agents {
     /// The account that is about to be removed.
     pub removing: Option<String>,
     pub signing: Option<Signing>,
+    /// How many subagents of each limited account may work at once, once the daemon said it.
+    pub task_limits: Option<std::collections::BTreeMap<String, u32>>,
 }
 
 /// The agent's own program signs the user in.
@@ -63,6 +65,10 @@ pub struct Signing {
     /// Whether the account was only added for this.
     pub fresh: bool,
     pub terminal: TerminalId,
+    /// The MCP server it signs in at, instead of the account.
+    pub server: Option<String>,
+    /// Whether the agent is Claude Code, which signs in at servers only after `/mcp`.
+    pub claude: bool,
     /// `None` until the terminal is there.
     pub pane: Option<(TerminalId, Pane)>,
 }
@@ -132,8 +138,33 @@ impl App {
         let Some(link) = &self.link else { return };
         let terminal = TerminalId::new();
         link.open_terminal(terminal, TerminalPlace::Machine, ROOM, None, None, Some(account.to_owned()));
-        self.agents.signing =
-            Some(Signing { account: account.to_owned(), name, fresh, terminal, pane: None });
+        self.agents.signing = Some(Signing {
+            account: account.to_owned(),
+            name,
+            fresh,
+            terminal,
+            server: None,
+            claude: false,
+            pane: None,
+        });
+    }
+
+    fn sign_in_server(&mut self, account: &str, server: &str) {
+        let Some(found) = self.accounts.iter().find(|it| it.id == account) else { return };
+        let claude = found.provider == "claude";
+        let terminal = TerminalId::new();
+        if let Some(link) = &self.link {
+            link.sign_in_server(terminal, ROOM, account.to_owned(), server.to_owned());
+        }
+        self.agents.signing = Some(Signing {
+            account: account.to_owned(),
+            name: server.to_owned(),
+            fresh: false,
+            terminal,
+            server: Some(server.to_owned()),
+            claude,
+            pane: None,
+        });
     }
 
     /// Once the program is done, the terminal goes away by itself.
@@ -388,6 +419,26 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
     }
     all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
     all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
+    all.push(group(look, "plugins", Some(texts.plugins), plugins(app, account, look)));
+    if let Some(limits) = &app.agents.task_limits {
+        let chosen = limits.get(&account.id).copied();
+        let at = TASK_CHOICES.iter().position(|it| *it == chosen);
+        let names: Vec<String> = TASK_CHOICES
+            .iter()
+            .map(|it| it.map_or_else(|| texts.as_many.to_owned(), |it| it.to_string()))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let limit = crate::settings::setting(
+            look,
+            "limit",
+            texts.account_tasks,
+            Some(texts.account_tasks_detail),
+            &names,
+            (at, Some(0)),
+            App::limit_tasks,
+        );
+        all.push(group(look, "tasks", Some(texts.tasks), vec![limit]));
+    }
     all
 }
 
@@ -432,15 +483,67 @@ fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
             (None, Some(tools)) => format!("{tools}: {}", server.tools.join(", ")),
             (None, None) => String::new(),
         };
+        let (said, color) =
+            if server.switched_off { (texts.server_switched_off, theme.muted) } else { (said, color) };
         let state = row()
             .key("state")
             .gap(6.0)
             .center_y()
             .child(el().key("light").size(7.0, 7.0).radius(4.0).fill(color).a11y_hidden())
             .child(text(said).font(font::SMALL).color(theme.muted));
+        let (id, name, on) = (account.id.clone(), server.name.clone(), !server.switched_off);
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(format!("{}: {}", texts.server_use, server.name))
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.switch_server(&id, &name, !on))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
+        let sign_in = (server.state == ServerState::SignIn && !server.switched_off).then(|| {
+            let (id, name) = (account.id.clone(), server.name.clone());
+            button(look, texts.server_sign_in_now, false, true, move |app: &mut App| {
+                app.sign_in_server(&id, &name)
+            })
+            .key("sign-in")
+        });
         line(look, &server.name, (!detail.is_empty()).then_some(detail.as_str()))
             .key(format!("server-{at}"))
             .child(state)
+            .children(sign_in)
+            .child(switch)
+    });
+    rows.collect()
+}
+
+/// The plugins the agent named last, each with a switch.
+fn plugins(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    if account.provider != "claude" {
+        return vec![line(look, texts.plugins_only_claude, None).key("only-claude")];
+    }
+    let found = reported(app, account, &app.plugins, |it| &it.id);
+    if found.is_empty() {
+        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
+    }
+    let rows = found.into_iter().enumerate().map(|(at, plugin)| {
+        let (id, on) = (plugin.id.clone(), !plugin.switched_off);
+        let account_id = account.id.clone();
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(format!("{}: {}", texts.plugin_use, plugin.name))
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.switch_plugin(&account_id, &id, !on))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
+        let off = plugin
+            .switched_off
+            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
+        line(look, &plugin.name, Some(plugin.id.as_str()))
+            .key(format!("plugin-{at}"))
+            .children(off)
+            .child(switch)
     });
     rows.collect()
 }
@@ -452,14 +555,67 @@ fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
     if found.is_empty() {
         return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
     }
+    // Only Claude Code can leave out one skill.
+    let switchable = account.provider == "claude";
     let rows = found.into_iter().enumerate().map(|(at, skill)| {
         let detail = (!skill.detail.is_empty()).then_some(skill.detail.as_str());
-        line(look, &skill.text, detail).key(format!("skill-{at}"))
+        let (id, name, on) = (account.id.clone(), skill.name.clone(), !skill.switched_off);
+        let switch = switchable.then(|| {
+            Switch::new(on)
+                .key("switch")
+                .label(format!("{}: {}", texts.skill_use, skill.name))
+                .hide_label()
+                .on_toggle(move |app: &mut App| app.switch_skill(&id, &name, !on))
+                .build(&look.theme.kit)
+                .min_h(size::TARGET)
+                .center_y()
+        });
+        let off = skill
+            .switched_off
+            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
+        line(look, &skill.text, detail).key(format!("skill-{at}")).children(off).children(switch)
     });
-    rows.collect()
+    let note = (!switchable).then(|| line(look, texts.skills_only_claude, None).key("only-claude"));
+    rows.chain(note).collect()
 }
 
 impl App {
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_server(&mut self, account: &str, name: &str, on: bool) {
+        for (_, servers) in self.mcp.iter_mut().filter(|it| it.0.0 == account) {
+            for server in servers.iter_mut().filter(|it| it.name == name) {
+                server.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_server(account.to_owned(), name.to_owned(), on);
+        }
+    }
+
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_plugin(&mut self, account: &str, id: &str, on: bool) {
+        for (_, plugins) in self.plugins.iter_mut().filter(|it| it.0.0 == account) {
+            for plugin in plugins.iter_mut().filter(|it| it.id == id) {
+                plugin.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_plugin(account.to_owned(), id.to_owned(), on);
+        }
+    }
+
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_skill(&mut self, account: &str, name: &str, on: bool) {
+        for (_, skills) in self.skills.iter_mut().filter(|it| it.0.0 == account) {
+            for skill in skills.iter_mut().filter(|it| it.name == name) {
+                skill.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_skill(account.to_owned(), name.to_owned(), on);
+        }
+    }
+
     /// What the daemon knows of the agent's servers and skills, everywhere it ran.
     pub fn look_at_extensions(&self) {
         let (Some(link), Some(account)) = (&self.link, chosen(self)) else { return };
@@ -467,8 +623,41 @@ impl App {
         for project in places {
             link.skills(account.id.clone(), project);
         }
+        link.account_tasks(None);
+    }
+
+    /// Lets the agent of the thread ask an advisor, or no longer. Shown at once.
+    pub fn advise(&mut self, thread: ThreadId, on: bool) {
+        if let Some(advised) = &mut self.advised {
+            if on {
+                advised.insert(thread);
+            } else {
+                advised.remove(&thread);
+            }
+        }
+        if let Some(link) = &self.link {
+            link.advised(thread, on);
+        }
+    }
+
+    /// For the account on the page. Shown at once.
+    fn limit_tasks(&mut self, at: usize, _: &mut Tx) {
+        let Some(account) = chosen(self).map(|it| it.id.clone()) else { return };
+        let most = TASK_CHOICES.get(at).copied().flatten();
+        if let Some(limits) = &mut self.agents.task_limits {
+            match most {
+                Some(most) => limits.insert(account.clone(), most),
+                None => limits.remove(&account),
+            };
+        }
+        if let Some(link) = &self.link {
+            link.account_tasks(Some((account, most)));
+        }
     }
 }
+
+/// What the user can choose for how many subagents of an account may work at once.
+const TASK_CHOICES: [Option<u32>; 6] = [None, Some(1), Some(2), Some(3), Some(4), Some(6)];
 
 /// How many of an account's models are in the choice.
 fn offered(app: &App, account: &Account, look: &Look) -> String {
@@ -632,9 +821,14 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
         .w_full()
         .min_h(0.0)
         .shrink()
-        .child(
-            text(texts.sign_in_detail).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0),
-        )
+        .child({
+            let why = match (&signing.server, signing.claude) {
+                (Some(_), true) => texts.server_sign_in_claude,
+                (Some(_), false) => texts.server_sign_in_detail,
+                (None, _) => texts.sign_in_detail,
+            };
+            text(why).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0)
+        })
         .child(
             col()
                 .key("screen-place")

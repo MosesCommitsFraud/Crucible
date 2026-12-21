@@ -1,13 +1,13 @@
 //! The pull requests of a project, on its page: a list, and below the chosen one what it says and how it went.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, button, chips, icon_button, working};
 use crucible_proto::{
     Changes, CheckState, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed,
     ThreadId, ThreadState, Verdict,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Markdown, SegmentedControl, TextArea};
 
 use crate::app::App;
@@ -63,7 +63,16 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: |_, _, _, _| {},
     send: App::pull_comments_to_agent,
     thread: false,
+    file_history: None,
 };
+
+impl Pulls {
+    /// How many wait in the project, once they are known.
+    pub fn waiting(&self, project: ProjectId) -> Option<usize> {
+        let known = self.known.as_ref()?.as_ref().ok()?;
+        (self.of == Some(project) && !self.ended).then_some(known.len())
+    }
+}
 
 impl App {
     /// Shows a pull request on a page of its own.
@@ -187,6 +196,30 @@ impl App {
         self.listed = listed;
         self.look_at_pulls();
         self.look_at_history();
+        self.look_at_names();
+        self.look_at_releases();
+        self.look_at_issues();
+    }
+
+    /// Those that wait in the project in sight, once they are known.
+    pub fn waiting_pulls(&self) -> &[Pull] {
+        let known = self.pulls.known.as_ref().and_then(|it| it.as_ref().ok());
+        let here = self.pulls.of.is_some() && self.pulls.of == self.project() && !self.pulls.ended;
+        known.filter(|_| here).map_or(&[], Vec::as_slice)
+    }
+
+    /// For the palette: asks for those that wait in the project in sight, unless they are known or asked for.
+    pub fn look_at_waiting_pulls(&mut self) {
+        let Some(project) = self.project() else { return };
+        let known = self.pulls.of == Some(project) && !self.pulls.ended && self.pulls.known.is_some();
+        if known || self.pulls.asking {
+            return;
+        }
+        if let Some(link) = &self.link {
+            self.pulls = Pulls { of: Some(project), ..Pulls::default() };
+            self.pulls.asking = true;
+            link.pulls(project, false);
+        }
     }
 
     /// Asks for the list if it is in sight. What is known of another project is gone then.
@@ -290,13 +323,13 @@ impl App {
 pub fn list(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let pulls = &app.pulls;
-    let state = SegmentedControl::new(&[texts.pulls_open, texts.pulls_ended], Some(pulls.ended as usize))
-        .key("state")
-        .label(texts.pull_requests)
-        .fit()
-        .look(look.theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.turn_pulls(at == 1))
-        .build(&look.theme.kit);
+    let shown = pulls.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
+    let counted = |ended: bool| shown.filter(|_| pulls.ended == ended);
+    let options = [(texts.pulls_open, counted(false)), (texts.pulls_ended, counted(true))];
+    let state = chips(look, texts.pull_requests, &options, pulls.ended as usize, |at| {
+        move |app: &mut App| app.turn_pulls(at == 1)
+    })
+    .key("state");
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(App::look_at_pulls);
     let controls = row()
@@ -502,7 +535,8 @@ fn remarks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
 }
 
 /// A pull request on a page of its own: what was said, its checks and what it changes.
-pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// A `low` window gets a smaller title.
+pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El> {
     let number = app.pulls.viewing.filter(|_| app.open.is_none() && app.listed == Listed::Pulls)?;
     let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
     let (theme, texts) = (&look.theme, look.texts);
@@ -521,12 +555,13 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .child(icon(&icons::ARROW_LEFT, 14.0).color(theme.muted).a11y_hidden())
         .child(text(texts.pull_requests).font(font::UI).color(theme.muted))
         .on_press(App::leave_pull);
+    let big = if low { font::TITLE } else { font::QUESTION };
     let title = row()
         .key("title")
         .w_full()
         .gap(10.0)
-        .child(text(pull.title.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
-        .child(text(format!("#{number}")).key("number").font(font::QUESTION).color(theme.muted));
+        .child(text(pull.title.clone()).key("name").font(big).color(theme.text).shrink())
+        .child(text(format!("#{number}")).key("number").font(big).color(theme.muted));
     let (glyph, color, _, _) = signs(pull, look);
     let label = match pull.state {
         PullState::Open => texts.pull_open,
@@ -534,9 +569,20 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         PullState::Merged => texts.pull_merged,
         PullState::Closed => texts.pull_closed,
     };
-    let mut about = Vec::new();
-    about.extend((!pull.author.is_empty()).then(|| pull.author.clone()));
-    about.extend((!pull.branch.is_empty()).then(|| format!("{} → {}", pull.branch, pull.base)));
+    let author = (!pull.author.is_empty())
+        .then(|| text(pull.author.clone()).key("author").font(font::SMALL).color(theme.muted));
+    // Where it goes, from where, each to be copied.
+    let branches = (!pull.branch.is_empty()).then(|| {
+        row()
+            .key("branches")
+            .gap(4.0)
+            .center_y()
+            .min_w(0.0)
+            .shrink()
+            .child(branch_chip("base", &pull.base, look))
+            .child(icon(&icons::ARROW_LEFT, 12.0).color(theme.muted).a11y_hidden())
+            .child(branch_chip("head", &pull.branch, look))
+    });
     let state = row()
         .key("state")
         .h(26.0)
@@ -549,6 +595,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .child(text(label).font(font::SMALL_MEDIUM).color(color));
     let size = [(pull.added, "+", theme.added), (pull.removed, "−", theme.removed)]
         .map(|(n, sign, color)| text(format!("{sign}{n}")).key(sign).font(font::SMALL_MEDIUM).color(color));
+    let stat = row().key("diffstat").gap(6.0).center_y().children(size).child(diffstat_bar(pull, look));
     let url = pull.url.clone();
     let browse = button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
         drop(tx.open_url(&url));
@@ -557,6 +604,17 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let thread = app.thread_on(&pull.branch).map(|id| {
         button(look, texts.go_to_thread, true, true, move |app: &mut App| app.go_to(id)).key("thread")
     });
+    // On the right, and when there is no room, together below.
+    let actions = row()
+        .key("actions")
+        .gap(10.0)
+        .center_y()
+        .grow(1.0)
+        .justify_end()
+        .flex_wrap()
+        .children(checks_summary(pull, look))
+        .child(browse)
+        .children(thread);
     let meta = row()
         .key("meta")
         .w_full()
@@ -564,11 +622,10 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .center_y()
         .flex_wrap()
         .child(state)
-        .child(text(about.join(" · ")).key("about").font(font::SMALL).color(theme.muted).truncate().shrink())
-        .children(size)
-        .child(spacer())
-        .child(browse)
-        .children(thread);
+        .children(author)
+        .children(branches)
+        .child(stat)
+        .child(actions);
     let detail = app.pulls.detail.as_ref().filter(|it| it.0 == number).map(|it| &it.1);
     let known = detail.and_then(|it| it.as_ref().ok());
     let counted = |n: usize| (n > 0).then(|| n.to_string());
@@ -771,7 +828,7 @@ fn part(key: &str, name: &str, rows: Vec<El>, look: &Look) -> El {
     col().key(key.to_owned()).w_full().gap(4.0).child(name).children(rows)
 }
 
-fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
+pub(crate) fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let review = remark.review.map(|it| match it {
         Reviewed::Approved => (texts.review_approved, theme.added),
@@ -796,7 +853,7 @@ fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
 }
 
 /// What somebody wrote there. Others may have written it, so only pages of the web open from it.
-fn written(key: &str, said: &str, look: &Look) -> El {
+pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
     Markdown::new(said)
         .key(format!("md-{key}"))
@@ -810,4 +867,80 @@ fn written(key: &str, said: &str, look: &Look) -> El {
             }
         })
         .build(&look.theme.kit)
+}
+
+/// A branch in code letters, with a button that copies its name.
+fn branch_chip(key: &str, name: &str, look: &Look) -> El {
+    let theme = &look.theme;
+    let whole = name.to_owned();
+    let copy = icon_button(look, &icons::COPY, look.texts.copy_branch)
+        .key("copy")
+        .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(whole.clone()));
+    row()
+        .key(key.to_owned())
+        .h(26.0)
+        .pl(8.0)
+        .gap(2.0)
+        .center_y()
+        .min_w(0.0)
+        .shrink()
+        .radius(13.0)
+        .fill(theme.raised)
+        .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.muted).a11y_hidden())
+        .child(
+            text(name.to_owned()).key("name").font(font::CODE).color(theme.text).truncate().shrink().pl(4.0),
+        )
+        .child(copy)
+}
+
+/// Five squares that say how much of the change is added and how much removed.
+fn diffstat_bar(pull: &Pull, look: &Look) -> El {
+    let theme = &look.theme;
+    let all = pull.added + pull.removed;
+    let added = (pull.added * 5 + all / 2).checked_div(all).map(|it| it.min(5));
+    let removed = added.map_or(0, |it| 5 - it);
+    let added = added.unwrap_or(0);
+    let square = |at: u64| {
+        let color = if at < added {
+            theme.added
+        } else if at < added + removed {
+            theme.removed
+        } else {
+            theme.line
+        };
+        el().size(7.0, 7.0).radius(1.5).fill(color)
+    };
+    row().key("bar").gap(2.0).center_y().a11y_hidden().children((0..5).map(square))
+}
+
+/// How the checks went, the worst first, as a way to them.
+fn checks_summary(pull: &Pull, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let checks = pull.checks;
+    let (glyph, color, said) = if checks.failed > 0 {
+        (&icons::X, theme.error, (texts.checks_failed)(checks.failed as usize))
+    } else if checks.pending > 0 {
+        (&icons::CIRCLE, theme.attention, (texts.checks_pending)(checks.pending as usize))
+    } else if checks.passed > 0 {
+        (&icons::CHECK, theme.added, (texts.checks_passed)(checks.passed as usize))
+    } else {
+        return None;
+    };
+    Some(
+        row()
+            .key("checks-summary")
+            .h(size::AROUND)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(said.clone())
+            .focusable(true)
+            .child(icon(glyph, 14.0).color(color).a11y_hidden())
+            .child(text(said).font(font::SMALL_MEDIUM).color(color))
+            .on_press(|app: &mut App| app.show_pull_tab(PullTab::Checks)),
+    )
 }

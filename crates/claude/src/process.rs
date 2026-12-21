@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crucible_agent::process::{Dialect, Step};
-use crucible_agent::{Prompt, SessionSpec};
+use crucible_agent::{Crucible, Prompt, SessionSpec};
 use crucible_proto::{Answer, Mode};
 use tokio::process::Command;
 use uuid::Uuid;
@@ -60,7 +60,40 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if branches {
         arguments.push("--fork-session".into());
     }
+    if spec.off.iter().any(|it| !it.starts_with(crucible_agent::PLUGIN)) {
+        // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
+        let tools: Vec<_> = spec
+            .off
+            .iter()
+            .filter(|it| !it.starts_with(crucible_agent::PLUGIN))
+            .map(|it| match it.strip_prefix(crucible_agent::SKILL) {
+                Some(skill) => format!("Skill(skill:{skill})"),
+                None => format!("mcp__{it}"),
+            })
+            .collect();
+        add_more(&mut arguments, "--disallowedTools", &tools.join(","));
+    }
+    // Settings given here come before the user's own files, for this session alone.
+    let plugins: serde_json::Map<String, serde_json::Value> = spec
+        .off
+        .iter()
+        .filter_map(|it| it.strip_prefix(crucible_agent::PLUGIN))
+        .map(|it| (it.to_owned(), false.into()))
+        .collect();
+    if !plugins.is_empty() {
+        add_more(&mut arguments, "--settings", &serde_json::json!({ "enabledPlugins": plugins }).to_string());
+    }
+    if let Some(crucible) = &spec.crucible {
+        let mut server = crucible.server();
+        server["type"] = "stdio".into();
+        let config = serde_json::json!({ "mcpServers": { Crucible::NAME: server } });
+        add_more(&mut arguments, "--mcp-config", &config.to_string());
+    }
     arguments
+}
+
+fn add_more(arguments: &mut Vec<String>, flag: &str, value: &str) {
+    arguments.extend([flag.to_owned(), value.to_owned()]);
 }
 
 pub fn command(program: &Path, spec: &SessionSpec) -> Command {
@@ -129,9 +162,30 @@ mod tests {
             model: None,
             effort: None,
             mode: Mode::Supervised,
+            off: Vec::new(),
+            crucible: None,
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
+        let crucible =
+            Crucible { program: "/bin/crucible".into(), data: "/data".into(), token: "t0k".into() };
+        let own = arguments(&SessionSpec { crucible: Some(crucible), ..spec(None) });
+        let at = own.iter().position(|it| it == "--mcp-config").expect("Crucible's own server");
+        let config: serde_json::Value = serde_json::from_str(&own[at + 1]).unwrap();
+        let server = &config["mcpServers"]["crucible"];
+        assert_eq!(
+            (server["command"].as_str(), server["args"][0].as_str()),
+            (Some("/bin/crucible"), Some("mcp"))
+        );
+        assert_eq!(server["env"]["CRUCIBLE_TOKEN"], "t0k");
+        let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
+        assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
+        let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });
+        assert!(has(&skill, &["--disallowedTools", "mcp__docs,Skill(skill:deploy)"]));
+        let plugin = arguments(&SessionSpec { off: vec!["plugin:notes@market".into()], ..spec(None) });
+        assert!(has(&plugin, &["--settings", r#"{"enabledPlugins":{"notes@market":false}}"#]));
+        assert!(!has(&plugin, &["--disallowedTools"]));
+        assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));
         assert!(has(&branches, &["--fork-session"]));

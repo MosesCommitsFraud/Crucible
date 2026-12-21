@@ -4,12 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::Time;
 use crate::blob::Blob;
-use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
+use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    Merging, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span,
-    Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
+    Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
+    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
+    NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
+    ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
+    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,6 +116,102 @@ pub enum Call {
         project: ProjectId,
         number: u64,
     },
+    /// How the project's branch stands to the server's, after asking the server what is new with `fetch`.
+    Tracking {
+        project: ProjectId,
+        #[serde(default)]
+        fetch: bool,
+    },
+    /// Takes what the server has and gives it what it lacks, only ever forward. Answered with
+    /// [`Reply::Tracking`].
+    Sync {
+        project: ProjectId,
+    },
+    /// The notifications of the forge for the user, the newest first. Without `all` only the unread ones.
+    Inbox {
+        #[serde(default)]
+        all: bool,
+        /// Only those about what the user takes part in.
+        #[serde(default)]
+        participating: bool,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnNotice {
+        /// [`Notice::id`](crate::Notice::id).
+        notice: String,
+        act: NoticeAct,
+    },
+    /// Issues of the project on its forge, the ones updated last first. `search` is in the forge's own words.
+    Issues {
+        project: ProjectId,
+        #[serde(default)]
+        closed: bool,
+        #[serde(default)]
+        search: String,
+    },
+    IssueDetail {
+        project: ProjectId,
+        number: u64,
+    },
+    /// Read from the project's folder.
+    IssueTemplates {
+        project: ProjectId,
+    },
+    /// Answered with [`Reply::Issue`].
+    CreateIssue {
+        project: ProjectId,
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnIssue {
+        project: ProjectId,
+        number: u64,
+        act: IssueAct,
+    },
+    /// The releases of the project on its forge, the newest first.
+    Releases {
+        project: ProjectId,
+    },
+    ReleaseDetail {
+        project: ProjectId,
+        tag: String,
+    },
+    /// Makes a release, or with `was` changes the one of that tag. Answered with [`Reply::Done`].
+    SaveRelease {
+        project: ProjectId,
+        #[serde(default)]
+        was: Option<String>,
+        release: ReleaseDraft,
+    },
+    /// Deletes the release, and keeps its tag. Answered with [`Reply::Done`].
+    DeleteRelease {
+        project: ProjectId,
+        tag: String,
+    },
+    /// What the forge would write about a release of `tag`: the pull requests since the one before.
+    ReleaseNotes {
+        project: ProjectId,
+        tag: String,
+        #[serde(default)]
+        target: String,
+    },
+    /// The branches and tags of the project.
+    Names {
+        project: ProjectId,
+    },
+    /// The files of the project as a branch, tag or commit has them, read without checking anything out.
+    FilesAt {
+        project: ProjectId,
+        at: String,
+    },
+    /// What one of [`Call::FilesAt`] holds, in the commit that it named.
+    FileAt {
+        project: ProjectId,
+        commit: String,
+        path: String,
+    },
     /// What a pull request changes. Answered with [`Reply::Changes`].
     PullDiff {
         project: ProjectId,
@@ -122,11 +220,31 @@ pub enum Call {
     /// The newest commits of what is checked out in the project's folder. Answered with [`Reply::History`].
     History {
         project: ProjectId,
+        /// Only those that changed this file, under any of its names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+    },
+    /// Which commit last changed each line of a file in the project's folder. Answered with [`Reply::Blame`].
+    Blame {
+        project: ProjectId,
+        file: String,
+    },
+    /// The newest steps of the branch in the project's folder. Answered with [`Reply::Steps`].
+    Steps {
+        project: ProjectId,
+    },
+    /// Moves that branch back to a commit it was at, keeping what is not committed.
+    GoBack {
+        project: ProjectId,
+        to: String,
     },
     /// What one commit in the project's folder changed. Answered with [`Reply::Changes`].
     CommitDiff {
         project: ProjectId,
         commit: String,
+        /// Compared to this commit, instead of the one before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
     },
     /// Sends a review of the pull request as of its commit `head`. Answered with [`Reply::Done`].
     ReviewPull {
@@ -213,6 +331,123 @@ pub enum Call {
         #[serde(default)]
         project: Option<ProjectId>,
     },
+    /// Switches an MCP server of an account on or off for the sessions that start from now on. Answered with
+    /// [`Reply::Done`].
+    SwitchServer {
+        account: String,
+        name: String,
+        on: bool,
+    },
+    /// The groups of Crucible's own tools that are switched off. Answered with [`Reply::ToolGroups`].
+    ToolGroups,
+    /// Hides a group of Crucible's own tools from the agents and refuses it, or gives it back.
+    SwitchToolGroup {
+        group: String,
+        on: bool,
+    },
+    /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
+    Tasks,
+    /// Whether the agent of the thread may ask an advisor. Answered with [`Reply::Tasks`].
+    Advised {
+        thread: ThreadId,
+        on: bool,
+    },
+    /// The accounts whose subagents are limited. Answered with [`Reply::AccountTasks`].
+    AccountTasks,
+    /// How many subagents of the account may work at once, or `None` for as many as the computer allows.
+    AccountTasksAtOnce {
+        account: String,
+        #[serde(default)]
+        most: Option<u32>,
+    },
+    /// How many subagents may work at once on this computer, one of a few choices.
+    TasksAtOnce {
+        most: u32,
+    },
+    /// Holds every message between agents from now on, or lets them go on, with those that waited.
+    PauseAgents {
+        paused: bool,
+    },
+    /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
+    Local,
+    /// Loads, unloads or deletes a model of Ollama. Answered with [`Reply::Local`] as it is then.
+    LocalModel {
+        model: String,
+        act: ModelAct,
+    },
+    /// Starts llama-server with a model, or stops it with `None`. Answered with [`Reply::Local`] as it is then.
+    Llama {
+        #[serde(default)]
+        start: Option<crate::LlamaStart>,
+    },
+    /// How busy this computer is. Answered with [`Reply::Load`].
+    Load,
+    /// Locks a thread at rest and packs it up for another computer. Answered with [`Reply::Parcel`].
+    HandOut {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
+    /// Unlocks a thread whose handover did not happen.
+    HandBack {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
+    /// The other computer has the thread now. It stays here only to be read.
+    HandedOver {
+        thread: ThreadId,
+        handover: HandoverId,
+        to: String,
+    },
+    /// Unpacks a thread from another computer into a project here. It stays locked until [`Call::Arrived`].
+    /// Answered with [`Reply::TakenOver`].
+    TakeOver {
+        parcel: Box<Parcel>,
+        project: ProjectId,
+        account: String,
+        from: String,
+        /// What the agent is told about what happened there.
+        story: String,
+    },
+    /// The computer it came from gave the thread up. From now on it is worked on here.
+    Arrived {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
+    /// The virtual machines of this computer. Answered with [`Reply::Vms`].
+    Vms,
+    /// Starts, stops or keeps a virtual machine. Answered with [`Reply::Vms`] as they are then.
+    VmAct {
+        vm: String,
+        act: VmAct,
+    },
+    /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
+    Power {
+        restart: bool,
+    },
+    /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
+    SwitchPlugin {
+        account: String,
+        /// Its id, such as `name@marketplace`.
+        plugin: String,
+        on: bool,
+    },
+    /// Leaves a skill out of the account's sessions from now on, or lets them use it again.
+    SwitchSkill {
+        account: String,
+        name: String,
+        on: bool,
+    },
+    /// Crucible's own tools that the session with this token may use. Answered with [`Reply::OwnTools`].
+    OwnTools {
+        token: String,
+    },
+    /// Uses one of them for the thread of the token. Answered with [`Reply::Used`].
+    UseTool {
+        token: String,
+        name: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+    },
     /// After the setup of a thread's worktree failed, the next message starts without it.
     SkipSetup {
         thread: ThreadId,
@@ -262,6 +497,9 @@ pub enum Call {
         /// The account that the provider's own program signs in there.
         #[serde(default)]
         login: Option<String>,
+        /// With `login`: signs that account in at one of its MCP servers instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -274,6 +512,16 @@ pub enum Call {
         channel: u32,
     },
     UnwatchTerminal {
+        channel: u32,
+    },
+    /// Passes the screen of a virtual machine through `channel`, byte for byte as VNC sends it, and what is sent
+    /// there back to it. An empty frame there says the screen went away. Answered with [`Reply::Done`] once it is
+    /// connected.
+    WatchScreen {
+        vm: String,
+        channel: u32,
+    },
+    UnwatchScreen {
         channel: u32,
     },
     /// Keeps an image, so that a message can have it.
@@ -395,6 +643,15 @@ pub enum Outcome {
     Err(Failure),
 }
 
+/// One of Crucible's own tools, as an agent sees it over MCP.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnTool {
+    pub name: String,
+    pub description: String,
+    /// What it takes, as a JSON schema.
+    pub schema: serde_json::Value,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum Reply {
@@ -452,9 +709,66 @@ pub enum Reply {
         #[serde(default)]
         pulls: Vec<Pull>,
     },
+    Names {
+        #[serde(default)]
+        names: Vec<Named>,
+    },
+    Releases {
+        #[serde(default)]
+        releases: Vec<Release>,
+    },
+    Issues {
+        #[serde(default)]
+        issues: Vec<Issue>,
+    },
+    Inbox {
+        #[serde(default)]
+        notices: Vec<Notice>,
+    },
+    IssueDetail(Box<IssueDetail>),
+    IssueTemplates {
+        #[serde(default)]
+        templates: Vec<IssueTemplate>,
+    },
+    /// The number of an issue that was made.
+    Issue {
+        number: u64,
+    },
+    /// `None` without a branch.
+    Tracking {
+        tracking: Option<Tracking>,
+    },
+    ReleaseDetail(ReleaseDetail),
+    ReleaseNotes {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        body: String,
+    },
+    /// `commit` is what was asked for, `None` if it does not name one.
+    FilesAt {
+        commit: Option<String>,
+        #[serde(default)]
+        files: Files,
+    },
+    /// `None` if the commit has no such file. A file that is no text comes with its bytes, unless it is large.
+    FileAt {
+        content: Option<Content>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<Blob>,
+    },
     History {
         #[serde(default)]
         commits: Vec<Logged>,
+    },
+    Steps {
+        #[serde(default)]
+        steps: Vec<Step>,
+    },
+    /// `cut` if the file goes on after the last line.
+    Blame {
+        chunks: Vec<Blamed>,
+        cut: bool,
     },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
@@ -478,6 +792,36 @@ pub enum Reply {
         /// Its MCP servers.
         #[serde(default)]
         servers: Vec<Server>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plugins: Vec<Plugin>,
+    },
+    OwnTools {
+        tools: Vec<OwnTool>,
+    },
+    Local(Local),
+    Load(Load),
+    Parcel(Box<Parcel>),
+    TakenOver {
+        thread: ThreadId,
+    },
+    Vms(Vms),
+    Tasks {
+        tasks: Vec<TaskLink>,
+        /// The threads whose agent may ask an advisor.
+        #[serde(default)]
+        advised: Vec<ThreadId>,
+    },
+    ToolGroups {
+        off: Vec<String>,
+    },
+    /// How many subagents of each limited account may work at once.
+    AccountTasks {
+        limits: std::collections::BTreeMap<String, u32>,
+    },
+    /// What the tool says to the agent. `failed` if it could not do what was asked.
+    Used {
+        text: String,
+        failed: bool,
     },
     Listening {
         programs: Vec<Listening>,
@@ -530,6 +874,15 @@ pub struct Status {
     pub open_requests: u32,
     #[serde(default)]
     pub terminals: u32,
+    /// Whether the user paused the messages between agents.
+    #[serde(default)]
+    pub agents_paused: bool,
+    /// How many subagents may work at once. Zero from an older daemon.
+    #[serde(default)]
+    pub tasks_at_once: u32,
+    /// The messages between agents that wait meanwhile.
+    #[serde(default)]
+    pub held: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -600,6 +953,7 @@ reasons! {
     PrivateEmail NotAllowed "a commit shows an email address that is private on GitHub",
     NoPermission NotAllowed "this account may not push to this repository",
     NoSignIn NotAllowed "Git could not sign in to the server",
+    Diverged Conflict "the branch and its branch on the server went apart",
     NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
     NoFit Conflict "the changes do not fit the files there",
@@ -622,6 +976,13 @@ reasons! {
     FolderTaken Conflict "there is already something in this place",
     NoParent NotFound "the folder it should be in does not exist",
     Stopped Conflict "it was stopped",
+    NoStart Conflict "the commit the work started from is not in this repository, nor on its server",
+    HandedOver Conflict "this thread is handed over to another computer",
+    Asking Conflict "answer the open requests first",
+    OtherHandover Conflict "another handover of this thread is in progress",
+    Damaged Conflict "the work did not arrive as it left",
+    OtherRepository Conflict "the project there is another repository",
+    NoRepository Conflict "only a thread in a Git repository can be handed over",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -678,6 +1039,41 @@ mod tests {
             Call::CheckLimits,
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
+            Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
+            Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
+            Call::PauseAgents { paused: true },
+            Call::Tasks,
+            Call::TasksAtOnce { most: 4 },
+            Call::AccountTasks,
+            Call::Advised { thread: ThreadId::new(), on: true },
+            Call::AccountTasksAtOnce { account: "codex-1".into(), most: Some(2) },
+            Call::ToolGroups,
+            Call::SwitchToolGroup { group: "models".into(), on: false },
+            Call::Local,
+            Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
+            Call::Llama {
+                start: Some(crate::LlamaStart {
+                    model: "/opt/models/m.gguf".into(),
+                    context: 8192,
+                    gpu_layers: 99,
+                    port: 8080,
+                    free_gpu: true,
+                    idle_minutes: Some(30),
+                }),
+            },
+            Call::Load,
+            Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Vms,
+            Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
+            Call::Power { restart: true },
+            Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
+            Call::OwnTools { token: "t".into() },
+            Call::UseTool {
+                token: "t".into(),
+                name: "rename_thread".into(),
+                arguments: serde_json::json!({ "title": "x" }),
+            },
             Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },
@@ -692,10 +1088,45 @@ mod tests {
             Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::Names { project: ProjectId::new() },
+            Call::Releases { project: ProjectId::new() },
+            Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
+            Call::Inbox { all: true, participating: false },
+            Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },
+            Call::IssueDetail { project: ProjectId::new(), number: 4 },
+            Call::IssueTemplates { project: ProjectId::new() },
+            Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },
+            Call::ActOnIssue {
+                project: ProjectId::new(),
+                number: 4,
+                act: IssueAct::Close { not_planned: true },
+            },
+            Call::ActOnIssue {
+                project: ProjectId::new(),
+                number: 4,
+                act: IssueAct::Rename { title: "C".into() },
+            },
+            Call::Tracking { project: ProjectId::new(), fetch: true },
+            Call::Sync { project: ProjectId::new() },
+            Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },
+            Call::SaveRelease {
+                project: ProjectId::new(),
+                was: Some("v1".into()),
+                release: ReleaseDraft { tag: "v1".into(), draft: true, ..ReleaseDraft::default() },
+            },
+            Call::DeleteRelease { project: ProjectId::new(), tag: "v1".into() },
+            Call::ReleaseNotes { project: ProjectId::new(), tag: "v2".into(), target: "main".into() },
+            Call::FilesAt { project: ProjectId::new(), at: "v1".into() },
+            Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
-            Call::History { project: ProjectId::new() },
-            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into() },
+            Call::History { project: ProjectId::new(), file: None },
+            Call::Steps { project: ProjectId::new() },
+            Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },
+            Call::GoBack { project: ProjectId::new(), to: "1f".into() },
+            Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
+            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: None },
+            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: Some("2e".into()) },
             Call::ReviewPull {
                 project: ProjectId::new(),
                 number: 7,
@@ -731,6 +1162,7 @@ mod tests {
                 program: Some("zsh".into()),
                 action: Some("Test".into()),
                 login: Some("codex".into()),
+                server: Some("docs".into()),
             },
             Call::Programs,
             Call::Folder { path: "~/code".into() },
@@ -750,6 +1182,8 @@ mod tests {
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },
+            Call::WatchScreen { vm: "builder".into(), channel: 4 },
+            Call::UnwatchScreen { channel: 4 },
             Call::RestoreDatabase { backup: Some(3) },
             Call::Status,
             Call::Logs { lines: 5 },
@@ -782,5 +1216,38 @@ mod tests {
         let thread: crate::Thread = serde_json::from_value(thread).unwrap();
         assert_eq!(thread.mode, Mode::Supervised);
         assert!(thread.queue.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod parcel_wire {
+    use super::*;
+    use crate::{Blob, Parcel};
+
+    #[test]
+    fn a_parcel_survives_the_wire() {
+        let parcel = Parcel {
+            handover: HandoverId::new(),
+            thread: ThreadId::new(),
+            title: "t".into(),
+            remote: None,
+            branch: Some("b".into()),
+            from: None,
+            base: "a".into(),
+            head: "b".into(),
+            bundle: Blob(vec![1, 2]),
+            patch: Blob(Vec::new()),
+            commits: 1,
+            files: vec!["f".into()],
+            sum: "s".into(),
+            story: "x".into(),
+            model: None,
+            effort: None,
+        };
+        let message = ServerMessage::Response { id: 1, result: Outcome::Ok(Reply::Parcel(Box::new(parcel))) };
+        let text = serde_json::to_string(&message).unwrap();
+        let back: ServerMessage =
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"));
+        assert_eq!(back, message);
     }
 }

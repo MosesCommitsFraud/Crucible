@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
-    Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Piece, Question, RequestId,
+    Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Model, Piece, Plugin, Question, RequestId,
     RequestKind, Server, ServerState, Share, ShareKind, Skill, Time, Tool, ToolClass, ToolState, TurnId,
     Usage,
 };
@@ -76,6 +76,7 @@ pub struct Translator {
     /// What was reported last.
     skills: Vec<Skill>,
     servers: Vec<Server>,
+    plugins: Vec<Plugin>,
     /// Whether it was asked what fills the context. What Claude brings along stays the same for a session.
     asked: bool,
     /// What the process has cost so far.
@@ -260,6 +261,11 @@ impl Translator {
                 if servers != self.servers {
                     self.servers.clone_from(&servers);
                     step.events.push(ProviderEvent::Servers(servers));
+                }
+                let plugins = plugins(line);
+                if plugins != self.plugins {
+                    self.plugins.clone_from(&plugins);
+                    step.events.push(ProviderEvent::Plugins(plugins));
                 }
             }
             // Always the whole list of what is under way.
@@ -589,6 +595,21 @@ fn setup(said: &Value, workdir: &Path) -> Vec<Share> {
         .collect()
 }
 
+/// The plugins that the first line of a turn names. Their id comes from where Claude Code keeps them, in a folder
+/// of their marketplace: `…/plugins/cache/<marketplace>/<plugin>/…`.
+fn plugins(init: &Value) -> Vec<Plugin> {
+    let listed = init["plugins"].as_array().into_iter().flatten();
+    let plugins = listed.filter_map(|it| {
+        let name = it["name"].as_str()?.to_owned();
+        let path = text(&it["path"]).replace('\\', "/");
+        let parts: Vec<&str> = path.split('/').collect();
+        let market = parts.windows(3).find(|it| it[0] == "cache" && it[2] == name).map(|it| it[1]);
+        let id = market.map_or_else(|| name.clone(), |market| format!("{name}@{market}"));
+        Some(Plugin { name, id, switched_off: false })
+    });
+    plugins.collect()
+}
+
 /// The MCP servers that the first line of a turn names, with the tools that belong to each.
 fn servers(init: &Value) -> Vec<Server> {
     let tools: Vec<&str> = init["tools"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -606,7 +627,7 @@ fn servers(init: &Value) -> Vec<Server> {
         let prefix = format!("mcp__{name}__");
         let tools = tools.iter().filter_map(|it| it.strip_prefix(&prefix)).map(str::to_owned).collect();
         let problem = it["error"].as_str().map(str::to_owned);
-        Some(Server { name: name.to_owned(), state, tools, problem })
+        Some(Server { name: name.to_owned(), state, tools, problem, switched_off: false })
     });
     servers.collect()
 }
@@ -651,7 +672,7 @@ fn commands(response: &Value) -> HashMap<String, Skill> {
     let commands = commands.filter_map(|it| {
         let name = it["name"].as_str()?.to_owned();
         let (detail, text) = (text(&it["description"]).to_owned(), format!("/{name}"));
-        Some((name.clone(), Skill { name, detail, text }))
+        Some((name.clone(), Skill { name, detail, text, switched_off: false }))
     });
     commands.collect()
 }

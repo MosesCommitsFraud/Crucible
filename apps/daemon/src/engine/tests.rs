@@ -84,9 +84,15 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
     let store = Store::in_memory().unwrap();
     let attachments = Attachments::new(dir.path().join("attachments"));
-    let (engine, stopped) =
-        start(opened(store), providers, &Profile::new(dir.path().to_owned()), attachments, Terminals::new())
-            .unwrap();
+    let (engine, stopped) = start(
+        opened(store),
+        providers,
+        &Profile::new(dir.path().to_owned()),
+        attachments,
+        Terminals::new(),
+        None,
+    )
+    .unwrap();
     let thread = ThreadId::new();
     let create = Command::CreateThread {
         id: thread,
@@ -183,6 +189,8 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         from: None,
         rewound: None,
         ahead: false,
+        gone: None,
+        came: None,
         native: None,
         generation: 0,
         created: 0,
@@ -195,7 +203,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
     let (attachments, terminals) = (Attachments::new(profile.attachments()), Terminals::new());
     let (engine, stopped) =
-        start(opened(store), providers, &profile, attachments, terminals.clone()).unwrap();
+        start(opened(store), providers, &profile, attachments, terminals.clone(), None).unwrap();
     let tidied = async || {
         engine.clean_unused().await;
         match engine.last_storage().await.unwrap() {
@@ -234,7 +242,7 @@ async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
     let attachments = Attachments::new(dir.path().join("attachments"));
     let store = Store::open(&profile.database()).unwrap();
     let (engine, _stopped) =
-        start(opened(store), providers, &profile, attachments, Terminals::new()).unwrap();
+        start(opened(store), providers, &profile, attachments, Terminals::new(), None).unwrap();
     let at = async || match engine.last_storage().await.unwrap() {
         Reply::Storage(found) => found.at,
         other => panic!("{other:?}"),

@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ids::{ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
+use crate::Blob;
+use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
 
 /// Milliseconds since the Unix epoch.
@@ -88,6 +89,227 @@ pub struct Skill {
     pub detail: String,
     /// What a message begins with to use it.
     pub text: String,
+    /// The user switched it off in Crucible, for the agent's sessions from then on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
+}
+
+/// A task that the agent of one thread gave to a subagent in another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskLink {
+    pub child: ThreadId,
+    pub parent: ThreadId,
+}
+
+/// How busy a computer is, and how it can be woken.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Load {
+    /// The system and its version, such as `Ubuntu 24.04`.
+    pub system: String,
+    /// All processors together, from 0 to 100.
+    pub cpu: u8,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    /// The drive that holds the data of Crucible.
+    pub disk_free: u64,
+    pub disk_total: u64,
+    /// Seconds since the computer started.
+    pub up: u64,
+    /// The hardware addresses of its network cards, such as `a8:a1:59:12:34:56`, for Wake-on-LAN.
+    #[serde(default)]
+    pub wake: Vec<String>,
+}
+
+/// What happens to a model of Ollama.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelAct {
+    /// Into memory, where it stays for a while.
+    Load,
+    /// Out of memory, so that its graphics card is free.
+    Unload,
+    /// Off the disk.
+    Delete,
+    /// From Ollama's library onto the disk.
+    Pull,
+}
+
+/// What happens to a virtual machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmAct {
+    Start,
+    /// Asks the guest to shut itself down.
+    ShutDown,
+    /// Asks the guest to start again.
+    Reboot,
+    /// Pulls the plug, for a guest that does not listen.
+    PowerOff,
+    /// Keeps the state of the machine under this name.
+    Snapshot {
+        name: String,
+    },
+    /// Goes back to a kept state. What happened since is lost.
+    Revert {
+        snapshot: String,
+    },
+    DeleteSnapshot {
+        snapshot: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmState {
+    Running,
+    Paused,
+    Off,
+    /// Starting, shutting down, crashed: on the way somewhere.
+    #[serde(other)]
+    Other,
+}
+
+/// A virtual machine, as libvirt says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vm {
+    pub name: String,
+    pub state: VmState,
+    #[serde(default)]
+    pub cpus: u32,
+    /// In bytes, the most it may use.
+    #[serde(default)]
+    pub memory: u64,
+    /// Oldest first.
+    #[serde(default)]
+    pub snapshots: Vec<String>,
+    /// Where it answers in its network, while it runs: IPv4 first.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+}
+
+/// The virtual machines of a computer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vms {
+    /// `None` if libvirt is not installed, else what it said when asked.
+    #[serde(default)]
+    pub libvirt: Option<Result<Vec<Vm>, String>>,
+}
+
+/// Local models on a computer, and the graphics cards they run on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Local {
+    #[serde(default)]
+    pub gpus: Vec<Gpu>,
+    /// The programs that use a graphics card now.
+    #[serde(default)]
+    pub consumers: Vec<GpuConsumer>,
+    /// `None` if Ollama is not installed.
+    #[serde(default)]
+    pub ollama: Option<Ollama>,
+    /// The version of llama-server, if it is installed.
+    #[serde(default)]
+    pub llama_server: Option<String>,
+    /// The llama-server that Crucible started, or that ended last.
+    #[serde(default)]
+    pub llama_running: Option<Box<LlamaRunning>>,
+    /// The model Ollama is downloading now.
+    #[serde(default)]
+    pub pulling: Option<Box<Pulling>>,
+}
+
+/// How far a download of Ollama is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pulling {
+    pub model: String,
+    /// What Ollama says it does, such as `pulling manifest`.
+    #[serde(default)]
+    pub status: String,
+    /// Bytes of the part it downloads now, where it says.
+    #[serde(default)]
+    pub completed: u64,
+    #[serde(default)]
+    pub total: u64,
+}
+
+/// How llama-server is to run a model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlamaStart {
+    /// The GGUF file.
+    pub model: String,
+    /// Tokens of context.
+    pub context: u32,
+    /// How many layers go to the graphics card, 0 for none.
+    pub gpu_layers: u32,
+    /// 0 for the first free one from 8080 on.
+    pub port: u16,
+    /// Whether the models Ollama holds on the graphics card are unloaded first.
+    #[serde(default)]
+    pub free_gpu: bool,
+    /// Stops it after so many minutes without a request; never with `None`.
+    #[serde(default)]
+    pub idle_minutes: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlamaRunning {
+    pub start: LlamaStart,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// How it ended, if it did.
+    #[serde(default)]
+    pub ended: Option<String>,
+    /// The last lines it wrote.
+    #[serde(default)]
+    pub log: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gpu {
+    pub name: String,
+    /// Memory in MiB.
+    pub used: u64,
+    pub total: u64,
+    /// How busy it is, in percent.
+    #[serde(default)]
+    pub busy: Option<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuConsumer {
+    pub pid: u32,
+    pub name: String,
+    /// Memory in MiB, where the system says it.
+    #[serde(default)]
+    pub used: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ollama {
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Its models, or why they could not be listed, such as when its server does not run.
+    pub models: Result<Vec<LocalModel>, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalModel {
+    pub name: String,
+    /// As the program says it, such as `2.0 GB`.
+    pub size: String,
+    /// Where it runs while it is loaded, such as `100% GPU`.
+    #[serde(default)]
+    pub loaded: Option<String>,
+}
+
+/// A plugin of an agent, as the agent last said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plugin {
+    pub name: String,
+    /// How the agent's settings name it, such as `name@marketplace`.
+    pub id: String,
+    /// The user switched it off in Crucible, for the agent's sessions from then on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
 }
 
 /// An MCP server of an agent, as the agent last said.
@@ -101,6 +323,9 @@ pub struct Server {
     /// What went wrong, in the agent's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// The user switched it off in Crucible, and agents of this account start without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,11 +494,73 @@ pub struct Thread {
     /// Its files may hold work from messages it does not know, and the agent was not told yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ahead: bool,
+    /// It is handed over to another computer, or about to be. Nothing new happens in it here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<Gone>,
+    /// It was handed over from another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<Came>,
     /// Counts provider sessions. Answers and events of an earlier one no longer apply.
     #[serde(default)]
     pub generation: u64,
     pub created: Time,
     pub updated: Time,
+}
+
+/// Where a thread went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gone {
+    pub id: HandoverId,
+    /// The computer it goes on at, once that confirmed it. Until then it is locked here and there.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// Where a thread came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Came {
+    pub id: HandoverId,
+    pub from: String,
+    /// Whether the computer it came from gave it up. Until then nothing happens in it.
+    #[serde(default)]
+    pub open: bool,
+    /// What happened there, as the user confirmed it. The agent is told with the next message, then it is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<String>,
+}
+
+/// Everything another computer needs to go on with a thread. What Git ignores, secrets and sign-ins stay behind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parcel {
+    /// Not `id`, which the answer it comes in has already.
+    pub handover: HandoverId,
+    pub thread: ThreadId,
+    pub title: String,
+    /// Where the repository is on a server, to find the same one there.
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The branch the thread started from.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// The commit the work began at, which the other side most likely has. Empty if the bundle has all history.
+    pub base: String,
+    pub head: String,
+    /// The commits after `base`, as `git bundle`.
+    pub bundle: Blob,
+    /// What is not committed, as a binary patch against `head`.
+    pub patch: Blob,
+    pub commits: u32,
+    pub files: Vec<String>,
+    /// Of all that is moved, counted by Git.
+    pub sum: String,
+    /// What was said, the latest last, for the user to shorten before the agent there reads it.
+    pub story: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 /// Runs in the daemon, also without a window, and ends with it.
@@ -1028,7 +1315,7 @@ pub struct Conversation {
 }
 
 /// A provider account as the user can choose it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
     pub name: String,
@@ -1318,6 +1605,32 @@ pub struct Logged {
     /// The branches and tags that point at it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
+    /// The commits it follows on, the first one first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parents: Vec<String>,
+}
+
+/// Lines in a row of a file that one commit last changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blamed {
+    pub commit: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    pub at: Time,
+    /// The number of its first line, from 1.
+    pub first: usize,
+    pub lines: Vec<String>,
+}
+
+/// A step of a project's branch that can be undone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// The commit the branch goes back to when it is undone.
+    pub before: String,
+    /// What Git says it was, such as `commit: Fix the logger`.
+    pub what: String,
+    pub at: Time,
 }
 
 /// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.
@@ -1343,6 +1656,231 @@ pub struct Commit {
     /// Names an agent as its author or co-author, so it is not pushed like this.
     #[serde(default)]
     pub credits_agent: bool,
+}
+
+/// How the branch a project's folder has checked out stands to its branch on the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tracking {
+    pub branch: String,
+    /// Such as `origin/main`. `None` while the branch is not on a server.
+    #[serde(default)]
+    pub upstream: Option<String>,
+    /// Commits here that the server does not have.
+    #[serde(default)]
+    pub ahead: usize,
+    /// Commits on the server that are not here.
+    #[serde(default)]
+    pub behind: usize,
+}
+
+/// A notification of the forge for the user, about something in any repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    /// The forge's own, to act on it.
+    pub id: String,
+    #[serde(default)]
+    pub unread: bool,
+    #[serde(default)]
+    pub why: NoticeWhy,
+    #[serde(default)]
+    pub kind: NoticeKind,
+    pub title: String,
+    /// Such as `owner/name`.
+    #[serde(default)]
+    pub repository: String,
+    /// The project here that is a copy of that repository, if there is one.
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// Of the issue or pull request it is about.
+    #[serde(default)]
+    pub number: Option<u64>,
+    #[serde(default)]
+    pub updated: Option<Time>,
+    /// Where it can be seen on the web.
+    #[serde(default)]
+    pub url: String,
+}
+
+/// Why the user hears of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeWhy {
+    ReviewRequested,
+    Mention,
+    Assigned,
+    Author,
+    Comment,
+    StateChange,
+    Checks,
+    #[default]
+    #[serde(other)]
+    Watching,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    Issue,
+    PullRequest,
+    Release,
+    Discussion,
+    Commit,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Something to do with a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeAct {
+    Read,
+    /// Gone from the inbox until something new happens there.
+    Done,
+    /// No more about it.
+    Unsubscribe,
+}
+
+/// An issue of a project, as its forge lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub closed: bool,
+    /// Closed without being done.
+    #[serde(default)]
+    pub not_planned: bool,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub comments: u32,
+    #[serde(default)]
+    pub updated: Option<Time>,
+    #[serde(default)]
+    pub url: String,
+    /// Pinned to the top of the repository's issues.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// What an issue says, and what was said about it, the oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    /// The issue itself, for one that is not in the list at hand.
+    #[serde(default)]
+    pub issue: Option<Box<Issue>>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub remarks: Vec<Remark>,
+    /// Its type, where the repository has types for issues, such as `Bug`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The issue it is a part of.
+    #[serde(default)]
+    pub parent: Option<IssueLink>,
+    /// The issues it is made of.
+    #[serde(default)]
+    pub parts: Vec<IssueLink>,
+    /// What must be done before it.
+    #[serde(default)]
+    pub blocked_by: Vec<IssueLink>,
+    /// What waits for it.
+    #[serde(default)]
+    pub blocking: Vec<IssueLink>,
+}
+
+/// Another issue one is linked with, maybe in another repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueLink {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub closed: bool,
+    /// Such as `owner/name`.
+    #[serde(default)]
+    pub repository: String,
+}
+
+/// A template for new issues, from the repository's `.github/ISSUE_TEMPLATE`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueTemplate {
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// Something to do with an issue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "snake_case")]
+pub enum IssueAct {
+    Comment {
+        body: String,
+    },
+    /// Done, or with `not_planned` not to be done.
+    Close {
+        #[serde(default)]
+        not_planned: bool,
+    },
+    Reopen,
+    Rename {
+        title: String,
+    },
+}
+
+/// A release of a project, as its forge lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    pub tag: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
+    /// The one the forge shows as the newest.
+    #[serde(default)]
+    pub latest: bool,
+    /// When it was published, or made while it is a draft.
+    #[serde(default)]
+    pub at: Option<Time>,
+}
+
+/// What a release says, beyond what a list shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseDetail {
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub author: String,
+    /// The branch or commit its tag is made from, if the tag does not exist yet.
+    #[serde(default)]
+    pub target: String,
+}
+
+/// A release as it should be. A tag that does not exist yet is made from `target`, or from the usual branch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseDraft {
+    pub tag: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub target: String,
 }
 
 /// The pull request of a branch, as its forge tells it.
@@ -1489,6 +2027,22 @@ pub struct Cloning {
     /// How far it is.
     #[serde(default)]
     pub percent: u8,
+}
+
+/// A branch or tag of a project, which its files can be looked at as of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    pub name: String,
+    pub kind: NameKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameKind {
+    Branch,
+    /// A branch as a server has it.
+    Remote,
+    Tag,
 }
 
 /// The Git repository a project is in.

@@ -92,6 +92,8 @@ async fn read(
     let Common { engine, terminals, attachments, clones, profile } = common;
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
+    // What the client sends to the screens it watches. Dropping one ends its relay.
+    let mut screens: BTreeMap<u32, mpsc::UnboundedSender<Vec<u8>>> = BTreeMap::new();
     // Ends with this function, and all of them with it.
     let mut showing = JoinSet::new();
     // What only looks at a folder and is still at it.
@@ -115,6 +117,10 @@ async fn read(
         };
         while showing.try_join_next().is_some() {}
         while looking.try_join_next().is_some() {}
+        if let Some(screen) = screens.get(&frame.channel.0) {
+            let _ = screen.send(frame.payload);
+            continue;
+        }
         if frame.channel != Channel::CONTROL {
             // It may have been closed just now.
             if let Some((view, _)) = views.get(&frame.channel.0)
@@ -340,6 +346,111 @@ async fn read(
                 ));
                 continue;
             }
+            Call::Tracking { project, fetch } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.tracking(project, fetch).await },
+                ));
+                continue;
+            }
+            Call::Sync { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.sync(project).await }));
+                continue;
+            }
+            Call::Inbox { all, participating } => {
+                let engine = engine.clone();
+                let look = async move { engine.inbox(all, participating).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnNotice { notice, act } => {
+                let engine = engine.clone();
+                let look = async move { engine.act_on_notice(notice, act).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::Issues { project, closed, search } => {
+                let engine = engine.clone();
+                let look = async move { engine.issues(project, closed, search).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::IssueDetail { project, number } => {
+                let engine = engine.clone();
+                let look = async move { engine.issue_detail(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::IssueTemplates { project } => {
+                let engine = engine.clone();
+                let look = async move { engine.issue_templates(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::CreateIssue { project, title, body } => {
+                let engine = engine.clone();
+                let look = async move { engine.create_issue(project, title, body).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnIssue { project, number, act } => {
+                let engine = engine.clone();
+                let look = async move { engine.act_on_issue(project, number, act).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::Releases { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));
+                continue;
+            }
+            Call::ReleaseDetail { project, tag } => {
+                let engine = engine.clone();
+                let look = async move { engine.release_detail(project, tag).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::SaveRelease { project, was, release } => {
+                let engine = engine.clone();
+                let look = async move { engine.save_release(project, was, release).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::DeleteRelease { project, tag } => {
+                let engine = engine.clone();
+                let look = async move { engine.delete_release(project, tag).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ReleaseNotes { project, tag, target } => {
+                let engine = engine.clone();
+                let look = async move { engine.release_notes(project, tag, target).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::Names { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.names(project).await }));
+                continue;
+            }
+            Call::FilesAt { project, at } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.files_at(project, at).await },
+                ));
+                continue;
+            }
+            Call::FileAt { project, commit, path } => {
+                let engine = engine.clone();
+                let look = async move { engine.file_at(project, commit, path).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::PullDetail { project, number } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_detail(project, number).await };
@@ -352,15 +463,32 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::History { project } => {
+            Call::Blame { project, file } => {
                 let engine = engine.clone();
-                let look = async move { engine.history(project).await };
+                let look = async move { engine.blame(project, &file).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::CommitDiff { project, commit } => {
+            Call::Steps { project } => {
                 let engine = engine.clone();
-                let look = async move { engine.commit_diff(project, &commit).await };
+                let look = async move { engine.steps(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::GoBack { project, to } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.go_back(project, &to).await });
+                continue;
+            }
+            Call::History { project, file } => {
+                let engine = engine.clone();
+                let look = async move { engine.history(project, file.as_deref()).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::CommitDiff { project, commit, since } => {
+                let engine = engine.clone();
+                let look = async move { engine.commit_diff(project, &commit, since.as_deref()).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
@@ -405,12 +533,114 @@ async fn read(
             }
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
+            Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
+            Call::PauseAgents { paused } => engine.pause_agents(paused).await,
+            Call::Tasks => engine.task_links().await,
+            // Git takes a while to pack and unpack. Meanwhile the connection goes on.
+            Call::HandOut { thread, handover: id } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.hand_out(thread, id).await },
+                ));
+                continue;
+            }
+            Call::HandBack { thread, handover: id } => engine.hand_back(thread, id).await,
+            Call::HandedOver { thread, handover: id, to } => engine.handed_over(thread, id, to).await,
+            Call::Arrived { thread, handover: id } => engine.arrived(thread, id).await,
+            Call::TakeOver { parcel, project, account, from, story } => {
+                let engine = engine.clone();
+                let work = async move { engine.take_over(*parcel, project, account, from, story).await };
+                looking.spawn(answer(message.id, &outgoing, work));
+                continue;
+            }
+            Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
+            Call::AccountTasks => engine.account_tasks(None).await,
+            Call::Advised { thread, on } => engine.advised(thread, on).await,
+            Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
+            Call::Power { restart } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    match crate::power::now(restart).await {
+                        Ok(()) => Ok(Reply::Done),
+                        Err(said) => Err(Failure::new(FailureKind::NotAllowed, said)),
+                    }
+                }));
+                continue;
+            }
+            Call::Load => {
+                let data = profile.data().to_owned();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    Ok(Reply::Load(crate::load::now(&data).await))
+                }));
+                continue;
+            }
+            Call::Vms => {
+                looking
+                    .spawn(answer(message.id, &outgoing, async { Ok(Reply::Vms(crate::vm::all().await)) }));
+                continue;
+            }
+            Call::VmAct { vm, act } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    crate::vm::act(&vm, &act).await.map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    Ok(Reply::Vms(crate::vm::all().await))
+                }));
+                continue;
+            }
+            Call::ToolGroups => engine.tool_groups(None).await,
+            Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
+            Call::LocalModel { model, act } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    crate::local::act(&model, act)
+                        .await
+                        .map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
+            Call::Llama { start } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    let done = match start {
+                        Some(start) if start.free_gpu && start.gpu_layers > 0 => {
+                            match crate::local::unload_all().await {
+                                Ok(()) => crate::llama::start(start),
+                                Err(said) => Err(format!("Ollama did not free the graphics card: {said}")),
+                            }
+                        }
+                        Some(start) => crate::llama::start(start),
+                        None => crate::llama::stop().await,
+                    };
+                    done.map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    // What it writes first comes right away.
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
+            Call::Local => {
+                looking.spawn(answer(message.id, &outgoing, async {
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
+            Call::SwitchPlugin { account, plugin, on } => {
+                engine.switch_server(account, format!("{}{plugin}", crucible_agent::PLUGIN), on).await
+            }
+            Call::SwitchSkill { account, name, on } => {
+                engine.switch_server(account, format!("{}{name}", crucible_agent::SKILL), on).await
+            }
+            Call::OwnTools { token } => engine.own_tools(token).await,
+            Call::UseTool { token, name, arguments } => engine.use_tool(token, name, arguments).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
-            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login } => {
+            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login, server } => {
                 match engine.folder(place).await {
                     Ok(folder) => {
                         let starts = match (action, program) {
+                            _ if login.is_some() && server.is_some() => {
+                                let server = server.unwrap_or_default();
+                                engine.server_sign_in(login.unwrap_or_default(), &server).await
+                            }
                             _ if login.is_some() => engine.sign_in(login.unwrap_or_default()).await,
                             (Some(name), _) => engine.action(place, name).await.map(Starts::Action),
                             (None, Some(program)) => programs::named(&program).map(Starts::Program),
@@ -451,6 +681,32 @@ async fn read(
                 shown = Some((channel, Arc::new(view)));
                 Reply::Done
             }),
+            Call::WatchScreen { channel, .. }
+                if channel == Channel::CONTROL.0
+                    || views.contains_key(&channel)
+                    || screens.contains_key(&channel) =>
+            {
+                Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
+            }
+            Call::WatchScreen { vm, channel } => {
+                let (input, taken) = mpsc::unbounded_channel();
+                screens.insert(channel, input);
+                let outgoing_ = outgoing.downgrade();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    let address =
+                        crate::vm::screen(&vm).await.map_err(|it| Failure::new(FailureKind::NotFound, it))?;
+                    let stream = tokio::net::TcpStream::connect(address).await.map_err(|it| {
+                        Failure::new(FailureKind::NotFound, format!("the screen of {vm}: {it}"))
+                    })?;
+                    tokio::spawn(relay(stream, Channel(channel), taken, outgoing_));
+                    Ok(Reply::Done)
+                }));
+                continue;
+            }
+            Call::UnwatchScreen { channel } => {
+                screens.remove(&channel);
+                Ok(Reply::Done)
+            }
             Call::UnwatchTerminal { channel } => {
                 if let Some((_, forwarding)) = views.remove(&channel) {
                     forwarding.abort();
@@ -547,6 +803,42 @@ fn request_id(frame: &Frame) -> Option<u64> {
     frame.parse::<Id>().ok().map(|it| it.id)
 }
 
+/// Passes the bytes of a screen both ways until either side ends. Then an empty frame tells the client.
+/// Holds on to the connection only weakly, so that it does not keep it open.
+async fn relay(
+    stream: tokio::net::TcpStream,
+    channel: Channel,
+    mut taken: mpsc::UnboundedReceiver<Vec<u8>>,
+    outgoing: mpsc::WeakSender<Out>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut from, mut to) = stream.into_split();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        tokio::select! {
+            read = from.read(&mut buffer) => {
+                let payload = match read {
+                    Ok(0) | Err(_) => Vec::new(),
+                    Ok(count) => buffer[..count].to_vec(),
+                };
+                let ended = payload.is_empty();
+                let Some(outgoing) = outgoing.upgrade() else { return };
+                if outgoing.send(Out::Frame(Frame { channel, payload })).await.is_err() || ended {
+                    return;
+                }
+            }
+            sent = taken.recv() => match sent {
+                Some(bytes) if !bytes.is_empty() => {
+                    if to.write_all(&bytes).await.is_err() {
+                        return;
+                    }
+                }
+                _ => return,
+            },
+        }
+    }
+}
+
 /// The terminal's screen and then its output. Starts again from the screen whenever the client is too slow.
 async fn show(view: Arc<View>, channel: Channel, outgoing: mpsc::Sender<Out>) {
     while let Some((start, mut live)) = view.start() {
@@ -603,5 +895,45 @@ async fn forward(
         if outgoing.send(Out::Message(message)).await.is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_screen_is_passed_through_both_ways_until_it_ends() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (mut screen, _) = listener.accept().await.unwrap();
+        let (outgoing, mut sent) = mpsc::channel(8);
+        let (input, taken) = mpsc::unbounded_channel();
+        let relaying = tokio::spawn(relay(stream, Channel(7), taken, outgoing.downgrade()));
+        screen.write_all(b"RFB 003.008\n").await.unwrap();
+        let Some(Out::Frame(frame)) = sent.recv().await else { panic!("no frame") };
+        assert_eq!((frame.channel, frame.payload.as_slice()), (Channel(7), &b"RFB 003.008\n"[..]));
+        input.send(b"RFB 003.008\n".to_vec()).unwrap();
+        let mut back = [0; 12];
+        screen.read_exact(&mut back).await.unwrap();
+        assert_eq!(&back, b"RFB 003.008\n");
+        drop(screen);
+        let Some(Out::Frame(frame)) = sent.recv().await else { panic!("no end") };
+        assert!(frame.payload.is_empty());
+        relaying.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_screen_nobody_watches_any_more_lets_go() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (_screen, _) = listener.accept().await.unwrap();
+        let (outgoing, _sent) = mpsc::channel(8);
+        let (input, taken) = mpsc::unbounded_channel::<Vec<u8>>();
+        let relaying = tokio::spawn(relay(stream, Channel(7), taken, outgoing.downgrade()));
+        drop(input);
+        tokio::time::timeout(std::time::Duration::from_secs(5), relaying).await.unwrap().unwrap();
     }
 }

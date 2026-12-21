@@ -350,13 +350,60 @@ async fn a_single_commit_has_its_own_changes() {
     say(root, &["commit", "--quiet", "--message", "second"]).await;
     std::fs::write(root.join("third"), "three\n").unwrap();
     let id = async |name: &str| text(&run(root, ["rev-parse", name]).await.unwrap().stdout);
-    let of = async |id: &str| changes_of(root, id, 10_000, false).await.unwrap();
+    let of = async |id: &str| changes_of(root, id, None, 10_000, false).await.unwrap();
     let found = of(&id("HEAD").await).await.unwrap().patch;
     assert!(found.contains("+two") && !found.contains("three"), "{found}");
     let first = id("HEAD~1").await;
     assert!(of(&first).await.is_some_and(|it| !it.cut));
     for other in ["", "HEAD", "--output=x", &"0".repeat(40)] {
         assert_eq!(of(other).await, None, "{other}");
+    }
+    // From any other commit, also a later one, which turns the changes around.
+    let head = id("HEAD").await;
+    let since = async |from: &str, to: &str| changes_of(root, to, Some(from), 10_000, false).await.unwrap();
+    let back = since(&head, &first).await.unwrap().patch;
+    assert!(back.contains("-two"), "{back}");
+    assert_eq!(since(&first, &head).await.unwrap().patch, found);
+    for other in ["", "HEAD", "--output=x", &"0".repeat(40)] {
+        assert_eq!(since(other, &head).await, None, "{other}");
+    }
+}
+
+#[tokio::test]
+async fn the_files_of_any_branch_tag_or_commit_can_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    say(root, &["rm", "--quiet", "file"]).await;
+    std::fs::create_dir(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/read me.md"), "# old\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "first"]).await;
+    say(root, &["tag", "v1"]).await;
+    std::fs::write(root.join("docs/read me.md"), "# new\n").unwrap();
+    std::fs::write(root.join("later"), "later\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "second"]).await;
+    say(root, &["branch", "side", "v1"]).await;
+
+    let names = crate::names(root).await.unwrap();
+    let named =
+        |kind| names.iter().filter(|it| it.kind == kind).map(|it| it.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(named(crate::Kind::Tag), ["v1"]);
+    assert!(named(crate::Kind::Branch).contains(&"side") && named(crate::Kind::Branch).contains(&"main"));
+
+    let old = crate::resolve(root, "v1").await.unwrap().unwrap();
+    assert_eq!(crate::resolve(root, "side").await.unwrap(), Some(old.clone()));
+    let new = crate::resolve(root, "main").await.unwrap().unwrap();
+    assert_eq!(crate::files_at(root, &old, 10).await.unwrap(), (vec!["docs/read me.md".to_owned()], false));
+    assert!(crate::files_at(root, &new, 1).await.unwrap().1, "there are more");
+    assert_eq!(crate::file_at(root, &old, "docs/read me.md").await.unwrap().unwrap(), b"# old\n");
+    assert_eq!(crate::file_at(root, &new, "docs/read me.md").await.unwrap().unwrap(), b"# new\n");
+    assert_eq!(crate::file_at(root, &old, "later").await.unwrap(), None);
+    assert_eq!(crate::file_at(root, &old, "docs").await.unwrap(), None);
+    // Nothing that Git would take as an option, and nothing that is not there.
+    for name in ["--output=x", "", "nowhere"] {
+        assert_eq!(crate::resolve(root, name).await.unwrap(), None, "{name}");
     }
 }
 
@@ -493,18 +540,92 @@ async fn the_history_lists_the_newest_commit_first_with_its_branches_and_tags() 
     say(root, &["init", "--quiet", "--initial-branch=main"]).await;
     say(root, &["config", "user.name", "Test"]).await;
     say(root, &["config", "user.email", "test@example.invalid"]).await;
-    assert_eq!(crate::history(root, 10).await.unwrap(), []);
+    assert_eq!(crate::history(root, 10, None).await.unwrap(), []);
     for title in ["First", "Second", "Third"] {
         say(root, &["commit", "--quiet", "--allow-empty", "--message", title]).await;
     }
     say(root, &["tag", "v1"]).await;
-    let all = crate::history(root, 10).await.unwrap();
+    let all = crate::history(root, 10, None).await.unwrap();
     let titles: Vec<_> = all.iter().map(|it| it.title.as_str()).collect();
     assert_eq!(titles, ["Third", "Second", "First"]);
     assert_eq!(all[0].refs, ["main", "v1"]);
     assert_eq!((all[1].refs.len(), all[0].author.as_str(), all[0].id.len()), (0, "Test", 40));
     assert!(all[0].at >= all[2].at && all[0].at > 1_600_000_000);
-    assert_eq!(crate::history(root, 2).await.unwrap().len(), 2);
+    assert_eq!((all[0].parents.as_slice(), all[2].parents.len()), (std::slice::from_ref(&all[1].id), 0));
+    assert_eq!(crate::history(root, 2, None).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_step_of_the_branch_is_undone_and_the_undoing_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    assert_eq!(crate::steps(root, 10).await.unwrap(), []);
+    for title in ["First", "Second", "Third"] {
+        say(root, &["commit", "--quiet", "--allow-empty", "--message", title]).await;
+    }
+    let titles = |all: Vec<crate::Logged>| all.into_iter().map(|it| it.title).collect::<Vec<_>>();
+    let steps = crate::steps(root, 10).await.unwrap();
+    let said: Vec<_> = steps.iter().map(|it| it.what.as_str()).collect();
+    // The first commit has nothing before it.
+    assert_eq!(said, ["commit: Third", "commit: Second"]);
+    std::fs::write(root.join("note.txt"), "kept").unwrap();
+    crate::go_back(root, &steps[1].before).await.unwrap();
+    assert_eq!(titles(crate::history(root, 10, None).await.unwrap()), ["First"]);
+    assert_eq!(std::fs::read_to_string(root.join("note.txt")).unwrap(), "kept");
+    let again = crate::steps(root, 10).await.unwrap();
+    assert!(again[0].what.starts_with("reset: moving to"), "{:?}", again[0]);
+    crate::go_back(root, &again[0].before).await.unwrap();
+    assert_eq!(titles(crate::history(root, 10, None).await.unwrap()), ["Third", "Second", "First"]);
+    assert!(crate::go_back(root, "HEAD~1").await.is_err());
+}
+
+#[tokio::test]
+async fn blame_names_the_commit_of_each_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+    say(root, &["add", "."]).await;
+    say(root, &["commit", "--quiet", "--message", "First"]).await;
+    std::fs::write(root.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "Second"]).await;
+    let (found, cut) = crate::blame(root, "a.txt", 100).await.unwrap();
+    assert!(!cut);
+    let seen: Vec<_> = found.iter().map(|it| (it.title.as_str(), it.first, it.lines.clone())).collect();
+    assert_eq!(
+        seen,
+        [("First", 1, vec!["one".to_owned()]), ("Second", 2, vec!["TWO".to_owned(), "three".to_owned()])]
+    );
+    assert_eq!(found[0].author, "Test");
+    assert!(crate::blame(root, "missing.txt", 100).await.is_err());
+}
+
+#[tokio::test]
+async fn the_history_of_a_file_follows_it_when_it_is_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    std::fs::write(root.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(root.join("other.txt"), "else\n").unwrap();
+    say(root, &["add", "."]).await;
+    say(root, &["commit", "--quiet", "--message", "Write notes"]).await;
+    std::fs::write(root.join("other.txt"), "more\n").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "Change the other"]).await;
+    say(root, &["mv", "notes.txt", "kept.txt"]).await;
+    say(root, &["commit", "--quiet", "--message", "Move notes"]).await;
+    let of = |file| async move {
+        let found = crate::history(root, 10, Some(file)).await.unwrap();
+        found.into_iter().map(|it| it.title).collect::<Vec<_>>()
+    };
+    assert_eq!(of("kept.txt").await, ["Move notes", "Write notes"]);
+    assert_eq!(of("other.txt").await, ["Change the other", "Write notes"]);
 }
 
 #[test]
@@ -682,6 +803,55 @@ async fn a_worktree_starts_at_the_chosen_branch() {
         assert!(add_worktree(&root, &tree, "none", Some(base)).await.is_err(), "{base}");
         assert!(!tree.exists());
     }
+}
+
+#[tokio::test]
+async fn a_branch_is_synced_only_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    let at = |tracking: Option<Tracking>| tracking.map(|it| (it.upstream, it.ahead, it.behind));
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((None, 0, 0)));
+
+    // Not on the server yet: it is put there.
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+    say(dir.path(), &["clone", "--quiet", &server.to_string_lossy(), &other.to_string_lossy()]).await;
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(&other, &["config", name, value]).await;
+    }
+    std::fs::write(other.join("file"), "two").unwrap();
+    say(&other, &["commit", "--quiet", "--all", "--message", "two"]).await;
+    say(&other, &["push", "--quiet"]).await;
+
+    // Fetching only tells what is new, and syncing takes it.
+    fetch(&root).await.unwrap();
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 1)));
+    assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "one");
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+    assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "two");
+
+    // What is new here goes there.
+    std::fs::write(root.join("file"), "three").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "three"]).await;
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+
+    // Apart, nothing moves.
+    say(&other, &["pull", "--quiet"]).await;
+    std::fs::write(other.join("other"), "there").unwrap();
+    say(&other, &["add", "other"]).await;
+    say(&other, &["commit", "--quiet", "--message", "there"]).await;
+    say(&other, &["push", "--quiet"]).await;
+    std::fs::write(root.join("file"), "here").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "here"]).await;
+    let refused = sync(&root).await.unwrap_err();
+    assert!(matches!(refused.downcast_ref(), Some(Refusal::Diverged)), "{refused:#}");
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((Some("origin/main".into()), 1, 1)));
+    assert!(!root.join("other").exists());
 }
 
 #[tokio::test]
@@ -883,4 +1053,76 @@ async fn a_look_does_not_write_the_index() {
 
     assert!(!outgoing(dir.path()).await.unwrap().uncommitted);
     assert!(before == index(), "the index was written");
+}
+
+/// A server, and two computers that cloned from it.
+async fn two_clones(dir: &Path) -> (PathBuf, PathBuf) {
+    let first = dir.join("first");
+    std::fs::create_dir_all(&first).unwrap();
+    repository_in(&first).await;
+    let server = dir.join("server.git");
+    say(dir, &["clone", "--quiet", "--bare", first.to_str().unwrap(), server.to_str().unwrap()]).await;
+    let (here, there) = (dir.join("here"), dir.join("there"));
+    for folder in [&here, &there] {
+        say(dir, &["clone", "--quiet", server.to_str().unwrap(), folder.to_str().unwrap()]).await;
+        for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+            say(folder, &["config", name, value]).await;
+        }
+        say(folder, &["config", "commit.gpgsign", "false"]).await;
+    }
+    (here, there)
+}
+
+#[tokio::test]
+async fn work_moves_to_another_computer_with_its_commits_and_what_is_not_committed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = two_clones(dir.path()).await;
+    let tree = dir.path().join("tree-here");
+    add_worktree(&here, &tree, "feature", None).await.unwrap();
+    std::fs::write(tree.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(tree.join("file"), "two").unwrap();
+    say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
+    say(&tree, &["add", ".gitignore"]).await;
+    say(&tree, &["commit", "--quiet", "--message", "ignore"]).await;
+    std::fs::write(tree.join("file"), "three").unwrap();
+    std::fs::write(tree.join("new"), [0u8, 1, 2, 255]).unwrap();
+    std::fs::write(tree.join(".env"), "SECRET=1").unwrap();
+    let before = say(&tree, &["status", "--porcelain"]).await;
+    let packed = pack(&tree, Some("main")).await.unwrap();
+    // Packing changes nothing where the work was.
+    assert_eq!(say(&tree, &["status", "--porcelain"]).await, before);
+    assert_eq!(packed.commits, 2);
+    assert_eq!(packed.base, say(&here, &["rev-parse", "origin/main"]).await);
+    assert_eq!(packed.files, [".gitignore", "file", "new"]);
+    let sum = packed.sum().await.unwrap();
+    assert_eq!(sum, packed.clone().sum().await.unwrap());
+    let changed = Packed { patch: b"other".to_vec(), ..packed.clone() };
+    assert_ne!(sum, changed.sum().await.unwrap());
+
+    let moved = dir.path().join("tree-there");
+    unpack(&there, &moved, "feature", &packed).await.unwrap();
+    assert_eq!(say(&moved, &["rev-parse", "HEAD"]).await, packed.head);
+    assert_eq!(std::fs::read_to_string(moved.join("file")).unwrap(), "three");
+    assert_eq!(std::fs::read(moved.join("new")).unwrap(), [0u8, 1, 2, 255]);
+    // What Git ignores, such as secrets, stays behind.
+    assert!(!moved.join(".env").exists());
+    // A branch of that name is not taken over.
+    let again = unpack(&there, &dir.path().join("tree-again"), "feature", &packed).await.unwrap_err();
+    assert_eq!(again.downcast_ref::<Refusal>(), Some(&Refusal::Taken));
+}
+
+#[tokio::test]
+async fn work_without_commits_of_its_own_moves_too_and_a_start_nobody_knows_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = two_clones(dir.path()).await;
+    std::fs::write(here.join("file"), "changed").unwrap();
+    let packed = pack(&here, None).await.unwrap();
+    assert_eq!((packed.commits, packed.bundle.is_empty()), (0, true));
+    let moved = dir.path().join("tree-there");
+    unpack(&there, &moved, "go-on", &packed).await.unwrap();
+    assert_eq!(std::fs::read_to_string(moved.join("file")).unwrap(), "changed");
+
+    let unknown = Packed { base: "0123456789abcdef0123456789abcdef01234567".into(), ..packed };
+    let refused = unpack(&there, &dir.path().join("tree-unknown"), "other", &unknown).await.unwrap_err();
+    assert_eq!(refused.downcast_ref::<Refusal>(), Some(&Refusal::NoStart));
 }

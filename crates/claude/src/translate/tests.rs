@@ -438,7 +438,8 @@ fn skills_are_told_from_commands_for_the_terminal() {
         json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "commands": commands } });
     run.read(json!({ "type": "control_response", "response": response }));
     let init = json!({ "type": "system", "subtype": "init", "skills": ["notes", "hidden"] });
-    let skill = Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into() };
+    let skill =
+        Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
     assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(vec![skill])]);
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);
@@ -482,6 +483,20 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
     // The next turn knows them still, until they are reported anew.
     run.0.send("m3", &"again".into());
     assert_eq!(ended(&run.result(json!({}))).1.limits.len(), 2);
+}
+
+#[test]
+fn the_plugins_come_with_the_id_of_their_marketplace() {
+    let mut run = Run::new();
+    let plugins = json!([
+        { "name": "notes", "path": "/srv/claude/plugins/cache/market/notes/1.0.0" },
+        { "name": "local", "path": "C:\\work\\local" },
+    ]);
+    let init = json!({ "type": "system", "subtype": "init", "plugins": plugins });
+    let plugin = |name: &str, id: &str| Plugin { name: name.into(), id: id.into(), switched_off: false };
+    let expected = vec![plugin("notes", "notes@market"), plugin("local", "local")];
+    assert_eq!(run.read(init.clone()).events, [ProviderEvent::Plugins(expected)]);
+    assert_eq!(run.read(init).events, []);
 }
 
 #[test]

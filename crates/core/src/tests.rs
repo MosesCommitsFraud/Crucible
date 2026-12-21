@@ -913,3 +913,70 @@ fn a_watched_thread_notes_what_its_agent_was_told() {
     world.run(Command::Watch { thread, on: false });
     assert_eq!(world.record().watching, None);
 }
+
+#[test]
+fn a_thread_is_handed_over_only_at_rest_and_then_only_read() {
+    let mut world = World::new();
+    let (thread, id) = (world.thread, HandoverId::new());
+    world.send("go");
+    world.report(ProviderEvent::Working);
+    let out = |world: &mut World, id| world.input(Input::HandOut { thread, id });
+    assert_eq!(out(&mut world, id).unwrap_err().reason, Some(Reason::Running));
+    world.report(finished());
+    out(&mut world, id).unwrap();
+    // Asked twice, as after an answer that got lost.
+    assert!(out(&mut world, id).unwrap().events.is_empty());
+    assert_eq!(out(&mut world, HandoverId::new()).unwrap_err().reason, Some(Reason::OtherHandover));
+    assert_eq!(
+        world.refused(Command::Send {
+            thread,
+            text: "more".into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        }),
+        FailureKind::Conflict
+    );
+    // Given back, it goes on here.
+    world.input(Input::HandBack { thread, id }).unwrap();
+    assert_eq!(world.record().gone, None);
+    world.send("more");
+    world.report(finished());
+    // Given up for good, it stays here only to be read.
+    let id = HandoverId::new();
+    out(&mut world, id).unwrap();
+    world.input(Input::HandedOver { thread, id, to: "server".into() }).unwrap();
+    assert_eq!(world.record().gone, Some(Gone { id, to: Some("server".into()) }));
+    assert_eq!(world.input(Input::HandBack { thread, id }).unwrap_err().reason, Some(Reason::HandedOver));
+    let other = Input::HandedOver { thread, id: HandoverId::new(), to: "server".into() };
+    assert_eq!(world.input(other).unwrap_err().reason, Some(Reason::OtherHandover));
+}
+
+#[test]
+fn a_thread_that_came_waits_until_it_was_given_up_and_tells_the_agent_once() {
+    let mut world = World::new();
+    let id = HandoverId::new();
+    let mut came = world.record().clone();
+    came.id = ThreadId::new();
+    came.came =
+        Some(Came { id, from: "laptop".into(), open: false, story: Some("We fixed the build.".into()) });
+    let thread = came.id;
+    world.input(Input::TakenOver { thread: Box::new(came.clone()) }).unwrap();
+    // Asked again, nothing changes. Another thread of that id is refused.
+    assert!(world.input(Input::TakenOver { thread: Box::new(came.clone()) }).unwrap().events.is_empty());
+    let mut other = came.clone();
+    other.came = None;
+    assert!(world.input(Input::TakenOver { thread: Box::new(other) }).is_err());
+    world.thread = thread;
+    let send =
+        Command::Send { thread, text: "go on".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    assert_eq!(world.refused(send), FailureKind::Conflict);
+    let wrong = Input::Arrived { thread, id: HandoverId::new() };
+    assert_eq!(world.input(wrong).unwrap_err().reason, Some(Reason::OtherHandover));
+    world.input(Input::Arrived { thread, id }).unwrap();
+    assert!(world.record().came.as_ref().unwrap().open);
+    world.send("go on");
+    assert!(world.record().came.as_ref().unwrap().story.is_some());
+    world.report(ProviderEvent::Working);
+    // The agent read it with the message.
+    assert_eq!(world.record().came.as_ref().unwrap().story, None);
+}

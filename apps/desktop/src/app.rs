@@ -159,6 +159,10 @@ pub struct Sidebar {
 }
 
 pub struct App {
+    /// Which thread gave a task to which, by the subagent's thread.
+    pub tasks: std::collections::HashMap<ThreadId, ThreadId>,
+    /// The threads whose agent may ask an advisor, once the daemon said it.
+    pub advised: Option<std::collections::HashSet<ThreadId>>,
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
@@ -222,6 +226,8 @@ pub struct App {
     loading: Option<Loading>,
     /// What was typed but not sent, for each thread and for the new one.
     drafts: HashMap<Option<ThreadId>, TextEdit>,
+    /// An earlier message shown in the field: in which thread, how far back and as it was put there.
+    pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
@@ -272,6 +278,16 @@ pub struct App {
     pub listed: Listed,
     pub pulls: Pulls,
     pub history: crate::history::History,
+    pub stand: crate::stand::Stand,
+    pub releases: crate::releases::Releases,
+    pub sync: crate::sync::Sync,
+    pub issues: crate::issues::Issues,
+    pub inbox: crate::inbox::Inbox,
+    pub herald: Option<crate::inbox::Herald>,
+    pub typefaces: crate::typefaces::Choosing,
+    /// The page with every part of the kit, for pictures of it.
+    #[cfg(debug_assertions)]
+    pub gallery: bool,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -282,6 +298,8 @@ pub struct App {
     pub skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// The MCP servers of each agent, as the daemon last knew them.
     pub mcp: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    /// The same for its plugins.
+    pub plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
@@ -293,6 +311,13 @@ pub struct App {
     pub preparing: Option<Preparing>,
     /// The thread that the user wants to have in another place.
     pub moving: Option<ThreadId>,
+    /// A thread on its way to another computer.
+    pub handing: Option<crate::handing::Handing>,
+    /// The virtual machines of each computer.
+    pub vms: crate::vms::Machines,
+    /// The screen of a virtual machine that is open.
+    pub screen: Option<crate::screen::Screen>,
+    pub screens: crate::screen::Screens,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -326,6 +351,8 @@ impl App {
     pub fn new() -> Self {
         Self {
             now: clock(),
+            tasks: std::collections::HashMap::new(),
+            advised: None,
             clock,
             list: Sidebar::default(),
             link: None,
@@ -367,6 +394,7 @@ impl App {
             open: None,
             loading: None,
             drafts: HashMap::new(),
+            recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,
@@ -397,6 +425,15 @@ impl App {
             listed: Listed::default(),
             pulls: Pulls::default(),
             history: crate::history::History::default(),
+            stand: crate::stand::Stand::default(),
+            releases: crate::releases::Releases::default(),
+            sync: crate::sync::Sync::default(),
+            issues: crate::issues::Issues::default(),
+            inbox: crate::inbox::Inbox::default(),
+            herald: None,
+            typefaces: crate::typefaces::Choosing::default(),
+            #[cfg(debug_assertions)]
+            gallery: false,
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -408,9 +445,14 @@ impl App {
             setups: HashMap::new(),
             skills: HashMap::new(),
             mcp: HashMap::new(),
+            plugins: HashMap::new(),
             declined: HashMap::new(),
             preparing: None,
             moving: None,
+            handing: None,
+            vms: Default::default(),
+            screen: None,
+            screens: Default::default(),
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -538,7 +580,8 @@ impl App {
         let runs = !self.servers.is_empty()
             || self.chat.working()
             || self.thread().is_some_and(|it| !it.background.is_empty());
-        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() {
+        let pulling = self.pulling();
+        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() || pulling {
             1000
         } else if runs {
             PROGRAMS
@@ -551,6 +594,7 @@ impl App {
         if now / pull::AGAIN != self.now / pull::AGAIN {
             self.look_at_pull();
         }
+        self.keep_inbox(now);
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -558,6 +602,9 @@ impl App {
             self.recall_spent();
             self.recall_limits(now);
             self.watch_clones();
+            if pulling && let Some(link) = &self.link {
+                link.local();
+            }
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
@@ -583,6 +630,7 @@ impl App {
             News::Accounts(accounts) => self.accounts_known(accounts),
             News::Other(address, update) => self.hear_other(&address, *update),
             News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
+            News::OtherLoad(address, load) => self.load_known_of(&address, load.ok()),
             News::Looked(host, found) => self.looked(&host, found),
             News::Keys(host, keys) => self.keys_known(&host, keys),
             News::Folder(path, folder) => self.folder_known(&path, folder),
@@ -597,8 +645,9 @@ impl App {
                     self.servers = programs;
                 }
             }
-            News::Skills(of, skills, servers) => {
+            News::Skills(of, skills, servers, plugins) => {
                 self.mcp.insert(of.clone(), servers);
+                self.plugins.insert(of.clone(), plugins);
                 self.skills.insert(of, skills);
             }
             News::Changes(thread, changes) => self.changed(thread, changes),
@@ -608,6 +657,19 @@ impl App {
             News::Spent(result) => self.spent_known(result),
             News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
+            News::Local(result) => (self.machine.local, self.machine.acting) = (Some(result), None),
+            News::LocalFailed(failure) => {
+                (self.machine.acting, self.machine.model_failed) = (None, Some(failure))
+            }
+            News::Load(result) => self.machine.load = result.ok(),
+            News::Hand(answer) => self.handed(answer),
+            News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
+            News::ToolGroups(off) => self.machine.groups_off = Some(off),
+            News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
+            News::Tasks(tasks, advised) => {
+                self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
+                self.advised = Some(advised.into_iter().collect());
+            }
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
@@ -616,8 +678,32 @@ impl App {
             News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
             News::CheckLog(url, log) => self.log_known(&url, log),
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
-            News::History(project, found) => self.history_known(project, found),
-            News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
+            News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
+            News::Steps(project, found) => self.steps_known(project, found),
+            News::Blame(project, file, found) => self.blame_known(project, &file, found),
+            News::WentBack(project, done) => self.went_back(project, done),
+            News::CommitDiff(project, id, since, found) => {
+                self.commit_diff_known(project, &id, since.as_deref(), found);
+            }
+            News::Names(project, found) => self.names_known(project, found),
+            News::Releases(project, found) => self.releases_known(project, found),
+            News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
+            News::NoticeChanged(done) => self.notice_changed(done),
+            News::Issues(project, closed, search, found) => {
+                self.issues_known(project, closed, &search, found)
+            }
+            News::IssueDetail(project, number, found) => self.issue_detail_known(project, number, found),
+            News::IssueCreated(project, found) => self.issue_created(project, found),
+            News::IssueTemplates(project, found) => self.issue_templates_known(project, found),
+            News::IssueChanged(project, number, done) => self.issue_changed(project, number, done),
+            News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),
+            News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),
+            News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
+            News::ReleaseNotes(project, found) => self.release_notes_known(project, found),
+            News::FilesAt(project, at, found) => self.stand_known(project, &at, found),
+            News::FileAt(project, commit, path, found) => {
+                self.stand_file_known(project, &commit, &path, found)
+            }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),
@@ -646,6 +732,7 @@ impl App {
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
             News::Drawn => {}
+            News::Screening(vm, screening) => self.screening(&vm, screening),
             News::Problem(problem) => {
                 self.agents.checking = false;
                 self.coming = None;
@@ -741,6 +828,12 @@ impl App {
     /// Something happened on one of the computers.
     pub fn happened(&mut self, seq: u64, event: Event) {
         self.tell(&event);
+        // A new thread may be a subagent's.
+        if matches!(&event, Event::Thread(it) if !self.state.threads.contains_key(&it.id))
+            && let Some(link) = &self.link
+        {
+            link.tasks();
+        }
         if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
             self.list.steps.insert(*thread, tool.title.clone());
         }
@@ -981,7 +1074,7 @@ impl App {
     /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs
     /// there. Otherwise the thread that was last open in the project comes back, or its page.
     pub fn show_project(&mut self, project: Option<ProjectId>) {
-        (self.page, self.sidebar) = (None, true);
+        (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
         self.limit(Only { project, ..self.list.only.clone() });
         let Some(project) = project else { return };
         if self.thread().is_some_and(|it| it.project == Some(project)) {
@@ -996,7 +1089,7 @@ impl App {
     }
 
     pub fn open(&mut self, thread: ThreadId) {
-        self.page = None;
+        (self.page, self.inbox.shown) = (None, false);
         if self.open == Some(thread) {
             return;
         }
@@ -1020,6 +1113,9 @@ impl App {
         self.look_at_project();
         self.look_at_programs();
         self.look_at_pull();
+        if let Some(link) = &self.link {
+            link.tasks();
+        }
         self.read();
     }
 
@@ -1071,7 +1167,7 @@ impl App {
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
-        self.page = None;
+        (self.page, self.inbox.shown) = (None, false);
         self.free &= project.is_none();
         // Without a wish it is the one that was worked in last.
         let last = self.thread().and_then(|it| it.project);
@@ -1109,6 +1205,10 @@ impl App {
     pub fn look_at_project(&mut self) {
         self.look_at_skills();
         self.look_at_pulls();
+        self.look_at_names();
+        self.look_at_releases();
+        self.look_at_sync();
+        self.look_at_issues();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),
@@ -1189,7 +1289,10 @@ impl App {
 
     pub fn can_send(&self) -> bool {
         let ready = match self.open {
-            Some(_) => self.thread().is_some(),
+            // Nothing new happens in a thread that is away or on its way.
+            Some(_) => {
+                self.thread().is_some_and(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))
+            }
             None => (self.free || self.project().is_some()) && self.account().is_some(),
         };
         let written = match self.asked() {
@@ -1243,6 +1346,12 @@ impl App {
                 thread
             }
         };
+        // What is sent waits for the computer it goes to.
+        if let Some(address) =
+            self.elsewhere().filter(|it| App::wakeable(it).is_some()).map(|it| it.address.clone())
+        {
+            self.wake(&address);
+        }
         self.problem = None;
         self.also.clear();
         self.origin = None;

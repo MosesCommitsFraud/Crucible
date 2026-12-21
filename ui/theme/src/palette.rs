@@ -167,6 +167,12 @@ impl Rgb {
         Rgb(mix(16) | mix(8) | mix(0))
     }
 
+    /// Lightness, chroma and hue in OKLCH.
+    pub fn lch(self) -> [f32; 3] {
+        let [l, a, b, _] = self.color().to_oklab();
+        [l, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0)]
+    }
+
     pub(crate) fn grey(self) -> Rgb {
         let sum = (self.0 >> 16) + ((self.0 >> 8) & 0xff) + (self.0 & 0xff);
         Rgb(sum / 3 * 0x010101)
@@ -238,6 +244,24 @@ impl Colors {
         grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
     }
 
+    /// The nearest colour to this one that can be read where it stands: the same, a little lighter or a little
+    /// darker, whichever needs the smaller step. `None` if it can be read already or has nothing to stand on.
+    pub fn legible(&self, role: Role) -> Option<Rgb> {
+        const STEPS: u16 = 100;
+        if self.contrast(role)? >= LEGIBLE {
+            return None;
+        }
+        let own = self.get(role);
+        let fits = |color: Rgb| {
+            let mut tried = *self;
+            tried.set(role, color);
+            tried.contrast(role).is_some_and(|it| it >= LEGIBLE)
+        };
+        (1..=STEPS).map(|step| f32::from(step) / f32::from(STEPS)).find_map(|share| {
+            [WHITE, BLACK].into_iter().map(|ink| own.under(ink, share)).find(|it| fits(*it))
+        })
+    }
+
     /// The same colours for a system that asks for more contrast: second lines halfway to the text, and lines a
     /// third of the way, so that an edge is seen as one.
     pub fn clearer(&self) -> Self {
@@ -247,6 +271,26 @@ impl Colors {
             line: self.line.under(self.text, 1.0 / 3.0),
             ..*self
         }
+    }
+
+    /// The main action in the tone `hue` (in degrees of OKLCH), as light and as colourful as the one Crucible comes
+    /// with. What is written on it is white or black, whichever reads better. Where neither reads well enough, as on
+    /// a bright yellow, the action gets only as much darker or lighter as it must.
+    pub fn with_accent(self, hue: f32) -> Self {
+        let designed = CRUCIBLE.of(self.dark()).primary;
+        let [lightness, chroma, _] = designed.lch();
+        let tried = |step: u16| {
+            let shift = f32::from(step) * 0.005;
+            [(WHITE, lightness - shift), (BLACK, lightness + shift)].map(|(ink, l)| {
+                let primary = Rgb::of(rune::oklch_mapped(l.clamp(0.0, 1.0), chroma, hue));
+                (primary.contrast(ink), primary, ink)
+            })
+        };
+        let (_, primary, on_primary) = (0..=100)
+            .flat_map(tried)
+            .find(|(contrast, ..)| *contrast >= LEGIBLE)
+            .unwrap_or((0.0, designed, CRUCIBLE.of(self.dark()).on_primary));
+        Self { primary, on_primary, ..self }
     }
 
     /// Whether the card is the dark one of a theme.
@@ -555,6 +599,22 @@ mod tests {
     use crate::Named;
 
     #[test]
+    fn a_colour_that_cannot_be_read_gets_the_nearest_one_that_can() {
+        for theme in Named::ALL {
+            for dark in [true, false] {
+                let mut colors = *theme.colors(dark);
+                assert_eq!(colors.legible(Role::Muted), None, "{theme:?}");
+                // Second lines as faint as the lines between rows.
+                colors.muted = colors.line;
+                let better = colors.legible(Role::Muted).expect("it can be made readable");
+                colors.muted = better;
+                assert!(colors.contrast(Role::Muted).unwrap() >= LEGIBLE, "{theme:?} {dark}");
+                assert_eq!(colors.legible(Role::Card), None);
+            }
+        }
+    }
+
+    #[test]
     fn all_text_can_be_read() {
         for theme in Named::ALL {
             for dark in [true, false] {
@@ -587,6 +647,33 @@ mod tests {
         for code in ["1f1f1f", "#1f1", "#+1f1f1", "#1f1f1f0", "#äää", ""] {
             assert!(code.parse::<Rgb>().is_err(), "{code}");
         }
+    }
+
+    #[test]
+    fn an_accent_of_any_tone_can_be_read_and_keeps_its_tone() {
+        for dark in [true, false] {
+            let colors = *CRUCIBLE.of(dark);
+            for hue in (0..360).step_by(5).map(|it| it as f32) {
+                let accented = colors.with_accent(hue);
+                let contrast = accented.primary.contrast(accented.on_primary);
+                assert!(contrast >= LEGIBLE, "{hue}° dark {dark}: {contrast}");
+                let [_, chroma, got] = accented.primary.lch();
+                let off = (got - hue).abs().min(360.0 - (got - hue).abs());
+                assert!(chroma < 0.02 || off < 10.0, "{hue}° became {got}°");
+                assert_eq!(accented.card, colors.card);
+            }
+        }
+        // The tone of Crucible's own comes out as it was designed.
+        let blue = CRUCIBLE.light.primary.lch()[2];
+        let again = CRUCIBLE.light.with_accent(blue).primary;
+        assert!(
+            again
+                .color()
+                .to_oklab()
+                .iter()
+                .zip(CRUCIBLE.light.primary.color().to_oklab())
+                .all(|(a, b)| (a - b).abs() < 0.01)
+        );
     }
 
     #[test]

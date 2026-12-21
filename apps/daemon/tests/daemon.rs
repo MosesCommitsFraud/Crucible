@@ -30,7 +30,8 @@ impl Daemon {
     fn start(profile: &Profile) -> Self {
         let scripted: Arc<dyn Provider> = Arc::new(Scripted);
         let providers = Providers::from([("scripted".to_owned(), scripted)]);
-        let home = Home::claim(profile.clone()).unwrap();
+        // The scripted agent only says the token; nothing runs the program.
+        let home = Home::claim(profile.clone()).unwrap().with_own_tools(std::env::current_exe().unwrap());
         let task = tokio::spawn(async move { serve(home, providers).await.unwrap() });
         Self { profile: profile.clone(), task }
     }
@@ -60,6 +61,22 @@ impl App {
         let thread = ThreadId::new();
         soon(client.run(create(thread))).await.unwrap();
         Self { client, updates, thread }
+    }
+
+    /// The token of Crucible's own tools, as the scripted agent said it.
+    async fn token(&self) -> String {
+        let items = self.conversation().await.items;
+        let token = items.iter().find_map(|it| match &it.kind {
+            ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+            _ => None,
+        });
+        token.expect("the session got a token")
+    }
+
+    async fn another_thread(&self) -> ThreadId {
+        let thread = ThreadId::new();
+        soon(self.client.run(create(thread))).await.unwrap();
+        thread
     }
 
     async fn send(&self, text: &str) {
@@ -1092,6 +1109,63 @@ async fn work_is_committed_at_rest_and_pushed() {
 }
 
 #[tokio::test]
+async fn the_files_of_a_tag_are_read_without_checking_it_out() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("notes.md"), "old\n").unwrap();
+    std::fs::write(root.join("dot.png"), [0x89, b'P', b'N', b'G', 0, 1]).unwrap();
+    git(&root, &["add", "--all"]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    git(&root, &["tag", "v1"]);
+    std::fs::write(root.join("notes.md"), "new\n").unwrap();
+    git(&root, &["commit", "--quiet", "--all", "--message", "second"]);
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let command =
+        Command::AddProject { id: project, name: "p".into(), root: root.to_string_lossy().into_owned() };
+    soon(app.client.run(command)).await.unwrap();
+
+    let names = match soon(app.client.call(Call::Names { project })).await.unwrap() {
+        Reply::Names { names } => names,
+        other => panic!("{other:?}"),
+    };
+    assert!(names.contains(&Named { name: "v1".into(), kind: NameKind::Tag }), "{names:?}");
+    let at =
+        async |at: &str| match soon(app.client.call(Call::FilesAt { project, at: at.into() })).await.unwrap()
+        {
+            Reply::FilesAt { commit, files } => (commit, files.paths),
+            other => panic!("{other:?}"),
+        };
+    let (commit, paths) = at("v1").await;
+    assert_eq!(paths, ["dot.png", "notes.md"]);
+    assert_eq!(at("--help").await, (None, Vec::new()));
+    let file = async |commit: &str, path: &str| match soon(app.client.call(Call::FileAt {
+        project,
+        commit: commit.into(),
+        path: path.into(),
+    }))
+    .await
+    .unwrap()
+    {
+        Reply::FileAt { content, data } => (content, data),
+        other => panic!("{other:?}"),
+    };
+    let commit = commit.unwrap();
+    let (content, _) = file(&commit, "notes.md").await;
+    assert_eq!(content, Some(Content::Text { text: "old\n".into(), version: commit.clone() }));
+    let (content, data) = file(&commit, "dot.png").await;
+    assert!(matches!(content, Some(Content::Binary { bytes: 6, .. })), "{content:?}");
+    assert_eq!(data.map(|it| it.0.len()), Some(6));
+    // Only by what the commit is: a name may have moved since the files were listed.
+    assert_eq!(file("v1", "notes.md").await, (None, None));
+    assert_eq!(file(&commit, "nowhere").await, (None, None));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");
@@ -1301,8 +1375,9 @@ impl Shown {
         self.0.lock().unwrap().1
     }
 
+    /// Waits up to 30 seconds. A shared runner needs that long for the 60 MB that a slow window gets.
     async fn until(&self, what: &str, wanted: impl Fn(&Self) -> bool) {
-        for _ in 0..1000 {
+        for _ in 0..3000 {
             if wanted(self) {
                 return;
             }
@@ -1351,6 +1426,7 @@ async fn a_terminal_goes_on_without_a_window() {
         program: None,
         action: None,
         login: None,
+        server: None,
     };
     for _ in 0..2 {
         assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
@@ -1399,6 +1475,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         program: Some(program.into()),
         action: None,
         login: None,
+        server: None,
     };
     let failure = soon(app.client.call(other("/bin/ls"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoProgram));
@@ -1422,6 +1499,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         program: None,
         action: None,
         login: None,
+        server: None,
     };
     let id = TerminalId::new();
     soon(app.client.call(open(id, place))).await.unwrap();
@@ -1484,6 +1562,7 @@ async fn a_slow_window_starts_again_from_the_screen() {
         program: None,
         action: None,
         login: None,
+        server: None,
     }))
     .await
     .unwrap();
@@ -1499,6 +1578,375 @@ async fn a_slow_window_starts_again_from_the_screen() {
     assert!(shown.starts() > 1);
     // Nothing is left behind that the control channel would have to wait for.
     soon(app.client.call(Call::Status)).await.unwrap();
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let thread = app.thread;
+    let send =
+        Command::Send { thread, text: "crucible".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    soon(app.client.run(send)).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    let token = items.iter().find_map(|it| match &it.kind {
+        ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+        _ => None,
+    });
+    let token = token.expect("the session got a token");
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    let names: Vec<_> = tools.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "rename_thread",
+            "about_thread",
+            "list_threads",
+            "machine_status",
+            "local_models",
+            "list_issues",
+            "read_issue",
+            "list_pull_requests",
+            "read_pull_request",
+            "list_vms",
+            "agent_send",
+            "list_accounts",
+            "task_start",
+            "task_status",
+            "task_cancel",
+            "task_report",
+            "agent_read"
+        ]
+    );
+    let Err(ClientError::Refused(failure)) =
+        soon(app.client.call(Call::OwnTools { token: "guess".into() })).await
+    else {
+        panic!()
+    };
+    assert_eq!(failure.kind, FailureKind::NotAllowed);
+    let using = |name: &str, arguments| Call::UseTool { token: token.clone(), name: name.into(), arguments };
+    let renamed =
+        soon(app.client.call(using("rename_thread", serde_json::json!({ "title": "Named by the agent" }))));
+    assert!(matches!(renamed.await.unwrap(), Reply::Used { failed: false, .. }));
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("about_thread", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("Title: Named by the agent") && text.contains("State: active"), "{text}");
+    let empty =
+        soon(app.client.call(using("rename_thread", serde_json::json!({ "title": " " })))).await.unwrap();
+    assert!(matches!(empty, Reply::Used { failed: true, .. }));
+    // A group that is off is neither offered nor done.
+    let off = Call::SwitchToolGroup { group: "threads".into(), on: false };
+    assert_eq!(soon(app.client.call(off)).await.unwrap(), Reply::ToolGroups { off: vec!["threads".into()] });
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        !tools.iter().any(|it| it.name == "about_thread") && tools.iter().any(|it| it.name == "agent_send")
+    );
+    let refused = soon(app.client.call(using("about_thread", serde_json::Value::Null))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }));
+    let on = Call::SwitchToolGroup { group: "threads".into(), on: true };
+    assert_eq!(soon(app.client.call(on)).await.unwrap(), Reply::ToolGroups { off: Vec::new() });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("machine_status", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("agents work now"), "{text}");
+    let unknown = soon(app.client.call(using("delete_everything", serde_json::Value::Null))).await.unwrap();
+    assert!(matches!(unknown, Reply::Used { failed: true, .. }));
+    // A message to another thread of the project starts a turn there, marked as from an agent.
+    let other = app.another_thread().await;
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("list_threads", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains(&format!("id {other}")), "{text}");
+    let message = serde_json::json!({ "thread": other.to_string(), "text": "hello there" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", message))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("1 of at most 8"), "{text}");
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_read", serde_json::json!({ "thread": other.to_string() }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("not from the user") && text.contains("hello there"), "{text}");
+    let itself = serde_json::json!({ "thread": thread.to_string(), "text": "me" });
+    assert!(matches!(
+        soon(app.client.call(using("agent_send", itself))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    // Paused, a message waits and goes out once they go on.
+    assert_eq!(soon(app.client.call(Call::PauseAgents { paused: true })).await.unwrap(), Reply::Done);
+    let later = serde_json::json!({ "thread": other.to_string(), "text": "wait for me" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", later))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.starts_with("Held"), "{text}");
+    let Reply::Status(status) = soon(app.client.call(Call::Status)).await.unwrap() else { panic!() };
+    assert_eq!((status.agents_paused, status.held), (true, 1));
+    assert_eq!(soon(app.client.call(Call::PauseAgents { paused: false })).await.unwrap(), Reply::Done);
+    let Reply::Used { text, .. } =
+        soon(app.client.call(using("agent_read", serde_json::json!({ "thread": other.to_string() }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("wait for me"), "{text}");
+    // An urgent one reaches a thread that rests like any other.
+    let third = app.another_thread().await;
+    let urgent = serde_json::json!({ "thread": third.to_string(), "text": "stop that", "urgent": true });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", urgent))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.starts_with("Sent"), "{text}");
+    let mut read = String::new();
+    for _ in 0..100 {
+        let asked = using("agent_read", serde_json::json!({ "thread": third.to_string() }));
+        let Reply::Used { text, .. } = soon(app.client.call(asked)).await.unwrap() else { panic!() };
+        read = text;
+        if read.contains("stop that") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(read.contains("stop that"), "{read}");
+    let nobody = serde_json::json!({ "thread": "nobody", "text": "me" });
+    assert!(matches!(
+        soon(app.client.call(using("agent_send", nobody))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_subagent_works_in_a_worktree_of_its_own() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let task = serde_json::json!({ "title": "Look it up", "task": "say done", "worktree": true });
+    let start = Call::UseTool { token, name: "task_start".into(), arguments: task };
+    let Reply::Used { text, failed: false } = soon(app.client.call(start)).await.unwrap() else { panic!() };
+    assert!(text.contains("on the branch task/look-it-up-"), "{text}");
+    let child: ThreadId =
+        text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
+    // Its worktree is made with its first turn, on a branch that starts where the parent's is.
+    let mut tree = None;
+    app.until(|update| match update {
+        Update::Event { event: Event::Thread(thread), .. } if thread.id == child => {
+            assert_eq!(thread.base.as_deref(), Some("crucible/work"));
+            tree = Some(std::path::PathBuf::from(&thread.workdir));
+            None
+        }
+        Update::Event { event: Event::Turn(turn), .. } if turn.thread == child && turn.ended.is_some() => {
+            Some(())
+        }
+        _ => None,
+    })
+    .await;
+    let tree = tree.expect("the subagent's thread");
+    assert!(tree.starts_with(profile.worktrees()));
+    assert!(git(&tree, &["branch", "--show-current"]).starts_with("task/look-it-up-"));
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_asks_an_advisor_that_only_reads() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let ask = |question: &str| Call::UseTool {
+        token: token.clone(),
+        name: "advisor_ask".into(),
+        arguments: serde_json::json!({ "question": question }),
+    };
+    // Only where the user wants one.
+    let Reply::Used { text, failed: true } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.contains("did not give"), "{text}");
+    let advised = Call::Advised { thread: app.thread, on: true };
+    let Reply::Tasks { advised, .. } = soon(app.client.call(advised)).await.unwrap() else { panic!() };
+    assert_eq!(advised, [app.thread]);
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(tools.iter().any(|it| it.name == "advisor_ask"));
+    // The scripted agent says each line back, so the last line of its answer is the question.
+    let Reply::Used { text, failed: false } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.ends_with("Question: which way?"), "{text}");
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    let advisor = tasks.iter().find(|it| it.parent == app.thread).expect("the advisor").child;
+    let mode = app
+        .until(|update| match update {
+            Update::Event { event: Event::Thread(thread), .. } if thread.id == advisor => Some(thread.mode),
+            _ => None,
+        })
+        .await;
+    assert_eq!(mode, Mode::ReadOnly);
+    // The same advisor answers twice more, then the agent decides itself.
+    for _ in 0..2 {
+        let Reply::Used { failed: false, .. } = soon(app.client.call(ask("and now?"))).await.unwrap() else {
+            panic!()
+        };
+    }
+    let Reply::Used { text, failed: true } = soon(app.client.call(ask("once more?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.contains("decide yourself"), "{text}");
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    assert_eq!(tasks.len(), 1);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let send = Command::Send {
+        thread: app.thread,
+        text: "crucible".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    soon(app.client.run(send)).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let using = |token: &str, name: &str, arguments| Call::UseTool {
+        token: token.into(),
+        name: name.into(),
+        arguments,
+    };
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "list_accounts", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("- scripted:"), "{text}");
+    // With none allowed at once, there is no room; a choice that is none is refused.
+    assert!(soon(app.client.call(Call::TasksAtOnce { most: 5 })).await.is_err());
+    assert_eq!(soon(app.client.call(Call::TasksAtOnce { most: 1 })).await.unwrap(), Reply::Done);
+    let Reply::Status(status) = soon(app.client.call(Call::Status)).await.unwrap() else { panic!() };
+    assert_eq!(status.tasks_at_once, 1);
+    assert_eq!(soon(app.client.call(Call::TasksAtOnce { most: 6 })).await.unwrap(), Reply::Done);
+    // An account of its own limit has no room either.
+    let limit = Call::AccountTasksAtOnce { account: "scripted".into(), most: Some(1) };
+    let limits = [("scripted".to_owned(), 1)].into();
+    assert_eq!(soon(app.client.call(limit)).await.unwrap(), Reply::AccountTasks { limits });
+    let lift = Call::AccountTasksAtOnce { account: "scripted".into(), most: None };
+    assert_eq!(
+        soon(app.client.call(lift)).await.unwrap(),
+        Reply::AccountTasks { limits: Default::default() }
+    );
+    let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
+    let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
+    let task = serde_json::json!({ "title": "Look it up", "task": "crucible" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "task_start", task))).await.unwrap()
+    else {
+        panic!()
+    };
+    let child: ThreadId =
+        text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    assert_eq!(tasks, [TaskLink { child, parent: app.thread }]);
+    // The scripted subagent says its token as its answer.
+    let child_token = loop {
+        let Reply::Conversation(conversation) =
+            soon(app.client.call(Call::Conversation { thread: child })).await.unwrap()
+        else {
+            panic!()
+        };
+        let said = conversation.items.iter().find_map(|it| match &it.kind {
+            ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+            _ => None,
+        });
+        if let Some(said) = said {
+            break said;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using(&token, "task_status", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("Look it up") && text.contains(&child.to_string()), "{text}");
+    let report = serde_json::json!({ "result": "found it" });
+    assert!(matches!(
+        soon(app.client.call(using(&child_token, "task_report", report))).await.unwrap(),
+        Reply::Used { failed: false, .. }
+    ));
+    // The report wakes the thread that gave the task.
+    let found = loop {
+        let items = app.conversation().await.items;
+        if let Some(found) = items.iter().find_map(|it| match &it.kind {
+            ItemKind::User { text, .. } if text.contains("found it") => Some(text.clone()),
+            _ => None,
+        }) {
+            break found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    assert!(found.contains("not from the user"), "{found}");
+    // A task cannot report to a thread that gave it none, and only the thread that gave a task may cancel it.
+    assert!(matches!(
+        soon(app.client.call(using(&token, "task_report", serde_json::json!({ "result": "x" }))))
+            .await
+            .unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    let other = serde_json::json!({ "thread": app.thread.to_string() });
+    assert!(matches!(
+        soon(app.client.call(using(&child_token, "task_cancel", other))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    let mine = serde_json::json!({ "thread": child.to_string() });
+    assert!(matches!(
+        soon(app.client.call(using(&token, "task_cancel", mine))).await.unwrap(),
+        Reply::Used { failed: false, .. }
+    ));
     daemon.stop().await;
 }
 
@@ -1664,6 +2112,7 @@ async fn a_projects_action_is_typed_into_a_shell() {
         program: None,
         action: Some(action.into()),
         login: None,
+        server: None,
     };
     let failure = soon(app.client.call(open("Other"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoAction));
@@ -1701,6 +2150,7 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
         program: None,
         action: None,
         login: Some(account.clone()),
+        server: None,
     };
     soon(app.client.call(call)).await.unwrap();
     let (shown, _watching) = Shown::watch(&app.client, terminal);
@@ -1856,4 +2306,149 @@ async fn a_conversation_goes_back_and_goes_on_in_another_thread() {
     };
     assert_eq!(turns.len(), 4, "copies are not counted");
     daemon.stop().await;
+}
+
+/// What `call` was refused for.
+async fn refused_for(client: &Client, call: Call) -> Option<Reason> {
+    match soon(client.call(call)).await {
+        Err(ClientError::Refused(failure)) => failure.reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_thread_moves_to_another_computer_with_its_work_and_is_only_read_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    std::fs::create_dir(&first).unwrap();
+    git(&first, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(first.join("notes.md"), "one\n").unwrap();
+    git(&first, &["add", "--all"]);
+    git(&first, &["commit", "--quiet", "--message", "first"]);
+    let server = dir.path().join("server.git");
+    git(dir.path(), &["clone", "--quiet", "--bare", &first.to_string_lossy(), &server.to_string_lossy()]);
+    let (here, there) = (dir.path().join("here"), dir.path().join("there"));
+    for folder in [&here, &there] {
+        git(dir.path(), &["clone", "--quiet", &server.to_string_lossy(), &folder.to_string_lossy()]);
+    }
+    let (profile_here, profile_there) =
+        (Profile::new(dir.path().join("a")), Profile::new(dir.path().join("b")));
+    let (daemon_here, daemon_there) = (Daemon::start(&profile_here), Daemon::start(&profile_there));
+    let mut app = App::open(&profile_here).await;
+    let tree = on_a_branch(&mut app, &here).await;
+    app.send("say ready").await;
+    app.turn(TurnState::Finished).await;
+    std::fs::write(tree.join("notes.md"), "two\n").unwrap();
+    git(&tree, &["commit", "--quiet", "--all", "--message", "second"]);
+    std::fs::write(tree.join("notes.md"), "three\n").unwrap();
+    std::fs::write(tree.join(".env"), "SECRET=1\n").unwrap();
+    std::fs::write(tree.join(".gitignore"), ".env\n").unwrap();
+
+    let (thread, id) = (app.thread, HandoverId::new());
+    let parcel = match soon(app.client.call(Call::HandOut { thread, handover: id })).await.unwrap() {
+        Reply::Parcel(parcel) => parcel,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((parcel.commits, parcel.branch.as_deref()), (1, Some("crucible/work")));
+    assert_eq!(parcel.files, [".gitignore", "notes.md"]);
+    assert!(
+        parcel.story.contains("User: say ready") && parcel.story.contains("Agent: ready"),
+        "{}",
+        parcel.story
+    );
+    // Locked here from now on.
+    let send =
+        Command::Send { thread, text: "more".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    let call = Call::Run { command: CommandId::new(), body: send };
+    assert_eq!(refused_for(&app.client, call).await, Some(Reason::HandedOver));
+
+    let (other, mut updates) = Client::start(&profile_there, "test");
+    let project = ProjectId::new();
+    let root = there.to_string_lossy().into_owned();
+    for command in [
+        Command::AddProject { id: project, name: "p".into(), root },
+        Command::TrustProject { project, trusted: true },
+    ] {
+        soon(other.run(command)).await.unwrap();
+    }
+    let take = |parcel: Parcel| Call::TakeOver {
+        parcel: Box::new(parcel),
+        project,
+        account: "scripted".into(),
+        from: "here".into(),
+        story: "say we wrote the notes".into(),
+    };
+    let damaged = Parcel { patch: Blob(b"other".to_vec()), ..(*parcel).clone() };
+    assert_eq!(refused_for(&other, take(damaged)).await, Some(Reason::Damaged));
+    let took = |reply| match reply {
+        Reply::TakenOver { thread } => thread,
+        other => panic!("{other:?}"),
+    };
+    let moved = took(soon(other.call(take((*parcel).clone()))).await.unwrap());
+    // Asked again after an answer that got lost, it is the same thread.
+    assert_eq!(took(soon(other.call(take((*parcel).clone()))).await.unwrap()), moved);
+    let go_on = |thread| Call::Run {
+        command: CommandId::new(),
+        body: Command::Send {
+            thread,
+            text: "go on".into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        },
+    };
+    // Nothing happens there until it was given up here.
+    assert_eq!(refused_for(&other, go_on(moved)).await, Some(Reason::OtherHandover));
+    soon(app.client.call(Call::HandedOver { thread, handover: id, to: "there".into() })).await.unwrap();
+    assert_eq!(
+        refused_for(&app.client, Call::HandBack { thread, handover: id }).await,
+        Some(Reason::HandedOver)
+    );
+    soon(other.call(Call::Arrived { thread: moved, handover: id })).await.unwrap();
+
+    let arrived = soon(async {
+        loop {
+            match updates.recv().await.unwrap() {
+                Update::Event { event: Event::Thread(it), .. }
+                    if it.id == moved && it.came.as_ref().is_some_and(|it| it.open) =>
+                {
+                    return it;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await;
+    let folder = std::path::PathBuf::from(&arrived.workdir);
+    // Git may write the lines of this system.
+    assert_eq!(std::fs::read_to_string(folder.join("notes.md")).unwrap().replace("\r\n", "\n"), "three\n");
+    assert!(!folder.join(".env").exists(), "what Git ignores stays behind");
+    assert_eq!(git(&folder, &["log", "-1", "--format=%s"]), "second");
+    assert_eq!(arrived.branch.as_deref(), Some("crucible/work"));
+    // The agent there is told what happened here, once.
+    soon(other.run(Command::Send {
+        thread: moved,
+        text: "go on".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    }))
+    .await
+    .unwrap();
+    let said = async || match soon(other.call(Call::Conversation { thread: moved })).await.unwrap() {
+        Reply::Conversation(conversation) => conversation.items,
+        reply => panic!("{reply:?}"),
+    };
+    let story = async || {
+        said()
+            .await
+            .iter()
+            .any(|it| matches!(&it.kind, ItemKind::Text { text } if text == "we wrote the notes"))
+    };
+    soon(async {
+        while !story().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    daemon_here.stop().await;
+    daemon_there.stop().await;
 }

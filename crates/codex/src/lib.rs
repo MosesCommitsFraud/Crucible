@@ -109,6 +109,11 @@ impl Provider for Codex {
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
+    fn server_sign_in(&self, server: &str) -> Option<SignIn> {
+        let arguments = ["mcp", "login", server].map(str::to_owned).to_vec();
+        Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
+    }
+
     fn projects(&self) -> Vec<PathBuf> {
         let read = self.folder().and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()

@@ -8,15 +8,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use crucible_agent::process::MARK;
-use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
+use crucible_agent::{Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, Outgoing, ProjectAction, ProjectId,
-    Reason, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied,
-    Time, Turn, TurnId, Verdict, WorktreeSetup,
+    Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
+    FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft,
+    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
+    Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -40,6 +41,10 @@ const STOP_TIME: Duration = Duration::from_secs(10);
 const COLLECT: Duration = Duration::from_millis(30);
 /// The most of a patch that is sent. Nobody reads more, and drawing it would take long.
 const LONGEST_PATCH: usize = 2 * 1024 * 1024;
+/// How many files of a stand are listed at most.
+const MOST_FILES: usize = 50_000;
+/// Larger files of a stand are not sent.
+const LONGEST_FILE: u64 = 2 * 1024 * 1024;
 /// How long a session may rest before its process is ended. The next message continues it.
 const REST: Duration = Duration::from_secs(30 * 60);
 /// How often resting sessions are looked for.
@@ -72,6 +77,14 @@ const MOVED: [&str; 2] = [
 on, work only in",
     "and not in the folder from before. Files can be different there, and some of your changes may be missing. \
 Read a file again before you rely on what you remember of it.)",
+];
+
+/// Before and after what happened on the computer a thread came from.
+const CAME: [&str; 2] = [
+    "(Note from the app: this conversation began on another computer and was handed over to this one. You do not \
+remember it. The branch and the files came along, also what was not committed. What was said there, as the user \
+confirmed it:",
+    "Work only here from now on.)",
 ];
 
 enum Message {
@@ -147,9 +160,35 @@ enum Message {
     Owners {
         reply: oneshot::Sender<Result<Owners, Failure>>,
     },
+    /// A step of a handover. A thread that is handed out ends its session.
+    Hand {
+        input: Input,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// What is needed to pack a thread that was just locked for a handover.
+    Packing {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<handover::Packing, Failure>>,
+    },
+    /// Where a thread from another computer is unpacked, unless it was already.
+    Unpacking {
+        project: ProjectId,
+        id: HandoverId,
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<handover::Unpacking, Failure>>,
+    },
     Root {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
+    },
+    /// The project of a thread, if it has one.
+    ProjectOf {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<ProjectId, Failure>>,
+    },
+    /// The folders of all projects.
+    Roots {
+        reply: oneshot::Sender<Result<Vec<(ProjectId, PathBuf)>, Failure>>,
     },
     Action {
         place: TerminalPlace,
@@ -157,6 +196,38 @@ enum Message {
         reply: oneshot::Sender<Result<ProjectAction, Failure>>,
     },
     Status {
+        reply: oneshot::Sender<Answered>,
+    },
+    PauseAgents {
+        paused: bool,
+        reply: oneshot::Sender<Answered>,
+    },
+    TaskLinks {
+        reply: oneshot::Sender<Answered>,
+    },
+    /// Lets the agent of the thread ask an advisor, or no longer.
+    Advised {
+        thread: ThreadId,
+        on: bool,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// Whether the agent of the thread may ask an advisor.
+    MayAdvise {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<bool, Failure>>,
+    },
+    TasksAtOnce {
+        most: u32,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// With `set`, limits an account first, or lifts its limit.
+    AccountTasks {
+        set: Option<(String, Option<u32>)>,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// With `switch`, switches a group first.
+    ToolGroups {
+        switch: Option<(String, bool)>,
         reply: oneshot::Sender<Answered>,
     },
     Provider {
@@ -167,6 +238,57 @@ enum Message {
     Skills {
         of: (String, Option<ProjectId>),
         reply: oneshot::Sender<Answered>,
+    },
+    SwitchServer {
+        account: String,
+        name: String,
+        on: bool,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// The thread that a token of Crucible's own tools belongs to.
+    Holder {
+        token: String,
+        reply: oneshot::Sender<Result<ThreadId, Failure>>,
+    },
+    /// A message from the agent of one thread to another.
+    Relay {
+        from: ThreadId,
+        to: ThreadId,
+        text: String,
+        urgent: bool,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// A question of the agent of `from` to its advisor. Answered with where the advice will come.
+    Advise {
+        from: ThreadId,
+        question: String,
+        account: Option<String>,
+        reply: oneshot::Sender<Result<oneshot::Receiver<String>, Failure>>,
+    },
+    /// A task for a new thread, from the agent of `from`. Answered with what it can tell the agent.
+    StartTask {
+        from: ThreadId,
+        wish: crate::own::TaskWish,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// What the tasks of `from` do, its report to the thread that gave it, or the end of one of its tasks.
+    Tasks {
+        from: ThreadId,
+        report: Option<String>,
+        cancel: Option<ThreadId>,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// The newest messages of another thread.
+    Peek {
+        from: ThreadId,
+        to: ThreadId,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// What one of Crucible's own tools says about the thread, as it is now.
+    Told {
+        thread: ThreadId,
+        tool: String,
+        reply: oneshot::Sender<Result<String, Failure>>,
     },
     StopTimedOut {
         thread: ThreadId,
@@ -363,6 +485,13 @@ impl Engine {
         Ok(Starts::SignIn(provider.account().name, how))
     }
 
+    pub async fn server_sign_in(&self, account: String, server: &str) -> Result<Starts, Failure> {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.get(&account).ok_or(Reason::NoAccount)?;
+        let how = provider.server_sign_in(server).ok_or(Reason::NoProgram)?;
+        Ok(Starts::SignIn(provider.account().name, how))
+    }
+
     /// What the user keeps under this name for the project that a terminal belongs to.
     pub async fn action(&self, place: TerminalPlace, name: String) -> Result<ProjectAction, Failure> {
         self.ask(|reply| Message::Action { place, name, reply }).await
@@ -472,15 +601,167 @@ impl Engine {
         Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
     }
 
+    /// Asks the server first with `fetch`. Without a server or a sign-in, what is known here still counts.
+    pub async fn tracking(&self, project: ProjectId, fetch: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
+        if fetch && let Err(error) = crucible_git::fetch(&root).await {
+            log::info!("fetching failed: {error:#}");
+        }
+        let found = crucible_git::tracking(&root).await.map_err(refused)?;
+        Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    pub async fn sync(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::sync(&root).await.map_err(refused)?;
+        Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    /// `gh` asks the forge of the user's account, wherever it runs, so it runs in the home folder.
+    pub async fn inbox(&self, all: bool, participating: bool) -> Answered {
+        let roots = self.ask(|reply| Message::Roots { reply }).await?;
+        let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+        Ok(Reply::Inbox { notices: crate::inbox::list(&home, all, participating, &roots).await? })
+    }
+
+    pub async fn act_on_notice(&self, id: String, act: NoticeAct) -> Answered {
+        let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+        crate::inbox::change(&home, &id, act).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn issues(&self, project: ProjectId, closed: bool, search: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Issues { issues: crate::issues::list(&root, closed, &search).await? })
+    }
+
+    pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&root, number).await?)))
+    }
+
+    pub async fn issue_templates(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&root));
+        Ok(Reply::IssueTemplates { templates: read.await.unwrap_or_default() })
+    }
+
+    pub async fn create_issue(&self, project: ProjectId, title: String, body: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Issue { number: crate::issues::create(&root, &title, &body).await? })
+    }
+
+    pub async fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::issues::change(&root, number, &act).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn releases(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Releases { releases: crate::releases::list(&root).await? })
+    }
+
+    pub async fn release_detail(&self, project: ProjectId, tag: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::ReleaseDetail(crate::releases::detail(&root, &tag).await?))
+    }
+
+    pub async fn save_release(
+        &self,
+        project: ProjectId,
+        was: Option<String>,
+        release: ReleaseDraft,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::releases::save(&root, was.as_deref(), &release).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn delete_release(&self, project: ProjectId, tag: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::releases::delete(&root, &tag).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn release_notes(&self, project: ProjectId, tag: String, target: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (name, body) = crate::releases::notes(&root, &tag, &target).await?;
+        Ok(Reply::ReleaseNotes { name, body })
+    }
+
+    pub async fn names(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::names(&root)
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        let names = found
+            .into_iter()
+            .map(|it| Named {
+                name: it.name,
+                kind: match it.kind {
+                    crucible_git::Kind::Branch => NameKind::Branch,
+                    crucible_git::Kind::Remote => NameKind::Remote,
+                    crucible_git::Kind::Tag => NameKind::Tag,
+                },
+            })
+            .collect();
+        Ok(Reply::Names { names })
+    }
+
+    /// The files as a branch, tag or commit has them, and which commit that is.
+    pub async fn files_at(&self, project: ProjectId, at: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        let Some(commit) = crucible_git::resolve(&root, &at).await.map_err(internal)? else {
+            return Ok(Reply::FilesAt { commit: None, files: Files::default() });
+        };
+        let (paths, cut) = crucible_git::files_at(&root, &commit, MOST_FILES).await.map_err(internal)?;
+        Ok(Reply::FilesAt { commit: Some(commit), files: Files { paths, cut } })
+    }
+
+    pub async fn file_at(&self, project: ProjectId, commit: String, path: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        // Only what a commit is, not a name that may have moved since.
+        let Some(id) =
+            crucible_git::resolve(&root, &commit).await.map_err(internal)?.filter(|it| *it == commit)
+        else {
+            return Ok(Reply::FileAt { content: None, data: None });
+        };
+        let Some(bytes) = crucible_git::file_at(&root, &id, &path).await.map_err(internal)? else {
+            return Ok(Reply::FileAt { content: None, data: None });
+        };
+        let size = bytes.len() as u64;
+        let version = id;
+        Ok(match String::from_utf8(bytes) {
+            _ if size > LONGEST_FILE => {
+                Reply::FileAt { content: Some(Content::Large { bytes: size, version }), data: None }
+            }
+            Ok(text) if !text.contains('\0') => {
+                Reply::FileAt { content: Some(Content::Text { text, version }), data: None }
+            }
+            Ok(text) => Reply::FileAt {
+                content: Some(Content::Binary { bytes: size, version }),
+                data: Some(Blob(text.into_bytes())),
+            },
+            Err(error) => Reply::FileAt {
+                content: Some(Content::Binary { bytes: size, version }),
+                data: Some(Blob(error.into_bytes())),
+            },
+        })
+    }
+
     pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
     }
 
-    pub async fn history(&self, project: ProjectId) -> Answered {
+    pub async fn history(&self, project: ProjectId, file: Option<&str>) -> Answered {
         const MOST: usize = 200;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let found = crucible_git::history(&root, MOST).await.map_err(refused)?;
+        let found = crucible_git::history(&root, MOST, file).await.map_err(refused)?;
         let commits = found
             .into_iter()
             .map(|it| Logged {
@@ -489,14 +770,51 @@ impl Engine {
                 author: it.author,
                 at: it.at * 1000,
                 refs: it.refs,
+                parents: it.parents,
             })
             .collect();
         Ok(Reply::History { commits })
     }
 
-    pub async fn commit_diff(&self, project: ProjectId, id: &str) -> Answered {
+    pub async fn steps(&self, project: ProjectId) -> Answered {
+        const MOST: usize = 30;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let found = crucible_git::changes_of(&root, id, LONGEST_PATCH, false).await.map_err(refused)?;
+        let found = crucible_git::steps(&root, MOST).await.map_err(refused)?;
+        let steps = found
+            .into_iter()
+            .map(|it| crucible_proto::Step { before: it.before, what: it.what, at: it.at * 1000 })
+            .collect();
+        Ok(Reply::Steps { steps })
+    }
+
+    pub async fn blame(&self, project: ProjectId, file: &str) -> Answered {
+        const MOST: usize = 5000;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (found, cut) = crucible_git::blame(&root, file, MOST).await.map_err(refused)?;
+        let chunks = found
+            .into_iter()
+            .map(|it| crucible_proto::Blamed {
+                commit: it.commit,
+                title: it.title,
+                author: it.author,
+                at: it.at * 1000,
+                first: it.first,
+                lines: it.lines,
+            })
+            .collect();
+        Ok(Reply::Blame { chunks, cut })
+    }
+
+    pub async fn go_back(&self, project: ProjectId, to: &str) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crucible_git::go_back(&root, to).await.map_err(refused)?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn commit_diff(&self, project: ProjectId, id: &str, since: Option<&str>) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found =
+            crucible_git::changes_of(&root, id, since, LONGEST_PATCH, false).await.map_err(refused)?;
         let found = found.ok_or(Failure::from(Reason::NoCommit))?;
         let changes = Changes { patch: found.patch, cut: found.cut, apart: Vec::new() };
         Ok(Reply::Changes { changes: Some(changes) })
@@ -709,6 +1027,197 @@ impl Engine {
         self.ask(|reply| Message::Skills { of: (account, project), reply }).await
     }
 
+    pub async fn switch_server(&self, account: String, name: String, on: bool) -> Answered {
+        self.ask(|reply| Message::SwitchServer { account, name, on, reply }).await
+    }
+
+    pub async fn own_tools(&self, token: String) -> Answered {
+        let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
+        let off = self.groups_off().await?;
+        let advised = self.may_advise(thread).await;
+        let mut tools = crate::own::tools();
+        tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
+        tools.retain(|it| advised || it.name != crate::own::ADVISOR);
+        Ok(Reply::OwnTools { tools })
+    }
+
+    /// One of Crucible's own tools, for the thread of the token and no other.
+    pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
+        let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
+        let group = crate::own::group(&name);
+        if self.groups_off().await?.iter().any(|it| it == group) {
+            let text = format!("The user switched off the tools of the group \"{group}\".");
+            return Ok(Reply::Used { text, failed: true });
+        }
+        let said = match name.as_str() {
+            crate::own::MACHINE => match self.status().await? {
+                Reply::Status(status) => Ok(format!(
+                    "Crucible {} runs since {} (seconds since 1970). It knows {} threads, {} agents work now. \
+                     Messages between agents are {}.",
+                    status.version,
+                    status.started / 1000,
+                    status.threads,
+                    status.active_turns,
+                    if status.agents_paused { "paused" } else { "on" },
+                )),
+                _ => Err(Failure::new(FailureKind::Internal, "no status")),
+            },
+            crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
+            crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
+            crate::own::ISSUES | crate::own::ISSUE | crate::own::PULLS | crate::own::PULL => {
+                self.forge_tool(thread, &name, &arguments).await
+            }
+            crate::own::RENAME => {
+                let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
+                let Some(title) = title.filter(|it| !it.is_empty()) else {
+                    return Ok(Reply::Used { text: "Give the thread a title.".into(), failed: true });
+                };
+                let rename = Command::Rename { thread, title: title.to_owned() };
+                self.run(CommandId::new(), rename)
+                    .await
+                    .map(|_| format!("The thread is called \"{title}\" now."))
+            }
+            crate::own::SEND => {
+                let text = arguments
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                match crate::own::named(&arguments) {
+                    Ok(_) if text.is_empty() => {
+                        Err(Failure::new(FailureKind::Invalid, "the message is empty"))
+                    }
+                    Ok(to) => {
+                        let text = text.to_owned();
+                        let urgent =
+                            arguments.get("urgent").and_then(serde_json::Value::as_bool) == Some(true);
+                        self.ask(|reply| Message::Relay { from: thread, to, text, urgent, reply }).await
+                    }
+                    Err(failure) => Err(failure),
+                }
+            }
+            crate::own::ACCOUNTS => match self.ask(|reply| Message::Providers { reply }).await {
+                Ok(providers) => Ok(crate::own::accounts(providers.values().map(|it| it.account()))),
+                Err(failure) => Err(failure),
+            },
+            crate::own::TASK_START => {
+                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
+                    (Some(title), Some(task)) => {
+                        let wish = crate::own::TaskWish {
+                            title: title.to_owned(),
+                            task: task.to_owned(),
+                            worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
+                                == Some(true),
+                            account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
+                        };
+                        self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
+                    }
+                    _ => Err(Failure::new(FailureKind::Invalid, "a task needs a title and what to do")),
+                }
+            }
+            crate::own::TASK_STATUS => {
+                self.ask(|reply| Message::Tasks { from: thread, report: None, cancel: None, reply }).await
+            }
+            crate::own::TASK_CANCEL => match crate::own::named(&arguments) {
+                Ok(child) => {
+                    self.ask(|reply| Message::Tasks {
+                        from: thread,
+                        report: None,
+                        cancel: Some(child),
+                        reply,
+                    })
+                    .await
+                }
+                Err(failure) => Err(failure),
+            },
+            crate::own::TASK_REPORT => {
+                let result = arguments.get("result").and_then(serde_json::Value::as_str).map(str::trim);
+                match result.filter(|it| !it.is_empty()) {
+                    Some(result) => {
+                        let report = Some(result.to_owned());
+                        self.ask(|reply| Message::Tasks { from: thread, report, cancel: None, reply }).await
+                    }
+                    None => Err(Failure::new(FailureKind::Invalid, "the result is empty")),
+                }
+            }
+            crate::own::ADVISOR if !self.may_advise(thread).await => {
+                Err(Failure::new(FailureKind::NotAllowed, "the user did not give this thread an advisor"))
+            }
+            crate::own::ADVISOR => {
+                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                match text("question").filter(|it| !it.is_empty()) {
+                    Some(question) => {
+                        let (question, account) = (question.to_owned(), text("account").map(str::to_owned));
+                        match self
+                            .ask(|reply| Message::Advise { from: thread, question, account, reply })
+                            .await
+                        {
+                            Ok(waiting) => {
+                                match tokio::time::timeout(std::time::Duration::from_secs(20 * 60), waiting)
+                                    .await
+                                {
+                                    Ok(Ok(said)) => Ok(said),
+                                    Ok(Err(_)) => {
+                                        Err(Failure::new(FailureKind::Internal, "the advisor went away"))
+                                    }
+                                    Err(_) => Err(Failure::new(
+                                        FailureKind::Conflict,
+                                        "the advisor did not answer in 20 minutes",
+                                    )),
+                                }
+                            }
+                            Err(failure) => Err(failure),
+                        }
+                    }
+                    None => Err(Failure::new(FailureKind::Invalid, "ask a question")),
+                }
+            }
+            crate::own::READ => match crate::own::named(&arguments) {
+                Ok(to) => self.ask(|reply| Message::Peek { from: thread, to, reply }).await,
+                Err(failure) => Err(failure),
+            },
+            _ => self.ask(|reply| Message::Told { thread, tool: name, reply }).await,
+        };
+        Ok(match said {
+            Ok(text) => Reply::Used { text, failed: false },
+            Err(failure) => Reply::Used { text: failure.message, failed: true },
+        })
+    }
+
+    /// What GitHub says of the project of the thread.
+    async fn forge_tool(
+        &self,
+        thread: ThreadId,
+        name: &str,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await?;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let flag = |key: &str| arguments.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+        let number = || {
+            arguments
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| Failure::new(FailureKind::Invalid, "give the number"))
+        };
+        match name {
+            crate::own::ISSUES => {
+                let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
+                Ok(crate::own::issues(&crate::issues::list(&root, flag("closed"), search).await?))
+            }
+            crate::own::ISSUE => {
+                let number = number()?;
+                Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
+            }
+            crate::own::PULLS => Ok(crate::own::pulls(&crate::forge::pulls(&root, flag("ended")).await?)),
+            _ => {
+                let number = number()?;
+                Ok(crate::own::pull(number, &crate::forge::detail(&root, number).await?))
+            }
+        }
+    }
+
     pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         setup::finish(&worktree.folder);
@@ -747,6 +1256,42 @@ impl Engine {
 
     pub async fn status(&self) -> Answered {
         self.ask(|reply| Message::Status { reply }).await
+    }
+
+    pub async fn tool_groups(&self, switch: Option<(String, bool)>) -> Answered {
+        self.ask(|reply| Message::ToolGroups { switch, reply }).await
+    }
+
+    /// The groups that are off.
+    async fn groups_off(&self) -> Result<Vec<String>, Failure> {
+        match self.tool_groups(None).await? {
+            Reply::ToolGroups { off } => Ok(off),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
+        self.ask(|reply| Message::AccountTasks { set, reply }).await
+    }
+
+    pub async fn tasks_at_once(&self, most: u32) -> Answered {
+        self.ask(|reply| Message::TasksAtOnce { most, reply }).await
+    }
+
+    pub async fn task_links(&self) -> Answered {
+        self.ask(|reply| Message::TaskLinks { reply }).await
+    }
+
+    pub async fn advised(&self, thread: ThreadId, on: bool) -> Answered {
+        self.ask(|reply| Message::Advised { thread, on, reply }).await
+    }
+
+    async fn may_advise(&self, thread: ThreadId) -> bool {
+        self.ask(|reply| Message::MayAdvise { thread, reply }).await.unwrap_or(false)
+    }
+
+    pub async fn pause_agents(&self, paused: bool) -> Answered {
+        self.ask(|reply| Message::PauseAgents { paused, reply }).await
     }
 
     /// Whether requests are no longer answered.
@@ -795,6 +1340,23 @@ struct Worker {
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
+    /// The MCP servers the user switched off, by account. Kept in a file of the profile.
+    off: crate::servers::Off,
+    /// The program for Crucible's own tools, and the token of each thread that got them.
+    own_tools: Option<PathBuf>,
+    tokens: HashMap<ThreadId, String>,
+    /// How often the messages that reached each thread were passed on from agent to agent.
+    hops: HashMap<ThreadId, u8>,
+    /// The advisor of each thread that asked one, and how often it asked since the user wrote.
+    advisors: HashMap<ThreadId, (ThreadId, u8)>,
+    /// Who waits for the answer of an advisor.
+    advice: HashMap<ThreadId, oneshot::Sender<String>>,
+    /// Whether messages between agents wait.
+    quiet: crate::quiet::Quiet,
+    /// The groups of own tools that are off.
+    groups: crate::groups::Groups,
+    tasks: crate::tasks::Tasks,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -849,6 +1411,7 @@ pub fn start(
     profile: &Profile,
     attachments: Attachments,
     terminals: Terminals,
+    own_tools: Option<PathBuf>,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
@@ -875,6 +1438,16 @@ pub fn start(
         keeping: HashMap::new(),
         skills: HashMap::new(),
         servers: HashMap::new(),
+        plugins: HashMap::new(),
+        off: crate::servers::Off::open(profile),
+        own_tools,
+        tokens: HashMap::new(),
+        hops: HashMap::new(),
+        advisors: HashMap::new(),
+        advice: HashMap::new(),
+        quiet: crate::quiet::Quiet::open(profile),
+        groups: crate::groups::Groups::open(profile),
+        tasks: crate::tasks::Tasks::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         watched: HashMap::new(),
@@ -916,6 +1489,19 @@ impl Worker {
     fn handle(&mut self, message: Message) {
         match message {
             Message::Run { id, command, reply } => {
+                // The user wrote, so agents may pass messages on again.
+                if let Command::Send { thread, .. } = &command {
+                    self.hops.remove(thread);
+                    if let Some((_, asked)) = self.advisors.get_mut(thread) {
+                        *asked = 0;
+                    }
+                }
+                // Stopping a thread stops the tasks it gave.
+                if let Command::Stop { thread } = &command {
+                    for child in self.tasks.descendants(*thread) {
+                        let _ = self.run(CommandId::new(), Command::Stop { thread: child });
+                    }
+                }
                 let _ = reply.send(self.run(id, command));
             }
             Message::Subscribe { after, reply } => {
@@ -996,10 +1582,46 @@ impl Worker {
                 let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
                 let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
             }
+            Message::Roots { reply } => {
+                let all = self.state.projects.values().map(|it| (it.id, PathBuf::from(&it.root)));
+                let _ = reply.send(Ok(all.collect()));
+            }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
                 let missing = || Failure::from(Reason::NoProject);
                 let _ = reply.send(found.ok_or_else(missing));
+            }
+            Message::Hand { input, reply } => {
+                let out = match &input {
+                    Input::HandOut { thread, .. } => Some(*thread),
+                    _ => None,
+                };
+                let answer = self.step(None, input).map(|_| Reply::Done);
+                if answer.is_ok()
+                    && let Some(thread) = out
+                {
+                    // At rest it may still have a session, which must not do anything here any more.
+                    self.close(thread);
+                }
+                let _ = reply.send(answer);
+            }
+            Message::Packing { thread, reply } => {
+                let _ = reply.send(self.packing(thread));
+            }
+            Message::Unpacking { project, id, thread, reply } => {
+                let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
+                let answer = found.ok_or(Failure::from(Reason::NoProject)).map(|root| handover::Unpacking {
+                    known: self
+                        .state
+                        .threads
+                        .values()
+                        .find(|it| it.came.as_ref().is_some_and(|it| it.id == id))
+                        .map(|it| it.id),
+                    folder: self.tree_of(thread, &root),
+                    root,
+                    placing: self.placing.clone(),
+                });
+                let _ = reply.send(answer);
             }
             Message::Status { reply } => {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
@@ -1009,6 +1631,11 @@ impl Worker {
                     self.skills.insert((it.account.clone(), it.project), skills);
                 }
             }
+            Message::Provider { thread, event: ProviderEvent::Plugins(plugins), .. } => {
+                if let Some(it) = self.state.threads.get(&thread) {
+                    self.plugins.insert((it.account.clone(), it.project), plugins);
+                }
+            }
             Message::Provider { thread, event: ProviderEvent::Servers(servers), .. } => {
                 if let Some(it) = self.state.threads.get(&thread) {
                     self.servers.insert((it.account.clone(), it.project), servers);
@@ -1016,9 +1643,107 @@ impl Worker {
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::Skills { of, reply } => {
-                let skills = self.skills.get(&of).cloned().unwrap_or_default();
+                let skills = self.off.mark_skills(&of.0, self.skills.get(&of).cloned().unwrap_or_default());
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
-                let _ = reply.send(Ok(Reply::Skills { skills, servers }));
+                let servers = self.off.mark(&of.0, servers);
+                let plugins =
+                    self.off.mark_plugins(&of.0, self.plugins.get(&of).cloned().unwrap_or_default());
+                let _ = reply.send(Ok(Reply::Skills { skills, servers, plugins }));
+            }
+            Message::SwitchServer { account, name, on, reply } => {
+                let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
+            }
+            Message::Holder { token, reply } => {
+                let holder = self.tokens.iter().find(|(_, it)| **it == token).map(|(thread, _)| *thread);
+                let refused = || Failure::new(FailureKind::NotAllowed, "this token belongs to no thread");
+                let _ = reply.send(holder.ok_or_else(refused));
+            }
+            Message::Relay { from, to, text, urgent, reply } => {
+                let _ = reply.send(self.only_reads(from).and_then(|()| self.relay(from, to, &text, urgent)));
+            }
+            Message::StartTask { from, wish, reply } => {
+                let _ = reply.send(self.start_task(from, &wish));
+            }
+            Message::Advise { from, question, account, reply } => {
+                let _ = reply.send(self.advise(from, &question, account.as_deref()));
+            }
+            Message::ToolGroups { switch, reply } => {
+                let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
+                let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+            }
+            Message::AccountTasks { set, reply } => {
+                let done = match set {
+                    Some((account, most)) => self.tasks.set_account(&account, most.map(|it| it as usize)),
+                    None => Ok(()),
+                };
+                let per_account =
+                    self.tasks.per_account().iter().map(|(it, most)| (it.clone(), *most as u32));
+                let _ = reply.send(done.map(|()| Reply::AccountTasks { limits: per_account.collect() }));
+            }
+            Message::TasksAtOnce { most, reply } => {
+                let _ = reply.send(self.tasks.set_most(most as usize).map(|()| Reply::Done));
+            }
+            Message::TaskLinks { reply } => {
+                let _ = reply.send(Ok(self.task_links()));
+            }
+            Message::Advised { thread, on, reply } => {
+                let _ = reply.send(self.tasks.advise(thread, on).map(|()| self.task_links()));
+            }
+            Message::MayAdvise { thread, reply } => {
+                let _ = reply.send(Ok(self.tasks.advised().contains(&thread)));
+            }
+            Message::PauseAgents { paused, reply } => {
+                let answer = self.quiet.pause(paused).map(|free| {
+                    for held in free {
+                        if let Err(failure) =
+                            self.pass_on(held.to, held.text, crucible_proto::Delivery::Queue)
+                        {
+                            log::warn!(
+                                "thread {}: a message from thread {} was lost: {failure}",
+                                held.to,
+                                held.from
+                            );
+                        }
+                    }
+                    Reply::Done
+                });
+                let _ = reply.send(answer);
+            }
+            Message::Tasks { from, report, cancel, reply } => {
+                let answer = match (report, cancel) {
+                    (Some(result), _) => match self.tasks.parent_of(from) {
+                        Some(parent) => {
+                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"), false)
+                        }
+                        None => Err(Failure::new(FailureKind::NotAllowed, "this thread was given no task")),
+                    },
+                    (None, Some(child)) if self.tasks.parent_of(child) == Some(from) => {
+                        self.stop_with_tasks(child);
+                        Ok("Stopped.".to_owned())
+                    }
+                    (None, Some(_)) => {
+                        Err(Failure::new(FailureKind::NotAllowed, "this thread did not give that task"))
+                    }
+                    (None, None) => Ok(crate::own::tasks(&self.state, &self.tasks.children(from))),
+                };
+                let _ = reply.send(answer);
+            }
+            Message::ProjectOf { thread, reply } => {
+                let found = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread));
+                let _ = reply.send(found.and_then(|it| {
+                    it.project
+                        .ok_or_else(|| Failure::new(FailureKind::Invalid, "this thread is in no project"))
+                }));
+            }
+            Message::Peek { from, to, reply } => {
+                let read = crate::own::peer(&self.state, from, to).and_then(|_| {
+                    let conversation = self.store.conversation(to).map_err(|error| internal(&error))?;
+                    Ok(crate::own::recent(&conversation))
+                });
+                let _ = reply.send(read);
+            }
+            Message::Told { thread, tool, reply } => {
+                let _ = reply.send(crate::own::told(&self.state, thread, &tool));
             }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);
@@ -1164,6 +1889,15 @@ impl Worker {
     }
 
     /// The folder for a thread's own worktree.
+    fn packing(&mut self, thread: ThreadId) -> Result<handover::Packing, Failure> {
+        let known = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread))?;
+        let root =
+            known.project.and_then(|it| self.state.projects.get(&it)).map(|it| PathBuf::from(&it.root));
+        let root = root.ok_or(Failure::from(Reason::NoRepository))?;
+        let conversation = self.store.conversation(thread).map_err(|error| internal(&error))?;
+        Ok(handover::Packing { thread: known.clone(), root, conversation })
+    }
+
     fn tree_of(&self, thread: ThreadId, root: &Path) -> PathBuf {
         let name = root.file_name().unwrap_or_default().to_string_lossy();
         // The end of an id is random, its start is the time.
@@ -1248,6 +1982,11 @@ impl Worker {
             {
                 self.keep(turn, "end");
                 self.worked = true;
+                if let Some(waiting) = self.advice.remove(&turn.thread) {
+                    let said = self.store.conversation(turn.thread).map(|it| crate::own::answer(&it));
+                    let _ = waiting
+                        .send(said.unwrap_or_else(|error| format!("The advice could not be read: {error}")));
+                }
             }
             let _ = self.live.send((seq, event));
         }
@@ -1299,6 +2038,9 @@ impl Worker {
             active_turns: self.state.turns.values().filter(|turn| turn.state.is_active()).count() as u32,
             open_requests: self.state.requests.len() as u32,
             terminals: 0,
+            agents_paused: self.quiet.paused(),
+            tasks_at_once: self.tasks.most() as u32,
+            held: self.quiet.held() as u32,
         }
     }
 
@@ -1432,6 +2174,7 @@ impl Worker {
         let restored = known.is_some_and(|it| it.restored);
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
         let ahead = known.is_some_and(|it| it.ahead);
+        let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
@@ -1447,6 +2190,10 @@ impl Worker {
             if let Some(folder) = moved {
                 let [before, after] = MOVED;
                 it.text = format!("{}\n\n{before} {folder} {after}", it.text);
+            }
+            if let Some(story) = came {
+                let [before, after] = CAME;
+                it.text = format!("{}\n\n{before}\n\n{story}\n\n{after}", it.text);
             }
             it
         });
@@ -1517,6 +2264,210 @@ impl Worker {
     ) -> Result<()> {
         let open = self.sessions.get_mut(&thread).context("the agent's session has ended")?;
         call(open.session.as_mut())
+    }
+
+    /// A new thread like `from`, in its folder, with the task as its first message.
+    /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
+    fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
+        self.only_reads(from)?;
+        let crate::own::TaskWish { title, task, worktree, account } = wish;
+        let worktree = *worktree;
+        let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
+        if worktree && parent.project.is_none() {
+            return Err(Failure::new(FailureKind::Invalid, "a worktree needs a thread in a project"));
+        }
+        // Another account brings its own models: the parent's would mean nothing there.
+        let other = match account {
+            Some(id) if *id != parent.account => {
+                let found = self.providers.get(id).map(|it| it.account());
+                match found {
+                    Some(it) if crate::own::usable(&it) => Some(it.id),
+                    _ => {
+                        return Err(Failure::new(
+                            FailureKind::Invalid,
+                            format!("there is no usable account {id}"),
+                        ));
+                    }
+                }
+            }
+            _ => None,
+        };
+        let busy =
+            |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
+        self.tasks.may_start(from, busy)?;
+        let threads = &self.state.threads;
+        let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
+        let chosen = account.as_deref().unwrap_or(&parent.account);
+        self.tasks.account_allows(chosen, busy, account_of)?;
+        let child = ThreadId::new();
+        let create = Command::CreateThread {
+            id: child,
+            project: parent.project,
+            account: other.clone().unwrap_or_else(|| parent.account.clone()),
+            workdir: parent.workdir.clone(),
+            branch: worktree.then(|| crate::own::task_branch(title, child)),
+            // Where the parent's own branch is, or else what the project is on.
+            base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
+            origin: None,
+            model: if other.is_some() { None } else { parent.model.clone() },
+            effort: if other.is_some() { None } else { parent.effort.clone() },
+            // Never more than the parent may.
+            mode: parent.mode,
+        };
+        self.run(CommandId::new(), create)?;
+        self.tasks.add(from, child)?;
+        self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
+        let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
+        crate::own::hop(&mut self.hops, from, child)?;
+        let text = crate::own::task(parent_title, from, task);
+        let send = Command::Send {
+            thread: child,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        let place = match self.state.threads.get(&child).and_then(|it| it.branch.as_ref()) {
+            Some(branch) => format!(" on the branch {branch}"),
+            None => String::new(),
+        };
+        Ok(format!("The task runs in the thread {child}{place}. Its result comes as a message."))
+    }
+
+    fn task_links(&self) -> Reply {
+        let tasks = self.tasks.links().into_iter();
+        let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
+        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect() }
+    }
+
+    /// An advisor only reads: it passes nothing on and gives no tasks.
+    fn only_reads(&self, thread: ThreadId) -> Result<(), Failure> {
+        if self.advisors.values().any(|(advisor, _)| *advisor == thread) {
+            return Err(Failure::new(FailureKind::NotAllowed, "an advisor only reads and advises"));
+        }
+        Ok(())
+    }
+
+    /// Asks the advisor of `from`, which is made with the first question: a thread that may change nothing.
+    fn advise(
+        &mut self,
+        from: ThreadId,
+        question: &str,
+        account: Option<&str>,
+    ) -> Result<oneshot::Receiver<String>, Failure> {
+        self.only_reads(from)?;
+        let asker = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
+        let known = self.advisors.get(&from).copied().filter(|(it, _)| self.state.threads.contains_key(it));
+        if let Some((_, asked)) = known
+            && asked >= crate::own::MOST_ADVICE
+        {
+            let said = format!(
+                "the advisor was asked {asked} times since the user wrote: decide yourself or ask the user"
+            );
+            return Err(Failure::new(FailureKind::NotAllowed, said));
+        }
+        let (advisor, asked) = match known {
+            Some(known) => known,
+            None => {
+                let chosen = account.filter(|it| !it.is_empty()).unwrap_or(&asker.account).to_owned();
+                let found = self.providers.get(&chosen).map(|it| it.account());
+                let Some(found) = found.filter(crate::own::usable) else {
+                    return Err(Failure::new(
+                        FailureKind::Invalid,
+                        format!("there is no usable account {chosen}"),
+                    ));
+                };
+                if !found.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly) {
+                    let said =
+                        format!("the account {chosen} cannot be held to reading only, so it cannot advise");
+                    return Err(Failure::new(FailureKind::Invalid, said));
+                }
+                let same = chosen == asker.account;
+                let advisor = ThreadId::new();
+                let create = Command::CreateThread {
+                    id: advisor,
+                    project: asker.project,
+                    account: chosen,
+                    workdir: asker.workdir.clone(),
+                    branch: None,
+                    base: None,
+                    origin: None,
+                    model: if same { asker.model.clone() } else { None },
+                    effort: if same { asker.effort.clone() } else { None },
+                    mode: crucible_proto::Mode::ReadOnly,
+                };
+                self.run(CommandId::new(), create)?;
+                self.tasks.add(from, advisor)?;
+                let title = if asker.title.is_empty() {
+                    "Advisor".to_owned()
+                } else {
+                    format!("Advisor: {}", asker.title)
+                };
+                self.run(CommandId::new(), Command::Rename { thread: advisor, title })?;
+                (advisor, 0)
+            }
+        };
+        if self.advice.contains_key(&advisor) {
+            return Err(Failure::new(FailureKind::Conflict, "the advisor still answers the last question"));
+        }
+        let conversation = self.store.conversation(from).map_err(|error| internal(&error))?;
+        let title = if asker.title.is_empty() { "(no title)" } else { &asker.title };
+        let text = crate::own::advice(title, from, &crate::own::recent(&conversation), question, asked == 0);
+        let send = Command::Send {
+            thread: advisor,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        self.advisors.insert(from, (advisor, asked + 1));
+        let (answer, waiting) = oneshot::channel();
+        self.advice.insert(advisor, answer);
+        Ok(waiting)
+    }
+
+    /// Stops the thread and every task below it, the lowest first.
+    fn stop_with_tasks(&mut self, thread: ThreadId) {
+        for it in self.tasks.descendants(thread).into_iter().rev().chain([thread]) {
+            let _ = self.run(CommandId::new(), Command::Stop { thread: it });
+        }
+    }
+
+    /// An urgent message goes into the running turn, where the provider allows that.
+    fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str, urgent: bool) -> Result<String, Failure> {
+        let title = crate::own::peer(&self.state, from, to)?;
+        let hops = crate::own::hop(&mut self.hops, from, to)?;
+        let text = crate::own::from_agent(&title, from, text);
+        if self.quiet.paused() {
+            self.quiet.hold(crate::quiet::Held { from, to, text })?;
+            return Ok(
+                "Held: the user paused the messages between agents. It goes out once they let them go on."
+                    .to_owned(),
+            );
+        }
+        let delivery = if urgent { crucible_proto::Delivery::Steer } else { crucible_proto::Delivery::Queue };
+        self.pass_on(to, text, delivery)?;
+        Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
+    }
+
+    fn pass_on(
+        &mut self,
+        to: ThreadId,
+        text: String,
+        delivery: crucible_proto::Delivery,
+    ) -> Result<(), Failure> {
+        let send = Command::Send { thread: to, text, attachments: Vec::new(), delivery };
+        self.run(CommandId::new(), send).map(|_| ())
+    }
+
+    /// Crucible's own tools for the thread, where the program for them is there. The token stays while the
+    /// daemon runs, so that a session that has it can go on.
+    fn crucible(&mut self, thread: ThreadId) -> Option<Crucible> {
+        let program = self.own_tools.clone()?;
+        // Two of them, for more random bits than one has.
+        let token =
+            self.tokens.entry(thread).or_insert_with(|| format!("{}{}", ThreadId::new(), ThreadId::new()));
+        Some(Crucible { program, data: self.profile.data().to_owned(), token: token.clone() })
     }
 
     /// Puts threads away that nobody needed for a long time.
@@ -1693,6 +2644,7 @@ impl Worker {
 
     /// The thread's session, opened or continued if necessary.
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
+        let crucible = self.crucible(id);
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
         let spec = SessionSpec {
             thread: id.to_string(),
@@ -1702,6 +2654,8 @@ impl Worker {
             model: thread.model.clone(),
             effort: thread.effort.clone(),
             mode: thread.mode,
+            off: self.off.of(&thread.account),
+            crucible,
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
@@ -1854,7 +2808,7 @@ impl Place {
             return Ok(None);
         }
         if let Span::Commit { id } = span {
-            return crucible_git::changes_of(folder, id, LONGEST_PATCH, ignore_space).await;
+            return crucible_git::changes_of(folder, id, None, LONGEST_PATCH, ignore_space).await;
         }
         if let Some(AskedTurn { start, end, running }) = &self.turn {
             return if !crucible_git::known(folder, start).await? {
@@ -2048,5 +3002,10 @@ async fn collect(
     }
 }
 
+fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
+    crucible_proto::Tracking { branch: it.branch, upstream: it.upstream, ahead: it.ahead, behind: it.behind }
+}
+
+mod handover;
 #[cfg(test)]
 mod tests;

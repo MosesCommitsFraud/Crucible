@@ -38,6 +38,8 @@ pub struct Access<S> {
     pub send: fn(&mut S, &'static Texts),
     /// Whether they are the changes of a thread, with a choice of what to compare and files to open in it.
     pub thread: bool,
+    /// Shows the commits that changed the file at this path, where there are commits to show.
+    pub file_history: Option<fn(&mut S, &str)>,
 }
 
 impl<S> Clone for Access<S> {
@@ -154,6 +156,11 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                         move |state: &mut S, tx: &mut Tx| (access.open_file)(state, &path, line, tx),
                     )
                 }))
+                .children(access.file_history.zip(it.new_path.clone()).map(|(history, path)| {
+                    icon_button(&header, &icons::HISTORY, texts.file_history)
+                        .key("file-history")
+                        .on_press(move |state: &mut S| history(state, &path))
+                }))
                 .children(can_discard.then(|| {
                     let paths: BTreeSet<String> = it.old_path.iter().chain(&it.new_path).cloned().collect();
                     let paths: Vec<String> = paths.into_iter().collect();
@@ -247,18 +254,75 @@ fn go_to<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mu
         .label(texts.go_to_file)
         .trigger(trigger)
         .open_state(&review.files, move |state: &mut S| &mut (access.write)(state).files);
-    let menu = files.iter().enumerate().fold(menu, |menu, (file, it)| {
+    // Under each folder with what changed in it all together, in the order its first file comes.
+    let mut folders: Vec<(&str, usize, usize, Vec<usize>)> = Vec::new();
+    for (file, it) in files.iter().enumerate() {
+        let folder = split_path(it.path()).0;
+        let at = match folders.iter().position(|it| it.0 == folder) {
+            Some(at) => at,
+            None => {
+                folders.push((folder, 0, 0, Vec::new()));
+                folders.len() - 1
+            }
+        };
+        let group = &mut folders[at];
+        (group.1, group.2) = (group.1 + it.additions(), group.2 + it.deletions());
+        group.3.push(file);
+    }
+    let headed = folders.len() > 1 || folders.first().is_some_and(|it| !it.0.is_empty());
+    let order = folders.into_iter().enumerate().flat_map(|(at, (folder, added, removed, files))| {
+        let mut head = (headed && !folder.is_empty()).then(|| folder_head(at, folder, added, removed, look));
+        files.into_iter().map(move |file| (file, head.take()))
+    });
+    let menu = order.fold(menu, |menu, (file, head)| {
+        let menu = match head {
+            Some(head) => menu.custom(head),
+            None => menu,
+        };
+        let it = &files[file];
         let (folder, name) = split_path(it.path());
+        let said = match it.status {
+            FileStatus::Added => Some(texts.file_added),
+            FileStatus::Deleted => Some(texts.file_deleted),
+            FileStatus::Renamed => Some(texts.file_renamed),
+            _ => None,
+        };
         let item = MenuItem::new(name)
             .key(format!("file-{file}"))
+            .lead(status(it.status, look))
             .badge(said_counts(it.additions(), it.deletions()))
             .selected(file == review.diff.visible_file())
             .on_select_tx(move |state: &mut S, tx: &mut Tx| {
                 (access.write)(state).diff.scroll_to_file(file, tx);
             });
-        menu.item(if folder.is_empty() { item } else { item.description(folder) })
+        // The letter is not read out, so a new, deleted or moved file says so in words.
+        let item = match said {
+            Some(said) if folder.is_empty() => item.a11y_description(said),
+            Some(said) => item.a11y_description(format!("{said}, {folder}")),
+            // The head of the folder is not read out either.
+            None if headed && !folder.is_empty() => item.a11y_description(folder),
+            None => item,
+        };
+        menu.item(if folder.is_empty() || headed { item } else { item.description(folder) })
     });
     menu.build(&theme.kit, layer)
+}
+
+/// A folder in the list of files, with the lines added and removed in all of them.
+fn folder_head(at: usize, folder: &str, added: usize, removed: usize, look: &Look) -> El {
+    let theme = &look.theme;
+    row()
+        .key(format!("folder-{at}"))
+        .w_full()
+        .h(28.0)
+        .px(12.0)
+        .gap(6.0)
+        .center_y()
+        .a11y_hidden()
+        .child(icon(&icons::FOLDER, 13.0).color(theme.muted))
+        .child(text(folder.to_owned()).font(font::SMALL_MEDIUM).color(theme.muted).truncate().shrink())
+        .child(spacer())
+        .children(counts(look, added, removed))
 }
 
 /// How many of the files the user has seen.

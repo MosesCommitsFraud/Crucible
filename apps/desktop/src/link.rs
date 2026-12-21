@@ -11,9 +11,10 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
-    Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill,
-    Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
+    Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -32,6 +33,7 @@ pub enum News {
     /// From the daemon of another computer, by its address.
     Other(Arc<str>, Box<Update>),
     OtherAccounts(Arc<str>, Vec<Account>),
+    OtherLoad(Arc<str>, Result<crucible_proto::Load, Failure>),
     Looked(Host, Result<Brought, Trouble>),
     Keys(Host, Result<Keys, Trouble>),
     /// For the path that was asked for.
@@ -41,7 +43,18 @@ pub enum News {
     MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
-    Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>),
+    Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
+    Local(Result<crucible_proto::Local, Failure>),
+    /// A model could not be loaded, unloaded or deleted. What was known stays.
+    LocalFailed(Failure),
+    Load(Result<crucible_proto::Load, Failure>),
+    /// What a daemon answered to a step of a handover.
+    Hand(Result<Reply, Failure>),
+    /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
+    Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
+    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>),
+    ToolGroups(Vec<String>),
+    AccountTasks(std::collections::BTreeMap<String, u32>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -57,8 +70,33 @@ pub enum News {
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
-    History(ProjectId, Result<Vec<Logged>, Failure>),
-    CommitDiff(ProjectId, String, Result<Changes, Failure>),
+    History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
+    Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
+    Blame(ProjectId, String, Result<(Vec<crucible_proto::Blamed>, bool), Failure>),
+    WentBack(ProjectId, Result<(), Failure>),
+    CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
+    Names(ProjectId, Result<Vec<Named>, Failure>),
+    Releases(ProjectId, Result<Vec<Release>, Failure>),
+    /// For whether all and only those taken part in were asked for.
+    Inbox(bool, bool, Result<Vec<Notice>, Failure>),
+    NoticeChanged(Result<(), Failure>),
+    /// For whether closed ones were asked for, and what was searched.
+    Issues(ProjectId, bool, String, Result<Vec<Issue>, Failure>),
+    IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
+    IssueCreated(ProjectId, Result<u64, Failure>),
+    IssueTemplates(ProjectId, Vec<IssueTemplate>),
+    IssueChanged(ProjectId, u64, Result<(), Failure>),
+    /// With `true` after a sync that was asked for.
+    Tracking(ProjectId, Result<Option<crucible_proto::Tracking>, Failure>, bool),
+    ReleaseDetail(ProjectId, String, Result<ReleaseDetail, Failure>),
+    /// A release was saved under this tag, or with `None` deleted.
+    ReleaseChanged(ProjectId, Option<String>, Result<(), Failure>),
+    /// A name and notes for a release, as the forge writes them.
+    ReleaseNotes(ProjectId, Result<(String, String), Failure>),
+    /// The files as what was asked for has them, and which commit that is.
+    FilesAt(ProjectId, String, Result<(Option<String>, Files), Failure>),
+    /// For the commit and the path.
+    FileAt(ProjectId, String, String, Result<(Option<Content>, Option<Blob>), Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
@@ -91,6 +129,8 @@ pub enum News {
     RemovedWorktree(Tree, Result<Vec<String>, Failure>),
     /// A terminal is followed until this is dropped.
     Watching(TerminalId, Watching),
+    /// The screen of a virtual machine was started.
+    Screening(String, crucible_client::Screening),
     /// An image for this draft was taken, or not.
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
@@ -145,6 +185,24 @@ enum Wish {
     Repository(ProjectId),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
+    SwitchServer(String, String, bool),
+    SwitchSkill(String, String, bool),
+    SwitchPlugin(String, String, bool),
+    PauseAgents(bool),
+    TasksAtOnce(u32),
+    Advised(ThreadId, bool),
+    AccountTasks(Option<(String, Option<u32>)>),
+    LocalModel(String, crucible_proto::ModelAct),
+    Llama(Option<crucible_proto::LlamaStart>),
+    Tasks,
+    ToolGroups(Option<(String, bool)>),
+    Local,
+    Load,
+    Hand(Call),
+    Vms(Option<(String, crucible_proto::VmAct)>),
+    /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
+    Wake(Vec<String>),
+    Power(bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -163,8 +221,28 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
-    History(ProjectId),
-    CommitDiff(ProjectId, String),
+    History(ProjectId, Option<String>),
+    Steps(ProjectId),
+    Blame(ProjectId, String),
+    GoBack(ProjectId, String),
+    CommitDiff(ProjectId, String, Option<String>),
+    Names(ProjectId),
+    Releases(ProjectId),
+    Issues(ProjectId, bool, String),
+    Inbox(bool, bool),
+    ActOnNotice(String, NoticeAct),
+    IssueDetail(ProjectId, u64),
+    CreateIssue(ProjectId, String, String),
+    IssueTemplates(ProjectId),
+    ActOnIssue(ProjectId, u64, IssueAct),
+    Tracking(ProjectId, bool),
+    Sync(ProjectId),
+    ReleaseDetail(ProjectId, String),
+    SaveRelease(ProjectId, Option<String>, ReleaseDraft),
+    DeleteRelease(ProjectId, String),
+    ReleaseNotes(ProjectId, String, String),
+    FilesAt(ProjectId, String),
+    FileAt(ProjectId, String, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
@@ -179,7 +257,7 @@ enum Wish {
     LastStorage,
     CleanStorage(String),
     /// With a program, one of the project's actions or an account that signs in.
-    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 3]),
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 4]),
     Programs,
     Clones,
     StopClone(ProjectId),
@@ -189,6 +267,7 @@ enum Wish {
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
+    Screen(String, crucible_client::ScreenSink),
     /// The last is where the new thread will be.
     Attach(Option<ThreadId>, Given, Option<Thing>),
     Files(ThreadId),
@@ -257,8 +336,23 @@ impl Wish {
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, _)
-            | Self::History(it)
-            | Self::CommitDiff(it, _)
+            | Self::History(it, _)
+            | Self::CommitDiff(it, _, _)
+            | Self::Names(it)
+            | Self::Releases(it)
+            | Self::Issues(it, ..)
+            | Self::IssueDetail(it, _)
+            | Self::CreateIssue(it, ..)
+            | Self::IssueTemplates(it)
+            | Self::ActOnIssue(it, ..)
+            | Self::Tracking(it, _)
+            | Self::Sync(it)
+            | Self::ReleaseDetail(it, _)
+            | Self::SaveRelease(it, ..)
+            | Self::DeleteRelease(it, _)
+            | Self::ReleaseNotes(it, ..)
+            | Self::FilesAt(it, _)
+            | Self::FileAt(it, ..)
             | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
@@ -318,6 +412,8 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
         report(match news {
             News::Update(update) => News::Other(address.clone(), update),
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
+            News::Load(load) => News::OtherLoad(address.clone(), load),
+            News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             news => news,
         });
     })
@@ -389,6 +485,30 @@ impl Link {
         self.wish_of(address, Wish::Accounts(Call::Accounts));
     }
 
+    /// The virtual machines of a computer, `None` for this one, after an order if there is one.
+    /// Answered with [`News::Vms`].
+    pub fn vms(&self, home: Option<&str>, order: Option<(String, crucible_proto::VmAct)>) {
+        match home {
+            Some(address) => self.wish_of(address, Wish::Vms(order)),
+            None => self.wish(Wish::Vms(order)),
+        }
+    }
+
+    /// Answered with [`News::OtherLoad`].
+    pub fn load_of(&self, address: &str) {
+        self.wish_of(address, Wish::Load);
+    }
+
+    /// Shuts another computer down, or starts it again. Only a problem is answered.
+    pub fn power(&self, address: &str, restart: bool) {
+        self.wish_of(address, Wish::Power(restart));
+    }
+
+    /// Wakes another computer by the addresses of its network cards.
+    pub fn wake(&self, address: &str, cards: Vec<String>) {
+        self.wish_of(address, Wish::Wake(cards));
+    }
+
     fn wish_of(&self, address: &str, wish: Wish) {
         // It may have been removed since.
         if let Some(wishes) = self.others().get(address) {
@@ -435,6 +555,75 @@ impl Link {
     /// Answered with [`News::Skills`].
     pub fn skills(&self, account: String, project: Option<ProjectId>) {
         self.wish(Wish::Skills(account, project));
+    }
+
+    /// For the sessions that start from now on. Answered with what is known of the servers again.
+    pub fn switch_server(&self, account: String, name: String, on: bool) {
+        self.wish(Wish::SwitchServer(account, name, on));
+    }
+
+    pub fn switch_skill(&self, account: String, name: String, on: bool) {
+        self.wish(Wish::SwitchSkill(account, name, on));
+    }
+
+    /// Answered with [`News::ToolGroups`], after switching one if it is named.
+    pub fn tool_groups(&self, switch: Option<(String, bool)>) {
+        self.wish(Wish::ToolGroups(switch));
+    }
+
+    /// Answered with [`News::Tasks`].
+    pub fn tasks(&self) {
+        self.wish(Wish::Tasks);
+    }
+
+    /// Answered with [`News::Tasks`].
+    pub fn advised(&self, thread: ThreadId, on: bool) {
+        self.wish(Wish::Advised(thread, on));
+    }
+
+    /// Answered with [`News::AccountTasks`], after limiting one if it is named.
+    pub fn account_tasks(&self, set: Option<(String, Option<u32>)>) {
+        self.wish(Wish::AccountTasks(set));
+    }
+
+    pub fn tasks_at_once(&self, most: u32) {
+        self.wish(Wish::TasksAtOnce(most));
+    }
+
+    /// Answered with [`News::Local`], or [`News::LocalFailed`].
+    pub fn local_model(&self, model: String, act: crucible_proto::ModelAct) {
+        self.wish(Wish::LocalModel(model, act));
+    }
+
+    /// Answered with [`News::Local`], or [`News::LocalFailed`].
+    pub fn llama(&self, start: Option<crucible_proto::LlamaStart>) {
+        self.wish(Wish::Llama(start));
+    }
+
+    pub fn pause_agents(&self, paused: bool) {
+        self.wish(Wish::PauseAgents(paused));
+    }
+
+    /// Answered with [`News::Local`].
+    pub fn local(&self) {
+        self.wish(Wish::Local);
+    }
+
+    /// Answered with [`News::Load`].
+    pub fn load(&self) {
+        self.wish(Wish::Load);
+    }
+
+    /// A step of a handover on the computer `home`, `None` for this one. Answered with [`News::Hand`].
+    pub fn hand(&self, home: Option<&str>, call: Call) {
+        match home {
+            Some(address) => self.wish_of(address, Wish::Hand(call)),
+            None => self.wish(Wish::Hand(call)),
+        }
+    }
+
+    pub fn switch_plugin(&self, account: String, id: String, on: bool) {
+        self.wish(Wish::SwitchPlugin(account, id, on));
     }
 
     pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
@@ -502,18 +691,118 @@ impl Link {
     }
 
     /// Answered with [`News::History`].
-    pub fn history(&self, project: ProjectId) {
-        self.wish(Wish::History(project));
+    pub fn history(&self, project: ProjectId, file: Option<String>) {
+        self.wish(Wish::History(project, file));
+    }
+
+    /// Answered with [`News::Steps`].
+    pub fn steps(&self, project: ProjectId) {
+        self.wish(Wish::Steps(project));
+    }
+
+    /// Answered with [`News::WentBack`].
+    pub fn go_back(&self, project: ProjectId, to: String) {
+        self.wish(Wish::GoBack(project, to));
+    }
+
+    /// Answered with [`News::Blame`].
+    pub fn blame(&self, project: ProjectId, file: String) {
+        self.wish(Wish::Blame(project, file));
     }
 
     /// Answered with [`News::CommitDiff`].
-    pub fn commit_diff(&self, project: ProjectId, id: String) {
-        self.wish(Wish::CommitDiff(project, id));
+    pub fn commit_diff(&self, project: ProjectId, id: String, since: Option<String>) {
+        self.wish(Wish::CommitDiff(project, id, since));
     }
 
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDiff(project, number));
+    }
+
+    /// Answered with [`News::Tracking`]. With `fetch` the server is asked first.
+    pub fn tracking(&self, project: ProjectId, fetch: bool) {
+        self.wish(Wish::Tracking(project, fetch));
+    }
+
+    /// Answered with [`News::Tracking`].
+    pub fn sync(&self, project: ProjectId) {
+        self.wish(Wish::Sync(project));
+    }
+
+    /// Answered with [`News::Inbox`].
+    pub fn inbox(&self, all: bool, participating: bool) {
+        self.wish(Wish::Inbox(all, participating));
+    }
+
+    /// Answered with [`News::NoticeChanged`].
+    pub fn act_on_notice(&self, id: String, act: NoticeAct) {
+        self.wish(Wish::ActOnNotice(id, act));
+    }
+
+    /// Answered with [`News::Issues`].
+    pub fn issues(&self, project: ProjectId, closed: bool, search: String) {
+        self.wish(Wish::Issues(project, closed, search));
+    }
+
+    /// Answered with [`News::IssueDetail`].
+    pub fn issue_detail(&self, project: ProjectId, number: u64) {
+        self.wish(Wish::IssueDetail(project, number));
+    }
+
+    /// Answered with [`News::IssueTemplates`].
+    pub fn issue_templates(&self, project: ProjectId) {
+        self.wish(Wish::IssueTemplates(project));
+    }
+
+    /// Answered with [`News::IssueCreated`].
+    pub fn create_issue(&self, project: ProjectId, title: String, body: String) {
+        self.wish(Wish::CreateIssue(project, title, body));
+    }
+
+    /// Answered with [`News::IssueChanged`].
+    pub fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) {
+        self.wish(Wish::ActOnIssue(project, number, act));
+    }
+
+    /// Answered with [`News::Releases`].
+    pub fn releases(&self, project: ProjectId) {
+        self.wish(Wish::Releases(project));
+    }
+
+    /// Answered with [`News::ReleaseDetail`].
+    pub fn release_detail(&self, project: ProjectId, tag: String) {
+        self.wish(Wish::ReleaseDetail(project, tag));
+    }
+
+    /// Answered with [`News::ReleaseChanged`].
+    pub fn save_release(&self, project: ProjectId, was: Option<String>, release: ReleaseDraft) {
+        self.wish(Wish::SaveRelease(project, was, release));
+    }
+
+    /// Answered with [`News::ReleaseChanged`].
+    pub fn delete_release(&self, project: ProjectId, tag: String) {
+        self.wish(Wish::DeleteRelease(project, tag));
+    }
+
+    /// Answered with [`News::ReleaseNotes`].
+    pub fn release_notes(&self, project: ProjectId, tag: String, target: String) {
+        self.wish(Wish::ReleaseNotes(project, tag, target));
+    }
+
+    /// Answered with [`News::Names`].
+    pub fn names(&self, project: ProjectId) {
+        self.wish(Wish::Names(project));
+    }
+
+    /// Answered with [`News::FilesAt`].
+    pub fn files_at(&self, project: ProjectId, at: String) {
+        self.wish(Wish::FilesAt(project, at));
+    }
+
+    /// Answered with [`News::FileAt`].
+    pub fn file_at(&self, project: ProjectId, commit: String, path: String) {
+        self.wish(Wish::FileAt(project, commit, path));
     }
 
     /// Answered with [`News::CheckLog`].
@@ -611,11 +900,40 @@ impl Link {
         action: Option<String>,
         login: Option<String>,
     ) {
-        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login]));
+        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login, None]));
+    }
+
+    /// The account's program, for signing in at one of its MCP servers.
+    pub fn sign_in_server(&self, id: TerminalId, room: (u16, u16), account: String, server: String) {
+        self.wish(Wish::OpenTerminal(
+            id,
+            TerminalPlace::Machine,
+            room,
+            [None, None, Some(account), Some(server)],
+        ));
     }
 
     pub fn close_terminal(&self, id: TerminalId) {
         self.wish(Wish::CloseTerminal(id));
+    }
+
+    /// For what happens away from the window's thread.
+    pub fn reporter(&self) -> Report {
+        self.report.clone()
+    }
+
+    /// The screen of a virtual machine on `home`, `None` for this computer. Answered with [`News::Screening`].
+    pub fn screen(
+        &self,
+        home: Option<&str>,
+        vm: &str,
+        sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
+    ) {
+        let wish = Wish::Screen(vm.to_owned(), Box::new(sink));
+        match home {
+            Some(address) => self.wish_of(address, wish),
+            None => self.wish(wish),
+        }
     }
 
     /// Answered with [`News::Watching`].
@@ -726,9 +1044,9 @@ async fn serve(
                     });
                 }
                 Some(Wish::Keys(host)) => {
-                    let report = report.clone();
+                    let (report, known) = (report.clone(), known_hosts.clone());
                     tokio::spawn(async move {
-                        let keys = host.keys().await;
+                        let keys = host.keys(&known).await;
                         report(News::Keys(host, keys));
                     });
                 }
@@ -840,26 +1158,55 @@ async fn serve(
                         report(News::Reviewed(project, number, done));
                     });
                 }
-                Some(Wish::History(project)) => {
+                Some(Wish::Blame(project, file)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::History { project }).await {
+                        let found = match client.call(Call::Blame { project, file: file.clone() }).await {
+                            Ok(Reply::Blame { chunks, cut }) => Ok((chunks, cut)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Blame(project, file, found));
+                    });
+                }
+                Some(Wish::Steps(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Steps { project }).await {
+                            Ok(Reply::Steps { steps }) => Ok(steps),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Steps(project, found));
+                    });
+                }
+                Some(Wish::GoBack(project, to)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = client.call(Call::GoBack { project, to }).await.map(|_| ()).map_err(Failure::from);
+                        report(News::WentBack(project, done));
+                    });
+                }
+                Some(Wish::History(project, file)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::History { project, file: file.clone() }).await {
                             Ok(Reply::History { commits }) => Ok(commits),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::History(project, found));
+                        report(News::History(project, file, found));
                     });
                 }
-                Some(Wish::CommitDiff(project, id)) => {
+                Some(Wish::CommitDiff(project, id, since)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::CommitDiff { project, commit: id.clone() }).await {
+                        let found = match client.call(Call::CommitDiff { project, commit: id.clone(), since: since.clone() }).await {
                             Ok(Reply::Changes { changes: Some(changes) }) => Ok(changes),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::CommitDiff(project, id, found));
+                        report(News::CommitDiff(project, id, since, found));
                     });
                 }
                 Some(Wish::PullDiff(project, number)) => {
@@ -871,6 +1218,192 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, found));
+                    });
+                }
+                Some(Wish::Tracking(project, fetch)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Tracking { project, fetch }).await {
+                            Ok(Reply::Tracking { tracking }) => Ok(tracking),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Tracking(project, found, false));
+                    });
+                }
+                Some(Wish::Sync(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Sync { project }).await {
+                            Ok(Reply::Tracking { tracking }) => Ok(tracking),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Tracking(project, found, true));
+                    });
+                }
+                Some(Wish::Inbox(all, participating)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Inbox { all, participating }).await {
+                            Ok(Reply::Inbox { notices }) => Ok(notices),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Inbox(all, participating, found));
+                    });
+                }
+                Some(Wish::ActOnNotice(id, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::ActOnNotice { notice: id, act }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::NoticeChanged(done));
+                    });
+                }
+                Some(Wish::Issues(project, closed, search)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Issues { project, closed, search: search.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Issues { issues }) => Ok(issues),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Issues(project, closed, search, found));
+                    });
+                }
+                Some(Wish::IssueDetail(project, number)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::IssueDetail { project, number }).await {
+                            Ok(Reply::IssueDetail(detail)) => Ok(*detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueDetail(project, number, found));
+                    });
+                }
+                Some(Wish::IssueTemplates(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without them a new issue is written from nothing, which is no failure.
+                        let found = match client.call(Call::IssueTemplates { project }).await {
+                            Ok(Reply::IssueTemplates { templates }) => templates,
+                            _ => Vec::new(),
+                        };
+                        report(News::IssueTemplates(project, found));
+                    });
+                }
+                Some(Wish::CreateIssue(project, title, body)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::CreateIssue { project, title, body }).await {
+                            Ok(Reply::Issue { number }) => Ok(number),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueCreated(project, found));
+                    });
+                }
+                Some(Wish::ActOnIssue(project, number, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::ActOnIssue { project, number, act }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueChanged(project, number, done));
+                    });
+                }
+                Some(Wish::Releases(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Releases { project }).await {
+                            Ok(Reply::Releases { releases }) => Ok(releases),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Releases(project, found));
+                    });
+                }
+                Some(Wish::ReleaseDetail(project, tag)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::ReleaseDetail { project, tag: tag.clone() }).await {
+                            Ok(Reply::ReleaseDetail(detail)) => Ok(detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseDetail(project, tag, found));
+                    });
+                }
+                Some(Wish::SaveRelease(project, was, release)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let tag = release.tag.clone();
+                        let done = match client.call(Call::SaveRelease { project, was, release }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseChanged(project, Some(tag), done));
+                    });
+                }
+                Some(Wish::DeleteRelease(project, tag)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::DeleteRelease { project, tag }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseChanged(project, None, done));
+                    });
+                }
+                Some(Wish::ReleaseNotes(project, tag, target)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::ReleaseNotes { project, tag, target }).await {
+                            Ok(Reply::ReleaseNotes { name, body }) => Ok((name, body)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseNotes(project, found));
+                    });
+                }
+                Some(Wish::Names(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Names { project }).await {
+                            Ok(Reply::Names { names }) => Ok(names),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Names(project, found));
+                    });
+                }
+                Some(Wish::FilesAt(project, at)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::FilesAt { project, at: at.clone() }).await {
+                            Ok(Reply::FilesAt { commit, files }) => Ok((commit, files)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::FilesAt(project, at, found));
+                    });
+                }
+                Some(Wish::FileAt(project, commit, path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::FileAt { project, commit: commit.clone(), path: path.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::FileAt { content, data }) => Ok((content, data)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::FileAt(project, commit, path, found));
                     });
                 }
                 Some(Wish::CheckLog(project, url)) => {
@@ -995,8 +1528,9 @@ async fn serve(
                     Reply::Programs { programs } => Some(News::Programs(programs)),
                     _ => None,
                 }),
-                Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login])) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login };
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login, server])) => {
+                    let call =
+                        Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login, server };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {
@@ -1008,6 +1542,10 @@ async fn serve(
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
+                Some(Wish::Screen(vm, sink)) => {
+                    let screening = client.screen(&vm, sink);
+                    report(News::Screening(vm, screening));
+                }
                 Some(Wish::Attach(draft, given, _)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, far).await)) });
@@ -1149,10 +1687,173 @@ async fn serve(
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
                     });
                 }
+                Some(Wish::ToolGroups(switch)) => {
+                    let call = match switch {
+                        Some((group, on)) => Call::SwitchToolGroup { group, on },
+                        None => Call::ToolGroups,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::ToolGroups { off } => Some(News::ToolGroups(off)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::Advised(thread, on)) => {
+                    ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::Tasks) => {
+                    ask(&client, Call::Tasks, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::AccountTasks(set)) => {
+                    let call = match set {
+                        Some((account, most)) => Call::AccountTasksAtOnce { account, most },
+                        None => Call::AccountTasks,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::AccountTasks { limits } => Some(News::AccountTasks(limits)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::TasksAtOnce(most)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::TasksAtOnce { most }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::Llama(start)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(Call::Llama { start }).await {
+                            Ok(Reply::Local(local)) => News::Local(Ok(local)),
+                            Ok(_) => News::LocalFailed(Reason::Unknown.into()),
+                            Err(error) => News::LocalFailed(error.into()),
+                        });
+                    });
+                }
+                Some(Wish::LocalModel(model, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(Call::LocalModel { model, act }).await {
+                            Ok(Reply::Local(local)) => News::Local(Ok(local)),
+                            Ok(_) => News::LocalFailed(Reason::Unknown.into()),
+                            Err(error) => News::LocalFailed(error.into()),
+                        });
+                    });
+                }
+                Some(Wish::PauseAgents(paused)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::PauseAgents { paused }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::Power(restart)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        match client.call(Call::Power { restart }).await {
+                            // It may go before it says that it goes.
+                            Ok(_) | Err(ClientError::Disconnected) => {}
+                            Err(error) => report(News::Problem(error.into())),
+                        }
+                    });
+                }
+                Some(Wish::Wake(cards)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let sent = tokio::task::spawn_blocking(move || crucible_client::wake::wake(&cards)).await;
+                        if let Err(error) = sent.map_err(|it| crate::reason::own(&it)).and_then(|it| it.map_err(|it| crate::reason::own(&it))) {
+                            return report(News::Problem(error));
+                        }
+                        // A computer takes a while to start. Without this it would only be tried every half minute.
+                        for _ in 0..WAKING / RETRY {
+                            tokio::time::sleep(std::time::Duration::from_secs(RETRY)).await;
+                            client.retry();
+                        }
+                    });
+                }
+                Some(Wish::Hand(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Hand(client.call(call).await.map_err(Failure::from)));
+                    });
+                }
+                Some(Wish::Vms(order)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let acted = order.is_some();
+                        let call = match order {
+                            Some((vm, act)) => Call::VmAct { vm, act },
+                            None => Call::Vms,
+                        };
+                        report(News::Vms(
+                            None,
+                            match client.call(call).await {
+                                Ok(Reply::Vms(vms)) => Ok(vms),
+                                Ok(_) => Err(Reason::Unknown.into()),
+                                Err(error) => Err(error.into()),
+                            },
+                            acted,
+                        ));
+                    });
+                }
+                Some(Wish::Load) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Load(match client.call(Call::Load).await {
+                            Ok(Reply::Load(load)) => Ok(load),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Local) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Local(match client.call(Call::Local).await {
+                            Ok(Reply::Local(local)) => Ok(local),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::SwitchPlugin(account, id, on)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::SwitchPlugin { account, plugin: id, on }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::SwitchSkill(account, name, on)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::SwitchSkill { account, name, on }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::SwitchServer(account, name, on)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::SwitchServer { account, name, on }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
                 Some(Wish::Skills(account, project)) => {
                     let call = Call::Skills { account: account.clone(), project };
                     ask(&client, call, &report, move |reply| match reply {
-                        Reply::Skills { skills, servers } => Some(News::Skills((account, project), skills, servers)),
+                        Reply::Skills { skills, servers, plugins } => {
+                            Some(News::Skills((account, project), skills, servers, plugins))
+                        }
                         _ => None,
                     });
                 }
@@ -1197,6 +1898,10 @@ async fn serve(
         }
     }
 }
+
+/// How long a computer that was woken is tried often, and how often, in seconds.
+const WAKING: u64 = 180;
+const RETRY: u64 = 5;
 
 /// In a box, because the one for this computer contains it.
 fn serve_other(

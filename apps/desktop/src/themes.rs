@@ -165,6 +165,33 @@ impl App {
         self.themes.deleting = false;
     }
 
+    /// Sets one colour of the own theme in use, in its dark or light version.
+    fn set_own_color(&mut self, role: Role, dark: bool, color: Rgb) {
+        let Choice::Own(id) = self.settings.theme else { return };
+        if let Some(own) = self.themes.find(id) {
+            own.colors.of_mut(dark).set(role, color);
+        }
+        if self.themes.mixing.as_ref().is_some_and(|it| it.role == role && it.dark == dark) {
+            self.mix(role, dark);
+        }
+    }
+
+    /// The main action of the own theme in use takes the tone `hue`, in its dark and in its light version.
+    fn set_accent(&mut self, hue: f32) {
+        let Choice::Own(id) = self.settings.theme else { return };
+        if let Some(own) = self.themes.find(id) {
+            for dark in [true, false] {
+                let colors = own.colors.of_mut(dark);
+                *colors = colors.with_accent(hue);
+            }
+        }
+        if let Some(mixing) =
+            self.themes.mixing.as_ref().filter(|it| matches!(it.role, Role::Primary | Role::OnPrimary))
+        {
+            self.mix(mixing.role, mixing.dark);
+        }
+    }
+
     fn mix(&mut self, role: Role, dark: bool) {
         let code = self.colors(dark).get(role).to_string();
         let hsv = Hsv::from_hex(&code).unwrap_or(Hsv::new(0.0, 0.0, 0.0));
@@ -412,7 +439,53 @@ fn editor(app: &App, own: &Own, look: &Look, beside: bool, layer: &mut Vec<El>) 
                 .color(theme.muted)
                 .wrap(),
         )
+        .child(accents(own, look))
         .child(colors)
+}
+
+/// Tones in OKLCH that the main action can take: red, orange, yellow, green, teal, blue, violet and pink.
+const TONES: [f32; 8] = [25.0, 55.0, 95.0, 145.0, 195.0, 260.0, 300.0, 350.0];
+
+/// The tones, each as the main action would look in it. One press sets it for dark and light.
+fn accents(own: &Own, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let colors = own.colors.of(theme.dark);
+    let now = colors.primary.lch()[2];
+    let tone = |(at, hue): (usize, f32)| {
+        let accented = colors.with_accent(hue);
+        let off = (now - hue).abs().min(360.0 - (now - hue).abs());
+        let chosen = accented.primary == colors.primary || (off < 1.0 && colors.primary.lch()[1] > 0.02);
+        let face = row()
+            .key(format!("tone-{at}"))
+            .size(size::TARGET, size::TARGET)
+            .justify_center()
+            .center_y()
+            .radius(size::TARGET / 2.0)
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .label(format!("{} {}", texts.accent_tone, at + 1))
+            .a11y_selected(chosen)
+            .focusable(true)
+            .hover_fill(theme.raised)
+            .child(
+                row()
+                    .size(20.0, 20.0)
+                    .radius(10.0)
+                    .fill(accented.primary.color())
+                    .justify_center()
+                    .center_y()
+                    .children(chosen.then(|| icon(&icons::CHECK, 12.0).color(accented.on_primary.color()))),
+            )
+            .on_press(move |app: &mut App| app.set_accent(hue));
+        face.help(accented.primary.to_string())
+    };
+    col()
+        .key("accents")
+        .w_full()
+        .gap(4.0)
+        .child(text(texts.accent_tone).font(font::UI_MEDIUM).color(theme.text))
+        .child(text(texts.accent_tone_detail).font(font::SMALL).color(theme.muted).wrap())
+        .child(row().key("tones").gap(2.0).flex_wrap().children(TONES.into_iter().enumerate().map(tone)))
 }
 
 /// One colour with its picker, and whether it can be read.
@@ -422,6 +495,7 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
     let (value, name) = (colors.get(role), role_name(role, texts));
     let mixing = app.themes.mixing.as_ref().filter(|it| it.role == role && it.dark == dark);
     let open = mixing.is_some();
+    let better = colors.legible(role);
     let weak = colors.contrast(role).filter(|it| *it < LEGIBLE).map(|it| {
         // Rounded down, so that it never says what would be enough.
         let said = format!("{:.1} : 1", (it * 10.0).floor() / 10.0).replace('.', texts.decimal_point);
@@ -438,6 +512,13 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
                     .truncate()
                     .shrink(),
             )
+    });
+    // Beside the colour, as one button cannot hold another.
+    let fix = better.map(|color| {
+        button(look, texts.make_legible, false, true, move |app: &mut App| {
+            app.set_own_color(role, dark, color)
+        })
+        .key("legible")
     });
     let trigger = row()
         .key("color")
@@ -489,7 +570,9 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
                 .build(&theme.kit),
         );
     }
-    row().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full())
+    // Under the warning, in line with the name, so that the warning keeps its room.
+    let fix = fix.map(|it| row().key("fix").w_full().pl(46.0).pb(4.0).child(it));
+    col().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full()).children(fix)
 }
 
 fn role_name(role: Role, texts: &Texts) -> &'static str {

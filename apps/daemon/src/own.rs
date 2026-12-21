@@ -1,0 +1,696 @@
+//! Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them; the
+//! daemon decides what a token may do.
+
+use std::collections::HashMap;
+
+use crucible_core::State;
+use crucible_proto::{Conversation, Failure, FailureKind, ItemKind, OwnTool, Reason, ThreadId, ThreadState};
+use serde_json::json;
+
+pub const RENAME: &str = "rename_thread";
+pub const ABOUT: &str = "about_thread";
+pub const SIBLINGS: &str = "list_threads";
+pub const SEND: &str = "agent_send";
+pub const READ: &str = "agent_read";
+pub const TASK_START: &str = "task_start";
+pub const TASK_STATUS: &str = "task_status";
+pub const TASK_CANCEL: &str = "task_cancel";
+pub const TASK_REPORT: &str = "task_report";
+pub const ACCOUNTS: &str = "list_accounts";
+pub const ADVISOR: &str = "advisor_ask";
+
+/// How often an agent may ask its advisor before the user writes again.
+pub const MOST_ADVICE: u8 = 3;
+
+/// What an agent asks for with `task_start`.
+#[derive(Debug)]
+pub struct TaskWish {
+    pub title: String,
+    pub task: String,
+    pub worktree: bool,
+    /// Another account than the parent's, by its id.
+    pub account: Option<String>,
+}
+
+pub const MACHINE: &str = "machine_status";
+pub const MODELS: &str = "local_models";
+pub const VMS: &str = "list_vms";
+pub const ISSUES: &str = "list_issues";
+pub const ISSUE: &str = "read_issue";
+pub const PULLS: &str = "list_pull_requests";
+pub const PULL: &str = "read_pull_request";
+
+/// The groups of tools, which the user can switch off each.
+pub const GROUPS: [&str; 6] = ["threads", "agents", "machine", "models", "vms", "forge"];
+
+/// The group a tool belongs to.
+pub fn group(tool: &str) -> &'static str {
+    match tool {
+        RENAME | ABOUT | SIBLINGS => "threads",
+        MACHINE => "machine",
+        MODELS => "models",
+        VMS => "vms",
+        ISSUES | ISSUE | PULLS | PULL => "forge",
+        _ => "agents",
+    }
+}
+
+/// How often a message may be passed on from agent to agent before the user has to write again.
+pub const MOST_HOPS: u8 = 8;
+/// How many of the newest messages `agent_read` gives.
+const NEWEST: usize = 10;
+
+/// The tools, as the agent sees them.
+pub fn tools() -> Vec<OwnTool> {
+    let none = json!({ "type": "object", "properties": {} });
+    vec![
+        OwnTool {
+            name: RENAME.into(),
+            description: "Give this thread a short title that says what it is about.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "title": { "type": "string", "description": "A few words, in the user's language" } },
+                "required": ["title"],
+            }),
+        },
+        OwnTool {
+            name: ABOUT.into(),
+            description: "Say what this thread is: its title, project, branch, folder and state.".into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: SIBLINGS.into(),
+            description: "List the other threads of this project with their id, state and branch.".into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MACHINE.into(),
+            description: "Say how Crucible's daemon on this computer is doing: its version, since when it runs, \
+                          how many threads it knows and how many agents work right now."
+                .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MODELS.into(),
+            description: "List the graphics cards of this computer with their memory and who uses them, and \
+                          the local models of Ollama and llama-server, and what llama-server runs and \
+                          on which port."
+                .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: ISSUES.into(),
+            description: "List the issues of this thread's project on GitHub, the newest first. Reads only.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "closed": { "type": "boolean", "description": "The closed ones instead of the open ones" },
+                    "search": { "type": "string", "description": "Words to look for, as GitHub's search takes them" },
+                },
+            }),
+        },
+        OwnTool {
+            name: ISSUE.into(),
+            description: "Read an issue of this thread's project with its comments. Reads only.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: PULLS.into(),
+            description: "List the pull requests of this thread's project on GitHub with their checks. Reads only."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "ended": { "type": "boolean", "description": "The merged and closed ones instead of the open ones" } },
+            }),
+        },
+        OwnTool {
+            name: PULL.into(),
+            description: "Read a pull request of this thread's project with its checks, comments and reviews. \
+                          Reads only."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: VMS.into(),
+            description: "List the virtual machines of this computer that libvirt knows, with their state, \
+                          processors, memory, addresses and snapshots. Reads only."
+                .into(),
+            schema: none,
+        },
+        OwnTool {
+            name: SEND.into(),
+            description:
+                "Send a message to the agent of another thread of this project. It does not wait for an \
+                          answer: the other agent answers with a message of its own. The user sees both. \
+                          Mark it urgent only if the other agent must change what it does right now: then it \
+                          reaches its running turn, where the agent allows that."
+                    .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread": { "type": "string", "description": "The id of the thread, from list_threads" },
+                    "text": { "type": "string" },
+                    "urgent": { "type": "boolean", "description": "Into the other agent's running turn" },
+                },
+                "required": ["thread", "text"],
+            }),
+        },
+        OwnTool {
+            name: ACCOUNTS.into(),
+            description: "List the accounts that a subagent can run with: their id, name and agent.".into(),
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        OwnTool {
+            name: TASK_START.into(),
+            description: "Give a task to a subagent: a new thread of this project with the same agent and folder. \
+                          It works on its own and reports back with a message; you do not need to ask. Tasks go \
+                          two deep and six at once. With worktree it works in a folder of its own on a new branch \
+                          that starts at yours, so that it changes none of your files. With account it runs with \
+                          another account, even another agent, from list_accounts, with that account's usual model."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "A few words that name the task" },
+                    "task": { "type": "string", "description": "What to do, with all it needs to know" },
+                    "worktree": { "type": "boolean", "description": "A folder and a branch of its own" },
+                    "account": { "type": "string", "description": "The id of an account, from list_accounts" },
+                },
+                "required": ["title", "task"],
+            }),
+        },
+        OwnTool {
+            name: TASK_STATUS.into(),
+            description: "List the tasks this thread gave, with their id and state.".into(),
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        OwnTool {
+            name: TASK_CANCEL.into(),
+            description: "Stop a task this thread gave, and the tasks it gave in turn.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "thread": { "type": "string", "description": "The id of the task's thread" } },
+                "required": ["thread"],
+            }),
+        },
+        OwnTool {
+            name: TASK_REPORT.into(),
+            description: "Report the result of the task this thread was given to the thread that gave it.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "result": { "type": "string" } },
+                "required": ["result"],
+            }),
+        },
+        OwnTool {
+            name: ADVISOR.into(),
+            description: "Ask an advisor for a short second opinion: an agent that reads the project and this \
+                          thread's newest messages but changes nothing. Ask after looking around and before \
+                          choosing a way, when the same error comes twice or the approach changes, and before \
+                          saying it is done. At most three questions until the user writes again. Waits for \
+                          the answer, which says what it thinks, the next step and the greatest risk. If the \
+                          advice contradicts what you see in the files, ask once more, then decide yourself."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "What to advise on, with what was tried" },
+                    "account": { "type": "string", "description": "The id of the account the advisor runs with, from list_accounts. The first question decides it; this thread's account if left out" },
+                },
+                "required": ["question"],
+            }),
+        },
+        OwnTool {
+            name: READ.into(),
+            description: "Read the newest messages of another thread of this project.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "thread": { "type": "string", "description": "The id of the thread, from list_threads" } },
+                "required": ["thread"],
+            }),
+        },
+    ]
+}
+
+/// What a tool that only reads says about the thread.
+pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> {
+    let thread = state.threads.get(&id).ok_or(Failure::from(Reason::NoThread))?;
+    let project = thread.project.and_then(|it| state.projects.get(&it));
+    match tool {
+        ABOUT => {
+            let mut said = vec![format!(
+                "Title: {}",
+                if thread.title.is_empty() { "(none yet)" } else { &thread.title }
+            )];
+            said.push(format!("Id: {id}"));
+            said.extend(project.map(|it| format!("Project: {}", it.name)));
+            said.extend(thread.branch.as_ref().map(|it| format!("Branch: {it}")));
+            said.push(format!("Folder: {}", thread.workdir));
+            said.push(format!("State: {}", name(thread.state)));
+            Ok(said.join("\n"))
+        }
+        SIBLINGS => {
+            let others = state.threads.values().filter(|it| {
+                it.id != id && it.project == thread.project && it.state != ThreadState::Archived
+            });
+            let lines: Vec<String> = others
+                .map(|it| {
+                    let title = if it.title.is_empty() { "(no title)" } else { &it.title };
+                    let branch = it.branch.as_ref().map(|it| format!(", branch {it}")).unwrap_or_default();
+                    format!("- {title} ({}{branch}), id {}", name(it.state), it.id)
+                })
+                .collect();
+            Ok(if lines.is_empty() { "No other threads.".into() } else { lines.join("\n") })
+        }
+        _ => Err(Failure::new(
+            crucible_proto::FailureKind::NotFound,
+            format!("there is no tool called {tool}"),
+        )),
+    }
+}
+
+/// The thread that the agent names, from the text of its id.
+pub fn named(arguments: &serde_json::Value) -> Result<ThreadId, Failure> {
+    let id = arguments.get("thread").and_then(serde_json::Value::as_str).unwrap_or_default();
+    id.trim()
+        .parse()
+        .map_err(|_| Failure::new(FailureKind::Invalid, "name the thread by its id from list_threads"))
+}
+
+/// The title of the thread `from`, if it may reach `to`: another thread of the same project that is not put away.
+pub fn peer(state: &State, from: ThreadId, to: ThreadId) -> Result<String, Failure> {
+    let sender = state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?;
+    let other = state.threads.get(&to).ok_or(Failure::from(Reason::NoThread))?;
+    if from == to {
+        return Err(Failure::new(FailureKind::Invalid, "this is the thread itself"));
+    }
+    if other.project != sender.project || other.state == ThreadState::Archived {
+        return Err(Failure::new(
+            FailureKind::NotAllowed,
+            "only threads of the same project that are not archived",
+        ));
+    }
+    Ok(if sender.title.is_empty() { "(no title)".into() } else { sender.title.clone() })
+}
+
+/// Passes a message on: `to` gets one hop more than `from` had. Refused after [`MOST_HOPS`].
+pub fn hop(hops: &mut HashMap<ThreadId, u8>, from: ThreadId, to: ThreadId) -> Result<u8, Failure> {
+    let next = hops.get(&from).copied().unwrap_or_default() + 1;
+    if next > MOST_HOPS {
+        let said =
+            format!("this chain of messages was passed on {MOST_HOPS} times: wait until the user writes");
+        return Err(Failure::new(FailureKind::NotAllowed, said));
+    }
+    let known = hops.entry(to).or_default();
+    *known = (*known).max(next);
+    Ok(next)
+}
+
+/// The message as the other agent gets it, so that it never takes it for one of the user.
+pub fn from_agent(title: &str, from: ThreadId, text: &str) -> String {
+    format!("Message from the agent of the thread \"{title}\" (id {from}), not from the user:\n\n{text}")
+}
+
+/// The task as the subagent gets it.
+pub fn task(title: &str, from: ThreadId, task: &str) -> String {
+    format!(
+        "Task from the agent of the thread \"{title}\" (id {from}), not from the user. When it is done, \
+         report the result with the tool task_report.\n\n{task}"
+    )
+}
+
+/// The tasks of a thread, one a line.
+pub fn tasks(state: &State, children: &[ThreadId]) -> String {
+    let lines: Vec<String> = children
+        .iter()
+        .filter_map(|id| state.threads.get(id))
+        .map(|it| {
+            let busy = if state.turns.values().any(|turn| turn.thread == it.id && turn.state.is_active()) {
+                "working"
+            } else {
+                name(it.state)
+            };
+            format!("- {} ({busy}), id {}", if it.title.is_empty() { "(no title)" } else { &it.title }, it.id)
+        })
+        .collect();
+    if lines.is_empty() { "No tasks yet.".into() } else { lines.join("\n") }
+}
+
+/// What an advisor gets: who asks, what was said there and the question.
+pub fn advice(title: &str, asker: ThreadId, said: &str, question: &str, first: bool) -> String {
+    let how = if first {
+        "You advise the agent of another thread, not the user. You may read the project but change nothing. \
+         Answer in under 700 tokens with three parts: what you think, the next step, the greatest risk.\n\n"
+    } else {
+        ""
+    };
+    format!(
+        "{how}Question from the agent of the thread \"{title}\" (id {asker}). Its newest messages:\n\n{said}\n\n\
+         Question: {question}"
+    )
+}
+
+/// What the advisor said after the last question to it.
+pub fn answer(conversation: &Conversation) -> String {
+    let asked = conversation.items.iter().rposition(|it| matches!(it.kind, ItemKind::User { .. }));
+    let after = asked.map_or(&conversation.items[..], |at| &conversation.items[at + 1..]);
+    let said: Vec<&str> = after
+        .iter()
+        .filter_map(|it| match &it.kind {
+            ItemKind::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if said.is_empty() { "The advisor gave no answer.".into() } else { said.join("\n\n") }
+}
+
+/// The newest messages of a conversation, the oldest of them first.
+pub fn recent(conversation: &Conversation) -> String {
+    let said: Vec<String> = conversation
+        .items
+        .iter()
+        .filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } => Some(format!("User: {text}")),
+            ItemKind::Text { text } => Some(format!("Agent: {text}")),
+            _ => None,
+        })
+        .collect();
+    let newest = &said[said.len().saturating_sub(NEWEST)..];
+    if newest.is_empty() { "No messages yet.".into() } else { newest.join("\n\n") }
+}
+
+fn name(state: ThreadState) -> &'static str {
+    match state {
+        ThreadState::Active => "active",
+        ThreadState::Settled => "settled",
+        ThreadState::Archived => "archived",
+    }
+}
+
+/// The branch of a subagent's worktree: its title in a few plain words, and part of its id, so that two of the
+/// same name do not meet.
+pub fn task_branch(title: &str, child: ThreadId) -> String {
+    let words: String =
+        title.to_lowercase().chars().map(|it| if it.is_ascii_alphanumeric() { it } else { ' ' }).collect();
+    let mut name = words.split_whitespace().collect::<Vec<_>>().join("-");
+    if let Some((cut, _)) = name.char_indices().nth(40) {
+        name.truncate(cut);
+        name = name.trim_end_matches('-').to_owned();
+    }
+    let id = child.to_string();
+    let short = &id[id.len() - 6..];
+    if name.is_empty() { format!("task/{short}") } else { format!("task/{name}-{short}") }
+}
+
+/// Whether a subagent can run with the account now.
+pub fn usable(account: &crucible_proto::Account) -> bool {
+    !account.missing && account.problem.is_none() && account.same_as.is_none()
+}
+
+/// What `list_accounts` says.
+pub fn accounts(found: impl Iterator<Item = crucible_proto::Account>) -> String {
+    let lines: Vec<String> = found
+        .filter(usable)
+        .map(|it| {
+            let agent =
+                if it.provider.is_empty() { String::new() } else { format!(", agent {}", it.provider) };
+            format!("- {}: {}{agent}", it.id, it.name)
+        })
+        .collect();
+    if lines.is_empty() { "No account can be used now.".into() } else { lines.join("\n") }
+}
+
+/// What `local_models` says.
+pub fn local(found: &crucible_proto::Local) -> String {
+    let mut said = Vec::new();
+    for gpu in &found.gpus {
+        let busy = gpu.busy.map(|it| format!(", {it}% busy")).unwrap_or_default();
+        said.push(format!("GPU {}: {} of {} MiB in use{busy}", gpu.name, gpu.used, gpu.total));
+    }
+    if found.gpus.is_empty() {
+        said.push("No graphics card by NVIDIA found.".into());
+    }
+    for it in &found.consumers {
+        let used = it.used.map(|it| format!(", {it} MiB")).unwrap_or_default();
+        said.push(format!("Uses the GPU: {} (process {}{used})", it.name, it.pid));
+    }
+    match &found.ollama {
+        None => said.push("Ollama is not installed.".into()),
+        Some(ollama) => {
+            said.push(format!("Ollama {}", ollama.version.as_deref().unwrap_or("(version unknown)")));
+            match &ollama.models {
+                Ok(models) if models.is_empty() => said.push("No models yet.".into()),
+                Ok(models) => said.extend(models.iter().map(|it| {
+                    let loaded = it.loaded.as_ref().map(|it| format!(", loaded on {it}")).unwrap_or_default();
+                    format!("- {} ({}{loaded})", it.name, it.size)
+                })),
+                Err(error) => said.push(format!("Its models could not be listed: {error}")),
+            }
+        }
+    }
+    said.push(match &found.llama_server {
+        Some(version) => format!("llama-server {version} is installed."),
+        None => "llama-server is not installed.".into(),
+    });
+    if let Some(running) = &found.llama_running {
+        let start = &running.start;
+        said.push(match &running.ended {
+            None => format!(
+                "llama-server runs {} on http://127.0.0.1:{} with {} tokens of context.",
+                start.model, start.port, start.context
+            ),
+            Some(how) => format!("llama-server ran {} and {how}.", start.model),
+        });
+    }
+    said.join("\n")
+}
+
+/// Issues, a line each.
+pub fn issues(found: &[crucible_proto::Issue]) -> String {
+    if found.is_empty() {
+        return "No issues.".into();
+    }
+    let lines: Vec<String> = found
+        .iter()
+        .map(|it| {
+            let labels =
+                if it.labels.is_empty() { String::new() } else { format!(" [{}]", it.labels.join(", ")) };
+            let closed = if it.not_planned {
+                " (closed, not planned)"
+            } else if it.closed {
+                " (closed)"
+            } else {
+                ""
+            };
+            format!("#{} {}{labels}{closed}, by {}, {} comments", it.number, it.title, it.author, it.comments)
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// What was said, the oldest first.
+fn remarks(said: &mut Vec<String>, remarks: &[crucible_proto::Remark]) {
+    for it in remarks {
+        let on = it.on.as_ref().map(|(file, line)| format!(" on {file}:{line}")).unwrap_or_default();
+        said.push(format!("\n{}{on}:\n{}", it.author, it.body.trim()));
+    }
+}
+
+pub fn issue(number: u64, found: &crucible_proto::IssueDetail) -> String {
+    let title = found.issue.as_ref().map(|it| it.title.as_str()).unwrap_or_default();
+    let mut said = vec![format!("#{number} {title}"), String::new(), found.body.trim().to_owned()];
+    if let Some(parent) = &found.parent {
+        said.push(format!("\nPart of #{}.", parent.number));
+    }
+    remarks(&mut said, &found.remarks);
+    said.join("\n")
+}
+
+pub fn pulls(found: &[crucible_proto::Pull]) -> String {
+    if found.is_empty() {
+        return "No pull requests.".into();
+    }
+    let lines: Vec<String> = found
+        .iter()
+        .map(|it| {
+            let state = match it.state {
+                crucible_proto::PullState::Open => "open",
+                crucible_proto::PullState::Draft => "draft",
+                crucible_proto::PullState::Merged => "merged",
+                crucible_proto::PullState::Closed => "closed",
+            };
+            let checks = &it.checks;
+            let conflicts = if it.conflicts { ", has conflicts" } else { "" };
+            format!(
+                "#{} {} ({state}, {} into {}; checks: {} passed, {} failed, {} pending{conflicts})",
+                it.number, it.title, it.branch, it.base, checks.passed, checks.failed, checks.pending
+            )
+        })
+        .collect();
+    lines.join("\n")
+}
+
+pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
+    let mut said = vec![format!("Pull request #{number}"), String::new(), found.body.trim().to_owned()];
+    if !found.checks.is_empty() {
+        said.push("\nChecks:".into());
+        for it in &found.checks {
+            let state = match it.state {
+                crucible_proto::CheckState::Failed => "failed",
+                crucible_proto::CheckState::Pending => "pending",
+                crucible_proto::CheckState::Passed => "passed",
+            };
+            said.push(format!("- {}: {state}", it.name));
+        }
+    }
+    remarks(&mut said, &found.remarks);
+    said.join("\n")
+}
+
+/// The virtual machines, for an agent.
+pub fn vms(found: &crucible_proto::Vms) -> String {
+    let vms = match &found.libvirt {
+        None => return "libvirt is not installed.".into(),
+        Some(Err(error)) => return format!("libvirt could not list its machines: {error}"),
+        Some(Ok(vms)) if vms.is_empty() => return "libvirt knows no virtual machine here.".into(),
+        Some(Ok(vms)) => vms,
+    };
+    vms.iter()
+        .map(|it| {
+            let state = match it.state {
+                crucible_proto::VmState::Running => "running",
+                crucible_proto::VmState::Paused => "paused",
+                crucible_proto::VmState::Off => "off",
+                crucible_proto::VmState::Other => "changing",
+            };
+            let mut line =
+                format!("- {}: {state}, {} processors, {} MiB", it.name, it.cpus, it.memory / (1024 * 1024));
+            if !it.addresses.is_empty() {
+                line.push_str(&format!(", at {}", it.addresses.join(", ")));
+            }
+            if !it.snapshots.is_empty() {
+                line.push_str(&format!(", snapshots {}", it.snapshots.join(", ")));
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issues_are_told_in_a_line_each() {
+        let issue = crucible_proto::Issue {
+            number: 7,
+            title: "Crash on start".into(),
+            closed: true,
+            not_planned: false,
+            author: "ada".into(),
+            labels: vec!["bug".into()],
+            comments: 2,
+            ..Default::default()
+        };
+        assert_eq!(issues(&[issue]), "#7 Crash on start [bug] (closed), by ada, 2 comments");
+        assert_eq!(issues(&[]), "No issues.");
+    }
+
+    #[test]
+    fn virtual_machines_are_told_in_a_line_each() {
+        let vm = crucible_proto::Vm {
+            name: "builder".into(),
+            state: crucible_proto::VmState::Running,
+            cpus: 4,
+            memory: 8 * 1024 * 1024 * 1024,
+            snapshots: vec!["clean".into()],
+            addresses: vec!["192.168.122.5".into()],
+        };
+        let found = crucible_proto::Vms { libvirt: Some(Ok(vec![vm])) };
+        assert_eq!(
+            vms(&found),
+            "- builder: running, 4 processors, 8192 MiB, at 192.168.122.5, snapshots clean"
+        );
+        assert_eq!(vms(&crucible_proto::Vms { libvirt: None }), "libvirt is not installed.");
+    }
+
+    #[test]
+    fn only_usable_accounts_are_listed() {
+        let account = |id: &str, problem: Option<&str>| crucible_proto::Account {
+            id: id.into(),
+            name: id.to_uppercase(),
+            provider: "codex".into(),
+            problem: problem.map(Into::into),
+            ..Default::default()
+        };
+        let said = accounts([account("a", None), account("b", Some("signed out"))].into_iter());
+        assert_eq!(said, "- a: A, agent codex");
+        assert_eq!(accounts(std::iter::empty()), "No account can be used now.");
+    }
+
+    #[test]
+    fn a_task_branch_is_named_after_its_title() {
+        let child = ThreadId::new();
+        let id = child.to_string();
+        let short = &id[id.len() - 6..];
+        assert_eq!(
+            task_branch("Look it up, über Nacht!", child),
+            format!("task/look-it-up-ber-nacht-{short}")
+        );
+        assert_eq!(task_branch("…", child), format!("task/{short}"));
+        let long = task_branch(&"word ".repeat(20), child);
+        assert!(long.len() <= "task/".len() + 40 + 7 && !long.contains("--"), "{long}");
+    }
+
+    #[test]
+    fn every_tool_is_in_a_group() {
+        for tool in tools() {
+            assert!(GROUPS.contains(&group(&tool.name)), "{}", tool.name);
+        }
+        assert_eq!(group(SEND), "agents");
+        assert_eq!(group(MODELS), "models");
+    }
+
+    #[test]
+    fn local_models_are_told_in_lines() {
+        let found = crucible_proto::Local {
+            gpus: vec![crucible_proto::Gpu { name: "RTX".into(), used: 10, total: 20, busy: Some(3) }],
+            ollama: Some(crucible_proto::Ollama {
+                version: Some("0.13.0".into()),
+                models: Ok(vec![crucible_proto::LocalModel {
+                    name: "qwen".into(),
+                    size: "4.7 GB".into(),
+                    loaded: Some("100% GPU".into()),
+                }]),
+            }),
+            ..Default::default()
+        };
+        let said = local(&found);
+        assert!(said.contains("GPU RTX: 10 of 20 MiB in use, 3% busy"), "{said}");
+        assert!(said.contains("- qwen (4.7 GB, loaded on 100% GPU)") && said.contains("llama-server is not"));
+    }
+
+    #[test]
+    fn a_chain_of_messages_stops_after_so_many_hops() {
+        let (a, b) = (ThreadId::new(), ThreadId::new());
+        let mut hops = HashMap::new();
+        for step in 1..=MOST_HOPS {
+            let (from, to) = if step % 2 == 1 { (a, b) } else { (b, a) };
+            assert_eq!(hop(&mut hops, from, to).unwrap(), step);
+        }
+        let refused = hop(&mut hops, a, b).unwrap_err();
+        assert_eq!(refused.kind, FailureKind::NotAllowed);
+        // Once the user writes, it starts again.
+        hops.remove(&a);
+        assert_eq!(hop(&mut hops, a, b).unwrap(), 1);
+    }
+}

@@ -47,10 +47,49 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Einen Ordner dort sucht man im Fenster aus, weil der Dialog des Systems ihn nicht kennt.
 - Einen Rechner zu entfernen trennt nur die Verbindung. Dort bleibt alles, wie es ist.
 
+## Wecken, Herunterfahren, Auslastung
+
+**Entschieden** (Plan 7.8): Wecken per Wake-on-LAN, Herunterfahren und Neustart, mit Warnung bei laufenden Agenten.
+
+**Abgeleitet:**
+
+- Jeder Daemon nennt seine Auslastung und die Adressen seiner Netzwerkkarten. Das Fenster merkt sie sich, damit es einen schlafenden Rechner wecken kann.
+- Das Fenster schickt das Paket selbst, weil der Daemon dort schläft. Es erreicht nur Rechner im selben Netz.
+- Herunterfahren fragt das System in dessen eigenen Worten, mit `sudo` nur ohne Passwort. Crucible fragt nie nach einem.
+
+## Übergabe eines Threads
+
+**Entschieden** (Plan 7.8): protokollierter Wechsel der Zuständigkeit, Schreibrecht immer nur auf einer Seite, Geheimnisse bleiben am Ursprung.
+
+**Abgeleitet:**
+
+- Das Fenster trägt den Thread. Kein Daemon spricht mit einem anderen. Jede Übergabe hat eine Kennung, die beide Seiten behalten.
+- Vier Schritte: Die Quelle sperrt den ruhenden Thread und packt ihn. Das Ziel prüft die Prüfsumme und das Repository, packt aus und legt den Thread gesperrt an. Dann gibt die Quelle ihn ab und bleibt nur noch lesbar. Erst danach gibt das Ziel ihn frei.
+- Bricht es dazwischen ab, bleiben beide Seiten gesperrt, bis das Fenster die Kennung auf beiden Seiten abgeglichen hat. Vor der Abgabe kann die Quelle den Thread zurücknehmen.
+- Mit kommen: die Commits ab dem Stand, den der Server kennt (als `git bundle`), und alles nicht Committete als Patch. Was Git ignoriert, etwa `.env`, bleibt.
+- Das Ziel braucht dasselbe Repository als Projekt. Die Adressen auf dem Server werden verglichen, SSH und HTTPS gelten als gleich.
+- Die Anbietersitzung zieht nicht mit. Am Ziel beginnt eine neue. Der Agent dort bekommt mit der ersten Nachricht einmal, was gesagt wurde, so wie der Nutzer es bestätigt hat. Der alte Verlauf und die Checkpoints bleiben am Ursprung.
+- Im Fenster: Ziel, Projekt und Konto wählen, dann zeigt eine Vorschau Branch, Commits und Dateien. Die Zusammenfassung für den Agenten dort lässt sich vor dem Übergeben kürzen. Der Thread zeigt dann „Geht auf … weiter“ und nimmt keine Nachricht mehr an. Eine abgebrochene Übergabe zeigt „Abschließen“, wenn beide Seiten zu sehen sind, und „Zurücknehmen“, solange die Quelle den Thread noch nicht abgegeben hat.
+
+## VMs
+
+**Entschieden** (Plan 7.9): libvirt, Bildschirm über VNC durch SSH, Rechte für Agenten je Maschine und VM standardmäßig aus.
+
+**Abgeleitet:**
+
+- Der Daemon fragt `virsh` und braucht dafür keine Bibliothek. Ohne Angabe gilt `qemu:///system`, `LIBVIRT_DEFAULT_URI` ändert das. Ist `virsh` nicht da, zeigt das Fenster für diesen Rechner keine VMs.
+- Starten, Herunterfahren, Neustart und Snapshot anlegen gehen sofort. Hart ausschalten, Zurücksetzen und einen Snapshot löschen erst nach einer Rückfrage, die sagt, was verloren geht.
+- Snapshots heißen `crucible-1`, `crucible-2` und so weiter, die vorhandenen anderen Namen bleiben.
+- Namen, die `virsh` für eine Option halten könnte, nimmt der Daemon nicht an.
+- Den Bildschirm reicht der Daemon des Rechners Byte für Byte durch seine Verbindung zum Fenster, auf einem eigenen Kanal wie ein Terminal. So geht er durch dieselbe SSH-Verbindung, und kein Port muss offen sein. Das Fenster spricht VNC selbst: ohne Passwort, mit rohen und kopierten Rechtecken und einer Größe, die sich ändern darf.
+- „Darauf arbeiten“ fügt eine laufende VM als eigenen Rechner hinzu, über den Rechner, auf dem sie läuft: `server,anna@192.168.122.5`, wie `ssh -J`. Dort kommt derselbe Daemon hin wie auf jeden Rechner, dann gibt es Git, Checkpoints und Terminals. Den Schlüssel der VM fragt der Rechner davor ab, der Nutzer vergleicht ihn wie sonst. Den Benutzernamen schreibt der Nutzer selbst, nur die VM kennt ihn.
+- Der Bildschirm wird zuerst nur gezeigt. Zeiger und Tasten gehen erst an die VM, wenn der Nutzer „Steuerung übernehmen“ drückt, und das Bild hat dann einen farbigen Rand.
+
 ## Offen
 
 - Threads eines Rechners lesen, der nicht erreichbar ist, nachdem das Fenster neu gestartet wurde.
 - Suche in Nachrichten und fremden Projekten auf anderen Rechnern.
 
 - Pakete, die den Daemon für Linux mitbringen.
-- Wecken, Herunterfahren und Übergabe eines Threads an einen anderen Rechner.
+- Vorschlag des passenden Projekts am Ziel nach der Adresse des Repositorys, statt nur bei einem einzigen Projekt.
+- VNC mit Passwort und sparsamere Kodierungen als rohe Pixel. Windows-Gäste mit Daemon, Rechte für Agenten je Maschine und VM (#28).

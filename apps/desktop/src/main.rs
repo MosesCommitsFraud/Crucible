@@ -19,9 +19,14 @@ mod daemon;
 mod demo;
 mod emblem;
 mod files;
+#[cfg(debug_assertions)]
+mod gallery;
+mod handing;
 mod hints;
 mod history;
+mod inbox;
 mod info;
+mod issues;
 mod limits;
 mod link;
 mod machine;
@@ -41,24 +46,31 @@ mod project;
 mod pull;
 mod pulls;
 mod reason;
+mod recall;
+mod releases;
 mod restore;
 mod rewind;
 mod said;
+mod screen;
 mod settings;
 mod shortcuts;
 mod sidebar;
 mod slash;
 mod sorting;
+mod stand;
 mod start;
 mod storage;
+mod sync;
 mod tabs;
 mod terminals;
 #[cfg(test)]
 mod tests;
 mod themes;
+mod typefaces;
 mod usage;
 mod used_up;
 mod view;
+mod vms;
 mod watch;
 mod worktree;
 
@@ -86,6 +98,7 @@ fn window() -> Window<App> {
         poll: Some(App::tick),
         setup: Some(|app: &mut App, waker| {
             app.pictures.start(waker.clone());
+            app.screens.start(waker.clone());
             app.emblems.start(waker);
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {
@@ -128,12 +141,20 @@ fn hear_clicks(window: AppHandle<App>) {
         eprintln!("no notifications: {error}");
     }
     rune_notify::on_click(move |click| {
-        let Ok(thread) = click.id.parse::<ThreadId>() else { return };
+        let notice = click.id.strip_prefix(NOTICE).map(str::to_owned);
+        let thread = click.id.parse::<ThreadId>().ok();
+        if notice.is_none() && thread.is_none() {
+            return;
+        }
         match click.activation_token() {
             Some(token) => window.activate(token),
             None => window.open(),
         }
-        window.update(move |app, _| app.open_told(thread));
+        window.update(move |app, tx| match (&notice, thread) {
+            (Some(id), _) => app.open_told_notice(id, tx),
+            (None, Some(thread)) => app.open_told(thread),
+            (None, None) => {}
+        });
     });
 }
 
@@ -143,6 +164,22 @@ fn tell(Told { thread, title, why }: Told) {
     let text = why.text(settings::spoken(languages.first().map(String::as_str)));
     rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
 }
+
+/// One about the forge, or how many of those are unread for the sign of the program.
+fn herald(heard: inbox::Heard) {
+    match heard {
+        inbox::Heard::Notice { id, title, why } => {
+            let languages = rune::system_languages();
+            let text = inbox::why(why, settings::spoken(languages.first().map(String::as_str)));
+            rune_notify::post(&Notification::new(format!("{NOTICE}{id}"), title).body(text));
+        }
+        inbox::Heard::Unread(0) => drop(rune_notify::clear_badge()),
+        inbox::Heard::Unread(count) => drop(rune_notify::set_badge(count)),
+    }
+}
+
+/// Marks a notification about the forge, apart from those about threads.
+const NOTICE: &str = "inbox:";
 
 /// What the window's own buttons are called where the window draws them itself.
 fn caption(label: rune::Label<'_>) -> Option<String> {
@@ -191,11 +228,13 @@ fn main() {
                         app.problem = Some(reason::own(&error));
                     }
                     tx.set_color_scheme(app.settings.scheme());
+                    app.apply_typefaces(tx);
                     app.fit_window(tx);
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
                 app.daemon.ours = crucible_client::ours();
                 app.teller = Some(Box::new(tell));
+                app.herald = Some(Box::new(herald));
                 app.editors = files::editors();
                 match link {
                     Ok(link) => app.connect(link),

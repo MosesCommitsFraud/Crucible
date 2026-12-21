@@ -62,6 +62,8 @@ pub struct Browser {
     leaving: bool,
     contents: contents::Contents,
     managing: manage::Menu,
+    /// Markdown is shown as it reads, and not as text.
+    pub rendered: bool,
 }
 
 enum Other {
@@ -170,6 +172,11 @@ impl Browser {
     /// The path of the open file.
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
+    }
+
+    /// The text of the open file, once it was read.
+    pub fn opened_text(&self) -> Option<&str> {
+        Some(self.texts.get(self.open.as_ref()?)?.edit.text.as_str())
     }
 
     /// Shows a file, at this line counted from 1. It has to be read after this.

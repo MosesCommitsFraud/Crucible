@@ -212,6 +212,8 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::PrivateEmail => Reason::PrivateEmail,
         Git::NoPermission => Reason::NoPermission,
         Git::NoSignIn => Reason::NoSignIn,
+        Git::Diverged => Reason::Diverged,
+        Git::NoStart => Reason::NoStart,
     });
     match disk.or(git) {
         Some(reason) => reason.into(),
@@ -305,6 +307,8 @@ mod tests {
             from: None,
             rewound: None,
             ahead: false,
+            gone: None,
+            came: None,
             native: None,
             generation: 0,
             created: 0,

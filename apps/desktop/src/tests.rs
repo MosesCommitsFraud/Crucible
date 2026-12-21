@@ -28,7 +28,7 @@ use crate::attach::plain;
 use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::notices::{Told, Wanted, Why};
-use crate::others::Thing;
+use crate::others::{Reach, Thing};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::project::Listed;
 use crate::settings::{Brightness, Language, Page, Settings};
@@ -571,6 +571,480 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn a_skill_is_switched_off_for_a_claude_account() {
+    let texts = texts();
+    // Tall enough that the skills are in sight.
+    let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("agents"));
+    window.settle();
+    assert_eq!(window.rt.state.accounts[0].provider, "claude");
+    let review = |window: &Window| {
+        window.rt.state.skills.values().flatten().find(|it| it.name == "review").map(|it| it.switched_off)
+    };
+    assert_eq!(review(&window), Some(false));
+    let label = format!("{}: review", texts.skill_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the skill").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(review(&window), Some(true));
+    assert!(window.shows(texts.skill_switched_off) && !window.shows(texts.skills_only_claude));
+}
+
+#[test]
+fn an_mcp_server_that_wants_a_sign_in_offers_one() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    // Only linear waits for a sign-in.
+    let buttons = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/sign-in")).count();
+    assert_eq!(buttons, 1);
+    window.click("/sign-in");
+    window.settle();
+    let signing = window.rt.state.agents.signing.as_ref().expect("a terminal for signing in");
+    assert_eq!((signing.server.as_deref(), signing.claude), (Some("linear"), true));
+    assert!(window.shows(texts.server_sign_in_claude));
+}
+
+#[test]
+fn a_plugin_of_claude_code_is_switched_off_and_on() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let helper = |window: &Window| {
+        window
+            .rt
+            .state
+            .plugins
+            .values()
+            .flatten()
+            .find(|it| it.name == "commit-helper")
+            .map(|it| it.switched_off)
+    };
+    assert_eq!(helper(&window), Some(false));
+    assert!(window.shows("frontend-design@claude-plugins"));
+    let label = format!("{}: commit-helper", texts.plugin_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the plugin").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(helper(&window), Some(true));
+}
+
+#[test]
+fn a_group_of_crucibles_tools_is_switched_off_and_on() {
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    assert_eq!(window.rt.state.machine.groups_off.as_deref(), Some(&["models".to_owned()][..]));
+    window.click("/own-tools/rows/agents/switch");
+    window.settle();
+    window.click("/own-tools/rows/models/switch");
+    window.settle();
+    assert_eq!(window.rt.state.machine.groups_off.as_deref(), Some(&["agents".to_owned()][..]));
+}
+
+#[test]
+fn llama_server_shows_what_it_runs_or_how_to_start_it() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 2600.0), |app| *app = scene("environments"));
+    window.settle();
+    assert!(window.shows("qwen2.5-coder-14b-q4_k_m.gguf"));
+    assert!(window.shows("main: server is listening on http://127.0.0.1:8080"));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/llama-running/stop")));
+    // Once it ended, a model can be started again, with a context of its own and on the processor.
+    window.rt.update(|app, _| {
+        if let Some(Ok(local)) = &mut app.machine.local
+            && let Some(running) = &mut local.llama_running
+        {
+            running.ended = Some("ended with code 1".into());
+        }
+    });
+    window.settle();
+    assert!(window.shows(&format!("{} · ended with code 1", texts.llama_ended)));
+    window.click_text("16k");
+    window.settle();
+    assert_eq!(window.rt.state.machine.llama_context, 2);
+    window.click_text("30 min");
+    window.settle();
+    assert_eq!(window.rt.state.machine.llama_idle, 2);
+    // On the graphics card, Ollama's models leave it first unless the user keeps them.
+    let freeing =
+        |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/llama-free/switch"));
+    assert!(freeing(&window));
+    window.click("/llama-free/switch");
+    window.settle();
+    assert!(window.rt.state.machine.llama_keep_ollama);
+
+    let [x, y, w, h] = window
+        .rect("none", |it| it.path.contains("/llama-gpu/") && it.text.as_deref() == Some(texts.no_layers));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.machine.llama_layers, 4);
+    assert!(!freeing(&window));
+}
+
+#[test]
+fn a_model_is_downloaded_by_its_name() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    let pull =
+        |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
+    // While one is downloaded, it shows how far it is, and no other starts.
+    assert!(window.shows("phi4:14b · pulling 6a0746a1ec1a · 43 %"));
+    window.rt.update(|app, _| {
+        if let Some(Ok(local)) = &mut app.machine.local {
+            local.pulling = None;
+        }
+    });
+    window.settle();
+    window.rt.update(|app, _| app.machine.pull = rune::TextEdit::new("phi4:14b"));
+    window.settle();
+    let [x, y, w, h] = pull(&window);
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.machine.pull.text, "");
+}
+
+#[test]
+fn a_model_is_deleted_only_after_a_yes() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    window.click("/model-1/line/delete");
+    window.settle();
+    assert_eq!(window.rt.state.machine.deleting.as_deref(), Some("llama3.2:latest"));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert_eq!(window.rt.state.machine.deleting, None);
+    // The loaded one offers to unload, the other one to load.
+    let texts = texts();
+    let says = |window: &Window, path: &str, said: &str| {
+        window.rt.elements().iter().any(|it| it.path.contains(path) && it.text.as_deref() == Some(said))
+    };
+    assert!(says(&window, "/model-0/line/toggle", texts.model_unload), "unload");
+    assert!(says(&window, "/model-1/line/toggle", texts.model_load), "load");
+}
+
+#[test]
+fn messages_between_agents_are_paused_and_go_on() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    assert!(window.shows(texts.agents_talk_detail));
+    window.click("/talk/line/switch");
+    window.settle();
+    assert!(window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+    assert!(window.shows(texts.agents_paused_detail));
+    window.click("/talk/line/switch");
+    window.settle();
+    assert!(!window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+}
+
+#[test]
+fn the_machine_shows_its_graphics_cards_and_local_models() {
+    let texts = texts();
+    let window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
+    assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
+    assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
+    // llama-server is installed, in its version.
+    let version = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/version"));
+    assert!(version && window.shows("b7120"));
+}
+
+#[test]
+fn an_account_limits_how_many_of_its_subagents_work_at_once() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let account = window.rt.state.accounts[0].id.clone();
+    let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
+    assert_eq!(limit(&window), Some(2));
+    assert!(window.shows(texts.account_tasks));
+    let [x, y, w, h] = window
+        .rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some(texts.as_many));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), None);
+    let [x, y, w, h] =
+        window.rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some("4"));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), Some(4));
+}
+
+#[test]
+fn an_mcp_server_is_switched_off_for_an_account() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("agents"));
+    window.settle();
+    assert!(window.shows(texts.server_switched_off));
+    let docs = |window: &Window| {
+        window.rt.state.mcp.values().flatten().find(|it| it.name == "docs").map(|it| it.switched_off)
+    };
+    assert_eq!(docs(&window), Some(false));
+    let label = format!("{}: docs", texts.server_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of docs").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    assert_eq!(docs(&window), Some(true));
+}
+
+#[test]
+fn earlier_messages_come_back_with_the_arrows() {
+    let mut window = Window::new(|app| *app = scene("older"));
+    window.settle();
+    let mine: Vec<String> = window
+        .rt
+        .state
+        .chat
+        .items()
+        .iter()
+        .rev()
+        .filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(mine.len() >= 2, "{mine:?}");
+    let press = |window: &mut Window, key: Key| {
+        window.rt.update(|app, _| {
+            app.recall_key(&KeyEvent { key, mods: Mods::default() });
+        });
+        window.rt.state.draft().text.clone()
+    };
+    assert_eq!(press(&mut window, Key::Up), mine[0]);
+    assert_eq!(press(&mut window, Key::Up), mine[1]);
+    assert_eq!(press(&mut window, Key::Down), mine[0]);
+    assert_eq!(press(&mut window, Key::Down), "");
+    // What is typed stays, and the arrows move in it as always.
+    window.rt.update(|app, _| *app.draft_mut() = rune::TextEdit::new("Neu"));
+    assert_eq!(press(&mut window, Key::Up), "Neu");
+}
+
+#[test]
+fn the_tabs_of_a_project_say_how_many_there_are() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("project"));
+    window.settle();
+    let tabs: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.ends_with("-tab"))
+        .filter_map(|it| it.label)
+        .collect();
+    let said = |name: &str| tabs.iter().find(|it| it.starts_with(name)).cloned();
+    // Only the threads that are active, as the others have their own heading.
+    assert_eq!(said(texts.threads).as_deref(), Some(format!("{}, 2", texts.threads).as_str()));
+    let app = &window.rt.state;
+    let actions =
+        app.project().and_then(|it| app.state.projects.get(&it)).map(|it| it.actions.len()).unwrap();
+    assert_eq!(said(texts.actions), Some(format!("{}, {actions}", texts.actions)));
+    // Not known yet, so no number.
+    assert_eq!(said(texts.pull_requests).as_deref(), Some(texts.pull_requests));
+}
+
+#[test]
+fn the_list_of_files_says_what_happened_to_each() {
+    let mut window = Window::new(|app| *app = scene("changes-files"));
+    window.settle();
+    let letters: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/file-") && it.path.contains("/status"))
+        .filter_map(|it| it.text)
+        .collect();
+    // writer.rs and main.rs were changed, log.rs is new.
+    assert_eq!(letters, ["M", "M", "A"]);
+    // Each under its folder, with what changed in all of the folder.
+    let heads: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/folder-") && it.text.is_some())
+        .filter_map(|it| it.text)
+        .collect();
+    assert_eq!(heads, ["src/log", "+1", "−1", "src", "+3", "−2", "tests", "+7"]);
+}
+
+#[test]
+fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
+    let texts = texts();
+    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
+    window.settle();
+    assert!(window.shows(texts.make_legible));
+    // The picker of the colour is open, and the first click would only close it.
+    window.press(Key::Escape);
+    window.settle();
+    window.click_text(texts.make_legible);
+    window.settle();
+    // Only the version in sight changes, and the other one still says so when it is shown.
+    let read = |dark| window.rt.state.colors(dark).contrast(crucible_theme::Role::Muted).unwrap();
+    assert!(read(true) >= crucible_theme::LEGIBLE || read(false) >= crucible_theme::LEGIBLE);
+    assert!(!window.shows(texts.make_legible));
+}
+
+#[test]
+fn one_press_gives_the_main_action_a_tone_in_light_and_dark() {
+    use crucible_theme::{LEGIBLE, Role};
+    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    let before = [true, false].map(|dark| window.rt.state.colors(dark).primary);
+    let tone = window
+        .rt
+        .elements()
+        .iter()
+        .find(|it| it.path.ends_with("/accents/tones/tone-5"))
+        .unwrap()
+        .path
+        .clone();
+    window.click(&tone);
+    window.settle();
+    for (dark, before) in [true, false].into_iter().zip(before) {
+        let colors = window.rt.state.colors(dark);
+        assert_ne!(colors.primary, before, "dark {dark}");
+        assert!(colors.contrast(Role::OnPrimary).unwrap() >= LEGIBLE, "dark {dark}");
+        // A blue, the tone of the sixth.
+        let hue = colors.primary.lch()[2];
+        assert!((245.0..275.0).contains(&hue), "{hue}");
+    }
+    // The muted text was left as unreadable as it was.
+    assert!(window.rt.state.colors(true).contrast(Role::Muted).unwrap() < LEGIBLE);
+}
+
+#[test]
+fn a_commit_is_compared_to_any_other() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-commit"));
+    window.settle();
+    assert!(window.shows(texts.compared_to) && window.shows(texts.the_one_before));
+    let older = demo::HISTORY[2];
+    window.click_text(texts.the_one_before);
+    window.settle();
+    window.click_text(older.1);
+    window.settle();
+    assert_eq!(window.rt.state.history.since.as_deref(), Some(older.0));
+    // The changes are asked for anew, and the choice is shown.
+    assert!(window.rt.state.history.files.totals().is_none());
+    assert!(window.shows(&format!("{} · {}", &older.0[..7], older.1)));
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        let id = app.history.viewing.clone().unwrap();
+        // A late answer for the one before is not taken for this one.
+        app.commit_diff_known(project, &id, None, Ok(Changes { patch: "x".into(), ..Changes::default() }));
+    });
+    assert!(window.rt.state.history.files.totals().is_none());
+}
+
+#[test]
+fn the_steps_of_the_branch_can_be_undone_from_the_history() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history"));
+    window.settle();
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows("commit: Logger beim Beenden leeren") && window.shows("pull: Fast-forward"));
+    window.click_text("pull: Fast-forward");
+    window.settle();
+    assert!(!window.shows("pull: Fast-forward"), "the list closes");
+    // Afterwards the history and the steps are asked for anew, and a refusal is shown.
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        app.went_back(project, Err(Failure::new(FailureKind::Conflict, "local changes would be lost")));
+    });
+    assert!(window.rt.state.problem.is_some());
+    let project = window.rt.state.project().unwrap();
+    window.rt.update(|app, _| app.steps_known(project, Ok(Vec::new())));
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows(texts.no_steps));
+}
+
+#[test]
+fn the_lines_of_a_file_say_which_commit_wrote_them() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-file"));
+    window.settle();
+    window.click_text(texts.who_wrote_what);
+    window.settle();
+    assert!(window.rt.state.history.blaming && window.shows(texts.commits));
+    let project = window.rt.state.history_project().unwrap();
+    let chunk = crucible_proto::Blamed {
+        commit: demo::HISTORY[2].0.into(),
+        title: demo::HISTORY[2].1.into(),
+        author: "Moritz".into(),
+        at: 0,
+        first: 1,
+        lines: vec!["fn log() {}".into()],
+    };
+    // An answer for another file is not taken.
+    window.rt.update(|app, _| app.blame_known(project, "src/other.rs", Ok((vec![chunk.clone()], false))));
+    assert!(!window.shows("fn log() {}"));
+    window.rt.update(|app, _| app.blame_known(project, "tests/log.rs", Ok((vec![chunk], true))));
+    window.settle();
+    assert!(window.shows("fn log() {}") && window.shows(texts.blame_cut));
+    // The commit beside the lines opens on its page.
+    window.click_text(demo::HISTORY[2].1);
+    window.settle();
+    assert_eq!(window.rt.state.history.viewing.as_deref(), Some(demo::HISTORY[2].0));
+    window.rt.update(|app, _| app.history.viewing = None);
+    window.settle();
+    window.click_text(texts.commits);
+    window.settle();
+    assert!(!window.rt.state.history.blaming && window.shows(demo::HISTORY[0].1));
+}
+
+#[test]
+fn the_history_is_limited_to_one_file_and_back() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-commit"));
+    window.settle();
+    let buttons: Vec<_> =
+        window.rt.elements().into_iter().filter(|it| it.path.ends_with("/file-history")).collect();
+    assert_eq!(buttons.len(), 3, "one for each file of the commit");
+    let [x, y, width, height] = buttons[2].rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.history.file.as_deref(), Some("tests/log.rs"));
+    assert_eq!(window.rt.state.history.viewing, None);
+    assert!(window.shows("tests/log.rs") && window.shows(texts.whole_history));
+    window.click_text(texts.whole_history);
+    window.settle();
+    assert_eq!(window.rt.state.history.file, None);
+    assert!(!window.shows(texts.whole_history));
+}
+
+#[test]
+fn the_graph_of_the_history_follows_each_line() {
+    use crate::history::{Lanes, graph};
+    let commit = |id: &str, parents: &[&str]| Logged {
+        id: id.into(),
+        title: id.into(),
+        author: String::new(),
+        at: 0,
+        refs: Vec::new(),
+        parents: parents.iter().map(|it| (*it).to_owned()).collect(),
+    };
+    let lanes =
+        |at, above: &[bool], below: &[bool]| Lanes { at, above: above.to_vec(), below: below.to_vec() };
+    // A straight line stays in the first lane.
+    let straight = graph(&[commit("c", &["b"]), commit("b", &["a"]), commit("a", &[])]);
+    assert_eq!(straight, [lanes(0, &[], &[true]), lanes(0, &[true], &[true]), lanes(0, &[true], &[])]);
+    // A merge opens a second lane, which ends where the branch began.
+    let merged =
+        graph(&[commit("m", &["b", "x"]), commit("b", &["a"]), commit("x", &["a"]), commit("a", &[])]);
+    assert_eq!(
+        merged,
+        [
+            lanes(0, &[], &[true, true]),
+            lanes(0, &[true, true], &[true, true]),
+            lanes(1, &[true, true], &[true, true]),
+            lanes(0, &[true, true], &[]),
+        ]
+    );
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
@@ -578,6 +1052,13 @@ fn a_project_shows_its_history_and_what_a_commit_changed() {
     window.settle();
     assert!(window.shows(texts.history) && window.shows(demo::HISTORY[0].1));
     assert!(window.shows("v0.4.0") && window.shows("9f3c2a1 · Moritz"));
+    // Words find commits by title, id or tag, whatever the case.
+    for (words, left) in [("windows PFADE", 1), ("v0.1", 1), ("4b1e8", 1), ("nothing like it", 0), ("", 5)] {
+        window.rt.update(|app, _| app.history.search = rune::TextEdit::new(words));
+        window.settle();
+        let shown = demo::HISTORY.iter().filter(|it| window.shows(it.1)).count();
+        assert_eq!(shown, left, "{words}");
+    }
     // A commit opens on a page of its own and asks for what it changed.
     window.click_text(demo::HISTORY[1].1);
     window.settle();
@@ -2222,6 +2703,29 @@ fn an_unreadable_memory_is_set_aside() {
 }
 
 #[test]
+fn the_palette_finds_the_pull_requests_of_the_project() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("pulls"));
+    window.settle();
+    let waiting: Vec<(u64, String)> =
+        window.rt.state.waiting_pulls().iter().map(|it| (it.number, it.title.clone())).collect();
+    assert!(!waiting.is_empty());
+    let (number, title) = waiting[0].clone();
+    window.rt.update(|app, tx| app.toggle_palette(tx));
+    window.settle();
+    window
+        .rt
+        .update(|app, _| app.palette.as_mut().unwrap().search = rune::TextEdit::new(format!("#{number}")));
+    window.settle();
+    assert!(window.shows(&title));
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.palette.is_none());
+    assert!(window.shows(texts.pull_requests) || window.shows(&title));
+    assert_eq!(window.rt.state.pulls.viewing, Some(number));
+}
+
+#[test]
 fn the_palette_opens_threads_and_runs_actions() {
     let mut window = Window::new(|app| *app = scene("new"));
     let wanted = titled(&window.rt.state, "Kontaktformular").id;
@@ -2306,6 +2810,37 @@ fn the_palette_is_limited_by_its_tabs() {
 }
 
 #[test]
+fn a_low_window_keeps_room_for_the_lists_below_the_question() {
+    let top = |high: f32| {
+        let mut window = Window::sized((900.0, high), |app| *app = scene("issues"));
+        window.settle();
+        let question = window.rt.elements().iter().find(|it| it.path.ends_with("/question")).unwrap().target;
+        let list = window.rt.elements().iter().find(|it| it.path.ends_with("/issue-52")).unwrap().target;
+        (question[1], question[3], list[1])
+    };
+    let (high_top, high_height, high_list) = top(800.0);
+    let (low_top, low_height, low_list) = top(480.0);
+    assert!(low_top < high_top && low_height < high_height, "the head is smaller");
+    assert!(low_list < 480.0 && low_list < high_list, "the list moves up into sight");
+}
+
+#[test]
+fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
+    let mut window = Window::new(|app| *app = scene("fonts"));
+    window.settle();
+    // The list of installed fonts is open, each written in itself.
+    assert!(window.rt.state.typefaces.interface.is_open());
+    assert!(window.shows("Consolas") && window.shows(texts().font_bundled));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.rt.state.typefaces.interface.is_open());
+    window.click("/code-font/reset");
+    window.settle();
+    assert_eq!(window.rt.state.settings.code_font, crate::typefaces::Typeface(None));
+    assert_eq!(window.rt.state.typeface(crate::typefaces::Slot::Code), crucible_theme::fonts::FAMILIES.1);
+}
+
+#[test]
 fn branches_are_named_after_the_message() {
     let name = |message: &str| {
         let id = ThreadId::new();
@@ -2322,6 +2857,11 @@ fn branches_are_named_after_the_message() {
         "crucible/one-two-three-four-five-six-seven-eight"
     );
     assert_eq!(name(&"x".repeat(90)).len(), "crucible/".len() + 40);
+    // One started for an issue says which, so that a pull request from it closes that issue.
+    let started = crate::branch::name("Issue #7: Crash on start", ThreadId::new());
+    assert_eq!(crate::branch::issue(&started), Some(7));
+    assert_eq!(crate::branch::issue(&crate::branch::name("7 things to do", ThreadId::new())), None);
+    assert_eq!(crate::branch::issue("feature/issue-7-x"), None);
 }
 
 fn git(folder: &Path, arguments: &[&str]) -> String {
@@ -3158,6 +3698,26 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 }
 
 #[test]
+fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
+    let texts = texts();
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info-tasks"));
+    let open = window.rt.state.open.unwrap();
+    let parent = window.rt.state.tasks[&open];
+    let title = window.rt.state.state.threads[&parent].title.clone();
+    assert!(window.shows(&texts.task_from.replacen("{}", &title, 1)));
+    let given = window.rt.elements().into_iter().filter(|it| it.path.contains("/tasks/lines/task-")).count();
+    assert!(given >= 2, "{given}");
+    // It may ask an advisor, until that is switched off.
+    assert!(window.rt.state.advised.as_ref().unwrap().contains(&open));
+    window.click("/tasks/lines/advisor/switch");
+    window.settle();
+    assert!(!window.rt.state.advised.as_ref().unwrap().contains(&open));
+    window.click("/tasks/lines/from");
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(parent));
+}
+
+#[test]
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
@@ -3372,6 +3932,17 @@ fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
     });
     window.settle();
     assert!(window.rt.state.elsewhere().is_none() && there(&window));
+}
+
+#[test]
+fn how_many_subagents_work_at_once_is_chosen_for_the_computer() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    window.click("/at-once/line/choice-trigger");
+    window.settle();
+    window.click("/choice-option-3");
+    window.settle();
+    assert_eq!(window.rt.state.machine.known.as_ref().unwrap().0.tasks_at_once, 3);
 }
 
 #[test]
@@ -4040,6 +4611,261 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
     });
+}
+
+#[test]
+fn the_branch_of_a_project_is_synced_with_one_click() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let [root, server] = ["project", "server"].map(|it| folder.path().join(it));
+        for it in [&root, &server] {
+            std::fs::create_dir(it).unwrap();
+        }
+        git(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]);
+        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(&root, &["config", "user.name", "Test"]);
+        git(&root, &["config", "user.email", "test@example.invalid"]);
+        git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(&root, &["remote", "add", "origin", &server.to_string_lossy()]);
+        let mut window = Window::in_project(profile, &root);
+        // The button stands beside the branch, which is known by itself.
+        window.until(|app| app.sync.tracking.is_some() && app.repository().is_some());
+        window.settle();
+        // Not on the server yet.
+        assert!(window.shows(texts().sync_publish));
+        window.click("/branch-sync/sync");
+        window.until(|app| {
+            !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_some())
+        });
+        window.settle();
+        assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "first");
+        git(&root, &["commit", "--quiet", "--allow-empty", "--message", "second"]);
+        window.rt.update(|app, _| app.look_at_sync());
+        window.until(|app| app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 1));
+        window.settle();
+        assert!(window.shows("↓0 ↑1"));
+        window.click("/branch-sync/sync");
+        window.until(|app| !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 0));
+        assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "second");
+    });
+}
+
+#[test]
+fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        window.rt.state.inbox.held = true;
+        window.click("/rail/inbox");
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project();
+            let notice = |id: &str, kind, number, title: &str| crucible_proto::Notice {
+                id: id.into(),
+                unread: true,
+                why: crucible_proto::NoticeWhy::Mention,
+                kind,
+                title: title.into(),
+                repository: "anna/project".into(),
+                project,
+                number,
+                updated: None,
+                url: String::new(),
+            };
+            let all = vec![
+                notice("1", crucible_proto::NoticeKind::Other, None, "Checks failed"),
+                notice("2", crucible_proto::NoticeKind::Issue, Some(7), "Crash"),
+            ];
+            app.inbox_known(false, false, Ok(all));
+        });
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.unread_notices() == 2);
+        window.click("/inbox/center/middle/notices/notice-1/actions/done");
+        window.settle();
+        // It waits beneath the list until it is brought back or the forge hears of it.
+        assert!(window.rt.state.unread_notices() == 1 && window.rt.state.inbox.leaving.is_some());
+        window.click("/inbox/center/middle/leaving/undo");
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.inbox.leaving.is_none());
+        window.click("/inbox/center/middle/notices/notice-2");
+        window.settle();
+        let app = &window.rt.state;
+        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Listed::Issues);
+        assert_eq!(app.unread_notices(), 1);
+        // It is closed and so not among the open ones, but what is known of it is enough to show it.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_known(project, false, "", Ok(Vec::new()));
+            let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };
+            let detail = IssueDetail {
+                issue: Some(Box::new(issue)),
+                body: "It stops.".into(),
+                ..IssueDetail::default()
+            };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
+    });
+}
+
+#[test]
+fn a_new_issue_starts_from_a_template_of_the_project() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        let templates = root.join(".github").join("ISSUE_TEMPLATE");
+        std::fs::create_dir_all(&templates).unwrap();
+        let bug = "---\nname: Bug report\nabout: Something is broken\ntitle: \"[Bug] \"\n---\n\n## Steps\n";
+        std::fs::write(templates.join("bug.md"), bug).unwrap();
+        let mut window = Window::in_project(profile, root);
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_of(project);
+            app.issues_known(project, false, "", Ok(Vec::new()));
+        });
+        window.settle();
+        window.click("/issues/controls/new");
+        // The templates are read from the folder by the daemon, without the forge.
+        window.until(|app| !app.issues.templates.is_empty());
+        window.click("/issue-page/scroll/center/middle/form/templates/template-0");
+        window.settle();
+        let writing = window.rt.state.issues.writing.as_ref().unwrap();
+        assert_eq!((writing.0.text.as_str(), writing.1.text.as_str()), ("[Bug] ", "## Steps"));
+    });
+}
+
+#[test]
+fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_of(project);
+            let issue = Issue {
+                number: 7,
+                title: "Crash on start".into(),
+                labels: vec!["bug".into()],
+                ..Issue::default()
+            };
+            app.issues_known(project, false, "", Ok(vec![issue]));
+        });
+        window.settle();
+        assert!(window.shows("Crash on start") && window.shows("bug"));
+        window.click("/issues/issue-7");
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            let remark =
+                Remark { author: "anna".into(), at: 0, body: "Also **here**".into(), review: None, on: None };
+            let detail =
+                IssueDetail { body: "It stops.".into(), remarks: vec![remark], ..IssueDetail::default() };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows("anna") && window.shows("here"));
+        // Renaming asks for the new title first.
+        window.click("/issue/meta/rename-button");
+        window.settle();
+        assert_eq!(
+            window.rt.state.issues.renaming.as_ref().map(|it| it.text.as_str()),
+            Some("Crash on start")
+        );
+        window.click("/issue/title/cancel");
+        window.settle();
+        window.click("/issue/meta/work");
+        window.settle();
+        let app = &window.rt.state;
+        assert!(app.apart && app.issues.viewing.is_none() && app.open.is_none());
+        assert_eq!(app.draft().text, "Issue #7: Crash on start\n\nIt stops.");
+    });
+}
+
+#[test]
+fn a_release_is_read_and_its_form_is_filled_from_it() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        let mut window = Window::in_project(profile, root);
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.releases_of(project);
+            let release =
+                Release { tag: "v1".into(), name: "First".into(), latest: true, ..Release::default() };
+            app.releases_known(project, Ok(vec![release]));
+        });
+        window.settle();
+        assert!(window.shows("First") && window.shows(texts().release_is_latest));
+        window.click("/releases/v1");
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            let detail = ReleaseDetail { body: "**Bold** notes".into(), ..ReleaseDetail::default() };
+            app.release_detail_known(project, "v1".into(), Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("Bold") && !window.shows("**Bold**"));
+        // Deleting asks once more, and nothing goes before that.
+        window.click("/release/actions/delete");
+        window.settle();
+        assert!(window.shows(texts().release_delete_sure) && window.rt.state.releases.deleting);
+        window.click("/release/actions/edit");
+        window.settle();
+        let form = &window.rt.state.releases.form;
+        assert!(form.open && form.was.as_deref() == Some("v1") && form.name.text == "First");
+        assert_eq!(form.body.text, "**Bold** notes");
+        window.click("/form/actions/cancel");
+        window.settle();
+        assert!(!window.rt.state.releases.form.open && window.shows("Bold"));
+    });
+}
+
+#[test]
+fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(root.join("notes.md"), "# Old notes\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+        git(root, &["tag", "v1"]);
+        std::fs::write(root.join("notes.md"), "# New notes\n").unwrap();
+        git(root, &["commit", "--quiet", "--all", "--message", "second"]);
+        let mut window = Window::in_project(profile, root);
+        window.click("/names-tab");
+        window.until(|app| app.stand.names.is_some());
+        window.settle();
+        window.click("/Tag-v1");
+        window.until(|app| app.stand.commit.is_some());
+        window.settle();
+        window.click("/notes.md");
+        window.until(|app| app.stand.files.opened().is_some() && window_text_known(app));
+        window.settle();
+        assert!(window.shows("# Old notes") && !window.shows("New notes"));
+        // As it reads, and only to be read.
+        window.click("/file-bar/rendered");
+        window.settle();
+        assert!(window.shows("Old notes") && !window.shows("# Old notes"));
+        window.click("/stand-page/head/back");
+        window.settle();
+        assert!(window.shows("v1") && window.rt.state.stand.viewing.is_none());
+    });
+}
+
+fn window_text_known(app: &App) -> bool {
+    app.stand.files.opened_text().is_some()
 }
 
 #[test]
@@ -5750,6 +6576,18 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.settle();
     assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
 
+    // A branch started for an issue closes it, which links them on the forge.
+    window.rt.update(|app, _| {
+        let thread = app.open.unwrap();
+        app.state.threads.get_mut(&thread).unwrap().branch = Some("crucible/issue-7-crash-a1b2c3".into());
+    });
+    window.click("/commit/status/pull");
+    window.settle();
+    let body = window.rt.state.leaving.as_ref().unwrap().pull.as_ref().unwrap().body.text.clone();
+    assert_eq!(body, "Closes #7");
+    window.click("/actions/cancel");
+    window.settle();
+
     // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
     window.rt.update(|app, _| app.no_pull = None);
     window.settle();
@@ -5819,6 +6657,23 @@ fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
 }
 
 #[test]
+fn the_head_of_a_pull_request_copies_its_branches_and_leads_to_its_checks() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pull-page"));
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    let meta = "/pull-page/head/meta";
+    window.click(&format!("{meta}/branches/head/copy"));
+    assert_eq!(clipboard.text().unwrap().as_str(), "fix/logger-flush");
+    window.click(&format!("{meta}/branches/base/copy"));
+    assert_eq!(clipboard.text().unwrap().as_str(), "main");
+    assert!(window.shows(&(texts().checks_failed)(1)));
+    window.click(&format!("{meta}/actions/checks-summary"));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Checks);
+}
+
+#[test]
 fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("pull-files"));
@@ -5876,6 +6731,148 @@ fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
 }
 
 #[test]
+fn filters_are_chips_and_the_chosen_one_counts_what_it_shows() {
+    let mut window = Window::sized((1000.0, 900.0), |app| *app = scene("issues"));
+    window.settle();
+    let count = |window: &Window, at: usize| {
+        let end = format!("/controls/state/chip-{at}/count");
+        window.rt.elements().into_iter().find(|it| it.path.ends_with(&end)).and_then(|it| it.text)
+    };
+    assert_eq!(count(&window, 0).as_deref(), Some("3"));
+    assert_eq!(count(&window, 1), None);
+    window.click("/controls/state/chip-1");
+    window.settle();
+    assert!(window.rt.state.issues.closed);
+    // The closed ones are not known yet, so nothing is counted.
+    assert_eq!((count(&window, 0), count(&window, 1)), (None, None));
+}
+
+#[test]
+fn the_gallery_shows_every_part_of_the_kit() {
+    let mut window = Window::sized((1100.0, 1200.0), |app| *app = scene("gallery"));
+    window.settle();
+    let parts = ["buttons", "chips", "surfaces", "progress", "files", "steps", "blocks"];
+    for part in parts {
+        assert!(
+            window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/gallery/parts/{part}"))),
+            "{part}"
+        );
+    }
+    assert!(window.shows("Thinking") && window.shows("placeholder"));
+}
+
+#[test]
+fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
+    let mut window = Window::sized((1000.0, 1900.0), |app| *app = scene("environments"));
+    window.settle();
+    let texts = texts();
+    // Only one that answers can be shut down.
+    let found = |window: &Window, end: &str| {
+        window
+            .rt
+            .elements()
+            .into_iter()
+            .filter(|it| it.path.ends_with(end))
+            .map(|it| it.path)
+            .collect::<Vec<_>>()
+    };
+    let downs = found(&window, "/shut-down");
+    assert_eq!(downs.len(), 1);
+    assert!(downs[0].contains("machine-0") && found(&window, "/restart").len() == 1);
+    window.click(&downs[0]);
+    window.settle();
+    assert!(window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
+    assert!(!window.shows(&(texts.turns_broken_off)(1)));
+    window.click(&found(&window, "/cancel")[0]);
+    window.settle();
+    assert!(!window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
+    // An agent starts to work there. Shutting down now stops it, and the dialog says so.
+    let thread = *window
+        .rt
+        .state
+        .state
+        .threads
+        .keys()
+        .find(|it| {
+            window.rt.state.working_on("anna@server") == 0 && {
+                let homes = &window.rt.state.others.homes;
+                homes.of(crate::others::Thing::Thread(**it)).as_deref() == Some("anna@server")
+            }
+        })
+        .unwrap();
+    let turn = Turn {
+        at: None,
+        id: TurnId::new(),
+        thread,
+        state: TurnState::Running,
+        started: window.rt.state.now,
+        ended: None,
+        usage: None,
+        error: None,
+        on_its_own: false,
+        shared: false,
+        compacts: false,
+        using: None,
+    };
+    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(turn) });
+    window.rt.update(|app, _| app.hear(News::Other("anna@server".into(), event)));
+    assert_eq!(window.rt.state.working_on("anna@server"), 1);
+    window.settle();
+    window.click(&found(&window, "/restart")[0]);
+    window.settle();
+    assert!(window.shows(&format!("{}: anna@server", texts.restart_machine)));
+    assert!(window.shows(&(texts.turns_broken_off)(1)));
+}
+
+#[test]
+fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
+    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("environments"));
+    window.settle();
+    let laptop = |window: &Window| {
+        window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap().reach.clone()
+    };
+    assert!(matches!(laptop(&window), Reach::Lost(_)));
+    // Only the one that sleeps can be woken.
+    let wakes: Vec<_> = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/wake")).collect();
+    assert_eq!(wakes.len(), 1);
+    assert!(wakes[0].path.contains("machine-1"));
+    let path = wakes[0].path.clone();
+    window.click(&path);
+    assert_eq!(laptop(&window), Reach::Connecting);
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/wake")));
+    // It falls asleep again before it was reached. Sending to it wakes it too.
+    let reason = "gone".to_owned();
+    window
+        .rt
+        .update(|app, _| app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason }))));
+    let other = window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap();
+    assert!(App::wakeable(other).is_some());
+}
+
+#[test]
+fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
+    let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
+    window.settle();
+    let texts = texts();
+    assert!(window.shows(&texts.load_cpu.replacen("{}", "12", 1)) && window.shows("Windows 11 Pro"));
+    assert!(window.shows(&texts.load_cpu.replacen("{}", "64", 1)) && window.shows("Linux (Debian 13)"));
+    // The server goes away. What it said last stays, with the address that wakes it.
+    let server: std::sync::Arc<str> = "anna@server".into();
+    let reason = "gone".to_owned();
+    window
+        .rt
+        .update(|app, _| app.hear(News::Other(server.clone(), Box::new(Update::Disconnected { reason }))));
+    window.rt.update(|app, _| app.hear(News::OtherLoad(server.clone(), Err(Reason::Unknown.into()))));
+    window.settle();
+    let woken = texts.woken_by.replacen("{}", "a8:a1:59:12:34:56", 1);
+    assert!(window.shows("Linux (Debian 13)") && window.shows(&woken));
+    assert!(!window.shows(&texts.load_cpu.replacen("{}", "64", 1)));
+    let other = window.rt.state.others.all.iter().find(|it| it.address == server).unwrap();
+    assert_eq!(other.load.as_ref().unwrap().wake, ["a8:a1:59:12:34:56"]);
+}
+
+#[test]
 fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
@@ -5899,8 +6896,7 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
     window.settle();
     assert!(window.shows("Keep what was typed"));
-    let [x, y, width, height] = window.rect("the kinds", |it| it.path.ends_with("/controls/state"));
-    window.press_at(x + width * 0.75, y + height / 2.0);
+    window.click("/controls/state/chip-1");
     window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
     window.settle();
     assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));
@@ -5912,4 +6908,103 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
     window.rect("the list", |it| it.path.ends_with("/below/pulls"));
+}
+
+#[test]
+fn a_thread_is_handed_over_in_steps_and_given_back_when_the_other_side_refuses() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over"));
+    window.settle();
+    let thread = window.rt.state.handing.as_ref().expect("asked").thread;
+    // The only computer, project and account there are chosen already.
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Packing));
+    let parcel = crucible_proto::Parcel {
+        handover: window.rt.state.handing.as_ref().unwrap().id,
+        thread,
+        title: "t".into(),
+        remote: None,
+        branch: Some("crucible/t".into()),
+        from: None,
+        base: String::new(),
+        head: String::new(),
+        bundle: crucible_proto::Blob(Vec::new()),
+        patch: crucible_proto::Blob(Vec::new()),
+        commits: 1,
+        files: vec!["src/lib.rs".into()],
+        sum: String::new(),
+        story: "User: hi".into(),
+        model: None,
+        effort: None,
+    };
+    window.rt.update(|app, _| app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel))))));
+    window.settle();
+    assert!(window.shows("src/lib.rs") && window.shows("User: hi"));
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Taking));
+    let refused = Failure::from(Reason::OtherRepository);
+    window.rt.update(|app, _| app.hear(News::Hand(Err(refused))));
+    window.settle();
+    assert!(window.shows(texts().because_other_repository));
+    window.click("/cancel");
+    window.settle();
+    assert!(window.rt.state.handing.is_none());
+}
+
+#[test]
+fn a_thread_that_went_elsewhere_is_only_read_here() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("handed-away"));
+    window.settle();
+    assert!(window.shows(&texts().goes_on_at.replacen("{}", "anna@server", 1)));
+    let thread = window.rt.state.open.unwrap();
+    assert!(!window.rt.state.can_hand_over(thread));
+    window.rt.update(|app, _| app.draft_mut().text = "more".into());
+    window.settle();
+    assert!(!window.rt.state.can_send());
+}
+
+#[test]
+fn virtual_machines_are_listed_per_computer_and_only_reverted_after_a_yes() {
+    let mut window = Window::sized((1100.0, 2400.0), |app| *app = scene("vms"));
+    window.settle();
+    assert!(window.shows("builder") && window.shows("windows-11") && window.shows(texts().vm_paused));
+    // This computer has no libvirt, so it shows no group.
+    assert!(!window.rt.elements().iter().any(|it| it.key.as_deref() == Some("vms-here")));
+    let elements = window.rt.elements();
+    let revert =
+        elements.iter().find(|it| it.path.contains("vm-0-snapshot-0/") && it.path.ends_with("/revert"));
+    let revert = revert.expect("a revert button").path.clone();
+    window.click(&revert);
+    window.settle();
+    let asked = window.rt.state.vms.asking.clone().expect("asked first");
+    assert_eq!(asked.2, crucible_proto::VmAct::Revert { snapshot: "clean".into() });
+    window.rt.update(|app, _| app.vms.asking = None);
+    window.settle();
+    // A failed order is said below its computer's machines, and what was known stays.
+    let server: crate::vms::Home = Some("anna@server".into());
+    window.rt.update(|app, _| app.vms.acting = Some((server.clone(), "builder".into())));
+    window.rt.update(|app, _| app.hear(News::Vms(server.clone(), Err(Failure::from(Reason::Unknown)), true)));
+    window.settle();
+    assert!(window.rt.state.vms.acting.is_none() && window.shows("builder"));
+    assert!(window.rt.state.vms.failed.is_some());
+}
+
+#[test]
+fn a_running_machine_is_added_as_a_computer_through_the_one_it_runs_on() {
+    let mut window = Window::sized((1100.0, 2400.0), |app| *app = scene("vms"));
+    window.settle();
+    let elements = window.rt.elements();
+    let work = elements
+        .iter()
+        .filter(|it| it.path.ends_with("/work-on"))
+        .map(|it| it.path.clone())
+        .collect::<Vec<_>>();
+    // Only the one that runs and has an address.
+    assert_eq!(work.len(), 1);
+    window.click(&work[0]);
+    window.settle();
+    let said = window.rt.state.others.joining.as_ref().expect("asked for the address").said.text.clone();
+    assert_eq!(said, "anna@server,192.168.122.5");
+    assert!(crucible_client::ssh::Host::parse(&said).is_some());
 }

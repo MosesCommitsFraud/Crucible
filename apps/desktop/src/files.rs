@@ -43,6 +43,7 @@ const FILES: Access<App> = Access {
         app.quote(&format!("`{path}:{lines}`\n"), &text, tx);
     },
     said,
+    writable: true,
 };
 
 /// Another program for files.

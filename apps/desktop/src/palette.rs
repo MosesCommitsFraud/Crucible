@@ -43,17 +43,19 @@ pub enum Tab {
     All,
     Threads,
     Projects,
+    Pulls,
     Actions,
 }
 
 impl Tab {
-    const ALL: [Self; 4] = [Self::All, Self::Threads, Self::Projects, Self::Actions];
+    const ALL: [Self; 5] = [Self::All, Self::Threads, Self::Projects, Self::Pulls, Self::Actions];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::All => texts.everything,
             Self::Threads => texts.threads,
             Self::Projects => texts.projects,
+            Self::Pulls => texts.pull_requests,
             Self::Actions => texts.actions,
         }
     }
@@ -73,6 +75,8 @@ impl Tab {
 enum Entry {
     Thread(ThreadId),
     Place(ProjectId),
+    /// One that waits in the project, by its number.
+    Pull(u64),
     /// One of the project's, by its place.
     Project(usize),
     Action(Action),
@@ -83,6 +87,7 @@ impl Entry {
         match self {
             Self::Thread(_) => Tab::Threads,
             Self::Place(_) => Tab::Projects,
+            Self::Pull(_) => Tab::Pulls,
             Self::Project(_) | Self::Action(_) => Tab::Actions,
         }
     }
@@ -111,6 +116,7 @@ enum Action {
     Settle,
     Archive,
     Move,
+    HandOver,
     RemoveWorktree,
     OpenPull,
     Pulls,
@@ -121,6 +127,7 @@ impl App {
         if self.palette.take().is_none() {
             self.picker = None;
             self.palette = Some(Palette::default());
+            self.look_at_waiting_pulls();
             tx.focus_when_shown(SEARCH, false);
         }
     }
@@ -167,6 +174,12 @@ impl App {
                 self.new_thread(Some(project));
                 self.write(tx);
             }
+            (Entry::Pull(number), _) => {
+                let project = self.pulls_project();
+                self.new_thread(project);
+                self.list_on_page(crate::project::Listed::Pulls);
+                self.view_pull(number);
+            }
             (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Action(Action::CopyAnswer), _) => {
                 if let Some(answer) = self.chat.answer() {
@@ -196,6 +209,7 @@ impl App {
             (Entry::Action(Action::Settle), Some(thread)) => self.settle(thread, true),
             (Entry::Action(Action::Archive), Some(thread)) => self.archive(thread),
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
+            (Entry::Action(Action::HandOver), Some(thread)) => self.ask_to_hand_over(thread),
             (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
             (Entry::Action(Action::OpenPull), _) => {
                 if let Some(pull) = self.shown_pull() {
@@ -238,7 +252,13 @@ fn entries(app: &App, palette: &Palette) -> Vec<Entry> {
         words.iter().all(|word| name.contains(word))
     });
     let places = places.map(|it| Entry::Place(it.id));
-    let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(own);
+    // Those of the project in sight, found by title or number.
+    let pulls = app.waiting_pulls().iter().filter(|it| {
+        let name = format!("{} #{}", it.title.to_lowercase(), it.number);
+        words.iter().all(|word| name.contains(word))
+    });
+    let pulls = pulls.map(|it| Entry::Pull(it.number));
+    let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(pulls).chain(own);
     found.chain(actions.map(Entry::Action)).filter(|it| tab.has(*it)).collect()
 }
 
@@ -263,6 +283,9 @@ fn actions(app: &App) -> Vec<Action> {
             actions.push(Action::Archive);
             if app.can_move_thread(thread.id) {
                 actions.push(Action::Move);
+            }
+            if app.can_hand_over(thread.id) {
+                actions.push(Action::HandOver);
             }
             if app.can_remove_worktree(thread.id) {
                 actions.push(Action::RemoveWorktree);
@@ -321,6 +344,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Settle => (&icons::CHECK, texts.settle),
         Action::Archive => (&icons::ARCHIVE, texts.archive),
         Action::Move => (&icons::ARROWS_EXCHANGE, texts.move_thread),
+        Action::HandOver => (&icons::SERVER, texts.hand_over_thread),
         Action::RemoveWorktree => (&icons::FOLDER, texts.worktree_remove),
     }
 }
@@ -446,6 +470,10 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         Entry::Place(project) => {
             let project = app.state.projects.get(&project)?;
             (emblem(app, project, look, size::ICON), project.name.as_str(), None)
+        }
+        Entry::Pull(number) => {
+            let pull = app.waiting_pulls().iter().find(|it| it.number == number)?;
+            (sign(&icons::GIT_PULL_REQUEST), pull.title.as_str(), Some(format!("#{number}")))
         }
         Entry::Project(index) => {
             let action = app.actions().get(index)?;

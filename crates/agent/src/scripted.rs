@@ -2,7 +2,8 @@
 //! without using up a plan. Each line of a message is a step:
 //!
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
-//! `slowly <text>` (100 words a second), `fail <error>`, `crash`. Any other line is repeated as the answer.
+//! `slowly <text>` (100 words a second), `fail <error>`, `crash`, `crucible` (says the token of Crucible's own
+//! tools). Any other line is repeated as the answer.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,7 +81,9 @@ impl Provider for Scripted {
         let (calls, inbox) = mpsc::unbounded_channel();
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
         let from = spec.native.is_none().then(|| spec.from.clone()).flatten().map(|it| it.at);
-        let actor = Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None, from };
+        let token = spec.crucible.as_ref().map(|it| it.token.clone());
+        let actor =
+            Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None, from, token };
         tokio::spawn(actor.run(native));
         Ok(Box::new(Handle { calls }))
     }
@@ -142,6 +145,8 @@ struct Actor {
     later: Option<String>,
     /// The place in another session it branched off from.
     from: Option<String>,
+    /// For Crucible's own tools.
+    token: Option<String>,
 }
 
 /// Why a turn's steps stopped early.
@@ -238,13 +243,23 @@ impl Actor {
                     self.emit(ProviderEvent::Background(self.background.clone())).await;
                 }
                 "skill" => {
-                    let skill = Skill { name: rest.into(), detail: String::new(), text: format!("/{rest}") };
+                    let skill = Skill {
+                        name: rest.into(),
+                        detail: String::new(),
+                        text: format!("/{rest}"),
+                        switched_off: false,
+                    };
                     self.emit(ProviderEvent::Skills(vec![skill])).await;
                 }
                 "ignore" => self.ignores_stops = true,
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
                 "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),
                 "slowly" => self.say(rest, Duration::from_millis(10)).await,
+                "crucible" => {
+                    let said =
+                        self.token.as_ref().map_or_else(|| "no token".to_owned(), |it| format!("token {it}"));
+                    self.say(&said, Duration::ZERO).await;
+                }
                 _ => self.say(line.strip_prefix("say ").unwrap_or(line), Duration::ZERO).await,
             }
         }

@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use crucible_proto::{
-    Answer, Attachment, COMPACT, Command, Conversation, Delivery, Event, Failure, FailureKind, Item, ItemId,
-    ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind,
-    Rewound, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage, Using, Watching,
+    Answer, Attachment, COMPACT, Came, Command, Conversation, Delivery, Event, Failure, FailureKind, Gone,
+    HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason,
+    Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
+    Using, Watching,
 };
 
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,31 @@ pub enum Input {
     StopTimedOut {
         thread: ThreadId,
         turn: TurnId,
+    },
+    /// Locks a thread at rest for a handover. Asked again with the same id, nothing changes.
+    HandOut {
+        thread: ThreadId,
+        id: HandoverId,
+    },
+    /// The handover did not happen. The thread is free again.
+    HandBack {
+        thread: ThreadId,
+        id: HandoverId,
+    },
+    /// The thread goes on at `to`. Here it is only read from now on.
+    HandedOver {
+        thread: ThreadId,
+        id: HandoverId,
+        to: String,
+    },
+    /// A thread from another computer, unpacked in `workdir`. Locked until [`Input::Arrived`].
+    TakenOver {
+        thread: Box<Thread>,
+    },
+    /// The computer the thread came from gave it up.
+    Arrived {
+        thread: ThreadId,
+        id: HandoverId,
     },
 }
 
@@ -164,7 +190,10 @@ impl State {
         match input {
             Input::Command(command) => self.command(context, command),
             Input::InConversation { command, conversation, workdir } => match command {
-                Command::GoBack { thread, turn: Some(turn) } => self.go_back(thread, turn, &conversation),
+                Command::GoBack { thread, turn: Some(turn) } => {
+                    free(self.thread(thread)?)?;
+                    self.go_back(thread, turn, &conversation)
+                }
                 Command::Fork { id, thread, before, branch } => {
                     let place = workdir.zip(branch);
                     self.fork(context, id, (thread, before), place, conversation)
@@ -198,6 +227,7 @@ impl State {
                 Ok(Decision::event(Event::Project(Project { trusted, folder, setup, ..project.clone() })))
             }
             Input::Moved { thread, workdir, branch } => {
+                free(self.thread(thread)?)?;
                 if self.active_turn(thread).is_some() {
                     return Err(Failure::from(Reason::Running));
                 }
@@ -212,6 +242,11 @@ impl State {
                 it if it.native.is_some() && !it.restored => self.change(thread, |it| it.restored = true),
                 _ => Ok(Decision::default()),
             },
+            input @ (Input::HandOut { .. }
+            | Input::HandBack { .. }
+            | Input::HandedOver { .. }
+            | Input::TakenOver { .. }
+            | Input::Arrived { .. }) => self.hand_over(input),
             Input::StopTimedOut { thread, turn } => {
                 let stuck = self
                     .turns
@@ -228,6 +263,64 @@ impl State {
     }
 
     /// Changes one thread's record.
+    fn hand_over(&self, input: Input) -> Decided {
+        match input {
+            Input::HandOut { thread, id } => {
+                let known = self.thread(thread)?;
+                match &known.gone {
+                    Some(gone) if gone.id == id && gone.to.is_none() => return Ok(Decision::default()),
+                    Some(gone) if gone.to.is_some() => return Err(Failure::from(Reason::HandedOver)),
+                    Some(_) => return Err(Failure::from(Reason::OtherHandover)),
+                    None => {}
+                }
+                free(known)?;
+                if self.active_turn(thread).is_some() {
+                    return Err(Failure::from(Reason::Running));
+                }
+                if self.requests_of(thread).next().is_some() {
+                    return Err(Failure::from(Reason::Asking));
+                }
+                self.change(thread, |it| it.gone = Some(Gone { id, to: None }))
+            }
+            Input::HandBack { thread, id } => match &self.thread(thread)?.gone {
+                Some(gone) if gone.id == id && gone.to.is_none() => self.change(thread, |it| it.gone = None),
+                Some(gone) if gone.id == id => Err(Failure::from(Reason::HandedOver)),
+                // Given back already.
+                _ => Ok(Decision::default()),
+            },
+            Input::HandedOver { thread, id, to } => match &self.thread(thread)?.gone {
+                Some(gone) if gone.id == id && gone.to.as_ref() == Some(&to) => Ok(Decision::default()),
+                Some(gone) if gone.id == id && gone.to.is_none() => {
+                    self.change(thread, |it| it.gone = Some(Gone { id, to: Some(to) }))
+                }
+                _ => Err(Failure::from(Reason::OtherHandover)),
+            },
+            Input::TakenOver { thread } => {
+                if let Some(known) = self.threads.get(&thread.id) {
+                    // Asked again after an answer that got lost.
+                    let same = known.came.as_ref().map(|it| it.id) == thread.came.as_ref().map(|it| it.id);
+                    return if same {
+                        Ok(Decision::default())
+                    } else {
+                        Err(conflict("this thread already exists"))
+                    };
+                }
+                if let Some(project) = thread.project {
+                    self.project(project)?;
+                }
+                Ok(Decision::event(Event::Thread(*thread)))
+            }
+            Input::Arrived { thread, id } => match &self.thread(thread)?.came {
+                Some(came) if came.id == id && !came.open => {
+                    self.change(thread, |it| it.came = Some(Came { open: true, ..came.clone() }))
+                }
+                Some(came) if came.id == id => Ok(Decision::default()),
+                _ => Err(Failure::from(Reason::OtherHandover)),
+            },
+            _ => Ok(Decision::default()),
+        }
+    }
+
     fn change(&self, id: ThreadId, change: impl FnOnce(&mut Thread)) -> Decided {
         let mut thread = self.thread(id)?.clone();
         change(&mut thread);
@@ -350,6 +443,8 @@ impl State {
                     from: None,
                     rewound: None,
                     ahead: false,
+                    gone: None,
+                    came: None,
                     generation: 0,
                     created: context.now,
                     updated: context.now,
@@ -358,7 +453,10 @@ impl State {
             Command::Send { thread, text, attachments, delivery } => {
                 self.send(context, thread, (text, attachments), delivery)
             }
-            Command::GoBack { thread, turn: None } => self.change(thread, |it| it.rewound = None),
+            Command::GoBack { thread, turn: None } => {
+                free(self.thread(thread)?)?;
+                self.change(thread, |it| it.rewound = None)
+            }
             Command::GoBack { .. } | Command::Fork { .. } => Err(invalid("the conversation is missing")),
             Command::Unqueue { thread, turn } => {
                 self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
@@ -459,6 +557,7 @@ impl State {
 
     fn send(&self, context: Context, id: ThreadId, message: Message, delivery: Delivery) -> Decided {
         let thread = self.thread(id)?;
+        free(thread)?;
         if message.0.trim().is_empty() && message.1.is_empty() {
             return Err(invalid("the message is empty"));
         }
@@ -542,6 +641,8 @@ impl State {
             native: None,
             from: point,
             rewound: None,
+            gone: None,
+            came: None,
             generation: 0,
             created: context.now,
             updated: context.now,
@@ -619,6 +720,7 @@ impl State {
             restored: thread.restored && !knows,
             moved: thread.moved && !knows,
             ahead: thread.ahead && !knows,
+            came: thread.came.clone().map(|it| Came { story: it.story.filter(|_| !knows), ..it }),
             ..thread.clone()
         };
         if told != *thread {
@@ -723,7 +825,7 @@ impl State {
                 let (state, error) = outcome(turn, how);
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
-            ProviderEvent::Skills(_) | ProviderEvent::Servers(_) => {}
+            ProviderEvent::Skills(_) | ProviderEvent::Servers(_) | ProviderEvent::Plugins(_) => {}
             ProviderEvent::Background(mut background) => {
                 for task in &mut background {
                     let before = thread.background.iter().find(|it| it.id == task.id);
@@ -780,6 +882,17 @@ impl State {
 }
 
 /// A thread whose session is gone, with all it had started.
+/// Nothing new happens in a thread while it is somewhere else or on its way.
+fn free(thread: &Thread) -> Result<(), Failure> {
+    if thread.gone.is_some() {
+        return Err(Failure::from(Reason::HandedOver));
+    }
+    if thread.came.as_ref().is_some_and(|it| !it.open) {
+        return Err(Failure::from(Reason::OtherHandover));
+    }
+    Ok(())
+}
+
 fn without_session(thread: &Thread) -> Thread {
     Thread { generation: thread.generation + 1, background: Vec::new(), ..thread.clone() }
 }

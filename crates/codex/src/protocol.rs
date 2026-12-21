@@ -51,7 +51,7 @@ pub fn skills(result: &Value) -> Vec<Skill> {
         let name = it["name"].as_str()?;
         let detail = it["interface"]["shortDescription"].as_str().or(it["description"].as_str());
         let detail = detail.unwrap_or_default().to_owned();
-        Some(Skill { name: name.into(), detail, text: format!("${name}") })
+        Some(Skill { name: name.into(), detail, text: format!("${name}"), switched_off: false })
     });
     skills.collect()
 }
@@ -82,7 +82,7 @@ pub fn servers(result: &Value) -> Vec<Server> {
             it["tools"].as_object().into_iter().flat_map(|it| it.keys().cloned()).collect();
         tools.sort_unstable();
         let problem = it["toolsError"].as_str().map(str::to_owned);
-        Some(Server { name, state, tools, problem })
+        Some(Server { name, state, tools, problem, switched_off: false })
     });
     servers.collect()
 }
@@ -122,6 +122,20 @@ pub fn thread(spec: &SessionSpec) -> String {
     });
     if let Some(model) = &spec.model {
         params["model"] = model.as_str().into();
+    }
+    // The same as `-c mcp_servers.NAME.enabled=false` and so on, for this thread alone.
+    let mut config: serde_json::Map<String, Value> =
+        // Codex cannot leave out one skill: Crucible offers that only for Claude Code.
+        spec.off
+            .iter()
+            .filter(|it| crucible_agent::server_off(it))
+            .map(|it| (format!("mcp_servers.{it}.enabled"), false.into()))
+            .collect();
+    if let Some(crucible) = &spec.crucible {
+        config.insert(format!("mcp_servers.{}", crucible_agent::Crucible::NAME), crucible.server());
+    }
+    if !config.is_empty() {
+        params["config"] = config.into();
     }
     match (&spec.native, &spec.from) {
         (None, Some(from)) => {
@@ -174,6 +188,39 @@ mod tests {
     use crucible_proto::Blob;
 
     use super::*;
+
+    #[test]
+    fn servers_switched_off_are_left_out_of_the_thread() {
+        let spec = SessionSpec {
+            thread: "t".into(),
+            workdir: "/work".into(),
+            native: None,
+            from: None,
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+            off: vec!["docs".into()],
+            crucible: None,
+        };
+        let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
+        assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));
+        let plain: Value =
+            serde_json::from_str(&thread(&SessionSpec { off: Vec::new(), ..spec.clone() })).unwrap();
+        assert!(plain["params"].get("config").is_none());
+        let crucible = crucible_agent::Crucible {
+            program: "/bin/crucible".into(),
+            data: "/data".into(),
+            token: "t".into(),
+        };
+        let own: Value =
+            serde_json::from_str(&thread(&SessionSpec { off: Vec::new(), crucible: Some(crucible), ..spec }))
+                .unwrap();
+        let server = &own["params"]["config"]["mcp_servers.crucible"];
+        assert_eq!(
+            (server["command"].as_str(), server["env"]["CRUCIBLE_TOKEN"].as_str()),
+            (Some("/bin/crucible"), Some("t"))
+        );
+    }
 
     #[test]
     fn images_go_by_their_path() {

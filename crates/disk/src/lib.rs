@@ -99,6 +99,11 @@ pub fn free(folder: &Path) -> Option<u64> {
     fs4::available_space(folder).ok()
 }
 
+/// How many bytes the drive that `folder` is on holds.
+pub fn total(folder: &Path) -> Option<u64> {
+    fs4::total_space(folder).ok()
+}
+
 /// Why a build folder stays, as far as a user can do something about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {

@@ -50,6 +50,7 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: App::open_file,
     send: App::send_comments,
     thread: true,
+    file_history: None,
 };
 
 /// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above
@@ -72,9 +73,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
     // A contrast theme of Windows brings its own colours, and every app is to draw with them.
     let asked = app.contrast.or(cx.system_contrast());
+    let ligatures = app.settings.ligatures.then(|| app.typeface(crate::typefaces::Slot::Code));
     let theme = match &asked {
-        Some(asks) => Theme::forced(asks, app.settings.ligatures),
-        None => build(&app.colors(dark), dark, glass, app.settings.ligatures),
+        Some(asks) => Theme::forced(asks, ligatures),
+        None => build(&app.colors(dark), dark, glass, ligatures),
     };
     let look = Look {
         theme: Rc::new(theme),
@@ -93,7 +95,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let room = cx.window_size().0 - sidebar::width(app) - 1.0;
     let column = info::fits(app, room);
     let width = width(app, room, column);
-    let body = main(app, &look, width, &mut layer);
+    let body = main(app, &look, width, cx.window_size().1, &mut layer);
 
     let chat = col()
         .key("chat")
@@ -127,6 +129,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
+    crate::handing::dialog(app, &look, &mut layer);
+    crate::screen::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
@@ -247,7 +251,8 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
-fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+/// `high` is how high the window is.
+fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
     if start::shown(app) {
         return start::page(app, look);
     }
@@ -272,13 +277,29 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
     }
-    if let Some(page) = crate::pulls::page(app, look, layer) {
+    if let Some(page) = crate::inbox::page(app, look) {
+        return page;
+    }
+    if let Some(page) = crate::pulls::page(app, look, high < project::LOW, layer) {
+        return page;
+    }
+    if let Some(page) = crate::issues::page(app, look, high < project::LOW) {
+        return page;
+    }
+    if let Some(page) = crate::releases::page(app, look) {
+        return page;
+    }
+    if let Some(page) = crate::stand::page(app, look, width, layer) {
         return page;
     }
     if let Some(page) = crate::history::page(app, look, layer) {
         return page;
     }
-    project::page(app, look, dock)
+    #[cfg(debug_assertions)]
+    if let Some(page) = crate::gallery::page(app, look) {
+        return page;
+    }
+    project::page(app, look, dock, high < project::LOW, layer)
 }
 
 /// Asked once for each project before the first agent starts in it.

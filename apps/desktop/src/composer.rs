@@ -45,10 +45,18 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
                 || app.slash_key(key, texts, tx)
                 || app.mention_key(key, tx)
                 || app.choose_by_key(key)
+                || app.recall_key(key)
         });
-    let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
-        .key("send")
-        .on_press(|app: &mut App| app.send());
+    let asleep = app.elsewhere().and_then(App::wakeable).is_some();
+    let says = if asleep {
+        texts.wake_and_send
+    } else if working {
+        texts.queue
+    } else {
+        texts.send
+    };
+    let send =
+        round(&icons::ARROW_UP, says, app.can_send(), look).key("send").on_press(|app: &mut App| app.send());
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());
@@ -88,6 +96,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .border(1.0, if app.dropping { theme.accent } else { theme.line })
         .children(used_up::bar(app, look))
         .children(rewind::bar(app, look))
+        .children(crate::handing::bar(app, look))
         .children(asks)
         .children(slash::list(app, look))
         .children(mention::list(app, look))

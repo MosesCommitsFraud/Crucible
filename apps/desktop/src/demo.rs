@@ -442,6 +442,14 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("palette-pulls", |app| {
+        overview(app);
+        pulls(app, None);
+        app.toggle_palette(&mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.tab = crate::palette::Tab::Pulls;
+        }
+    }),
     ("finding", |app| {
         conversation(app, TurnState::Finished);
         app.chat.find(&mut Tx::default());
@@ -504,6 +512,7 @@ pub const SCENES: &[Scene] = &[
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![
             skill("release-notes", "Writes the notes of a release from its commits\nand more"),
@@ -547,6 +556,21 @@ pub const SCENES: &[Scene] = &[
             [EditorKind::Zed, EditorKind::Code].map(|kind| Editor { kind, path: "editor".into() }).into();
         app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
         app.pull = app.open.map(|it| (it, pull()));
+    }),
+    ("info-tasks", |app| {
+        conversation(app, TurnState::Running);
+        let open = app.open.expect("a thread is open");
+        let project = app.state.threads[&open].project;
+        let mut others: Vec<_> =
+            app.state.threads.values().filter(|it| it.id != open && it.project == project).collect();
+        others.sort_by(|a, b| a.title.cmp(&b.title));
+        let others: Vec<_> = others.iter().take(3).map(|it| it.id).collect();
+        // One gave this thread its task, the other two got theirs from it.
+        app.tasks.insert(open, others[0]);
+        for child in &others[1..] {
+            app.tasks.insert(*child, open);
+        }
+        app.advised = Some([open].into());
     }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);
@@ -701,6 +725,16 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("terminal-ended", |app| terminal(app, true)),
+    ("gallery", |app| {
+        overview(app);
+        app.gallery = true;
+    }),
+    ("fonts", |app| {
+        overview(app);
+        app.show_page(crate::settings::Page::Appearance);
+        app.settings.code_font = crate::typefaces::Typeface(Some("Consolas"));
+        app.typefaces.interface.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+    }),
     ("settings", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
@@ -759,24 +793,34 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
         let account = app.accounts[0].id.clone();
+        app.hear(News::AccountTasks([(account.clone(), 2)].into()));
         let server = |name: &str, state, tools: &[&str], problem: Option<&str>| Server {
             name: name.into(),
             state,
             tools: tools.iter().map(|it| (*it).into()).collect(),
             problem: problem.map(Into::into),
+            switched_off: false,
         };
         let servers = vec![
             server("docs", ServerState::Ready, &["search", "read_page"], None),
             server("linear", ServerState::SignIn, &[], None),
             server("postgres", ServerState::Failed, &[], Some("spawn npx ENOENT")),
+            Server { switched_off: true, ..server("browser", ServerState::Off, &[], None) },
         ];
         let skill = |name: &str, detail: &str| Skill {
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
-        app.hear(News::Skills((account, None), skills, servers));
+        let plugin = |name: &str, off| crucible_proto::Plugin {
+            name: name.into(),
+            id: format!("{name}@claude-plugins"),
+            switched_off: off,
+        };
+        let plugins = vec![plugin("commit-helper", false), plugin("frontend-design", true)];
+        app.hear(News::Skills((account, None), skills, servers, plugins));
     }),
     ("same-login", |app| {
         overview(app);
@@ -811,6 +855,8 @@ pub const SCENES: &[Scene] = &[
             name: "Arbeit".into(),
             fresh: false,
             terminal,
+            server: None,
+            claude: false,
             pane: Some((terminal, pane)),
         });
     }),
@@ -829,6 +875,9 @@ pub const SCENES: &[Scene] = &[
             active_turns: 1,
             open_requests: 0,
             terminals: 2,
+            agents_paused: false,
+            tasks_at_once: 6,
+            held: 0,
         };
         let tools = vec![
             Installed { id: "git".into(), version: Some("2.52.0".into()) },
@@ -853,8 +902,59 @@ pub const SCENES: &[Scene] = &[
             active_turns: 1,
             open_requests: 0,
             terminals: 2,
+            agents_paused: false,
+            tasks_at_once: 6,
+            held: 0,
         };
         app.hear(News::Machine(Ok((status, Vec::new()))));
+        let model = |name: &str, size: &str, loaded: Option<&str>| LocalModel {
+            name: name.into(),
+            size: size.into(),
+            loaded: loaded.map(Into::into),
+        };
+        let local = Local {
+            gpus: vec![Gpu {
+                name: "NVIDIA GeForce RTX 4090".into(),
+                used: 7_400,
+                total: 24_564,
+                busy: Some(12),
+            }],
+            consumers: vec![GpuConsumer { pid: 4242, name: "ollama.exe".into(), used: Some(6_100) }],
+            ollama: Some(Ollama {
+                version: Some("0.13.0".into()),
+                models: Ok(vec![
+                    model("qwen2.5-coder:7b", "4.7 GB", Some("100% GPU")),
+                    model("llama3.2:latest", "2.0 GB", None),
+                ]),
+            }),
+            llama_server: Some("b7120".into()),
+            pulling: Some(Box::new(crucible_proto::Pulling {
+                model: "phi4:14b".into(),
+                status: "pulling 6a0746a1ec1a".into(),
+                completed: 3_900_000_000,
+                total: 9_100_000_000,
+            })),
+            llama_running: Some(Box::new(crucible_proto::LlamaRunning {
+                start: crucible_proto::LlamaStart {
+                    model: "D:\\models\\qwen2.5-coder-14b-q4_k_m.gguf".into(),
+                    context: 16384,
+                    gpu_layers: 999,
+                    port: 8080,
+                    free_gpu: true,
+                    idle_minutes: Some(30),
+                },
+                pid: Some(5120),
+                ended: None,
+                log: vec![
+                    "load_tensors: offloaded 49/49 layers to GPU".into(),
+                    "llama_context: n_ctx = 16384".into(),
+                    "main: server is listening on http://127.0.0.1:8080".into(),
+                ],
+            })),
+        };
+        app.hear(News::Local(Ok(local)));
+        app.hear(News::ToolGroups(vec!["models".into()]));
+        app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("pwsh", "PowerShell 7", false),
@@ -863,7 +963,108 @@ pub const SCENES: &[Scene] = &[
         ];
         app.shell = Some("pwsh".into());
         machines(app);
+        app.hear(News::Load(Ok(crucible_proto::Load {
+            system: "Windows 11 Pro".into(),
+            cpu: 12,
+            memory_used: 9_800_000_000,
+            memory_total: 64_000_000_000,
+            disk_free: 410_000_000_000,
+            disk_total: 1_000_000_000_000,
+            up: 3 * 86_400 + 4_000,
+            wake: vec!["a8:a1:59:12:34:56".into()],
+        })));
         app.page = Some(Page::Environments);
+    }),
+    ("vms", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+    }),
+    ("vm-screen", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+        // A desktop in two colours with a window in it.
+        let (width, height) = (640u32, 400u32);
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let window = (120..520).contains(&x) && (80..320).contains(&y);
+                let bar = window && y < 104;
+                let pixel = if bar {
+                    [60, 64, 72, 255]
+                } else if window {
+                    [236, 238, 241, 255]
+                } else {
+                    [(30 + y / 8) as u8, (70 + x / 16) as u8, 120, 255]
+                };
+                rgba.extend_from_slice(&pixel);
+            }
+        }
+        let pixels = rune::Pixels::from_rgba(width, height, rgba);
+        app.screen =
+            Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
+    }),
+    ("vm-revert", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+        let revert = crucible_proto::VmAct::Revert { snapshot: "clean".into() };
+        app.vms.asking = Some((Some("anna@server".into()), "builder".into(), revert));
+    }),
+    ("machine-power", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        app.others.powering = Some(("anna@server".into(), false));
+    }),
+    ("hand-over", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+    }),
+    ("hand-over-check", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+        if let Some(handing) = &mut app.handing {
+            handing.step = crate::handing::Step::Packing;
+        }
+        let files = ["src/load.rs", "src/main.rs", "tests/load.rs"].map(String::from).to_vec();
+        let parcel = crucible_proto::Parcel {
+            handover: crucible_proto::HandoverId::new(),
+            thread,
+            title: app.state.threads[&thread].title.clone(),
+            remote: None,
+            branch: Some("crucible/nightly-load".into()),
+            from: Some("main".into()),
+            base: String::new(),
+            head: String::new(),
+            bundle: crucible_proto::Blob(Vec::new()),
+            patch: crucible_proto::Blob(Vec::new()),
+            commits: 2,
+            files,
+            sum: String::new(),
+            story:
+                "User: Measure the load at night and write it to a file.\n\nAgent: The daemon now measures \
+                every five minutes and keeps a week of it in load.csv. The tests pass."
+                    .into(),
+            model: None,
+            effort: None,
+        };
+        app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel)))));
+    }),
+    ("handed-away", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        if let Some(it) = app.state.threads.get_mut(&thread) {
+            it.gone = Some(crucible_proto::Gone {
+                id: crucible_proto::HandoverId::new(),
+                to: Some("anna@server".into()),
+            });
+        }
+        app.open(thread);
     }),
     ("elsewhere", |app| {
         machines(app);
@@ -1024,6 +1225,47 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, None);
     }),
+    ("sync", |app| {
+        overview(app);
+        let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+        app.new_thread(Some(project));
+        app.look_at_sync();
+        let tracking =
+            Tracking { branch: "main".into(), upstream: Some("origin/main".into()), ahead: 2, behind: 3 };
+        app.tracking_known(project, Ok(Some(tracking)), false);
+    }),
+    ("inbox", |app| {
+        overview(app);
+        inbox(app);
+    }),
+    ("issues", |app| {
+        overview(app);
+        issues(app, false);
+    }),
+    ("issue", |app| {
+        overview(app);
+        issues(app, true);
+    }),
+    ("releases", |app| {
+        overview(app);
+        releases(app, 0);
+    }),
+    ("release", |app| {
+        overview(app);
+        releases(app, 1);
+    }),
+    ("release-form", |app| {
+        overview(app);
+        releases(app, 2);
+    }),
+    ("names", |app| {
+        overview(app);
+        stand(app, false);
+    }),
+    ("stand-files", |app| {
+        overview(app);
+        stand(app, true);
+    }),
     ("pulls-detail", |app| {
         overview(app);
         pulls(app, Some(42));
@@ -1048,8 +1290,54 @@ pub const SCENES: &[Scene] = &[
         let id = HISTORY[0].0.to_owned();
         app.view_commit(id.clone());
         if let Some(project) = app.project() {
-            app.commit_diff_known(project, &id, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
+            app.commit_diff_known(
+                project,
+                &id,
+                None,
+                Ok(Changes { patch: CHANGES.into(), ..Changes::default() }),
+            );
         }
+    }),
+    ("history-undo", |app| {
+        overview(app);
+        history(app);
+        app.history.undoing.open();
+    }),
+    ("history-file", |app| {
+        overview(app);
+        history(app);
+        app.history.file = Some("tests/log.rs".into());
+    }),
+    ("history-blame", |app| {
+        overview(app);
+        history(app);
+        app.history.file = Some("src/log.rs".into());
+        app.history.blaming = true;
+        let project = app.history_project().expect("it is there");
+        let chunk = |commit: usize, first, lines: &[&str]| crucible_proto::Blamed {
+            commit: HISTORY[commit].0.into(),
+            title: HISTORY[commit].1.into(),
+            author: HISTORY[commit].2.into(),
+            at: NOW - HISTORY[commit].3 * MINUTE,
+            first,
+            lines: lines.iter().map(|it| (*it).to_owned()).collect(),
+        };
+        let chunks = vec![
+            chunk(4, 1, &["use std::io::Write;", "", "pub struct Logger {", "    out: Vec<u8>,", "}"]),
+            chunk(
+                0,
+                6,
+                &[
+                    "",
+                    "impl Drop for Logger {",
+                    "    fn drop(&mut self) {",
+                    "        let _ = std::io::stderr().write_all(&self.out);",
+                    "    }",
+                    "}",
+                ],
+            ),
+        ];
+        app.blame_known(project, "src/log.rs", Ok((chunks, false)));
     }),
     ("pull-files", |app| {
         overview(app);
@@ -1120,6 +1408,49 @@ pub const SCENES: &[Scene] = &[
     }),
 ];
 
+/// A thread of this computer in a project, at rest.
+fn resting(app: &App) -> Option<ThreadId> {
+    let here =
+        |it: &&crucible_proto::Thread| app.others.homes.of(crate::others::Thing::Thread(it.id)).is_none();
+    let threads = app.state.threads.values().filter(here);
+    let resting = threads.filter(|it| it.project.is_some() && app.state.active_turn(it.id).is_none());
+    resting.min_by_key(|it| it.title.clone()).map(|it| it.id)
+}
+
+/// Three machines on the server: one that runs with two snapshots, one that is off, one paused.
+fn vms(app: &mut App) {
+    use crucible_proto::{Vm, VmState, Vms};
+    let gb = 1024 * 1024 * 1024;
+    let listed = vec![
+        Vm {
+            name: "builder".into(),
+            state: VmState::Running,
+            cpus: 8,
+            memory: 16 * gb,
+            snapshots: vec!["clean".into(), "crucible-1".into()],
+            addresses: vec!["192.168.122.5".into()],
+        },
+        Vm {
+            name: "windows-11".into(),
+            state: VmState::Off,
+            cpus: 4,
+            memory: 8 * gb,
+            snapshots: Vec::new(),
+            addresses: Vec::new(),
+        },
+        Vm {
+            name: "database".into(),
+            state: VmState::Paused,
+            cpus: 2,
+            memory: 4 * gb,
+            snapshots: Vec::new(),
+            addresses: Vec::new(),
+        },
+    ];
+    app.hear(News::Vms(Some("anna@server".into()), Ok(Vms { libvirt: Some(Ok(listed)) }), false));
+    app.hear(News::Vms(None, Ok(Vms { libvirt: None }), false));
+}
+
 /// Two other computers: a server with a project of its own, and one that sleeps.
 fn machines(app: &mut App) {
     if app.state.projects.is_empty() {
@@ -1139,7 +1470,24 @@ fn machines(app: &mut App) {
     let server: Arc<str> = "anna@server".into();
     app.hear(News::Other(server.clone(), Box::new(Update::Met { version: "0.4.0".into(), built: None })));
     app.hear(News::Other(server.clone(), Box::new(Update::Snapshot { seq: 1, overview })));
-    app.hear(News::OtherAccounts(server, accounts));
+    app.hear(News::OtherAccounts(server.clone(), accounts));
+    let load = crucible_proto::Load {
+        system: "Linux (Debian 13)".into(),
+        cpu: 64,
+        memory_used: 21_000_000_000,
+        memory_total: 32_000_000_000,
+        disk_free: 120_000_000_000,
+        disk_total: 500_000_000_000,
+        up: 41 * 86_400,
+        wake: vec!["a8:a1:59:12:34:56".into()],
+    };
+    app.hear(News::OtherLoad(server, Ok(load.clone())));
+    // The laptop said once how it is woken, before it went to sleep.
+    let wake = vec!["3c:7c:3f:ab:cd:ef".into()];
+    app.hear(News::OtherLoad(
+        "laptop".into(),
+        Ok(crucible_proto::Load { system: "Windows 11".into(), wake, ..load }),
+    ));
     let reason = "ssh: connect to host laptop port 22: Connection timed out".into();
     app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
 }
@@ -1423,17 +1771,198 @@ fn history(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
     app.list_on_page(Listed::History);
+    // The newest merges a branch that began before the second.
+    const PARENTS: [&[usize]; 5] = [&[1, 2], &[3], &[3], &[4], &[]];
     let commits = HISTORY
         .iter()
-        .map(|(id, title, author, minutes, refs)| Logged {
+        .zip(PARENTS)
+        .map(|((id, title, author, minutes, refs), parents)| Logged {
             id: (*id).into(),
             title: (*title).into(),
             author: (*author).into(),
             at: NOW - minutes * MINUTE,
             refs: refs.iter().map(|it| (*it).to_owned()).collect(),
+            parents: parents.iter().map(|it| HISTORY[*it].0.to_owned()).collect(),
         })
         .collect();
-    app.history_known(project, Ok(commits));
+    app.history_known(project, None, Ok(commits));
+    let steps = [("commit: Logger beim Beenden leeren", 1, 25), ("pull: Fast-forward", 3, 180)];
+    let steps = steps
+        .iter()
+        .map(|(what, before, minutes)| crucible_proto::Step {
+            before: HISTORY[*before].0.into(),
+            what: (*what).into(),
+            at: NOW - minutes * MINUTE,
+        })
+        .collect();
+    app.steps_known(project, Ok(steps));
+}
+
+fn inbox(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").map(|it| it.id);
+    app.inbox.shown = true;
+    let notice = |id: &str, why, kind, title: &str, repository: &str, number, minutes: Time, unread| {
+        crucible_proto::Notice {
+            id: id.into(),
+            unread,
+            why,
+            kind,
+            title: title.into(),
+            repository: repository.into(),
+            project: project.filter(|_| repository.ends_with("/crucible")),
+            number,
+            updated: Some(NOW - minutes * MINUTE),
+            url: String::new(),
+        }
+    };
+    let all = vec![
+        notice(
+            "1",
+            crucible_proto::NoticeWhy::ReviewRequested,
+            crucible_proto::NoticeKind::PullRequest,
+            "Keep the sidebar width per window",
+            "anna/crucible",
+            Some(58),
+            6,
+            true,
+        ),
+        notice(
+            "2",
+            crucible_proto::NoticeWhy::Mention,
+            crucible_proto::NoticeKind::Issue,
+            "The sidebar cannot be moved on Linux",
+            "anna/crucible",
+            Some(52),
+            40,
+            true,
+        ),
+        notice(
+            "3",
+            crucible_proto::NoticeWhy::Checks,
+            crucible_proto::NoticeKind::Other,
+            "CI failed for fix/logger-flush",
+            "anna/crucible",
+            None,
+            95,
+            false,
+        ),
+        notice(
+            "4",
+            crucible_proto::NoticeWhy::Watching,
+            crucible_proto::NoticeKind::Release,
+            "v2.4.0",
+            "jonas/website",
+            None,
+            60 * 26,
+            false,
+        ),
+    ];
+    app.inbox_known(false, false, Ok(all));
+}
+
+fn issues(app: &mut App, open: bool) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Issues;
+    app.look_at_issues();
+    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
+    let issue = |number, title: &str, labels: &[&str], comments, at| Issue {
+        number,
+        title: title.into(),
+        labels: labels.iter().map(|it| (*it).to_owned()).collect(),
+        comments,
+        updated: at,
+        author: "anna".into(),
+        url: format!("https://github.com/anna/crucible/issues/{number}"),
+        pinned: number == 41,
+        ..Issue::default()
+    };
+    let all = vec![
+        issue(52, "The sidebar cannot be moved on Linux", &["bug"], 3, hours(1)),
+        issue(49, "Show the files of any tag", &["enhancement"], 0, hours(20)),
+        issue(41, "Keep what was typed when the window closes", &[], 5, hours(70)),
+    ];
+    app.issues_known(project, false, "", Ok(all));
+    if !open {
+        return;
+    }
+    app.view_issue(52);
+    let remark = |author: &str, body: &str, minutes| Remark {
+        author: author.into(),
+        at: NOW - minutes * MINUTE,
+        body: body.into(),
+        review: None,
+        on: None,
+    };
+    let detail = IssueDetail {
+        body: "Dragging the edge of the sidebar does nothing on **Wayland**.\n\n1. Open a project\n2. Drag the edge".into(),
+        remarks: vec![remark("jonas", "Same here on GNOME 47.", 90), remark("anna", "It works on X11.", 50)],
+        kind: Some("Bug".into()),
+        parts: vec![
+            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into() },
+            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into() },
+        ],
+        ..IssueDetail::default()
+    };
+    app.issue_detail_known(project, 52, Ok(detail));
+}
+
+/// The list, with `step` 1 one release, and with 2 the form for it.
+fn releases(app: &mut App, step: u8) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Releases;
+    app.look_at_releases();
+    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
+    let release =
+        |tag: &str, name: &str, at| Release { tag: tag.into(), name: name.into(), at, ..Release::default() };
+    let all = vec![
+        Release { draft: true, ..release("v0.5.0", "Sidebar and history", hours(2)) },
+        Release { latest: true, ..release("v0.4.0", "Files of any stand", hours(30)) },
+        Release { prerelease: true, ..release("v0.4.0-rc.1", "", hours(80)) },
+        release("v0.3.2", "Fixes for Windows", hours(400)),
+    ];
+    app.releases_known(project, Ok(all));
+    if step == 0 {
+        return;
+    }
+    app.view_release("v0.4.0".into());
+    let body = "## What changed\n\n- Browse the files of any branch or tag\n- Show Markdown as it reads\n\n**Full changes**: v0.3.2...v0.4.0";
+    let detail = ReleaseDetail { body: body.into(), author: "anna".into(), ..ReleaseDetail::default() };
+    app.release_detail_known(project, "v0.4.0".into(), Ok(detail));
+    if step == 2 {
+        app.write_release();
+    }
+}
+
+fn stand(app: &mut App, open: bool) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Names;
+    app.look_at_names();
+    let named = |name: &str, kind| crucible_proto::Named { name: name.into(), kind };
+    let names = vec![
+        named("main", NameKind::Branch),
+        named("fix/logger-flush", NameKind::Branch),
+        named("ui/sidebar", NameKind::Branch),
+        named("origin/main", NameKind::Remote),
+        named("v0.4.0", NameKind::Tag),
+        named("v0.3.2", NameKind::Tag),
+    ];
+    app.names_known(project, Ok(names));
+    if !open {
+        return;
+    }
+    app.view_stand("v0.4.0".into());
+    let paths = ["README.md", "Cargo.toml", "src/main.rs", "src/log/writer.rs", "docs/start.md"];
+    let files = Files { paths: paths.map(str::to_owned).to_vec(), cut: false };
+    let commit = format!("{:08x}{}", 0x7c41_e9a2_u64, "0".repeat(32));
+    app.stand_known(project, "v0.4.0", Ok((Some(commit.clone()), files)));
+    app.open_stand_file("README.md", None, &mut Tx::default());
+    let text = "# Crucible\n\nA place to work with **agents** on your projects.\n\n## Start\n\n- Add a project\n- Write what should happen\n- Look at the changes\n";
+    let content = Content::Text { text: text.into(), version: commit.clone() };
+    app.stand_file_known(project, &commit, "README.md", Ok((Some(content), None)));
+    app.stand.files.rendered = true;
 }
 
 fn pulls(app: &mut App, open: Option<u64>) {
@@ -1779,6 +2308,8 @@ fn overview(app: &mut App) {
         from: None,
         rewound: None,
         ahead: false,
+        gone: None,
+        came: None,
         native: None,
         generation: 1,
         created: 0,

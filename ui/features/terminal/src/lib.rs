@@ -15,7 +15,7 @@ use crucible_proto::TerminalData;
 use crucible_term::{Held, Key, Part, Row, Screen};
 
 use rune::TextEdit;
-pub use view::{Access, SCREEN, terminal};
+pub use view::{Access, SCREEN, still, terminal};
 
 type Send = Box<dyn Fn(TerminalData)>;
 
@@ -93,6 +93,13 @@ impl Pane {
                 wake();
             }
         }
+    }
+
+    /// A screen of this size that shows `output`, without a program behind it.
+    pub fn shown(columns: u16, rows: u16, output: &str) -> Self {
+        let pane = Self::default();
+        pane.shared.take(TerminalData::Start { columns, rows, output: output.into() });
+        pane
     }
 
     /// From now on, this reaches the daemon.

@@ -1,11 +1,11 @@
-//! The fonts the window writes in: those that come with Crucible, or any installed one. The choice shows each
-//! font in itself.
+//! The fonts the window writes in: those that come with Crucible, or any installed one.
 
-use crucible_kit::Look;
-use crucible_theme::{font, fonts, size};
-use rune::text::installed_families;
-use rune::{Cursor, El, Family, Tx, icon, row, text};
-use rune_kit::{Combobox, ComboboxOption};
+use crucible_diff::Review;
+use crucible_terminal::Pane;
+use crucible_theme::fonts;
+use rune::text::{FontSmoothing, installed_families};
+use rune::{TextEdit, Tx};
+use rune_kit::ComboboxState;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::app::App;
@@ -28,53 +28,80 @@ impl<'de> Deserialize<'de> for Typeface {
     }
 }
 
-fn lasting(name: &str) -> &'static str {
+pub fn lasting(name: &str) -> &'static str {
     match installed_families().iter().find(|it| it.name() == name) {
         Some(found) => found.name(),
         None => Box::leak(name.to_owned().into_boxed_str()),
     }
 }
 
-/// For text in the interface, or for code.
+/// What a font is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Interface,
+    Prompt,
     Code,
+    Terminal,
 }
 
 impl Slot {
-    fn bundled(self) -> &'static str {
+    pub const ALL: [Self; 4] = [Self::Interface, Self::Prompt, Self::Code, Self::Terminal];
+
+    /// The least and the most points it can have.
+    pub fn sizes(self) -> (u16, u16) {
         match self {
-            Self::Interface => fonts::FAMILIES.0,
-            Self::Code => fonts::FAMILIES.1,
+            Self::Interface | Self::Prompt => (12, 20),
+            Self::Code => (10, 18),
+            Self::Terminal => (8, 20),
         }
+    }
+
+    /// Code needs letters of one width. The rest may be written in any font.
+    pub fn is_code(self) -> bool {
+        matches!(self, Self::Code | Self::Terminal)
     }
 }
 
-/// What stands in the list for the one that comes with Crucible.
-const BUNDLED: &str = "";
-
 impl App {
+    /// The name of the font for something, whether it was chosen or not.
     pub fn typeface(&self, slot: Slot) -> &'static str {
-        let chosen = match slot {
-            Slot::Interface => self.settings.font,
-            Slot::Code => self.settings.code_font,
-        };
-        chosen.0.unwrap_or(slot.bundled())
+        self.settings.typeface(slot).0.unwrap_or(self.usual_typeface(slot))
+    }
+
+    /// What it is written in without a choice.
+    pub fn usual_typeface(&self, slot: Slot) -> &'static str {
+        match slot {
+            Slot::Interface => fonts::FAMILIES.0,
+            Slot::Prompt => self.typeface(Slot::Interface),
+            Slot::Code | Slot::Terminal => fonts::FAMILIES.1,
+        }
+    }
+
+    pub fn choose_typeface(&mut self, slot: Slot, chosen: Typeface, tx: &mut Tx) {
+        *self.settings.typeface_mut(slot) = chosen;
+        self.apply_typefaces(tx);
     }
 
     /// The window writes in the chosen fonts from now on.
     pub fn apply_typefaces(&self, tx: &mut Tx) {
         tx.set_font_families(quoted(self.typeface(Slot::Interface)), quoted(self.typeface(Slot::Code)));
+        if cfg!(target_os = "macos") {
+            tx.set_font_smoothing(if self.settings.thin_letters {
+                FontSmoothing::Off
+            } else {
+                FontSmoothing::On
+            });
+        }
     }
 
-    fn choose_typeface(&mut self, slot: Slot, name: &str, tx: &mut Tx) {
-        let chosen = Typeface((name != BUNDLED).then(|| lasting(name)));
-        match slot {
-            Slot::Interface => self.settings.font = chosen,
-            Slot::Code => self.settings.code_font = chosen,
+    /// Long lines of code go on in the next one from now on, or no longer.
+    pub fn wrap_lines(&mut self, wrap: bool) {
+        self.settings.wrap = wrap;
+        for it in
+            [&mut self.review, &mut self.history.files, &mut self.pulls.files, &mut self.typefaces.changes]
+        {
+            it.set_wrap(wrap);
         }
-        self.apply_typefaces(tx);
     }
 }
 
@@ -83,70 +110,57 @@ fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The font as a button that opens the list, written in itself.
-pub fn choice(app: &App, slot: Slot, look: &Look, layer: &mut Vec<El>) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let style = move |name: &'static str| match slot {
-        Slot::Interface => font::UI.family(Family::Named(name)),
-        Slot::Code => font::CODE.family(Family::Named(name)).lh(20.0),
-    };
-    let now = app.typeface(slot);
-    let bundled = slot.bundled();
-    let mut options = vec![ComboboxOption::new(BUNDLED, format!("{bundled} ({})", texts.font_bundled))];
-    // Code needs letters of one width. The interface may be written in any font.
-    let fits = |it: &&rune::text::InstalledFamily| slot == Slot::Interface || it.monospace();
-    let installed = installed_families().iter().filter(fits).filter(|it| it.name() != bundled);
-    options.extend(installed.map(|it| ComboboxOption::new(it.name(), it.name())));
-    let shown = if now == bundled { options[0].label.clone() } else { now.to_owned() };
-    let trigger = row()
-        .h(size::AROUND)
-        .min_w(160.0)
-        .max_w(260.0)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .fill(theme.raised)
-        .hover_fill(theme.line)
-        .cursor(Cursor::Pointer)
-        .child(text(shown).key("name").font(style(now)).color(theme.text).truncate().shrink())
-        .child(rune::spacer())
-        .child(icon(&crucible_theme::icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
-    let (key, state): (&str, fn(&mut App) -> &mut rune_kit::ComboboxState) = match slot {
-        Slot::Interface => ("font", |app| &mut app.typefaces.interface),
-        Slot::Code => ("code-font", |app| &mut app.typefaces.code),
-    };
-    let current = if now == bundled { BUNDLED } else { now };
-    let label = match slot {
-        Slot::Interface => texts.font_interface,
-        Slot::Code => texts.font_code,
-    };
-    let held = match slot {
-        Slot::Interface => &app.typefaces.interface,
-        Slot::Code => &app.typefaces.code,
-    };
-    let ink = theme.text;
-    Combobox::new(key, held, &options, state)
-        .label(label)
-        .current(Some(current))
-        .search_placeholder(texts.search)
-        .empty_message(texts.nothing_found)
-        .width(300.0)
-        .trigger(trigger)
-        .render_option(move |option, _| {
-            let ink = ink;
-            let name = if option.id == BUNDLED { bundled } else { lasting(&option.id) };
-            text(option.label.clone()).font(style(name)).color(ink).truncate()
-        })
-        .on_choose(move |app: &mut App, id, tx| app.choose_typeface(slot, id, tx))
-        .build(&theme.kit, layer)
+/// The open list of fonts, and something written in each.
+pub struct Choosing {
+    pub open: [ComboboxState; 4],
+    pub prompt: TextEdit,
+    pub changes: Review,
+    pub terminal: Pane,
 }
 
-/// The open lists.
-#[derive(Default)]
-pub struct Choosing {
-    pub interface: rune_kit::ComboboxState,
-    pub code: rune_kit::ComboboxState,
+impl Default for Choosing {
+    fn default() -> Self {
+        let (columns, rows, output) = transcript();
+        Self {
+            open: Default::default(),
+            prompt: TextEdit::new(PROMPT),
+            changes: Review::of(PATCH),
+            terminal: Pane::shown(columns, rows, &output),
+        }
+    }
+}
+
+const PROMPT: &str =
+    "Fix the flaky test in tests/queue.test.ts and align the header with src/header.tsx before shipping.";
+
+const PATCH: &str = "diff --git a/src/formatUser.ts b/src/formatUser.ts
+--- a/src/formatUser.ts
++++ b/src/formatUser.ts
+@@ -1,3 +1,3 @@
+ export function formatUser(user: User) {
+-  return user.name.toUpperCase();
++  return `${user.name} <${user.email}>`; // 0O 1lI
+ }
+";
+
+/// What a terminal shows that has something of everything: how wide and high it is, and what a program wrote.
+fn transcript() -> (u16, u16, String) {
+    let prompt = "\x1b[1;32m→\x1b[0m \x1b[1;36mcrucible\x1b[0m \x1b[1;34mgit:(\x1b[1;31mmain\x1b[1;34m)\x1b[0m \x1b[1;33m✗\x1b[0m ";
+    let lines = [
+        &format!("{prompt}npm run dev"),
+        "",
+        "  \x1b[1;32mVITE\x1b[0m \x1b[32mv7.1.1\x1b[0m  \x1b[2mready in\x1b[0m \x1b[1m1.24s\x1b[0m",
+        "",
+        "  \x1b[32m→\x1b[0m  \x1b[2mLocal:\x1b[0m    \x1b[4;36mhttp://127.0.0.1:5173/\x1b[0m",
+        "  \x1b[32m→\x1b[0m  \x1b[2mNetwork:\x1b[0m  \x1b[4;36mhttp://192.168.1.24:5173/\x1b[0m",
+        "",
+        "  \x1b[32m✓ 85 passed\x1b[0m   \x1b[33m△ 2 warnings\x1b[0m   \x1b[31m✗ 0 failed\x1b[0m",
+        "",
+        "  \x1b[42;30m READY \x1b[0m \x1b[2mwatching for changes, press\x1b[0m \x1b[1mq\x1b[0m \x1b[2mto quit\x1b[0m",
+        "",
+        prompt,
+    ];
+    (60, lines.len() as u16, lines.join("\r\n"))
 }
 
 #[cfg(test)]
@@ -166,5 +180,31 @@ mod tests {
         assert_eq!(read.code_font, settings.code_font);
         assert_eq!(read.font, Typeface(None));
         assert_eq!(quoted("Some Mono, \"Quoted\""), "\"Some Mono, \\\"Quoted\\\"\"");
+    }
+
+    #[test]
+    fn terminals_and_messages_have_the_other_fonts_until_they_are_apart() {
+        let mut settings = crate::settings::Settings {
+            code_size: 15,
+            terminal_font: Typeface(Some("Some Mono")),
+            terminal_size: 9,
+            prompt_font: Typeface(Some("Some Sans")),
+            prompt_size: 18,
+            ..crate::settings::Settings::default()
+        };
+        let named = |name| rune::Family::Named(name);
+        let fonts = settings.wishes().fonts;
+        assert_eq!((fonts.terminal.size, fonts.terminal.family), (15.0, rune::Family::Mono));
+        assert_eq!((fonts.prompt.size, fonts.prompt.family), (14.0, rune::Family::Sans));
+        settings.fonts_apart = true;
+        let fonts = settings.wishes().fonts;
+        assert_eq!((fonts.code.size, fonts.code.family), (15.0, rune::Family::Mono));
+        assert_eq!((fonts.terminal.size, fonts.terminal.family), (9.0, named("Some Mono")));
+        assert_eq!((fonts.prompt.size, fonts.prompt.family), (18.0, named("Some Sans")));
+        // Only code that is read joins characters.
+        settings.ligatures = true;
+        let fonts = settings.wishes().fonts;
+        assert_eq!((fonts.code.family, fonts.code.features), (named(fonts::FAMILIES.1), ""));
+        assert!(!fonts.terminal.features.is_empty());
     }
 }

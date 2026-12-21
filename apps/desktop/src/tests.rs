@@ -1447,7 +1447,7 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     };
     let shown = window.rt.state.page.expect("the settings are open");
     let mut stops = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..60 {
         let at = press(&mut window, Key::Tab);
         if at.contains("/scrolled/pages/") {
             stops.push(at);
@@ -1788,7 +1788,7 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
     let mut window = Window::new(|app| *app = scene("windows-settings"));
     window.settle();
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
-    for _ in 0..40 {
+    for _ in 0..60 {
         window.press(Key::Tab);
         if focused(&window).is_some_and(|it| it.path.contains("/scrolled/pages/")) {
             break;
@@ -2916,12 +2916,12 @@ fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
     let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("fonts"));
     window.settle();
     // The list of installed fonts is open, each written in itself.
-    assert!(window.rt.state.typefaces.interface.is_open());
-    assert!(window.shows("Consolas") && window.shows(texts().font_bundled));
+    assert!(window.rt.state.typefaces.open[0].is_open());
+    assert!(window.shows("Consolas") && window.shows(texts().font_usual));
     window.press(Key::Escape);
     window.settle();
-    assert!(!window.rt.state.typefaces.interface.is_open());
-    window.click("/code-font/about/named/reset");
+    assert!(!window.rt.state.typefaces.open[0].is_open());
+    window.click("/code-font/line/about/named/reset");
     window.settle();
     assert_eq!(window.rt.state.settings.code_font, crate::typefaces::Typeface(None));
     assert_eq!(window.rt.state.typeface(crate::typefaces::Slot::Code), crucible_theme::fonts::FAMILIES.1);
@@ -3411,6 +3411,8 @@ fn settings_take_effect_at_once_and_are_kept() {
     window.click("/scheme/light");
     window.choose("chat-width", 1);
     window.choose("motion", 1);
+    window.click("/type/rows/more/head");
+    window.settle();
     window.click("/ligatures/choice");
     window.click("/cards/row-1/Ocean/foot");
     let settings = window.rt.state.settings;
@@ -3993,6 +3995,16 @@ fn a_terminal_runs_beside_the_chat() {
         window.press(Key::Enter);
         window.until(|app| on_screen(app, "\none\n"));
         assert_eq!(window.rt.state.draft().text, "");
+
+        // Larger letters leave it less room, and it hears of that at once.
+        let room = |window: &Window| window.rt.state.pane.as_ref().and_then(|it| it.1.room()).unwrap();
+        let before = room(&window);
+        window.rt.update(|app, _| app.settings.code_size = 18);
+        window.settle();
+        assert!(room(&window).0 < before.0 && room(&window).1 < before.1);
+        window.rt.update(|app, _| app.settings.code_size = 13);
+        window.settle();
+        assert_eq!(room(&window), before);
 
         // It goes on while something else is shown. The keys for that are the terminal's as long as it has the keyboard.
         window.rt.update(|app, _| app.toggle_changes());
@@ -6047,6 +6059,9 @@ fn every_line_the_search_of_the_settings_leads_to_exists() {
         let window = Window::sized((1280.0, 6000.0), |app| {
             *app = scene("settings");
             app.show_page(page);
+            for (_, line) in crate::settings::leads(app, texts()).iter().filter(|it| it.0 == page) {
+                app.unfold_setting(line);
+            }
         });
         let elements = window.rt.elements();
         for (_, line) in crate::settings::leads(&window.rt.state, texts()).iter().filter(|it| it.0 == page) {

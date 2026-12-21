@@ -341,6 +341,8 @@ pub struct App {
     pub inbox: crate::inbox::Inbox,
     pub herald: Option<crate::inbox::Herald>,
     pub typefaces: crate::typefaces::Choosing,
+    /// The rows of the settings that are folded out.
+    pub folds: crate::settings::Folds,
     /// The page with every part of the kit, for pictures of it.
     #[cfg(debug_assertions)]
     pub gallery: bool,
@@ -444,7 +446,7 @@ impl App {
             notice: None,
             agents: Agents::default(),
             chat: Chat::default(),
-            review: Review::default(),
+            review: Review::new(Settings::default().wrap),
             comments: HashMap::new(),
             viewed: HashMap::new(),
             looking: None,
@@ -520,6 +522,7 @@ impl App {
             inbox: crate::inbox::Inbox::default(),
             herald: None,
             typefaces: crate::typefaces::Choosing::default(),
+            folds: crate::settings::Folds::default(),
             #[cfg(debug_assertions)]
             gallery: false,
             picker: None,
@@ -579,6 +582,7 @@ impl App {
     fn settle_changes(&mut self) {
         self.review.ignore_space(self.settings.hides_space);
         self.review.fold_new(self.settings.folds_files);
+        self.review.set_wrap(self.settings.wrap);
     }
 
     /// Continues where the last window stopped, and writes down what changes from now on.
@@ -1101,7 +1105,7 @@ impl App {
 
     /// For changes other than those of the thread, set up like those.
     pub fn new_review(&self) -> Review {
-        let mut review = Review::default();
+        let mut review = Review::new(self.settings.wrap);
         review.set_split(self.review.is_split());
         review.fold_new(self.settings.folds_files);
         review

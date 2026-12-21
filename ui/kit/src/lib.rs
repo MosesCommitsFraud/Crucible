@@ -30,6 +30,8 @@ pub struct Look {
     pub texts: &'static Texts,
     /// How wide the text of a conversation may get.
     pub chat: f32,
+    /// Long lines of code go on in the next one, unless the user wants it otherwise for a block.
+    pub wrap: bool,
     /// What the system rings the place of the keyboard with.
     pub focus: Color,
     /// How high the row at the top of the window is.

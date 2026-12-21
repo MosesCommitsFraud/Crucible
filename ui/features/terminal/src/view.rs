@@ -11,7 +11,6 @@ use crate::draw::Marks;
 use crate::keys::{Wish, wish};
 use crate::{Pane, find};
 
-const FONT: TextStyle = TextStyle { line_height: 17.0, ..font::CODE };
 const MAC: bool = cfg!(target_os = "macos");
 /// Around the screen. At the sides, text starts where that of the tabs does.
 const EDGES: (f32, f32) = (18.0, 10.0);
@@ -47,7 +46,9 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
     let Some(pane) = read(state) else { return body };
     // What arrives from here on is news again.
     pane.shared.told.store(false, Ordering::Release);
-    let (width, height) = cell();
+    let font = theme.fonts.terminal;
+    let cell = cell(font);
+    let (width, height) = cell;
     let (ink, back) = (theme.terminal.text, theme.terminal.back);
     let shown = pane.shared.with(|screen| {
         let hits = pane.finding.as_ref().map(|it| screen.hits(&it.text)).unwrap_or_default();
@@ -59,9 +60,9 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             found.chain(screen.selected_in(row).map(|it| (it, marked))).collect()
         };
         let rows = (0..screen.rows()).map(|it| (screen.row(it), marks(it))).collect();
-        let rows = pane.drawn.borrow_mut().rows(theme, FONT, (width, height), rows);
+        let rows = pane.drawn.borrow_mut().rows(theme, font, cell, rows);
         let cursor = screen.cursor();
-        let mut shown = grid(screen.columns(), width, height, rows).key("grid").font(FONT).color(theme.text);
+        let mut shown = grid(screen.columns(), width, height, rows).key("grid").font(font).color(theme.text);
         if let Some(cursor) = cursor {
             shown = shown.grid_caret(cursor.column, cursor.row);
         }
@@ -76,7 +77,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
         }
         let place = place.ime_cursor();
         if !pane.composing.is_empty() {
-            let words = text(pane.composing.clone()).font(FONT).color(theme.card).nowrap();
+            let words = text(pane.composing.clone()).font(font).color(theme.card).nowrap();
             return place.w(FONT_ROOM).child(row().fill(theme.text).child(words));
         }
         match cursor.shape {
@@ -97,6 +98,18 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             .size(columns.len() as f32 * width, 1.0)
             .fill(theme.text)
     });
+    // The program hears of another font or theme as it does of another size: its key makes this a new element.
+    let room = el()
+        .key(format!("room-{width}-{height}-{ink:?}-{back:?}"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .on_layout(move |state: &mut S, [_, _, w, h]| {
+            if let Some(pane) = write(state) {
+                pane.paint(ink, back);
+                pane.fit((w / width).floor().max(1.0) as u16, (h / height).floor().max(1.0) as u16);
+            }
+        });
     let screen = el()
         .key(SCREEN)
         .w_full()
@@ -107,12 +120,6 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
         .label(look.texts.terminal)
         .focusable(true)
         .no_focus_ring()
-        .on_layout(move |state: &mut S, [_, _, w, h]| {
-            if let Some(pane) = write(state) {
-                pane.paint(ink, back);
-                pane.fit((w / width).floor().max(1.0) as u16, (h / height).floor().max(1.0) as u16);
-            }
-        })
         .on_focus_change(move |state: &mut S, focused, _| {
             if let Some(pane) = write(state) {
                 pane.focus(focused);
@@ -121,12 +128,12 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
         .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| key(state, access, event, tx))
         .on_wheel(move |state: &mut S, event: WheelEvent, _| {
             write(state).is_some_and(|it| {
-                it.wheel(&event, at(event.x, event.y));
+                it.wheel(&event, at(event.x, event.y, cell), height);
                 true
             })
         })
         .on_pointer_move_local(move |state: &mut S, pointer, tx| {
-            let (column, row, _) = at(pointer.x, pointer.y);
+            let (column, row, _) = at(pointer.x, pointer.y, cell);
             point(state, write, Some((column, row)), tx);
         })
         .on_hover_change(move |state: &mut S, inside, tx| {
@@ -135,11 +142,12 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             }
         })
         .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
-            let link = write(state).and_then(|it| it.drag(drag, tx.mods()));
+            let link = write(state).and_then(|it| it.drag(drag, tx.mods(), cell));
             if let Some(link) = link {
                 follow(state, link, tx);
             }
         })
+        .child(room)
         .children(shown)
         .children(lines)
         .children(caret);
@@ -177,19 +185,29 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
     body.children(find::bar(pane, look, hits, access)).child(screen).children(foot)
 }
 
+/// A screen that only shows something, as high as its rows.
+pub fn still(pane: &Pane, look: &Look) -> Option<El> {
+    let font = look.theme.fonts.terminal;
+    let cell = cell(font);
+    let (columns, rows) = pane.shared.with(|screen| {
+        (screen.columns(), (0..screen.rows()).map(|it| (screen.row(it), Marks::new())).collect())
+    })?;
+    let rows = pane.drawn.borrow_mut().rows(&look.theme, font, cell, rows);
+    Some(grid(columns, cell.0, cell.1, rows).key("grid").font(font).color(look.theme.text))
+}
+
 /// Words that are being put together may be longer than the rest of the row.
 const FONT_ROOM: f32 = 400.0;
 
 /// How wide and high one character is.
-fn cell() -> (f32, f32) {
+fn cell(font: TextStyle) -> (f32, f32) {
     const MANY: usize = 64;
-    let (width, _) = rune::text::measure(&"0".repeat(MANY), &[], FONT, None);
-    (width / MANY as f32, FONT.line_height)
+    let (width, _) = rune::text::measure(&"0".repeat(MANY), &[], font, None);
+    (width / MANY as f32, font.line_height)
 }
 
 /// Where a point is: column, row and whether on the right half of the column.
-fn at(x: f32, y: f32) -> (u16, u16, bool) {
-    let (width, height) = cell();
+fn at(x: f32, y: f32, (width, height): (f32, f32)) -> (u16, u16, bool) {
     let column = x.max(0.0) / width;
     (column as u16, (y.max(0.0) / height) as u16, column.fract() >= 0.5)
 }
@@ -240,8 +258,8 @@ fn key<S: 'static>(
 }
 
 impl Pane {
-    fn wheel(&mut self, event: &WheelEvent, (column, row, _): (u16, u16, bool)) {
-        self.wheel += event.dy / FONT.line_height;
+    fn wheel(&mut self, event: &WheelEvent, (column, row, _): (u16, u16, bool), high: f32) {
+        self.wheel += event.dy / high;
         let lines = self.wheel.trunc();
         self.wheel -= lines;
         if lines == 0.0 {
@@ -262,8 +280,8 @@ impl Pane {
 
     /// Selects, or goes to a program that wants the mouse. With Shift it always selects. With the command key, or
     /// Control where there is none, it returns the link to follow.
-    fn drag(&mut self, drag: &Drag, mods: Mods) -> Option<Link> {
-        let (column, row, right) = at(drag.x, drag.y);
+    fn drag(&mut self, drag: &Drag, mods: Mods, cell: (f32, f32)) -> Option<Link> {
+        let (column, row, right) = at(drag.x, drag.y, cell);
         let begins = matches!(drag.phase, Phase::Down);
         if begins {
             let link = if mods.cmd { self.link((column, row)) } else { None };

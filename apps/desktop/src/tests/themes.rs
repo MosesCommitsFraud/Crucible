@@ -98,7 +98,7 @@ fn contrast_and_glass_change_the_window_at_once() {
     let mut window = Window::sized((1200.0, 2000.0), |app| *app = scene("settings"));
     let colors = |window: &Window| {
         let app = &window.rt.state;
-        let theme = Theme::new(&app.tokens(true), true, app.settings.wishes("Some Mono"));
+        let theme = Theme::new(&app.tokens(true), true, app.settings.wishes());
         (theme.t.muted_foreground, theme.kit.metrics.popup_backdrop)
     };
     let before = colors(&window);
@@ -115,6 +115,34 @@ fn contrast_and_glass_change_the_window_at_once() {
     assert!(before.0 != after.0 && before.1 != after.1, "{before:?} {after:?}");
     window.click("/contrast/about/named/reset");
     assert_eq!(window.rt.state.settings.contrast, 100);
+}
+
+#[test]
+fn fonts_are_set_one_by_one_where_the_user_wants_it() {
+    let mut window = Window::sized((1280.0, 3000.0), |app| *app = scene("settings"));
+    let has = |window: &Window, line: &str| {
+        window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/type/rows/{line}")))
+    };
+    assert!(has(&window, "code-font") && !has(&window, "terminal-font") && !has(&window, "more/apart"));
+    window.click("/more/head");
+    window.click("/apart/choice");
+    window.settle();
+    assert!(has(&window, "prompt-font") && has(&window, "terminal-font"));
+    // The least is 8 points.
+    window.choose("terminal-size", 1);
+    window.choose("code-size", 5);
+    let fonts = |window: &Window| window.rt.state.settings.wishes().fonts;
+    assert_eq!((fonts(&window).terminal.size, fonts(&window).code.size), (9.0, 15.0));
+    window.click("/terminal-font/line/about/named/reset");
+    assert_eq!((fonts(&window).terminal.size, fonts(&window).code.size), (12.0, 15.0));
+    window.click("/apart/choice");
+    assert_eq!(fonts(&window).terminal.size, 15.0);
+
+    // The samples follow, and so does what is open already.
+    window.click("/wrap/choice");
+    assert!(!window.rt.state.settings.wrap && !window.rt.state.review.wraps());
+    window.rt.state.review.clear();
+    assert!(!window.rt.state.review.wraps());
 }
 
 /// What an earlier version has kept: one theme for both, a theme that is gone since, and themes of eight colours.

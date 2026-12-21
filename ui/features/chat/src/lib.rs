@@ -300,9 +300,9 @@ impl Chat {
         self.places.get(&id).and_then(|place| self.items().get(*place))
     }
 
-    /// The code blocks of an answer whose long lines are not wrapped.
-    fn unwrapped(&self, id: &str) -> Vec<usize> {
-        let of = prose::unwrapped_of(id);
+    /// The code blocks of an answer whose long lines wrap other than usual.
+    fn turned(&self, id: &str) -> Vec<usize> {
+        let of = prose::turned_of(id);
         let blocks = self.toggled.iter().filter(|it| *it.1);
         let mut blocks: Vec<_> = blocks.filter_map(|it| it.0.strip_prefix(&of)?.parse().ok()).collect();
         blocks.sort_unstable();

@@ -16,7 +16,7 @@ use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatu
 use comments::Writing;
 pub use comments::{Comment, message};
 use find::Finding;
-pub use view::{Access, review};
+pub use view::{Access, review, still};
 
 /// Unchanged lines around each change. The others are folded away.
 const CONTEXT: u32 = 3;
@@ -190,13 +190,35 @@ impl Review {
     /// For another thread, without the comments on this one. How the user likes to look at changes stays.
     pub fn clear(&mut self) {
         let split = self.is_split();
-        *self = Self { ignore_space: self.ignore_space, folded: self.folded, ..Self::default() };
+        *self = Self { ignore_space: self.ignore_space, folded: self.folded, ..Self::new(self.wraps()) };
         self.set_split(split);
     }
 
     /// Whether files that come from now on begin closed.
     pub fn fold_new(&mut self, folded: bool) {
         self.folded = folded;
+    }
+
+    /// What a patch changes, to be shown as it is.
+    pub fn of(patch: &str) -> Self {
+        let mut review = Self::new(true);
+        review.set_files(diff::parse_folded(patch, CONTEXT));
+        review
+    }
+
+    /// `wrap` says whether long lines go on in the next one.
+    pub fn new(wrap: bool) -> Self {
+        let mut review = Self::default();
+        review.set_wrap(wrap);
+        review
+    }
+
+    pub fn wraps(&self) -> bool {
+        self.diff.wrap()
+    }
+
+    pub fn set_wrap(&mut self, wrap: bool) {
+        self.diff.set_wrap(wrap);
     }
 
     /// Lines added and removed, once they are known.

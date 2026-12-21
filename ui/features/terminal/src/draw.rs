@@ -22,6 +22,7 @@ pub type Marks = Vec<(Range<u16>, Color)>;
 struct Paint {
     text: Color,
     back: Color,
+    font: TextStyle,
     /// How wide and high one character is.
     cell: (f32, f32),
     palette: [Color; 16],
@@ -38,6 +39,7 @@ impl Drawn {
         let paint = Paint {
             text: theme.t.terminal_foreground,
             back: theme.t.terminal,
+            font,
             cell,
             palette: theme.terminal.palette,
         };

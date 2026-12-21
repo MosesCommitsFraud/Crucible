@@ -118,7 +118,7 @@ SOFTWARE.
 
 ## DevBench
 
-The colours of Crucible's own theme and of Orchid in `ui/theme/src/builtin.rs`, and how contrast and glass change the colours in `ui/theme/src/tokens.rs` and `ui/theme/src/controls.rs`, come from `packages/shared/src/themePalettes.ts` and `apps/web/src/index.css` of [DevBench](https://github.com/MosesCommitsFraud/DevBench) at commit `4f372a281c7`, which goes back to T3 Code. So do the measures, the words and the pictures in small of the page about how the window looks in `apps/desktop/src/settings/looks` (`apps/web/src/components/settings` and `packages/shared/src/themePreview.ts`).
+The colours of Crucible's own theme and of Orchid in `ui/theme/src/builtin.rs`, and how contrast and glass change the colours in `ui/theme/src/tokens.rs` and `ui/theme/src/controls.rs`, come from `packages/shared/src/themePalettes.ts` and `apps/web/src/index.css` of [DevBench](https://github.com/MosesCommitsFraud/DevBench) at commit `4f372a281c7`, which goes back to T3 Code. So do the measures, the words, the samples of the fonts in `apps/desktop/src/typefaces.rs` and the pictures in small of the page about how the window looks in `apps/desktop/src/settings/looks` (`apps/web/src/components/settings` and `packages/shared/src/themePreview.ts`).
 
 ```text
 MIT License

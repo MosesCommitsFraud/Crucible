@@ -14,7 +14,7 @@ mod palette;
 mod roles;
 mod tokens;
 
-use rune::{Color, Shadow, TextStyle};
+use rune::{Color, Family, Shadow, TextStyle};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
@@ -97,6 +97,9 @@ pub mod size {
     pub const CHAT_WIDE: f32 = 1152.0;
     /// Wider than any window.
     pub const CHAT_FULL: f32 = 100_000.0;
+    /// How large code and what is written to an agent are, at first.
+    pub const CODE_TEXT: u16 = 13;
+    pub const PROMPT_TEXT: u16 = 14;
     /// The changes beside the chat, at first.
     pub const WORKSPACE: f32 = 600.0;
     /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
@@ -124,7 +127,7 @@ pub mod size {
 
 /// Type by use.
 pub mod font {
-    use rune::{Family, TextStyle};
+    use rune::TextStyle;
 
     pub const UI: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
@@ -145,19 +148,71 @@ pub mod font {
     /// The question on the page of a project.
     pub const QUESTION: TextStyle = TextStyle::new(28.0, 600.0).lh(36.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
+}
 
-    /// The same with ligatures, in `family`. Rune always turns them off for its monospaced family, but not for a
-    /// font that is asked for by name.
-    pub const fn code_ligatures(family: &'static str) -> TextStyle {
-        CODE.family(Family::Named(family))
+/// The fonts that can be set apart from that of the interface.
+#[derive(Clone, Copy, Debug)]
+pub struct Fonts {
+    /// For code that is read: blocks in answers, changes and files.
+    pub code: TextStyle,
+    /// The screen of a terminal.
+    pub terminal: TextStyle,
+    /// Where messages are written.
+    pub prompt: TextStyle,
+}
+
+/// Every character on its own.
+const APART: &str = "'liga' 0, 'calt' 0";
+
+impl Fonts {
+    /// How large each is, in points. A name stands for a font other than the one of the interface or of code.
+    pub fn new(code: Written, terminal: Written, prompt: Written, ligatures: bool) -> Self {
+        let named = |style: TextStyle, it: Written| match it.family {
+            Some(name) => style.family(Family::Named(name)),
+            None => style,
+        };
+        let sized = |style: TextStyle, size: u16| TextStyle { size: size.into(), ..style };
+        // Rune joins no characters of its monospaced family, but it does in a font that is asked for by name.
+        let apart = |style: TextStyle| style.features(APART);
+        let read = named(sized(font::CODE, code.size), code);
+        let screen = named(sized(font::CODE, terminal.size), terminal);
+        // Whole points, or the lines of a screen are not all as high.
+        let high = (screen.size * 1.36).round();
+        let write = named(sized(font::CHAT, prompt.size), prompt);
+        Self {
+            code: if ligatures { read } else { apart(read) },
+            terminal: apart(screen).lh(high),
+            prompt: write.lh(write.size * 1.625),
+        }
     }
+}
+
+impl Fonts {
+    /// For commands and what they print, a step smaller than code. Nothing in them may be misread.
+    pub fn output(&self) -> TextStyle {
+        let size = self.code.size;
+        TextStyle { size: size * 12.0 / 13.0, line_height: size * 1.333, ..self.code }.features(APART)
+    }
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        let own = |size| Written { family: None, size };
+        Self::new(own(size::CODE_TEXT), own(size::CODE_TEXT), own(size::PROMPT_TEXT), false)
+    }
+}
+
+/// A font by its name, if it is another than usual, and its size in points.
+#[derive(Clone, Copy, Debug)]
+pub struct Written {
+    pub family: Option<&'static str>,
+    pub size: u16,
 }
 
 /// What the user set about the looks besides the theme itself.
 #[derive(Clone, Copy, Debug)]
 pub struct Wishes {
-    /// The font for code that is read, if it may join characters.
-    pub ligatures: Option<&'static str>,
+    pub fonts: Fonts,
     /// How strong inks and edges are, in percent.
     pub contrast: u16,
     /// How much of what opens covers the window behind it, in percent.
@@ -168,7 +223,7 @@ pub struct Wishes {
 
 impl Default for Wishes {
     fn default() -> Self {
-        Self { ligatures: None, contrast: 100, glass: 80, blue_orange: false }
+        Self { fonts: Fonts::default(), contrast: 100, glass: 80, blue_orange: false }
     }
 }
 
@@ -229,9 +284,7 @@ pub struct Theme {
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
     pub terminal: Terminal,
-    /// For code that is read: blocks in answers, changes and files. Commands and terminals use [`font::CODE`],
-    /// where every character has to be seen as it is.
-    pub code_font: TextStyle,
+    pub fonts: Fonts,
 }
 
 /// Tells kinds of things apart where there are many beside each other. The same colours as in code.
@@ -359,7 +412,6 @@ impl Theme {
 
     /// `floor` is the contrast the faintest writing is held to.
     fn held(t: Tokens, dark: bool, wishes: Wishes, floor: f32) -> Self {
-        let code_font = wishes.ligatures.map_or(font::CODE, font::code_ligatures);
         let code = if dark { &CODE.dark } else { &CODE.light };
         let told_apart = code.told_apart(dark);
         let code = if wishes.blue_orange { &told_apart } else { code };
@@ -383,7 +435,7 @@ impl Theme {
         }
         shape(&mut kit, &t, dark, wishes.glass, floor);
         let syntax = code.syntax(&kit, &[window, over(t.code)], text);
-        let diff = code.diff(&kit, window, t.border, t.code).code_font(code_font);
+        let diff = code.diff(&kit, window, t.border, t.code).code_font(wishes.fonts.code);
         let (accent, error, attention) =
             (readable(t.primary), readable(t.destructive_foreground), readable(t.warning_foreground));
         Self {
@@ -430,7 +482,7 @@ impl Theme {
             hues: code.hues(),
             syntax,
             diff,
-            code_font,
+            fonts: wishes.fonts,
             kit,
             t,
         }
@@ -453,7 +505,7 @@ impl Theme {
     pub fn markdown(&self) -> MarkdownStyle {
         let t = &self.t;
         let heading = |size: f32| TextStyle::new(size, 600.0).lh(size * 1.3);
-        let code = TextStyle { size: 13.0, ..self.code_font }.lh(17.875);
+        let code = self.fonts.code.lh(self.fonts.code.size * 1.375);
         // Between two blocks, and from the edge of a code block to its words.
         const APART: f32 = 10.4;
         const CODE_PAD: [f32; 2] = [14.4, 12.8];

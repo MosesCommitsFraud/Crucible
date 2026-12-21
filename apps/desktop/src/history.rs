@@ -4,7 +4,8 @@ use crucible_diff::Review;
 use crucible_kit::{Look, icon_button, working};
 use crucible_proto::{Changes, Failure, Logged, ProjectId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::TextInput;
 
 use crate::app::App;
 use crate::overview;
@@ -24,6 +25,15 @@ pub struct History {
     pub viewing: Option<String>,
     pub files: Review,
     pub failed: Option<Failure>,
+    /// Words that the title, the author, the id or a branch must contain.
+    pub search: TextEdit,
+}
+
+/// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
+fn sought(commit: &Logged, search: &str) -> bool {
+    let all =
+        format!("{} {} {} {}", commit.title, commit.author, commit.id, commit.refs.join(" ")).to_lowercase();
+    search.to_lowercase().split_whitespace().all(|word| all.contains(word))
 }
 
 const FILES: crucible_diff::Access<App> = crucible_diff::Access {
@@ -47,7 +57,8 @@ impl App {
             return;
         }
         if self.history.of != project {
-            self.history = History { of: project, ..History::default() };
+            let search = std::mem::take(&mut self.history.search);
+            self.history = History { of: project, search, ..History::default() };
         }
         if let (Some(project), Some(link)) = (project, &self.link)
             && !self.history.asking
@@ -96,6 +107,22 @@ pub fn list(app: &App, look: &Look) -> El {
             app.history.asking = false;
             app.look_at_history();
         });
+    let field = TextInput::new(&app.history.search)
+        .plain()
+        .label(texts.search_history)
+        .placeholder(texts.search_history)
+        .width(None)
+        .on_edit(|app: &mut App| &mut app.history.search)
+        .build(&look.theme.kit)
+        .key("search-field");
+    let search = row()
+        .key("search")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(8.0)
+        .center_y()
+        .child(icon(&icons::SEARCH, 14.0).color(look.theme.muted).a11y_hidden())
+        .child(row().key("text").grow(1.0).min_w(0.0).child(field));
     let controls = row()
         .key("controls")
         .w_full()
@@ -103,14 +130,19 @@ pub fn list(app: &App, look: &Look) -> El {
         .py(4.0)
         .gap(8.0)
         .center_y()
-        .child(spacer())
+        .child(search)
         .children(app.history.asking.then(|| working(look, look.theme.muted)))
         .child(again);
     let rows = match &app.history.known {
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
         Some(Ok(all)) if all.is_empty() => vec![hint(texts.no_history, look)],
-        Some(Ok(all)) => all.iter().map(|it| line(app, it, look)).collect(),
+        Some(Ok(all)) => {
+            let search = app.history.search.text.trim();
+            let found: Vec<El> =
+                all.iter().filter(|it| sought(it, search)).map(|it| line(app, it, look)).collect();
+            if found.is_empty() { vec![hint(texts.nothing_found, look)] } else { found }
+        }
     };
     col().key("history").w_full().gap(1.0).child(controls).children(rows)
 }

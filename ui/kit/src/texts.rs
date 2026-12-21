@@ -243,6 +243,7 @@ texts! {
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
     no_history: "Noch keine Commits.", "No commits yet.";
+    search_history: "Commits suchen", "Search commits";
     commit_files: "Geänderte Dateien", "Changed files";
     copy_id: "ID kopieren", "Copy ID";
     because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";

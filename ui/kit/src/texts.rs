@@ -242,6 +242,7 @@ texts! {
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
+    make_legible: "Lesbar machen", "Make readable";
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
     commit_files: "Geänderte Dateien", "Changed files";

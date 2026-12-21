@@ -4,7 +4,7 @@
 use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Failure, Job, ProjectId, Run, RunAct, RunDetail, RunState};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, TextEdit, Tx, col, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::overview;
@@ -83,6 +83,7 @@ impl App {
         if let (Some(project), Some(link)) = (self.runs.of, &self.link) {
             link.check_log(project, url.clone());
             self.runs.log = Some((url, None));
+            self.pulls.log_find = TextEdit::new("");
         }
     }
 
@@ -304,7 +305,7 @@ fn job_view(app: &App, run: &Run, at: usize, job: &Job, look: &Look) -> El {
     let shown = app.runs.log.as_ref().filter(|it| it.0 == job.url);
     let log = shown.map(|(_, log)| {
         let asked = texts.fix_job.replacen("{}", &job.name, 1).replacen("{}", &run.workflow, 1);
-        log_view(log.as_ref(), asked, look)
+        log_view(app, log.as_ref(), asked, look)
     });
     col().key(format!("job-{at}")).w_full().gap(4.0).child(head).children(steps).children(log)
 }

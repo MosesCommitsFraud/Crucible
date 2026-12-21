@@ -7283,3 +7283,22 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| app.browser.tabs.len() >= 2);
     });
 }
+
+#[test]
+fn the_lines_of_a_log_are_searched_without_regard_to_case() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-log"));
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/log/found/buttons/find-frame/find")));
+    let all = window.rt.elements().iter().any(|it| it.path.ends_with("/log/found/lines/text"));
+    assert!(all && !window.rt.elements().iter().any(|it| it.path.ends_with("/buttons/counted")));
+    window.rt.update(|app, _| app.pulls.log_find = TextEdit::new("failed"));
+    window.settle();
+    let counted = window.rt.elements().into_iter().find(|it| it.path.ends_with("/buttons/counted"));
+    // Fewer than all are found, and the window says how many.
+    assert!(counted.is_some());
+    assert!(!window.shows("panicked at"));
+    window.rt.update(|app, _| app.pulls.log_find = TextEdit::new("nowhere"));
+    window.settle();
+    assert!(window.shows(texts.log_nothing_found));
+}

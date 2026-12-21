@@ -1030,6 +1030,9 @@ texts! {
     pull_comments_for_agent: "Anmerkungen zu den Änderungen von Pull Request #{}:", "Remarks on the changes of pull request #{}:";
     hide_log: "Log zuklappen", "Fold the log";
     log_empty: "Der Job hat nichts geschrieben.", "The job wrote nothing.";
+    log_find: "Im Log suchen", "Search the log";
+    log_lines_found: "{} von {} Zeilen", "{} of {} lines";
+    log_nothing_found: "Keine Zeile enthält das.", "No line contains that.";
     fix_with_agent: "An einen Agenten geben", "Give to an agent";
     fix_with_agent_why: "Schreibt den Fehler mit Log in einen neuen Thread. Du schickst ihn selbst ab.", "Writes the failure with its log into a new thread. You send it yourself.";
     watch_pull: "Rückmeldungen von GitHub an den Agenten", "Pass GitHub feedback to the agent";

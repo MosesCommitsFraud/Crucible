@@ -8,7 +8,7 @@ use crucible_proto::{
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Markdown, Placement, Popover, SegmentedControl, TextArea};
+use rune_kit::{Markdown, Placement, Popover, SegmentedControl, TextArea, TextInput};
 
 use crate::app::App;
 use crate::overview;
@@ -41,6 +41,8 @@ pub struct Pulls {
     pub sent: Option<Result<(), Failure>>,
     /// The log that is unfolded, by the address of its check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
+    /// What the lines of the unfolded log are searched for, here and among the runs.
+    pub log_find: TextEdit,
     /// Settled discussions are shown too.
     pub settled_too: bool,
     /// The discussion that is being answered, and the answer.
@@ -403,7 +405,12 @@ impl App {
         if let (Some(project), Some(link)) = (self.pulls.of, &self.link) {
             link.check_log(project, url.clone());
             self.pulls.log = Some((url, None));
+            self.pulls.log_find = TextEdit::new("");
         }
+    }
+
+    pub(crate) fn log_find(&mut self) -> &mut TextEdit {
+        &mut self.pulls.log_find
     }
 
     pub fn log_known(&mut self, url: &str, log: Result<String, Failure>) {
@@ -651,7 +658,7 @@ fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
                 &detail_number(app).to_string(),
                 1,
             );
-            let log = shown.map(|(_, log)| log_view(log.as_ref(), asked, look));
+            let log = shown.map(|(_, log)| log_view(app, log.as_ref(), asked, look));
             col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
         });
         Some(part("checks", texts.checks, checks.collect(), look))
@@ -1140,16 +1147,48 @@ fn detail_number(app: &App) -> u64 {
 }
 
 /// The end of a log, and a button that gives it to an agent.
-pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, look: &Look) -> El {
+pub(crate) fn log_view(app: &App, log: Option<&Result<String, Failure>>, asked: String, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let body = match log {
         None => row().key("waiting").child(working(look, theme.muted)),
         Some(Err(failure)) => hint(&reason::said(failure, texts), look).px(0.0),
         Some(Ok(log)) if log.trim().is_empty() => hint(texts.log_empty, look).px(0.0),
         Some(Ok(log)) => {
-            let written = text(log.clone()).key("text").font(font::CODE).color(theme.text).selectable(true);
+            let (shown, found, all) = found_lines(log, &app.pulls.log_find.text);
+            let written = if found == 0 {
+                text(texts.log_nothing_found).key("nothing").font(font::SMALL).color(theme.muted)
+            } else {
+                text(shown).key("text").font(font::CODE).color(theme.text).selectable(true)
+            };
             let lines = col().key("lines").w_full().px(10.0).py(10.0).child(written);
             let lines = lines.max_h(320.0).scroll(rune::ScrollSpec::stick_bottom());
+            let find = TextInput::new(&app.pulls.log_find)
+                .plain()
+                .label(texts.log_find)
+                .placeholder(texts.log_find)
+                .width(None)
+                .on_edit(App::log_find)
+                .build(&theme.kit)
+                .key("find");
+            let counted = (found < all).then(|| {
+                let said = texts.log_lines_found.replacen("{}", &found.to_string(), 1).replacen(
+                    "{}",
+                    &all.to_string(),
+                    1,
+                );
+                text(said).key("counted").font(font::SMALL).color(theme.muted)
+            });
+            let find = row()
+                .key("find-frame")
+                .w(260.0)
+                .h(size::AROUND)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(size::CONTROL_RADIUS)
+                .border(1.0, theme.line)
+                .child(icon(&icons::SEARCH, 14.0).color(theme.muted).a11y_hidden())
+                .child(find.grow(1.0).min_w(0.0));
             let written = format!("{asked}\n\n```text\n{}\n```\n", log.trim_end());
             let fix = button(look, texts.fix_with_agent, true, true, move |app: &mut App, tx: &mut Tx| {
                 app.hand_over(&written, tx);
@@ -1166,7 +1205,19 @@ pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, loo
                 .w_full()
                 .gap(8.0)
                 .child(lines.radius(size::CONTROL_RADIUS).fill(theme.field).border(1.0, theme.line))
-                .child(row().key("buttons").gap(8.0).child(fix).child(copy))
+                .child(
+                    row()
+                        .key("buttons")
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .flex_wrap()
+                        .child(fix)
+                        .child(copy)
+                        .child(spacer())
+                        .children(counted)
+                        .child(find),
+                )
         }
     };
     col().key("log").w_full().pl(size::ICON + 8.0).child(body)
@@ -1365,4 +1416,29 @@ fn checks_summary(pull: &Pull, look: &Look) -> Option<El> {
             .child(text(said).font(font::SMALL_MEDIUM).color(color))
             .on_press(|app: &mut App| app.show_pull_tab(PullTab::Checks)),
     )
+}
+
+/// The lines of a log that hold what is searched for, without regard to case, how many those are, and how many
+/// lines there are. Nothing searched for finds all.
+fn found_lines(log: &str, sought: &str) -> (String, usize, usize) {
+    let sought = sought.trim().to_lowercase();
+    let all = log.lines().count();
+    if sought.is_empty() {
+        return (log.to_owned(), all, all);
+    }
+    let found: Vec<&str> = log.lines().filter(|it| it.to_lowercase().contains(&sought)).collect();
+    (found.join("\n"), found.len(), all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::found_lines;
+
+    #[test]
+    fn only_the_lines_that_hold_what_is_sought_are_found() {
+        let log = "Compiling\nerror: no\n  ERROR again\nok";
+        assert_eq!(found_lines(log, "  "), (log.to_owned(), 4, 4));
+        assert_eq!(found_lines(log, "Error"), ("error: no\n  ERROR again".to_owned(), 2, 4));
+        assert_eq!(found_lines(log, "missing"), (String::new(), 0, 4));
+    }
 }

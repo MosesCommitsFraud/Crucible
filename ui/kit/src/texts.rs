@@ -639,6 +639,8 @@ texts! {
     role_line: "Linien", "Lines";
     role_primary: "Hauptaktion", "Main action";
     role_on_primary: "Schrift der Hauptaktion", "Text of the main action";
+    accent_tone: "Farbton der Hauptaktion", "Tone of the main action";
+    accent_tone_detail: "Setzt die Hauptaktion für hell und dunkel, so hell wie in Crucible und immer lesbar.", "Sets the main action for light and dark, as light as in Crucible and always readable.";
     size: "Größe", "Size";
     ligatures: "Ligaturen im Code", "Ligatures in code";
     font_interface: "Schrift der Oberfläche", "Font of the interface";

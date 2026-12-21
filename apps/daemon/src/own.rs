@@ -1,13 +1,22 @@
 //! Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them; the
 //! daemon decides what a token may do.
 
+use std::collections::HashMap;
+
 use crucible_core::State;
-use crucible_proto::{Failure, OwnTool, Reason, ThreadId, ThreadState};
+use crucible_proto::{Conversation, Failure, FailureKind, ItemKind, OwnTool, Reason, ThreadId, ThreadState};
 use serde_json::json;
 
 pub const RENAME: &str = "rename_thread";
 pub const ABOUT: &str = "about_thread";
 pub const SIBLINGS: &str = "list_threads";
+pub const SEND: &str = "agent_send";
+pub const READ: &str = "agent_read";
+
+/// How often a message may be passed on from agent to agent before the user has to write again.
+pub const MOST_HOPS: u8 = 8;
+/// How many of the newest messages `agent_read` gives.
+const NEWEST: usize = 10;
 
 /// The tools, as the agent sees them.
 pub fn tools() -> Vec<OwnTool> {
@@ -29,8 +38,32 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: SIBLINGS.into(),
-            description: "List the other threads of this project with their state and branch.".into(),
+            description: "List the other threads of this project with their id, state and branch.".into(),
             schema: none,
+        },
+        OwnTool {
+            name: SEND.into(),
+            description:
+                "Send a message to the agent of another thread of this project. It does not wait for an \
+                          answer: the other agent answers with a message of its own. The user sees both."
+                    .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread": { "type": "string", "description": "The id of the thread, from list_threads" },
+                    "text": { "type": "string" },
+                },
+                "required": ["thread", "text"],
+            }),
+        },
+        OwnTool {
+            name: READ.into(),
+            description: "Read the newest messages of another thread of this project.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "thread": { "type": "string", "description": "The id of the thread, from list_threads" } },
+                "required": ["thread"],
+            }),
         },
     ]
 }
@@ -45,6 +78,7 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
                 "Title: {}",
                 if thread.title.is_empty() { "(none yet)" } else { &thread.title }
             )];
+            said.push(format!("Id: {id}"));
             said.extend(project.map(|it| format!("Project: {}", it.name)));
             said.extend(thread.branch.as_ref().map(|it| format!("Branch: {it}")));
             said.push(format!("Folder: {}", thread.workdir));
@@ -59,7 +93,7 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
                 .map(|it| {
                     let title = if it.title.is_empty() { "(no title)" } else { &it.title };
                     let branch = it.branch.as_ref().map(|it| format!(", branch {it}")).unwrap_or_default();
-                    format!("- {title} ({}{branch})", name(it.state))
+                    format!("- {title} ({}{branch}), id {}", name(it.state), it.id)
                 })
                 .collect();
             Ok(if lines.is_empty() { "No other threads.".into() } else { lines.join("\n") })
@@ -71,10 +105,87 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
     }
 }
 
+/// The thread that the agent names, from the text of its id.
+pub fn named(arguments: &serde_json::Value) -> Result<ThreadId, Failure> {
+    let id = arguments.get("thread").and_then(serde_json::Value::as_str).unwrap_or_default();
+    id.trim()
+        .parse()
+        .map_err(|_| Failure::new(FailureKind::Invalid, "name the thread by its id from list_threads"))
+}
+
+/// The title of the thread `from`, if it may reach `to`: another thread of the same project that is not put away.
+pub fn peer(state: &State, from: ThreadId, to: ThreadId) -> Result<String, Failure> {
+    let sender = state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?;
+    let other = state.threads.get(&to).ok_or(Failure::from(Reason::NoThread))?;
+    if from == to {
+        return Err(Failure::new(FailureKind::Invalid, "this is the thread itself"));
+    }
+    if other.project != sender.project || other.state == ThreadState::Archived {
+        return Err(Failure::new(
+            FailureKind::NotAllowed,
+            "only threads of the same project that are not archived",
+        ));
+    }
+    Ok(if sender.title.is_empty() { "(no title)".into() } else { sender.title.clone() })
+}
+
+/// Passes a message on: `to` gets one hop more than `from` had. Refused after [`MOST_HOPS`].
+pub fn hop(hops: &mut HashMap<ThreadId, u8>, from: ThreadId, to: ThreadId) -> Result<u8, Failure> {
+    let next = hops.get(&from).copied().unwrap_or_default() + 1;
+    if next > MOST_HOPS {
+        let said =
+            format!("this chain of messages was passed on {MOST_HOPS} times: wait until the user writes");
+        return Err(Failure::new(FailureKind::NotAllowed, said));
+    }
+    let known = hops.entry(to).or_default();
+    *known = (*known).max(next);
+    Ok(next)
+}
+
+/// The message as the other agent gets it, so that it never takes it for one of the user.
+pub fn from_agent(title: &str, from: ThreadId, text: &str) -> String {
+    format!("Message from the agent of the thread \"{title}\" (id {from}), not from the user:\n\n{text}")
+}
+
+/// The newest messages of a conversation, the oldest of them first.
+pub fn recent(conversation: &Conversation) -> String {
+    let said: Vec<String> = conversation
+        .items
+        .iter()
+        .filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } => Some(format!("User: {text}")),
+            ItemKind::Text { text } => Some(format!("Agent: {text}")),
+            _ => None,
+        })
+        .collect();
+    let newest = &said[said.len().saturating_sub(NEWEST)..];
+    if newest.is_empty() { "No messages yet.".into() } else { newest.join("\n\n") }
+}
+
 fn name(state: ThreadState) -> &'static str {
     match state {
         ThreadState::Active => "active",
         ThreadState::Settled => "settled",
         ThreadState::Archived => "archived",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chain_of_messages_stops_after_so_many_hops() {
+        let (a, b) = (ThreadId::new(), ThreadId::new());
+        let mut hops = HashMap::new();
+        for step in 1..=MOST_HOPS {
+            let (from, to) = if step % 2 == 1 { (a, b) } else { (b, a) };
+            assert_eq!(hop(&mut hops, from, to).unwrap(), step);
+        }
+        let refused = hop(&mut hops, a, b).unwrap_err();
+        assert_eq!(refused.kind, FailureKind::NotAllowed);
+        // Once the user writes, it starts again.
+        hops.remove(&a);
+        assert_eq!(hop(&mut hops, a, b).unwrap(), 1);
     }
 }

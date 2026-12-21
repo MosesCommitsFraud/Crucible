@@ -186,6 +186,19 @@ enum Message {
         token: String,
         reply: oneshot::Sender<Result<ThreadId, Failure>>,
     },
+    /// A message from the agent of one thread to another.
+    Relay {
+        from: ThreadId,
+        to: ThreadId,
+        text: String,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// The newest messages of another thread.
+    Peek {
+        from: ThreadId,
+        to: ThreadId,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
     /// What one of Crucible's own tools says about the thread, as it is now.
     Told {
         thread: ThreadId,
@@ -905,6 +918,27 @@ impl Engine {
                     .await
                     .map(|_| format!("The thread is called \"{title}\" now."))
             }
+            crate::own::SEND => {
+                let text = arguments
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                match crate::own::named(&arguments) {
+                    Ok(_) if text.is_empty() => {
+                        Err(Failure::new(FailureKind::Invalid, "the message is empty"))
+                    }
+                    Ok(to) => {
+                        let text = text.to_owned();
+                        self.ask(|reply| Message::Relay { from: thread, to, text, reply }).await
+                    }
+                    Err(failure) => Err(failure),
+                }
+            }
+            crate::own::READ => match crate::own::named(&arguments) {
+                Ok(to) => self.ask(|reply| Message::Peek { from: thread, to, reply }).await,
+                Err(failure) => Err(failure),
+            },
             _ => self.ask(|reply| Message::Told { thread, tool: name, reply }).await,
         };
         Ok(match said {
@@ -1004,6 +1038,8 @@ struct Worker {
     /// The program for Crucible's own tools, and the token of each thread that got them.
     own_tools: Option<PathBuf>,
     tokens: HashMap<ThreadId, String>,
+    /// How often the messages that reached each thread were passed on from agent to agent.
+    hops: HashMap<ThreadId, u8>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1086,6 +1122,7 @@ pub fn start(
         off: crate::servers::Off::open(profile),
         own_tools,
         tokens: HashMap::new(),
+        hops: HashMap::new(),
         tidied: None,
         pulls: HashMap::new(),
         measured: Measured::default(),
@@ -1126,6 +1163,10 @@ impl Worker {
     fn handle(&mut self, message: Message) {
         match message {
             Message::Run { id, command, reply } => {
+                // The user wrote, so agents may pass messages on again.
+                if let Command::Send { thread, .. } = &command {
+                    self.hops.remove(thread);
+                }
                 let _ = reply.send(self.run(id, command));
             }
             Message::Subscribe { after, reply } => {
@@ -1242,6 +1283,16 @@ impl Worker {
                 let holder = self.tokens.iter().find(|(_, it)| **it == token).map(|(thread, _)| *thread);
                 let refused = || Failure::new(FailureKind::NotAllowed, "this token belongs to no thread");
                 let _ = reply.send(holder.ok_or_else(refused));
+            }
+            Message::Relay { from, to, text, reply } => {
+                let _ = reply.send(self.relay(from, to, &text));
+            }
+            Message::Peek { from, to, reply } => {
+                let read = crate::own::peer(&self.state, from, to).and_then(|_| {
+                    let conversation = self.store.conversation(to).map_err(|error| internal(&error))?;
+                    Ok(crate::own::recent(&conversation))
+                });
+                let _ = reply.send(read);
             }
             Message::Told { thread, tool, reply } => {
                 let _ = reply.send(crate::own::told(&self.state, thread, &tool));
@@ -1741,6 +1792,20 @@ impl Worker {
     ) -> Result<()> {
         let open = self.sessions.get_mut(&thread).context("the agent's session has ended")?;
         call(open.session.as_mut())
+    }
+
+    fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str) -> Result<String, Failure> {
+        let title = crate::own::peer(&self.state, from, to)?;
+        let hops = crate::own::hop(&mut self.hops, from, to)?;
+        let text = crate::own::from_agent(&title, from, text);
+        let send = Command::Send {
+            thread: to,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
     }
 
     /// Crucible's own tools for the thread, where the program for them is there. The token stays while the

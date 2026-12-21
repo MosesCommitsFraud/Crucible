@@ -63,6 +63,12 @@ impl App {
         Self { client, updates, thread }
     }
 
+    async fn another_thread(&self) -> ThreadId {
+        let thread = ThreadId::new();
+        soon(self.client.run(create(thread))).await.unwrap();
+        thread
+    }
+
     async fn send(&self, text: &str) {
         let command = Command::Send {
             thread: self.thread,
@@ -1583,7 +1589,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         panic!()
     };
     let names: Vec<_> = tools.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, ["rename_thread", "about_thread", "list_threads"]);
+    assert_eq!(names, ["rename_thread", "about_thread", "list_threads", "agent_send", "agent_read"]);
     let Err(ClientError::Refused(failure)) =
         soon(app.client.call(Call::OwnTools { token: "guess".into() })).await
     else {
@@ -1605,6 +1611,39 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     assert!(matches!(empty, Reply::Used { failed: true, .. }));
     let unknown = soon(app.client.call(using("delete_everything", serde_json::Value::Null))).await.unwrap();
     assert!(matches!(unknown, Reply::Used { failed: true, .. }));
+    // A message to another thread of the project starts a turn there, marked as from an agent.
+    let other = app.another_thread().await;
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("list_threads", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains(&format!("id {other}")), "{text}");
+    let message = serde_json::json!({ "thread": other.to_string(), "text": "hello there" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", message))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("1 of at most 8"), "{text}");
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_read", serde_json::json!({ "thread": other.to_string() }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("not from the user") && text.contains("hello there"), "{text}");
+    let itself = serde_json::json!({ "thread": thread.to_string(), "text": "me" });
+    assert!(matches!(
+        soon(app.client.call(using("agent_send", itself))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
+    let nobody = serde_json::json!({ "thread": "nobody", "text": "me" });
+    assert!(matches!(
+        soon(app.client.call(using("agent_send", nobody))).await.unwrap(),
+        Reply::Used { failed: true, .. }
+    ));
     daemon.stop().await;
 }
 

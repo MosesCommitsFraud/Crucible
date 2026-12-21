@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ids::{ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
+use crate::Blob;
+use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
 
 /// Milliseconds since the Unix epoch.
@@ -423,11 +424,73 @@ pub struct Thread {
     /// Its files may hold work from messages it does not know, and the agent was not told yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ahead: bool,
+    /// It is handed over to another computer, or about to be. Nothing new happens in it here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<Gone>,
+    /// It was handed over from another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<Came>,
     /// Counts provider sessions. Answers and events of an earlier one no longer apply.
     #[serde(default)]
     pub generation: u64,
     pub created: Time,
     pub updated: Time,
+}
+
+/// Where a thread went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gone {
+    pub id: HandoverId,
+    /// The computer it goes on at, once that confirmed it. Until then it is locked here and there.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// Where a thread came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Came {
+    pub id: HandoverId,
+    pub from: String,
+    /// Whether the computer it came from gave it up. Until then nothing happens in it.
+    #[serde(default)]
+    pub open: bool,
+    /// What happened there, as the user confirmed it. The agent is told with the next message, then it is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<String>,
+}
+
+/// Everything another computer needs to go on with a thread. What Git ignores, secrets and sign-ins stay behind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parcel {
+    /// Not `id`, which the answer it comes in has already.
+    pub handover: HandoverId,
+    pub thread: ThreadId,
+    pub title: String,
+    /// Where the repository is on a server, to find the same one there.
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The branch the thread started from.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// The commit the work began at, which the other side most likely has. Empty if the bundle has all history.
+    pub base: String,
+    pub head: String,
+    /// The commits after `base`, as `git bundle`.
+    pub bundle: Blob,
+    /// What is not committed, as a binary patch against `head`.
+    pub patch: Blob,
+    pub commits: u32,
+    pub files: Vec<String>,
+    /// Of all that is moved, counted by Git.
+    pub sum: String,
+    /// What was said, the latest last, for the user to shorten before the agent there reads it.
+    pub story: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 /// Runs in the daemon, also without a window, and ends with it.

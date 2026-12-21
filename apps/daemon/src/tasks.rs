@@ -13,6 +13,8 @@ const MOST_FILE: &str = "tasks-at-once.json";
 pub const MOST: usize = 6;
 /// What the user may choose.
 pub const MOST_CHOICES: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
+/// How many subagents of each account may work at once, where the user chose it.
+const ACCOUNTS_FILE: &str = "tasks-per-account.json";
 /// How deep tasks may go: a subagent may give one task more, and that one none.
 pub const DEPTH: usize = 2;
 /// How many subagents of one thread may be busy at once.
@@ -25,11 +27,18 @@ pub struct Tasks {
     /// How many subagents may work at once, over all threads.
     most: usize,
     most_path: Option<PathBuf>,
+    per_account: BTreeMap<String, usize>,
 }
 
 impl Default for Tasks {
     fn default() -> Self {
-        Self { path: None, parent: BTreeMap::new(), most: MOST, most_path: None }
+        Self {
+            path: None,
+            parent: BTreeMap::new(),
+            most: MOST,
+            most_path: None,
+            per_account: BTreeMap::new(),
+        }
     }
 }
 
@@ -50,7 +59,61 @@ impl Tasks {
             .and_then(|it| serde_json::from_slice(&it).ok())
             .filter(|it| MOST_CHOICES.contains(it))
             .unwrap_or(MOST);
-        Self { path: Some(path), parent, most, most_path: Some(most_path) }
+        let per_account = std::fs::read(profile.data().join(ACCOUNTS_FILE))
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .unwrap_or_default();
+        Self { path: Some(path), parent, most, most_path: Some(most_path), per_account }
+    }
+
+    /// The accounts whose subagents are limited, with how many of them may work at once.
+    pub fn per_account(&self) -> &BTreeMap<String, usize> {
+        &self.per_account
+    }
+
+    /// `None` lifts the account's own limit.
+    pub fn set_account(&mut self, account: &str, most: Option<usize>) -> Result<(), Failure> {
+        match most {
+            Some(most) if !MOST_CHOICES.contains(&most) => {
+                return Err(Failure::new(
+                    FailureKind::Invalid,
+                    format!("{most} subagents at once is no choice"),
+                ));
+            }
+            Some(most) => self.per_account.insert(account.to_owned(), most),
+            None => self.per_account.remove(account),
+        };
+        let Some(path) = self.most_path.as_ref().and_then(|it| it.parent()).map(|it| it.join(ACCOUNTS_FILE))
+        else {
+            return Ok(());
+        };
+        let internal = |error: String| Failure::new(FailureKind::Internal, error);
+        let written =
+            serde_json::to_vec_pretty(&self.per_account).map_err(|error| internal(error.to_string()))?;
+        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+    }
+
+    /// Whether a subagent with `account` may start, with `account_of` saying which account each subagent runs with.
+    pub fn account_allows(
+        &self,
+        account: &str,
+        busy: impl Fn(ThreadId) -> bool,
+        account_of: impl Fn(ThreadId) -> Option<String>,
+    ) -> Result<(), Failure> {
+        let Some(most) = self.per_account.get(account) else { return Ok(()) };
+        let working = self
+            .parent
+            .keys()
+            .filter(|it| busy(**it) && account_of(**it).as_deref() == Some(account))
+            .count();
+        if working >= *most {
+            let said = format!(
+                "the user allows {most} subagents of the account {account} at once, and so many work now: \
+                 wait for a report or take another account"
+            );
+            return Err(Failure::new(FailureKind::NotAllowed, said));
+        }
+        Ok(())
     }
 
     pub fn most(&self) -> usize {
@@ -156,6 +219,22 @@ mod tests {
         let below = tasks.descendants(top);
         assert_eq!(below.len(), CHILDREN + 1);
         assert!(below.contains(&grandchild));
+    }
+
+    #[test]
+    fn an_account_has_its_own_limit() {
+        let mut tasks = Tasks::default();
+        tasks.set_account("codex", Some(1)).unwrap();
+        assert!(tasks.set_account("codex", Some(5)).is_err());
+        let child = ThreadId::new();
+        tasks.add(ThreadId::new(), child).unwrap();
+        let of = |_| Some("codex".to_owned());
+        assert!(tasks.account_allows("codex", |_| true, of).is_err());
+        tasks.account_allows("claude", |_| true, of).unwrap();
+        tasks.account_allows("codex", |_| false, of).unwrap();
+        tasks.set_account("codex", None).unwrap();
+        tasks.account_allows("codex", |_| true, of).unwrap();
+        assert!(tasks.per_account().is_empty());
     }
 
     #[test]

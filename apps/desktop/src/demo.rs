@@ -792,6 +792,7 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
         let account = app.accounts[0].id.clone();
+        app.hear(News::AccountTasks([(account.clone(), 2)].into()));
         let server = |name: &str, state, tools: &[&str], problem: Option<&str>| Server {
             name: name.into(),
             state,
@@ -929,6 +930,7 @@ pub const SCENES: &[Scene] = &[
         };
         app.hear(News::Local(Ok(local)));
         app.hear(News::ToolGroups(vec!["models".into()]));
+        app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("pwsh", "PowerShell 7", false),
@@ -965,6 +967,55 @@ pub const SCENES: &[Scene] = &[
         machines(app);
         app.page = Some(Page::Environments);
         app.others.powering = Some(("anna@server".into(), false));
+    }),
+    ("hand-over", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+    }),
+    ("hand-over-check", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+        if let Some(handing) = &mut app.handing {
+            handing.step = crate::handing::Step::Packing;
+        }
+        let files = ["src/load.rs", "src/main.rs", "tests/load.rs"].map(String::from).to_vec();
+        let parcel = crucible_proto::Parcel {
+            handover: crucible_proto::HandoverId::new(),
+            thread,
+            title: app.state.threads[&thread].title.clone(),
+            remote: None,
+            branch: Some("crucible/nightly-load".into()),
+            from: Some("main".into()),
+            base: String::new(),
+            head: String::new(),
+            bundle: crucible_proto::Blob(Vec::new()),
+            patch: crucible_proto::Blob(Vec::new()),
+            commits: 2,
+            files,
+            sum: String::new(),
+            story:
+                "User: Measure the load at night and write it to a file.\n\nAgent: The daemon now measures \
+                every five minutes and keeps a week of it in load.csv. The tests pass."
+                    .into(),
+            model: None,
+            effort: None,
+        };
+        app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel)))));
+    }),
+    ("handed-away", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        if let Some(it) = app.state.threads.get_mut(&thread) {
+            it.gone = Some(crucible_proto::Gone {
+                id: crucible_proto::HandoverId::new(),
+                to: Some("anna@server".into()),
+            });
+        }
+        app.open(thread);
     }),
     ("elsewhere", |app| {
         machines(app);
@@ -1307,6 +1358,15 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+/// A thread of this computer in a project, at rest.
+fn resting(app: &App) -> Option<ThreadId> {
+    let here =
+        |it: &&crucible_proto::Thread| app.others.homes.of(crate::others::Thing::Thread(it.id)).is_none();
+    let threads = app.state.threads.values().filter(here);
+    let resting = threads.filter(|it| it.project.is_some() && app.state.active_turn(it.id).is_none());
+    resting.min_by_key(|it| it.title.clone()).map(|it| it.id)
+}
 
 /// Three machines on the server: one that runs with two snapshots, one that is off, one paused.
 fn vms(app: &mut App) {
@@ -2189,6 +2249,8 @@ fn overview(app: &mut App) {
         from: None,
         rewound: None,
         ahead: false,
+        gone: None,
+        came: None,
         native: None,
         generation: 1,
         created: 0,

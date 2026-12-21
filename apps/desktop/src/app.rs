@@ -314,6 +314,8 @@ pub struct App {
     pub preparing: Option<Preparing>,
     /// The thread that the user wants to have in another place.
     pub moving: Option<ThreadId>,
+    /// A thread on its way to another computer.
+    pub handing: Option<crate::handing::Handing>,
     /// The virtual machines of each computer.
     pub vms: crate::vms::Machines,
     pub clones: Vec<Cloning>,
@@ -448,6 +450,7 @@ impl App {
             declined: HashMap::new(),
             preparing: None,
             moving: None,
+            handing: None,
             vms: Default::default(),
             clones: Vec::new(),
             unsaved: None,
@@ -657,8 +660,10 @@ impl App {
                 (self.machine.acting, self.machine.model_failed) = (None, Some(failure))
             }
             News::Load(result) => self.machine.load = result.ok(),
+            News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
+            News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
@@ -1287,7 +1292,10 @@ impl App {
 
     pub fn can_send(&self) -> bool {
         let ready = match self.open {
-            Some(_) => self.thread().is_some(),
+            // Nothing new happens in a thread that is away or on its way.
+            Some(_) => {
+                self.thread().is_some_and(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))
+            }
             None => (self.free || self.project().is_some()) && self.account().is_some(),
         };
         let written = match self.asked() {

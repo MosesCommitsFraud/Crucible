@@ -21,6 +21,7 @@ mod emblem;
 mod files;
 #[cfg(debug_assertions)]
 mod gallery;
+mod handing;
 mod hints;
 mod history;
 mod inbox;

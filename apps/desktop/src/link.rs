@@ -48,10 +48,13 @@ pub enum News {
     /// A model could not be loaded, unloaded or deleted. What was known stays.
     LocalFailed(Failure),
     Load(Result<crucible_proto::Load, Failure>),
+    /// What a daemon answered to a step of a handover.
+    Hand(Result<Reply, Failure>),
     /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
     Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
+    AccountTasks(std::collections::BTreeMap<String, u32>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -185,11 +188,13 @@ enum Wish {
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
     TasksAtOnce(u32),
+    AccountTasks(Option<(String, Option<u32>)>),
     LocalModel(String, crucible_proto::ModelAct),
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
     Load,
+    Hand(Call),
     Vms(Option<(String, crucible_proto::VmAct)>),
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
@@ -564,6 +569,11 @@ impl Link {
         self.wish(Wish::Tasks);
     }
 
+    /// Answered with [`News::AccountTasks`], after limiting one if it is named.
+    pub fn account_tasks(&self, set: Option<(String, Option<u32>)>) {
+        self.wish(Wish::AccountTasks(set));
+    }
+
     pub fn tasks_at_once(&self, most: u32) {
         self.wish(Wish::TasksAtOnce(most));
     }
@@ -585,6 +595,14 @@ impl Link {
     /// Answered with [`News::Load`].
     pub fn load(&self) {
         self.wish(Wish::Load);
+    }
+
+    /// A step of a handover on the computer `home`, `None` for this one. Answered with [`News::Hand`].
+    pub fn hand(&self, home: Option<&str>, call: Call) {
+        match home {
+            Some(address) => self.wish_of(address, Wish::Hand(call)),
+            None => self.wish(Wish::Hand(call)),
+        }
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1645,6 +1663,16 @@ async fn serve(
                         _ => None,
                     });
                 }
+                Some(Wish::AccountTasks(set)) => {
+                    let call = match set {
+                        Some((account, most)) => Call::AccountTasksAtOnce { account, most },
+                        None => Call::AccountTasks,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::AccountTasks { limits } => Some(News::AccountTasks(limits)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::TasksAtOnce(most)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1693,6 +1721,12 @@ async fn serve(
                             tokio::time::sleep(std::time::Duration::from_secs(RETRY)).await;
                             client.retry();
                         }
+                    });
+                }
+                Some(Wish::Hand(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Hand(client.call(call).await.map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Vms(order)) => {

@@ -188,6 +188,8 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         from: None,
         rewound: None,
         ahead: false,
+        gone: None,
+        came: None,
         native: None,
         generation: 0,
         created: 0,

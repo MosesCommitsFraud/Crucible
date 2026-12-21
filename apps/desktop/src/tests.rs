@@ -687,6 +687,27 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
 }
 
 #[test]
+fn an_account_limits_how_many_of_its_subagents_work_at_once() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let account = window.rt.state.accounts[0].id.clone();
+    let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
+    assert_eq!(limit(&window), Some(2));
+    assert!(window.shows(texts.account_tasks));
+    let [x, y, w, h] = window
+        .rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some(texts.as_many));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), None);
+    let [x, y, w, h] =
+        window.rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some("4"));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), Some(4));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));
@@ -6817,6 +6838,60 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
     window.rect("the list", |it| it.path.ends_with("/below/pulls"));
+}
+
+#[test]
+fn a_thread_is_handed_over_in_steps_and_given_back_when_the_other_side_refuses() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over"));
+    window.settle();
+    let thread = window.rt.state.handing.as_ref().expect("asked").thread;
+    // The only computer, project and account there are chosen already.
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Packing));
+    let parcel = crucible_proto::Parcel {
+        handover: window.rt.state.handing.as_ref().unwrap().id,
+        thread,
+        title: "t".into(),
+        remote: None,
+        branch: Some("crucible/t".into()),
+        from: None,
+        base: String::new(),
+        head: String::new(),
+        bundle: crucible_proto::Blob(Vec::new()),
+        patch: crucible_proto::Blob(Vec::new()),
+        commits: 1,
+        files: vec!["src/lib.rs".into()],
+        sum: String::new(),
+        story: "User: hi".into(),
+        model: None,
+        effort: None,
+    };
+    window.rt.update(|app, _| app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel))))));
+    window.settle();
+    assert!(window.shows("src/lib.rs") && window.shows("User: hi"));
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Taking));
+    let refused = Failure::from(Reason::OtherRepository);
+    window.rt.update(|app, _| app.hear(News::Hand(Err(refused))));
+    window.settle();
+    assert!(window.shows(texts().because_other_repository));
+    window.click("/cancel");
+    window.settle();
+    assert!(window.rt.state.handing.is_none());
+}
+
+#[test]
+fn a_thread_that_went_elsewhere_is_only_read_here() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("handed-away"));
+    window.settle();
+    assert!(window.shows(&texts().goes_on_at.replacen("{}", "anna@server", 1)));
+    let thread = window.rt.state.open.unwrap();
+    assert!(!window.rt.state.can_hand_over(thread));
+    window.rt.update(|app, _| app.draft_mut().text = "more".into());
+    window.settle();
+    assert!(!window.rt.state.can_send());
 }
 
 #[test]

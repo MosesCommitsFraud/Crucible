@@ -54,6 +54,8 @@ pub struct Agents {
     /// The account that is about to be removed.
     pub removing: Option<String>,
     pub signing: Option<Signing>,
+    /// How many subagents of each limited account may work at once, once the daemon said it.
+    pub task_limits: Option<std::collections::BTreeMap<String, u32>>,
 }
 
 /// The agent's own program signs the user in.
@@ -418,6 +420,25 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
     all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
     all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
     all.push(group(look, "plugins", Some(texts.plugins), plugins(app, account, look)));
+    if let Some(limits) = &app.agents.task_limits {
+        let chosen = limits.get(&account.id).copied();
+        let at = TASK_CHOICES.iter().position(|it| *it == chosen);
+        let names: Vec<String> = TASK_CHOICES
+            .iter()
+            .map(|it| it.map_or_else(|| texts.as_many.to_owned(), |it| it.to_string()))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let limit = crate::settings::setting(
+            look,
+            "limit",
+            texts.account_tasks,
+            Some(texts.account_tasks_detail),
+            &names,
+            (at, Some(0)),
+            App::limit_tasks,
+        );
+        all.push(group(look, "tasks", Some(texts.tasks), vec![limit]));
+    }
     all
 }
 
@@ -602,8 +623,27 @@ impl App {
         for project in places {
             link.skills(account.id.clone(), project);
         }
+        link.account_tasks(None);
+    }
+
+    /// For the account on the page. Shown at once.
+    fn limit_tasks(&mut self, at: usize, _: &mut Tx) {
+        let Some(account) = chosen(self).map(|it| it.id.clone()) else { return };
+        let most = TASK_CHOICES.get(at).copied().flatten();
+        if let Some(limits) = &mut self.agents.task_limits {
+            match most {
+                Some(most) => limits.insert(account.clone(), most),
+                None => limits.remove(&account),
+            };
+        }
+        if let Some(link) = &self.link {
+            link.account_tasks(Some((account, most)));
+        }
     }
 }
+
+/// What the user can choose for how many subagents of an account may work at once.
+const TASK_CHOICES: [Option<u32>; 6] = [None, Some(1), Some(2), Some(3), Some(4), Some(6)];
 
 /// How many of an account's models are in the choice.
 fn offered(app: &App, account: &Account, look: &Look) -> String {

@@ -14,10 +14,10 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
-    FailureKind, Files, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging,
-    NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository,
-    Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict,
-    WorktreeSetup,
+    FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft,
+    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
+    Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -75,6 +75,14 @@ const MOVED: [&str; 2] = [
 on, work only in",
     "and not in the folder from before. Files can be different there, and some of your changes may be missing. \
 Read a file again before you rely on what you remember of it.)",
+];
+
+/// Before and after what happened on the computer a thread came from.
+const CAME: [&str; 2] = [
+    "(Note from the app: this conversation began on another computer and was handed over to this one. You do not \
+remember it. The branch and the files came along, also what was not committed. What was said there, as the user \
+confirmed it:",
+    "Work only here from now on.)",
 ];
 
 enum Message {
@@ -150,6 +158,23 @@ enum Message {
     Owners {
         reply: oneshot::Sender<Result<Owners, Failure>>,
     },
+    /// A step of a handover. A thread that is handed out ends its session.
+    Hand {
+        input: Input,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// What is needed to pack a thread that was just locked for a handover.
+    Packing {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<handover::Packing, Failure>>,
+    },
+    /// Where a thread from another computer is unpacked, unless it was already.
+    Unpacking {
+        project: ProjectId,
+        id: HandoverId,
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<handover::Unpacking, Failure>>,
+    },
     Root {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
@@ -175,6 +200,11 @@ enum Message {
     },
     TasksAtOnce {
         most: u32,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// With `set`, limits an account first, or lifts its limit.
+    AccountTasks {
+        set: Option<(String, Option<u32>)>,
         reply: oneshot::Sender<Answered>,
     },
     /// With `switch`, switches a group first.
@@ -1139,6 +1169,10 @@ impl Engine {
         }
     }
 
+    pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
+        self.ask(|reply| Message::AccountTasks { set, reply }).await
+    }
+
     pub async fn tasks_at_once(&self, most: u32) -> Answered {
         self.ask(|reply| Message::TasksAtOnce { most, reply }).await
     }
@@ -1436,6 +1470,38 @@ impl Worker {
                 let missing = || Failure::from(Reason::NoProject);
                 let _ = reply.send(found.ok_or_else(missing));
             }
+            Message::Hand { input, reply } => {
+                let out = match &input {
+                    Input::HandOut { thread, .. } => Some(*thread),
+                    _ => None,
+                };
+                let answer = self.step(None, input).map(|_| Reply::Done);
+                if answer.is_ok()
+                    && let Some(thread) = out
+                {
+                    // At rest it may still have a session, which must not do anything here any more.
+                    self.close(thread);
+                }
+                let _ = reply.send(answer);
+            }
+            Message::Packing { thread, reply } => {
+                let _ = reply.send(self.packing(thread));
+            }
+            Message::Unpacking { project, id, thread, reply } => {
+                let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
+                let answer = found.ok_or(Failure::from(Reason::NoProject)).map(|root| handover::Unpacking {
+                    known: self
+                        .state
+                        .threads
+                        .values()
+                        .find(|it| it.came.as_ref().is_some_and(|it| it.id == id))
+                        .map(|it| it.id),
+                    folder: self.tree_of(thread, &root),
+                    root,
+                    placing: self.placing.clone(),
+                });
+                let _ = reply.send(answer);
+            }
             Message::Status { reply } => {
                 let _ = reply.send(Ok(Reply::Status(self.status())));
             }
@@ -1480,6 +1546,15 @@ impl Worker {
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
                 let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+            }
+            Message::AccountTasks { set, reply } => {
+                let done = match set {
+                    Some((account, most)) => self.tasks.set_account(&account, most.map(|it| it as usize)),
+                    None => Ok(()),
+                };
+                let per_account =
+                    self.tasks.per_account().iter().map(|(it, most)| (it.clone(), *most as u32));
+                let _ = reply.send(done.map(|()| Reply::AccountTasks { limits: per_account.collect() }));
             }
             Message::TasksAtOnce { most, reply } => {
                 let _ = reply.send(self.tasks.set_most(most as usize).map(|()| Reply::Done));
@@ -1677,6 +1752,15 @@ impl Worker {
     }
 
     /// The folder for a thread's own worktree.
+    fn packing(&mut self, thread: ThreadId) -> Result<handover::Packing, Failure> {
+        let known = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread))?;
+        let root =
+            known.project.and_then(|it| self.state.projects.get(&it)).map(|it| PathBuf::from(&it.root));
+        let root = root.ok_or(Failure::from(Reason::NoRepository))?;
+        let conversation = self.store.conversation(thread).map_err(|error| internal(&error))?;
+        Ok(handover::Packing { thread: known.clone(), root, conversation })
+    }
+
     fn tree_of(&self, thread: ThreadId, root: &Path) -> PathBuf {
         let name = root.file_name().unwrap_or_default().to_string_lossy();
         // The end of an id is random, its start is the time.
@@ -1948,6 +2032,7 @@ impl Worker {
         let restored = known.is_some_and(|it| it.restored);
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
         let ahead = known.is_some_and(|it| it.ahead);
+        let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = Prompt::new(text, attachments).map(|mut it| {
@@ -1963,6 +2048,10 @@ impl Worker {
             if let Some(folder) = moved {
                 let [before, after] = MOVED;
                 it.text = format!("{}\n\n{before} {folder} {after}", it.text);
+            }
+            if let Some(story) = came {
+                let [before, after] = CAME;
+                it.text = format!("{}\n\n{before}\n\n{story}\n\n{after}", it.text);
             }
             it
         });
@@ -2063,6 +2152,10 @@ impl Worker {
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
         self.tasks.may_start(from, busy)?;
+        let threads = &self.state.threads;
+        let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
+        let chosen = account.as_deref().unwrap_or(&parent.account);
+        self.tasks.account_allows(chosen, busy, account_of)?;
         let child = ThreadId::new();
         let create = Command::CreateThread {
             id: child,
@@ -2628,5 +2721,6 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
     crucible_proto::Tracking { branch: it.branch, upstream: it.upstream, ahead: it.ahead, behind: it.behind }
 }
 
+mod handover;
 #[cfg(test)]
 mod tests;

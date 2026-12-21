@@ -309,6 +309,8 @@ pub enum BrowserSeen {
     /// A JPEG.
     Picture(Vec<u8>),
     Page(BrowserPage),
+    /// All tabs of the browser, once one came, went or changed. Also those an agent opened.
+    Tabs(Vec<BrowserTab>),
 }
 
 impl BrowserSeen {
@@ -316,6 +318,7 @@ impl BrowserSeen {
         match self {
             Self::Picture(jpeg) => [&[0], jpeg.as_slice()].concat(),
             Self::Page(page) => [vec![1], serde_json::to_vec(page).unwrap_or_default()].concat(),
+            Self::Tabs(tabs) => [vec![2], serde_json::to_vec(tabs).unwrap_or_default()].concat(),
         }
     }
 
@@ -324,6 +327,7 @@ impl BrowserSeen {
         match bytes.split_first()? {
             (0, jpeg) => Some(Self::Picture(jpeg.to_vec())),
             (1, page) => serde_json::from_slice(page).ok().map(Self::Page),
+            (2, tabs) => serde_json::from_slice(tabs).ok().map(Self::Tabs),
             _ => None,
         }
     }

@@ -66,13 +66,15 @@ impl Browsers {
 
     pub async fn act(&self, project: Option<ProjectId>, act: BrowserAct) -> Result<Reply, Failure> {
         let browser = self.of(project).await?;
+        let mut opened = None;
         match act {
             BrowserAct::List => {}
             BrowserAct::Open { url } => {
-                browser
+                let made = browser
                     .call(None, "Target.createTarget", json!({ "url": address(&url) }))
                     .await
                     .map_err(failed)?;
+                opened = made["targetId"].as_str().map(str::to_owned);
             }
             BrowserAct::Hold { held } => {
                 let mut holding = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -95,7 +97,7 @@ impl Browsers {
                 .map_err(failed)?;
             tabs = self::tabs(&browser).await?;
         }
-        Ok(Reply::Browser { tabs })
+        Ok(Reply::Browser { tabs, opened })
     }
 
     /// Shows the tab through `channel` until `taken` ends or the tab does. Returns once it is shown.
@@ -119,11 +121,32 @@ impl Browsers {
         let page =
             Page { browser, session, tab: watched.tab, size: (watched.width, watched.height, watched.scale) };
         page.call("Page.enable", json!({})).await?;
+        // A title a script sets is not always told by Chromium, so the page tells it.
+        page.call("Runtime.enable", json!({})).await?;
+        page.call("Runtime.addBinding", json!({ "name": TITLE_TOLD })).await?;
+        page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": TELL_TITLE })).await?;
+        page.call("Runtime.evaluate", json!({ "expression": TELL_TITLE })).await?;
         page.size().await?;
         tokio::spawn(page.show(watched.channel, (events, all), taken, outgoing));
         Ok(())
     }
 }
+
+/// What a page calls when its title changes.
+const TITLE_TOLD: &str = "crucibleTitleTold";
+/// Calls it for every change of the title.
+const TELL_TITLE: &str = "(() => {
+    if (window.crucibleTellsTitle) return;
+    window.crucibleTellsTitle = true;
+    let told = document.title;
+    const tell = () => {
+        if (document.title !== told && window.crucibleTitleTold) {
+            told = document.title;
+            window.crucibleTitleTold(told);
+        }
+    };
+    new MutationObserver(tell).observe(document, { subtree: true, childList: true, characterData: true });
+})()";
 
 /// What the window watches.
 pub struct Watched {
@@ -195,9 +218,14 @@ impl Page {
         let history = self.call("Page.getNavigationHistory", json!({})).await?;
         let at = history["currentIndex"].as_u64().unwrap_or_default();
         let count = history["entries"].as_array().map_or(0, Vec::len) as u64;
+        // Chromium's own title of the tab can lag behind the page's.
+        let title = self
+            .call("Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true }))
+            .await;
+        let title = title.ok().map(|it| text(&it["result"]["value"])).filter(|it| !it.is_empty());
         Ok(BrowserPage {
             url: text(&info["targetInfo"]["url"]),
-            title: text(&info["targetInfo"]["title"]),
+            title: title.unwrap_or_else(|| text(&info["targetInfo"]["title"])),
             loading,
             back: at > 0,
             forward: at + 1 < count,
@@ -311,6 +339,7 @@ impl Page {
                         }
                         "Page.frameNavigated" => main,
                         "Page.navigatedWithinDocument" | "Page.domContentEventFired" => true,
+                        "Runtime.bindingCalled" => event.params["name"] == TITLE_TOLD,
                         "Inspector.detached" | "Target.detachedFromTarget" => break,
                         _ => false,
                     };
@@ -320,6 +349,14 @@ impl Page {
                 }
                 event = all.recv() => {
                     let Some(event) = event else { break };
+                    let page = event.params["targetInfo"]["type"] == "page" || event.method == "Target.targetDestroyed";
+                    let changed = matches!(
+                        event.method.as_str(),
+                        "Target.targetCreated" | "Target.targetDestroyed" | "Target.targetInfoChanged"
+                    );
+                    if page && changed && let Ok(all) = tabs(&self.browser).await && !send(Some(BrowserSeen::Tabs(all))).await {
+                        return self.end().await;
+                    }
                     let about = &event.params["targetInfo"]["targetId"];
                     let tab = if about.is_null() { &event.params["targetId"] } else { about };
                     if tab.as_str() != Some(self.tab.as_str()) {
@@ -377,12 +414,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("shots"));
         let page = "data:text/html,<title>First</title><body style='background:red'>";
-        let Reply::Browser { tabs } =
+        let Reply::Browser { tabs, opened } =
             browsers.act(None, BrowserAct::Open { url: page.into() }).await.unwrap()
         else {
             panic!("no tabs")
         };
         let tab = tabs.iter().find(|it| it.url.starts_with("data:")).unwrap().id.clone();
+        assert_eq!(opened.as_ref(), Some(&tab));
         let (outgoing, mut sent) = mpsc::channel(64);
         let (input, taken) = mpsc::unbounded_channel();
         let watched = Watched { tab: tab.clone(), channel: 9, width: 400, height: 300, scale: 1.0 };
@@ -413,10 +451,26 @@ mod tests {
         let wanted = |it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "First");
         let BrowserSeen::Page(page) = seen(&wanted).await else { panic!() };
         assert!(!page.back && page.forward);
-        let Reply::Browser { tabs } = browsers.act(None, BrowserAct::Close { tab }).await.unwrap() else {
+        // A press reaches the page where it was made.
+        let pressing = "data:text/html,<title>Ready</title><body style='margin:0;height:100vh' \
+                        onmousedown=\"document.title='Pressed'\">";
+        input.send(BrowserInput::Go { url: pressing.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Ready")).await;
+        let (x, y, button, clicks) = (20.0, 20.0, crucible_proto::PointerButton::Left, 1);
+        input.send(BrowserInput::Move { x, y }.encode()).unwrap();
+        input.send(BrowserInput::Press { x, y, button, clicks }.encode()).unwrap();
+        input.send(BrowserInput::Release { x, y, button, clicks }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Pressed")).await;
+        // Another tab, such as one an agent opens, is told to whoever watches.
+        let other = "data:text/html,<title>Other</title>";
+        browsers.act(None, BrowserAct::Open { url: other.into() }).await.unwrap();
+        let wanted = |it: &BrowserSeen| matches!(it, BrowserSeen::Tabs(tabs) if tabs.iter().any(|it| it.title == "Other"));
+        seen(&wanted).await;
+        let closed = tab.clone();
+        let Reply::Browser { tabs, .. } = browsers.act(None, BrowserAct::Close { tab }).await.unwrap() else {
             panic!()
         };
-        assert!(tabs.iter().all(|it| !it.url.starts_with("data:")));
+        assert!(tabs.iter().all(|it| it.id != closed) && tabs.iter().any(|it| it.title == "Other"));
     }
 
     #[test]

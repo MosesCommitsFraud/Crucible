@@ -888,6 +888,9 @@ pub enum Reply {
     Vms(Vms),
     Browser {
         tabs: Vec<BrowserTab>,
+        /// The tab that was just opened, to be shown.
+        #[serde(default)]
+        opened: Option<String>,
     },
     Tasks {
         tasks: Vec<TaskLink>,
@@ -1113,6 +1116,8 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(BrowserSeen::decode(&page.encode()), Some(page));
+        let tabs = BrowserSeen::Tabs(vec![crate::model::BrowserTab { id: "A".into(), ..Default::default() }]);
+        assert_eq!(BrowserSeen::decode(&tabs.encode()), Some(tabs));
         assert_eq!(BrowserSeen::decode(&[]), None);
         assert_eq!(BrowserSeen::decode(&[9, 1]), None);
         let press = BrowserInput::Press { x: 4.5, y: 8.0, button: PointerButton::Left, clicks: 2 };

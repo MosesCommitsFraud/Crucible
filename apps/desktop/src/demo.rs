@@ -992,6 +992,13 @@ pub const SCENES: &[Scene] = &[
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
     }),
+    ("commit-large", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+        app.reviewing = true;
+        let found = Outgoing { large: large_files(), ..outgoing(false) };
+        app.leaving = Some(Leaving { found, ..Leaving::default() });
+    }),
     ("pulls", |app| {
         overview(app);
         pulls(app, None);
@@ -1419,7 +1426,16 @@ fn outgoing(signed: bool) -> Outgoing {
         remote: Some("origin".into()),
         onto: Some("main".into()),
         beyond: vec![commit("Logger beim Beenden leeren", false)],
+        large: Vec::new(),
     }
+}
+
+/// One file that GitHub refuses and one that it warns about.
+pub fn large_files() -> Vec<LargeFile> {
+    vec![
+        LargeFile { path: "assets/intro.mp4".into(), bytes: 182_000_000 },
+        LargeFile { path: "data/sample.sqlite".into(), bytes: 64_000_000 },
+    ]
 }
 
 /// Everything is on the server.

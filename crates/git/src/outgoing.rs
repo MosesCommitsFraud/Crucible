@@ -10,6 +10,9 @@ use crate::{Refusal, done, run, text};
 const AGENTS: [&str; 8] =
     ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
 
+/// GitHub warns about files from this size on, and refuses them from twice as much.
+pub const LARGE: u64 = 50 * 1024 * 1024;
+
 /// What `commit` reads.
 const FORMAT: &str = "--format=%H%x1f%s%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e";
 
@@ -22,6 +25,8 @@ pub struct Outgoing {
     pub commits: Vec<Commit>,
     /// Where they would go. `None` without a branch or a server.
     pub remote: Option<String>,
+    /// Files that a commit would take and that are at least [`LARGE`], with their size, the largest first.
+    pub large: Vec<(String, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,8 +41,9 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     let status = run(folder, ["status", "--porcelain=v1", "--", "."]).await?;
     let uncommitted = !status.stdout.is_empty();
     done(status)?;
+    let large = if uncommitted { large(folder).await? } else { Vec::new() };
     let Some(branch) = branch(folder).await? else {
-        return Ok(Outgoing { uncommitted, ..Outgoing::default() });
+        return Ok(Outgoing { uncommitted, large, ..Outgoing::default() });
     };
     let log = match followed(folder).await? {
         Some(upstream) => run(folder, ["log", FORMAT, &format!("{upstream}..HEAD")]).await?,
@@ -46,7 +52,35 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     };
     let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
     done(log)?;
-    Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await? })
+    Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await?, large })
+}
+
+/// The files that differ from the last commit and are at least [`LARGE`], the largest first.
+async fn large(folder: &Path) -> Result<Vec<(String, u64)>> {
+    let top = run(folder, ["rev-parse", "--show-toplevel"]).await?;
+    let top = std::path::PathBuf::from(text(&top.stdout));
+    // The paths start at the top of the repository, whatever the folder.
+    let status = run(folder, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]).await?;
+    let listed = String::from_utf8_lossy(&status.stdout).into_owned();
+    done(status)?;
+    let mut found = Vec::new();
+    let mut entries = listed.split('\0');
+    while let Some(entry) = entries.next() {
+        let (Some(state), Some(path)) = (entry.get(..2), entry.get(3..)) else { continue };
+        // A moved or copied file names where it came from next.
+        if state.starts_with(['R', 'C']) {
+            entries.next();
+        }
+        if state.contains('D') {
+            continue;
+        }
+        let bytes = std::fs::metadata(top.join(path)).ok().filter(|it| it.is_file()).map_or(0, |it| it.len());
+        if bytes >= LARGE {
+            found.push((path.to_owned(), bytes));
+        }
+    }
+    found.sort_by_key(|it| std::cmp::Reverse(it.1));
+    Ok(found)
 }
 
 /// The branch on the server that this folder's branch is meant for, and what it does not have yet, the newest first:

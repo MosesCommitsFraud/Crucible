@@ -571,6 +571,18 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn files_that_github_refuses_are_named_before_the_commit() {
+    let texts = texts();
+    let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
+    let window = Window::new(|app| *app = scene("commit-large"));
+    assert!(has(&window, "/large/refused") && has(&window, "/large/warned"));
+    assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_refused)));
+    // Without such files, nothing is said.
+    let window = Window::new(|app| *app = scene("commit"));
+    assert!(!has(&window, "/large/"));
+}
+
+#[test]
 fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
     let mut window = Window::sized((1100.0, 900.0), |app| *app = scene("older"));
     window.settle();

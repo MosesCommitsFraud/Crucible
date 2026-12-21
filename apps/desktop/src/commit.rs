@@ -235,6 +235,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .color(theme.muted)
             .wrap()
     });
+    let large = large(found, look);
     let can_commit = app.can_commit();
     if let Some(message) = &leaving.message {
         let written = can_commit && !message.text.trim().is_empty();
@@ -275,7 +276,11 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .border(1.0, theme.line)
             .child(input.grow(1.0));
         return Some(
-            bar.children(note).child(field).child(actions).on_escape(move |app: &mut App, _| cancel(app)),
+            bar.children(note)
+                .children(large)
+                .child(field)
+                .child(actions)
+                .on_escape(move |app: &mut App, _| cancel(app)),
         );
     }
     let uncommitted = found.uncommitted.then(|| texts.uncommitted.to_owned());
@@ -299,7 +304,36 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
                 .uncommitted
                 .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
         );
-    Some(bar.child(line).children(note))
+    Some(bar.child(line).children(note).children(large))
+}
+
+/// The files that GitHub would refuse or warn about, before they are committed. Three at most, with their sizes.
+fn large(found: &Outgoing, look: &Look) -> Option<El> {
+    const SHOWN: usize = 3;
+    let (theme, texts) = (&look.theme, look.texts);
+    if !found.uncommitted || found.large.is_empty() {
+        return None;
+    }
+    let line = |refused: bool| {
+        let files: Vec<_> = found.large.iter().filter(|it| it.refused() == refused).collect();
+        (!files.is_empty()).then(|| {
+            let named: Vec<_> = files
+                .iter()
+                .take(SHOWN)
+                .map(|it| format!("{} ({})", it.path, crate::storage::bytes(it.bytes, texts)))
+                .collect();
+            let more = files.len().saturating_sub(SHOWN);
+            let more = if more > 0 { format!(" +{more}") } else { String::new() };
+            let (said, color) =
+                if refused { (texts.large_refused, theme.error) } else { (texts.large_warned, theme.muted) };
+            text(format!("{said} {}{more}", named.join(", ")))
+                .key(if refused { "refused" } else { "warned" })
+                .font(font::SMALL)
+                .color(color)
+                .wrap()
+        })
+    };
+    Some(col().key("large").w_full().gap(4.0).children(line(true)).children(line(false)))
 }
 
 /// The field and the buttons that a step needs to be told more.

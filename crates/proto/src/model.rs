@@ -1275,6 +1275,25 @@ pub struct Outgoing {
     /// Commits that `onto` does not have, on the server or not, the newest first.
     #[serde(default)]
     pub beyond: Vec<Commit>,
+    /// Files that a commit would take and that servers warn about or refuse, the largest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub large: Vec<LargeFile>,
+}
+
+/// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LargeFile {
+    pub path: String,
+    pub bytes: u64,
+}
+
+impl LargeFile {
+    pub const WARNED: u64 = 50 * 1024 * 1024;
+    pub const REFUSED: u64 = 100 * 1024 * 1024;
+
+    pub fn refused(&self) -> bool {
+        self.bytes >= Self::REFUSED
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -743,6 +743,36 @@ fn the_history_is_limited_to_one_file_and_back() {
 }
 
 #[test]
+fn the_graph_of_the_history_follows_each_line() {
+    use crate::history::{Lanes, graph};
+    let commit = |id: &str, parents: &[&str]| Logged {
+        id: id.into(),
+        title: id.into(),
+        author: String::new(),
+        at: 0,
+        refs: Vec::new(),
+        parents: parents.iter().map(|it| (*it).to_owned()).collect(),
+    };
+    let lanes =
+        |at, above: &[bool], below: &[bool]| Lanes { at, above: above.to_vec(), below: below.to_vec() };
+    // A straight line stays in the first lane.
+    let straight = graph(&[commit("c", &["b"]), commit("b", &["a"]), commit("a", &[])]);
+    assert_eq!(straight, [lanes(0, &[], &[true]), lanes(0, &[true], &[true]), lanes(0, &[true], &[])]);
+    // A merge opens a second lane, which ends where the branch began.
+    let merged =
+        graph(&[commit("m", &["b", "x"]), commit("b", &["a"]), commit("x", &["a"]), commit("a", &[])]);
+    assert_eq!(
+        merged,
+        [
+            lanes(0, &[], &[true, true]),
+            lanes(0, &[true, true], &[true, true]),
+            lanes(1, &[true, true], &[true, true]),
+            lanes(0, &[true, true], &[]),
+        ]
+    );
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
@@ -2524,6 +2554,11 @@ fn branches_are_named_after_the_message() {
         "crucible/one-two-three-four-five-six-seven-eight"
     );
     assert_eq!(name(&"x".repeat(90)).len(), "crucible/".len() + 40);
+    // One started for an issue says which, so that a pull request from it closes that issue.
+    let started = crate::branch::name("Issue #7: Crash on start", ThreadId::new());
+    assert_eq!(crate::branch::issue(&started), Some(7));
+    assert_eq!(crate::branch::issue(&crate::branch::name("7 things to do", ThreadId::new())), None);
+    assert_eq!(crate::branch::issue("feature/issue-7-x"), None);
 }
 
 fn git(folder: &Path, arguments: &[&str]) -> String {
@@ -4282,6 +4317,69 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
 }
 
 #[test]
+fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        window.rt.state.inbox.held = true;
+        window.click("/rail/inbox");
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project();
+            let notice = |id: &str, kind, number, title: &str| crucible_proto::Notice {
+                id: id.into(),
+                unread: true,
+                why: crucible_proto::NoticeWhy::Mention,
+                kind,
+                title: title.into(),
+                repository: "anna/project".into(),
+                project,
+                number,
+                updated: None,
+                url: String::new(),
+            };
+            let all = vec![
+                notice("1", crucible_proto::NoticeKind::Other, None, "Checks failed"),
+                notice("2", crucible_proto::NoticeKind::Issue, Some(7), "Crash"),
+            ];
+            app.inbox_known(false, false, Ok(all));
+        });
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.unread_notices() == 2);
+        window.click("/inbox/center/middle/notices/notice-1/actions/done");
+        window.settle();
+        // It waits beneath the list until it is brought back or the forge hears of it.
+        assert!(window.rt.state.unread_notices() == 1 && window.rt.state.inbox.leaving.is_some());
+        window.click("/inbox/center/middle/leaving/undo");
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.inbox.leaving.is_none());
+        window.click("/inbox/center/middle/notices/notice-2");
+        window.settle();
+        let app = &window.rt.state;
+        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Listed::Issues);
+        assert_eq!(app.unread_notices(), 1);
+        // It is closed and so not among the open ones, but what is known of it is enough to show it.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_known(project, false, "", Ok(Vec::new()));
+            let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };
+            let detail = IssueDetail {
+                issue: Some(Box::new(issue)),
+                body: "It stops.".into(),
+                ..IssueDetail::default()
+            };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
+    });
+}
+
+#[test]
 fn a_new_issue_starts_from_a_template_of_the_project() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
@@ -4355,7 +4453,7 @@ fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
         window.settle();
         let app = &window.rt.state;
         assert!(app.apart && app.issues.viewing.is_none() && app.open.is_none());
-        assert_eq!(app.draft().text, "#7: Crash on start\n\nIt stops.");
+        assert_eq!(app.draft().text, "Issue #7: Crash on start\n\nIt stops.");
     });
 }
 
@@ -6140,6 +6238,18 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.click("/actions/cancel");
     window.settle();
     assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
+
+    // A branch started for an issue closes it, which links them on the forge.
+    window.rt.update(|app, _| {
+        let thread = app.open.unwrap();
+        app.state.threads.get_mut(&thread).unwrap().branch = Some("crucible/issue-7-crash-a1b2c3".into());
+    });
+    window.click("/commit/status/pull");
+    window.settle();
+    let body = window.rt.state.leaving.as_ref().unwrap().pull.as_ref().unwrap().body.text.clone();
+    assert_eq!(body, "Closes #7");
+    window.click("/actions/cancel");
+    window.settle();
 
     // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
     window.rt.update(|app, _| app.no_pull = None);

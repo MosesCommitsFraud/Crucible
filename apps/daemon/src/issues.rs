@@ -65,8 +65,10 @@ fn read(said: &Value) -> Option<Issue> {
 }
 
 pub async fn detail(folder: &Path, number: u64) -> Result<IssueDetail, Failure> {
-    let said = ask(folder, &["issue", "view", &number.to_string(), "--json", "body,comments"]).await?;
+    let fields = format!("{FIELDS},body");
+    let said = ask(folder, &["issue", "view", &number.to_string(), "--json", &fields]).await?;
     let mut detail = read_detail(&said);
+    detail.issue = read(&said).map(Box::new);
     // What it is linked with is worth knowing, but not worth failing the issue for.
     let path = format!("repos/{{owner}}/{{repo}}/issues/{number}");
     let Ok(about) = ask(folder, &["api", &path]).await else { return Ok(detail) };

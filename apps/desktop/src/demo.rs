@@ -1043,6 +1043,10 @@ pub const SCENES: &[Scene] = &[
             Tracking { branch: "main".into(), upstream: Some("origin/main".into()), ahead: 2, behind: 3 };
         app.tracking_known(project, Ok(Some(tracking)), false);
     }),
+    ("inbox", |app| {
+        overview(app);
+        inbox(app);
+    }),
     ("issues", |app| {
         overview(app);
         issues(app, false);
@@ -1485,14 +1489,18 @@ fn history(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
     app.list_on_page(Listed::History);
+    // The newest merges a branch that began before the second.
+    const PARENTS: [&[usize]; 5] = [&[1, 2], &[3], &[3], &[4], &[]];
     let commits = HISTORY
         .iter()
-        .map(|(id, title, author, minutes, refs)| Logged {
+        .zip(PARENTS)
+        .map(|((id, title, author, minutes, refs), parents)| Logged {
             id: (*id).into(),
             title: (*title).into(),
             author: (*author).into(),
             at: NOW - minutes * MINUTE,
             refs: refs.iter().map(|it| (*it).to_owned()).collect(),
+            parents: parents.iter().map(|it| HISTORY[*it].0.to_owned()).collect(),
         })
         .collect();
     app.history_known(project, None, Ok(commits));
@@ -1506,6 +1514,68 @@ fn history(app: &mut App) {
         })
         .collect();
     app.steps_known(project, Ok(steps));
+}
+
+fn inbox(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").map(|it| it.id);
+    app.inbox.shown = true;
+    let notice = |id: &str, why, kind, title: &str, repository: &str, number, minutes: Time, unread| {
+        crucible_proto::Notice {
+            id: id.into(),
+            unread,
+            why,
+            kind,
+            title: title.into(),
+            repository: repository.into(),
+            project: project.filter(|_| repository.ends_with("/crucible")),
+            number,
+            updated: Some(NOW - minutes * MINUTE),
+            url: String::new(),
+        }
+    };
+    let all = vec![
+        notice(
+            "1",
+            crucible_proto::NoticeWhy::ReviewRequested,
+            crucible_proto::NoticeKind::PullRequest,
+            "Keep the sidebar width per window",
+            "anna/crucible",
+            Some(58),
+            6,
+            true,
+        ),
+        notice(
+            "2",
+            crucible_proto::NoticeWhy::Mention,
+            crucible_proto::NoticeKind::Issue,
+            "The sidebar cannot be moved on Linux",
+            "anna/crucible",
+            Some(52),
+            40,
+            true,
+        ),
+        notice(
+            "3",
+            crucible_proto::NoticeWhy::Checks,
+            crucible_proto::NoticeKind::Other,
+            "CI failed for fix/logger-flush",
+            "anna/crucible",
+            None,
+            95,
+            false,
+        ),
+        notice(
+            "4",
+            crucible_proto::NoticeWhy::Watching,
+            crucible_proto::NoticeKind::Release,
+            "v2.4.0",
+            "jonas/website",
+            None,
+            60 * 26,
+            false,
+        ),
+    ];
+    app.inbox_known(false, false, Ok(all));
 }
 
 fn issues(app: &mut App, open: bool) {

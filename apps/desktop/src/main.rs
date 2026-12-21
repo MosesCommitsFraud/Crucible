@@ -21,6 +21,7 @@ mod emblem;
 mod files;
 mod hints;
 mod history;
+mod inbox;
 mod info;
 mod issues;
 mod limits;
@@ -133,12 +134,20 @@ fn hear_clicks(window: AppHandle<App>) {
         eprintln!("no notifications: {error}");
     }
     rune_notify::on_click(move |click| {
-        let Ok(thread) = click.id.parse::<ThreadId>() else { return };
+        let notice = click.id.strip_prefix(NOTICE).map(str::to_owned);
+        let thread = click.id.parse::<ThreadId>().ok();
+        if notice.is_none() && thread.is_none() {
+            return;
+        }
         match click.activation_token() {
             Some(token) => window.activate(token),
             None => window.open(),
         }
-        window.update(move |app, _| app.open_told(thread));
+        window.update(move |app, tx| match (&notice, thread) {
+            (Some(id), _) => app.open_told_notice(id, tx),
+            (None, Some(thread)) => app.open_told(thread),
+            (None, None) => {}
+        });
     });
 }
 
@@ -148,6 +157,22 @@ fn tell(Told { thread, title, why }: Told) {
     let text = why.text(settings::spoken(languages.first().map(String::as_str)));
     rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
 }
+
+/// One about the forge, or how many of those are unread for the sign of the program.
+fn herald(heard: inbox::Heard) {
+    match heard {
+        inbox::Heard::Notice { id, title, why } => {
+            let languages = rune::system_languages();
+            let text = inbox::why(why, settings::spoken(languages.first().map(String::as_str)));
+            rune_notify::post(&Notification::new(format!("{NOTICE}{id}"), title).body(text));
+        }
+        inbox::Heard::Unread(0) => drop(rune_notify::clear_badge()),
+        inbox::Heard::Unread(count) => drop(rune_notify::set_badge(count)),
+    }
+}
+
+/// Marks a notification about the forge, apart from those about threads.
+const NOTICE: &str = "inbox:";
 
 /// What the window's own buttons are called where the window draws them itself.
 fn caption(label: rune::Label<'_>) -> Option<String> {
@@ -201,6 +226,7 @@ fn main() {
                 });
                 app.daemon.ours = crucible_client::ours();
                 app.teller = Some(Box::new(tell));
+                app.herald = Some(Box::new(herald));
                 app.editors = files::editors();
                 match link {
                     Ok(link) => app.connect(link),

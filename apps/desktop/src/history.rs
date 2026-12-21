@@ -4,7 +4,7 @@ use crucible_diff::Review;
 use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Changes, Failure, Logged, ProjectId, Step};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, TextInput};
 
 use crate::app::App;
@@ -14,6 +14,77 @@ use crate::reason;
 
 /// How long a commit's id is when it is shown.
 const SHORT: usize = 7;
+/// How far apart the lanes of the graph are, and how tall a row is.
+const LANE: f32 = 12.0;
+const ROW: f32 = 54.0;
+const DOT: f32 = 8.0;
+
+/// One row of the graph: the lane of its commit, and the lanes that go on above and below it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lanes {
+    pub at: usize,
+    pub above: Vec<bool>,
+    pub below: Vec<bool>,
+}
+
+/// Where each commit stands, the newest first. Each lane waits for the next commit of its line. A lane that
+/// waited for a commit that already has one ends in its row.
+pub fn graph(commits: &[Logged]) -> Vec<Lanes> {
+    let mut open: Vec<Option<&str>> = Vec::new();
+    commits
+        .iter()
+        .map(|commit| {
+            let above: Vec<bool> = open.iter().map(Option::is_some).collect();
+            let id = Some(commit.id.as_str());
+            let at = match open
+                .iter()
+                .position(|it| *it == id)
+                .or_else(|| open.iter().position(Option::is_none))
+            {
+                Some(at) => at,
+                None => {
+                    open.push(None);
+                    open.len() - 1
+                }
+            };
+            for lane in open.iter_mut().filter(|it| **it == id) {
+                *lane = None;
+            }
+            let mut parents = commit.parents.iter().map(String::as_str);
+            open[at] = parents.next();
+            for parent in parents.filter(|it| !open.contains(&Some(*it))).collect::<Vec<_>>() {
+                match open.iter().position(Option::is_none) {
+                    Some(free) => open[free] = Some(parent),
+                    None => open.push(Some(parent)),
+                }
+            }
+            while open.last() == Some(&None) {
+                open.pop();
+            }
+            Lanes { at, above, below: open.iter().map(Option::is_some).collect() }
+        })
+        .collect()
+}
+
+/// The lanes of one row, each as a line from the top, a dot or a piece of line in the middle, and a line to the
+/// bottom.
+/// `wide` is the most lanes of any row, so that all titles start in one column.
+fn lanes(lanes: &Lanes, wide: usize, look: &Look) -> El {
+    let theme = &look.theme;
+    let line =
+        |on: bool, tall: f32| el().w(2.0).h(tall).fill(if on { theme.muted } else { Color::TRANSPARENT });
+    let half = (ROW - DOT) / 2.0;
+    let each = (0..wide).map(|lane| {
+        let (above, below) = (lanes.above.get(lane) == Some(&true), lanes.below.get(lane) == Some(&true));
+        let middle = if lane == lanes.at {
+            el().size(DOT, DOT).radius(DOT / 2.0).fill(theme.accent)
+        } else {
+            line(above || below, DOT)
+        };
+        col().w(LANE).h(ROW).center().child(line(above, half)).child(middle).child(line(below, half))
+    });
+    row().key("graph").h(ROW).a11y_hidden().children(each)
+}
 
 /// What is known of the history of the project in sight.
 #[derive(Default)]
@@ -229,12 +300,21 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         Some(Ok(all)) if all.is_empty() => vec![hint(texts.no_history, look)],
         Some(Ok(all)) => {
             let search = app.history.search.text.trim();
-            let found: Vec<El> =
-                all.iter().filter(|it| sought(it, search)).map(|it| line(app, it, look)).collect();
+            // Lines only join up in the whole list, and the history of a file leaves commits out.
+            let whole = search.is_empty() && app.history.file.is_none();
+            let graph = if whole { graph(all) } else { Vec::new() };
+            let wide =
+                graph.iter().map(|it| it.above.len().max(it.below.len()).max(it.at + 1)).max().unwrap_or(1);
+            let found: Vec<El> = all
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| sought(it, search))
+                .map(|(at, it)| line(app, it, graph.get(at).map(|lanes| (lanes, wide)), look))
+                .collect();
             if found.is_empty() { vec![hint(texts.nothing_found, look)] } else { found }
         }
     };
-    col().key("history").w_full().gap(1.0).child(controls).children(file).children(rows)
+    col().key("history").w_full().child(controls).children(file).children(rows)
 }
 
 /// What the commit is compared to, with a list of the others to choose from.
@@ -338,7 +418,7 @@ fn refs(commit: &Logged, look: &Look) -> impl Iterator<Item = El> {
     })
 }
 
-fn line(app: &App, commit: &Logged, look: &Look) -> El {
+fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look) -> El {
     let theme = &look.theme;
     let small = |it: String| text(it).font(font::SMALL).color(theme.muted);
     let about = format!("{} · {}", short(&commit.id), commit.author);
@@ -353,8 +433,8 @@ fn line(app: &App, commit: &Logged, look: &Look) -> El {
     row()
         .key(format!("commit-{}", short(&commit.id)))
         .w_full()
+        .h(ROW)
         .px(10.0)
-        .py(7.0)
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
@@ -364,7 +444,10 @@ fn line(app: &App, commit: &Logged, look: &Look) -> El {
         .label(commit.title.clone())
         .focusable(true)
         .on_press(move |app: &mut App| app.view_commit(id.clone()))
-        .child(icon(&icons::GIT_COMMIT, size::ICON).color(theme.muted).a11y_hidden())
+        .child(match graph {
+            Some((graph, wide)) => lanes(graph, wide, look),
+            None => icon(&icons::GIT_COMMIT, size::ICON).color(theme.muted).a11y_hidden(),
+        })
         .child(words)
         .children(refs(commit, look))
         .children(overview::span(commit.at, app.now).map(|it| small(it).key("when")))

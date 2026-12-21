@@ -245,6 +245,13 @@ async fn remote(folder: &Path, branch: &str) -> Result<Option<String>> {
     })
 }
 
+/// Where the branches of the folder are pushed by default, as git has it written down.
+pub async fn origin(folder: &Path) -> Result<Option<String>> {
+    let Some(remote) = remote(folder, "").await? else { return Ok(None) };
+    let found = run(folder, ["remote", "get-url", &remote]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)).filter(|it| !it.is_empty()))
+}
+
 fn commit(entry: &str) -> Option<Commit> {
     let mut fields = entry.trim_start().splitn(5, '\x1f');
     let (id, title) = (fields.next()?.to_owned(), fields.next()?.to_owned());

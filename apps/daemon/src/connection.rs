@@ -354,6 +354,18 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.sync(project).await }));
                 continue;
             }
+            Call::Inbox { all, participating } => {
+                let engine = engine.clone();
+                let look = async move { engine.inbox(all, participating).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnNotice { notice, act } => {
+                let engine = engine.clone();
+                let look = async move { engine.act_on_notice(notice, act).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Issues { project, closed, search } => {
                 let engine = engine.clone();
                 let look = async move { engine.issues(project, closed, search).await };

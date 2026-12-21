@@ -116,15 +116,24 @@ impl App {
     /// A single commit already says what it is about. Several are listed below the thread's title.
     pub fn start_pull(&mut self, tx: &mut Tx) {
         let title = self.thread().map(|it| it.title.clone()).unwrap_or_default();
+        // On GitHub this links the pull request with the issue the branch was started for.
+        let closes = self.thread().and_then(|it| it.branch.as_deref()).and_then(crate::branch::issue);
         self.show_changes();
         let Some(leaving) = &mut self.leaving else { return };
-        let (title, body) = match leaving.found.beyond.as_slice() {
+        let (title, mut body) = match leaving.found.beyond.as_slice() {
             [only] => (only.title.clone(), String::new()),
             all => {
                 let lines: Vec<_> = all.iter().rev().map(|it| format!("- {}", it.title)).collect();
                 (title, lines.join("\n"))
             }
         };
+        if let Some(number) = closes {
+            body = if body.is_empty() {
+                format!("Closes #{number}")
+            } else {
+                format!("Closes #{number}\n\n{body}")
+            };
+        }
         leaving.pull =
             Some(Writing { title: TextEdit::new(&title), body: TextEdit::new(&body), draft: false });
         tx.focus_when_shown(TITLE, false);

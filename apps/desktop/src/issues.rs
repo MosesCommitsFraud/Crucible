@@ -247,7 +247,8 @@ impl App {
         let Some(issue) = self.shown_issue().cloned() else { return };
         let body =
             self.issues.detail.as_ref().and_then(|it| it.1.as_ref().ok()).map(|it| it.body.trim().to_owned());
-        let mut said = format!("#{}: {}", issue.number, issue.title);
+        // The branch is named after the first line, and so a pull request from it knows which issue it closes.
+        let mut said = format!("Issue #{}: {}", issue.number, issue.title);
         if let Some(body) = body.filter(|it| !it.is_empty()) {
             said.push_str(&format!("\n\n{body}"));
         }
@@ -261,7 +262,10 @@ impl App {
 
     fn shown_issue(&self) -> Option<&Issue> {
         let number = self.issues.viewing?;
-        self.issues.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)
+        let listed = self.issues.known.as_ref().and_then(|it| it.as_ref().ok());
+        let listed = listed.and_then(|it| it.iter().find(|it| it.number == number));
+        let detail = self.issues.detail.as_ref().filter(|it| it.0 == number);
+        listed.or_else(|| detail?.1.as_ref().ok()?.issue.as_deref())
     }
 }
 

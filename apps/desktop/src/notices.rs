@@ -15,11 +15,13 @@ pub struct Wanted {
     pub done: bool,
     pub asks: bool,
     pub failed: bool,
+    /// Review requests and mentions on the forge.
+    pub forge: bool,
 }
 
 impl Default for Wanted {
     fn default() -> Self {
-        Self { done: true, asks: true, failed: true }
+        Self { done: true, asks: true, failed: true, forge: true }
     }
 }
 
@@ -141,6 +143,17 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
             (Some(now.failed.into()), Some(usual.failed.into())),
             |app, choice, _| {
                 app.settings.notices.failed = choice == 1;
+            },
+        ),
+        setting(
+            look,
+            "forge",
+            texts.notices_forge,
+            None,
+            &choices,
+            (Some(now.forge.into()), Some(usual.forge.into())),
+            |app, choice, _| {
+                app.settings.notices.forge = choice == 1;
             },
         ),
     ];

@@ -31,3 +31,10 @@ pub fn name(message: &str, thread: ThreadId) -> String {
     // The end of an id is random, its start is the time.
     format!("crucible/{words}{gap}{}", &id[id.len() - 6..])
 }
+
+/// The issue a branch was started for, by its name from [`name`].
+pub fn issue(branch: &str) -> Option<u64> {
+    let rest = branch.strip_prefix("crucible/issue-")?;
+    let digits = rest.split('-').next()?;
+    digits.parse().ok().filter(|_| rest.len() > digits.len())
+}

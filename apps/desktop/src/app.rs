@@ -283,6 +283,8 @@ pub struct App {
     pub releases: crate::releases::Releases,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
+    pub inbox: crate::inbox::Inbox,
+    pub herald: Option<crate::inbox::Herald>,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -415,6 +417,8 @@ impl App {
             releases: crate::releases::Releases::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
+            inbox: crate::inbox::Inbox::default(),
+            herald: None,
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -571,6 +575,7 @@ impl App {
         if now / pull::AGAIN != self.now / pull::AGAIN {
             self.look_at_pull();
         }
+        self.keep_inbox(now);
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -654,6 +659,8 @@ impl App {
             }
             News::Names(project, found) => self.names_known(project, found),
             News::Releases(project, found) => self.releases_known(project, found),
+            News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
+            News::NoticeChanged(done) => self.notice_changed(done),
             News::Issues(project, closed, search, found) => {
                 self.issues_known(project, closed, &search, found)
             }
@@ -1032,7 +1039,7 @@ impl App {
     /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs
     /// there. Otherwise the thread that was last open in the project comes back, or its page.
     pub fn show_project(&mut self, project: Option<ProjectId>) {
-        (self.page, self.sidebar) = (None, true);
+        (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
         self.limit(Only { project, ..self.list.only.clone() });
         let Some(project) = project else { return };
         if self.thread().is_some_and(|it| it.project == Some(project)) {
@@ -1047,7 +1054,7 @@ impl App {
     }
 
     pub fn open(&mut self, thread: ThreadId) {
-        self.page = None;
+        (self.page, self.inbox.shown) = (None, false);
         if self.open == Some(thread) {
             return;
         }
@@ -1122,7 +1129,7 @@ impl App {
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
-        self.page = None;
+        (self.page, self.inbox.shown) = (None, false);
         self.free &= project.is_none();
         // Without a wish it is the one that was worked in last.
         let last = self.thread().and_then(|it| it.project);

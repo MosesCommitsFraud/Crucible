@@ -552,12 +552,31 @@ texts! {
     undo: "Rückgängig", "Undo";
     message_hint_free: "Frag einfach. / Befehle", "Ask anything. / commands";
     files_to_name: "Dateien zum Erwähnen", "Files to mention";
-    question: "Woran arbeiten wir?", "What are we working on?";
+    // `{}` stands for the project.
+    question_in: "Was sollen wir in {} bauen?", "What should we build in {}?";
+    question: "Was sollen wir bauen?", "What should we build?";
+    question_free: "Woran sollen wir arbeiten?", "What should we work on?";
+    question_none: "zum Starten", "to start";
+    question_first: "Füge ein Projekt hinzu, um zu starten", "Add a project to start";
+    start_free: "oder ohne Projekt starten", "or start without a project";
+    no_such_project: "Keine passenden Projekte.", "No matching projects.";
+    search_refs: "Refs durchsuchen...", "Search refs...";
+    no_such_ref: "Keine Refs gefunden.", "No refs found.";
+    new_ref: "Neue Ref „{}“ erstellen", "Create new ref \"{}\"";
+    select_ref: "Ref auswählen", "Select ref";
+    from_ref: "Von {}", "From {}";
+    branch_is: "Branch: {}", "Branch: {}";
+    ref_current: "aktuell", "current";
+    ref_worktree: "Worktree", "worktree";
+    ref_remote: "Remote", "remote";
+    workspace: "Arbeitsbereich", "Workspace";
+    current_checkout: "Aktueller Checkout", "Current checkout";
+    new_worktree: "Neuer Worktree", "New worktree";
 
-    without_project: "Ohne Projekt", "No project";
+    without_project: "Kein Projekt", "No project";
     project: "Projekt", "Project";
     first_project: "Füge zuerst ein Projekt hinzu, in dem der Agent arbeiten darf.", "Add a project first, where the agent may work.";
-    choose_project: "Wähle ein Projekt für den neuen Thread.", "Choose a project for the new thread.";
+    choose_project: "Projekt wählen", "Choose a project";
     trust: "Soll hier ein Agent arbeiten dürfen?", "May an agent work here?";
     trust_detail: "Er liest und ändert Dateien in diesem Ordner und übernimmt Einstellungen, die darin liegen. Vertraue nur Ordnern, deren Herkunft du kennst.", "It reads and changes files in this folder and uses the settings it finds there. Only trust folders whose origin you know.";
     trust_yes: "Vertrauen", "Trust";
@@ -828,7 +847,6 @@ texts! {
     keep_mine: "Meine behalten", "Keep mine";
     changes_loading: "Änderungen werden gelesen", "Reading the changes";
     no_changes: "Keine Änderungen", "No changes";
-    without_git: "Ohne einen Git-Commit lassen sich Änderungen weder zeigen noch zurücknehmen", "Without a Git commit, changes can neither be shown nor taken back";
     no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
     changes_shared: "Währenddessen hat noch ein Agent in diesem Ordner gearbeitet. Seine Änderungen sind hier mit dabei.", "Another agent worked in this folder meanwhile. Its changes are in here too.";
     changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
@@ -1044,10 +1062,6 @@ texts! {
     workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     own_worktree: "Eigener Worktree", "Own worktree";
-    base_branch: "Branch, von dem der Worktree abzweigt", "Branch the worktree starts at";
-    from_branch: "ab", "from";
-    search_branch: "Branch suchen", "Search branches";
-    no_branch: "ab dem aktuellen Commit", "from the current commit";
     mode: "Berechtigungen", "Permissions";
     model: "Modell", "Model";
     also_this_model: "Auch an dieses Modell geben", "Give it to this model too";
@@ -1531,8 +1545,6 @@ texts! {
     in_whole_hours: ("In 1 Stunde", "In {n} Stunden"), ("In 1 hour", "In {n} hours");
     delete_threads: ("Thread löschen?", "{n} Threads löschen?"), ("Delete thread?", "Delete {n} threads?");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
-    sync_behind: ("1 neuer Commit auf dem Server", "{n} neue Commits auf dem Server"), ("1 new commit on the server", "{n} new commits on the server");
-    sync_ahead: ("1 Commit noch nicht dort", "{n} Commits noch nicht dort"), ("1 commit not there yet", "{n} commits not there yet");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");

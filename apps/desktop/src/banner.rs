@@ -15,7 +15,8 @@ const BEHIND: f32 = size::MESSAGE_RADIUS + 1.0;
 /// The field with what stands above it. `asks` comes last, right at the field.
 pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
     let t = &look.theme.t;
-    let notes = [used_up::bar(app, look), rewind::bar(app, look), handing::bar(app, look), asks];
+    let missing = crate::hero::missing(app, look);
+    let notes = [missing, used_up::bar(app, look), rewind::bar(app, look), handing::bar(app, look), asks];
     let mut notes = notes.into_iter().flatten().peekable();
     if notes.peek().is_none() {
         return field;

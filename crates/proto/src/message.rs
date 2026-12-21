@@ -65,6 +65,14 @@ pub enum Call {
     Repository {
         project: ProjectId,
     },
+    /// Checks out one of the [`Repository::branches`] in the project's folder, or makes a new one there with
+    /// `create`. Answered with [`Reply::Repository`].
+    Switch {
+        project: ProjectId,
+        branch: String,
+        #[serde(default)]
+        create: bool,
+    },
     /// What a thread changed: in its own worktree since it branched off, in the project's folder since the last
     /// commit. Others who work in the same folder are in there too. With `span`, only a part of it.
     Changes {
@@ -1307,6 +1315,7 @@ mod tests {
             },
             Call::Tracking { project: ProjectId::new(), fetch: true },
             Call::Sync { project: ProjectId::new() },
+            Call::Switch { project: ProjectId::new(), branch: "origin/main".into(), create: false },
             Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },
             Call::SaveRelease {
                 project: ProjectId::new(),

@@ -20,7 +20,7 @@ use crucible_proto::{
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
-use rune_kit::{ComboboxState, MenuState};
+use rune_kit::MenuState;
 
 use crate::actions::Editing;
 use crate::agents::Agents;
@@ -28,6 +28,7 @@ use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::broken::Breakage;
+use crate::choice::Choosing;
 use crate::commit::Leaving;
 use crate::context::Inspected;
 use crate::daemon::Daemon;
@@ -288,7 +289,10 @@ pub struct App {
     pub also: Vec<(String, String)>,
     /// The branch that one starts at, if not at what the project is on.
     pub base: Option<String>,
-    pub bases: ComboboxState,
+    /// The menu that says where it works.
+    pub folders: bool,
+    /// A list to search that is open.
+    pub choosing: Option<Choosing>,
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
     /// What a new thread starts with.
@@ -327,9 +331,8 @@ pub struct App {
     pub modes: Option<Mode>,
     /// Shows all messages that wait, instead of the first few.
     pub all_waiting: bool,
-    pub places: ComboboxState,
-    /// What the page of a project lists.
-    pub listed: Listed,
+    /// What the page of a project lists. `None` where a new thread starts.
+    pub listed: Option<Listed>,
     pub pulls: Pulls,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
@@ -489,7 +492,8 @@ impl App {
             base: None,
             origin: None,
             coming: None,
-            bases: ComboboxState::default(),
+            folders: false,
+            choosing: None,
             repositories: HashMap::new(),
             setup: Setup::default(),
             buttons: None,
@@ -509,8 +513,7 @@ impl App {
             starred: BTreeSet::new(),
             modes: None,
             all_waiting: false,
-            places: ComboboxState::default(),
-            listed: Listed::default(),
+            listed: None,
             pulls: Pulls::default(),
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
@@ -1386,7 +1389,7 @@ impl App {
         self.leave();
         self.settled.shown = false;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
-        self.open = None;
+        (self.open, self.listed) = (None, None);
         self.origin = None;
         self.take_usual();
         self.look_at_project();
@@ -1433,12 +1436,6 @@ impl App {
     /// The repository a new thread can branch off from.
     pub fn repository(&self) -> Option<&Repository> {
         self.repositories.get(&self.project()?)?.as_ref()
-    }
-
-    /// Whether the chosen project is known to be in no repository, or in one without a commit.
-    pub fn lacks_git(&self) -> bool {
-        let known = self.project().and_then(|it| self.repositories.get(&it));
-        known.is_some_and(Option::is_none)
     }
 
     /// The chosen branch, unless it is gone by now.

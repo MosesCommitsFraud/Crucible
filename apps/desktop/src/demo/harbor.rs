@@ -6,6 +6,7 @@ use rune::{Mods, PointerPress, TextEdit, Tx};
 
 use super::{MINUTE, NOW, Scene, overview};
 use crate::app::App;
+use crate::choice::Of;
 use crate::link::News;
 use crate::sidebar::Submenu;
 use crucible_client::Update;
@@ -13,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 21] = [
+pub const SCENES: [Scene; 24] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -26,6 +27,18 @@ pub const SCENES: [Scene; 21] = [
     ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
     ("harbor-new", |app| seed(app)),
+    ("harbor-new-project", |app| {
+        seed(app);
+        app.offer(Of::Projects, &mut Tx::default());
+    }),
+    ("harbor-new-folder", |app| {
+        seed(app);
+        app.folders = true;
+    }),
+    ("harbor-new-branch", |app| {
+        seed(app);
+        app.offer(Of::Branches, &mut Tx::default());
+    }),
     ("harbor-palette", |app| {
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());
@@ -585,6 +598,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
             branches: ["main", "feat/offline-sync", "fix/flaky-checkout-test", "origin/main"]
                 .map(str::to_owned)
                 .to_vec(),
+            servers: vec!["origin".into()],
         }),
     );
     let overview = Overview { projects, threads, turns, requests, terms: Terms::default() };

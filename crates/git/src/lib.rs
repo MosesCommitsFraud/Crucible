@@ -38,6 +38,8 @@ pub struct Repository {
     pub branch: Option<String>,
     /// Its own branches and those last seen on servers, such as `origin/main`, the latest commits first.
     pub branches: Vec<String>,
+    /// The servers some of them were seen on.
+    pub servers: Vec<String>,
 }
 
 /// More branches than this are of no help to anyone who looks for one.
@@ -67,7 +69,33 @@ pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
             branches.push(name);
         }
     }
-    Ok(Some(Repository { branch, branches }))
+    let servers = text(&run(folder, ["remote"]).await?.stdout).lines().map(str::to_owned).collect();
+    Ok(Some(Repository { branch, branches, servers }))
+}
+
+/// Checks out one of the [`Repository::branches`]. One of a server gets a branch here that follows it, unless
+/// there is one already. With `create` it is a new branch at the commit that is checked out. Files that are
+/// changed here stay as they are, and Git refuses where they are in the way.
+pub async fn switch(folder: &Path, branch: &str, create: bool) -> Result<()> {
+    let there = async |name: String| {
+        let found = run(folder, ["show-ref", "--verify", "--quiet", name.as_str()]).await?;
+        anyhow::Ok(found.status.success())
+    };
+    // Git would read it as an option.
+    anyhow::ensure!(!branch.starts_with('-'), "there is no branch {branch}");
+    if create {
+        return done(run(folder, ["switch", "--quiet", "--create", branch]).await?);
+    }
+    if there(format!("refs/heads/{branch}")).await? || !there(format!("refs/remotes/{branch}")).await? {
+        return done(run(folder, ["switch", "--quiet", "--no-guess", branch]).await?);
+    }
+    let remotes = text(&run(folder, ["remote"]).await?.stdout);
+    // A server's name may hold a slash too.
+    let own = remotes.lines().find_map(|it| branch.strip_prefix(it)?.strip_prefix('/')).unwrap_or(branch);
+    if there(format!("refs/heads/{own}")).await? {
+        return done(run(folder, ["switch", "--quiet", "--no-guess", own]).await?);
+    }
+    done(run(folder, ["switch", "--quiet", "--track", "--create", own, branch]).await?)
 }
 
 /// The commit of one of the [`Repository::branches`], if there still is such a branch.

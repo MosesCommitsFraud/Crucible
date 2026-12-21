@@ -55,7 +55,7 @@ impl App {
     /// Asks for the branches and tags if their list is in sight. What is known of another project is gone then.
     pub fn look_at_names(&mut self) {
         let project = self.project();
-        if self.listed != Listed::Names || self.open.is_some() {
+        if self.listed != Some(Listed::Names) || self.open.is_some() {
             return;
         }
         if self.stand.of != project {

@@ -11,6 +11,7 @@ use crate::emblem::emblem;
 use crate::making::Kind;
 use crate::overview::{self, Grouping, Only};
 use crate::picker::{efforts_of, title};
+use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
@@ -129,8 +130,8 @@ enum Action {
     HandOver,
     RemoveWorktree,
     OpenPull,
-    Pulls,
-    Issues,
+    List(Listed),
+    Sync,
     Inbox,
     Usage,
     Environments,
@@ -195,7 +196,7 @@ impl App {
             (Entry::Pull(number), _) => {
                 let project = self.pulls_project();
                 self.new_thread(project);
-                self.list_on_page(crate::project::Listed::Pulls);
+                self.list_on_page(Listed::Pulls);
                 self.view_pull(number);
             }
             (Entry::Project(index), _) => self.run_action(index, tx),
@@ -252,8 +253,11 @@ impl App {
                     drop(tx.open_url(&pull.url));
                 }
             }
-            (Entry::Action(Action::Pulls), _) => self.show_pulls(),
-            (Entry::Action(Action::Issues), _) => self.show_issues(),
+            (Entry::Action(Action::List(listed)), _) => {
+                self.new_thread(self.in_front());
+                self.list_on_page(listed);
+            }
+            (Entry::Action(Action::Sync), _) => self.sync_project(),
             (Entry::Action(Action::Inbox), _) => self.toggle_inbox(),
             (Entry::Action(Action::Usage), _) => self.show_page(Page::Usage),
             (Entry::Action(Action::Environments), _) => self.show_page(Page::Environments),
@@ -378,10 +382,21 @@ fn actions(app: &App) -> Vec<Action> {
     actions.extend(app.can_go_to_last().then_some(Action::Back));
     actions.extend(app.can_go_to_next().then_some(Action::Forward));
     actions.extend(app.list.only.account.is_some().then_some(Action::AllAgents));
+    if app.in_front().is_some() {
+        let lists = [
+            Listed::Pulls,
+            Listed::Issues,
+            Listed::History,
+            Listed::Names,
+            Listed::Releases,
+            Listed::Runs,
+            Listed::Actions,
+        ];
+        actions.extend(lists.map(Action::List));
+    }
+    actions.extend(app.can_sync().then_some(Action::Sync));
     actions.extend([
         Action::Settled,
-        Action::Pulls,
-        Action::Issues,
         Action::Inbox,
         Action::Usage,
         Action::Environments,
@@ -402,8 +417,18 @@ fn other_grouping(app: &App) -> Grouping {
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
-        Action::Pulls => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
-        Action::Issues => (&icons::CIRCLE_DOT, texts.issues),
+        Action::List(Listed::Pulls) => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
+        Action::List(Listed::Issues) => (&icons::CIRCLE_DOT, texts.issues),
+        Action::List(Listed::History) => (&icons::GIT_COMMIT_HORIZONTAL, texts.history),
+        Action::List(Listed::Names) => (&icons::TAG, texts.names),
+        Action::List(Listed::Releases) => (&icons::PACKAGE, texts.releases),
+        Action::List(Listed::Runs) => (&icons::WORKFLOW, texts.runs),
+        Action::List(Listed::Actions) => (&icons::PLAY, texts.actions),
+        // Nobody else has the branch yet.
+        Action::Sync if app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_none()) => {
+            (&icons::REFRESH, texts.sync_publish)
+        }
+        Action::Sync => (&icons::REFRESH, texts.sync),
         Action::Inbox => (&icons::INBOX, texts.inbox),
         Action::Usage => (&icons::CHART_BAR, texts.usage),
         Action::Environments => (&icons::SERVER, texts.environments),

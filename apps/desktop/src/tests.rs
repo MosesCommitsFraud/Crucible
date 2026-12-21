@@ -554,8 +554,8 @@ fn every_scene_fits_the_smallest_window() {
             for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
                 for element in elements.iter().filter(|it| it.path.ends_with(key)) {
                     let [x, y, width, height] = element.rect;
-                    // The page of a project scrolls.
-                    let low = y + height > 480.5 && !element.path.contains("/project/");
+                    // The page of a new thread scrolls.
+                    let low = y + height > 480.5 && !element.path.contains("/hero/");
                     assert!(
                         x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
                         "{name} at {size} % in {language:?}: {key} reaches out of the window: {:?}",
@@ -1018,6 +1018,7 @@ fn earlier_messages_come_back_with_the_arrows() {
 fn the_tabs_of_a_project_say_how_many_there_are() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("project"));
+    window.rt.update(|app, _| app.list_on_page(Listed::Actions));
     window.settle();
     let tabs: Vec<String> = window
         .rt
@@ -1027,8 +1028,6 @@ fn the_tabs_of_a_project_say_how_many_there_are() {
         .filter_map(|it| it.label)
         .collect();
     let said = |name: &str| tabs.iter().find(|it| it.starts_with(name)).cloned();
-    // Only the threads that are active, as the others have their own heading.
-    assert_eq!(said(texts.threads).as_deref(), Some(format!("{}, 2", texts.threads).as_str()));
     let app = &window.rt.state;
     let actions =
         app.project().and_then(|it| app.state.projects.get(&it)).map(|it| it.actions.len()).unwrap();
@@ -2660,17 +2659,20 @@ fn several_models_get_the_same_task() {
 }
 
 #[test]
-fn a_project_without_git_says_so_before_the_first_message() {
+fn a_project_without_git_has_no_branches_to_choose() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
         let mut window = Window::in_project(profile, folder.path());
-        let says = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/without-git"));
-        window.wait("the hint", says);
+        let offers =
+            |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/branches-trigger"));
+        window.until(|app| app.project().is_some_and(|it| app.repositories.contains_key(&it)));
+        window.settle();
+        assert!(!offers(&window));
         git(folder.path(), &["init", "--quiet"]);
         git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
         window.rt.state.focus(false);
         window.rt.state.focus(true);
-        window.wait("the repository", |window| !says(window));
+        window.wait("the repository", offers);
         assert!(window.rt.state.repository().is_some());
     });
 }
@@ -2896,18 +2898,19 @@ fn the_palette_is_limited_by_its_tabs() {
 }
 
 #[test]
-fn a_low_window_keeps_room_for_the_lists_below_the_question() {
+fn the_field_of_a_new_thread_stands_where_the_window_has_room() {
     let top = |high: f32| {
-        let mut window = Window::sized((900.0, high), |app| *app = scene("issues"));
+        let mut window = Window::sized((1100.0, high), |app| *app = scene("project"));
         window.settle();
-        let question = window.rt.elements().iter().find(|it| it.path.ends_with("/question")).unwrap().target;
-        let list = window.rt.elements().iter().find(|it| it.path.ends_with("/issue-52")).unwrap().target;
-        (question[1], question[3], list[1])
+        let question = window.rect("the question", |it| it.path.ends_with("/question"));
+        let field = window.rect("the field", |it| it.path.ends_with("/composer/box"));
+        assert!(question[1] + question[3] < field[1], "the question is right above the field");
+        field[1]
     };
-    let (high_top, high_height, high_list) = top(800.0);
-    let (low_top, low_height, low_list) = top(480.0);
-    assert!(low_top < high_top && low_height < high_height, "the head is smaller");
-    assert!(low_list < 480.0 && low_list < high_list, "the list moves up into sight");
+    let bar = size::BAR_WINDOWS.max(size::BAR);
+    // A little above the middle of what is below the header, and near the bottom of a low window.
+    assert!((top(900.0) - (450.0 - 80.0 + bar / 2.0)).abs() <= bar / 2.0);
+    assert!((top(500.0) - (500.0 - 192.0)).abs() <= 1.0);
 }
 
 #[test]
@@ -3136,11 +3139,16 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         git(folder.path(), &["branch", "next"]);
         let mut window = Window::in_project(profile, folder.path());
         window.until(|app| app.repository().is_some_and(|it| it.branch.as_deref() == Some("main")));
-        window.rt.state.apart = true;
-        // Found by a part of its name.
         window.click("/line/text/input");
         window.settle();
-        window.click("/base-trigger");
+        window.click("/workspace-menu-trigger");
+        window.settle();
+        window.press(Key::Down);
+        window.press(Key::Enter);
+        window.settle();
+        assert!(window.rt.state.apart && !window.rt.state.folders);
+        // Found by a part of its name.
+        window.click("/branches-trigger");
         window.settle();
         window.press(Key::Text("nex".into()));
         window.settle();
@@ -3529,40 +3537,35 @@ fn questions_are_answered_one_after_the_other() {
 }
 
 #[test]
-fn a_project_has_a_page_with_its_threads_and_actions() {
+fn a_project_has_a_page_with_its_actions() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     let app = &window.rt.state;
-    let thread = app.thread().unwrap().clone();
     let (own, other) = {
-        let own = thread.project.unwrap();
+        let own = app.thread().unwrap().project.unwrap();
         (own, app.state.projects.keys().copied().find(|it| *it != own).unwrap())
     };
-    // The way in the header leads to the project of the thread.
+    // The way in the header leads to a new thread in the project of this one.
     window.click("/header/place");
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(own));
-    window.click("/lists/actions-tab");
+    assert!(window.shows(&window.rt.state.state.projects[&own].name.clone()));
+    let action = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/actions-list/action-0"))
+    };
+    assert!(!action(&window));
+    window.rt.update(|app, _| app.list_on_page(Listed::Actions));
     window.settle();
-    assert!(window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/actions-list/action-0")));
-    window.click("/lists/threads-tab");
-    window.settle();
-    window.click(&format!("/threads/{}", thread.id));
-    window.settle();
-    assert_eq!(window.rt.state.open, Some(thread.id));
+    assert!(action(&window));
 
-    // A click on the heading of another project only folds it, its button opens the page.
+    // A click on the heading of another project only folds it, its button starts a thread there.
     window.click(&format!("/{other}/heading"));
-    assert!(window.rt.state.list.closed.contains(&other) && window.rt.state.open.is_some());
+    assert!(window.rt.state.list.closed.contains(&other));
     window.click(&format!("/{other}/heading"));
     assert!(!window.rt.state.list.closed.contains(&other));
     window.click(&format!("/{other}/heading/over/new"));
     window.settle();
     assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(other));
-    let listed = |id: ThreadId| {
-        let end = format!("/threads/{id}");
-        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&end))
-    };
-    assert!(!listed(thread.id));
+    assert!(window.rt.state.listed.is_none());
 }
 
 #[test]
@@ -4796,11 +4799,9 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 fn a_thread_without_a_project_gets_an_empty_folder() {
     with_daemon(|profile| {
         let mut window = Window::connected(profile);
-        window.click("/place-trigger");
+        window.click("/aside/without");
         window.settle();
-        window.click("/place-option-free");
-        window.settle();
-        assert!(window.rt.state.free);
+        assert!(window.rt.state.free && window.shows(texts().question_free));
         window.send("say done");
         window.until(|app| {
             app.state.turns.get(&app.open.unwrap()).is_some_and(|it| !it.state.is_active())
@@ -4864,7 +4865,7 @@ fn the_actions_of_a_project_are_kept_and_started() {
 }
 
 #[test]
-fn the_branch_of_a_project_is_synced_with_one_click() {
+fn the_branch_of_a_project_is_synced_from_the_palette() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
         let [root, server] = ["project", "server"].map(|it| folder.path().join(it));
@@ -4878,25 +4879,66 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
         git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
         git(&root, &["remote", "add", "origin", &server.to_string_lossy()]);
         let mut window = Window::in_project(profile, &root);
-        // The button stands beside the branch, which is known by itself.
         window.until(|app| app.sync.tracking.is_some() && app.repository().is_some());
         window.settle();
+        let sync = |window: &mut Window, said: &str| {
+            window.rt.update(|app, tx| app.toggle_palette(tx));
+            window.settle();
+            window.press(Key::Text(said.into()));
+            window.settle();
+            window.press(Key::Enter);
+        };
         // Not on the server yet.
-        assert!(window.shows(texts().sync_publish));
-        window.click("/branch-sync/sync");
+        assert!(window.rt.state.can_sync());
+        sync(&mut window, texts().sync_publish);
         window.until(|app| {
             !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_some())
         });
         window.settle();
         assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "first");
+        assert!(!window.rt.state.can_sync(), "both have the same");
         git(&root, &["commit", "--quiet", "--allow-empty", "--message", "second"]);
         window.rt.update(|app, _| app.look_at_sync());
         window.until(|app| app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 1));
         window.settle();
-        assert!(window.shows("↓0 ↑1"));
-        window.click("/branch-sync/sync");
+        sync(&mut window, texts().sync);
         window.until(|app| !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 0));
         assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "second");
+    });
+}
+
+#[test]
+fn a_branch_is_checked_out_and_made_below_the_field() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(folder.path(), &["branch", "next"]);
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.repository().is_some_and(|it| it.branch.as_deref() == Some("main")));
+        window.settle();
+        let on = |name: &'static str| {
+            move |app: &App| app.repository().is_some_and(|it| it.branch.as_deref() == Some(name))
+        };
+        window.click("/branches-trigger");
+        window.settle();
+        assert!(window.shows("next") && window.shows(texts().ref_current));
+        window.press(Key::Down);
+        window.press(Key::Enter);
+        window.until(on("next"));
+        assert_eq!(git(folder.path(), &["branch", "--show-current"]), "next");
+        // The name that is not there yet can be made, with what Git takes for the spaces.
+        window.settle();
+        window.click("/branches-trigger");
+        window.settle();
+        window.press(Key::Text("my idea".into()));
+        window.settle();
+        assert!(window.shows(&texts().new_ref.replace("{}", "my-idea")));
+        window.press(Key::Enter);
+        window.until(on("my-idea"));
+        assert_eq!(git(folder.path(), &["branch", "--show-current"]), "my-idea");
+        assert_eq!(window.rt.state.problem, None);
+        assert!(!window.rt.state.apart && window.rt.state.base.is_none());
     });
 }
 
@@ -4945,7 +4987,7 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         window.click("/inbox/center/middle/notices/notice-2");
         window.settle();
         let app = &window.rt.state;
-        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Listed::Issues);
+        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Some(Listed::Issues));
         assert_eq!(app.unread_notices(), 1);
         // It is closed and so not among the open ones, but what is known of it is enough to show it.
         window.rt.update(|app, _| {
@@ -5095,7 +5137,7 @@ fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
         std::fs::write(root.join("notes.md"), "# New notes\n").unwrap();
         git(root, &["commit", "--quiet", "--all", "--message", "second"]);
         let mut window = Window::in_project(profile, root);
-        window.click("/names-tab");
+        window.rt.update(|app, _| app.list_on_page(Listed::Names));
         window.until(|app| app.stand.names.is_some());
         window.settle();
         window.click("/Tag-v1");
@@ -7356,8 +7398,8 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     window.settle();
     window.click("/ways/pulls");
     window.settle();
-    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
-    window.rect("the list", |it| it.path.ends_with("/below/pulls"));
+    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Some(Listed::Pulls));
+    window.rect("the list", |it| it.path.ends_with("/project/pulls"));
 }
 
 #[test]

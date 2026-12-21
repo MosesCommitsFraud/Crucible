@@ -2517,6 +2517,9 @@ pub struct Repository {
     /// commits come first, and old ones may be missing.
     #[serde(default)]
     pub branches: Vec<String>,
+    /// The servers some of them were seen on, such as `origin`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

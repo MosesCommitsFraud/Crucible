@@ -25,6 +25,8 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-hover", "zeile-schwebt"),
     ("harbor-menu", "zeile-menue"),
     ("harbor-new", "neu"),
+    ("harbor-new-folder", "neu-umgebung"),
+    ("harbor-new-branch", "neu-zweig"),
     ("harbor-palette", "palette"),
     ("harbor-plan", "plan"),
     ("harbor-question", "frage"),

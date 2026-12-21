@@ -15,6 +15,7 @@ mod banner;
 mod branch;
 mod broken;
 mod browser;
+mod choice;
 mod commit;
 mod composer;
 mod confirm;
@@ -28,6 +29,7 @@ mod files;
 #[cfg(debug_assertions)]
 mod gallery;
 mod handing;
+mod hero;
 mod history;
 mod inbox;
 mod info;
@@ -91,6 +93,7 @@ mod view;
 mod vms;
 mod watch;
 mod way;
+mod workspace;
 mod worktree;
 
 use crucible_client::{Profile, launch};

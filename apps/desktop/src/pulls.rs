@@ -382,7 +382,7 @@ impl App {
     }
 
     pub fn list_on_page(&mut self, listed: Listed) {
-        self.listed = listed;
+        self.listed = Some(listed);
         self.look_at_pulls();
         self.look_at_history();
         self.look_at_names();
@@ -415,7 +415,7 @@ impl App {
     /// Asks for the list if it is in sight. What is known of another project is gone then.
     pub fn look_at_pulls(&mut self) {
         let project = self.project();
-        if self.listed != Listed::Pulls || self.open.is_some() {
+        if self.listed != Some(Listed::Pulls) || self.open.is_some() {
             return;
         }
         if self.pulls.of != project {
@@ -732,7 +732,7 @@ fn remarks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
 /// A pull request on a page of its own: what was said, its checks and what it changes.
 /// A `low` window gets a smaller title.
 pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El> {
-    let number = app.pulls.viewing.filter(|_| app.open.is_none() && app.listed == Listed::Pulls)?;
+    let number = app.pulls.viewing.filter(|_| app.open.is_none() && app.listed == Some(Listed::Pulls))?;
     let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
     let (theme, texts) = (&look.theme, look.texts);
     let back = row()

@@ -347,6 +347,11 @@ pub enum Call {
     },
     /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
     Tasks,
+    /// Whether the agent of the thread may ask an advisor. Answered with [`Reply::Tasks`].
+    Advised {
+        thread: ThreadId,
+        on: bool,
+    },
     /// The accounts whose subagents are limited. Answered with [`Reply::AccountTasks`].
     AccountTasks,
     /// How many subagents of the account may work at once, or `None` for as many as the computer allows.
@@ -779,6 +784,9 @@ pub enum Reply {
     },
     Tasks {
         tasks: Vec<TaskLink>,
+        /// The threads whose agent may ask an advisor.
+        #[serde(default)]
+        advised: Vec<ThreadId>,
     },
     ToolGroups {
         off: Vec<String>,
@@ -1014,6 +1022,7 @@ mod tests {
             Call::Tasks,
             Call::TasksAtOnce { most: 4 },
             Call::AccountTasks,
+            Call::Advised { thread: ThreadId::new(), on: true },
             Call::AccountTasksAtOnce { account: "codex-1".into(), most: Some(2) },
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },

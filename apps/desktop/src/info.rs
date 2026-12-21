@@ -6,7 +6,7 @@ use crucible_kit::{KeepsFocus, Look, Texts, change_bars, counts, file_name, icon
 use crucible_proto::{Background, Context, PullState, ThreadId, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Menu, MenuItem, Placement, Popover};
+use rune_kit::{Menu, MenuItem, Placement, Popover, Switch};
 
 use crate::app::App;
 use crate::emblem::agent as sign;
@@ -128,7 +128,24 @@ fn tasks(app: &App, look: &Look) -> Option<El> {
     given.sort();
     let count = given.len();
     let given = given.into_iter().map(|child| to(child, &icons::ROBOT, name(child), format!("task-{child}")));
-    let lines: Vec<El> = from.into_iter().chain(given).collect();
+    // Known once the daemon said it.
+    let advisor = app.advised.as_ref().map(|advised| {
+        let on = advised.contains(&open);
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(texts.with_advisor)
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.advise(open, !on))
+            .build(&theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
+        line(&icons::BRAIN, texts.with_advisor, look)
+            .key("advisor")
+            .help(texts.with_advisor_detail)
+            .child(spacer())
+            .child(switch)
+    });
+    let lines: Vec<El> = advisor.into_iter().chain(from).chain(given).collect();
     let count = if count > 0 { count.to_string() } else { String::new() };
     (!lines.is_empty()).then(|| group(texts.tasks, &count, lines, look).key("tasks"))
 }

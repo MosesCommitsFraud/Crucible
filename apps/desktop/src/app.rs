@@ -162,6 +162,8 @@ pub struct Sidebar {
 pub struct App {
     /// Which thread gave a task to which, by the subagent's thread.
     pub tasks: std::collections::HashMap<ThreadId, ThreadId>,
+    /// The threads whose agent may ask an advisor, once the daemon said it.
+    pub advised: Option<std::collections::HashSet<ThreadId>>,
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
@@ -350,6 +352,7 @@ impl App {
         Self {
             now: clock(),
             tasks: std::collections::HashMap::new(),
+            advised: None,
             clock,
             list: Sidebar::default(),
             link: None,
@@ -660,7 +663,10 @@ impl App {
             News::Hand(answer) => self.handed(answer),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
-            News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),
+            News::Tasks(tasks, advised) => {
+                self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
+                self.advised = Some(advised.into_iter().collect());
+            }
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),

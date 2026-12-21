@@ -50,7 +50,7 @@ pub enum News {
     Load(Result<crucible_proto::Load, Failure>),
     /// What a daemon answered to a step of a handover.
     Hand(Result<Reply, Failure>),
-    Tasks(Vec<crucible_proto::TaskLink>),
+    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>),
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     Listening(ThreadId, Vec<Listening>),
@@ -186,6 +186,7 @@ enum Wish {
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
     TasksAtOnce(u32),
+    Advised(ThreadId, bool),
     AccountTasks(Option<(String, Option<u32>)>),
     LocalModel(String, crucible_proto::ModelAct),
     Tasks,
@@ -554,6 +555,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn tasks(&self) {
         self.wish(Wish::Tasks);
+    }
+
+    /// Answered with [`News::Tasks`].
+    pub fn advised(&self, thread: ThreadId, on: bool) {
+        self.wish(Wish::Advised(thread, on));
     }
 
     /// Answered with [`News::AccountTasks`], after limiting one if it is named.
@@ -1644,9 +1650,15 @@ async fn serve(
                         _ => None,
                     });
                 }
+                Some(Wish::Advised(thread, on)) => {
+                    ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
-                        Reply::Tasks { tasks } => Some(News::Tasks(tasks)),
+                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
                         _ => None,
                     });
                 }

@@ -3645,6 +3645,11 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
     assert!(window.shows(&texts.task_from.replacen("{}", &title, 1)));
     let given = window.rt.elements().into_iter().filter(|it| it.path.contains("/tasks/lines/task-")).count();
     assert!(given >= 2, "{given}");
+    // It may ask an advisor, until that is switched off.
+    assert!(window.rt.state.advised.as_ref().unwrap().contains(&open));
+    window.click("/tasks/lines/advisor/switch");
+    window.settle();
+    assert!(!window.rt.state.advised.as_ref().unwrap().contains(&open));
     window.click("/tasks/lines/from");
     window.settle();
     assert_eq!(window.rt.state.open, Some(parent));

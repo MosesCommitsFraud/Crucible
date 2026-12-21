@@ -246,6 +246,8 @@ texts! {
     agents_talk: "Nachrichten zwischen Agenten", "Messages between agents";
     own_tools: "Werkzeuge von Crucible", "Crucible's tools";
     tasks_at_once: "Subagenten gleichzeitig", "Subagents at once";
+    with_advisor: "Mit Advisor", "With an advisor";
+    with_advisor_detail: "Der Agent darf an Wendepunkten einen zweiten Agenten um Rat fragen, der nur liest. Höchstens dreimal, bis du wieder schreibst.", "At turning points the agent may ask a second agent for advice, one that only reads. At most three times until you write again.";
     account_tasks: "Subagenten dieses Kontos", "Subagents of this account";
     account_tasks_detail: "So viele Subagenten mit diesem Konto dürfen zugleich arbeiten. „Alle“ heißt so viele, wie der Rechner erlaubt.", "So many subagents with this account may work at once. “All” means as many as the computer allows.";
     as_many: "Alle", "All";

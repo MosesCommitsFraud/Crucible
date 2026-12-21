@@ -3,8 +3,8 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use crucible_proto::{Gpu, GpuConsumer, Local, LocalModel, ModelAct, Ollama};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use crucible_proto::{Gpu, GpuConsumer, Local, LocalModel, ModelAct, Ollama, Pulling};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 /// A program that takes longer to answer is of no use here.
@@ -27,7 +27,7 @@ pub async fn act(model: &str, act: ModelAct) -> Result<(), String> {
         }
         ModelAct::Unload => done(run("ollama", &["stop", model]).await),
         ModelAct::Delete => done(run("ollama", &["rm", model]).await),
-        ModelAct::Pull => done(run_for("ollama", &["pull", model], PULLING).await),
+        ModelAct::Pull => pull(model).await,
     }
 }
 
@@ -83,6 +83,86 @@ async fn post(address: &str, path: &str, body: &str) -> Result<(), String> {
     }
 }
 
+/// The download that runs now.
+static PULLED: std::sync::Mutex<Option<Pulling>> = std::sync::Mutex::new(None);
+
+/// Downloads over Ollama's server, which says how far it is a line at a time.
+async fn pull(model: &str) -> Result<(), String> {
+    {
+        let mut pulled = PULLED.lock().map_err(|_| "the download is out of reach".to_owned())?;
+        if let Some(it) = pulled.as_ref() {
+            return Err(format!("Ollama downloads {} already", it.model));
+        }
+        *pulled = Some(Pulling { model: model.to_owned(), status: "starting".into(), ..Pulling::default() });
+    }
+    let address = address(std::env::var("OLLAMA_HOST").ok().as_deref());
+    let body = serde_json::json!({ "model": model, "stream": true }).to_string();
+    let request = format!(
+        "POST /api/pull HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let exchange = async {
+        let mut stream = tokio::net::TcpStream::connect(&address)
+            .await
+            .map_err(|error| format!("Ollama's server at {address} is not reached: {error}"))?;
+        stream.write_all(request.as_bytes()).await.map_err(|error| error.to_string())?;
+        let mut lines = tokio::io::BufReader::new(stream).lines();
+        let mut failed = None;
+        let mut status = String::new();
+        while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {
+            if status.is_empty() {
+                status = line.clone();
+            }
+            // The rest is the framing of HTTP.
+            let Some(said) = line.trim().strip_prefix('{').map(|_| line.trim()) else { continue };
+            match step(said) {
+                Some(Step::Failed(said)) => failed = Some(said),
+                Some(Step::Going(going)) => {
+                    if let Ok(mut pulled) = PULLED.lock() {
+                        *pulled = Some(Pulling { model: model.to_owned(), ..going });
+                    }
+                }
+                None => {}
+            }
+        }
+        match failed {
+            Some(said) => Err(said),
+            None if status.split_whitespace().nth(1) == Some("200") => Ok(()),
+            None => Err(status),
+        }
+    };
+    let done = match tokio::time::timeout(PULLING, exchange).await {
+        Ok(done) => done,
+        Err(_) => Err("the download took longer than six hours".into()),
+    };
+    if let Ok(mut pulled) = PULLED.lock() {
+        *pulled = None;
+    }
+    done
+}
+
+enum Step {
+    Going(Pulling),
+    Failed(String),
+}
+
+/// A line such as `{"status":"pulling 6a0746a1ec1a","digest":"sha256:…","total":4683073184,"completed":241173}`.
+fn step(line: &str) -> Option<Step> {
+    let said: serde_json::Value = serde_json::from_str(line).ok()?;
+    if let Some(error) = said.get("error").and_then(serde_json::Value::as_str) {
+        return Some(Step::Failed(error.to_owned()));
+    }
+    let number = |key: &str| said.get(key).and_then(serde_json::Value::as_u64).unwrap_or_default();
+    let status = said.get("status").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    Some(Step::Going(Pulling {
+        model: String::new(),
+        status,
+        completed: number("completed"),
+        total: number("total"),
+    }))
+}
+
 /// Unloads every model Ollama holds, so that the graphics card is free for another program.
 pub async fn unload_all() -> Result<(), String> {
     let Some(Ok(running)) = run("ollama", &["ps"]).await else { return Ok(()) };
@@ -96,7 +176,15 @@ pub async fn unload_all() -> Result<(), String> {
 
 pub async fn all() -> Local {
     let (gpus, consumers, ollama, llama_server) = tokio::join!(gpus(), consumers(), ollama(), llama_server());
-    Local { gpus, consumers, ollama, llama_server, llama_running: crate::llama::running().map(Box::new) }
+    let pulling = PULLED.lock().ok().and_then(|it| it.clone()).map(Box::new);
+    Local {
+        gpus,
+        consumers,
+        ollama,
+        llama_server,
+        llama_running: crate::llama::running().map(Box::new),
+        pulling,
+    }
 }
 
 /// What the program wrote, if it ran and said it went well, and else what it wrote as its error.
@@ -206,6 +294,21 @@ fn models(listed: &str, loaded: &[Vec<String>]) -> Vec<LocalModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_of_a_download_says_how_far_it_is() {
+        let line = r#"{"status":"pulling 6a0746a1ec1a","digest":"sha256:6a07","total":4683073184,"completed":241173}"#;
+        let Some(Step::Going(going)) = step(line) else { panic!() };
+        assert_eq!(
+            (going.status.as_str(), going.completed, going.total),
+            ("pulling 6a0746a1ec1a", 241_173, 4_683_073_184)
+        );
+        let Some(Step::Failed(said)) = step(r#"{"error":"pull model manifest: file does not exist"}"#) else {
+            panic!()
+        };
+        assert!(said.contains("does not exist"));
+        assert!(step("1f4").is_none());
+    }
 
     #[test]
     fn only_names_of_models_go_to_ollama() {

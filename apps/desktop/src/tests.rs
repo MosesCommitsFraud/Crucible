@@ -687,6 +687,14 @@ fn a_model_is_downloaded_by_its_name() {
     window.settle();
     let pull =
         |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
+    // While one is downloaded, it shows how far it is, and no other starts.
+    assert!(window.shows("phi4:14b · pulling 6a0746a1ec1a · 43 %"));
+    window.rt.update(|app, _| {
+        if let Some(Ok(local)) = &mut app.machine.local {
+            local.pulling = None;
+        }
+    });
+    window.settle();
     window.rt.update(|app, _| app.machine.pull = rune::TextEdit::new("phi4:14b"));
     window.settle();
     let [x, y, w, h] = pull(&window);

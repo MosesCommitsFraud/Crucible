@@ -114,6 +114,11 @@ impl App {
         link.llama(start);
     }
 
+    /// Whether Ollama downloads a model now, as the daemon said last.
+    pub fn pulling(&self) -> bool {
+        matches!(&self.machine.local, Some(Ok(local)) if local.pulling.is_some())
+    }
+
     /// The model named in the field, from Ollama's library.
     pub fn pull_model(&mut self) {
         let name = self.machine.pull.text.trim().to_owned();
@@ -383,16 +388,40 @@ fn local(app: &App, look: &Look) -> Vec<El> {
                 .on_submit(|app: &mut App, _| app.pull_model())
                 .build(&theme.kit)
                 .key("name");
-            let ready = !app.machine.pull.text.trim().is_empty() && app.machine.acting.is_none();
+            let ready = !app.machine.pull.text.trim().is_empty()
+                && app.machine.acting.is_none()
+                && known.pulling.is_none();
             let pull = button(look, texts.model_pull_now, false, ready, App::pull_model).key("pull");
-            let controls = match pulling {
-                Some(name) => row()
+            let controls = match (known.pulling.as_deref(), pulling) {
+                (Some(going), _) => {
+                    let part =
+                        if going.total > 0 { going.completed as f32 / going.total as f32 } else { 0.0 };
+                    let said = if going.total > 0 {
+                        format!("{} · {} %", going.status, (part * 100.0).round())
+                    } else {
+                        going.status.clone()
+                    };
+                    row()
+                        .key("controls")
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            rune::col()
+                                .key("progress")
+                                .w(220.0)
+                                .gap(4.0)
+                                .child(small(format!("{} · {said}", going.model)).key("pulling").truncate())
+                                .child(crucible_kit::meter(look, part, theme.accent).key("bar")),
+                        )
+                        .child(working(look, theme.muted).key("busy"))
+                }
+                (None, Some(name)) => row()
                     .key("controls")
                     .gap(8.0)
                     .center_y()
                     .child(small(name.to_owned()).key("pulling"))
                     .child(working(look, theme.muted).key("busy")),
-                None => row().key("controls").gap(8.0).center_y().child(field).child(pull),
+                (None, None) => row().key("controls").gap(8.0).center_y().child(field).child(pull),
             };
             models.push(
                 line(look, texts.model_pull, Some(texts.model_pull_detail)).key("pull").child(controls),

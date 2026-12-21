@@ -34,6 +34,7 @@ mod setup;
 mod setups;
 mod storage;
 mod tasks;
+mod templates;
 mod terminals;
 mod tools;
 mod vm;

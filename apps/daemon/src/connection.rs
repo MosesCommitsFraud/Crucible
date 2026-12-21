@@ -614,7 +614,14 @@ async fn read(
                 engine.model_classes(Some((account, model, class))).await
             }
             Call::Advised { thread, on } => engine.advised(thread, on).await,
-            Call::Team { thread, team } => engine.set_team(thread, team).await,
+            Call::Team { thread, team, template } => engine.set_team(thread, team, template).await,
+            Call::TeamTemplates => engine.team_templates(None).await,
+            Call::SaveTeamTemplate { template } => {
+                engine.team_templates(Some(crate::engine::TemplateChange::Set(Box::new(template)))).await
+            }
+            Call::RemoveTeamTemplate { name, project } => {
+                engine.team_templates(Some(crate::engine::TemplateChange::Remove(name, project))).await
+            }
             Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {

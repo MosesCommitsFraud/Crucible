@@ -2533,7 +2533,7 @@ async fn a_thread_leads_a_team() {
         panic!()
     };
     assert!(!alone.iter().any(|it| it.name == "advisor_ask"));
-    let lead = Call::Team { thread: app.thread, team: Some(Team::Thorough) };
+    let lead = Call::Team { thread: app.thread, team: Some(Team::Thorough), template: None };
     let Reply::Tasks { teams, .. } = soon(app.client.call(lead)).await.unwrap() else { panic!() };
     assert_eq!(teams, [(app.thread, Team::Thorough)]);
     // A team has an advisor, and its agent is told how to lead.
@@ -2544,7 +2544,38 @@ async fn a_thread_leads_a_team() {
     assert!(leading.iter().any(|it| it.name == "advisor_ask"));
     let start = leading.iter().find(|it| it.name == "task_start").unwrap();
     assert!(start.description.contains("lead a team: workers with medium models"), "{}", start.description);
-    let alone = Call::Team { thread: app.thread, team: None };
+    let alone = Call::Team { thread: app.thread, team: None, template: None };
     let Reply::Tasks { teams, .. } = soon(app.client.call(alone)).await.unwrap() else { panic!() };
     assert!(teams.is_empty());
+    // A template of the user's own leads as its base does.
+    let unknown = Call::Team { thread: app.thread, team: None, template: Some("careful".into()) };
+    assert!(soon(app.client.call(unknown.clone())).await.is_err());
+    let careful = crucible_proto::TeamTemplate {
+        name: "careful".into(),
+        project: None,
+        base: Team::Frugal,
+        workers: [crucible_proto::ModelClass::Local; 4],
+        advisor_elsewhere: true,
+    };
+    let save = Call::SaveTeamTemplate { template: careful.clone() };
+    let saved = soon(app.client.call(save)).await.unwrap();
+    assert_eq!(saved, Reply::TeamTemplates { templates: vec![careful] });
+    let Reply::Tasks { teams, templated, .. } = soon(app.client.call(unknown)).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        (teams, templated),
+        (vec![(app.thread, Team::Frugal)], vec![(app.thread, "careful".to_owned())])
+    );
+    let Reply::OwnTools { tools: leading } = soon(app.client.call(tools(token))).await.unwrap() else {
+        panic!()
+    };
+    let start = leading.iter().find(|it| it.name == "task_start").unwrap();
+    assert!(start.description.contains("workers with cheap or local models"), "{}", start.description);
+    let remove = Call::RemoveTeamTemplate { name: "careful".into(), project: None };
+    soon(app.client.call(remove)).await.unwrap();
+    let Reply::Tasks { teams, templated, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!((teams, templated), (vec![(app.thread, Team::Frugal)], Vec::new()));
 }

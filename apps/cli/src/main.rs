@@ -9,6 +9,8 @@ use crucible_client::{Client, ClientError, Profile};
 use crucible_proto::message::Status;
 use crucible_proto::{BuildFolder, Call, Reply};
 
+mod mcp;
+
 const HELP: &str = "\
 Usage: crucible <command>
 
@@ -18,6 +20,8 @@ Usage: crucible <command>
   storage clean <path>
                       Delete one of them; the next build takes longer
   stop                Stop the daemon; running turns are interrupted
+  mcp                 Serve Crucible's own tools to an agent over MCP (stdio);
+                      only for agents that Crucible started
 
 The daemon of another data folder is reached with CRUCIBLE_DATA.";
 
@@ -36,6 +40,7 @@ enum Action {
     Storage { json: bool },
     Clean { path: String },
     Stop,
+    Mcp,
 }
 
 fn parse(arguments: &[String]) -> Result<Action> {
@@ -55,6 +60,7 @@ fn parse(arguments: &[String]) -> Result<Action> {
             Action::Clean { path: std::path::absolute(path)?.to_string_lossy().into_owned() }
         }
         ["stop"] => Action::Stop,
+        ["mcp"] => Action::Mcp,
         _ => bail!("unknown command: {}\n\n{HELP}", arguments.join(" ")),
     })
 }
@@ -87,6 +93,10 @@ async fn run(arguments: &[String]) -> Result<ExitCode> {
         Action::Storage { .. } => Call::Storage,
         Action::Clean { path } => Call::CleanStorage { path: path.clone() },
         Action::Stop => Call::Shutdown,
+        Action::Mcp => {
+            mcp::serve().await?;
+            return Ok(ExitCode::SUCCESS);
+        }
     };
     let (client, _updates) = Client::start(&Profile::from_environment()?, "crucible");
     let patience = match action {

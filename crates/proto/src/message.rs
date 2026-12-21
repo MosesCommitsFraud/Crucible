@@ -309,6 +309,17 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// Crucible's own tools that the session with this token may use. Answered with [`Reply::OwnTools`].
+    OwnTools {
+        token: String,
+    },
+    /// Uses one of them for the thread of the token. Answered with [`Reply::Used`].
+    UseTool {
+        token: String,
+        name: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+    },
     /// After the setup of a thread's worktree failed, the next message starts without it.
     SkipSetup {
         thread: ThreadId,
@@ -491,6 +502,15 @@ pub enum Outcome {
     Err(Failure),
 }
 
+/// One of Crucible's own tools, as an agent sees it over MCP.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnTool {
+    pub name: String,
+    pub description: String,
+    /// What it takes, as a JSON schema.
+    pub schema: serde_json::Value,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum Reply {
@@ -618,6 +638,14 @@ pub enum Reply {
         /// Its MCP servers.
         #[serde(default)]
         servers: Vec<Server>,
+    },
+    OwnTools {
+        tools: Vec<OwnTool>,
+    },
+    /// What the tool says to the agent. `failed` if it could not do what was asked.
+    Used {
+        text: String,
+        failed: bool,
     },
     Listening {
         programs: Vec<Listening>,
@@ -820,6 +848,12 @@ mod tests {
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
+            Call::OwnTools { token: "t".into() },
+            Call::UseTool {
+                token: "t".into(),
+                name: "rename_thread".into(),
+                arguments: serde_json::json!({ "title": "x" }),
+            },
             Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },

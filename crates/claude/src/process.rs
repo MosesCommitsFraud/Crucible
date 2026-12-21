@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crucible_agent::process::{Dialect, Step};
-use crucible_agent::{Prompt, SessionSpec};
+use crucible_agent::{Crucible, Prompt, SessionSpec};
 use crucible_proto::{Answer, Mode};
 use tokio::process::Command;
 use uuid::Uuid;
@@ -64,6 +64,12 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         // A rule with only the server's name stands for all of its tools.
         let tools: Vec<_> = spec.off.iter().map(|it| format!("mcp__{it}")).collect();
         add_more(&mut arguments, "--disallowedTools", &tools.join(","));
+    }
+    if let Some(crucible) = &spec.crucible {
+        let mut server = crucible.server();
+        server["type"] = "stdio".into();
+        let config = serde_json::json!({ "mcpServers": { Crucible::NAME: server } });
+        add_more(&mut arguments, "--mcp-config", &config.to_string());
     }
     arguments
 }
@@ -139,9 +145,21 @@ mod tests {
             effort: None,
             mode: Mode::Supervised,
             off: Vec::new(),
+            crucible: None,
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
+        let crucible =
+            Crucible { program: "/bin/crucible".into(), data: "/data".into(), token: "t0k".into() };
+        let own = arguments(&SessionSpec { crucible: Some(crucible), ..spec(None) });
+        let at = own.iter().position(|it| it == "--mcp-config").expect("Crucible's own server");
+        let config: serde_json::Value = serde_json::from_str(&own[at + 1]).unwrap();
+        let server = &config["mcpServers"]["crucible"];
+        assert_eq!(
+            (server["command"].as_str(), server["args"][0].as_str()),
+            (Some("/bin/crucible"), Some("mcp"))
+        );
+        assert_eq!(server["env"]["CRUCIBLE_TOKEN"], "t0k");
         let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
         assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));

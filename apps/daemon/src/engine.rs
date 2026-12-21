@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use crucible_agent::process::MARK;
-use crucible_agent::{Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
+use crucible_agent::{Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
@@ -176,6 +176,17 @@ enum Message {
         name: String,
         on: bool,
         reply: oneshot::Sender<Answered>,
+    },
+    /// The thread that a token of Crucible's own tools belongs to.
+    Holder {
+        token: String,
+        reply: oneshot::Sender<Result<ThreadId, Failure>>,
+    },
+    /// What one of Crucible's own tools says about the thread, as it is now.
+    Told {
+        thread: ThreadId,
+        tool: String,
+        reply: oneshot::Sender<Result<String, Failure>>,
     },
     StopTimedOut {
         thread: ThreadId,
@@ -857,6 +868,33 @@ impl Engine {
         self.ask(|reply| Message::SwitchServer { account, name, on, reply }).await
     }
 
+    pub async fn own_tools(&self, token: String) -> Answered {
+        self.ask(|reply| Message::Holder { token, reply }).await?;
+        Ok(Reply::OwnTools { tools: crate::own::tools() })
+    }
+
+    /// One of Crucible's own tools, for the thread of the token and no other.
+    pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
+        let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
+        let said = match name.as_str() {
+            crate::own::RENAME => {
+                let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
+                let Some(title) = title.filter(|it| !it.is_empty()) else {
+                    return Ok(Reply::Used { text: "Give the thread a title.".into(), failed: true });
+                };
+                let rename = Command::Rename { thread, title: title.to_owned() };
+                self.run(CommandId::new(), rename)
+                    .await
+                    .map(|_| format!("The thread is called \"{title}\" now."))
+            }
+            _ => self.ask(|reply| Message::Told { thread, tool: name, reply }).await,
+        };
+        Ok(match said {
+            Ok(text) => Reply::Used { text, failed: false },
+            Err(failure) => Reply::Used { text: failure.message, failed: true },
+        })
+    }
+
     pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         setup::finish(&worktree.folder);
@@ -945,6 +983,9 @@ struct Worker {
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
     /// The MCP servers the user switched off, by account. Kept in a file of the profile.
     off: crate::servers::Off,
+    /// The program for Crucible's own tools, and the token of each thread that got them.
+    own_tools: Option<PathBuf>,
+    tokens: HashMap<ThreadId, String>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -997,6 +1038,7 @@ pub fn start(
     profile: &Profile,
     attachments: Attachments,
     terminals: Terminals,
+    own_tools: Option<PathBuf>,
 ) -> Result<(Engine, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
@@ -1024,6 +1066,8 @@ pub fn start(
         skills: HashMap::new(),
         servers: HashMap::new(),
         off: crate::servers::Off::open(profile),
+        own_tools,
+        tokens: HashMap::new(),
         tidied: None,
         pulls: HashMap::new(),
         measured: Measured::default(),
@@ -1171,6 +1215,14 @@ impl Worker {
             }
             Message::SwitchServer { account, name, on, reply } => {
                 let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
+            }
+            Message::Holder { token, reply } => {
+                let holder = self.tokens.iter().find(|(_, it)| **it == token).map(|(thread, _)| *thread);
+                let refused = || Failure::new(FailureKind::NotAllowed, "this token belongs to no thread");
+                let _ = reply.send(holder.ok_or_else(refused));
+            }
+            Message::Told { thread, tool, reply } => {
+                let _ = reply.send(crate::own::told(&self.state, thread, &tool));
             }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);
@@ -1669,6 +1721,16 @@ impl Worker {
         call(open.session.as_mut())
     }
 
+    /// Crucible's own tools for the thread, where the program for them is there. The token stays while the
+    /// daemon runs, so that a session that has it can go on.
+    fn crucible(&mut self, thread: ThreadId) -> Option<Crucible> {
+        let program = self.own_tools.clone()?;
+        // Two of them, for more random bits than one has.
+        let token =
+            self.tokens.entry(thread).or_insert_with(|| format!("{}{}", ThreadId::new(), ThreadId::new()));
+        Some(Crucible { program, data: self.profile.data().to_owned(), token: token.clone() })
+    }
+
     /// Puts threads away that nobody needed for a long time.
     fn settle(&mut self) {
         for thread in self.state.stale(now()) {
@@ -1793,6 +1855,7 @@ impl Worker {
 
     /// The thread's session, opened or continued if necessary.
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
+        let crucible = self.crucible(id);
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
         let spec = SessionSpec {
             thread: id.to_string(),
@@ -1803,6 +1866,7 @@ impl Worker {
             effort: thread.effort.clone(),
             mode: thread.mode,
             off: self.off.of(&thread.account),
+            crucible,
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {

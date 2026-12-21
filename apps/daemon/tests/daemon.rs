@@ -30,7 +30,8 @@ impl Daemon {
     fn start(profile: &Profile) -> Self {
         let scripted: Arc<dyn Provider> = Arc::new(Scripted);
         let providers = Providers::from([("scripted".to_owned(), scripted)]);
-        let home = Home::claim(profile.clone()).unwrap();
+        // The scripted agent only says the token; nothing runs the program.
+        let home = Home::claim(profile.clone()).unwrap().with_own_tools(std::env::current_exe().unwrap());
         let task = tokio::spawn(async move { serve(home, providers).await.unwrap() });
         Self { profile: profile.clone(), task }
     }
@@ -1557,6 +1558,53 @@ async fn a_slow_window_starts_again_from_the_screen() {
     assert!(shown.starts() > 1);
     // Nothing is left behind that the control channel would have to wait for.
     soon(app.client.call(Call::Status)).await.unwrap();
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let thread = app.thread;
+    let send =
+        Command::Send { thread, text: "crucible".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    soon(app.client.run(send)).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    let token = items.iter().find_map(|it| match &it.kind {
+        ItemKind::Text { text } => text.strip_prefix("token ").map(str::to_owned),
+        _ => None,
+    });
+    let token = token.expect("the session got a token");
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    let names: Vec<_> = tools.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["rename_thread", "about_thread", "list_threads"]);
+    let Err(ClientError::Refused(failure)) =
+        soon(app.client.call(Call::OwnTools { token: "guess".into() })).await
+    else {
+        panic!()
+    };
+    assert_eq!(failure.kind, FailureKind::NotAllowed);
+    let using = |name: &str, arguments| Call::UseTool { token: token.clone(), name: name.into(), arguments };
+    let renamed =
+        soon(app.client.call(using("rename_thread", serde_json::json!({ "title": "Named by the agent" }))));
+    assert!(matches!(renamed.await.unwrap(), Reply::Used { failed: false, .. }));
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("about_thread", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("Title: Named by the agent") && text.contains("State: active"), "{text}");
+    let empty =
+        soon(app.client.call(using("rename_thread", serde_json::json!({ "title": " " })))).await.unwrap();
+    assert!(matches!(empty, Reply::Used { failed: true, .. }));
+    let unknown = soon(app.client.call(using("delete_everything", serde_json::Value::Null))).await.unwrap();
+    assert!(matches!(unknown, Reply::Used { failed: true, .. }));
     daemon.stop().await;
 }
 

@@ -1081,6 +1081,11 @@ pub const SCENES: &[Scene] = &[
             app.commit_diff_known(project, &id, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
         }
     }),
+    ("history-file", |app| {
+        overview(app);
+        history(app);
+        app.history.file = Some("tests/log.rs".into());
+    }),
     ("pull-files", |app| {
         overview(app);
         pulls(app, Some(42));
@@ -1463,7 +1468,7 @@ fn history(app: &mut App) {
             refs: refs.iter().map(|it| (*it).to_owned()).collect(),
         })
         .collect();
-    app.history_known(project, Ok(commits));
+    app.history_known(project, None, Ok(commits));
 }
 
 /// The list, with `step` 1 one release, and with 2 the form for it.

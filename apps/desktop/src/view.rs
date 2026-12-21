@@ -50,6 +50,7 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: App::open_file,
     send: App::send_comments,
     thread: true,
+    file_history: None,
 };
 
 /// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above

@@ -58,7 +58,7 @@ pub enum News {
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
-    History(ProjectId, Result<Vec<Logged>, Failure>),
+    History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
     CommitDiff(ProjectId, String, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
@@ -176,7 +176,7 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
-    History(ProjectId),
+    History(ProjectId, Option<String>),
     CommitDiff(ProjectId, String),
     Names(ProjectId),
     Releases(ProjectId),
@@ -278,7 +278,7 @@ impl Wish {
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, _)
-            | Self::History(it)
+            | Self::History(it, _)
             | Self::CommitDiff(it, _)
             | Self::Names(it)
             | Self::Releases(it)
@@ -534,8 +534,8 @@ impl Link {
     }
 
     /// Answered with [`News::History`].
-    pub fn history(&self, project: ProjectId) {
-        self.wish(Wish::History(project));
+    pub fn history(&self, project: ProjectId, file: Option<String>) {
+        self.wish(Wish::History(project, file));
     }
 
     /// Answered with [`News::CommitDiff`].
@@ -912,15 +912,15 @@ async fn serve(
                         report(News::Reviewed(project, number, done));
                     });
                 }
-                Some(Wish::History(project)) => {
+                Some(Wish::History(project, file)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::History { project }).await {
+                        let found = match client.call(Call::History { project, file: file.clone() }).await {
                             Ok(Reply::History { commits }) => Ok(commits),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::History(project, found));
+                        report(News::History(project, file, found));
                     });
                 }
                 Some(Wish::CommitDiff(project, id)) => {

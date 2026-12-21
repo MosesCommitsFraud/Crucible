@@ -247,6 +247,8 @@ texts! {
     make_legible: "Lesbar machen", "Make readable";
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
+    file_history: "Verlauf der Datei", "History of the file";
+    whole_history: "Ganzer Verlauf", "Whole history";
     commit_files: "Geänderte Dateien", "Changed files";
     copy_id: "ID kopieren", "Copy ID";
     because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";

@@ -652,6 +652,26 @@ fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
 }
 
 #[test]
+fn the_history_is_limited_to_one_file_and_back() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-commit"));
+    window.settle();
+    let buttons: Vec<_> =
+        window.rt.elements().into_iter().filter(|it| it.path.ends_with("/file-history")).collect();
+    assert_eq!(buttons.len(), 3, "one for each file of the commit");
+    let [x, y, width, height] = buttons[2].rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.history.file.as_deref(), Some("tests/log.rs"));
+    assert_eq!(window.rt.state.history.viewing, None);
+    assert!(window.shows("tests/log.rs") && window.shows(texts.whole_history));
+    window.click_text(texts.whole_history);
+    window.settle();
+    assert_eq!(window.rt.state.history.file, None);
+    assert!(!window.shows(texts.whole_history));
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

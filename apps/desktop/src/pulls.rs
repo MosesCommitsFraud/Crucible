@@ -63,6 +63,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: |_, _, _, _| {},
     send: App::pull_comments_to_agent,
     thread: false,
+    file_history: None,
 };
 
 impl App {

@@ -38,6 +38,8 @@ pub struct Access<S> {
     pub send: fn(&mut S, &'static Texts),
     /// Whether they are the changes of a thread, with a choice of what to compare and files to open in it.
     pub thread: bool,
+    /// Shows the commits that changed the file at this path, where there are commits to show.
+    pub file_history: Option<fn(&mut S, &str)>,
 }
 
 impl<S> Clone for Access<S> {
@@ -153,6 +155,11 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                     icon_button(&header, &icons::EXTERNAL_LINK, texts.open_file).key("open-file").on_press(
                         move |state: &mut S, tx: &mut Tx| (access.open_file)(state, &path, line, tx),
                     )
+                }))
+                .children(access.file_history.zip(it.new_path.clone()).map(|(history, path)| {
+                    icon_button(&header, &icons::HISTORY, texts.file_history)
+                        .key("file-history")
+                        .on_press(move |state: &mut S| history(state, &path))
                 }))
                 .children(can_discard.then(|| {
                     let paths: BTreeSet<String> = it.old_path.iter().chain(&it.new_path).cloned().collect();

@@ -642,7 +642,7 @@ impl App {
                 self.log_known(&url, log);
             }
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
-            News::History(project, found) => self.history_known(project, found),
+            News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
             News::Names(project, found) => self.names_known(project, found),
             News::Releases(project, found) => self.releases_known(project, found),

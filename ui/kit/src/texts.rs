@@ -260,6 +260,8 @@ texts! {
     tools_machine: "Rechner", "Computer";
     tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
     tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
+    tools_model_control: "Lokale Modelle steuern", "Control local models";
+    tools_model_control_detail: "Modelle von Ollama laden und entladen, llama-server starten und stoppen. Aus, bis du es einschaltest.", "Load and unload models of Ollama, start and stop llama-server. Off until you switch it on.";
     tools_forge: "Issues und Pull Requests", "Issues and pull requests";
     tools_forge_detail: "Issues und Pull Requests des Projekts auf GitHub lesen, mit Kommentaren und Checks.", "Read the issues and pull requests of the project on GitHub, with comments and checks.";
     tools_vms_detail: "Die virtuellen Maschinen dieses Rechners lesen.", "Read the virtual machines of this computer.";

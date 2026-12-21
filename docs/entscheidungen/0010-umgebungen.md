@@ -82,6 +82,7 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Snapshots heißen `crucible-1`, `crucible-2` und so weiter, die vorhandenen anderen Namen bleiben.
 - Namen, die `virsh` für eine Option halten könnte, nimmt der Daemon nicht an.
 - Den Bildschirm reicht der Daemon des Rechners Byte für Byte durch seine Verbindung zum Fenster, auf einem eigenen Kanal wie ein Terminal. So geht er durch dieselbe SSH-Verbindung, und kein Port muss offen sein. Das Fenster spricht VNC selbst: ohne Passwort, mit rohen und kopierten Rechtecken und einer Größe, die sich ändern darf.
+- „Darauf arbeiten“ fügt eine laufende VM als eigenen Rechner hinzu, über den Rechner, auf dem sie läuft: `server,anna@192.168.122.5`, wie `ssh -J`. Dort kommt derselbe Daemon hin wie auf jeden Rechner, dann gibt es Git, Checkpoints und Terminals. Den Schlüssel der VM fragt der Rechner davor ab, der Nutzer vergleicht ihn wie sonst. Den Benutzernamen schreibt der Nutzer selbst, nur die VM kennt ihn.
 - Der Bildschirm wird zuerst nur gezeigt. Zeiger und Tasten gehen erst an die VM, wenn der Nutzer „Steuerung übernehmen“ drückt, und das Bild hat dann einen farbigen Rand.
 
 ## Offen
@@ -91,4 +92,4 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 
 - Pakete, die den Daemon für Linux mitbringen.
 - Vorschlag des passenden Projekts am Ziel nach der Adresse des Repositorys, statt nur bei einem einzigen Projekt.
-- VNC mit Passwort und sparsamere Kodierungen als rohe Pixel. Befehle in der VM, Gast-Daemon für „Arbeiten auf“, Rechte für Agenten (#28).
+- VNC mit Passwort und sparsamere Kodierungen als rohe Pixel. Windows-Gäste mit Daemon, Rechte für Agenten je Maschine und VM (#28).

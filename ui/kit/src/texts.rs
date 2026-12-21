@@ -987,6 +987,7 @@ texts! {
     vm_off: "Aus", "Off";
     vm_changing: "Im Wechsel", "Changing";
     vm_start: "Starten", "Start";
+    vm_work_on: "Darauf arbeiten: als Rechner hinzufügen", "Work on it: add it as a computer";
     vm_screen: "Bildschirm", "Screen";
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
@@ -1007,7 +1008,7 @@ texts! {
     shut_down_why: "Bis der Rechner wieder läuft, arbeitet dort kein Agent.", "No agent works there until the computer runs again.";
     restart_why: "Crucible verbindet sich danach von selbst wieder.", "Crucible connects again by itself afterwards.";
     machine_address: "Name oder Adresse, etwa anna@server", "Name or address, such as anna@server";
-    machine_address_wrong: "Das ist keine Adresse. Möglich sind server, anna@server und server:2222.", "This is not an address. It can be server, anna@server or server:2222.";
+    machine_address_wrong: "Das ist keine Adresse. Möglich sind server, anna@server, server:2222 und über einen anderen Rechner server,anna@192.168.122.5.", "This is not an address. It can be server, anna@server, server:2222 or through another computer server,anna@192.168.122.5.";
     machine_how: "Crucible verbindet sich über SSH, mit deinen Schlüsseln und Einstellungen.", "Crucible connects over SSH, with your keys and settings.";
     connect: "Verbinden", "Connect";
     machine_looking: "Der Rechner wird geprüft", "Looking at the computer";

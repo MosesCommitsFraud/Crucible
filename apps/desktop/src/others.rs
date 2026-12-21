@@ -307,7 +307,13 @@ impl App {
     }
 
     fn add_machine(&mut self, tx: &mut Tx) {
-        self.others.joining = Some(Joining { said: TextEdit::new(""), step: Step::Asking(false) });
+        self.join_written(String::new(), tx);
+    }
+
+    /// Opens the question for the address with `said` written in it already.
+    pub fn join_written(&mut self, said: String, tx: &mut Tx) {
+        self.page = Some(crate::settings::Page::Environments);
+        self.others.joining = Some(Joining { said: TextEdit::new(said), step: Step::Asking(false) });
         tx.focus_when_shown(FIELD, false);
     }
 

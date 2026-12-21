@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Failure, Vm, VmAct, VmState, Vms};
 use crucible_theme::{font, icons};
-use rune::{El, el, icon, text};
+use rune::{El, Tx, el, icon, text};
 
 use crate::app::App;
 use crate::others::Reach;
@@ -59,6 +59,17 @@ impl App {
                 self.vms.known.insert(home, Err(failure));
             }
         }
+    }
+
+    /// Adds the machine as a computer of its own, reached through the one it runs on. The user still writes the
+    /// name to sign in with, which only the guest knows.
+    pub fn work_on_vm(&mut self, home: Home, address: Option<String>, tx: &mut Tx) {
+        let target = address.unwrap_or_default();
+        let said = match home {
+            Some(server) => format!("{server},{target}"),
+            None => target,
+        };
+        self.join_written(said, tx);
     }
 
     fn do_asked(&mut self) {
@@ -195,6 +206,15 @@ fn machine(app: &App, home: &Home, vm: &Vm, at: usize, look: &Look) -> Vec<El> {
                     .on_press(ask(VmAct::PowerOff)),
             ),
         }
+        if let Some(address) = vm.addresses.first().filter(|_| vm.state == VmState::Running) {
+            let (home, address) = (home.clone(), address.clone());
+            controls.insert(
+                0,
+                icon_button(look, &icons::TERMINAL_2, texts.vm_work_on).key("work-on").on_press(
+                    move |app: &mut App, tx: &mut Tx| app.work_on_vm(home.clone(), Some(address.clone()), tx),
+                ),
+            );
+        }
         let snapshot = VmAct::Snapshot { name: next_snapshot(vm) };
         controls.push(
             icon_button(look, &icons::HISTORY, texts.vm_snapshot).key("snapshot").on_press(order(snapshot)),
@@ -229,7 +249,14 @@ mod tests {
 
     #[test]
     fn a_snapshot_gets_a_name_that_is_free() {
-        let mut vm = Vm { name: "b".into(), state: VmState::Off, cpus: 1, memory: 0, snapshots: Vec::new() };
+        let mut vm = Vm {
+            name: "b".into(),
+            state: VmState::Off,
+            cpus: 1,
+            memory: 0,
+            snapshots: Vec::new(),
+            addresses: Vec::new(),
+        };
         assert_eq!(next_snapshot(&vm), "crucible-1");
         vm.snapshots = vec!["clean".into(), "crucible-2".into(), "crucible-7".into()];
         assert_eq!(next_snapshot(&vm), "crucible-8");

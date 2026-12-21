@@ -564,6 +564,8 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
                 .child(making::menu(app, add, look, layer)),
         )
         .children(working)
+        // Below the list it stands at its foot. Folded away, it is here.
+        .children((!app.spread()).then(|| crate::limits::rail(app, look, layer)).flatten())
         .child(usage)
         .child(machines)
         .child(settings)

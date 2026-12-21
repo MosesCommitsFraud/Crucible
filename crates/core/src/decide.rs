@@ -6,7 +6,7 @@ use crucible_proto::{
     Answer, Attachment, COMPACT, Came, Command, Conversation, Delivery, Event, Failure, FailureKind, Gone,
     HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason,
     Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
-    Using,
+    Using, Watching,
 };
 
 use serde::{Deserialize, Serialize};
@@ -429,6 +429,7 @@ impl State {
                     origin,
                     state: ThreadState::Active,
                     pinned: false,
+                    watching: None,
                     snoozed_until: None,
                     revived: None,
                     settled: None,
@@ -507,6 +508,23 @@ impl State {
                 }
             }),
             Command::Pin { thread, pinned } => self.change(thread, |it| it.pinned = pinned),
+            Command::Watch { thread, on } => self.change(thread, |it| {
+                if !on {
+                    it.watching = None;
+                } else if it.watching.is_none() {
+                    it.watching = Some(Watching { since: context.now, ..Watching::default() });
+                }
+            }),
+            Command::Told { thread, told, since } => {
+                if self.thread(thread)?.watching.is_none() {
+                    return Err(invalid("the thread is not watched"));
+                }
+                self.change(thread, |it| {
+                    let watching = it.watching.get_or_insert_default();
+                    watching.told.extend(told);
+                    watching.since = watching.since.max(since);
+                })
+            }
             Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),
             Command::SetState { thread, state } => {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
@@ -612,6 +630,7 @@ impl State {
             title: if empty { String::new() } else { numbered(&source.title) },
             state: ThreadState::Active,
             pinned: false,
+            watching: None,
             snoozed_until: None,
             revived: None,
             settled: None,

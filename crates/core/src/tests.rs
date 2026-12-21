@@ -888,6 +888,33 @@ fn a_fork_says_the_same_and_costs_nothing() {
 }
 
 #[test]
+fn a_watched_thread_notes_what_its_agent_was_told() {
+    let mut world = World::new();
+    let thread = world.thread;
+    let told = |keys: &[&str], since| Command::Told {
+        thread,
+        told: keys.iter().map(|it| it.to_string()).collect(),
+        since,
+    };
+    assert_eq!(world.refused(told(&["check:Tests:a1"], 5)), FailureKind::Invalid, "only while it is watched");
+    world.run(Command::Watch { thread, on: true });
+    let began = world.record().watching.clone().expect("it is watched").since;
+    assert_eq!(began, world.now, "what was said before is not told");
+    world.run(told(&["check:Tests:a1"], began + 50));
+    // Starting again changes nothing, and an older look does not go back.
+    world.run(Command::Watch { thread, on: true });
+    world.run(told(&["conflicts:a1"], began));
+    let watching = world.record().watching.clone().unwrap();
+    assert_eq!(watching.since, began + 50);
+    assert_eq!(
+        watching.told.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["check:Tests:a1", "conflicts:a1"]
+    );
+    world.run(Command::Watch { thread, on: false });
+    assert_eq!(world.record().watching, None);
+}
+
+#[test]
 fn a_thread_is_handed_over_only_at_rest_and_then_only_read() {
     let mut world = World::new();
     let (thread, id) = (world.thread, HandoverId::new());

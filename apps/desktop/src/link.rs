@@ -395,6 +395,8 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Rename { thread, .. }
         | C::Configure { thread, .. }
         | C::Pin { thread, .. }
+        | C::Watch { thread, .. }
+        | C::Told { thread, .. }
         | C::KeepFiles { thread, .. }
         | C::Snooze { thread, .. }
         | C::SetState { thread, .. }

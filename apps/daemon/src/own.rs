@@ -35,9 +35,13 @@ pub struct TaskWish {
 pub const MACHINE: &str = "machine_status";
 pub const MODELS: &str = "local_models";
 pub const VMS: &str = "list_vms";
+pub const ISSUES: &str = "list_issues";
+pub const ISSUE: &str = "read_issue";
+pub const PULLS: &str = "list_pull_requests";
+pub const PULL: &str = "read_pull_request";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 5] = ["threads", "agents", "machine", "models", "vms"];
+pub const GROUPS: [&str; 6] = ["threads", "agents", "machine", "models", "vms", "forge"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -46,6 +50,7 @@ pub fn group(tool: &str) -> &'static str {
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",
+        ISSUES | ISSUE | PULLS | PULL => "forge",
         _ => "agents",
     }
 }
@@ -92,6 +97,46 @@ pub fn tools() -> Vec<OwnTool> {
                           on which port."
                 .into(),
             schema: none.clone(),
+        },
+        OwnTool {
+            name: ISSUES.into(),
+            description: "List the issues of this thread's project on GitHub, the newest first. Reads only.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "closed": { "type": "boolean", "description": "The closed ones instead of the open ones" },
+                    "search": { "type": "string", "description": "Words to look for, as GitHub's search takes them" },
+                },
+            }),
+        },
+        OwnTool {
+            name: ISSUE.into(),
+            description: "Read an issue of this thread's project with its comments. Reads only.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: PULLS.into(),
+            description: "List the pull requests of this thread's project on GitHub with their checks. Reads only."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "ended": { "type": "boolean", "description": "The merged and closed ones instead of the open ones" } },
+            }),
+        },
+        OwnTool {
+            name: PULL.into(),
+            description: "Read a pull request of this thread's project with its checks, comments and reviews. \
+                          Reads only."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
         },
         OwnTool {
             name: VMS.into(),
@@ -428,6 +473,88 @@ pub fn local(found: &crucible_proto::Local) -> String {
     said.join("\n")
 }
 
+/// Issues, a line each.
+pub fn issues(found: &[crucible_proto::Issue]) -> String {
+    if found.is_empty() {
+        return "No issues.".into();
+    }
+    let lines: Vec<String> = found
+        .iter()
+        .map(|it| {
+            let labels =
+                if it.labels.is_empty() { String::new() } else { format!(" [{}]", it.labels.join(", ")) };
+            let closed = if it.not_planned {
+                " (closed, not planned)"
+            } else if it.closed {
+                " (closed)"
+            } else {
+                ""
+            };
+            format!("#{} {}{labels}{closed}, by {}, {} comments", it.number, it.title, it.author, it.comments)
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// What was said, the oldest first.
+fn remarks(said: &mut Vec<String>, remarks: &[crucible_proto::Remark]) {
+    for it in remarks {
+        let on = it.on.as_ref().map(|(file, line)| format!(" on {file}:{line}")).unwrap_or_default();
+        said.push(format!("\n{}{on}:\n{}", it.author, it.body.trim()));
+    }
+}
+
+pub fn issue(number: u64, found: &crucible_proto::IssueDetail) -> String {
+    let title = found.issue.as_ref().map(|it| it.title.as_str()).unwrap_or_default();
+    let mut said = vec![format!("#{number} {title}"), String::new(), found.body.trim().to_owned()];
+    if let Some(parent) = &found.parent {
+        said.push(format!("\nPart of #{}.", parent.number));
+    }
+    remarks(&mut said, &found.remarks);
+    said.join("\n")
+}
+
+pub fn pulls(found: &[crucible_proto::Pull]) -> String {
+    if found.is_empty() {
+        return "No pull requests.".into();
+    }
+    let lines: Vec<String> = found
+        .iter()
+        .map(|it| {
+            let state = match it.state {
+                crucible_proto::PullState::Open => "open",
+                crucible_proto::PullState::Draft => "draft",
+                crucible_proto::PullState::Merged => "merged",
+                crucible_proto::PullState::Closed => "closed",
+            };
+            let checks = &it.checks;
+            let conflicts = if it.conflicts { ", has conflicts" } else { "" };
+            format!(
+                "#{} {} ({state}, {} into {}; checks: {} passed, {} failed, {} pending{conflicts})",
+                it.number, it.title, it.branch, it.base, checks.passed, checks.failed, checks.pending
+            )
+        })
+        .collect();
+    lines.join("\n")
+}
+
+pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
+    let mut said = vec![format!("Pull request #{number}"), String::new(), found.body.trim().to_owned()];
+    if !found.checks.is_empty() {
+        said.push("\nChecks:".into());
+        for it in &found.checks {
+            let state = match it.state {
+                crucible_proto::CheckState::Failed => "failed",
+                crucible_proto::CheckState::Pending => "pending",
+                crucible_proto::CheckState::Passed => "passed",
+            };
+            said.push(format!("- {}: {state}", it.name));
+        }
+    }
+    remarks(&mut said, &found.remarks);
+    said.join("\n")
+}
+
 /// The virtual machines, for an agent.
 pub fn vms(found: &crucible_proto::Vms) -> String {
     let vms = match &found.libvirt {
@@ -461,6 +588,22 @@ pub fn vms(found: &crucible_proto::Vms) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issues_are_told_in_a_line_each() {
+        let issue = crucible_proto::Issue {
+            number: 7,
+            title: "Crash on start".into(),
+            closed: true,
+            not_planned: false,
+            author: "ada".into(),
+            labels: vec!["bug".into()],
+            comments: 2,
+            ..Default::default()
+        };
+        assert_eq!(issues(&[issue]), "#7 Crash on start [bug] (closed), by ada, 2 comments");
+        assert_eq!(issues(&[]), "No issues.");
+    }
 
     #[test]
     fn virtual_machines_are_told_in_a_line_each() {

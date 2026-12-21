@@ -179,6 +179,11 @@ enum Message {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
     },
+    /// The project of a thread, if it has one.
+    ProjectOf {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<ProjectId, Failure>>,
+    },
     /// The folders of all projects.
     Roots {
         reply: oneshot::Sender<Result<Vec<(ProjectId, PathBuf)>, Failure>>,
@@ -1052,6 +1057,9 @@ impl Engine {
             },
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
+            crate::own::ISSUES | crate::own::ISSUE | crate::own::PULLS | crate::own::PULL => {
+                self.forge_tool(thread, &name, &arguments).await
+            }
             crate::own::RENAME => {
                 let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
                 let Some(title) = title.filter(|it| !it.is_empty()) else {
@@ -1168,6 +1176,39 @@ impl Engine {
             Ok(text) => Reply::Used { text, failed: false },
             Err(failure) => Reply::Used { text: failure.message, failed: true },
         })
+    }
+
+    /// What GitHub says of the project of the thread.
+    async fn forge_tool(
+        &self,
+        thread: ThreadId,
+        name: &str,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await?;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let flag = |key: &str| arguments.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+        let number = || {
+            arguments
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| Failure::new(FailureKind::Invalid, "give the number"))
+        };
+        match name {
+            crate::own::ISSUES => {
+                let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
+                Ok(crate::own::issues(&crate::issues::list(&root, flag("closed"), search).await?))
+            }
+            crate::own::ISSUE => {
+                let number = number()?;
+                Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
+            }
+            crate::own::PULLS => Ok(crate::own::pulls(&crate::forge::pulls(&root, flag("ended")).await?)),
+            _ => {
+                let number = number()?;
+                Ok(crate::own::pull(number, &crate::forge::detail(&root, number).await?))
+            }
+        }
     }
 
     pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
@@ -1676,6 +1717,13 @@ impl Worker {
                     (None, None) => Ok(crate::own::tasks(&self.state, &self.tasks.children(from))),
                 };
                 let _ = reply.send(answer);
+            }
+            Message::ProjectOf { thread, reply } => {
+                let found = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread));
+                let _ = reply.send(found.and_then(|it| {
+                    it.project
+                        .ok_or_else(|| Failure::new(FailureKind::Invalid, "this thread is in no project"))
+                }));
             }
             Message::Peek { from, to, reply } => {
                 let read = crate::own::peer(&self.state, from, to).and_then(|_| {

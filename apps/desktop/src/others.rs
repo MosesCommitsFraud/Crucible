@@ -84,6 +84,8 @@ pub struct Others {
     pub joining: Option<Joining>,
     pub browsing: Option<Browsing>,
     removing: Option<Arc<str>>,
+    /// The computer to shut down, and whether it starts again.
+    pub powering: Option<(Arc<str>, bool)>,
 }
 
 /// A computer that is being added.
@@ -263,6 +265,23 @@ impl App {
         (matches!(other.reach, Reach::Lost(_)) && !cards.is_empty()).then_some(cards.as_slice())
     }
 
+    /// How many agents work on that computer now.
+    pub fn working_on(&self, address: &str) -> usize {
+        let threads = self.state.threads.values();
+        let there =
+            threads.filter(|it| self.others.homes.of(Thing::Thread(it.id)).as_deref() == Some(address));
+        there
+            .filter(|it| matches!(crate::overview::status(self, it), crate::overview::Status::Working(_)))
+            .count()
+    }
+
+    fn power(&mut self) {
+        let Some((address, restart)) = self.others.powering.take() else { return };
+        if let Some(link) = &self.link {
+            link.power(&address, restart);
+        }
+    }
+
     /// Shown as connecting at once. The connection says by itself when it is back, or that it is not.
     pub fn wake(&mut self, address: &str) {
         let Some(other) = self.others.get_mut(address) else { return };
@@ -427,7 +446,23 @@ pub fn settings(app: &App, look: &Look) -> El {
                 .key("wake")
                 .help(texts.wake_machine_detail)
         });
-        let row = led(sign, about.children(busy).children(wake).child(remove)).key(format!("machine-{at}"));
+        let power = |sign: &'static rune::Icon, says: &'static str, restart: bool| {
+            let address = it.address.clone();
+            icon_button(look, sign, says)
+                .key(if restart { "restart" } else { "shut-down" })
+                .on_press(move |app: &mut App| app.others.powering = Some((address.clone(), restart)))
+        };
+        let powers = (it.reach == Reach::Connected).then(|| {
+            [
+                power(&icons::REFRESH, texts.restart_machine, true),
+                power(&icons::POWER, texts.shut_down_machine, false),
+            ]
+        });
+        let row = led(
+            sign,
+            about.children(busy).children(wake).children(powers.into_iter().flatten()).child(remove),
+        )
+        .key(format!("machine-{at}"));
         // How busy it was is no longer true while it cannot be reached. How it is woken still is.
         let load = it.load.as_ref().and_then(|load| {
             let below = el().key("none").size(18.0, 18.0);
@@ -454,6 +489,27 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     }
     if let Some(browsing) = &app.others.browsing {
         browse(browsing, look, layer);
+    }
+    if let Some((address, restart)) = &app.others.powering {
+        let working = app.working_on(address);
+        let warning = (working > 0).then(|| {
+            text((texts.turns_broken_off)(working))
+                .key("working")
+                .font(font::UI)
+                .color(look.theme.error)
+                .wrap()
+        });
+        let says = if *restart { texts.restart_machine } else { texts.shut_down_machine };
+        Confirm {
+            key: "power-machine",
+            title: &format!("{says}: {address}"),
+            why: if *restart { texts.restart_why } else { texts.shut_down_why },
+            lines: warning.into_iter().collect(),
+            cancel: (texts.cancel, |app: &mut App| app.others.powering = None),
+            act: Some((says, App::power)),
+            harmless: working == 0,
+        }
+        .show(look, layer);
     }
     if let Some(address) = &app.others.removing {
         Confirm {

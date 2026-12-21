@@ -77,6 +77,7 @@ icons! {
     PIN "tabler-pin" r#"<path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/>"#;
     PLAYER_STOP_FILLED "tabler-player-stop-filled" r#"<path fill="currentColor" stroke="none" d="M17 4h-10a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3 -3v-10a3 3 0 0 0 -3 -3z"/>"#;
     PLUS "tabler-plus" r#"<path d="M12 5l0 14"/><path d="M5 12l14 0"/>"#;
+    POWER "tabler-power" r#"<path d="M7 6a7.75 7.75 0 1 0 10 0"/><path d="M12 4l0 8"/>"#;
     PROMPT "tabler-prompt" r#"<path d="M5 7l5 5l-5 5"/><path d="M13 17l6 0"/>"#;
     REFRESH "tabler-refresh" r#"<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>"#;
     ROBOT "tabler-robot" r#"<path d="M6 4h12a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2"/><path d="M12 2v2"/><path d="M9 12v9"/><path d="M15 12v9"/><path d="M5 16l4 -2"/><path d="M15 14l4 2"/><path d="M9 18h6"/><path d="M10 8v.01"/><path d="M14 8v.01"/>"#;

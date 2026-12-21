@@ -190,6 +190,7 @@ enum Wish {
     Load,
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
+    Power(bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -471,6 +472,11 @@ impl Link {
     /// Answered with [`News::OtherLoad`].
     pub fn load_of(&self, address: &str) {
         self.wish_of(address, Wish::Load);
+    }
+
+    /// Shuts another computer down, or starts it again. Only a problem is answered.
+    pub fn power(&self, address: &str, restart: bool) {
+        self.wish_of(address, Wish::Power(restart));
     }
 
     /// Wakes another computer by the addresses of its network cards.
@@ -1649,6 +1655,16 @@ async fn serve(
                     tokio::spawn(async move {
                         if let Err(error) = client.call(Call::PauseAgents { paused }).await {
                             report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::Power(restart)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        match client.call(Call::Power { restart }).await {
+                            // It may go before it says that it goes.
+                            Ok(_) | Err(ClientError::Disconnected) => {}
+                            Err(error) => report(News::Problem(error.into())),
                         }
                     });
                 }

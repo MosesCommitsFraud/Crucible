@@ -531,6 +531,15 @@ async fn read(
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
+            Call::Power { restart } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    match crate::power::now(restart).await {
+                        Ok(()) => Ok(Reply::Done),
+                        Err(said) => Err(Failure::new(FailureKind::NotAllowed, said)),
+                    }
+                }));
+                continue;
+            }
             Call::Load => {
                 let data = profile.data().to_owned();
                 looking.spawn(answer(message.id, &outgoing, async move {

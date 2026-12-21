@@ -32,7 +32,7 @@ use crate::notices::{Told, Wanted, Why};
 use crate::others::{Reach, Thing};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::project::Listed;
-use crate::settings::{Brightness, Language, Page, Settings};
+use crate::settings::{Brightness, ChatWidth, Language, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::sorting::Row;
 use crate::tabs::Tab;
@@ -2827,7 +2827,7 @@ fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
     window.press(Key::Escape);
     window.settle();
     assert!(!window.rt.state.typefaces.interface.is_open());
-    window.click("/code-font/reset");
+    window.click("/code-font/about/named/reset");
     window.settle();
     assert_eq!(window.rt.state.settings.code_font, crate::typefaces::Typeface(None));
     assert_eq!(window.rt.state.typeface(crate::typefaces::Slot::Code), crucible_theme::fonts::FAMILIES.1);
@@ -3308,19 +3308,18 @@ fn settings_take_effect_at_once_and_are_kept() {
     window.choose("grouping", 1);
     window.click("/group-General/Appearance");
     window.settle();
-    // The middle of three.
-    window.click("/brightness/choice");
+    window.click("/scheme/light");
     window.choose("chat-width", 1);
     window.choose("motion", 1);
     window.click("/ligatures/choice");
-    window.click("/tiles/row-0/Ocean");
+    window.click("/cards/row-1/Ocean/foot");
     let settings = window.rt.state.settings;
     assert_eq!(
         settings,
         Settings {
             brightness: Brightness::Light,
             theme: crate::themes::both(Named::Ocean),
-            wide: true,
+            chat_width: ChatWidth::Wide,
             lively: true,
             ligatures: true,
             ..Settings::default()
@@ -5667,7 +5666,7 @@ fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
     window.click("/motion/about/named/reset");
     window.settle();
     let settings = window.rt.state.settings;
-    assert_eq!((settings.size, settings.lively, settings.wide), (100, false, true));
+    assert_eq!((settings.size, settings.lively, settings.chat_width), (100, false, ChatWidth::Wide));
     assert!(!offered(&window, "size") && offered(&window, "chat-width"));
 }
 
@@ -5854,10 +5853,10 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     );
 
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(720.0, 5), (1280.0, 6)] {
+    for (width, in_a_row) in [(720.0, 2), (1280.0, 3)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
-        let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/tiles/row-0/{name}")));
+        let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/cards/row-0/{name}")));
         let row: Vec<[f32; 4]> = ["Crucible", "Orchid", "Grove", "Ocean", "Ember", "Iris"]
             .into_iter()
             .filter(|name| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/row-0/{name}"))))

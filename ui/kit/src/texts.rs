@@ -807,7 +807,6 @@ texts! {
     guarded_branch_off: "In eigenem Branch weiterarbeiten", "Go on in a branch of its own";
     large_in_commits: "Ein Commit, der noch nicht gepusht ist, enthält eine Datei über 100 MB. GitHub lehnt den Push ab, auch wenn ein späterer Commit sie löscht:", "A commit that is not pushed yet holds a file over 100 MB. GitHub refuses the push even if a later commit deletes it:";
     ready: "Bereit", "Ready";
-    brightness: "Hell oder dunkel", "Light or dark";
     like_system: "System", "System";
     any_language: "Sprache (Language)", "Language (Sprache)";
     // Each in its own language, so that it is found by whoever reads no other.
@@ -815,12 +814,45 @@ texts! {
     english: "English", "English";
     light: "Hell", "Light";
     dark: "Dunkel", "Dark";
-    theme: "Theme", "Theme";
     own_theme: "Eigenes Theme", "Own theme";
-    new_theme: "Neues Theme", "New theme";
-    import: "Importieren", "Import";
-    export: "Exportieren", "Export";
     theme_name: "Name des Themes", "Name of the theme";
+    // The page about how the window looks.
+    color_scheme: "Farbschema", "Color scheme";
+    follow_system: "Dem System folgen", "Follow the system appearance";
+    use_light: "Helles Farbschema verwenden", "Use light mode";
+    use_dark: "Dunkles Farbschema verwenden", "Use dark mode";
+    themes: "Themes", "Themes";
+    create_theme: "Theme erstellen", "Create theme";
+    add_theme: "Theme hinzufügen", "Add theme";
+    theme_for_both: "Für hell und dunkel verwenden", "Use for both light and dark";
+    theme_for_light: "Nur für hell verwenden", "Use for light mode only";
+    theme_for_dark: "Nur für dunkel verwenden", "Use for dark mode only";
+    use_theme: "Theme {} verwenden", "Use {} theme";
+    use_theme_light: "{} für hell verwenden", "Use {} light mode";
+    use_theme_dark: "{} für dunkel verwenden", "Use {} dark mode";
+    copy_of: "{} Kopie", "{} copy";
+    duplicate_theme: "Theme duplizieren", "Duplicate theme";
+    edit_theme: "Theme bearbeiten", "Edit theme";
+    export_theme: "Theme-Datei exportieren", "Export theme file";
+    remove_theme: "Theme entfernen", "Remove theme";
+    duplicate_named: "{} duplizieren", "Duplicate {}";
+    edit_named: "{} bearbeiten", "Edit {}";
+    export_named: "{} exportieren", "Export {}";
+    remove_named: "{} entfernen", "Remove {}";
+    remove_theme_asked: "„{}“ entfernen?", "Remove “{}”?";
+    remove_theme_why: "Du kannst es jederzeit zurückholen, indem du seine JSON-Datei importierst.", "You can bring it back anytime by importing its JSON file.";
+    interface: "Oberfläche", "Interface";
+    contrast: "Kontrast", "Contrast";
+    contrast_detail: "Passt den Kontrast von Farben und Rändern in der ganzen Oberfläche an.", "Adjust the contrast of colors and borders across the interface.";
+    glass: "Deckkraft von Glas", "Glass opacity";
+    glass_detail: "Mit höheren Werten decken Menüs und Dialoge stärker.", "Higher values make menus and dialogs more solid.";
+    chat_width_detail: "Legt fest, wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden.", "Set how wide messages and the composer can grow on large screens.";
+    comfortable: "Angenehm", "Comfortable";
+    full_width: "Voll", "Full";
+    size_detail: "Vergrößert oder verkleinert alles in der Oberfläche.", "Make everything in the interface larger or smaller.";
+    typography: "Typografie", "Typography";
+    font_interface_detail: "Alles außerhalb von Codeblöcken und Terminal.", "Everything outside code blocks and the terminal.";
+    font_code_detail: "Codeblöcke, Änderungen, Dateien und das Terminal.", "Code blocks, diffs, file previews, and the terminal.";
     theme_not_json: "Diese Datei ist kein gültiges JSON.", "This file is not valid JSON.";
     theme_not_an_object: "Eine Theme-Datei muss ein JSON-Objekt enthalten.", "Theme files must contain a JSON object.";
     theme_version: "Diese Theme-Datei hat eine Version, die Crucible nicht kennt. Erwartet wird {}.", "This theme file uses an unsupported version. Expected {}.";
@@ -834,7 +866,6 @@ texts! {
     theme_reserved: "Die Id „{}“ gehört zu einem Theme, das schon dabei ist.", "The theme id “{}” is reserved.";
     theme_bad_collection: "Die Sammlung eines Themes braucht eine gültige Id und einen Namen.", "Theme collections need a valid id and label.";
     theme_bad_variants: "„variants“ darf nur die jeweils andere Fassung enthalten, „light“ oder „dark“.", "Theme variants may only hold the other appearance, “light” or “dark”.";
-    theme_lost: "Das Theme wird gelöscht. Exportiere es vorher, wenn du es behalten willst.", "The theme will be deleted. Export it first if you want to keep it.";
     editing_dark: "Das ist die dunkle Fassung. Die helle bearbeitest du, wenn oben „Hell“ gewählt ist.", "This is the dark version. To edit the light one, choose “Light” above.";
     editing_light: "Das ist die helle Fassung. Die dunkle bearbeitest du, wenn oben „Dunkel“ gewählt ist.", "This is the light version. To edit the dark one, choose “Dark” above.";
     color_square: "Sättigung und Helligkeit", "Saturation and brightness";
@@ -850,12 +881,11 @@ texts! {
     role_primary: "Hauptaktion", "Main action";
     size: "Größe", "Size";
     ligatures: "Ligaturen im Code", "Ligatures in code";
-    font_interface: "Schrift der Oberfläche", "Font of the interface";
-    font_code: "Schrift für Code", "Font for code";
+    font_interface: "Schrift der Oberfläche", "Interface font";
+    font_code: "Schrift mit fester Breite", "Monospace font";
     font_bundled: "mitgeliefert", "comes with Crucible";
     ligatures_detail: "Zeichen wie != und => erscheinen als eines. Befehle und Terminals zeigen immer jedes einzeln.", "Signs such as != and => are shown as one. Commands and terminals always show each on its own.";
-    chat_width: "Breite des Chats", "Width of the chat";
-    normal: "Normal", "Normal";
+    chat_width: "Chatbreite", "Chat width";
     wide: "Breit", "Wide";
     motion: "Bewegung", "Motion";
     motion_detail: "Ist im System weniger Bewegung eingestellt, gilt das immer.", "If the system is set to reduce motion, that always applies.";
@@ -877,7 +907,6 @@ texts! {
 
     environment: "Umgebung", "Environment";
     more_files: "weitere", "more";
-    writing_and_size: "Schrift und Größe", "Text and size";
     behaviour: "Verhalten", "Behaviour";
     sidebar: "Seitenleiste", "Sidebar";
     info: "Infos zum Thread", "About this thread";
@@ -1045,7 +1074,6 @@ texts! {
     general: "Allgemein", "General";
     about_page: "Über", "About";
     display: "Anzeige", "Display";
-    fonts: "Schriften", "Fonts";
     system_default: "Wie das System", "System default";
     language_detail: "Wie das System nimmt die Sprache deines Betriebssystems.", "System default follows the language of your system.";
     keys_navigation: "Navigation", "Navigation";

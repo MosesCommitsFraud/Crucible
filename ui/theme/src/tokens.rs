@@ -84,6 +84,9 @@ pub struct Tokens {
     pub row_hover: Color,
     pub row_active: Color,
     pub row_selected: Color,
+    /// Behind a list of pages in a window of its own, and the page in it that is shown.
+    pub nav: Color,
+    pub nav_selected: Color,
     pub terminal: Color,
     pub terminal_foreground: Color,
     pub terminal_cursor: Color,
@@ -205,6 +208,8 @@ impl Tokens {
             row_hover: of(Role::SidebarRowHover),
             row_active: of(Role::SidebarRowActive),
             row_selected: of(Role::SidebarRowSelected),
+            nav: of(Role::Sidebar),
+            nav_selected: of(Role::SidebarRowSelected),
             terminal: of(Role::TerminalBackground),
             terminal_foreground: of(Role::TerminalForeground),
             terminal_cursor: of(Role::TerminalCursor),
@@ -297,6 +302,8 @@ impl Tokens {
             row_hover: row(0.08, 0xfcfcfc),
             row_active: row(0.11, 0xffffff),
             row_selected: row(0.07, 0xffffff),
+            nav: flat(0x111111, 0xfafafa),
+            nav_selected: veil(0.03, 0xffffff),
             terminal: background,
             terminal_foreground: foreground,
             terminal_cursor: flat(0xb4cbff, 0x26384e),
@@ -404,6 +411,7 @@ impl Tokens {
         (self.accent, self.row_hover) = (text.alpha(0.12), text.alpha(0.12));
         (self.message, self.row_active, self.row_selected) =
             (text.alpha(0.16), text.alpha(0.24), text.alpha(0.24));
+        self.nav_selected = self.row_selected;
         self
     }
 }

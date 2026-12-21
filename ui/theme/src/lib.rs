@@ -94,7 +94,9 @@ pub mod size {
     pub const BLOCK_HEADER: f32 = 36.0;
     pub const CHAT: f32 = 736.0;
     /// For those who like long lines.
-    pub const CHAT_WIDE: f32 = 1000.0;
+    pub const CHAT_WIDE: f32 = 1152.0;
+    /// Wider than any window.
+    pub const CHAT_FULL: f32 = 100_000.0;
     /// The changes beside the chat, at first.
     pub const WORKSPACE: f32 = 600.0;
     /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.

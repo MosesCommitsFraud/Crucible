@@ -48,11 +48,11 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
 }
 
 /// A button that puts back what was changed. It stands behind the name of what it is about.
-fn put_back(look: &Look, usual: usize, choose: Choose) -> El {
+pub(super) fn put_back(look: &Look, back: impl Fn(&mut App, &mut Tx) + 'static) -> El {
     Button::sign(&icons::ARROW_BACK_UP, look.texts.reset)
         .kind(Kind::GhostMuted)
         .size(Size::Micro)
-        .build(look, move |app: &mut App, tx: &mut Tx| choose(app, usual, tx))
+        .build(look, back)
         .key("reset")
 }
 
@@ -68,7 +68,7 @@ pub fn setting(
 ) -> El {
     let reset = usual
         .filter(|it| chosen.is_some_and(|chosen| chosen != *it))
-        .map(|usual| put_back(look, usual, choose));
+        .map(|usual| put_back(look, move |app, tx| choose(app, usual, tx)));
     // Nobody reads two words to see whether something is on.
     if *choices == [look.texts.off, look.texts.on] {
         let on = chosen == Some(1);
@@ -103,7 +103,8 @@ pub fn pick(
     (choices, chosen, usual): (&[&str], Option<usize>, usize),
     choose: Choose,
 ) -> El {
-    let reset = chosen.filter(|it| *it != usual).map(|_| put_back(look, usual, choose));
+    let reset =
+        chosen.filter(|it| *it != usual).map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
     let options: Vec<_> =
         choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
     let current = chosen.map(|it| it.to_string());
@@ -140,7 +141,7 @@ pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     line_with(look, name, detail, None)
 }
 
-fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
+pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
     /// The lines of what something means stand a little closer than elsewhere.
     const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
     let t = &look.theme.t;

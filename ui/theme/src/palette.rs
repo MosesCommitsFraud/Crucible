@@ -116,7 +116,7 @@ impl Rgb {
     }
 
     /// `ink` painted over this colour at `share`, mixed the way design tools and browsers do.
-    pub(crate) fn under(self, ink: Rgb, share: f32) -> Rgb {
+    pub fn under(self, ink: Rgb, share: f32) -> Rgb {
         let mix = |shift: u32| {
             let channel = |rgb: Rgb| ((rgb.0 >> shift) & 0xff) as f32;
             ((channel(self) + (channel(ink) - channel(self)) * share).round() as u32) << shift

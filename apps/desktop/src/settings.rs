@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use crucible_kit::Texts;
 use crucible_theme::{Both, Wishes, size};
 use rune::{ColorScheme, Spring};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::notices::Wanted;
 use crate::overview::Below;
@@ -50,8 +50,9 @@ pub struct Settings {
     pub glass: u16,
     /// How large everything is, in percent.
     pub size: u16,
-    /// Lines of the chat may get longer.
-    pub wide: bool,
+    /// Earlier versions only knew whether it is wide.
+    #[serde(alias = "wide", deserialize_with = "chat_width")]
+    pub chat_width: ChatWidth,
     pub lively: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
@@ -78,6 +79,30 @@ pub struct Settings {
     pub editor: Option<crate::files::EditorKind>,
 }
 
+/// How long the lines of the chat may get.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatWidth {
+    #[default]
+    Comfortable,
+    Wide,
+    Full,
+}
+
+fn chat_width<'de, D: Deserializer<'de>>(from: D) -> Result<ChatWidth, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Known {
+        Now(ChatWidth),
+        Wide(bool),
+    }
+    Ok(match Known::deserialize(from)? {
+        Known::Now(it) => it,
+        Known::Wide(true) => ChatWidth::Wide,
+        Known::Wide(false) => ChatWidth::Comfortable,
+    })
+}
+
 fn is_bundled(font: &crate::typefaces::Typeface) -> bool {
     font.0.is_none()
 }
@@ -91,7 +116,7 @@ impl Default for Settings {
             contrast: 100,
             glass: 80,
             size: 100,
-            wide: false,
+            chat_width: ChatWidth::default(),
             lively: false,
             ligatures: false,
             font: crate::typefaces::Typeface::default(),
@@ -218,7 +243,11 @@ impl Settings {
     }
 
     pub fn chat(&self) -> f32 {
-        if self.wide { size::CHAT_WIDE } else { size::CHAT }
+        match self.chat_width {
+            ChatWidth::Comfortable => size::CHAT,
+            ChatWidth::Wide => size::CHAT_WIDE,
+            ChatWidth::Full => size::CHAT_FULL,
+        }
     }
 
     /// How things move. The system's wish for less motion comes before either.

@@ -151,18 +151,6 @@ fn header(app: &App, page: Page, look: &Look) -> El {
         .child(close)
 }
 
-/// What the list of the pages lies on: a little lighter than the page in the dark.
-fn ground(look: &Look) -> Color {
-    let theme = &look.theme;
-    if theme.dark { theme.t.popover } else { theme.t.sidebar }
-}
-
-/// Behind the page that is shown.
-fn chosen(look: &Look) -> Color {
-    let theme = &look.theme;
-    if theme.dark { theme.t.secondary } else { theme.t.row_selected }
-}
-
 /// All pages, or what the search found.
 fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
@@ -181,7 +169,7 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
             .gap(8.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .hover(chosen(look))
+            .hover(look.theme.t.nav_selected)
             .role("button")
             .label(name.to_owned())
             .focusable(true)
@@ -189,7 +177,7 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
             .child(sign(glyph, ink))
             .children(words);
         let it = if small { it.justify_center().help(name.to_owned()) } else { it };
-        if on { it.fill(chosen(look)).a11y_selected(true) } else { it }
+        if on { it.fill(look.theme.t.nav_selected).a11y_selected(true) } else { it }
     };
     let groups = Group::ALL.into_iter().enumerate().map(|(at, group)| {
         let heading = group.name(texts).filter(|_| !small).map(|it| {
@@ -237,7 +225,7 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
     let list = col()
         .key("list")
         .h_full()
-        .fill(ground(look))
+        .fill(look.theme.t.nav)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.sidebar_border)
         .child(
             col()
@@ -295,7 +283,7 @@ fn field(app: &App, searching: bool, look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(chosen(look))
+        .hover(look.theme.t.nav_selected)
         .child(sign(&icons::SEARCH, t.sidebar_muted.alpha(t.sidebar_muted.a * 0.8)))
         .child(row().key("text").grow(1.0).min_w(0.0).ml(-10.0).child(field))
         .child(end)
@@ -326,13 +314,13 @@ fn hits(app: &App, look: &Look) -> El {
             .py(4.0)
             .gap(8.0)
             .radius(size::CONTROL_RADIUS)
-            .hover(chosen(look))
+            .hover(look.theme.t.nav_selected)
             .role("option")
             .label(name)
             .child(row().h(20.0).center_y().child(sign(page.sign(), faint)))
             .child(words)
             .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_setting(page, line.clone(), tx));
-        if at == shown { it.fill(chosen(look)).a11y_selected(true) } else { it }
+        if at == shown { it.fill(look.theme.t.nav_selected).a11y_selected(true) } else { it }
     });
     col().key("hits").w_full().gap(4.0).role("listbox").label(texts.search_settings).children(hits)
 }

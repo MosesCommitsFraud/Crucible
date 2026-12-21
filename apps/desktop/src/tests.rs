@@ -645,6 +645,18 @@ fn messages_between_agents_are_paused_and_go_on() {
 }
 
 #[test]
+fn the_machine_shows_its_graphics_cards_and_local_models() {
+    let texts = texts();
+    let window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
+    assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
+    assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
+    // llama-server is not installed.
+    let missing = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/missing"));
+    assert!(missing);
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));
@@ -2643,6 +2655,21 @@ fn the_palette_is_limited_by_its_tabs() {
         };
         assert!(happened, "{name}");
     }
+}
+
+#[test]
+fn a_low_window_keeps_room_for_the_lists_below_the_question() {
+    let top = |high: f32| {
+        let mut window = Window::sized((900.0, high), |app| *app = scene("issues"));
+        window.settle();
+        let question = window.rt.elements().iter().find(|it| it.path.ends_with("/question")).unwrap().target;
+        let list = window.rt.elements().iter().find(|it| it.path.ends_with("/issue-52")).unwrap().target;
+        (question[1], question[3], list[1])
+    };
+    let (high_top, high_height, high_list) = top(800.0);
+    let (low_top, low_height, low_list) = top(480.0);
+    assert!(low_top < high_top && low_height < high_height, "the head is smaller");
+    assert!(low_list < 480.0 && low_list < high_list, "the list moves up into sight");
 }
 
 #[test]

@@ -640,6 +640,7 @@ impl App {
             News::Spent(result) => self.spent_known(result),
             News::Elsewhere(result) => self.elsewhere_known(result),
             News::Machine(result) => self.machine_known(result),
+            News::Local(result) => self.machine.local = Some(result),
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),

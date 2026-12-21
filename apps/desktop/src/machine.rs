@@ -2,7 +2,7 @@
 
 use crucible_kit::{Look, Texts, button, working};
 use crucible_proto::message::Status;
-use crucible_proto::{Failure, Installed, Time};
+use crucible_proto::{Failure, Installed, Local, Time};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
 use rune_kit::{Select, SelectOption, SelectState, Switch};
@@ -21,6 +21,8 @@ pub struct Machine {
     pub shells: SelectState,
     asking: bool,
     failed: Option<Failure>,
+    /// The local models and graphics cards, as the daemon said last.
+    pub local: Option<Result<Local, Failure>>,
 }
 
 impl App {
@@ -32,6 +34,7 @@ impl App {
             self.machine.asking = true;
             link.machine();
             link.programs();
+            link.local();
         }
     }
 
@@ -163,7 +166,92 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
-    vec![group(look, "here", Some(texts.this_machine), rows), others::settings(app, look)]
+    let mut all = vec![group(look, "here", Some(texts.this_machine), rows)];
+    all.extend(local(app, look));
+    all.push(others::settings(app, look));
+    all
+}
+
+/// Graphics cards and who uses them, and the programs for local models with their models.
+fn local(app: &App, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let small = |it: String| text(it).font(font::SMALL).color(theme.muted);
+    let known = match &app.machine.local {
+        None => return Vec::new(),
+        Some(Err(failure)) => {
+            return vec![group(
+                look,
+                "local",
+                Some(texts.local_models),
+                vec![line(look, &reason::said(failure, texts), None)],
+            )];
+        }
+        Some(Ok(known)) => known,
+    };
+    let gb = |mib: u64| format!("{:.1}", mib as f64 / 1024.0);
+    let mut cards: Vec<El> = known
+        .gpus
+        .iter()
+        .enumerate()
+        .map(|(at, it)| {
+            let memory = texts.gpu_memory.replacen("{}", &gb(it.used), 1).replacen("{}", &gb(it.total), 1);
+            let busy = it.busy.map(|busy| texts.gpu_busy.replacen("{}", &busy.to_string(), 1));
+            let sign = icon(&icons::CPU, 18.0).key("sign").color(theme.muted).a11y_hidden();
+            led(sign, line(look, &it.name, Some(&memory)).children(busy.map(|it| small(it).key("busy"))))
+                .key(format!("gpu-{at}"))
+        })
+        .collect();
+    cards.extend(known.consumers.iter().map(|it| {
+        let below = el().key("none").size(18.0, 18.0);
+        let detail = texts.gpu_consumer_detail.replacen("{}", &it.pid.to_string(), 1);
+        let used = it.used.map(|used| small(format!("{} GB", gb(used))).key("used"));
+        led(below, line(look, &it.name, Some(&detail)).children(used)).key(format!("consumer-{}", it.pid))
+    }));
+    if cards.is_empty() {
+        cards.push(line(look, texts.no_graphics_card, None).key("none"));
+    }
+    let mut models = Vec::new();
+    let installed = |name: &str, detail: &str, version: Option<&str>, key: &str| {
+        let version = match version {
+            Some(version) => small(version.to_owned()).key("version"),
+            None => text(texts.not_installed).key("missing").font(font::SMALL).color(theme.attention),
+        };
+        line(look, name, Some(detail)).child(version).key(key.to_owned())
+    };
+    match &known.ollama {
+        Some(ollama) => {
+            let version = ollama.version.as_deref().unwrap_or("");
+            models.push(installed("Ollama", texts.ollama_detail, Some(version), "ollama"));
+            match &ollama.models {
+                Ok(listed) if listed.is_empty() => {
+                    models.push(line(look, texts.no_models, None).key("no-models"))
+                }
+                Ok(listed) => models.extend(listed.iter().enumerate().map(|(at, it)| {
+                    let below = el().key("none").size(18.0, 18.0);
+                    let loaded = it.loaded.as_ref().map(|it| {
+                        text(format!("{} · {it}", texts.model_loaded))
+                            .key("loaded")
+                            .font(font::SMALL)
+                            .color(theme.accent)
+                    });
+                    led(below, line(look, &it.name, Some(&it.size)).children(loaded))
+                        .key(format!("model-{at}"))
+                })),
+                Err(said) => models.push(line(look, said, None).key("failed")),
+            }
+        }
+        None => models.push(installed("Ollama", texts.ollama_detail, None, "ollama")),
+    }
+    models.push(installed(
+        "llama-server",
+        texts.llama_server_detail,
+        known.llama_server.as_deref(),
+        "llama-server",
+    ));
+    vec![
+        group(look, "gpus", Some(texts.graphics_cards), cards),
+        group(look, "local", Some(texts.local_models), models),
+    ]
 }
 
 /// The switch that holds every message between agents.

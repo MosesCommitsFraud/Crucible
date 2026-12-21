@@ -393,6 +393,8 @@ Offene Freigaben aller Threads stehen gesammelt an einer Stelle, auch die von Su
 - Das Ergebnis weckt den Elternthread. Er muss nicht abfragen.
 - Standardgrenzen sind zwei Ebenen und sechs gleichzeitige Kinder je Thread. Zusätzlich gelten über den ganzen Aufgabenbaum höchstens sechs aktive Kinder, in der Teamvorlage drei Arbeiter. Konto und Rechner haben eigene konfigurierbare Obergrenzen. Vor dem Start einen Platz reservieren. Native Kinder mitzählen, wo beobachtbar. Bei verbindlichen Grenzen nur kontrollierbare Wege anbieten.
 
+Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread mit demselben Konto im selben Ordner. Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. Ein Stopp am Elternthread stoppt alle Nachkommen. Es fehlen noch: ein eigener Worktree, ein anderer Anbieter oder eine andere Umgebung für das Kind, Grenzen je Konto und Rechner und eine Ansicht im Fenster, wer wem eine Aufgabe gab (#24).
+
 ### 6.6 Agenten reden miteinander
 
 Jeder Thread hat ein Postfach. Agenten benutzen es über MCP, deshalb geht es auch zwischen Claude, Codex und OpenCode.
@@ -425,6 +427,8 @@ Jeder Thread hat ein Postfach. Agenten benutzen es über MCP, deshalb geht es au
 
 **Gemeinsame Arbeit an einem Repo:** Standard ist ein Worktree pro Agent. Arbeiten zwei im selben Ordner, zeigt Crucible eine Warnung und beiden Agenten, welche Dateien der andere gerade geändert hat.
 
+Stand: Über Crucibles eigenen MCP-Server schreiben sich die Agenten eines Projekts mit `agent_send` und lesen mit `agent_read`. Jede Nachricht ist als „von Agent X“ gekennzeichnet. Eine Kette pausiert nach acht Weitergaben, und eine Nachricht von dir setzt sie zurück. Es fehlen noch: dringende Nachrichten, die einen laufenden Turn steuern, der Schalter, der alle Nachrichten pausiert, die Projektansicht und Nachrichten zwischen Projekten (#24).
+
 ### 6.7 MCP
 
 **Crucible als Server.** Jede Sitzung bekommt `crucible-mcp` mit einem Token, der nur für diesen Thread gilt. Werkzeuggruppen:
@@ -445,7 +449,7 @@ Der Agent sieht nur aktivierte Gruppen. Seltene Werkzeuge lassen sich per Suche 
 
 **Fremde MCP-Server** werden einmal global oder pro Projekt eingerichtet. Die Einstellungsseite zeigt Verbindung, Werkzeuge, Freigabe, Anmeldung und Fehler. Die Übergabe erfolgt pro Sitzung über den unterstützten Adapterweg. Bestehende CLI-Konfigurationen bleiben unverändert. Kann der Anbieter Anmeldung oder Isolation nicht abbilden, bleibt der Server dort deaktiviert und die Oberfläche erklärt den Grund.
 
-Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code und Codex bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Er bietet bisher die Gruppe „Threads und Projekte“ an: Thread umbenennen, Auskunft über den Thread und die anderen Threads des Projekts. Es fehlen noch: Server in Crucible selbst einrichten, Anmeldung bei einem Server, die übrigen Werkzeuggruppen mit eigenen Rechten und der Server für OpenCode (#23).
+Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code und Codex bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Er bietet bisher die Gruppe „Threads und Projekte“ an: Thread umbenennen, Auskunft über den Thread und die anderen Threads des Projekts. Er bietet außerdem das Postfach und die Subagenten an (6.5, 6.6). Ein Server, der eine Anmeldung braucht, hat einen Knopf „Anmelden“. Er öffnet das Programm des Agenten in einem Terminal: Codex mit `codex mcp login`, Claude Code mit dem Hinweis auf `/mcp`. Einzelne Skills und Plugins von Claude Code lassen sich ebenso abschalten, sie stehen dann in `--disallowedTools` oder in `enabledPlugins`. Es fehlen noch: Server in Crucible selbst einrichten, die übrigen Werkzeuggruppen mit eigenen Rechten und der Server für OpenCode (#23).
 
 ### 6.8 Team: Orchestrator, Advisor, Arbeiter
 
@@ -621,7 +625,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Committen und pushen mit vorgeschlagener Nachricht.
 - Dateien ansehen und einfache Änderungen direkt machen. Kein vollständiger Editor, dafür „Öffnen in …“.
 
-Stand: Die Seite eines Projekts hat einen Reiter „Verlauf“ mit den Commits, ihren Branches und Tags und einer Suche. Jeder Commit hat eine eigene Seite mit seinen Änderungen. Dort lässt er sich mit jedem anderen Commit vergleichen, und jede Datei führt zu ihrem eigenen Verlauf, auch über Umbenennungen hinweg. Unter „Branches & Tags“ und von einem Commit aus lassen sich die Dateien jedes Stands ansehen. Im Menü der geänderten Dateien steht vor jeder Datei ihr Zustand als farbiger Buchstabe. Es fehlen noch ein Graph der Branches, Blame und Rückgängig für Git-Schritte (#408).
+Stand: Die Seite eines Projekts hat einen Reiter „Verlauf“ mit den Commits, ihren Branches und Tags und einer Suche. Jeder Commit hat eine eigene Seite mit seinen Änderungen. Dort lässt er sich mit jedem anderen Commit vergleichen, und jede Datei führt zu ihrem eigenen Verlauf, auch über Umbenennungen hinweg. Unter „Branches & Tags“ und von einem Commit aus lassen sich die Dateien jedes Stands ansehen. Im Menü der geänderten Dateien steht vor jeder Datei ihr Zustand als farbiger Buchstabe. Die Commits stehen an einem Graphen ihrer Branches. „Wer schrieb was“ zeigt zu jeder Zeile einer Datei ihren Commit. „Rückgängig“ setzt den Branch auf einen früheren Schritt seines Reflogs zurück, ohne ungesicherte Änderungen zu verlieren.
 
 #### Checkpoints und Zurücksetzen
 
@@ -714,6 +718,8 @@ Wake-on-LAN braucht ein Gerät im selben Netz. Von unterwegs geht es nur über e
 - **GPU-Belegung** zeigt Besitzer, laufende Verbraucher und mögliche Übergänge. Auf der Zielhardware vorab prüfen, ob der Wechsel live, nach Neustart oder nur manuell möglich ist. Vor einem Wechsel betroffene Arbeit anzeigen, Freigabe einholen, Verbraucher geordnet stoppen und die tatsächliche Zuweisung danach prüfen.
 - Nach einstellbarer Leerlaufzeit stoppen.
 - Agenten dürfen Modelle nur steuern, wenn du es für die Maschine erlaubst.
+
+Stand: Die Seite „Dieser Rechner“ zeigt die Grafikkarten von NVIDIA mit Speicher und Auslastung, die Programme, die sie gerade nutzen, Ollama mit seinen Modellen und den geladenen darunter und ob llama-server installiert ist. Es fehlt alles Steuern: Starten, Stoppen, Laden, Löschen, Logs, die Übergänge der GPU und der Stopp nach Leerlauf (#29).
 
 ### 7.11 Updates
 

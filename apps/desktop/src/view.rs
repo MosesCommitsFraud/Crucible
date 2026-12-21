@@ -95,7 +95,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let room = cx.window_size().0 - sidebar::width(app) - 1.0;
     let column = info::fits(app, room);
     let width = width(app, room, column);
-    let body = main(app, &look, width, &mut layer);
+    let body = main(app, &look, width, cx.window_size().1, &mut layer);
 
     let chat = col()
         .key("chat")
@@ -249,7 +249,8 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())
 }
 
-fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+/// `high` is how high the window is.
+fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
     if start::shown(app) {
         return start::page(app, look);
     }
@@ -292,7 +293,7 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     if let Some(page) = crate::history::page(app, look, layer) {
         return page;
     }
-    project::page(app, look, dock, layer)
+    project::page(app, look, dock, high < project::LOW, layer)
 }
 
 /// Asked once for each project before the first agent starts in it.

@@ -246,6 +246,16 @@ texts! {
     agents_talk: "Nachrichten zwischen Agenten", "Messages between agents";
     agents_talk_detail: "Agenten schreiben sich über Crucible und geben einander Aufgaben.", "Agents write to each other through Crucible and give each other tasks.";
     agents_paused_detail: "Angehalten. Was sie sich schreiben, wartet, bis du sie weitermachen lässt.", "Paused. What they write waits until you let them go on.";
+    local_models: "Lokale Modelle", "Local models";
+    graphics_cards: "Grafikkarten", "Graphics cards";
+    no_graphics_card: "Keine Grafikkarte von NVIDIA gefunden", "No graphics card by NVIDIA found";
+    gpu_memory: "{} von {} GB belegt", "{} of {} GB in use";
+    gpu_busy: "{} % ausgelastet", "{} % busy";
+    gpu_consumer_detail: "Prozess {}", "Process {}";
+    ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
+    llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
+    model_loaded: "Geladen", "Loaded";
+    no_models: "Noch keine Modelle", "No models yet";
     plugin_use: "Plugin benutzen", "Use the plugin";
     plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";
     skill_use: "Skill benutzen", "Use the skill";

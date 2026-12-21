@@ -93,6 +93,60 @@ pub struct Skill {
     pub switched_off: bool,
 }
 
+/// Local models on a computer, and the graphics cards they run on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Local {
+    #[serde(default)]
+    pub gpus: Vec<Gpu>,
+    /// The programs that use a graphics card now.
+    #[serde(default)]
+    pub consumers: Vec<GpuConsumer>,
+    /// `None` if Ollama is not installed.
+    #[serde(default)]
+    pub ollama: Option<Ollama>,
+    /// The version of llama-server, if it is installed.
+    #[serde(default)]
+    pub llama_server: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gpu {
+    pub name: String,
+    /// Memory in MiB.
+    pub used: u64,
+    pub total: u64,
+    /// How busy it is, in percent.
+    #[serde(default)]
+    pub busy: Option<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuConsumer {
+    pub pid: u32,
+    pub name: String,
+    /// Memory in MiB, where the system says it.
+    #[serde(default)]
+    pub used: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ollama {
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Its models, or why they could not be listed, such as when its server does not run.
+    pub models: Result<Vec<LocalModel>, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalModel {
+    pub name: String,
+    /// As the program says it, such as `2.0 GB`.
+    pub size: String,
+    /// Where it runs while it is loaded, such as `100% GPU`.
+    #[serde(default)]
+    pub loaded: Option<String>,
+}
+
 /// A plugin of an agent, as the agent last said.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plugin {

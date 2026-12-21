@@ -43,6 +43,7 @@ pub enum News {
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
+    Local(Result<crucible_proto::Local, Failure>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -175,6 +176,7 @@ enum Wish {
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
+    Local,
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -511,6 +513,11 @@ impl Link {
 
     pub fn pause_agents(&self, paused: bool) {
         self.wish(Wish::PauseAgents(paused));
+    }
+
+    /// Answered with [`News::Local`].
+    pub fn local(&self) {
+        self.wish(Wish::Local);
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1561,6 +1568,16 @@ async fn serve(
                         if let Err(error) = client.call(Call::PauseAgents { paused }).await {
                             report(News::Problem(error.into()));
                         }
+                    });
+                }
+                Some(Wish::Local) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Local(match client.call(Call::Local).await {
+                            Ok(Reply::Local(local)) => Ok(local),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::SwitchPlugin(account, id, on)) => {

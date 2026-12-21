@@ -885,6 +885,29 @@ pub const SCENES: &[Scene] = &[
             held: 0,
         };
         app.hear(News::Machine(Ok((status, Vec::new()))));
+        let model = |name: &str, size: &str, loaded: Option<&str>| LocalModel {
+            name: name.into(),
+            size: size.into(),
+            loaded: loaded.map(Into::into),
+        };
+        let local = Local {
+            gpus: vec![Gpu {
+                name: "NVIDIA GeForce RTX 4090".into(),
+                used: 7_400,
+                total: 24_564,
+                busy: Some(12),
+            }],
+            consumers: vec![GpuConsumer { pid: 4242, name: "ollama.exe".into(), used: Some(6_100) }],
+            ollama: Some(Ollama {
+                version: Some("0.13.0".into()),
+                models: Ok(vec![
+                    model("qwen2.5-coder:7b", "4.7 GB", Some("100% GPU")),
+                    model("llama3.2:latest", "2.0 GB", None),
+                ]),
+            }),
+            llama_server: None,
+        };
+        app.hear(News::Local(Ok(local)));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("pwsh", "PowerShell 7", false),

@@ -529,6 +529,12 @@ async fn read(
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
+            Call::Local => {
+                looking.spawn(answer(message.id, &outgoing, async {
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
             Call::SwitchPlugin { account, plugin, on } => {
                 engine.switch_server(account, format!("{}{plugin}", crucible_agent::PLUGIN), on).await
             }

@@ -4283,6 +4283,8 @@ fn files_and_images_go_along_with_a_message() {
         window.until(|app| app.dropping);
         window.rt.drop_files(vec![dot, fake, notes], over);
         window.until(|app| app.attached().len() == 3 && !app.attaching());
+        // What is written slides down to make room for them, and lies over them until then.
+        window.settle();
         assert!(!window.rt.state.dropping);
         let image = |it: &App| it.attached().iter().filter(|it| it.image).count();
         assert_eq!(image(&window.rt.state), 1);

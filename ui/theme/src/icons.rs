@@ -35,6 +35,7 @@ icons! {
     CHECK "tabler-check" r#"<path d="M5 12l5 5l10 -10"/>"#;
     CHEVRON_DOWN "tabler-chevron-down" r#"<path d="M6 9l6 6l6 -6"/>"#;
     CHEVRON_RIGHT "tabler-chevron-right" r#"<path d="M9 6l6 6l-6 6"/>"#;
+    GIT_COMMIT "tabler-git-commit" r#"<path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M12 3l0 6"/><path d="M12 15l0 6"/>"#;
     CODE "tabler-code" r#"<path d="M7 8l-4 4l4 4"/><path d="M17 8l4 4l-4 4"/><path d="M14 4l-4 16"/>"#;
     COPY "tabler-copy" r#"<path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/>"#;
     DATABASE "tabler-database" r#"<path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/><path d="M4 6v6a8 3 0 0 0 16 0v-6"/><path d="M4 12v6a8 3 0 0 0 16 0v-6"/>"#;

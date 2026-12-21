@@ -14,9 +14,9 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, LargeFile, LineRemark, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason,
-    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
-    Turn, TurnId, Verdict, WorktreeSetup,
+    Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, Outgoing, ProjectAction, ProjectId,
+    Reason, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied,
+    Time, Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -40,6 +40,8 @@ const STOP_TIME: Duration = Duration::from_secs(10);
 const COLLECT: Duration = Duration::from_millis(30);
 /// The most of a patch that is sent. Nobody reads more, and drawing it would take long.
 const LONGEST_PATCH: usize = 2 * 1024 * 1024;
+/// How many commits of a history come at a time.
+const HISTORY_PAGE: usize = 100;
 /// How long a session may rest before its process is ended. The next message continues it.
 const REST: Duration = Duration::from_secs(30 * 60);
 /// How often resting sessions are looked for.
@@ -452,6 +454,30 @@ impl Engine {
     pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+    }
+
+    /// A page of the commits behind what the project's folder has checked out.
+    pub async fn history(&self, project: ProjectId, skip: usize) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        // One more than shown says whether there are older ones.
+        let mut found = crucible_git::history(&root, skip, HISTORY_PAGE + 1).await.map_err(internal)?;
+        let more = found.len() > HISTORY_PAGE;
+        found.truncate(HISTORY_PAGE);
+        let commits = found
+            .into_iter()
+            .map(|it| Logged { id: it.id, title: it.title, author: it.author, time: it.time })
+            .collect();
+        Ok(Reply::History { commits, more })
+    }
+
+    pub async fn commit_changes(&self, project: ProjectId, id: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::changes_of(&root, &id, LONGEST_PATCH, false).await;
+        let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        Ok(Reply::Changes {
+            changes: found.map(|it| Changes { patch: it.patch, cut: it.cut, apart: Vec::new() }),
+        })
     }
 
     pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {

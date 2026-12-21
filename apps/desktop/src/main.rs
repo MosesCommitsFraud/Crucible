@@ -20,6 +20,7 @@ mod demo;
 mod emblem;
 mod files;
 mod hints;
+mod history;
 mod info;
 mod limits;
 mod link;

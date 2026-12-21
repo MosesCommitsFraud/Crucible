@@ -11,9 +11,9 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging, Outgoing,
-    Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill, Span,
-    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
+    Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill,
+    Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -57,6 +57,10 @@ pub enum News {
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
+    /// A page of a project's history from `skip` on, and whether there are older commits.
+    History(ProjectId, usize, Result<(Vec<Logged>, bool), Failure>),
+    /// What a commit of the project changed. `None` if it is gone.
+    CommitChanges(ProjectId, String, Result<Option<Changes>, Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
@@ -161,6 +165,8 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
+    History(ProjectId, usize),
+    CommitChanges(ProjectId, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
@@ -253,6 +259,8 @@ impl Wish {
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, _)
+            | Self::History(it, _)
+            | Self::CommitChanges(it, _)
             | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
@@ -496,6 +504,16 @@ impl Link {
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDiff(project, number));
+    }
+
+    /// Answered with [`News::History`].
+    pub fn history(&self, project: ProjectId, skip: usize) {
+        self.wish(Wish::History(project, skip));
+    }
+
+    /// Answered with [`News::CommitChanges`].
+    pub fn commit_changes(&self, project: ProjectId, commit: String) {
+        self.wish(Wish::CommitChanges(project, commit));
     }
 
     /// Answered with [`News::CheckLog`].
@@ -831,6 +849,29 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, found));
+                    });
+                }
+                Some(Wish::History(project, skip)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::History { project, skip }).await {
+                            Ok(Reply::History { commits, more }) => Ok((commits, more)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::History(project, skip, found));
+                    });
+                }
+                Some(Wish::CommitChanges(project, commit)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::CommitChanges { project, commit: commit.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Changes { changes }) => Ok(changes),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::CommitChanges(project, commit, found));
                     });
                 }
                 Some(Wish::CheckLog(project, url)) => {

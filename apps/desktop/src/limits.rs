@@ -93,7 +93,7 @@ pub fn tightest(limits: &[Limit], now: Time) -> Option<&Limit> {
 }
 
 /// When something was said, in words.
-fn ago(at: Time, now: Time, look: &Look) -> String {
+pub fn ago(at: Time, now: Time, look: &Look) -> String {
     let texts = look.texts;
     let minutes = now.saturating_sub(at) / 60_000;
     match minutes {

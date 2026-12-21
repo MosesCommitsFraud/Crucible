@@ -1454,6 +1454,16 @@ pub struct Cloning {
     pub percent: u8,
 }
 
+/// One commit of a project's history, as a list shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Logged {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    /// When it was made, in seconds since 1970.
+    pub time: i64,
+}
+
 /// The Git repository a project is in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {

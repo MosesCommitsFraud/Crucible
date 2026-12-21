@@ -1016,6 +1016,14 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, None);
     }),
+    ("history", |app| {
+        overview(app);
+        history(app, false);
+    }),
+    ("history-commit", |app| {
+        overview(app);
+        history(app, true);
+    }),
     ("pulls-detail", |app| {
         overview(app);
         pulls(app, Some(42));
@@ -1376,6 +1384,36 @@ assertion `left == right` failed
 test result: FAILED. 41 passed; 1 failed; 0 ignored
 error: test failed, to rerun pass `--lib`
 ##[error]Process completed with exit code 101.";
+
+fn history(app: &mut App, open: bool) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::History;
+    app.look_at_history();
+    let commits = [
+        ("Flush the logger before the program ends", "Anna Berg", 25),
+        ("Let the sidebar be moved", "Anna Berg", 3 * 60),
+        ("Update the dependencies", "Jonas Keller", 26 * 60),
+        ("Read the settings once at start", "Anna Berg", 4 * 24 * 60),
+    ];
+    let commits = commits
+        .into_iter()
+        .enumerate()
+        .map(|(at, (title, author, minutes))| Logged {
+            id: format!("{:08x}{}", 0x3f9a_c2e1_u64 + at as u64 * 0x0a17_3b5d, "0".repeat(32)),
+            title: title.into(),
+            author: author.into(),
+            time: i64::try_from((NOW - minutes * MINUTE) / 1000).unwrap_or(0),
+        })
+        .collect::<Vec<_>>();
+    let first = commits[0].id.clone();
+    app.history_known(project, 0, Ok((commits, true)));
+    if open {
+        app.view_commit(first.clone());
+        let changes = Changes { patch: CHANGES.into(), cut: false, ..Changes::default() };
+        app.commit_changes_known(project, &first, Ok(Some(changes)));
+    }
+}
 
 fn pulls(app: &mut App, open: Option<u64>) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;

@@ -7,9 +7,9 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging,
-    Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span, Spent,
-    Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
+    Merging, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span,
+    Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,6 +111,18 @@ pub enum Call {
     PullDetail {
         project: ProjectId,
         number: u64,
+    },
+    /// The commits behind what the project's folder has checked out, the newest first, a page at a time after the
+    /// first `skip`.
+    History {
+        project: ProjectId,
+        #[serde(default)]
+        skip: usize,
+    },
+    /// What one commit of the project changed. Answered with [`Reply::Changes`], `None` if there is no such commit.
+    CommitChanges {
+        project: ProjectId,
+        commit: String,
     },
     /// What a pull request changes. Answered with [`Reply::Changes`].
     PullDiff {
@@ -441,6 +453,13 @@ pub enum Reply {
         #[serde(default)]
         pulls: Vec<Pull>,
     },
+    /// `more` says whether there are older ones than these.
+    History {
+        #[serde(default)]
+        commits: Vec<Logged>,
+        #[serde(default)]
+        more: bool,
+    },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
     CheckLog {
@@ -675,6 +694,8 @@ mod tests {
             Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::History { project: ProjectId::new(), skip: 100 },
+            Call::CommitChanges { project: ProjectId::new(), commit: "abc".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::ReviewPull {

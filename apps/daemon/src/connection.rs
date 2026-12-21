@@ -335,6 +335,21 @@ async fn read(
                 ));
                 continue;
             }
+            Call::History { project, skip } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.history(project, skip).await },
+                ));
+                continue;
+            }
+            Call::CommitChanges { project, commit } => {
+                let engine = engine.clone();
+                let look = async move { engine.commit_changes(project, commit).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::PullDetail { project, number } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_detail(project, number).await };

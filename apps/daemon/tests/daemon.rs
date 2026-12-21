@@ -1092,6 +1092,44 @@ async fn work_is_committed_at_rest_and_pushed() {
 }
 
 #[tokio::test]
+async fn a_project_shows_its_history_and_what_each_commit_changed() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    for name in ["first", "second"] {
+        std::fs::write(root.join(name), name).unwrap();
+        git(&root, &["add", "--all"]);
+        git(&root, &["commit", "--quiet", "--message", name]);
+    }
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let command =
+        Command::AddProject { id: project, name: "p".into(), root: root.to_string_lossy().into_owned() };
+    soon(app.client.run(command)).await.unwrap();
+    let (commits, more) = match soon(app.client.call(Call::History { project, skip: 0 })).await.unwrap() {
+        Reply::History { commits, more } => (commits, more),
+        other => panic!("{other:?}"),
+    };
+    let titles: Vec<_> = commits.iter().map(|it| it.title.as_str()).collect();
+    assert_eq!((titles.as_slice(), more), (["second", "first"].as_slice(), false));
+    let changed =
+        async |id: &str| match soon(app.client.call(Call::CommitChanges { project, commit: id.into() }))
+            .await
+            .unwrap()
+        {
+            Reply::Changes { changes } => changes.map(|it| it.patch),
+            other => panic!("{other:?}"),
+        };
+    let patch = changed(&commits[0].id).await.unwrap();
+    assert!(patch.contains("b/second") && !patch.contains("b/first"), "{patch}");
+    // Only an id is taken, not a name or an option for Git.
+    assert_eq!(changed("main").await, None);
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

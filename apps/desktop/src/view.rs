@@ -275,6 +275,9 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     if let Some(page) = crate::pulls::page(app, look, layer) {
         return page;
     }
+    if let Some(page) = crate::history::page(app, look, layer) {
+        return page;
+    }
     project::page(app, look, dock)
 }
 

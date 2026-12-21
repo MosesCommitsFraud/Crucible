@@ -403,6 +403,10 @@ texts! {
     changes_uncommitted: "Nicht committet", "Not committed";
     commits: "Commits", "Commits";
     commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
+    history: "Verlauf", "History";
+    history_empty: "Noch kein Commit", "No commit yet";
+    history_older: "Ältere Commits", "Older commits";
+    history_loading: "Verlauf wird gelesen", "Reading the history";
     hide_space: "Leerraum ausblenden", "Hide whitespace";
     go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";

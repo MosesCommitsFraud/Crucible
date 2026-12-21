@@ -4025,6 +4025,34 @@ fn the_actions_of_a_project_are_kept_and_started() {
 }
 
 #[test]
+fn a_project_shows_its_history_and_what_a_commit_changed() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        for name in ["first", "second"] {
+            std::fs::write(root.join(name), format!("{name}\n")).unwrap();
+            git(root, &["add", "."]);
+            git(root, &["commit", "--quiet", "--message", &format!("Add {name}")]);
+        }
+        let mut window = Window::in_project(profile, root);
+        window.click("/history-tab");
+        window.until(|app| app.history.commits.len() == 2);
+        window.settle();
+        assert!(window.shows("Add second") && window.shows("Add first"));
+        let newest = window.rt.state.history.commits[0].id.clone();
+        window.click(&format!("/{newest}"));
+        window.until(|app| app.history.files_known.is_some());
+        window.settle();
+        assert_eq!(window.rt.state.history.files_known, Some(None));
+        assert!(window.shows("second") && !window.shows("Add first"));
+        window.click("/commit-page/head/back");
+        window.settle();
+        assert!(window.shows("Add first"));
+    });
+}
+
+#[test]
 fn new_worktrees_are_set_up_only_as_agreed() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

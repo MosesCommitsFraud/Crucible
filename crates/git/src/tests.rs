@@ -361,6 +361,26 @@ async fn a_single_commit_has_its_own_changes() {
 }
 
 #[tokio::test]
+async fn the_history_goes_back_from_the_newest_commit_page_by_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch", "main"]).await;
+    assert_eq!(history(root, 0, 10).await.unwrap(), [], "nothing is committed yet");
+    repository_in(root).await;
+    for name in ["second", "third: with \u{1f} and | in it"] {
+        std::fs::write(root.join("file"), name).unwrap();
+        say(root, &["commit", "--quiet", "--all", "--message", name]).await;
+    }
+    let all = history(root, 0, 10).await.unwrap();
+    let titles: Vec<_> = all.iter().map(|it| it.title.as_str()).collect();
+    assert_eq!(titles, ["third: with \u{1f} and | in it", "second", "first"]);
+    assert!(all.iter().all(|it| it.author == "Test" && it.time > 1_700_000_000 && it.id.len() == 40));
+    let page = history(root, 1, 1).await.unwrap();
+    assert_eq!(page, [all[1].clone()]);
+    assert_eq!(history(root, 3, 10).await.unwrap(), []);
+}
+
+#[tokio::test]
 async fn one_section_goes_back_and_the_others_stay() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

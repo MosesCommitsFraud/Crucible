@@ -1101,7 +1101,7 @@ pub struct Conversation {
 }
 
 /// A provider account as the user can choose it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
     pub name: String,

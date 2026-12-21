@@ -209,9 +209,7 @@ enum Message {
     /// A task for a new thread, from the agent of `from`. Answered with what it can tell the agent.
     StartTask {
         from: ThreadId,
-        title: String,
-        task: String,
-        worktree: bool,
+        wish: crate::own::TaskWish,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
     /// What the tasks of `from` do, its report to the thread that gave it, or the end of one of its tasks.
@@ -1028,15 +1026,22 @@ impl Engine {
                     Err(failure) => Err(failure),
                 }
             }
+            crate::own::ACCOUNTS => match self.ask(|reply| Message::Providers { reply }).await {
+                Ok(providers) => Ok(crate::own::accounts(providers.values().map(|it| it.account()))),
+                Err(failure) => Err(failure),
+            },
             crate::own::TASK_START => {
                 let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
                 match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
                     (Some(title), Some(task)) => {
-                        let (title, task) = (title.to_owned(), task.to_owned());
-                        let worktree =
-                            arguments.get("worktree").and_then(serde_json::Value::as_bool) == Some(true);
-                        self.ask(|reply| Message::StartTask { from: thread, title, task, worktree, reply })
-                            .await
+                        let wish = crate::own::TaskWish {
+                            title: title.to_owned(),
+                            task: task.to_owned(),
+                            worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
+                                == Some(true),
+                            account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
+                        };
+                        self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
                     }
                     _ => Err(Failure::new(FailureKind::Invalid, "a task needs a title and what to do")),
                 }
@@ -1461,8 +1466,8 @@ impl Worker {
             Message::Relay { from, to, text, urgent, reply } => {
                 let _ = reply.send(self.relay(from, to, &text, urgent));
             }
-            Message::StartTask { from, title, task, worktree, reply } => {
-                let _ = reply.send(self.start_task(from, &title, &task, worktree));
+            Message::StartTask { from, wish, reply } => {
+                let _ = reply.send(self.start_task(from, &wish));
             }
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
@@ -2020,17 +2025,29 @@ impl Worker {
 
     /// A new thread like `from`, in its folder, with the task as its first message.
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
-    fn start_task(
-        &mut self,
-        from: ThreadId,
-        title: &str,
-        task: &str,
-        worktree: bool,
-    ) -> Result<String, Failure> {
+    fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
+        let crate::own::TaskWish { title, task, worktree, account } = wish;
+        let worktree = *worktree;
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
         if worktree && parent.project.is_none() {
             return Err(Failure::new(FailureKind::Invalid, "a worktree needs a thread in a project"));
         }
+        // Another account brings its own models: the parent's would mean nothing there.
+        let other = match account {
+            Some(id) if *id != parent.account => {
+                let found = self.providers.get(id).map(|it| it.account());
+                match found {
+                    Some(it) if crate::own::usable(&it) => Some(it.id),
+                    _ => {
+                        return Err(Failure::new(
+                            FailureKind::Invalid,
+                            format!("there is no usable account {id}"),
+                        ));
+                    }
+                }
+            }
+            _ => None,
+        };
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
         self.tasks.may_start(from, busy)?;
@@ -2038,14 +2055,15 @@ impl Worker {
         let create = Command::CreateThread {
             id: child,
             project: parent.project,
-            account: parent.account.clone(),
+            account: other.clone().unwrap_or_else(|| parent.account.clone()),
             workdir: parent.workdir.clone(),
             branch: worktree.then(|| crate::own::task_branch(title, child)),
             // Where the parent's own branch is, or else what the project is on.
             base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
             origin: None,
-            model: parent.model.clone(),
-            effort: parent.effort.clone(),
+            model: if other.is_some() { None } else { parent.model.clone() },
+            effort: if other.is_some() { None } else { parent.effort.clone() },
+            // Never more than the parent may.
             mode: parent.mode,
         };
         self.run(CommandId::new(), create)?;

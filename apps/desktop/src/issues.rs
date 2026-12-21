@@ -32,6 +32,9 @@ pub struct Issues {
     pub failed: Option<Failure>,
     /// Those of the project, once asked for.
     pub templates: Vec<IssueTemplate>,
+    /// A test fills in what the forge would say, since it cannot be reached from there.
+    #[cfg(test)]
+    held: bool,
 }
 
 impl App {
@@ -48,7 +51,9 @@ impl App {
     }
 
     fn ask_for_issues(&mut self) {
-        if let (Some(project), Some(link)) = (self.issues.of, &self.link) {
+        if let (Some(project), Some(link)) = (self.issues.of, &self.link)
+            && self.reaches_forge()
+        {
             self.issues.asking = true;
             link.issues(project, self.issues.closed, self.issues.search.text.clone());
         }
@@ -58,7 +63,18 @@ impl App {
     #[cfg(test)]
     pub fn issues_of(&mut self, project: ProjectId) {
         self.listed = Listed::Issues;
-        self.issues = Issues { of: Some(project), ..Issues::default() };
+        self.issues = Issues { of: Some(project), held: true, ..Issues::default() };
+    }
+
+    /// Whether the forge may be asked. Templates come from the project's folder instead.
+    #[cfg(test)]
+    fn reaches_forge(&self) -> bool {
+        !self.issues.held
+    }
+
+    #[cfg(not(test))]
+    fn reaches_forge(&self) -> bool {
+        true
     }
 
     fn turn_issues(&mut self, closed: bool) {
@@ -92,7 +108,9 @@ impl App {
         (issues.detail, issues.renaming, issues.failed) = (None, None, None);
         issues.comment = TextEdit::default();
         issues.viewing = Some(number);
-        if let Some(link) = &self.link {
+        if let Some(link) = &self.link
+            && self.reaches_forge()
+        {
             link.issue_detail(project, number);
         }
     }
@@ -135,6 +153,7 @@ impl App {
 
     fn act_on_issue(&mut self, act: IssueAct) {
         if let (Some(project), Some(number), Some(link)) = (self.issues.of, self.issues.viewing, &self.link)
+            && self.reaches_forge()
             && !self.issues.busy
         {
             (self.issues.busy, self.issues.failed) = (true, None);
@@ -214,6 +233,7 @@ impl App {
         let Some((title, body)) = &self.issues.writing else { return };
         let title = title.text.trim().to_owned();
         if let (Some(project), Some(link)) = (self.issues.of, &self.link)
+            && self.reaches_forge()
             && !title.is_empty()
             && !self.issues.busy
         {

@@ -209,6 +209,34 @@ pub struct Local {
     /// The version of llama-server, if it is installed.
     #[serde(default)]
     pub llama_server: Option<String>,
+    /// The llama-server that Crucible started, or that ended last.
+    #[serde(default)]
+    pub llama_running: Option<Box<LlamaRunning>>,
+}
+
+/// How llama-server is to run a model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlamaStart {
+    /// The GGUF file.
+    pub model: String,
+    /// Tokens of context.
+    pub context: u32,
+    /// How many layers go to the graphics card, 0 for none.
+    pub gpu_layers: u32,
+    pub port: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlamaRunning {
+    pub start: LlamaStart,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// How it ended, if it did.
+    #[serde(default)]
+    pub ended: Option<String>,
+    /// The last lines it wrote.
+    #[serde(default)]
+    pub log: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

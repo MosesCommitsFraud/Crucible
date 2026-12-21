@@ -193,6 +193,7 @@ enum Wish {
     Advised(ThreadId, bool),
     AccountTasks(Option<(String, Option<u32>)>),
     LocalModel(String, crucible_proto::ModelAct),
+    Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
@@ -590,6 +591,11 @@ impl Link {
     /// Answered with [`News::Local`], or [`News::LocalFailed`].
     pub fn local_model(&self, model: String, act: crucible_proto::ModelAct) {
         self.wish(Wish::LocalModel(model, act));
+    }
+
+    /// Answered with [`News::Local`], or [`News::LocalFailed`].
+    pub fn llama(&self, start: Option<crucible_proto::LlamaStart>) {
+        self.wish(Wish::Llama(start));
     }
 
     pub fn pause_agents(&self, paused: bool) {
@@ -1717,6 +1723,16 @@ async fn serve(
                         if let Err(error) = client.call(Call::TasksAtOnce { most }).await {
                             report(News::Problem(error.into()));
                         }
+                    });
+                }
+                Some(Wish::Llama(start)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(Call::Llama { start }).await {
+                            Ok(Reply::Local(local)) => News::Local(Ok(local)),
+                            Ok(_) => News::LocalFailed(Reason::Unknown.into()),
+                            Err(error) => News::LocalFailed(error.into()),
+                        });
                     });
                 }
                 Some(Wish::LocalModel(model, act)) => {

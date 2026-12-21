@@ -15,6 +15,7 @@ mod groups;
 mod inbox;
 mod issues;
 mod known;
+mod llama;
 mod load;
 mod local;
 pub mod logfile;

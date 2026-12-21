@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts, button, icon_button, working};
 use crucible_proto::message::Status;
 use crucible_proto::{Failure, Installed, Load, Local, ModelAct, Time};
 use crucible_theme::{font, icons};
-use rune::{El, TextEdit, Tx, el, icon, row, text};
+use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Select, SelectOption, SelectState, Switch, TextInput};
 
 use crate::app::{App, Connection};
@@ -32,6 +32,12 @@ pub struct Machine {
     pub groups_off: Option<Vec<String>>,
     /// The model that is being loaded, unloaded or deleted.
     pub acting: Option<String>,
+    /// The GGUF file for llama-server, as the user types it.
+    pub llama_model: TextEdit,
+    /// Which of [`CONTEXTS`] llama-server gets.
+    pub llama_context: usize,
+    /// Whether the model runs on the graphics card; it does unless the user says otherwise.
+    pub llama_cpu: bool,
     /// The name of a model to download, as the user types it.
     pub pull: TextEdit,
     /// The model the user wants to delete, before they say yes.
@@ -85,6 +91,21 @@ impl App {
         self.machine.acting = Some(model.to_owned());
         self.machine.model_failed = None;
         link.local_model(model.to_owned(), act);
+    }
+
+    /// Starts llama-server with the model in the field, or stops it.
+    pub fn llama(&mut self, start: bool) {
+        let Some(link) = &self.link else { return };
+        let model = self.machine.llama_model.text.trim().to_owned();
+        let start = start.then(|| crucible_proto::LlamaStart {
+            model,
+            context: CONTEXTS[self.machine.llama_context.min(CONTEXTS.len() - 1)],
+            gpu_layers: if self.machine.llama_cpu { 0 } else { 999 },
+            port: 8080,
+        });
+        self.machine.acting = Some("llama-server".into());
+        self.machine.model_failed = None;
+        link.llama(start);
     }
 
     /// The model named in the field, from Ollama's library.
@@ -385,10 +406,101 @@ fn local(app: &App, look: &Look) -> Vec<El> {
         known.llama_server.as_deref(),
         "llama-server",
     ));
+    if known.llama_server.is_some() {
+        models.extend(llama(app, known.llama_running.as_deref(), look));
+    }
     vec![
         group(look, "gpus", Some(texts.graphics_cards), cards),
         group(look, "local", Some(texts.local_models), models),
     ]
+}
+
+/// What llama-server gets to choose from as its context.
+const CONTEXTS: [u32; 4] = [4096, 8192, 16384, 32768];
+
+/// The model llama-server runs and what it wrote last, or how to start one.
+fn llama(app: &App, running: Option<&crucible_proto::LlamaRunning>, look: &Look) -> Vec<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let busy = app.machine.acting.as_deref() == Some("llama-server");
+    let free = app.machine.acting.is_none();
+    let mut rows = Vec::new();
+    if let Some(running) = running {
+        let name = std::path::Path::new(&running.start.model)
+            .file_name()
+            .map_or_else(|| running.start.model.clone(), |it| it.to_string_lossy().into_owned());
+        let detail = match &running.ended {
+            Some(how) => format!("{} · {how}", texts.llama_ended),
+            None => format!(
+                "{} {} · {} {}",
+                texts.llama_runs, running.start.port, running.start.context, texts.llama_context
+            ),
+        };
+        let stop = (running.ended.is_none()).then(|| {
+            if busy {
+                working(look, theme.muted).key("busy")
+            } else {
+                button(look, texts.llama_stop, false, free, |app: &mut App| app.llama(false)).key("stop")
+            }
+        });
+        rows.push(line(look, &name, Some(&detail)).key("llama-running").children(stop));
+        let log: Vec<El> = running
+            .log
+            .iter()
+            .rev()
+            .take(8)
+            .rev()
+            .enumerate()
+            .map(|(at, it)| {
+                text(it.clone()).key(format!("log-{at}")).font(font::CODE).color(theme.muted).truncate()
+            })
+            .collect();
+        if !log.is_empty() {
+            rows.push(col().children(log).key("llama-log").px(14.0).py(8.0));
+        }
+        if running.ended.is_none() {
+            return rows;
+        }
+    }
+    let field = TextInput::new(&app.machine.llama_model)
+        .label(texts.llama_start)
+        .placeholder("C:\\models\\qwen2.5-coder-7b.gguf")
+        .width(Some(260.0))
+        .on_edit(|app: &mut App| &mut app.machine.llama_model)
+        .on_submit(|app: &mut App, _| app.llama(true))
+        .build(&theme.kit)
+        .key("model");
+    let ready = free && !app.machine.llama_model.text.trim().is_empty();
+    let start = if busy {
+        working(look, theme.muted).key("busy")
+    } else {
+        button(look, texts.llama_start_now, false, ready, |app: &mut App| app.llama(true)).key("start")
+    };
+    let controls = row().key("controls").gap(8.0).center_y().child(field).child(start);
+    rows.push(
+        line(look, texts.llama_start, Some(texts.llama_start_detail)).key("llama-start").child(controls),
+    );
+    let names: Vec<String> = CONTEXTS.iter().map(|it| format!("{}k", it / 1024)).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    rows.push(crate::settings::setting(
+        look,
+        "llama-context",
+        texts.llama_context,
+        Some(texts.llama_context_detail),
+        &names,
+        (Some(app.machine.llama_context), Some(0)),
+        |app: &mut App, at, _: &mut Tx| app.machine.llama_context = at,
+    ));
+    let on = !app.machine.llama_cpu;
+    let switch = Switch::new(on)
+        .key("switch")
+        .label(texts.llama_gpu)
+        .hide_label()
+        .on_toggle(move |app: &mut App| app.machine.llama_cpu = on)
+        .build(&theme.kit)
+        .min_h(crucible_theme::size::TARGET)
+        .center_y();
+    rows.push(line(look, texts.llama_gpu, Some(texts.llama_gpu_detail)).key("llama-gpu").child(switch));
+    rows
 }
 
 /// A switch for each group of Crucible's own tools.

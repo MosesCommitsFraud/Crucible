@@ -1,21 +1,23 @@
 //! Texts and building blocks shared by the parts of the interface.
 
 mod attached;
+mod control;
 mod file;
 mod link;
+mod mark;
 mod step;
 mod texts;
 
 use std::rc::Rc;
 
 use crucible_theme::{Theme, font};
-use rune::{
-    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
-};
+use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
 
 pub use attached::{file, full, picture};
+pub use control::{Button, Kind, Size, ToggleKind, Tone, badge, toggle};
 pub use file::{change_bars, counts, file_name, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
+pub use mark::{alert, alert_button, empty, keycaps, separator, skeleton, spinner};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 
@@ -121,27 +123,8 @@ pub fn button<M>(
     enabled: bool,
     on_press: impl IntoPressHandler<M>,
 ) -> El {
-    let theme = &look.theme;
-    let ink = if main { theme.on_primary } else { theme.text };
-    let button = row()
-        .h(crucible_theme::size::ROW)
-        .px(12.0)
-        .center()
-        .radius(crucible_theme::size::CONTROL_RADIUS)
-        .role("button")
-        .label(label)
-        .child(text(label.to_owned()).font(crucible_theme::font::UI_MEDIUM).color(ink));
-    let button = if main { lit(look, button, theme.primary) } else { raised(look, button) };
-    if !enabled {
-        return button.opacity(0.4).disabled(true);
-    }
-    button
-        .keeps_focus()
-        .cursor(Cursor::Pointer)
-        .hover(ink.alpha(if main { 0.10 } else { 0.05 }))
-        .press(Color::BLACK.alpha(0.10))
-        .press_scale(0.98)
-        .on_press(on_press)
+    let kind = if main { Kind::Main } else { Kind::Outline };
+    Button::new(label).kind(kind).enabled(enabled).build(look, on_press)
 }
 
 /// What every button has instead of plain `focusable(true)`.
@@ -209,32 +192,12 @@ pub fn chips<H: IntoPressHandler<M>, M>(
 
 /// A quiet word that does something. Like [`button`], a click leaves the keyboard where it was.
 pub fn word(look: &Look, said: &str) -> El {
-    row()
-        .h(crucible_theme::size::TARGET)
-        .px(6.0)
-        .center_y()
-        .radius(4.0)
-        .hover_fill(look.theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(said.to_owned())
-        .keeps_focus()
-        .child(text(said.to_owned()).font(font::UI).color(look.theme.muted))
+    Button::new(said).kind(Kind::GhostMuted).size(Size::Xs).face(look)
 }
 
 /// A button with only a picture on it, on the card. Like [`button`], a click leaves the keyboard where it was.
 pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
-    row()
-        .size(crucible_theme::size::ROW, crucible_theme::size::ROW)
-        .center()
-        .radius(crucible_theme::size::CONTROL_RADIUS)
-        .hover_fill(look.theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(label)
-        .help(label)
-        .keeps_focus()
-        .child(icon(glyph, crucible_theme::size::ICON).color(look.theme.muted).a11y_hidden())
+    Button::sign(glyph, label).kind(Kind::GhostMuted).face(look)
 }
 
 /// A field of sparks that light up one after another, for work under way. They stand still under reduced motion.
@@ -265,25 +228,6 @@ pub fn meter(look: &Look, full: f32, color: Color) -> El {
         .child(part(full).key("used").radius(2.0).fill(color))
         .child(part(1.0 - full).key("free"))
         .a11y_hidden()
-}
-
-/// Keys that are pressed together, each as a cap of its own.
-pub fn keycaps(look: &Look, keys: &[String]) -> El {
-    let theme = &look.theme;
-    let caps = keys.iter().enumerate().map(|(at, name)| {
-        let name = text(name.clone()).font(font::SMALL).color(theme.on_pointed);
-        row()
-            .key(at.to_string())
-            .h(20.0)
-            .min_w(20.0)
-            .px(5.0)
-            .center()
-            .radius(5.0)
-            .fill(theme.pointed)
-            .border(1.0, theme.line)
-            .child(name)
-    });
-    row().gap(3.0).center_y().children(caps)
 }
 
 /// Rows that belong together, on a surface of their own.

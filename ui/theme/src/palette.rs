@@ -33,7 +33,7 @@ pub struct Colors {
     pub card: Rgb,
     pub text: Rgb,
     pub muted: Rgb,
-    /// The same on the frame, where the wallpaper may shine through.
+    /// The same on the frame.
     pub frame_muted: Rgb,
     pub line: Rgb,
     /// The main action and the writing on it.
@@ -65,14 +65,6 @@ impl Role {
         Self::Primary,
         Self::OnPrimary,
     ];
-}
-
-/// What says that something failed or waits for the user, on the card and on the frame.
-pub(crate) struct Signals {
-    pub error: Rgb,
-    pub attention: Rgb,
-    pub frame_error: Rgb,
-    pub frame_attention: Rgb,
 }
 
 pub(crate) struct Code {
@@ -139,7 +131,7 @@ pub const CLEAR: f32 = 7.0;
 pub(crate) const WHITE: Rgb = rgb(0xffffff);
 pub(crate) const BLACK: Rgb = rgb(0x000000);
 
-const fn rgb(hex: u32) -> Rgb {
+pub(crate) const fn rgb(hex: u32) -> Rgb {
     Rgb(hex)
 }
 
@@ -231,13 +223,12 @@ impl Colors {
 
     /// How well writing in this colour can be read where it is hardest, if there is any.
     pub fn contrast(&self, role: Role) -> Option<f32> {
-        let [bright, dim] = self.frames();
         let field = self.field();
         let grounds: &[Rgb] = match role {
-            Role::Text => &[self.card, bright, dim],
+            Role::Text => &[self.card, self.frame],
             // Second lines stand on the card, and in what opens and in fields, which are no brighter than a field.
             Role::Muted => &[self.card, field],
-            Role::FrameMuted => &[bright, dim],
+            Role::FrameMuted => &[self.frame],
             Role::OnPrimary => &[self.primary],
             Role::Frame | Role::Card | Role::Line | Role::Primary => return None,
         };
@@ -298,35 +289,11 @@ impl Colors {
         self.card.contrast(BLACK) < self.card.contrast(WHITE)
     }
 
-    /// What a field is drawn on: the card with a little of the ink over it.
+    /// The brightest ground in the dark that second lines stand on: a field, or what opens above the window.
     pub(crate) fn field(&self) -> Rgb {
-        let dark = self.dark();
-        self.card.under(if dark { WHITE } else { BLACK }, if dark { crate::FIELD.0 } else { crate::FIELD.1 })
-    }
-
-    /// The frame with the worst a wallpaper can do behind the glass. The system's own material dims a bright
-    /// wallpaper in the dark and lifts a dark one in the light, so neither gets through as it is.
-    pub(crate) fn frames(&self) -> [Rgb; 2] {
-        let dark = self.dark();
-        let behind = if dark { [rgb(0xa0a0a0), BLACK] } else { [WHITE, rgb(0x707070)] };
-        behind.map(|it| it.under(self.frame, crate::FRAME_COVER))
+        if self.dark() { self.card.under(WHITE, 0.0667) } else { self.card }
     }
 }
-
-pub(crate) const SIGNALS: Both<Signals> = Both {
-    dark: Signals {
-        error: rgb(0xff8080),
-        attention: rgb(0xffa62b),
-        frame_error: rgb(0xffb3b3),
-        frame_attention: rgb(0xffb54d),
-    },
-    light: Signals {
-        error: rgb(0xb3261a),
-        attention: rgb(0x865800),
-        frame_error: rgb(0x9e1f15),
-        frame_attention: rgb(0x744c00),
-    },
-};
 
 /// The 16 colours programs in a terminal ask for by number: eight, and then each of them brighter.
 pub(crate) const TERMINAL: Both<[Rgb; 16]> = Both {
@@ -368,25 +335,27 @@ pub(crate) const TERMINAL: Both<[Rgb; 16]> = Both {
     ],
 };
 
+// The default theme and the ones from Grove on come from T3 Code, see THIRD_PARTY_NOTICES.md.
+
 pub(crate) const CRUCIBLE: Both<Colors> = Both {
     dark: Colors {
-        frame: rgb(0x202225),
-        card: rgb(0x161616),
-        text: rgb(0xf5f5f6),
-        muted: rgb(0x9d9da1),
-        frame_muted: rgb(0xacadb2),
-        line: rgb(0x2b2b2d),
-        primary: rgb(0x2e6fde),
+        frame: rgb(0x000000),
+        card: rgb(0x000000),
+        text: rgb(0xf5f5f5),
+        muted: rgb(0xa1a1a1),
+        frame_muted: rgb(0xa3a3a3),
+        line: rgb(0x141414),
+        primary: rgb(0x346bf1),
         on_primary: rgb(0xffffff),
     },
     light: Colors {
-        frame: rgb(0xebecef),
-        card: rgb(0xffffff),
-        text: rgb(0x1b1b1d),
-        muted: rgb(0x69696e),
-        frame_muted: rgb(0x55565b),
-        line: rgb(0xe3e3e6),
-        primary: rgb(0x2467d6),
+        frame: rgb(0xfafafa),
+        card: rgb(0xfcfcfc),
+        text: rgb(0x18181b),
+        muted: rgb(0x71717b),
+        frame_muted: rgb(0x71717b),
+        line: rgb(0xe4e4e7),
+        primary: rgb(0x1b4ed8),
         on_primary: rgb(0xffffff),
     },
 };
@@ -413,8 +382,6 @@ pub(crate) const MONOCHROME: Both<Colors> = Both {
         on_primary: rgb(0xffffff),
     },
 };
-
-// From T3 Code, see THIRD_PARTY_NOTICES.md.
 
 pub(crate) const GROVE: Both<Colors> = Both {
     dark: Colors {
@@ -679,9 +646,7 @@ mod tests {
     #[test]
     fn a_colour_changes_only_as_far_as_it_has_to() {
         let card = MONOCHROME.dark.card;
-        for (signals, code, on) in
-            [(&SIGNALS.dark, &CODE.dark, &MONOCHROME.dark), (&SIGNALS.light, &CODE.light, &MONOCHROME.light)]
-        {
+        for (code, on) in [(&CODE.dark, &MONOCHROME.dark), (&CODE.light, &MONOCHROME.light)] {
             let code = [
                 code.keyword,
                 code.string,
@@ -692,11 +657,8 @@ mod tests {
                 code.comment,
                 code.punctuation,
             ];
-            for ink in code.into_iter().chain([signals.error, signals.attention]) {
+            for ink in code {
                 assert_eq!(ink.legible(&[on.card], on.text), ink);
-            }
-            for ink in [signals.frame_error, signals.frame_attention] {
-                assert_eq!(ink.legible(&on.frames(), on.text), ink);
             }
         }
         let weak = rgb(0x444444).legible(&[card], WHITE);

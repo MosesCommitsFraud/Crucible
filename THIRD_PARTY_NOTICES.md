@@ -30,14 +30,32 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Tabler Icons
+## Lucide
 
-The icons in `ui/theme/src/icons.rs` come from [Tabler Icons](https://github.com/tabler/tabler-icons) 3.60.0.
+The icons in `ui/theme/src/lucide.rs` come from [Lucide](https://github.com/lucide-icons/lucide) 0.564.0.
 
 ```text
-MIT License
+ISC License
 
-Copyright (c) 2020-2026 Paweł Kuna
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2026 Cole Bemis
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -61,6 +79,8 @@ SOFTWARE.
 ## T3 Code
 
 The colours of the themes Grove, Ocean, Ember and Iris in `ui/theme/src/palette.rs` come from `packages/shared/src/themePalettes.ts` of [T3 Code](https://github.com/pingdotgg/t3code) at commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, converted from OKLCH to sRGB.
+
+The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`.
 
 ```text
 MIT License

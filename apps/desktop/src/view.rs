@@ -5,7 +5,7 @@ use crucible_diff::review;
 use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Cursor, Cx, El, SystemMaterial, col, el, icon, row, spacer, text};
+use rune::{Cursor, Cx, El, col, el, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::App;
@@ -58,9 +58,6 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
 pub const BELOW_BAR: &str = "below-bar";
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
-    // Only macOS draws its material behind a single part of the window so far.
-    let imitated = app.buttons.is_some() || app.lights.is_some();
-    let glass = cfg!(target_os = "macos") && !cx.system_reduced_transparency() && !imitated;
     // The window is still measured in points of the size it was last drawn at.
     let (wide, high) = cx.window_size();
     let room = (wide * app.drawn.get(), high * app.drawn.get());
@@ -76,7 +73,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let ligatures = app.settings.ligatures.then(|| app.typeface(crate::typefaces::Slot::Code));
     let theme = match &asked {
         Some(asks) => Theme::forced(asks, ligatures),
-        None => build(&app.colors(dark), dark, glass, ligatures),
+        None => build(&app.colors(dark), dark, ligatures),
     };
     let look = Look {
         theme: Rc::new(theme),
@@ -153,7 +150,6 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]
     layer.extend(app.lights.map(|_| crate::demo::lights(&look)));
-    let window = if glass { window.system_material(SystemMaterial::Sidebar) } else { window };
     rune_kit::root(window, layer)
 }
 

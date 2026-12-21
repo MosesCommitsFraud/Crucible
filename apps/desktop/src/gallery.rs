@@ -2,8 +2,9 @@
 //! drifts from the others. Only the debug window has it, as the scene `gallery`.
 
 use crucible_kit::{
-    Look, Step, block, button, change_bars, chips, counts, file_name, flat, icon_button, keycaps, lit, meter,
-    panel, placeholder, raised, shimmer, toggled, word, working,
+    Button, Kind, Look, Size, Step, ToggleKind, Tone, alert, alert_button, badge, block, button, change_bars,
+    chips, counts, empty, file_name, flat, icon_button, keycaps, lit, meter, panel, placeholder, raised,
+    separator, shimmer, skeleton, spinner, toggle, toggled, word, working,
 };
 use crucible_theme::{font, icons, size};
 use rune::{El, ScrollSpec, col, row, text};
@@ -104,6 +105,74 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
             .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(theme.muted))
             .child(row().key("parts").w_full().gap(10.0).center_y().flex_wrap().children(parts))
     };
+    // A line for each kind and each size of a button, as wide as the names beside them.
+    let named = |name: String, parts: Vec<El>| {
+        let label = text(name.clone()).font(font::TINY).color(theme.muted);
+        let label = row().key("name").w(144.0).child(label);
+        row().key(name).w_full().min_h(40.0).gap(12.0).center_y().flex_wrap().child(label).children(parts)
+    };
+    let plain = |kind: Kind| {
+        let of = |words: &'static str| Button::new(words).kind(kind);
+        vec![
+            of("Open diff").build(look, nothing).key("plain"),
+            of("Add project").glyph(&icons::PLUS).build(look, nothing).key("glyph"),
+            Button::sign(&icons::SETTINGS, "Settings")
+                .kind(kind)
+                .size(Size::Usual)
+                .build(look, nothing)
+                .key("sign"),
+            of("Pressed").on(true).build(look, nothing).key("on"),
+            of("Disabled").enabled(false).build(look, nothing).key("off"),
+        ]
+    };
+    let kinds = Kind::ALL.map(|kind| named(format!("{kind:?}"), plain(kind)));
+    let sized = |size: Size| {
+        let of = |kind: Kind| {
+            let words = Button::new("Add project").glyph(&icons::PLUS).kind(kind).size(size);
+            words.build(look, nothing).key(format!("{kind:?}"))
+        };
+        let sign = Button::sign(&icons::SETTINGS, "Settings").kind(Kind::Outline).size(size);
+        vec![of(Kind::Main), of(Kind::Outline), of(Kind::Ghost), sign.build(look, nothing).key("sign")]
+    };
+    let sizes = Size::ALL.map(|size| named(format!("{size:?}"), sized(size)));
+    let tones = [
+        ("default", Tone::Main),
+        ("destructive", Tone::Destructive),
+        ("error", Tone::Error),
+        ("info", Tone::Info),
+        ("outline", Tone::Outline),
+        ("secondary", Tone::Secondary),
+        ("success", Tone::Success),
+        ("warning", Tone::Warning),
+        ("label", Tone::Label(theme.hues.violet)),
+    ];
+    let badges = [false, true].map(|small| {
+        let parts = tones.map(|(name, tone)| badge(look, tone, name, small).key(name)).into();
+        named(if small { "sm" } else { "default" }.to_owned(), parts)
+    });
+    let toggles = [ToggleKind::Plain, ToggleKind::Pill, ToggleKind::Outline].map(|kind| {
+        let one = |key: &'static str, on| toggle(look, kind, Some(key), None, key, on, nothing).key(key);
+        named(format!("{kind:?}"), vec![one("Rest", false), one("Pressed", true)])
+    });
+    let signs = vec![
+        spinner(look, 16.0, theme.text),
+        skeleton(look, 16.0).w(224.0),
+        row().key("line").w(224.0).child(separator(look)),
+    ];
+    let alerts = [Tone::Main, Tone::Error, Tone::Info, Tone::Success, Tone::Warning].map(|tone| {
+        let retry = alert_button("Retry").build(look, nothing).key("retry");
+        let words = "The queue drains oldest first and stops at the first failure.";
+        let sign = if tone == Tone::Warning { &icons::TRIANGLE_ALERT } else { &icons::INFO };
+        row().key(format!("{tone:?}")).w_full().max_w(560.0).child(alert(
+            look,
+            tone,
+            sign,
+            &format!("Alert {tone:?}"),
+            words,
+            [retry],
+        ))
+    });
+    let nobody = empty(look, &icons::ARCHIVE, "No settled threads", "Threads you settle show up here.", None);
     let steps =
         panel(look, [step("done", false, false), step("running", true, false), step("failed", false, true)]);
     let header = row().child(text("block").font(font::UI_MEDIUM).color(theme.text));
@@ -119,6 +188,17 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
                 .child(text("ui/kit").font(font::QUESTION).color(theme.text))
                 .children(sections.into_iter().map(section))
                 .child(section(("steps", "Step · panel", vec![steps])))
+                .child(section(("kinds", "Button: kinds", kinds.into())))
+                .child(section(("sizes", "Button: sizes", sizes.into())))
+                .child(section(("badges", "badge", badges.into())))
+                .child(section(("toggles", "toggle", toggles.into())))
+                .child(section(("signs", "spinner · skeleton · separator", signs)))
+                .child(section((
+                    "alerts",
+                    "alert",
+                    vec![col().key("all").w_full().gap(10.0).children(alerts)],
+                )))
+                .child(section(("empty", "empty", vec![nobody])))
                 .child(section(("blocks", "block · placeholder", vec![block(look, header, Some(body))]))),
         ),
     )

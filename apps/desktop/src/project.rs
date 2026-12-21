@@ -27,6 +27,7 @@ pub enum Listed {
     Pulls,
     History,
     Names,
+    Releases,
 }
 
 /// `dock` is where the first message is written.
@@ -251,12 +252,14 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
             project.map(|it| tab(texts.pull_requests, "pulls-tab", Listed::Pulls, app.pulls.waiting(it.id))),
         )
         .children(project.map(|_| tab(texts.history, "history-tab", Listed::History, None)))
-        .children(project.map(|_| tab(texts.names, "names-tab", Listed::Names, None)));
+        .children(project.map(|_| tab(texts.names, "names-tab", Listed::Names, None)))
+        .children(project.map(|_| tab(texts.releases, "releases-tab", Listed::Releases, None)));
     let list = match (project, app.listed) {
         (Some(project), Listed::Actions) => actions(project, look),
         (Some(_), Listed::Pulls) => pulls::list(app, look),
         (Some(_), Listed::History) => crate::history::list(app, look),
         (Some(_), Listed::Names) => crate::stand::list(app, look),
+        (Some(_), Listed::Releases) => crate::releases::list(app, look),
         _ => threads(app, project.map(|it| it.id), look),
     };
     col().key("below").w_full().pt(12.0).gap(4.0).child(tabs).child(list)

@@ -15,6 +15,7 @@ mod known;
 pub mod logfile;
 mod logins;
 mod programs;
+mod releases;
 mod said;
 mod setup;
 mod storage;

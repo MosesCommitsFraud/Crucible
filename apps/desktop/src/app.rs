@@ -280,6 +280,7 @@ pub struct App {
     pub pulls: Pulls,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
+    pub releases: crate::releases::Releases,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -409,6 +410,7 @@ impl App {
             pulls: Pulls::default(),
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
+            releases: crate::releases::Releases::default(),
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -643,6 +645,10 @@ impl App {
             News::History(project, found) => self.history_known(project, found),
             News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
             News::Names(project, found) => self.names_known(project, found),
+            News::Releases(project, found) => self.releases_known(project, found),
+            News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),
+            News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
+            News::ReleaseNotes(project, found) => self.release_notes_known(project, found),
             News::FilesAt(project, at, found) => self.stand_known(project, &at, found),
             News::FileAt(project, commit, path, found) => {
                 self.stand_file_known(project, &commit, &path, found)
@@ -1139,6 +1145,7 @@ impl App {
         self.look_at_skills();
         self.look_at_pulls();
         self.look_at_names();
+        self.look_at_releases();
         let project = match self.open {
             // One with a branch of its own says which.
             Some(_) => self.thread().filter(|it| it.branch.is_none()).and_then(|it| it.project),

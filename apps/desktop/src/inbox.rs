@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use crucible_kit::{Look, Texts, icon_button, working};
+use crucible_kit::{Look, Texts, chips, icon_button, working};
 use crucible_proto::{Failure, Notice, NoticeAct, NoticeKind, NoticeWhy, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{SegmentedControl, Switch};
+use rune_kit::Switch;
 
 use crate::app::App;
 use crate::project::{Listed, hint};
@@ -266,13 +266,13 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let inbox = &app.inbox;
     let participating = inbox.participating;
-    let which = SegmentedControl::new(&[texts.inbox_unread, texts.inbox_all], Some(inbox.all as usize))
-        .key("which")
-        .label(texts.inbox)
-        .fit()
-        .look(theme.segmented())
-        .on_pick(move |app: &mut App, at, _| app.turn_inbox(at == 1, participating))
-        .build(&theme.kit);
+    let shown = inbox.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
+    let counted = |all: bool| shown.filter(|_| inbox.all == all);
+    let options = [(texts.inbox_unread, counted(false)), (texts.inbox_all, counted(true))];
+    let which = chips(look, texts.inbox, &options, inbox.all as usize, |at| {
+        move |app: &mut App| app.turn_inbox(at == 1, participating)
+    })
+    .key("which");
     let all = inbox.all;
     let mine = Switch::new(participating)
         .key("participating")

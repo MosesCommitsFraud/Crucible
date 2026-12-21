@@ -1,7 +1,7 @@
 //! The pull requests of a project, on its page: a list, and below the chosen one what it says and how it went.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, button, chips, icon_button, working};
 use crucible_proto::{
     Changes, CheckState, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed,
     ThreadId, ThreadState, Verdict,
@@ -323,13 +323,13 @@ impl App {
 pub fn list(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let pulls = &app.pulls;
-    let state = SegmentedControl::new(&[texts.pulls_open, texts.pulls_ended], Some(pulls.ended as usize))
-        .key("state")
-        .label(texts.pull_requests)
-        .fit()
-        .look(look.theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.turn_pulls(at == 1))
-        .build(&look.theme.kit);
+    let shown = pulls.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
+    let counted = |ended: bool| shown.filter(|_| pulls.ended == ended);
+    let options = [(texts.pulls_open, counted(false)), (texts.pulls_ended, counted(true))];
+    let state = chips(look, texts.pull_requests, &options, pulls.ended as usize, |at| {
+        move |app: &mut App| app.turn_pulls(at == 1)
+    })
+    .key("state");
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(App::look_at_pulls);
     let controls = row()

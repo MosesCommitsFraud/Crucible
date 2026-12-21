@@ -1,11 +1,11 @@
 //! The issues of a project on its forge: a list on its page, one on a page of its own with what was said about it,
 //! and a form for a new one. Work on one starts as a thread with a worktree of its own.
 
-use crucible_kit::{KeepsFocus, Look, button, icon_button, placeholder, working};
+use crucible_kit::{KeepsFocus, Look, button, chips, icon_button, placeholder, working};
 use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssueLink, IssueTemplate, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{SegmentedControl, TextArea, TextInput};
+use rune_kit::{TextArea, TextInput};
 
 use crate::app::App;
 use crate::overview;
@@ -272,13 +272,13 @@ impl App {
 pub fn list(app: &App, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let issues = &app.issues;
-    let state = SegmentedControl::new(&[texts.pulls_open, texts.issues_closed], Some(issues.closed as usize))
-        .key("state")
-        .label(texts.issues)
-        .fit()
-        .look(theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.turn_issues(at == 1))
-        .build(&theme.kit);
+    let shown = issues.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
+    let counted = |closed: bool| shown.filter(|_| issues.closed == closed);
+    let options = [(texts.pulls_open, counted(false)), (texts.issues_closed, counted(true))];
+    let state = chips(look, texts.issues, &options, issues.closed as usize, |at| {
+        move |app: &mut App| app.turn_issues(at == 1)
+    })
+    .key("state");
     let search = TextInput::new(&issues.search)
         .plain()
         .label(texts.issues_search)

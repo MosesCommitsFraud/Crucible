@@ -1,6 +1,7 @@
 //! Maintenance commands for this repository. Run with `cargo xtask <command>`.
 
 mod beitraege;
+mod bilder;
 mod deps;
 mod pakete;
 mod platz;
@@ -14,7 +15,8 @@ const HELP: &str = "\
 cargo xtask platz [--loeschen]     show (or delete) the build directories of all worktrees
 cargo xtask deps verify            check central versions, pins, hashes and build boundaries
 cargo xtask pakete [<formats>]     build the packages of this system, without publishing them
-cargo xtask beitraege [<range>]    check commits and files for agent authors and personal paths";
+cargo xtask beitraege [<range>]    check commits and files for agent authors and personal paths
+cargo xtask bilder [<filter>]      render every scene of the window, dark and light, onto one page";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -27,6 +29,8 @@ fn main() -> ExitCode {
         ["deps", "verify"] => deps::verify(),
         ["beitraege"] => beitraege::run(None),
         ["beitraege", range] => beitraege::run(Some(range)),
+        ["bilder"] => bilder::run(None),
+        ["bilder", filter] => bilder::run(Some(filter)),
         _ => {
             eprintln!("{HELP}");
             return ExitCode::from(2);

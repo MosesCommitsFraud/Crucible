@@ -46,6 +46,19 @@ impl Comment {
         })
     }
 
+    /// Whether its lines say something else now than when it was written, or are no longer among the changes.
+    /// Where its whole file no longer differs, it is not shown anyway.
+    pub fn changed(&self, diff: &DiffState) -> bool {
+        let Some(file) = diff.files().iter().position(|it| it.path() == self.path) else { return false };
+        let side = if self.removed { Side::Old } else { Side::New };
+        let now: Option<Vec<&str>> = (self.from..=self.to)
+            .map(|it| {
+                diff.line_text(file, LineRef::new(side, it)).map(|it| it.trim_end_matches(['\r', '\n']))
+            })
+            .collect();
+        now.is_none_or(|it| it.join("\n") != self.code)
+    }
+
     /// Below its last line, if its file still differs.
     fn annotation(&self, diff: &DiffState, id: &str) -> Option<Annotation> {
         let file = diff.files().iter().position(|it| it.path() == self.path)?;
@@ -63,13 +76,23 @@ pub(crate) struct Writing {
 
 /// One message with all comments, in the order they were made.
 pub fn message(comments: &[Comment], texts: &Texts) -> String {
+    marked(comments, |_| false, texts)
+}
+
+/// The same, and says of those that `changed` names that their lines are no longer as quoted.
+fn marked(comments: &[Comment], changed: impl Fn(&Comment) -> bool, texts: &Texts) -> String {
     let mut message = texts.comments_lead.to_owned();
     for it in comments {
         let lines = match it.from == it.to {
             true => format!("{} {}", texts.line, it.from),
             false => format!("{} {}–{}", texts.lines, it.from, it.to),
         };
-        let before = if it.removed { format!(" ({})", texts.before) } else { String::new() };
+        let before = match (it.removed, changed(it)) {
+            (false, false) => String::new(),
+            (true, false) => format!(" ({})", texts.before),
+            (false, true) => format!(" ({})", texts.changed_since),
+            (true, true) => format!(" ({}, {})", texts.before, texts.changed_since),
+        };
         // Longer than any fence within the code.
         let longest = it.code.split(|it| it != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat(longest.max(2) + 1);
@@ -80,6 +103,11 @@ pub fn message(comments: &[Comment], texts: &Texts) -> String {
 }
 
 impl Review {
+    /// All comments as one message, as [`message`] makes it, and says which lines have changed since.
+    pub fn message(&self, texts: &Texts) -> String {
+        marked(&self.comments(), |it| it.changed(&self.diff), texts)
+    }
+
     /// Everything that was written and not sent, also what is still being written.
     pub fn comments(&self) -> Vec<Comment> {
         let mut comments = self.comments.clone();
@@ -175,6 +203,9 @@ pub(crate) fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: A
     }
     let found = id.parse().ok().and_then(|place: usize| Some((place, review.comments.get(place)?)));
     let Some((place, comment)) = found else { return row() };
+    let changed = comment.changed(&review.diff).then(|| {
+        text(look.texts.comment_changed).key("changed").font(font::SMALL).color(theme.attention).wrap()
+    });
     let said = text(comment.text.clone())
         .key("text")
         .font(font::UI)
@@ -199,7 +230,7 @@ pub(crate) fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: A
         .label(format!("{}: {}", look.texts.edit, comment.text))
         .focusable(true)
         .on_press(edit)
-        .child(said)
+        .child(col().key("body").grow(1.0).shrink().pt(5.0).children(changed).child(said.pt(0.0)))
         .child(remove);
     frame(comment)
 }
@@ -306,6 +337,28 @@ mod tests {
         assert_eq!(review.comments()[0].code, "```");
         review.show(Some(Changes { patch: PATCH.into(), cut: false, ..Changes::default() }));
         assert_eq!(review.diff.annotations().len(), 1);
+    }
+
+    #[test]
+    fn a_comment_on_lines_that_changed_since_says_so() {
+        let mut review = review();
+        write(&mut review, lines(Side::New, 3, 3), "Why?");
+        review.finish();
+        assert!(!review.comments()[0].changed(&review.diff));
+        assert!(!review.message(Texts::of(None)).contains("changed since"));
+        // The agent wrote something else there.
+        let later = PATCH.replace("+new", "+newer");
+        review.show(Some(Changes { patch: later, cut: false, ..Changes::default() }));
+        assert!(review.comments()[0].changed(&review.diff));
+        let text = review.message(Texts::of(None));
+        assert!(text.contains("`one`, line 3 (changed since):\n\n```\nnew\n```"), "{text}");
+        // Its lines are no longer among the changes.
+        let shorter = "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1,2 +1,2 @@\n same\n-old\n+```\n";
+        review.show(Some(Changes { patch: shorter.into(), cut: false, ..Changes::default() }));
+        assert!(review.comments()[0].changed(&review.diff));
+        // Without its file there is nothing to compare, and nothing is shown.
+        review.show(Some(Changes::default()));
+        assert!(!review.comments()[0].changed(&review.diff));
     }
 
     #[test]

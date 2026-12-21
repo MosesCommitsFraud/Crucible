@@ -1051,6 +1051,7 @@ impl Engine {
                 _ => Err(Failure::new(FailureKind::Internal, "no status")),
             },
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
+            crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
             crate::own::RENAME => {
                 let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
                 let Some(title) = title.filter(|it| !it.is_empty()) else {

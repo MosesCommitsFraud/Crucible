@@ -42,6 +42,9 @@ impl Translator {
             SESSION => {
                 // Continuing does not name it again.
                 self.native = result["sessionId"].as_str().map(str::to_owned).or(self.spec.native.clone());
+                if let Some(native) = &self.native {
+                    self.agent.opened(native);
+                }
                 self.changed(result, step);
                 self.settle(step);
             }
@@ -64,9 +67,9 @@ impl Translator {
     /// Opens or continues the session, in the way this version offers.
     fn open(&mut self, step: &mut Step) {
         let abilities = &self.hello["agentCapabilities"];
-        let http = abilities["mcpCapabilities"]["http"] == true;
+        let http = abilities["mcpCapabilities"]["http"] == true || self.agent.http();
         let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec, http) });
-        let mut meta = self.agent.session();
+        let mut meta = self.agent.session(&self.hello);
         let method = match (&self.spec.from, &self.spec.native) {
             (Some(from), _) => {
                 params["sessionId"] = from.native.as_str().into();
@@ -111,9 +114,16 @@ impl Translator {
         if self.agent.lists_models()
             && let Some(mut models) = self.options.models()
         {
+            let thinking = self.agent.thinking();
             for model in &mut models {
                 model.blind = self.blind;
+                if let Some(thinking) = thinking
+                    && self.options.now("model") == Some(&model.id)
+                {
+                    model.efforts = self.options.values(thinking);
+                }
             }
+            models.splice(0..0, self.agent.usual());
             step.models = Some(models);
         }
         if self.patience.is_some() {

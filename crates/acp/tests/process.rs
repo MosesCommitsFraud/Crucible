@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crucible_acp::{FX, KIRO, Kind, Speaker};
+use crucible_acp::{ANTIGRAVITY, FX, KIRO, Kind, Speaker};
 use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_proto::{Account, Answer, ItemKind, Mode};
 use tokio::sync::mpsc::{Receiver, channel};
@@ -136,4 +136,19 @@ async fn a_kiro_without_a_login_says_so() {
     assert_eq!(account.problem.as_deref(), Some("Kiro is not signed in"));
     assert!(account.only && account.signs_in);
     assert_eq!(kiro.sign_in().unwrap().arguments, ["login"]);
+}
+
+#[tokio::test]
+async fn an_antigravity_that_is_too_old_says_so() {
+    let antigravity = fake(&ANTIGRAVITY);
+    let account = seen(&antigravity).await;
+    assert_eq!(account.problem.as_deref(), Some("Antigravity 1.5.1 or newer is needed"));
+    assert_eq!(account.models.len(), 1, "one can be chosen before a session told of the others");
+}
+
+#[tokio::test]
+async fn an_antigravity_without_a_login_ends() {
+    let mut run = Run::open(&fake(&ANTIGRAVITY), &spec());
+    run.session.send("hello".into()).unwrap();
+    assert_eq!(run.exit().await.as_deref(), Some("Antigravity is not signed in"));
 }

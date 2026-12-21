@@ -1,4 +1,4 @@
-//! Behaves like fx and like Kiro, as far as the tests need it. Its message says what to do.
+//! Behaves like fx, Kiro and an Antigravity without a login, as far as the tests need it. Its message says what to do.
 
 #![allow(clippy::unwrap_used)]
 
@@ -56,6 +56,7 @@ fn main() {
             }
             Some("session/load") => say(json!({ "id": id, "error": { "message": "no such session" } })),
             Some("session/set_config_option") => answer(json!({})),
+            Some("authenticate") => println!("Open the following link to authenticate the ACP server: x"),
             Some("session/cancel") => end(&prompt, "cancelled"),
             Some("session/prompt") => {
                 prompt = id.clone();

@@ -53,6 +53,7 @@ fn providers() -> Providers {
         Arc::new(Claude::detect(crucible_claude::find())),
         Arc::new(Codex::detect(crucible_codex::find())),
         Arc::new(OpenCode::detect(crucible_opencode::find())),
+        Arc::new(Speaker::detect(&crucible_acp::ANTIGRAVITY)),
         Arc::new(Speaker::detect(&crucible_acp::FX)),
         Arc::new(Speaker::detect(&crucible_acp::KIRO)),
     ];

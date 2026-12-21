@@ -53,6 +53,11 @@ impl Options {
         self.find(name).is_some_and(|it| values(it).any(|it| it["value"] == value))
     }
 
+    pub fn values(&self, name: &str) -> Vec<String> {
+        let named = self.find(name).into_iter().flat_map(values).filter_map(|it| it["value"].as_str());
+        named.map(str::to_owned).collect()
+    }
+
     /// The request that sets it.
     pub fn change(&self, name: &str, value: &str, session: Option<&str>) -> (&'static str, Value) {
         let option = self.find(name);

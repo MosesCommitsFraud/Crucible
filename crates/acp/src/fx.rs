@@ -15,6 +15,7 @@ pub static KIND: Kind = Kind {
     name: "fx",
     program: "fx",
     arguments: &["acp"],
+    variables: &[],
     modes: &[Mode::Supervised, Mode::Automatic, Mode::Full],
     sign_in: &["login"],
     agent: || Box::new(Fx),
@@ -103,7 +104,7 @@ impl Agent for Fx {
     }
 
     /// Only then do the user's own servers come along.
-    fn session(&self) -> Value {
+    fn session(&self, _: &Value) -> Value {
         json!({ "fx": { "profileMcpServers": true } })
     }
 

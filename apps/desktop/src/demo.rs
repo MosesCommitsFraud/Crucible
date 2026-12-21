@@ -189,6 +189,14 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::General);
     }),
+    ("settings-chat", |app| {
+        overview(app);
+        app.page = Some(Page::Chat);
+    }),
+    ("settings-diffs", |app| {
+        overview(app);
+        app.page = Some(Page::Diffs);
+    }),
     ("attached", |app| {
         conversation(app, TurnState::Running);
         let files = [picture("Bildschirmfoto.png", (960, 600)), plain(Path::new("docs/ablauf.pdf"))];
@@ -2738,6 +2746,8 @@ fn files(app: &mut App, shown: Option<&str>) {
 
 fn conversation(app: &mut App, state: TurnState) {
     overview(app);
+    // What is in the files is what matters here.
+    app.review.fold_new(false);
     let id = app.state.threads.values().find(|it| it.title.starts_with("Pufferung")).expect("just made").id;
     let turn = turn(id, state);
     let item = |kind| Item { id: ItemId::new(), thread: id, turn: turn.id, started: None, ended: None, kind };

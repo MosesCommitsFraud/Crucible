@@ -1,0 +1,95 @@
+//! How messages are sent, and what of the conversation is shown and read out.
+
+use crucible_chat::Calls;
+use crucible_kit::Look;
+use rune::El;
+
+use super::diffs::FIELD;
+use super::lines::Pick;
+use super::{Settings, group, setting};
+use crate::aloud::Aloud;
+use crate::app::App;
+use crate::sending::{Follows, Sends};
+
+const SENDS: [Sends; 3] = [Sends::Enter, Sends::EnterInOneLine, Sends::WithControl];
+const FOLLOWS: [Follows; 2] = [Follows::Queue, Follows::Steer];
+const CALLS: [Calls; 4] = [Calls::All, Calls::Failed, Calls::None, Calls::Zen];
+const ALOUD: [Aloud; 3] = [Aloud::Status, Aloud::Messages, Aloud::Everything];
+
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let (texts, now, usual) = (look.texts, app.settings, Settings::default());
+    let control = if cfg!(target_os = "macos") { "⌘" } else { texts.key_ctrl };
+    let named = |form: &str| form.replace("{}", control);
+    let (in_one, always) = (named(texts.send_with_lines), named(texts.send_always));
+    let sends = Pick {
+        key: "sends",
+        name: texts.send_shortcut,
+        detail: Some(texts.send_shortcut_detail),
+        choices: &[texts.key_enter, &in_one, &always],
+        chosen: Some(now.sends as usize),
+        usual: usual.sends as usize,
+        wide: FIELD,
+        picture: None,
+    };
+    let sends =
+        sends.build(app, look, layer, |app, at, _| app.settings.sends = SENDS[at.min(SENDS.len() - 1)]);
+    let opposite = named(match now.sends {
+        Sends::Enter => texts.follow_opposite,
+        Sends::EnterInOneLine => texts.follow_opposite_lines,
+        Sends::WithControl => texts.follow_opposite_shift,
+    });
+    let detail = format!("{} {opposite}", texts.follow_ups_detail);
+    let follows = Pick {
+        key: "follows",
+        name: texts.follow_up,
+        detail: Some(&detail),
+        choices: &[texts.follow_queue, texts.follow_steer],
+        chosen: Some(now.follows as usize),
+        usual: usual.follows as usize,
+        wide: FIELD,
+        picture: None,
+    };
+    let follows = follows
+        .build(app, look, layer, |app, at, _| app.settings.follows = FOLLOWS[at.min(FOLLOWS.len() - 1)]);
+    let calls = Pick {
+        key: "calls",
+        name: texts.tool_calls,
+        detail: Some(texts.tool_calls_detail),
+        choices: &[texts.calls_all, texts.calls_failed, texts.calls_none, texts.calls_zen],
+        chosen: CALLS.iter().position(|it| *it == now.calls),
+        usual: 0,
+        wide: FIELD,
+        picture: None,
+    };
+    let calls = calls.build(app, look, layer, |app, at, _| {
+        app.settings.calls = CALLS[at.min(CALLS.len() - 1)];
+        app.chat.show_calls(app.settings.calls);
+    });
+    let aloud = Pick {
+        key: "aloud",
+        name: texts.announcements,
+        detail: Some(texts.announcements_detail),
+        choices: &[texts.aloud_status, texts.aloud_messages, texts.aloud_everything],
+        chosen: Some(now.aloud as usize),
+        usual: usual.aloud as usize,
+        wide: 192.0,
+        picture: None,
+    };
+    let aloud =
+        aloud.build(app, look, layer, |app, at, _| app.settings.aloud = ALOUD[at.min(ALOUD.len() - 1)]);
+    let title = setting(
+        look,
+        "title-says",
+        texts.title_says,
+        Some(texts.title_says_detail),
+        &[texts.off, texts.on],
+        (Some(now.title_says.into()), Some(usual.title_says.into())),
+        |app, at, _| app.settings.title_says = at == 1,
+    );
+    vec![
+        group(look, "composer", Some(texts.composer), vec![sends]),
+        group(look, "follow-ups", Some(texts.follow_ups), vec![follows]),
+        group(look, "activity", Some(texts.activity), vec![calls]),
+        group(look, "screen-reader", Some(texts.screen_reader), vec![aloud, title]),
+    ]
+}

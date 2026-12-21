@@ -510,6 +510,11 @@ pub fn well(look: &Look) -> El {
 
 /// The closed face of a list of choices: what is chosen, and an arrow.
 pub fn field(look: &Look, words: &str, wide: f32, open: bool) -> El {
+    field_after(look, None, words, wide, open)
+}
+
+/// The same behind a picture of what is chosen.
+pub fn field_after(look: &Look, picture: Option<El>, words: &str, wide: f32, open: bool) -> El {
     let t = &look.theme.t;
     let arrow = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
     let face = well(look)
@@ -519,6 +524,7 @@ pub fn field(look: &Look, words: &str, wide: f32, open: bool) -> El {
         .gap(6.0)
         .cursor(Cursor::Pointer)
         .focus_ring(2.0, 0.0, look.focus)
+        .children(picture)
         .child(
             text(words.to_owned())
                 .key("value")

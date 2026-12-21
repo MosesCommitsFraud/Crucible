@@ -1,6 +1,36 @@
 //! Which lines a conversation is shown as.
 
+use std::collections::HashSet;
+
 use crucible_proto::{Conversation, ItemId, ItemKind, ToolClass, ToolState, Turn, TurnId, TurnState};
+use serde::{Deserialize, Serialize};
+
+/// Which of the agent's steps are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Calls {
+    #[default]
+    All,
+    /// None that went well.
+    Failed,
+    None,
+    /// Only what it says at the end.
+    Zen,
+}
+
+impl Calls {
+    /// Whether an item is left out. `last` says that nothing else is said after it.
+    fn hides(self, item: &ItemKind, last: bool) -> bool {
+        match (self, item) {
+            (Self::Zen, ItemKind::Text { .. }) => !last,
+            (Self::Zen, it) => matches!(it, ItemKind::Tool(_) | ItemKind::Thinking { .. }),
+            (_, ItemKind::Tool(tool)) if matches!(tool.class, ToolClass::Task | ToolClass::Todo) => false,
+            (Self::Failed, ItemKind::Tool(tool)) => tool.state == ToolState::Done,
+            (Self::None, ItemKind::Tool(_)) => true,
+            _ => false,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Row {
@@ -146,7 +176,28 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
     }
 }
 
-pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
+/// The last thing the agent said before each message and in each turn that is over.
+fn last_words(conversation: &Conversation) -> HashSet<ItemId> {
+    let mut last = HashSet::new();
+    let mut said = None;
+    let mut before = None;
+    for item in &conversation.items {
+        if before.replace(item.turn).is_some_and(|it| it != item.turn) {
+            last.extend(said.take());
+        }
+        match &item.kind {
+            ItemKind::User { .. } => last.extend(said.take()),
+            ItemKind::Text { text } if !text.trim().is_empty() => said = Some(item.id),
+            _ => {}
+        }
+    }
+    let works = conversation.turns.last().is_some_and(|it| it.state.is_active() && before == Some(it.id));
+    last.extend(said.filter(|_| !works));
+    last
+}
+
+pub(crate) fn rows(conversation: &Conversation, calls: Calls) -> Vec<Row> {
+    let last = if calls == Calls::Zen { last_words(conversation) } else { HashSet::new() };
     let mut rows: Vec<Row> = Vec::new();
     let mut tasks: Vec<(&str, usize)> = Vec::new();
     let mut turns = conversation.turns.iter().peekable();
@@ -154,6 +205,8 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
     let active = conversation.turns.last().filter(|it| it.state.is_active()).map(|it| it.id);
     // Where the turn under way begins, or goes on after a message that came in between.
     let mut since = None;
+    // No step was shown in the turn yet.
+    let mut first = true;
 
     for (place, item) in conversation.items.iter().enumerate() {
         let starts_turn = place == 0 || conversation.items[place - 1].turn != item.turn;
@@ -164,9 +217,13 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
             }
             rows.extend(turns.peek().filter(|it| it.on_its_own).map(|it| Row::OnItsOwn(it.id)));
             since = (active == Some(item.turn)).then_some(rows.len());
+            first = true;
         }
         busy = false;
         let id = item.id;
+        if calls.hides(&item.kind, last.contains(&id)) {
+            continue;
+        }
         match &item.kind {
             ItemKind::User { .. } => {
                 rows.push(Row::User(id));
@@ -180,7 +237,7 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
             }
             ItemKind::Thinking { done, .. } => {
                 busy = !done;
-                step(&mut rows, id, starts_turn);
+                step(&mut rows, id, std::mem::take(&mut first));
             }
             ItemKind::Notice { .. } => rows.push(Row::Notice(id)),
             ItemKind::Tool(tool) => {
@@ -198,13 +255,13 @@ pub(crate) fn rows(conversation: &Conversation) -> Vec<Row> {
                         rows.push(Row::Task(id, Vec::new()));
                     }
                     ToolClass::Todo => rows.push(Row::Todo(id)),
-                    _ => step(&mut rows, id, starts_turn),
+                    _ => step(&mut rows, id, std::mem::take(&mut first)),
                 }
             }
             ItemKind::Unknown => {}
         }
     }
-    if let (Some(turn), Some(place)) = (active, since) {
+    if let (Some(turn), Some(place)) = (active, since.filter(|_| calls != Calls::Zen)) {
         rows.insert(place, Row::Since(turn));
     }
     for turn in turns {

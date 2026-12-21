@@ -44,7 +44,6 @@ pub struct Kept {
     pub reviewing: bool,
     pub workspace: Option<f32>,
     pub split: bool,
-    pub ignore_space: bool,
     pub settings: Settings,
     /// Read here only where the file of their own is still missing.
     #[serde(skip_serializing)]

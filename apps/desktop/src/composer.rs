@@ -110,7 +110,7 @@ fn input(app: &App, look: &Look) -> El {
                 || app.mention_key(key, tx)
                 || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
-                || app.other_way_key(key)
+                || app.enter_key(key)
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)
 }
@@ -234,20 +234,4 @@ pub fn control(look: &Look) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
-}
-
-impl App {
-    /// Enter with the control key sends the other way than Enter alone: it waits instead of reaching the agent at
-    /// once. In an empty field it is about the first message that waits.
-    fn other_way_key(&mut self, key: &KeyEvent) -> bool {
-        if key.key != Key::Enter || !(key.mods.ctrl || key.mods.cmd) || self.asked().is_some() {
-            return false;
-        }
-        if self.can_send() {
-            self.send_as(self.delivery(true));
-        } else if let Some(first) = self.first_waiting() {
-            self.send_now(first);
-        }
-        true
-    }
 }

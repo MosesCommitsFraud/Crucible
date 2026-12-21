@@ -307,6 +307,12 @@ pub struct App {
     /// Whether to ask before the settings go back to what they were at first.
     pub restoring_settings: bool,
     /// Which lists of choices in the settings are open.
+    /// What a screen reader heard already.
+    pub heard: Option<crate::aloud::Heard>,
+    /// What the window is called.
+    pub title: String,
+    /// The first language of the system.
+    pub language: Option<String>,
     pub picks: std::collections::HashMap<&'static str, rune_kit::headless::SelectState>,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
@@ -414,7 +420,7 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
-        Self {
+        let mut app = Self {
             now: clock(),
             tasks: std::collections::HashMap::new(),
             advised: None,
@@ -489,6 +495,9 @@ impl App {
             page_hit: 0,
             page_searching: false,
             restoring_settings: false,
+            heard: None,
+            title: String::new(),
+            language: None,
             picks: Default::default(),
             hidden: BTreeSet::new(),
             usual: BTreeMap::new(),
@@ -558,7 +567,15 @@ impl App {
             seen_failed: None,
             focused: true,
             teller: None,
-        }
+        };
+        app.settle_changes();
+        app
+    }
+
+    /// How changes begin.
+    fn settle_changes(&mut self) {
+        self.review.ignore_space(self.settings.hides_space);
+        self.review.fold_new(self.settings.folds_files);
     }
 
     /// Continues where the last window stopped, and writes down what changes from now on.
@@ -581,8 +598,8 @@ impl App {
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
-        self.review.ignore_space(kept.ignore_space);
         self.settings = kept.settings;
+        self.settle_changes();
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
@@ -616,7 +633,6 @@ impl App {
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
-            ignore_space: self.review.ignores_space(),
             settings: self.settings,
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
@@ -655,6 +671,8 @@ impl App {
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
         self.reveal(tx);
         let went_on = self.go_on(tx);
+        self.speak(tx);
+        let filtered = self.chat.show_calls(self.settings.calls);
         let now = (self.clock)();
         let problem = self.problem.is_some();
         let forgot = self.forget_notice(now, tx);
@@ -696,7 +714,7 @@ impl App {
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived() | self.emblems.arrived();
-        arrived || due || went_on || forgot || problem != self.problem.is_some()
+        arrived || due || went_on || forgot || filtered || problem != self.problem.is_some()
     }
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
@@ -1069,6 +1087,21 @@ impl App {
         }
         // Files also change outside of Crucible.
         self.look_at_changes();
+    }
+
+    /// Every view of changes looks alike.
+    pub fn split_changes(&mut self, split: bool) {
+        for it in [&mut self.review, &mut self.pulls.files, &mut self.history.files] {
+            it.set_split(split);
+        }
+    }
+
+    /// For changes other than those of the thread, set up like those.
+    pub fn new_review(&self) -> Review {
+        let mut review = Review::default();
+        review.set_split(self.review.is_split());
+        review.fold_new(self.settings.folds_files);
+        review
     }
 
     pub fn ignore_space(&mut self, ignore: bool) {
@@ -1492,17 +1525,6 @@ impl App {
             let mut projects = self.state.projects.keys();
             last.or_else(|| projects.next().copied().filter(|_| projects.next().is_none()))
         })
-    }
-
-    /// Whether the agent takes messages while it works.
-    pub fn steers(&self) -> bool {
-        self.account().is_some_and(|it| it.capabilities.steer)
-    }
-
-    /// How a message gets to the agent: into the running turn where it takes that, unless it is sent the `other` way.
-    pub fn delivery(&self, other: bool) -> Delivery {
-        let steers = self.open.is_some() && self.chat.working() && self.steers();
-        if steers && !other { Delivery::Steer } else { Delivery::Queue }
     }
 
     pub fn send(&mut self) {

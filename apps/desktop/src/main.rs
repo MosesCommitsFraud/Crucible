@@ -6,6 +6,7 @@
 mod about;
 mod actions;
 mod agents;
+mod aloud;
 mod app;
 mod approval;
 mod asks;
@@ -62,6 +63,7 @@ mod rewind;
 mod runs;
 mod said;
 mod screen;
+mod sending;
 mod settings;
 mod sheet;
 mod shortcuts;
@@ -117,6 +119,7 @@ fn window() -> Window<App> {
             app.screens.start(waker.clone());
             app.browser.start(waker.clone());
             app.emblems.start(waker);
+            app.language = rune::system_languages().into_iter().next();
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {
                 app.settings.language = language;

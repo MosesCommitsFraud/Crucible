@@ -6,7 +6,7 @@ use crucible_proto::{
 
 use crate::filling::heading;
 use crate::opened::end_of;
-use crate::rows::{Row, fold, rows};
+use crate::rows::{Calls, Row, fold, rows};
 use crate::steps::summary;
 use crate::{Chat, Mark};
 
@@ -57,7 +57,7 @@ impl Talk {
     }
 
     fn rows(&self) -> Vec<Row> {
-        rows(&self.conversation)
+        rows(&self.conversation, Calls::All)
     }
 }
 
@@ -337,4 +337,31 @@ fn an_answer_is_found_only_by_what_it_shows() {
     assert_eq!(found(&mut chat, "example.org"), [false, false]);
     assert_eq!(found(&mut chat, "**bold"), [false, false]);
     assert_eq!(found(&mut chat, "bold words"), [false, true]);
+}
+
+#[test]
+fn steps_are_hidden_as_far_as_the_user_wants() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let asked = talk.add(user("go"));
+    let thought = talk.add(thought(true));
+    talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done)));
+    let broken = talk.add(ItemKind::Tool(tool("b", ToolClass::Command, ToolState::Failed)));
+    let between = talk.add(answer("now I know"));
+    talk.add(ItemKind::Tool(tool("c", ToolClass::Edit, ToolState::Done)));
+    let notice = talk.add(ItemKind::Notice { text: "careful".into() });
+    let done = talk.add(answer("done"));
+    let shown = |talk: &Talk, calls| rows(&talk.conversation, calls);
+    let after = [Row::Answer(between), Row::Notice(notice), Row::Answer(done)];
+    let with = |steps: Vec<ItemId>| [&[Row::User(asked), Row::Steps(steps)][..], &after].concat();
+    assert_eq!(shown(&talk, Calls::Failed), with(vec![thought, broken]));
+    assert_eq!(shown(&talk, Calls::None), with(vec![thought]));
+    assert_eq!(shown(&talk, Calls::Zen), [Row::User(asked), Row::Notice(notice), Row::Answer(done)]);
+
+    // While it works, nothing it said is known to be the last.
+    let turn = talk.turn(TurnState::Running);
+    let more = talk.add(user("more"));
+    talk.add(answer("let me see"));
+    let before = [Row::User(asked), Row::Notice(notice), Row::Answer(done)];
+    assert_eq!(shown(&talk, Calls::Zen), [&before[..], &[Row::User(more), Row::Working(turn)]].concat());
 }

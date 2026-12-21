@@ -236,6 +236,18 @@ impl Code {
             .with(Syntax::Deleted, ink(self.removed_number))
     }
 
+    /// The same with colours for changes that do not need red to be told from green.
+    pub(crate) fn told_apart(&self, dark: bool) -> Self {
+        let (added, removed) =
+            if dark { (rgb(0x51a2ff), rgb(0xff8904)) } else { (rgb(0x155dfc), rgb(0xf54900)) };
+        Self { added, removed, added_number: added, removed_number: removed, ..*self }
+    }
+
+    /// What is new and what is gone.
+    pub(crate) fn dots(&self) -> (Color, Color) {
+        (self.added.color(), self.removed.color())
+    }
+
     pub(crate) fn hues(&self) -> crate::Hues {
         crate::Hues {
             red: self.keyword.color(),

@@ -384,7 +384,8 @@ fn entry(app: &App, issue: &Issue, look: &Look) -> El {
 }
 
 /// An issue, or the form for a new one, instead of the project's page.
-pub fn page(app: &App, look: &Look) -> Option<El> {
+/// A `low` window gets a smaller title.
+pub fn page(app: &App, look: &Look, low: bool) -> Option<El> {
     let issues = &app.issues;
     let shown = app.open.is_none() && app.listed == Listed::Issues;
     if !shown || (issues.viewing.is_none() && issues.writing.is_none()) {
@@ -412,7 +413,7 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
         .map(|failure| text(said(failure, texts)).key("failed").font(font::SMALL).color(theme.error).wrap());
     let body = match &issues.writing {
         Some(writing) => form(app, writing, look),
-        None => shown_issue(app, look)?,
+        None => shown_issue(app, look, low)?,
     };
     let body = col()
         .key("middle")
@@ -452,7 +453,8 @@ fn field(edit: &TextEdit, label: &str) -> TextArea {
     TextArea::new(edit).plain().label(label).placeholder(label).width(None)
 }
 
-fn shown_issue(app: &App, look: &Look) -> Option<El> {
+fn shown_issue(app: &App, look: &Look, low: bool) -> Option<El> {
+    let big = if low { font::TITLE } else { font::QUESTION };
     let (theme, texts) = (&look.theme, look.texts);
     let issues = &app.issues;
     let issue = app.shown_issue()?;
@@ -481,10 +483,8 @@ fn shown_issue(app: &App, look: &Look) -> Option<El> {
             .key("title")
             .w_full()
             .gap(10.0)
-            .child(
-                text(issue.title.clone()).key("name").font(font::QUESTION).color(theme.text).wrap().shrink(),
-            )
-            .child(text(format!("#{}", issue.number)).key("number").font(font::QUESTION).color(theme.muted)),
+            .child(text(issue.title.clone()).key("name").font(big).color(theme.text).wrap().shrink())
+            .child(text(format!("#{}", issue.number)).key("number").font(big).color(theme.muted)),
     };
     let state = match (issue.closed, issue.not_planned) {
         (false, _) => texts.pulls_open,

@@ -75,6 +75,12 @@ pub fn lit(look: &Look, surface: El, color: Color) -> El {
         .shadow(1.0, 3.0, relief.shade)
 }
 
+/// A button that opens something stands out like a pressed one while that is open, and is only seen on hover
+/// otherwise.
+pub fn toggled(look: &Look, surface: El, on: bool) -> El {
+    if on { raised(look, surface) } else { surface.hover_fill(look.theme.raised) }
+}
+
 /// A surface that is only told apart by its colour and an edge, such as a button or the chosen tab. It keeps its own
 /// shape and what is on it.
 pub fn flat(look: &Look, surface: El) -> El {

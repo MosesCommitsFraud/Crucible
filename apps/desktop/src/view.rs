@@ -235,14 +235,8 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
 /// Opens the changes and says how many there are, unless that already stands elsewhere.
 fn changes(app: &App, look: &Look, counted: bool) -> El {
     let (added, removed) = app.review.totals().unwrap_or_default();
-    row()
-        .key("changes")
-        .h(size::ROW)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover_fill(look.theme.raised)
+    let face = row().key("changes").h(size::ROW).px(8.0).gap(8.0).center_y().radius(size::CONTROL_RADIUS);
+    crucible_kit::toggled(look, face, app.reviewing)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{} +{added} −{removed}", look.texts.changes))

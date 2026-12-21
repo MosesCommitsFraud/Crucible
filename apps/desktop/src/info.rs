@@ -50,7 +50,11 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(sections(app, look, &mut above));
     let menu = Popover::new("info-menu")
         .label(look.texts.info)
-        .trigger(icon_button(look, &icons::INFO_CIRCLE, look.texts.info).on_press(App::toggle_info))
+        .trigger(crucible_kit::toggled(
+            look,
+            icon_button(look, &icons::INFO_CIRCLE, look.texts.info).on_press(App::toggle_info),
+            app.info,
+        ))
         .open(app.info)
         .on_close(|app: &mut App| app.info = false)
         .close_on_escape(true)

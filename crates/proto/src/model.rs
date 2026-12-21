@@ -1339,6 +1339,55 @@ pub struct Tracking {
     pub behind: usize,
 }
 
+/// An issue of a project, as its forge lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub closed: bool,
+    /// Closed without being done.
+    #[serde(default)]
+    pub not_planned: bool,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub comments: u32,
+    #[serde(default)]
+    pub updated: Option<Time>,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// What an issue says, and what was said about it, the oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub remarks: Vec<Remark>,
+}
+
+/// Something to do with an issue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "snake_case")]
+pub enum IssueAct {
+    Comment {
+        body: String,
+    },
+    /// Done, or with `not_planned` not to be done.
+    Close {
+        #[serde(default)]
+        not_planned: bool,
+    },
+    Reopen,
+    Rename {
+        title: String,
+    },
+}
+
 /// A release of a project, as its forge lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {

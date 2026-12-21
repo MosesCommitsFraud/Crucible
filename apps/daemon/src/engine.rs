@@ -14,9 +14,10 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
-    FailureKind, Files, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind,
-    Named, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository, Section, Server,
-    Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
+    FailureKind, Files, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging,
+    NameKind, Named, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository, Section,
+    Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict,
+    WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -490,6 +491,27 @@ impl Engine {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let found = crucible_git::sync(&root).await.map_err(refused)?;
         Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    pub async fn issues(&self, project: ProjectId, closed: bool, search: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Issues { issues: crate::issues::list(&root, closed, &search).await? })
+    }
+
+    pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::IssueDetail(crate::issues::detail(&root, number).await?))
+    }
+
+    pub async fn create_issue(&self, project: ProjectId, title: String, body: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Issue { number: crate::issues::create(&root, &title, &body).await? })
+    }
+
+    pub async fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::issues::change(&root, number, &act).await?;
+        Ok(Reply::Done)
     }
 
     pub async fn releases(&self, project: ProjectId) -> Answered {

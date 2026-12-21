@@ -571,6 +571,44 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
+    let mut window = Window::sized((1100.0, 900.0), |app| *app = scene("older"));
+    window.settle();
+    let mine: Vec<_> = window
+        .rt
+        .state
+        .chat
+        .items()
+        .iter()
+        .filter(|it| matches!(it.kind, ItemKind::User { .. }))
+        .map(|it| it.id)
+        .collect();
+    assert!(mine.len() >= 2, "{mine:?}");
+    let step = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods { alt: true, ..Mods::default() } });
+        window.settle();
+        window.rt.state.chat.sought()
+    };
+    let shown =
+        |window: &Window| mine.iter().filter(|it| window.rt.state.chat.sought() == Some(**it)).count();
+    // From the end upwards, and no further than the first.
+    let last = *mine.last().unwrap();
+    assert_eq!(step(&mut window, Key::Up), Some(last));
+    let mut at = mine.len() - 1;
+    while at > 0 {
+        at -= 1;
+        assert_eq!(step(&mut window, Key::Up), Some(mine[at]));
+    }
+    assert_eq!(step(&mut window, Key::Up), Some(mine[0]));
+    assert_eq!(step(&mut window, Key::Down), Some(mine[1]));
+    assert_eq!(shown(&window), 1);
+    let texts = texts();
+    window.rt.update(|app, _| app.show_page(Page::Shortcuts));
+    window.settle();
+    assert!(window.shows(texts.next_message) && window.shows(texts.previous_message));
+}
+
+#[test]
 fn the_rail_is_walked_with_the_keyboard() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.settle();

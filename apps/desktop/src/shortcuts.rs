@@ -33,12 +33,14 @@ pub enum Shortcut {
     NormalSize,
     NextProject,
     PreviousProject,
+    NextMessage,
+    PreviousMessage,
     Allow,
     Deny,
 }
 
 impl Shortcut {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 21] = [
         Self::Palette,
         Self::NewThread,
         Self::Settle,
@@ -56,6 +58,8 @@ impl Shortcut {
         Self::NormalSize,
         Self::NextProject,
         Self::PreviousProject,
+        Self::NextMessage,
+        Self::PreviousMessage,
         Self::Allow,
         Self::Deny,
     ];
@@ -81,6 +85,9 @@ impl Shortcut {
             // Down and up, as the projects stand in the rail.
             Self::NextProject => "mod+alt+down",
             Self::PreviousProject => "mod+alt+up",
+            // Alt alone, as the projects take it with mod.
+            Self::NextMessage => "alt+down",
+            Self::PreviousMessage => "alt+up",
             // Enter alone sends what is written. Backspace with less than this deletes a word in the field.
             Self::Allow => "mod+enter",
             Self::Deny => "mod+shift+backspace",
@@ -106,6 +113,8 @@ impl Shortcut {
             Self::NormalSize => texts.normal_size,
             Self::NextProject => texts.next_project,
             Self::PreviousProject => texts.previous_project,
+            Self::NextMessage => texts.next_message,
+            Self::PreviousMessage => texts.previous_message,
             Self::Allow => texts.allow_request,
             Self::Deny => texts.deny_request,
         }
@@ -119,6 +128,7 @@ impl Shortcut {
             Self::Find => app.looks_beside() || app.looks_at_chat(),
             Self::Save => app.tab == Tab::Files,
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
+            Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
             _ => true,
         }
@@ -152,6 +162,8 @@ impl Shortcut {
             }
             Self::NextProject => app.step_project(true, tx),
             Self::PreviousProject => app.step_project(false, tx),
+            Self::NextMessage => app.chat.step_message(true, tx),
+            Self::PreviousMessage => app.chat.step_message(false, tx),
             Self::Allow => app.decide(Answer::Allow, tx),
             Self::Deny => app.decide(Answer::Deny { reason: String::new() }, tx),
         }

@@ -1024,6 +1024,18 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         pulls(app, None);
     }),
+    ("releases", |app| {
+        overview(app);
+        releases(app, 0);
+    }),
+    ("release", |app| {
+        overview(app);
+        releases(app, 1);
+    }),
+    ("release-form", |app| {
+        overview(app);
+        releases(app, 2);
+    }),
     ("names", |app| {
         overview(app);
         stand(app, false);
@@ -1442,6 +1454,34 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, Ok(commits));
+}
+
+/// The list, with `step` 1 one release, and with 2 the form for it.
+fn releases(app: &mut App, step: u8) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Releases;
+    app.look_at_releases();
+    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
+    let release =
+        |tag: &str, name: &str, at| Release { tag: tag.into(), name: name.into(), at, ..Release::default() };
+    let all = vec![
+        Release { draft: true, ..release("v0.5.0", "Sidebar and history", hours(2)) },
+        Release { latest: true, ..release("v0.4.0", "Files of any stand", hours(30)) },
+        Release { prerelease: true, ..release("v0.4.0-rc.1", "", hours(80)) },
+        release("v0.3.2", "Fixes for Windows", hours(400)),
+    ];
+    app.releases_known(project, Ok(all));
+    if step == 0 {
+        return;
+    }
+    app.view_release("v0.4.0".into());
+    let body = "## What changed\n\n- Browse the files of any branch or tag\n- Show Markdown as it reads\n\n**Full changes**: v0.3.2...v0.4.0";
+    let detail = ReleaseDetail { body: body.into(), author: "anna".into(), ..ReleaseDetail::default() };
+    app.release_detail_known(project, "v0.4.0".into(), Ok(detail));
+    if step == 2 {
+        app.write_release();
+    }
 }
 
 fn stand(app: &mut App, open: bool) {

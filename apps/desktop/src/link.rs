@@ -12,8 +12,9 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
     Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
-    Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server,
-    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft,
+    Reply, Repository, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
+    ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -60,6 +61,12 @@ pub enum News {
     History(ProjectId, Result<Vec<Logged>, Failure>),
     CommitDiff(ProjectId, String, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
+    Releases(ProjectId, Result<Vec<Release>, Failure>),
+    ReleaseDetail(ProjectId, String, Result<ReleaseDetail, Failure>),
+    /// A release was saved under this tag, or with `None` deleted.
+    ReleaseChanged(ProjectId, Option<String>, Result<(), Failure>),
+    /// A name and notes for a release, as the forge writes them.
+    ReleaseNotes(ProjectId, Result<(String, String), Failure>),
     /// The files as what was asked for has them, and which commit that is.
     FilesAt(ProjectId, String, Result<(Option<String>, Files), Failure>),
     /// For the commit and the path.
@@ -171,6 +178,11 @@ enum Wish {
     History(ProjectId),
     CommitDiff(ProjectId, String),
     Names(ProjectId),
+    Releases(ProjectId),
+    ReleaseDetail(ProjectId, String),
+    SaveRelease(ProjectId, Option<String>, ReleaseDraft),
+    DeleteRelease(ProjectId, String),
+    ReleaseNotes(ProjectId, String, String),
     FilesAt(ProjectId, String),
     FileAt(ProjectId, String, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
@@ -268,6 +280,11 @@ impl Wish {
             | Self::History(it)
             | Self::CommitDiff(it, _)
             | Self::Names(it)
+            | Self::Releases(it)
+            | Self::ReleaseDetail(it, _)
+            | Self::SaveRelease(it, ..)
+            | Self::DeleteRelease(it, _)
+            | Self::ReleaseNotes(it, ..)
             | Self::FilesAt(it, _)
             | Self::FileAt(it, ..)
             | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
@@ -523,6 +540,31 @@ impl Link {
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDiff(project, number));
+    }
+
+    /// Answered with [`News::Releases`].
+    pub fn releases(&self, project: ProjectId) {
+        self.wish(Wish::Releases(project));
+    }
+
+    /// Answered with [`News::ReleaseDetail`].
+    pub fn release_detail(&self, project: ProjectId, tag: String) {
+        self.wish(Wish::ReleaseDetail(project, tag));
+    }
+
+    /// Answered with [`News::ReleaseChanged`].
+    pub fn save_release(&self, project: ProjectId, was: Option<String>, release: ReleaseDraft) {
+        self.wish(Wish::SaveRelease(project, was, release));
+    }
+
+    /// Answered with [`News::ReleaseChanged`].
+    pub fn delete_release(&self, project: ProjectId, tag: String) {
+        self.wish(Wish::DeleteRelease(project, tag));
+    }
+
+    /// Answered with [`News::ReleaseNotes`].
+    pub fn release_notes(&self, project: ProjectId, tag: String, target: String) {
+        self.wish(Wish::ReleaseNotes(project, tag, target));
     }
 
     /// Answered with [`News::Names`].
@@ -895,6 +937,60 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, found));
+                    });
+                }
+                Some(Wish::Releases(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Releases { project }).await {
+                            Ok(Reply::Releases { releases }) => Ok(releases),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Releases(project, found));
+                    });
+                }
+                Some(Wish::ReleaseDetail(project, tag)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::ReleaseDetail { project, tag: tag.clone() }).await {
+                            Ok(Reply::ReleaseDetail(detail)) => Ok(detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseDetail(project, tag, found));
+                    });
+                }
+                Some(Wish::SaveRelease(project, was, release)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let tag = release.tag.clone();
+                        let done = match client.call(Call::SaveRelease { project, was, release }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseChanged(project, Some(tag), done));
+                    });
+                }
+                Some(Wish::DeleteRelease(project, tag)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::DeleteRelease { project, tag }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseChanged(project, None, done));
+                    });
+                }
+                Some(Wish::ReleaseNotes(project, tag, target)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::ReleaseNotes { project, tag, target }).await {
+                            Ok(Reply::ReleaseNotes { name, body }) => Ok((name, body)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ReleaseNotes(project, found));
                     });
                 }
                 Some(Wish::Names(project)) => {

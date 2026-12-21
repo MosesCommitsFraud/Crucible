@@ -15,8 +15,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
     FailureKind, Files, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind,
-    Named, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Server, Skill, Span,
-    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
+    Named, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository, Section, Server,
+    Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -467,6 +467,39 @@ impl Engine {
     pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+    }
+
+    pub async fn releases(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Releases { releases: crate::releases::list(&root).await? })
+    }
+
+    pub async fn release_detail(&self, project: ProjectId, tag: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::ReleaseDetail(crate::releases::detail(&root, &tag).await?))
+    }
+
+    pub async fn save_release(
+        &self,
+        project: ProjectId,
+        was: Option<String>,
+        release: ReleaseDraft,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::releases::save(&root, was.as_deref(), &release).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn delete_release(&self, project: ProjectId, tag: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::releases::delete(&root, &tag).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn release_notes(&self, project: ProjectId, tag: String, target: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (name, body) = crate::releases::notes(&root, &tag, &target).await?;
+        Ok(Reply::ReleaseNotes { name, body })
     }
 
     pub async fn names(&self, project: ProjectId) -> Answered {

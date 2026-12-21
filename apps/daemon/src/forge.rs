@@ -88,7 +88,7 @@ fn on_lines(said: &Value) -> Vec<Remark> {
     list.iter().filter_map(remark).filter(|it| !it.body.trim().is_empty()).collect()
 }
 
-async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
+pub(crate) async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
     let failed = |said: String| Failure::new(FailureKind::Internal, said);
     let output = match gh(folder, arguments, "").await {
         Ok(output) => output,
@@ -306,7 +306,7 @@ fn merging(pull: &Pull, head: &str, how: Merging) -> Vec<String> {
     arguments
 }
 
-async fn act(folder: &Path, arguments: &[&str], input: &str) -> Result<()> {
+pub(crate) async fn act(folder: &Path, arguments: &[&str], input: &str) -> Result<()> {
     let output = gh(folder, arguments, input).await?;
     if !output.status.success() {
         let said = String::from_utf8_lossy(&output.stderr);
@@ -410,7 +410,7 @@ fn check(said: &Value) -> Option<Check> {
 }
 
 /// A moment as GitHub writes it, `2026-12-20T09:03:12Z`, in milliseconds since 1970.
-fn instant(said: &str) -> Option<Time> {
+pub(crate) fn instant(said: &str) -> Option<Time> {
     let said = said.strip_suffix('Z')?;
     let (day, time) = said.split_once('T')?;
     let mut day = day.split('-').map(str::parse::<i64>);

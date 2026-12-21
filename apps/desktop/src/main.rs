@@ -51,6 +51,7 @@ mod recall;
 mod releases;
 mod restore;
 mod rewind;
+mod runs;
 mod said;
 mod screen;
 mod settings;

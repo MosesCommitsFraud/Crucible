@@ -7,11 +7,12 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, BrowserAct, BrowserTab, Changes, Cloning, Command, Content,
-    Conversation, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct,
+    Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct,
     IssueDetail, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured,
     Merging, ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull,
-    PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent,
-    Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
+    Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms,
+    WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -174,6 +175,20 @@ pub enum Call {
     Releases {
         project: ProjectId,
     },
+    /// The last runs of the workflows of the project's repository, the newest first.
+    Runs {
+        project: ProjectId,
+    },
+    RunDetail {
+        project: ProjectId,
+        run: u64,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnRun {
+        project: ProjectId,
+        run: u64,
+        act: RunAct,
+    },
     ReleaseDetail {
         project: ProjectId,
         tag: String,
@@ -256,6 +271,12 @@ pub enum Call {
         body: String,
         #[serde(default)]
         remarks: Vec<LineRemark>,
+    },
+    /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
+    Discuss {
+        project: ProjectId,
+        discussion: String,
+        act: Discussing,
     },
     /// What a check of GitHub Actions wrote, by the address of its job. Of a failed one only its failed steps.
     CheckLog {
@@ -733,6 +754,11 @@ pub enum Reply {
         #[serde(default)]
         releases: Vec<Release>,
     },
+    Runs {
+        #[serde(default)]
+        runs: Vec<Run>,
+    },
+    RunDetail(RunDetail),
     Issues {
         #[serde(default)]
         issues: Vec<Issue>,
@@ -1127,6 +1153,9 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
+            Call::Runs { project: ProjectId::new() },
+            Call::RunDetail { project: ProjectId::new(), run: 7 },
+            Call::ActOnRun { project: ProjectId::new(), run: 7, act: RunAct::RerunFailed },
             Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
             Call::Inbox { all: true, participating: false },
             Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },
@@ -1177,6 +1206,11 @@ mod tests {
                     to: 2,
                     text: "Why?".into(),
                 }],
+            },
+            Call::Discuss {
+                project: ProjectId::new(),
+                discussion: "T1".into(),
+                act: Discussing::Answer("Moved.".into()),
             },
             Call::CheckLog {
                 project: ProjectId::new(),

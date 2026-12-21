@@ -6705,6 +6705,80 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
 }
 
 #[test]
+fn the_runs_of_workflows_show_their_jobs_and_a_failed_one_goes_to_an_agent() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("runs"));
+    window.settle();
+    // A failed run can start its failed jobs again, a running one can only be cancelled.
+    assert!(
+        window.shows(texts.rerun_failed) && window.shows(texts.rerun_all) && !window.shows(texts.cancel_run)
+    );
+    // A step that passed in a job that failed says nothing new.
+    assert!(window.shows("Upload the logs") && !window.shows("Checkout"));
+    // Without a link to the daemon nothing goes out.
+    window.click("/run-103/detail/actions/rerun-failed");
+    window.settle();
+    assert!(window.rt.state.runs.acted.is_none());
+    window.rt.update(|app, _| {
+        app.runs.acted = Some(crate::runs::Acted { run: 103, act: RunAct::RerunFailed, done: None })
+    });
+    let project = window.rt.state.project().unwrap();
+    window.rt.update(|app, _| app.acted_on_run(project, 103, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.run_started_again));
+
+    window.click("/found/buttons/fix");
+    window.settle();
+    let draft = window.rt.state.draft().text.clone();
+    let asked = texts.fix_job.replacen("{}", "Daemon and CLI (windows-latest)", 1).replacen("{}", "CI", 1);
+    assert!(draft.starts_with(&asked), "{draft}");
+    assert!(draft.contains("exit code 101"));
+
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("runs"));
+    window.settle();
+    window.click("/run-104/line");
+    window.settle();
+    assert!(window.rt.state.runs.open == Some(104) && window.shows(texts.cancel_run));
+}
+
+#[test]
+fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1200.0), |app| *app = scene("pull-page"));
+    window.settle();
+    // Settled ones wait behind the filter, and a remark on a line is said only in its discussion.
+    assert!(window.shows("Good catch") && !window.shows("flush_on_exit"));
+    let said = |window: &Window, text: &str| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .filter(|it| it.text.as_deref().is_some_and(|it| it.contains(text)))
+            .count()
+    };
+    assert_eq!(said(&window, "Flush before the lock goes."), 1);
+    window.rt.update(|app, _| app.pulls.settled_too = true);
+    window.settle();
+    assert!(window.shows("flush_on_exit") && window.shows(texts.discussion_reopen));
+
+    window.click("/discussion-T1/acts/to-answer");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().map(|it| it.0.as_str()), Some("T1"));
+    window.rt.key(KeyEvent::from(Key::Text("Moved.".into())));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
+    let project = window.rt.state.pulls_project().unwrap();
+    window.rt.update(|app, _| app.discussed(project, 42, "T1", Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    // What failed is said there, and the answer stays to be sent again.
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/discussion-T1/failed")));
+    assert!(window.rt.state.pulls.answering.is_some());
+    window.rt.update(|app, _| app.discussed(project, 42, "T1", Ok(())));
+    window.settle();
+    assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussed.is_none());
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

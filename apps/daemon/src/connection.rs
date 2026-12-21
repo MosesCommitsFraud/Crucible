@@ -403,6 +403,23 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::Runs { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.runs(project).await }));
+                continue;
+            }
+            Call::RunDetail { project, run } => {
+                let engine = engine.clone();
+                let look = async move { engine.run_detail(project, run).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnRun { project, run, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.act_on_run(project, run, act).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::Releases { project } => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));
@@ -497,6 +514,12 @@ async fn read(
                 let engine = engine.clone();
                 let send =
                     async move { engine.review_pull(project, number, head, verdict, body, remarks).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
+            Call::Discuss { project, discussion, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.discuss(project, discussion, act).await };
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }

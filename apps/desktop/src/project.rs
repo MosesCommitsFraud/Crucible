@@ -31,6 +31,8 @@ pub enum Listed {
     Names,
     Releases,
     Issues,
+    /// The runs of the workflows of GitHub Actions.
+    Runs,
 }
 
 /// `dock` is where the first message is written. A `low` window gets a compact head.
@@ -267,7 +269,8 @@ fn lists(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>)
         )
         .children(project.map(|_| tab(texts.history, "history-tab", Listed::History, None)))
         .children(project.map(|_| tab(texts.names, "names-tab", Listed::Names, None)))
-        .children(project.map(|_| tab(texts.releases, "releases-tab", Listed::Releases, None)));
+        .children(project.map(|_| tab(texts.releases, "releases-tab", Listed::Releases, None)))
+        .children(project.map(|_| tab(texts.runs, "runs-tab", Listed::Runs, None)));
     let list = match (project, app.listed) {
         (Some(project), Listed::Actions) => actions(project, look),
         (Some(_), Listed::Pulls) => pulls::list(app, look),
@@ -275,6 +278,7 @@ fn lists(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>)
         (Some(_), Listed::Names) => crate::stand::list(app, look),
         (Some(_), Listed::Releases) => crate::releases::list(app, look),
         (Some(_), Listed::Issues) => crate::issues::list(app, look),
+        (Some(_), Listed::Runs) => crate::runs::list(app, look),
         _ => threads(app, project.map(|it| it.id), look),
     };
     col().key("below").w_full().pt(12.0).gap(4.0).child(tabs).child(list)

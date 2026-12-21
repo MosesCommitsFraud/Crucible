@@ -13,11 +13,11 @@ use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
-    FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged,
-    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft,
-    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
-    Turn, TurnId, Verdict, WorktreeSetup,
+    Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Discussing, Event,
+    Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening,
+    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason,
+    ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState,
+    Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -658,6 +658,22 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn runs(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Runs { runs: crate::runs::list(&root).await? })
+    }
+
+    pub async fn run_detail(&self, project: ProjectId, run: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::RunDetail(crate::runs::detail(&root, run).await?))
+    }
+
+    pub async fn act_on_run(&self, project: ProjectId, run: u64, act: crucible_proto::RunAct) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::runs::act_on(&root, run, act).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn releases(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Releases { releases: crate::releases::list(&root).await? })
@@ -836,6 +852,12 @@ impl Engine {
     ) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crate::forge::review(&root, number, &head, verdict, &body, &remarks).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn discuss(&self, project: ProjectId, discussion: String, act: Discussing) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::discuss(&root, &discussion, &act).await?;
         Ok(Reply::Done)
     }
 

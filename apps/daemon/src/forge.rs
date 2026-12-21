@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Failure, FailureKind, LineRemark, Merging, Pull, PullDetail,
-    PullState, Reason, Remark, Reviewed, Time, Verdict,
+    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, LineRemark, Merging,
+    Pull, PullDetail, PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -64,12 +64,92 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     let fields = "body,statusCheckRollup,comments,reviews";
     let mut detail = read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?);
     // Remarks on lines come from elsewhere. Without them the rest still says something.
-    let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments?per_page=100");
-    if let Ok(said) = ask(folder, &["api", &path]).await {
-        detail.remarks.extend(on_lines(&said));
-        detail.remarks.sort_by_key(|it| it.at);
+    let which = format!("number={number}");
+    let asked =
+        ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", DISCUSSIONS];
+    if let Ok(said) = ask(folder, &asked).await {
+        detail.discussions = discussions(&said);
+        let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());
+        detail.remarks.extend(lines);
+    } else {
+        let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments?per_page=100");
+        if let Ok(said) = ask(folder, &["api", &path]).await {
+            detail.remarks.extend(on_lines(&said));
+        }
     }
+    detail.remarks.sort_by_key(|it| it.at);
     Ok(detail)
+}
+
+/// The discussions on lines of a pull request, with all that is said in them.
+const DISCUSSIONS: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
+    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine \
+    comments(first: 100) { nodes { author { login } body createdAt } } } } } } }";
+
+fn discussions(said: &Value) -> Vec<Discussion> {
+    let threads = &said["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"];
+    let discussion = |it: &Value| {
+        let path = it["path"].as_str()?.to_owned();
+        let line = ["line", "originalLine"].into_iter().find_map(|name| it[name].as_u64())?;
+        let line = u32::try_from(line).ok()?;
+        let comments = it["comments"]["nodes"].as_array().map_or(&[][..], Vec::as_slice);
+        let remarks = comments
+            .iter()
+            .map(|said| Remark {
+                author: said["author"]["login"].as_str().unwrap_or_default().to_owned(),
+                at: said["createdAt"].as_str().and_then(instant).unwrap_or_default(),
+                body: said["body"].as_str().unwrap_or_default().chars().take(LONGEST).collect(),
+                review: None,
+                on: Some((path.clone(), line)),
+            })
+            .filter(|it| !it.body.trim().is_empty())
+            .collect::<Vec<_>>();
+        if remarks.is_empty() {
+            return None;
+        }
+        Some(Discussion {
+            id: it["id"].as_str()?.to_owned(),
+            path,
+            line,
+            settled: it["isResolved"].as_bool().unwrap_or(false),
+            outdated: it["isOutdated"].as_bool().unwrap_or(false),
+            remarks,
+        })
+    };
+    let mut all: Vec<_> =
+        threads.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(discussion).collect();
+    all.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    all
+}
+
+/// Answers a discussion on lines, or settles or reopens it.
+pub async fn discuss(folder: &Path, discussion: &str, act: &Discussing) -> Result<(), Failure> {
+    let id = format!("id={discussion}");
+    // Raw, so that `gh` reads no file for a text that starts with `@`.
+    let mut asked = vec!["api", "graphql", "-f", &id];
+    let body;
+    let query = match act {
+        Discussing::Answer(text) => {
+            body = format!("body={text}");
+            asked.extend(["-f", &body]);
+            "query=mutation($id: ID!, $body: String!) { \
+                addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { id } } }"
+        }
+        Discussing::Settle => {
+            "query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }"
+        }
+        Discussing::Reopen => {
+            "query=mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { id } } }"
+        }
+    };
+    asked.extend(["-f", query]);
+    let said = ask(folder, &asked).await?;
+    // GraphQL says what went wrong in what it answers.
+    match said["errors"].as_array().and_then(|it| it.first()) {
+        Some(error) => Err(refusal(error["message"].as_str().unwrap_or("GitHub refused it"))),
+        None => Ok(()),
+    }
 }
 
 /// Remarks on lines of the changes, as the API of GitHub lists them.
@@ -397,7 +477,7 @@ fn read_detail(said: &Value) -> PullDetail {
     let mut remarks: Vec<_> =
         remarks.filter(|it| !it.body.trim().is_empty() || it.review.is_some()).collect();
     remarks.sort_by_key(|it| it.at);
-    PullDetail { body: cut(&said["body"]), checks, remarks }
+    PullDetail { body: cut(&said["body"]), checks, remarks, discussions: Vec::new() }
 }
 
 fn check(said: &Value) -> Option<Check> {
@@ -512,6 +592,25 @@ mod tests {
         assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
         let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
         assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn discussions_on_lines_hold_their_answers_and_whether_they_are_settled() {
+        let said = |login: &str, body: &str, at: &str| json!({ "author": { "login": login }, "body": body, "createdAt": at });
+        let said = json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
+            { "id": "T2", "isResolved": true, "isOutdated": true, "path": "src/b.rs", "line": null, "originalLine": 3,
+              "comments": { "nodes": [said("ana", "Gone since", "1970-01-01T00:00:08Z")] } },
+            { "id": "T1", "isResolved": false, "isOutdated": false, "path": "src/a.rs", "line": 12,
+              "comments": { "nodes": [said("ana", "Rename it", "1970-01-01T00:00:07Z"), said("bob", "Done", "1970-01-01T00:00:09Z")] } },
+            { "id": "T3", "isResolved": false, "isOutdated": false, "path": "src/c.rs", "line": 1,
+              "comments": { "nodes": [said("bob", " ", "1970-01-01T00:00:09Z")] } },
+        ] } } } } });
+        let found = discussions(&said);
+        let ids: Vec<_> = found.iter().map(|it| (it.id.as_str(), it.line, it.settled, it.outdated)).collect();
+        assert_eq!(ids, [("T1", 12, false, false), ("T2", 3, true, true)]);
+        let answers: Vec<_> = found[0].remarks.iter().map(|it| (it.author.as_str(), it.at)).collect();
+        assert_eq!(answers, [("ana", 7_000), ("bob", 9_000)]);
+        assert_eq!(found[0].remarks[1].on, Some(("src/a.rs".to_owned(), 12)));
     }
 
     #[test]

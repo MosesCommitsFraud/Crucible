@@ -1322,6 +1322,15 @@ pub const SCENES: &[Scene] = &[
         pulls(app, Some(42));
         app.view_pull(42);
     }),
+    ("pull-labels", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.choose_facet(PullFacet::Labels);
+        let project = app.pulls_project().expect("it is listed");
+        let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
+        app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
+    }),
     ("history", |app| {
         overview(app);
         history(app);
@@ -2153,6 +2162,10 @@ fn pulls(app: &mut App, open: Option<u64>) {
                 remarks: vec![Remark { on: Some(("src/main.rs".into(), 7)), ..remark("cleo", "Name it `flush_on_exit`.", 6, None) }],
             },
         ],
+        reviewers: vec!["bob".into()],
+        assignees: Vec::new(),
+        labels: vec!["bug".into()],
+        milestone: Some("v0.5".into()),
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }

@@ -1375,6 +1375,12 @@ pub const SCENES: &[Scene] = &[
         let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
         app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
     }),
+    ("pull-merge", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.pulls.confirming = true;
+    }),
     ("history", |app| {
         overview(app);
         history(app);
@@ -2210,6 +2216,12 @@ fn pulls(app: &mut App, open: Option<u64>) {
         assignees: Vec::new(),
         labels: vec!["bug".into()],
         milestone: Some("v0.5".into()),
+        merge: Some(Box::new(MergeBox {
+            state: MergeState::Clean,
+            ways: vec![Merging::Squash, Merging::Merge, Merging::Rebase],
+            can_auto: true,
+            ..MergeBox::default()
+        })),
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }

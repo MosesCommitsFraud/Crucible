@@ -208,6 +208,18 @@ texts! {
     as_draft: "Als Entwurf", "As a draft";
     pull_ready: "Bereit zum Review", "Ready for review";
     pull_conflicts: "Konflikte mit {}", "Conflicts with {}";
+    merge_clean: "Kann gemergt werden.", "Can be merged.";
+    merge_unstable: "Checks schlagen fehl oder laufen noch. Nötig sind sie für den Merge nicht.", "Checks fail or still run. The merge does not require them.";
+    merge_blocked: "Nötige Reviews oder Checks fehlen noch.", "Required reviews or checks are still missing.";
+    merge_behind: "Der Branch liegt hinter {} zurück und muss erst aktualisiert werden.", "The branch is behind {} and has to be updated first.";
+    merge_draft: "Ein Entwurf wird erst gemergt, wenn er bereit ist.", "A draft is merged once it is ready.";
+    merge_unknown: "GitHub prüft noch, ob er gemergt werden kann.", "GitHub is still checking whether it can be merged.";
+    merge_queued: "Wartet in der Merge-Queue.", "Waiting in the merge queue.";
+    merge_auto_on: "Wird von selbst gemergt ({}), sobald nichts mehr im Weg steht.", "Will be merged by itself ({}) once nothing stands in the way.";
+    merge_auto: "Automatisch mergen", "Merge automatically";
+    merge_auto_off: "Nicht automatisch mergen", "Don't merge automatically";
+    update_branch: "Branch aktualisieren", "Update branch";
+    delete_branch_after: "Branch danach löschen", "Delete the branch afterwards";
     merge: "Mergen", "Merge";
     merge_into: "{} in {} mergen?", "Merge {} into {}?";
     merge_squash: "Squash", "Squash";

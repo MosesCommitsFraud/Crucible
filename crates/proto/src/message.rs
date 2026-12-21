@@ -9,10 +9,10 @@ use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
-    Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program,
-    Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
-    RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, Terminal, TerminalPlace,
-    Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin,
+    Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run,
+    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, Terminal,
+    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -282,6 +282,14 @@ pub enum Call {
         project: ProjectId,
         number: u64,
         edit: PullEdit,
+    },
+    /// Merges a pull request of the project if `head` is still its last commit, or lets it be merged by itself, or
+    /// brings its branch up to date. Answered with [`Reply::Done`].
+    MergeOnPage {
+        project: ProjectId,
+        number: u64,
+        head: String,
+        act: MergeAct,
     },
     /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
     Discuss {
@@ -1257,6 +1265,18 @@ mod tests {
                 edit: PullEdit { facet: crate::PullFacet::Labels, name: "bug".into(), on: true },
             },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
+            Call::MergeOnPage {
+                project: ProjectId::new(),
+                number: 7,
+                head: "c0ffee".into(),
+                act: MergeAct::Merge { how: Merging::Rebase, delete: true },
+            },
+            Call::MergeOnPage {
+                project: ProjectId::new(),
+                number: 7,
+                head: String::new(),
+                act: MergeAct::Update,
+            },
             Call::History { project: ProjectId::new(), file: None },
             Call::Steps { project: ProjectId::new() },
             Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },

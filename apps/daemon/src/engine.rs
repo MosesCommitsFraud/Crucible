@@ -894,6 +894,18 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn merge_on_page(
+        &self,
+        project: ProjectId,
+        number: u64,
+        head: String,
+        act: crucible_proto::MergeAct,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::merge_on_page(&root, number, &head, act).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn discuss(&self, project: ProjectId, discussion: String, act: Discussing) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crate::forge::discuss(&root, &discussion, &act).await?;

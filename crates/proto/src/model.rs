@@ -1943,6 +1943,45 @@ pub struct PullDetail {
     /// The talks on lines of the changes, in the order of the files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub discussions: Vec<Discussion>,
+    /// Who is asked for a review and has not given one yet.
+    #[serde(default)]
+    pub reviewers: Vec<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub milestone: Option<String>,
+}
+
+/// What a pull request of a repository can be given.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullOptions {
+    /// Those who may be asked for a review or be assigned.
+    #[serde(default)]
+    pub people: Vec<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// The open ones.
+    #[serde(default)]
+    pub milestones: Vec<String>,
+}
+
+/// What of a pull request is changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullFacet {
+    Reviewers,
+    Assignees,
+    Labels,
+    Milestone,
+}
+
+/// Gives a pull request a reviewer, an assignee, a label or a milestone, or with `on` false takes it away.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullEdit {
+    pub facet: PullFacet,
+    pub name: String,
+    pub on: bool,
 }
 
 /// A talk about lines of what a pull request changes: a remark and the answers to it.

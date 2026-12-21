@@ -181,6 +181,14 @@ texts! {
     check_pending: "läuft", "pending";
     remarks: "Kommentare", "Comments";
     discussions: "Diskussionen an Zeilen", "Discussions on lines";
+    facet_reviewers: "Reviewer", "Reviewers";
+    facet_assignees: "Zugewiesen", "Assignees";
+    facet_labels: "Labels", "Labels";
+    facet_milestone: "Meilenstein", "Milestone";
+    facet_none: "Keine", "None";
+    facet_change: "{} ändern", "Change {}";
+    facet_remove: "{} entfernen", "Remove {}";
+    facet_nothing: "Nichts zur Auswahl", "Nothing to choose from";
     discussions_open: "Offen", "Open";
     discussions_all: "Alle", "All";
     discussions_shown: "Welche Diskussionen", "Which discussions";

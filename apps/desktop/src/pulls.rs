@@ -3,12 +3,12 @@
 use crucible_diff::Review;
 use crucible_kit::{Look, button, chips, icon_button, working};
 use crucible_proto::{
-    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState,
-    Remark, Reviewed, ThreadId, ThreadState, Verdict,
+    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, ProjectId, Pull, PullDetail, PullEdit,
+    PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId, ThreadState, Verdict,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Markdown, SegmentedControl, TextArea};
+use rune_kit::{Markdown, Placement, Popover, SegmentedControl, TextArea};
 
 use crate::app::App;
 use crate::overview;
@@ -49,6 +49,13 @@ pub struct Pulls {
     pub discussing: Option<String>,
     /// Why the last change of a discussion failed.
     pub discussed: Option<(String, Failure)>,
+    /// Who and what pull requests of the project can be given, once asked.
+    pub options: Option<Result<PullOptions, Failure>>,
+    /// What of the pull request is being chosen.
+    pub choosing: Option<PullFacet>,
+    /// A change is on its way.
+    pub editing: bool,
+    pub edit_failed: Option<Failure>,
 }
 
 /// What the page of a pull request shows.
@@ -233,6 +240,59 @@ impl App {
                 }
             }
             Err(failure) => self.pulls.discussed = Some((discussion.to_owned(), failure)),
+        }
+    }
+
+    /// Opens the choice of reviewers, assignees, labels or the milestone, or closes it.
+    pub fn choose_facet(&mut self, facet: PullFacet) {
+        if self.pulls.choosing == Some(facet) {
+            self.pulls.choosing = None;
+            return;
+        }
+        self.pulls.choosing = Some(facet);
+        if self.pulls.options.as_ref().is_none_or(Result::is_err)
+            && let (Some(project), Some(link)) = (self.pulls.of, &self.link)
+        {
+            self.pulls.options = None;
+            link.pull_options(project);
+        }
+    }
+
+    pub fn pull_options_known(&mut self, project: ProjectId, found: Result<PullOptions, Failure>) {
+        if self.pulls.of == Some(project) {
+            self.pulls.options = Some(found);
+        }
+    }
+
+    /// Gives the pull request on its page the name, or takes it away.
+    pub fn edit_pull(&mut self, facet: PullFacet, name: String, on: bool) {
+        if self.pulls.editing {
+            return;
+        }
+        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
+        else {
+            return;
+        };
+        link.edit_pull(project, number, PullEdit { facet, name, on });
+        (self.pulls.editing, self.pulls.edit_failed) = (true, None);
+        // One milestone only, so the choice is made.
+        if facet == PullFacet::Milestone {
+            self.pulls.choosing = None;
+        }
+    }
+
+    pub fn pull_edited(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
+        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+            return;
+        }
+        self.pulls.editing = false;
+        match done {
+            Ok(()) => {
+                if let Some(link) = &self.link {
+                    link.pull_detail(project, number);
+                }
+            }
+            Err(failure) => self.pulls.edit_failed = Some(failure),
         }
     }
 
@@ -758,7 +818,7 @@ pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El
         (tab, Some(Ok(detail))) => {
             let parts: Vec<El> = match tab {
                 PullTab::Checks => checks(app, detail, look).into_iter().collect(),
-                _ => talk(app, detail, look),
+                _ => talk(app, detail, look, layer),
             };
             let parts =
                 col().key("parts").w_full().max_w(look.chat).px(24.0).py(12.0).gap(16.0).children(parts);
@@ -786,8 +846,8 @@ fn said(detail: &PullDetail) -> Vec<&Remark> {
 }
 
 /// The page's talk: the description, what is said of the whole, and the discussions on lines.
-fn talk(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
-    let mut parts = vec![body(detail, look)];
+fn talk(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let mut parts = vec![facets(app, detail, look, layer), body(detail, look)];
     let said = said(detail);
     if !said.is_empty() {
         let rows = said.into_iter().enumerate().map(|(at, it)| remark(app, at, it, look)).collect();
@@ -795,6 +855,146 @@ fn talk(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
     }
     parts.extend(discussions(app, detail, look));
     parts
+}
+
+/// Who reviews it and is assigned, its labels and its milestone, each to be changed.
+fn facets(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let all = [
+        (PullFacet::Reviewers, texts.facet_reviewers, "reviewers", detail.reviewers.clone()),
+        (PullFacet::Assignees, texts.facet_assignees, "assignees", detail.assignees.clone()),
+        (PullFacet::Labels, texts.facet_labels, "labels", detail.labels.clone()),
+        (
+            PullFacet::Milestone,
+            texts.facet_milestone,
+            "milestone",
+            detail.milestone.clone().into_iter().collect(),
+        ),
+    ];
+    let rows: Vec<El> = all
+        .into_iter()
+        .map(|(facet, name, key, chosen)| {
+            let label = text(name).key("name").font(font::SMALL).color(theme.muted).w(110.0);
+            let chips = chosen.iter().map(|it| {
+                let gone = it.clone();
+                let remove = icon_button(look, &icons::X, &texts.facet_remove.replacen("{}", it, 1))
+                    .key("remove")
+                    .on_press(move |app: &mut App| app.edit_pull(facet, gone.clone(), false));
+                row()
+                    .key(format!("chip-{it}"))
+                    .h(28.0)
+                    .pl(8.0)
+                    .gap(2.0)
+                    .center_y()
+                    .radius(14.0)
+                    .fill(theme.raised)
+                    .child(text(it.clone()).font(font::SMALL).color(theme.text).truncate().shrink())
+                    .child(remove.size(size::TARGET, size::TARGET))
+            });
+            let none = chosen
+                .is_empty()
+                .then(|| text(texts.facet_none).key("none").font(font::SMALL).color(theme.muted));
+            let change = texts.facet_change.replacen("{}", name, 1);
+            let trigger = icon_button(look, &icons::PLUS, &change)
+                .key("change")
+                .on_press(move |app: &mut App| app.choose_facet(facet));
+            let open = app.pulls.choosing == Some(facet);
+            let mut popover = Popover::new(format!("choose-{key}"))
+                .trigger(trigger)
+                .label(&change)
+                .open(open)
+                .on_close(|app: &mut App| app.pulls.choosing = None)
+                .close_on_escape(true)
+                .placement(Placement::BottomStart)
+                .width(260.0);
+            if open {
+                popover = popover.child(choices(app, facet, &chosen, look));
+            }
+            row()
+                .key(key)
+                .w_full()
+                .min_h(size::TARGET)
+                .gap(6.0)
+                .center_y()
+                .flex_wrap()
+                .child(label)
+                .children(none)
+                .children(chips)
+                .child(popover.build(&theme.kit, layer))
+        })
+        .collect();
+    let failed = app.pulls.edit_failed.as_ref().map(|failure| {
+        text(reason::said(failure, texts)).key("failed").font(font::SMALL).color(theme.error).wrap()
+    });
+    col()
+        .key("facets")
+        .w_full()
+        .gap(2.0)
+        .children(rows)
+        .children(app.pulls.editing.then(|| row().key("editing").child(working(look, theme.muted))))
+        .children(failed)
+}
+
+/// What can be chosen, those chosen marked. A press gives it or takes it away.
+fn choices(app: &App, facet: PullFacet, chosen: &[String], look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let options = match &app.pulls.options {
+        None => return col().key("choices").px(12.0).py(12.0).child(working(look, theme.muted)),
+        Some(Err(failure)) => {
+            return col()
+                .key("choices")
+                .px(12.0)
+                .py(12.0)
+                .child(text(reason::said(failure, texts)).font(font::SMALL).color(theme.error).wrap());
+        }
+        Some(Ok(options)) => options,
+    };
+    let names = match facet {
+        PullFacet::Reviewers | PullFacet::Assignees => &options.people,
+        PullFacet::Labels => &options.labels,
+        PullFacet::Milestone => &options.milestones,
+    };
+    // Those chosen that the options do not hold, such as a team, can still be taken away.
+    let mut all: Vec<&String> = chosen.iter().filter(|it| !names.contains(it)).collect();
+    all.extend(names);
+    if all.is_empty() {
+        return col()
+            .key("choices")
+            .px(12.0)
+            .py(12.0)
+            .child(text(texts.facet_nothing).font(font::SMALL).color(theme.muted));
+    }
+    let rows = all.into_iter().enumerate().map(|(at, name)| {
+        let on = chosen.contains(name);
+        let given = name.clone();
+        let mark =
+            row().size(16.0, 16.0).center().children(on.then(|| icon(&icons::CHECK, 14.0).color(theme.text)));
+        row()
+            .key(format!("choice-{at}"))
+            .w_full()
+            .h(size::ROW)
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("option")
+            .a11y_selected(on)
+            .label(name.clone())
+            .focusable(true)
+            .child(mark.a11y_hidden())
+            .child(text(name.clone()).font(font::UI).color(theme.text).truncate().shrink())
+            .on_press(move |app: &mut App| app.edit_pull(facet, given.clone(), !on))
+    });
+    col()
+        .key("choices")
+        .w_full()
+        .px(4.0)
+        .py(4.0)
+        .max_h(280.0)
+        .scroll(rune::ScrollSpec::default())
+        .children(rows.collect::<Vec<_>>())
 }
 
 fn discussions(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {

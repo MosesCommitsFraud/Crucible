@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, LineRemark, Merging,
-    Pull, PullDetail, PullState, Reason, Remark, Reviewed, Time, Verdict,
+    Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -61,7 +61,7 @@ pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
 }
 
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
-    let fields = "body,statusCheckRollup,comments,reviews";
+    let fields = "body,statusCheckRollup,comments,reviews,reviewRequests,assignees,labels,milestone";
     let mut detail = read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?);
     // Remarks on lines come from elsewhere. Without them the rest still says something.
     let which = format!("number={number}");
@@ -121,6 +121,51 @@ fn discussions(said: &Value) -> Vec<Discussion> {
         threads.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(discussion).collect();
     all.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     all
+}
+
+/// Who may be asked or assigned, and the labels and open milestones of the repository. What cannot be asked stays
+/// empty, since the rest still helps.
+pub async fn options(folder: &Path) -> Result<PullOptions, Failure> {
+    let list = |said: &Value, field: &str| -> Vec<String> {
+        let all = said.as_array().map_or(&[][..], Vec::as_slice).iter();
+        all.filter_map(|it| it[field].as_str()).map(str::to_owned).collect()
+    };
+    let people = ask(folder, &["api", "repos/{owner}/{repo}/assignees?per_page=100"]).await?;
+    let labels = ask(folder, &["label", "list", "--limit", "200", "--json", "name"]).await;
+    let milestones = ask(folder, &["api", "repos/{owner}/{repo}/milestones?state=open&per_page=100"]).await;
+    Ok(PullOptions {
+        people: list(&people, "login"),
+        labels: labels.map(|it| list(&it, "name")).unwrap_or_default(),
+        milestones: milestones.map(|it| list(&it, "title")).unwrap_or_default(),
+    })
+}
+
+/// Gives the pull request a reviewer, an assignee, a label or a milestone, or takes it away.
+pub async fn edit(folder: &Path, number: u64, change: &PullEdit) -> Result<(), Failure> {
+    act(folder, &["pr", "edit", &number.to_string(), &edit_flag(change)?], "")
+        .await
+        .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))
+}
+
+/// The flag of `gh pr edit` for it, with the name joined to it so that no name is taken as an option.
+fn edit_flag(change: &PullEdit) -> Result<String, Failure> {
+    let name = change.name.trim();
+    let free = change.facet == PullFacet::Milestone && !change.on;
+    // `gh` takes a comma between two names.
+    if !free && (name.is_empty() || name.contains(['\n', '\r', ','])) {
+        return Err(Reason::Unknown.into());
+    }
+    let (add, remove) = match change.facet {
+        PullFacet::Reviewers => ("--add-reviewer", "--remove-reviewer"),
+        PullFacet::Assignees => ("--add-assignee", "--remove-assignee"),
+        PullFacet::Labels => ("--add-label", "--remove-label"),
+        PullFacet::Milestone => ("--milestone", "--remove-milestone"),
+    };
+    Ok(match (change.on, free) {
+        (_, true) => remove.to_owned(),
+        (true, false) => format!("{add}={name}"),
+        (false, false) => format!("{remove}={name}"),
+    })
 }
 
 /// Answers a discussion on lines, or settles or reopens it.
@@ -477,7 +522,21 @@ fn read_detail(said: &Value) -> PullDetail {
     let mut remarks: Vec<_> =
         remarks.filter(|it| !it.body.trim().is_empty() || it.review.is_some()).collect();
     remarks.sort_by_key(|it| it.at);
-    PullDetail { body: cut(&said["body"]), checks, remarks, discussions: Vec::new() }
+    // A team that is asked has a name and no login.
+    let names = |list: &str, field: &str| -> Vec<String> {
+        let names = said[list].as_array().map_or(&[][..], Vec::as_slice).iter();
+        names.filter_map(|it| it[field].as_str().or(it["name"].as_str())).map(str::to_owned).collect()
+    };
+    PullDetail {
+        body: cut(&said["body"]),
+        checks,
+        remarks,
+        discussions: Vec::new(),
+        reviewers: names("reviewRequests", "login"),
+        assignees: names("assignees", "login"),
+        labels: names("labels", "name"),
+        milestone: said["milestone"]["title"].as_str().filter(|it| !it.is_empty()).map(str::to_owned),
+    }
 }
 
 fn check(said: &Value) -> Option<Check> {
@@ -611,6 +670,36 @@ mod tests {
         let answers: Vec<_> = found[0].remarks.iter().map(|it| (it.author.as_str(), it.at)).collect();
         assert_eq!(answers, [("ana", 7_000), ("bob", 9_000)]);
         assert_eq!(found[0].remarks[1].on, Some(("src/a.rs".to_owned(), 12)));
+    }
+
+    #[test]
+    fn who_and_what_a_pull_request_has_is_read() {
+        let said = json!({
+            "reviewRequests": [{ "login": "ana" }, { "name": "core-team" }],
+            "assignees": [{ "login": "bob" }],
+            "labels": [{ "name": "bug" }, { "name": "ui" }],
+            "milestone": { "title": "v1" },
+        });
+        let detail = read_detail(&said);
+        assert_eq!(detail.reviewers, ["ana", "core-team"]);
+        assert_eq!(
+            (detail.assignees, detail.labels),
+            (vec!["bob".to_owned()], vec!["bug".to_owned(), "ui".to_owned()])
+        );
+        assert_eq!(detail.milestone.as_deref(), Some("v1"));
+        assert_eq!(read_detail(&json!({ "milestone": null })).milestone, None);
+    }
+
+    #[test]
+    fn a_change_of_a_pull_request_takes_no_name_for_an_option() {
+        let change = |facet, name: &str, on| edit_flag(&PullEdit { facet, name: name.into(), on });
+        assert_eq!(change(PullFacet::Labels, "--repo=x", true).unwrap(), "--add-label=--repo=x");
+        assert_eq!(change(PullFacet::Reviewers, " ana ", false).unwrap(), "--remove-reviewer=ana");
+        assert_eq!(change(PullFacet::Milestone, "v1", true).unwrap(), "--milestone=v1");
+        assert_eq!(change(PullFacet::Milestone, "", false).unwrap(), "--remove-milestone");
+        assert!(change(PullFacet::Assignees, " ", true).is_err());
+        assert!(change(PullFacet::Labels, "a\nb", true).is_err());
+        assert!(change(PullFacet::Reviewers, "ana,bob", true).is_err());
     }
 
     #[test]

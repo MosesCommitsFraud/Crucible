@@ -705,6 +705,8 @@ impl App {
                 self.stand_file_known(project, &commit, &path, found)
             }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
+            News::PullOptions(project, found) => self.pull_options_known(project, found),
+            News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
             News::Discussed(project, number, discussion, done) => {
                 self.discussed(project, number, &discussion, done);
             }

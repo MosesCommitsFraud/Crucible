@@ -6742,6 +6742,36 @@ fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request()
 }
 
 #[test]
+fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull_request() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1200.0), |app| *app = scene("pull-page"));
+    window.settle();
+    assert!(window.shows(texts.facet_reviewers) && window.shows("v0.5") && window.shows(texts.facet_none));
+    // Without a link to the daemon the options are not asked for, and the choice still opens.
+    window.click("/facets/labels/choose-labels-trigger/change");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.choosing, Some(PullFacet::Labels));
+    let project = window.rt.state.pulls_project().unwrap();
+    let options = PullOptions {
+        people: vec!["ana".into(), "bob".into()],
+        labels: vec!["docs".into(), "bug".into()],
+        milestones: vec!["v0.5".into()],
+    };
+    window.rt.update(|app, _| app.pull_options_known(project, Ok(options)));
+    window.settle();
+    assert!(window.shows("docs"));
+    window.click_text("docs");
+    window.settle();
+    // Nothing went out, so nothing waits.
+    assert!(!window.rt.state.pulls.editing);
+    window.rt.update(|app, _| app.pulls.editing = true);
+    window.rt.update(|app, _| app.pull_edited(project, 42, Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    assert!(!window.rt.state.pulls.editing);
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/facets/failed")));
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

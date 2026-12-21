@@ -13,9 +13,9 @@ use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Program, ProjectId, Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
-    Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
-    Verdict, WorktreeSetup,
+    Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
+    ReleaseDraft, Reply, Repository, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -101,6 +101,8 @@ pub enum News {
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// The pull request and the discussion on it.
     Discussed(ProjectId, u64, String, Result<(), Failure>),
+    PullOptions(ProjectId, Result<PullOptions, Failure>),
+    PullEdited(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
@@ -248,6 +250,8 @@ enum Wish {
     FileAt(ProjectId, String, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     Discuss(ProjectId, u64, String, Discussing),
+    PullOptions(ProjectId),
+    EditPull(ProjectId, u64, PullEdit),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -358,7 +362,9 @@ impl Wish {
             | Self::FilesAt(it, _)
             | Self::FileAt(it, ..)
             | Self::ReviewPull(it, ..)
-            | Self::Discuss(it, ..) => Some(Thing::Project(*it)),
+            | Self::Discuss(it, ..)
+            | Self::PullOptions(it)
+            | Self::EditPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -693,6 +699,16 @@ impl Link {
         remarks: Vec<LineRemark>,
     ) {
         self.wish(Wish::ReviewPull(project, number, head, verdict, body, remarks));
+    }
+
+    /// Answered with [`News::PullOptions`].
+    pub fn pull_options(&self, project: ProjectId) {
+        self.wish(Wish::PullOptions(project));
+    }
+
+    /// Answered with [`News::PullEdited`].
+    pub fn edit_pull(&self, project: ProjectId, number: u64, edit: PullEdit) {
+        self.wish(Wish::EditPull(project, number, edit));
     }
 
     /// Answered with [`News::Discussed`].
@@ -1166,6 +1182,28 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Reviewed(project, number, done));
+                    });
+                }
+                Some(Wish::PullOptions(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::PullOptions { project }).await {
+                            Ok(Reply::PullOptions(options)) => Ok(options),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullOptions(project, found));
+                    });
+                }
+                Some(Wish::EditPull(project, number, edit)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::EditPull { project, number, edit }).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullEdited(project, number, done));
                     });
                 }
                 Some(Wish::Discuss(project, number, discussion, act)) => {

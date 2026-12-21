@@ -194,6 +194,15 @@ impl App {
         }
     }
 
+    /// The terminal of the next tab, or of the one before.
+    pub fn step_terminal(&mut self, next: bool, tx: &mut Tx) {
+        let Some(shown) = self.shown_terminal().map(|it| it.id) else { return };
+        let all: Vec<_> = self.tab_terminals().map(|it| it.id).collect();
+        let Some(at) = all.iter().position(|it| *it == shown) else { return };
+        let to = if next { at + 1 } else { at + all.len() - 1 } % all.len();
+        self.show_tab(Tab::Terminal(all[to]), tx);
+    }
+
     /// Shows the last terminal or a new one, or goes back to only the chat.
     pub fn toggle_terminal(&mut self, tx: &mut Tx) {
         if self.reviewing && matches!(self.tab, Tab::Terminal(_)) {

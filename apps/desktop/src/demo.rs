@@ -802,6 +802,20 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Shortcuts);
     }),
+    ("shortcuts-condition", |app| {
+        overview(app);
+        app.page = Some(Page::Shortcuts);
+        app.binding = crate::shortcuts::Binding::with_condition();
+    }),
+    ("shortcuts-new", |app| {
+        overview(app);
+        app.page = Some(Page::Shortcuts);
+        app.shortcuts = serde_json::from_str(
+            r#"[{ "key": "mod+shift+k", "command": "commandPalette.toggle" }, { "key": "mod+o", "command": "editor.openFavorite", "when": "false" }]"#,
+        )
+        .expect("shortcuts of a scene");
+        app.binding = crate::shortcuts::Binding::with_new();
+    }),
     ("mcp", |app| {
         overview(app);
         app.page = Some(Page::Mcp);

@@ -37,6 +37,7 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
     let rows = col()
         .key("rows")
         .w_full()
+        .padding(1.0)
         .radius(size::CARD_RADIUS)
         .clip_rounded(size::CARD_RADIUS)
         .fill(t.card.alpha(t.card.a * 0.4))

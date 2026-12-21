@@ -41,7 +41,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     };
     // What opens from a row lies above the window it is in.
     let mut above_all = Vec::new();
-    let rows = (wide - navigation - 2.0 * BESIDE).min(ROWS);
+    let rows = (wide - 2.0 - navigation - 2.0 * BESIDE).min(ROWS);
     let content = col().key("content").w(rows).children(page.rows(app, look, rows, &mut above_all));
     let scrolled = col()
         .key("page")
@@ -72,6 +72,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
         .key("inside")
         .w_full()
         .h_full()
+        .padding(1.0)
         .clip_rounded(size::DIALOG_RADIUS)
         .radius(size::DIALOG_RADIUS)
         .border(1.0, t.border);

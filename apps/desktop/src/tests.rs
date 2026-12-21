@@ -1282,7 +1282,7 @@ fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
     let texts = texts();
     window.rt.update(|app, _| app.show_page(Page::Shortcuts));
     window.settle();
-    assert!(window.shows(texts.next_message) && window.shows(texts.previous_message));
+    assert!(window.shows(texts.key_next_message) && window.shows(texts.key_previous_message));
 }
 
 #[test]
@@ -1306,10 +1306,10 @@ fn the_projects_are_walked_with_the_keyboard() {
     let texts = texts();
     window.rt.update(|app, _| app.show_page(Page::Shortcuts));
     window.settle();
-    assert!(window.shows(texts.next_project) && window.shows(texts.previous_project));
+    assert!(window.shows(texts.key_next_project) && window.shows(texts.key_previous_project));
     // Where keys have words, they are those of the user's language.
     if !cfg!(target_os = "macos") {
-        assert!(window.shows(&format!("{}+Alt+↓", texts.key_ctrl)));
+        assert!(window.shows(texts.key_ctrl) && window.shows("↓"));
         let keys = window.rt.state.shortcuts.said(Shortcut::Settle, &crucible_kit::GERMAN);
         assert_eq!(keys.as_deref(), Some("Strg+Umschalt+S"));
     }
@@ -3635,63 +3635,111 @@ fn a_thread_under_the_pointer_shows_its_card() {
 }
 
 #[test]
-fn shortcuts_are_changed_and_do_one_thing_each() {
+fn shortcuts_are_changed_and_kept_in_a_file_of_their_own() {
     let dir = tempfile::tempdir().unwrap();
     let mut window = Window::new(|app| {
         *app = scene("shortcuts");
         app.remember(dir.path()).unwrap();
         app.page = Some(Page::Shortcuts);
     });
+    let of = |window: &Window, it| window.rt.state.shortcuts.said(it, &crucible_kit::ENGLISH);
 
-    // What text fields need cannot be taken, and the page still waits.
-    window.click("/NewThread/keys/keys-NewThread");
-    window.command('c');
-    assert!(window.rt.state.waiting_shortcut.is_some());
-    window.command('1');
-    window.press(Key::Text("x".into()));
-    assert!(window.rt.state.waiting_shortcut.is_some());
-    // Those of another are taken from it.
+    let has = |window: &Window, path: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(path))
+    };
+
+    // New keys only count once they are saved, and what else they mean is said.
+    window.click("/keys/keys-NewThread");
+    assert!(window.rt.state.binding.is_waiting());
     window.command('b');
-    assert!(window.rt.state.sidebar && window.rt.state.waiting_shortcut.is_none());
-    let of = |window: &Window, it| window.rt.state.shortcuts.label(it);
-    assert!(of(&window, Shortcut::NewThread).is_some_and(|it| it.ends_with('B')));
-    assert_eq!(of(&window, Shortcut::Sidebar), None);
-
-    // Escape leaves everything as it is, also the page. Backspace removes.
-    window.click("/Files/keys/keys-Files");
-    window.press(Key::Escape);
-    assert!(window.rt.state.page.is_some() && of(&window, Shortcut::Files).is_some());
-    window.click("/Files/keys/keys-Files");
-    window.press(Key::Backspace);
-    assert_eq!(of(&window, Shortcut::Files), None);
-    // The way back comes in softly.
+    assert!(window.rt.state.sidebar && !window.rt.state.binding.is_waiting());
+    assert!(has(&window, "/NewThread/keys/conflict"));
+    assert!(of(&window, Shortcut::NewThread).is_some_and(|it| it.ends_with('N')));
     window.settle();
-    window.click("/Files/keys/reset");
-    assert!(of(&window, Shortcut::Files).is_some());
+    window.click("/NewThread/keys/save");
+    window.settle();
+    assert!(of(&window, Shortcut::NewThread).is_some_and(|it| it.ends_with('B')));
+    assert!(!has(&window, "/NewThread/keys/save"));
+
+    // Escape leaves everything as it is, also the page.
+    window.click("/keys/keys-Files");
+    window.press(Key::Escape);
+    assert!(window.rt.state.page.is_some() && !window.rt.state.binding.is_waiting());
+
+    // Without keys it is still listed, and gets them back.
+    window.click("/Files/keys/more");
+    window.settle();
+    window.click("/unassign");
+    window.settle();
+    assert_eq!(of(&window, Shortcut::Files), None);
+    window.click("/keys/keys-Files");
+    window.command('y');
+    window.settle();
+    window.click("/Files/keys/save");
+    assert!(of(&window, Shortcut::Files).is_some_and(|it| it.ends_with('Y')));
+    window.click("/Files/keys/more");
+    window.settle();
+    window.click("/reset");
+    assert!(of(&window, Shortcut::Files).is_some_and(|it| it.ends_with('E')));
     window.rt.state.save();
 
     let mut next = Window::new(|app| {
         *app = scene("shortcuts");
         app.remember(dir.path()).unwrap();
+        app.page = None;
     });
     assert_eq!(next.rt.state.shortcuts, window.rt.state.shortcuts);
     let thread = titled(&next.rt.state, "Kontaktformular").id;
     next.rt.state.open(thread);
     next.settle();
-    next.command('n');
-    assert_eq!(next.rt.state.open, Some(thread));
+    // The one that was set last counts.
     next.command('b');
     assert_eq!(next.rt.state.open, None);
     assert!(next.rt.state.sidebar);
 
-    // The usual keys come back from the one that has them now.
-    next.command(',');
-    next.settle();
-    next.click("/group-General/Shortcuts");
-    next.settle();
-    next.click("/Sidebar/keys/reset");
-    assert!(of(&next, Shortcut::Sidebar).is_some());
-    assert_eq!(of(&next, Shortcut::NewThread), None);
+    // Whoever writes the file by hand only has to come back to the window.
+    let file = dir.path().join("keybindings.json");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("chat.new"));
+    std::fs::write(&file, r#"[{ "key": "f7", "command": "sidebar.toggle" }]"#).unwrap();
+    // Some systems only know the second.
+    let later = std::time::SystemTime::now() + Duration::from_secs(2);
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    next.rt.state.focus(false);
+    next.rt.state.focus(true);
+    next.press(Key::Function(7));
+    assert!(!next.rt.state.sidebar);
+    next.command('b');
+    assert!(!next.rt.state.sidebar);
+}
+
+#[test]
+fn the_condition_of_a_shortcut_is_put_together() {
+    let mut window = Window::new(|app| {
+        *app = scene("shortcuts");
+        app.page = Some(Page::Shortcuts);
+    });
+    let when = |window: &Window| {
+        let all = window.rt.state.shortcuts.all();
+        let mut all = all.filter(|it| it.of == Shortcut::Sidebar);
+        all.next().unwrap().when.as_ref().map(ToString::to_string)
+    };
+    assert_eq!(when(&window), None);
+    window.click("/keys-when-Sidebar-trigger");
+    window.settle();
+    window.click("/parts/condition");
+    window.settle();
+    window.click("/parts/not");
+    window.click("/head/group");
+    window.settle();
+    window.click("/part-1/part/head/remove");
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    // Escape only closed the condition.
+    assert!(window.rt.state.page.is_some());
+    assert_eq!(when(&window), None);
+    window.click("/Sidebar/keys/save");
+    assert_eq!(when(&window).as_deref(), Some("!terminalFocus"));
 }
 
 #[test]
@@ -3941,8 +3989,9 @@ fn a_terminal_runs_beside_the_chat() {
         window.until(|app| on_screen(app, "\none\n"));
         assert_eq!(window.rt.state.draft().text, "");
 
-        // It goes on while something else is shown.
-        window.command('d');
+        // It goes on while something else is shown. The keys for that are the terminal's as long as it has the keyboard.
+        window.rt.update(|app, _| app.toggle_changes());
+        window.frame();
         assert!(
             window.rt.state.tab == Tab::Changes
                 && window.rt.state.reviewing
@@ -4213,7 +4262,8 @@ fn two_terminals_share_a_tab() {
         assert!(!on_screen(&window.rt.state, "lower"));
 
         // Both are still there after something else was shown.
-        window.command('d');
+        window.rt.update(|app, _| app.toggle_changes());
+        window.frame();
         assert!(window.rt.state.pane.is_none() && window.rt.state.below.is_none());
         window.command('j');
         window.until(|app| app.below.as_ref().is_some_and(|it| it.1.text().contains("\nlower\n")));
@@ -4249,8 +4299,11 @@ fn a_terminal_of_the_project_is_there_in_all_of_its_threads() {
         assert!(shared != own);
 
         let first = window.rt.state.open;
+        // With the keyboard in a terminal, the same keys open another one.
         window.command('n');
-        window.settle();
+        window.until(|app| app.terminals.len() == 3);
+        window.rt.update(|app, _| app.turn_to(shared));
+        window.new_thread();
         window.send("say two");
         window.until(|app| app.thread().is_some() && app.open != first);
         let Tab::Terminal(id) = shared else { panic!("no terminal of the project") };

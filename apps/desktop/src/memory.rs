@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use crucible_diff::Comment;
@@ -17,6 +18,8 @@ use crate::shortcuts::Shortcuts;
 use crate::themes::Written;
 
 const FILE: &str = "window.json";
+/// What the user changed about the shortcuts, to be edited by hand as well.
+const KEYS: &str = "keybindings.json";
 /// How long something typed may stay unsaved.
 const PACE: Time = 1000;
 
@@ -44,6 +47,8 @@ pub struct Kept {
     pub split: bool,
     pub ignore_space: bool,
     pub settings: Settings,
+    /// Read here only where the file of their own is still missing.
+    #[serde(skip_serializing)]
     pub shortcuts: Shortcuts,
     /// What a terminal of this computer starts instead of the shell of the system, by the id of the program.
     pub shell: Option<String>,
@@ -66,6 +71,8 @@ pub struct Kept {
 
 pub struct Memory {
     path: PathBuf,
+    /// When the file of the shortcuts was last written, as far as it was read.
+    keys: Option<SystemTime>,
     saved: Kept,
     looked: Time,
 }
@@ -74,7 +81,7 @@ impl Memory {
     /// Reads what the last window left in `folder`.
     pub fn open(folder: &Path) -> Result<(Self, Kept)> {
         let path = folder.join(FILE);
-        let kept: Kept = match std::fs::read(&path) {
+        let mut kept: Kept = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).or_else(|_| {
                 // Someone may still want the drafts in it, so it is not written over.
                 std::fs::rename(&path, path.with_extension("json.unreadable")).map(|()| Kept::default())
@@ -83,7 +90,57 @@ impl Memory {
             Err(error) => Err(error),
         }
         .with_context(|| format!("could not read {}", path.display()))?;
-        Ok((Self { path, saved: kept.clone(), looked: 0 }, kept))
+        let mut memory = Self { path, keys: None, saved: Kept::default(), looked: 0 };
+        match memory.changed_keys() {
+            Some(Ok(keys)) => kept.shortcuts = keys,
+            // The usual keys work, and the window says so when it looks again.
+            Some(Err(_)) => (kept.shortcuts, memory.keys) = (Shortcuts::default(), None),
+            // The next time it is saved the file is written.
+            None if !kept.shortcuts.is_empty() => {
+                memory.saved = Kept { shortcuts: Shortcuts::default(), ..kept.clone() };
+                return Ok((memory, kept));
+            }
+            None => {}
+        }
+        memory.saved = kept.clone();
+        Ok((memory, kept))
+    }
+
+    pub fn keys_file(&self) -> PathBuf {
+        self.path.with_file_name(KEYS)
+    }
+
+    /// The shortcuts in their file if someone else wrote it since it was last looked at.
+    pub fn changed_keys(&mut self) -> Option<Result<Shortcuts>> {
+        let path = self.keys_file();
+        let written = std::fs::metadata(&path).and_then(|it| it.modified()).ok()?;
+        if self.keys == Some(written) {
+            return None;
+        }
+        self.keys = Some(written);
+        let read = || anyhow::Ok(serde_json::from_slice(&std::fs::read(&path)?)?);
+        let read = read().with_context(|| format!("could not read {}", path.display()));
+        if let Ok(it) = &read {
+            self.saved.shortcuts = Clone::clone(it);
+        }
+        Some(read)
+    }
+
+    /// Writes the shortcuts, also if there are none yet, so that there is something to edit.
+    pub fn write_keys(&mut self, keys: &Shortcuts) -> Result<()> {
+        let path = self.keys_file();
+        let write = || {
+            // What someone wrote by hand and got wrong is still theirs.
+            let had = std::fs::read(&path).ok();
+            if had.is_some_and(|it| serde_json::from_slice::<Shortcuts>(&it).is_err()) {
+                std::fs::rename(&path, path.with_extension("json.unreadable"))?;
+            }
+            write(&path, format!("{}\n", serde_json::to_string_pretty(keys)?).as_bytes())?;
+            anyhow::Ok(std::fs::metadata(&path)?.modified()?)
+        };
+        self.keys = Some(write().with_context(|| format!("could not write {}", path.display()))?);
+        self.saved.shortcuts = keys.clone();
+        Ok(())
     }
 
     /// How long until it is worth looking for changes again, or `None` if it is now.
@@ -101,20 +158,64 @@ impl Memory {
         if kept == self.saved {
             return Ok(());
         }
+        if kept.shortcuts != self.saved.shortcuts {
+            // Only the next change is tried again.
+            self.saved.shortcuts = kept.shortcuts.clone();
+            self.write_keys(&kept.shortcuts)?;
+        }
+        if kept == self.saved {
+            return Ok(());
+        }
         let bytes = serde_json::to_vec(&kept)?;
         self.saved = kept;
-        self.write(&bytes).with_context(|| format!("could not write {}", self.path.display()))
+        write(&self.path, &bytes).with_context(|| format!("could not write {}", self.path.display()))
+    }
+}
+
+/// Replaces the file as a whole, so that a crash leaves the old or the new one.
+fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let new = path.with_extension("json.new");
+    std::fs::write(&new, bytes)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    std::fs::rename(&new, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OTHER: &str = r#"[{ "key": "f9", "command": "chat.new" }]"#;
+
+    #[test]
+    fn shortcuts_move_into_a_file_of_their_own() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), r#"{ "shortcuts": { "terminal": "none" } }"#).unwrap();
+        let (mut memory, kept) = Memory::open(dir.path()).unwrap();
+        assert!(!kept.shortcuts.is_empty() && !memory.keys_file().exists());
+        memory.save(kept.clone()).unwrap();
+        assert!(memory.keys_file().exists() && memory.changed_keys().is_none());
+        assert_eq!(Memory::open(dir.path()).unwrap().1.shortcuts, kept.shortcuts);
+        assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains("terminal.toggle"));
     }
 
-    /// Replaces the file as a whole, so that a crash leaves the old or the new one.
-    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
-        if let Some(folder) = self.path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let new = self.path.with_extension("json.new");
-        std::fs::write(&new, bytes)?;
-        #[cfg(unix)]
-        std::fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        std::fs::rename(&new, &self.path)
+    #[test]
+    fn shortcuts_that_cannot_be_read_are_said_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(KEYS), "[{ \"key\": ").unwrap();
+        let (mut memory, mut kept) = Memory::open(dir.path()).unwrap();
+        assert!(kept.shortcuts.is_empty());
+        assert!(memory.changed_keys().is_some_and(|it| it.is_err()) && memory.changed_keys().is_none());
+        // Nothing is written as long as nothing is changed.
+        memory.save(kept.clone()).unwrap();
+        assert!(std::fs::read_to_string(memory.keys_file()).unwrap().starts_with("[{ \"key\": "));
+        kept.shortcuts = serde_json::from_str(OTHER).unwrap();
+        memory.save(kept).unwrap();
+        let old = dir.path().join("keybindings.json.unreadable");
+        assert!(std::fs::read_to_string(old).unwrap().starts_with("[{ \"key\": "));
+        assert!(std::fs::read_to_string(memory.keys_file()).unwrap().contains("f9"));
     }
 }

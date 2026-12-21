@@ -136,6 +136,16 @@ pub enum Brightness {
     Dark,
 }
 
+impl Brightness {
+    pub fn next(self) -> Self {
+        match self {
+            Self::System => Self::Light,
+            Self::Light => Self::Dark,
+            Self::Dark => Self::System,
+        }
+    }
+}
+
 impl Settings {
     /// The texts of the chosen language. `system` is the one the system asks for.
     pub fn texts(&self, system: Option<&str>) -> &'static Texts {

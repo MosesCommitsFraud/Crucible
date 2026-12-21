@@ -1,135 +1,238 @@
-//! What the keyboard does, and the settings page on which the user changes it.
+//! What the keyboard does. The commands, their usual keys and when these work follow T3 Code, see
+//! THIRD_PARTY_NOTICES.md; the user changes them on a page of the settings or in a file.
 
-use std::collections::BTreeMap;
+mod condition;
+mod page;
+mod rules;
+mod when;
 
-use crucible_kit::{Look, Texts, button, icon_button};
+use crucible_kit::Texts;
 use crucible_proto::Answer;
-use crucible_theme::icons;
-use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, KeyPlatform, Keybind, Tx, row};
-use serde::{Deserialize, Serialize};
+use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Keybind, Tx};
 
-use crate::actions::action_keys;
+pub use page::{Binding, page};
+pub use rules::Shortcuts;
+
 use crate::app::App;
-use crate::settings::{Page, group, line};
+use crate::settings::Page;
 use crate::tabs::Tab;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Shortcut {
-    Palette,
-    NewThread,
-    Settle,
-    Settings,
-    Sidebar,
-    Changes,
-    Files,
+/// Keys and when they work, or always if that is empty.
+type Usual = &'static [(&'static str, &'static str)];
+
+/// The parts of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    Navigation,
+    Threads,
+    Composer,
     Terminal,
-    SplitTerminal,
-    Find,
-    FindContents,
-    Save,
-    Larger,
-    Smaller,
-    NormalSize,
-    NextProject,
-    PreviousProject,
-    NextMessage,
-    PreviousMessage,
-    Allow,
-    Deny,
+    Preview,
+    Appearance,
+    Other,
+}
+
+impl Area {
+    pub const ALL: [Self; 7] = [
+        Self::Navigation,
+        Self::Threads,
+        Self::Composer,
+        Self::Terminal,
+        Self::Preview,
+        Self::Appearance,
+        Self::Other,
+    ];
+
+    pub fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Navigation => texts.keys_navigation,
+            Self::Threads => texts.threads,
+            Self::Composer => texts.keys_composer,
+            Self::Terminal => texts.terminal,
+            Self::Preview => texts.keys_preview,
+            Self::Appearance => texts.appearance,
+            Self::Other => texts.keys_other,
+        }
+    }
+}
+
+macro_rules! shortcuts {
+    ($($name:ident $id:literal $area:ident $text:ident [$($usual:expr),*];)*) => {
+        /// What a key can do.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Shortcut {
+            $($name,)*
+            /// Opens one of the first nine threads.
+            Jump(u8),
+        }
+
+        const NAMED: &[Shortcut] = &[$(Shortcut::$name,)*];
+
+        impl Shortcut {
+            /// How it is called in the file.
+            pub fn id(self) -> &'static str {
+                const JUMPS: [&str; 9] = [
+                    "thread.jump.1", "thread.jump.2", "thread.jump.3", "thread.jump.4", "thread.jump.5",
+                    "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
+                ];
+                match self {
+                    $(Self::$name => $id,)*
+                    Self::Jump(number) => JUMPS[usize::from(number.clamp(1, 9)) - 1],
+                }
+            }
+
+            pub fn area(self) -> Area {
+                match self {
+                    $(Self::$name => Area::$area,)*
+                    Self::Jump(_) => Area::Threads,
+                }
+            }
+
+            pub fn name(self, texts: &Texts) -> String {
+                match self {
+                    $(Self::$name => texts.$text.to_owned(),)*
+                    Self::Jump(number) => format!("{} {number}", texts.key_jump),
+                }
+            }
+
+            fn usual(self) -> Usual {
+                const JUMPS: [Usual; 9] = [
+                    &[("mod+1", JUMP)], &[("mod+2", JUMP)], &[("mod+3", JUMP)],
+                    &[("mod+4", JUMP)], &[("mod+5", JUMP)], &[("mod+6", JUMP)],
+                    &[("mod+7", JUMP)], &[("mod+8", JUMP)], &[("mod+9", JUMP)],
+                ];
+                match self {
+                    $(Self::$name => &[$($usual),*],)*
+                    Self::Jump(number) => JUMPS[usize::from(number.clamp(1, 9)) - 1],
+                }
+            }
+        }
+    };
+}
+
+const JUMP: &str = "!modelPickerOpen";
+/// A shell needs these keys itself.
+const NO_SHELL: &str = "!terminalFocus";
+const SHELL: &str = "terminalFocus";
+
+shortcuts! {
+    Palette "commandPalette.toggle" Navigation key_palette [("mod+k", NO_SHELL)];
+    OpenEditor "editor.openFavorite" Navigation key_editor [("mod+o", "")];
+    Files "files.toggle" Navigation key_files [("mod+e", NO_SHELL)];
+    NextProject "project.next" Navigation key_next_project [("mod+alt+down", "")];
+    PreviousProject "project.previous" Navigation key_previous_project [("mod+alt+up", "")];
+    FindContents "projectSearch.toggle" Navigation key_find_contents [("mod+shift+f", NO_SHELL)];
+    CloseRight "rightPanel.close" Navigation key_close_right [("mod+w", NO_SHELL)];
+    RightPanel "rightPanel.toggle" Navigation key_right [("mod+alt+b", "")];
+    Settings "settings.toggle" Navigation key_settings [("mod+comma", "")];
+    Sidebar "sidebar.toggle" Navigation key_sidebar [("mod+b", "")];
+    Info "threadPanel.toggle" Threads key_info [("mod+shift+b", NO_SHELL)];
+    Find "chat.find" Threads key_find [("mod+f", "!terminalFocus && !previewFocus")];
+    NewThread "chat.new" Threads key_new [("mod+n", NO_SHELL), ("mod+shift+o", NO_SHELL)];
+    NewFree "chat.newWithoutProject" Threads key_new_free [("mod+alt+n", NO_SHELL)];
+    NextMessage "message.next" Threads key_next_message [("alt+down", NO_SHELL)];
+    PreviousMessage "message.previous" Threads key_previous_message [("alt+up", NO_SHELL)];
+    Allow "request.allow" Threads key_allow [("mod+enter", "requestPending")];
+    Deny "request.deny" Threads key_deny [("mod+shift+backspace", "requestPending")];
+    NextThread "thread.next" Threads key_next_thread [("mod+shift+]", "")];
+    Pin "thread.pin" Threads key_pin [("mod+shift+p", NO_SHELL)];
+    PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", "")];
+    Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
+    Stop "thread.stop" Threads key_stop [];
+    Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
+    Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
+    CloseTerminal "terminal.close" Terminal key_terminal_close [("mod+w", SHELL)];
+    NewTerminal "terminal.new" Terminal key_terminal_new [("mod+n", SHELL)];
+    NextTerminal "terminal.next" Terminal key_terminal_next [
+        ("ctrl+alt+]", "terminalFocus && !isMac"),
+        ("super+shift+]", "terminalFocus && isMac")
+    ];
+    PreviousTerminal "terminal.previous" Terminal key_terminal_previous [
+        ("ctrl+alt+[", "terminalFocus && !isMac"),
+        ("super+shift+[", "terminalFocus && isMac")
+    ];
+    SplitTerminal "terminal.splitVertical" Terminal key_terminal_split [("mod+shift+d", SHELL)];
+    Terminal "terminal.toggle" Terminal key_terminal [("mod+j", "")];
+    Changes "diff.toggle" Preview key_changes [("mod+d", NO_SHELL)];
+    Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus")];
+    Browser "preview.toggle" Preview key_browser [("mod+shift+j", "")];
+    Brightness "appearance.cycle" Appearance key_brightness [("mod+alt+shift+a", NO_SHELL)];
+    // Without Shift too, where the plus needs it.
+    Larger "zoom.in" Appearance key_larger [("mod+plus", "!previewFocus"), ("mod+=", "!previewFocus")];
+    Smaller "zoom.out" Appearance key_smaller [("mod+minus", "!previewFocus")];
+    NormalSize "zoom.reset" Appearance key_normal_size [("mod+0", "!previewFocus")];
+    Usage "usage.open" Other key_usage [("mod+u", NO_SHELL)];
 }
 
 impl Shortcut {
-    const ALL: [Self; 21] = [
-        Self::Palette,
-        Self::NewThread,
-        Self::Settle,
-        Self::Settings,
-        Self::Sidebar,
-        Self::Changes,
-        Self::Files,
-        Self::Terminal,
-        Self::SplitTerminal,
-        Self::Find,
-        Self::FindContents,
-        Self::Save,
-        Self::Larger,
-        Self::Smaller,
-        Self::NormalSize,
-        Self::NextProject,
-        Self::PreviousProject,
-        Self::NextMessage,
-        Self::PreviousMessage,
-        Self::Allow,
-        Self::Deny,
-    ];
+    const COUNT: usize = NAMED.len() + 9;
+    pub const ALL: [Self; Self::COUNT] = {
+        let mut all = [Self::Jump(1); Self::COUNT];
+        let mut at = 0;
+        while at < NAMED.len() {
+            all[at] = NAMED[at];
+            at += 1;
+        }
+        let mut number = 1;
+        while number <= 9 {
+            all[NAMED.len() + number - 1] = Self::Jump(number as u8);
+            number += 1;
+        }
+        all
+    };
 
-    fn usual(self) -> Keybind {
-        Keybind::new(match self {
-            Self::Palette => "mod+k",
-            Self::NewThread => "mod+n",
-            Self::Settle => "mod+shift+s",
-            Self::Settings => "mod+comma",
-            Self::Sidebar => "mod+b",
-            Self::Changes => "mod+d",
-            Self::Files => "mod+e",
-            Self::Terminal => "mod+j",
-            Self::SplitTerminal => "mod+shift+d",
-            Self::Find => "mod+f",
-            Self::FindContents => "mod+shift+f",
-            Self::Save => "mod+s",
-            // Without Shift too, where the plus needs it.
-            Self::Larger => "mod+plus, mod+=",
-            Self::Smaller => "mod+minus",
-            Self::NormalSize => "mod+0",
-            // Down and up, as the projects stand in the rail.
-            Self::NextProject => "mod+alt+down",
-            Self::PreviousProject => "mod+alt+up",
-            // Alt alone, as the projects take it with mod.
-            Self::NextMessage => "alt+down",
-            Self::PreviousMessage => "alt+up",
-            // Enter alone sends what is written. Backspace with less than this deletes a word in the field.
-            Self::Allow => "mod+enter",
-            Self::Deny => "mod+shift+backspace",
-        })
+    pub fn of(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.id() == id)
     }
 
-    fn name(self, texts: &Texts) -> &'static str {
-        match self {
-            Self::Palette => texts.palette,
-            Self::NewThread => texts.new_thread,
-            Self::Settle => texts.settle,
-            Self::Settings => texts.settings,
-            Self::Sidebar => texts.toggle_sidebar,
-            Self::Changes => texts.toggle_changes,
-            Self::Files => texts.toggle_files,
-            Self::Terminal => texts.toggle_terminal,
-            Self::SplitTerminal => texts.split_terminal,
-            Self::Find => texts.find_beside,
-            Self::FindContents => texts.find_contents,
-            Self::Save => texts.save_file,
-            Self::Larger => texts.larger,
-            Self::Smaller => texts.smaller,
-            Self::NormalSize => texts.normal_size,
-            Self::NextProject => texts.next_project,
-            Self::PreviousProject => texts.previous_project,
-            Self::NextMessage => texts.next_message,
-            Self::PreviousMessage => texts.previous_message,
-            Self::Allow => texts.allow_request,
-            Self::Deny => texts.deny_request,
-        }
+    /// By the name it was kept under until the end of 2026.
+    fn former(name: &str) -> Option<Self> {
+        Some(match name {
+            "palette" => Self::Palette,
+            "new_thread" => Self::NewThread,
+            "settle" => Self::Settle,
+            "settings" => Self::Settings,
+            "sidebar" => Self::Sidebar,
+            "changes" => Self::Changes,
+            "files" => Self::Files,
+            "terminal" => Self::Terminal,
+            "split_terminal" => Self::SplitTerminal,
+            "find" => Self::Find,
+            "find_contents" => Self::FindContents,
+            "save" => Self::Save,
+            "larger" => Self::Larger,
+            "smaller" => Self::Smaller,
+            "normal_size" => Self::NormalSize,
+            "next_project" => Self::NextProject,
+            "previous_project" => Self::PreviousProject,
+            "next_message" => Self::NextMessage,
+            "previous_message" => Self::PreviousMessage,
+            "allow" => Self::Allow,
+            "deny" => Self::Deny,
+            _ => return None,
+        })
     }
 
     fn works(self, app: &App) -> bool {
         match self {
-            Self::Changes | Self::Files | Self::Terminal | Self::FindContents => app.open.is_some(),
+            Self::Changes | Self::Files | Self::Terminal | Self::FindContents | Self::Info => {
+                app.open.is_some()
+            }
+            Self::RightPanel | Self::Browser | Self::Pin => app.open.is_some(),
+            Self::OpenEditor => app.thread().is_some(),
+            Self::CloseRight => app.reviewing && app.open.is_some(),
             Self::SplitTerminal => app.can_split(),
+            Self::CloseTerminal | Self::NewTerminal | Self::NextTerminal | Self::PreviousTerminal => {
+                app.shown_terminal().is_some()
+            }
             Self::Settle => app.can_settle(),
+            Self::Stop => app.chat.working(),
             Self::Find => app.looks_beside() || app.looks_at_chat(),
             Self::Save => app.tab == Tab::Files,
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
+            Self::Model | Self::Effort => app.page.is_none() && app.palette.is_none(),
             _ => true,
         }
     }
@@ -141,17 +244,51 @@ impl Shortcut {
                 app.new_thread(None);
                 app.write(tx);
             }
+            Self::NewFree => {
+                app.new_thread(None);
+                app.choose_project(None);
+                app.write(tx);
+            }
             Self::Settle => app.settle_open(),
+            Self::Pin => {
+                if let Some(thread) = app.open {
+                    app.pin(thread);
+                }
+            }
+            Self::Stop => app.stop(),
+            Self::NextThread => app.step_thread(true, tx),
+            Self::PreviousThread => app.step_thread(false, tx),
+            Self::Jump(number) => app.open_numbered(usize::from(number) - 1, tx),
+            Self::Info => app.toggle_info(),
+            Self::OpenEditor => app.open_folder(app.editor().map(|it| it.kind), tx),
             Self::Settings => app.toggle_settings(),
+            Self::Usage if app.page == Some(Page::Usage) => app.close_settings(),
+            Self::Usage => app.show_page(Page::Usage),
             Self::Sidebar => app.sidebar = !app.sidebar,
+            Self::RightPanel => app.toggle_review(),
+            Self::CloseRight => app.close_beside(),
             Self::Changes => app.toggle_changes(),
             Self::Files => app.toggle_files(),
+            Self::Browser if app.reviewing && app.tab == Tab::Browser => app.close_beside(),
+            Self::Browser => app.show_tab(Tab::Browser, tx),
             Self::Terminal => app.toggle_terminal(tx),
+            Self::NewTerminal => app.open_terminal(None, tx),
+            Self::CloseTerminal => {
+                if let Some(id) = app.shown_terminal().map(|it| it.id) {
+                    app.close_terminal(id);
+                }
+            }
+            Self::NextTerminal => app.step_terminal(true, tx),
+            Self::PreviousTerminal => app.step_terminal(false, tx),
             Self::SplitTerminal => app.split_terminal(tx),
+            Self::Model if app.picker.is_some() => app.picker = None,
+            Self::Model => app.pick(tx),
+            Self::Effort => app.pick_effort(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
             Self::Save => app.save_file(),
+            Self::Brightness => app.settings.brightness = app.settings.brightness.next(),
             Self::Larger | Self::Smaller | Self::NormalSize => {
                 match self {
                     Self::Larger => app.settings.resize(true),
@@ -170,141 +307,112 @@ impl Shortcut {
     }
 }
 
-/// Only what the user changed, as `mod+shift+d` or `none`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Shortcuts(BTreeMap<Shortcut, String>);
-
 impl Shortcuts {
-    fn keys(&self, of: Shortcut) -> Keybind {
-        // The file may have been edited, and something has to work then.
-        self.0.get(&of).and_then(|it| it.parse().ok()).unwrap_or_else(|| of.usual())
-    }
-
-    /// As the system writes it, or nothing if there is none.
-    pub fn label(&self, of: Shortcut) -> Option<String> {
-        Some(self.keys(of).label()).filter(|it| !it.is_empty())
-    }
-
-    /// The same, one by one and in the user's language.
+    /// One by one and in the user's language.
     pub fn keycaps(&self, of: Shortcut, texts: &Texts) -> Option<Vec<String>> {
-        caps(&self.keys(of), texts)
+        Some(caps_of(self.keys(of)?, texts))
     }
 
     /// In one piece and in the user's language. macOS writes signs, which need none.
     pub fn said(&self, of: Shortcut, texts: &Texts) -> Option<String> {
+        let keys = self.keys(of)?;
         if KeyPlatform::current() == KeyPlatform::Mac {
-            return self.label(of);
+            return Some(Keybind::from(&[keys][..]).label());
         }
-        Some(self.keycaps(of, texts)?.join("+"))
-    }
-
-    fn is_changed(&self, of: Shortcut) -> bool {
-        self.0.contains_key(&of)
-    }
-
-    /// Keys do one thing only, so whatever had them before loses them.
-    fn set(&mut self, of: Shortcut, keys: &Keybind) {
-        let platform = KeyPlatform::current();
-        let taken = |it: &Chord| keys.chords().iter().any(|key| key.same_keys(it, platform));
-        for other in Shortcut::ALL.into_iter().filter(|it| *it != of) {
-            let had = self.keys(other);
-            let left: Vec<_> = had.chords().iter().copied().filter(|it| !taken(it)).collect();
-            if left.len() < had.chords().len() {
-                self.0.insert(other, Keybind::from(left.as_slice()).to_string());
-            }
-        }
-        if *keys == of.usual() {
-            self.0.remove(&of);
-        } else {
-            self.0.insert(of, keys.to_string());
-        }
+        Some(caps_of(keys, texts).join("+"))
     }
 }
 
-/// The shortcut that waits for its new keys.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Waiting {
-    of: Shortcut,
-    /// The last ones could not be taken.
-    refused: bool,
-}
-
-/// What was pressed, if it can be a shortcut: something that neither types nor edits text.
+/// What was pressed, as it is written down.
 fn pressed(key: &KeyEvent, tx: &Tx) -> Option<Chord> {
     let mac = KeyPlatform::current() == KeyPlatform::Mac;
     let mods = key.mods;
-    let (main, held) = match &key.key {
-        Key::Function(number) => (ChordKey::Function(*number), true),
-        Key::Command(char) => (ChordKey::Char(tx.key_base().unwrap_or(*char)), mods.cmd),
-        // Ctrl on macOS. Ctrl and Alt together type characters on Windows and Linux.
-        Key::Text(text) if mac => {
-            (ChordKey::Char(tx.key_base().or_else(|| text.chars().next())?), mods.ctrl || mods.cmd)
-        }
+    let base = |it: char| tx.key_base().unwrap_or(it);
+    let main = match &key.key {
+        Key::Text(text) if text == " " => ChordKey::Char(' '),
+        Key::Text(text) => ChordKey::Char(base(text.chars().next()?)),
+        Key::Command(char) => ChordKey::Char(base(*char)),
+        Key::Function(number) => ChordKey::Function(*number),
+        Key::Enter => ChordKey::Enter,
+        Key::Tab => ChordKey::Tab,
+        Key::Escape => ChordKey::Escape,
+        Key::Backspace => ChordKey::Backspace,
+        Key::Delete => ChordKey::Delete,
+        Key::Insert => ChordKey::Insert,
+        Key::Home => ChordKey::Home,
+        Key::End => ChordKey::End,
+        Key::PageUp => ChordKey::PageUp,
+        Key::PageDown => ChordKey::PageDown,
+        Key::Left => ChordKey::Left,
+        Key::Right => ChordKey::Right,
+        Key::Up => ChordKey::Up,
+        Key::Down => ChordKey::Down,
         _ => return None,
     };
-    // The system keeps what is pressed with the Windows key.
-    if !held || (mods.logo && !mac) {
-        return None;
-    }
     let with = [
         (mods.cmd, ChordMod::Primary),
         (mods.ctrl && mac, ChordMod::Ctrl),
+        (mods.logo && !mac, ChordMod::Super),
         (mods.alt, ChordMod::Alt),
         (mods.shift, ChordMod::Shift),
     ];
-    let chord = with.into_iter().filter(|it| it.0).fold(Chord::new(main), |chord, it| chord.with(it.1));
-    (!is_fixed(&chord)).then_some(chord)
-}
-
-/// Belongs to every text field, opens a thread or starts an action of the project.
-fn is_fixed(chord: &Chord) -> bool {
-    let fixed = |keys: &str| Chord::parse(keys).is_ok_and(|it| it.same_keys(chord, KeyPlatform::current()));
-    ["mod+a", "mod+c", "mod+v", "mod+x", "mod+y", "mod+z", "mod+shift+z"].into_iter().any(fixed)
-        || (1..=9).any(|it| fixed(&format!("mod+{it}")) || fixed(&action_keys(it)))
+    Some(with.into_iter().filter(|it| it.0).fold(Chord::new(main), |chord, it| chord.with(it.1)))
 }
 
 impl App {
+    /// Does what the keys mean here. The last rule that fits counts.
     pub fn shortcut_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.wait_for_keys(key, tx) {
-            return true;
-        }
-        let found = Shortcut::ALL.into_iter().find(|it| self.shortcuts.keys(*it).matches_tx(key, tx));
-        let Some(found) = found.filter(|it| it.works(self)) else { return false };
+        let fits = |it: &&rules::Rule| {
+            it.keys.matches_tx(key, tx)
+                && it.when.as_ref().is_none_or(|it| it.holds(&|name| self.knows(name, tx)))
+                && it.of.works(self)
+        };
+        let Some(found) = self.shortcuts.all().rev().find(fits).map(|it| it.of) else { return false };
         found.run(self, tx);
         true
     }
 
-    /// Takes every key while one is to be chosen.
-    fn wait_for_keys(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(waiting) = self.waiting_shortcut.filter(|_| self.page == Some(Page::Shortcuts)) else {
-            return false;
-        };
-        let alone = !(key.mods.cmd || key.mods.ctrl || key.mods.alt);
-        self.waiting_shortcut = None;
-        match key.key {
-            Key::Tab if alone => return false,
-            Key::Escape if alone => {}
-            Key::Backspace | Key::Delete if alone => self.shortcuts.set(waiting.of, &Keybind::from(&[][..])),
-            _ => match pressed(key, tx) {
-                Some(chord) => self.shortcuts.set(waiting.of, &chord.into()),
-                None => self.waiting_shortcut = Some(Waiting { refused: true, ..waiting }),
-            },
-        }
-        true
+    /// Before a terminal gets its keys, those that are meant for the window while one has the keyboard.
+    pub fn terminal_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        self.in_terminal() && self.palette.is_none() && self.shortcut_key(key, tx)
     }
 
-    /// Asks for the new keys, or no longer does.
-    pub fn choose_shortcut(&mut self, of: Shortcut, tx: &mut Tx) {
-        self.waiting_shortcut = match self.waiting_shortcut {
-            Some(waiting) if waiting.of == of => None,
-            _ => Some(Waiting { of, refused: false }),
-        };
-        tx.focus_when_shown(key_of(of), false);
+    fn in_terminal(&self) -> bool {
+        let signing = self.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
+        self.pane.iter().chain(&self.below).chain(signing).any(|it| it.1.is_focused())
+    }
+
+    /// See [`when::KNOWN`].
+    fn knows(&self, name: &str, tx: &Tx) -> bool {
+        let beside = self.reviewing && self.open.is_some();
+        match name {
+            "true" | "isDesktop" => true,
+            "isMac" => KeyPlatform::current() == KeyPlatform::Mac,
+            "terminalFocus" => self.in_terminal(),
+            "terminalOpen" => self.shown_terminal().is_some(),
+            "previewOpen" => beside && self.tab == Tab::Browser,
+            "previewFocus" => tx.focus_within("browser"),
+            "filesOpen" => beside && self.tab == Tab::Files,
+            "rightPanelOpen" => beside,
+            "composerFocus" => tx.focus_within("composer"),
+            "composerEmpty" => self.draft().text.trim().is_empty(),
+            "editableFocus" => tx.text_focused(),
+            "modelPickerOpen" => self.picker.is_some(),
+            "threadOpen" => self.open.is_some(),
+            "draftThreadRoute" => self.open.is_none(),
+            "turnRunning" => self.open.is_some() && self.chat.working(),
+            "requestPending" => self.decides().is_some(),
+            "settingsOpen" => self.page.is_some_and(|it| it != Page::Usage),
+            "usagePageOpen" => self.page == Some(Page::Usage),
+            _ => false,
+        }
     }
 }
 
-/// What can be looked for, with the keys of the lines.
+fn caps_of(keys: Chord, texts: &Texts) -> Vec<String> {
+    caps(&keys.into(), texts).unwrap_or_default()
+}
+
 /// The keys of a shortcut, one by one and in the user's language.
 pub fn caps(keys: &Keybind, texts: &Texts) -> Option<Vec<String>> {
     let keys = keys.chords().first()?.keycaps_on(KeyPlatform::current());
@@ -325,41 +433,8 @@ pub fn caps(keys: &Keybind, texts: &Texts) -> Option<Vec<String>> {
     Some(keys.into_iter().map(named).collect())
 }
 
-pub fn names(texts: &Texts) -> impl Iterator<Item = (String, &'static str)> {
-    Shortcut::ALL.into_iter().map(|it| (format!("{it:?}"), it.name(texts)))
-}
-
-fn key_of(shortcut: Shortcut) -> String {
-    format!("keys-{shortcut:?}")
-}
-
-pub fn page(app: &App, look: &Look) -> Vec<El> {
-    let texts = look.texts;
-    let row_of = |of: Shortcut| {
-        let waiting = app.waiting_shortcut.filter(|it| it.of == of);
-        let keys = app.shortcuts.said(of, texts);
-        let (label, detail) = match waiting {
-            Some(it) => {
-                (texts.press_keys, Some(if it.refused { texts.keys_refused } else { texts.keys_detail }))
-            }
-            None => (keys.as_deref().unwrap_or(texts.no_keys), None),
-        };
-        let choose = button(look, label, false, true, move |app: &mut App, tx: &mut Tx| {
-            app.choose_shortcut(of, tx);
-        });
-        let name = of.name(texts);
-        let choose = choose
-            .key(key_of(of))
-            .label(format!("{name}: {label}"))
-            .on_key_preview(|app: &mut App, key: &KeyEvent, tx: &mut Tx| app.wait_for_keys(key, tx));
-        let reset = app.shortcuts.is_changed(of).then(|| {
-            icon_button(look, &icons::REFRESH, texts.usual_keys)
-                .key("reset")
-                .on_press(move |app: &mut App| app.shortcuts.set(of, &of.usual()))
-        });
-        line(look, name, detail)
-            .key(format!("{of:?}"))
-            .child(row().key("keys").gap(4.0).center_y().children(reset).child(choose))
-    };
-    vec![group(look, "all", None, Shortcut::ALL.into_iter().map(row_of).collect())]
+/// What can be looked for, with the keys of the lines. Those without usual keys have no line of their own.
+pub fn names(texts: &Texts) -> impl Iterator<Item = (String, String)> {
+    let listed = Shortcut::ALL.into_iter().filter(|it| !it.usual().is_empty());
+    listed.map(|it| (page::key_of(it), it.name(texts)))
 }

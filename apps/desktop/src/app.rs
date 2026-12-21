@@ -52,7 +52,7 @@ use crate::restore::GoingBack;
 use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
-use crate::shortcuts::{Shortcuts, Waiting};
+use crate::shortcuts::{Binding, Shortcuts};
 use crate::sidebar::Scope;
 use crate::slash::Slash;
 use crate::sorting::{Place, Row};
@@ -367,7 +367,8 @@ pub struct App {
     pub shortcuts: Shortcuts,
     /// See [`Kept::shell`].
     pub shell: Option<String>,
-    pub waiting_shortcut: Option<Waiting>,
+    /// What is being changed about the shortcuts.
+    pub binding: Binding,
     pub themes: Themes,
     /// The page of the settings that is open.
     pub page: Option<Page>,
@@ -515,7 +516,7 @@ impl App {
             settings: Settings::default(),
             shortcuts: Shortcuts::default(),
             shell: None,
-            waiting_shortcut: None,
+            binding: Binding::default(),
             themes: Themes::default(),
             page: None,
             drawn: Cell::new(1.0),
@@ -1072,8 +1073,38 @@ impl App {
             // They may have changed something elsewhere.
             self.look_at_files();
             self.look_at_project();
+            self.look_at_shortcuts();
         }
         self.focused = focused;
+    }
+
+    /// Takes over what was changed in the file of the shortcuts.
+    fn look_at_shortcuts(&mut self) {
+        match self.memory.as_mut().and_then(memory::Memory::changed_keys) {
+            Some(Ok(keys)) => (self.shortcuts, self.binding) = (keys, Binding::default()),
+            Some(Err(error)) => self.problem = Some(own(&error)),
+            None => {}
+        }
+    }
+
+    pub fn has_shortcuts_file(&self) -> bool {
+        self.memory.is_some()
+    }
+
+    /// For whoever would rather write them than press them.
+    pub fn open_shortcuts_file(&mut self, tx: &mut Tx) {
+        let Some(memory) = &mut self.memory else { return };
+        let path = memory.keys_file();
+        if !path.exists()
+            && let Err(error) = memory.write_keys(&self.shortcuts)
+        {
+            self.problem = Some(own(&error));
+            return;
+        }
+        let _ = match self.editor() {
+            Some(editor) => tx.open_paths_with(&editor.path, [path]),
+            None => tx.open_path(path),
+        };
     }
 
     pub fn toggle_info(&mut self) {

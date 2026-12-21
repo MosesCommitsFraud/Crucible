@@ -242,8 +242,14 @@ pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) ->
         arguments.push("--force".as_ref());
     }
     arguments.push(folder.as_os_str());
-    done(run(repository, arguments).await?)?;
-    Ok(Vec::new())
+    let link = std::fs::read_to_string(folder.join(".git")).unwrap_or_default();
+    let known = link.trim().strip_prefix("gitdir: ").map(|it| folder.join(it));
+    let removed = done(run(repository, arguments).await?);
+    // Windows keeps a folder in which a program still works. Git has forgotten the worktree by then.
+    if removed.is_err() && known.is_some_and(|it| !it.exists()) {
+        return clone::remove(folder).await.map(|()| Vec::new());
+    }
+    removed.map(|_| Vec::new())
 }
 
 /// The same for a worktree whose repository nobody knows any more, or that is gone itself. Without it, nobody can say

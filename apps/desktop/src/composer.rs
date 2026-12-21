@@ -45,6 +45,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
                 || app.slash_key(key, texts, tx)
                 || app.mention_key(key, tx)
                 || app.choose_by_key(key)
+                || app.recall_key(key)
         });
     let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
         .key("send")

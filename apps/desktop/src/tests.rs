@@ -571,6 +571,38 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn earlier_messages_come_back_with_the_arrows() {
+    let mut window = Window::new(|app| *app = scene("older"));
+    window.settle();
+    let mine: Vec<String> = window
+        .rt
+        .state
+        .chat
+        .items()
+        .iter()
+        .rev()
+        .filter_map(|it| match &it.kind {
+            ItemKind::User { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(mine.len() >= 2, "{mine:?}");
+    let press = |window: &mut Window, key: Key| {
+        window.rt.update(|app, _| {
+            app.recall_key(&KeyEvent { key, mods: Mods::default() });
+        });
+        window.rt.state.draft().text.clone()
+    };
+    assert_eq!(press(&mut window, Key::Up), mine[0]);
+    assert_eq!(press(&mut window, Key::Up), mine[1]);
+    assert_eq!(press(&mut window, Key::Down), mine[0]);
+    assert_eq!(press(&mut window, Key::Down), "");
+    // What is typed stays, and the arrows move in it as always.
+    window.rt.update(|app, _| *app.draft_mut() = rune::TextEdit::new("Neu"));
+    assert_eq!(press(&mut window, Key::Up), "Neu");
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

@@ -41,6 +41,7 @@ mod project;
 mod pull;
 mod pulls;
 mod reason;
+mod recall;
 mod restore;
 mod rewind;
 mod said;

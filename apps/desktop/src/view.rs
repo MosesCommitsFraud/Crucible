@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crucible_chat::{Access, find_bar, request, transcript};
 use crucible_diff::review;
-use crucible_kit::{Look, button, counts};
+use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
 use rune::{Cursor, Cx, El, SystemMaterial, col, el, icon, row, spacer, text};
@@ -204,7 +204,7 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
             .role("button")
             .label(it.name.clone())
             .help(it.name.clone())
-            .focusable(true)
+            .keeps_focus()
             .child(emblem(app, it, look, 16.0))
             .on_press(move |app: &mut App| app.new_thread(Some(id)))
     });
@@ -247,7 +247,7 @@ fn changes(app: &App, look: &Look, counted: bool) -> El {
         .role("button")
         .label(format!("{} +{added} −{removed}", look.texts.changes))
         .help(look.texts.toggle_changes)
-        .focusable(true)
+        .keeps_focus()
         .on_press(App::toggle_changes)
         .children(counts(look, added, removed).filter(|_| counted))
         .child(icon(&icons::LAYOUT_SIDEBAR_RIGHT, size::ICON).color(look.theme.muted).a11y_hidden())

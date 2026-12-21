@@ -2,7 +2,7 @@
 //! its project.
 
 use crucible_diff::Source;
-use crucible_kit::{Look, counts, icon_button};
+use crucible_kit::{KeepsFocus, Look, counts, icon_button};
 use crucible_proto::{TerminalId, TerminalPlace, TurnId};
 use crucible_terminal::SCREEN;
 use crucible_theme::{font, icons, size};
@@ -124,7 +124,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .role("button")
             .label(format!("{}: {name}", texts.close))
             .help(texts.close)
-            .focusable(true)
+            .keeps_focus()
             .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
             .on_press(move |app: &mut App| app.close_terminal(id));
         let tab = tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id));

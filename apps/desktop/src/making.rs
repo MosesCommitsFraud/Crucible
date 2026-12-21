@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crucible_kit::{Look, button};
+use crucible_kit::{KeepsFocus, Look, button};
 use crucible_proto::{Cloning, Failure, ProjectId, Reason};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, FileDialogOptions, TextEdit, Tx, col, icon, row, spacer, text};
@@ -146,7 +146,7 @@ pub fn clones(app: &App, look: &Look) -> Option<El> {
             .role("button")
             .label(look.texts.stop_clone)
             .help(look.texts.stop_clone)
-            .focusable(true)
+            .keeps_focus()
             .child(icon(&icons::X, 14.0).color(theme.frame_text).a11y_hidden())
             .on_press(move |app: &mut App| {
                 if let Some(link) = &app.link {

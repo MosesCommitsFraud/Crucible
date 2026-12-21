@@ -32,7 +32,7 @@ pub fn check(start: &LlamaStart) -> Result<(), String> {
     if !(512..=1_048_576).contains(&start.context) {
         return Err(format!("{} tokens of context is no size llama-server takes", start.context));
     }
-    if start.port < 1024 {
+    if start.port != 0 && start.port < 1024 {
         return Err(format!("port {} is reserved for the system", start.port));
     }
     Ok(())
@@ -56,8 +56,16 @@ pub fn arguments(start: &LlamaStart) -> Vec<String> {
     .to_vec()
 }
 
-pub fn start(start: LlamaStart) -> Result<(), String> {
+/// The first port from `from` on that nothing on this computer listens on.
+fn free_port(from: u16) -> Option<u16> {
+    (from..from.saturating_add(50)).find(|it| std::net::TcpListener::bind(("127.0.0.1", *it)).is_ok())
+}
+
+pub fn start(mut start: LlamaStart) -> Result<(), String> {
     check(&start)?;
+    if start.port == 0 {
+        start.port = free_port(8080).ok_or("no port from 8080 to 8129 is free")?;
+    }
     let mut running = RUNNING.lock().map_err(|_| "llama-server is out of reach".to_owned())?;
     if let Some(run) = running.as_mut()
         && run.child.try_wait().ok().flatten().is_none()
@@ -125,7 +133,7 @@ mod tests {
     use super::*;
 
     fn wish(model: &str) -> LlamaStart {
-        LlamaStart { model: model.into(), context: 8192, gpu_layers: 999, port: 8080 }
+        LlamaStart { model: model.into(), context: 8192, gpu_layers: 999, port: 8080, free_gpu: false }
     }
 
     #[test]
@@ -139,6 +147,13 @@ mod tests {
         assert!(check(&wish(&dir.path().join("gone.gguf").to_string_lossy())).is_err());
         assert!(check(&LlamaStart { port: 80, ..wish(&file) }).is_err());
         assert!(check(&LlamaStart { context: 10, ..wish(&file) }).is_err());
+    }
+
+    #[test]
+    fn a_port_in_use_is_passed_over() {
+        let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert_ne!(free_port(port), Some(port));
     }
 
     #[test]

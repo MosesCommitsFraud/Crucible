@@ -662,9 +662,17 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     window.click_text("16k");
     window.settle();
     assert_eq!(window.rt.state.machine.llama_context, 2);
+    // On the graphics card, Ollama's models leave it first unless the user keeps them.
+    let freeing =
+        |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/llama-free/switch"));
+    assert!(freeing(&window));
+    window.click("/llama-free/switch");
+    window.settle();
+    assert!(window.rt.state.machine.llama_keep_ollama);
     window.click("/llama-gpu/switch");
     window.settle();
     assert!(window.rt.state.machine.llama_cpu);
+    assert!(!freeing(&window));
 }
 
 #[test]

@@ -601,6 +601,12 @@ async fn read(
             Call::Llama { start } => {
                 looking.spawn(answer(message.id, &outgoing, async move {
                     let done = match start {
+                        Some(start) if start.free_gpu && start.gpu_layers > 0 => {
+                            match crate::local::unload_all().await {
+                                Ok(()) => crate::llama::start(start),
+                                Err(said) => Err(format!("Ollama did not free the graphics card: {said}")),
+                            }
+                        }
                         Some(start) => crate::llama::start(start),
                         None => crate::llama::stop().await,
                     };

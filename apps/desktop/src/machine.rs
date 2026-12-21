@@ -38,6 +38,8 @@ pub struct Machine {
     pub llama_context: usize,
     /// Whether the model runs on the graphics card; it does unless the user says otherwise.
     pub llama_cpu: bool,
+    /// Whether the models of Ollama stay on the graphics card when llama-server starts there.
+    pub llama_keep_ollama: bool,
     /// The name of a model to download, as the user types it.
     pub pull: TextEdit,
     /// The model the user wants to delete, before they say yes.
@@ -101,7 +103,8 @@ impl App {
             model,
             context: CONTEXTS[self.machine.llama_context.min(CONTEXTS.len() - 1)],
             gpu_layers: if self.machine.llama_cpu { 0 } else { 999 },
-            port: 8080,
+            port: 0,
+            free_gpu: !self.machine.llama_keep_ollama,
         });
         self.machine.acting = Some("llama-server".into());
         self.machine.model_failed = None;
@@ -500,6 +503,23 @@ fn llama(app: &App, running: Option<&crucible_proto::LlamaRunning>, look: &Look)
         .min_h(crucible_theme::size::TARGET)
         .center_y();
     rows.push(line(look, texts.llama_gpu, Some(texts.llama_gpu_detail)).key("llama-gpu").child(switch));
+    // Only of use where it goes to the graphics card.
+    if on {
+        let free = !app.machine.llama_keep_ollama;
+        let switch = Switch::new(free)
+            .key("switch")
+            .label(texts.llama_free_gpu)
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.machine.llama_keep_ollama = free)
+            .build(&theme.kit)
+            .min_h(crucible_theme::size::TARGET)
+            .center_y();
+        rows.push(
+            line(look, texts.llama_free_gpu, Some(texts.llama_free_gpu_detail))
+                .key("llama-free")
+                .child(switch),
+        );
+    }
     rows
 }
 

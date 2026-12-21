@@ -934,6 +934,7 @@ pub const SCENES: &[Scene] = &[
                     context: 16384,
                     gpu_layers: 999,
                     port: 8080,
+                    free_gpu: true,
                 },
                 pid: Some(5120),
                 ended: None,

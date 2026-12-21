@@ -223,7 +223,11 @@ pub struct LlamaStart {
     pub context: u32,
     /// How many layers go to the graphics card, 0 for none.
     pub gpu_layers: u32,
+    /// 0 for the first free one from 8080 on.
     pub port: u16,
+    /// Whether the models Ollama holds on the graphics card are unloaded first.
+    #[serde(default)]
+    pub free_gpu: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

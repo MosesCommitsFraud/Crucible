@@ -83,6 +83,17 @@ async fn post(address: &str, path: &str, body: &str) -> Result<(), String> {
     }
 }
 
+/// Unloads every model Ollama holds, so that the graphics card is free for another program.
+pub async fn unload_all() -> Result<(), String> {
+    let Some(Ok(running)) = run("ollama", &["ps"]).await else { return Ok(()) };
+    for row in table(&running) {
+        if let Some(name) = row.first().filter(|it| named(it)) {
+            done(run("ollama", &["stop", name]).await)?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn all() -> Local {
     let (gpus, consumers, ollama, llama_server) = tokio::join!(gpus(), consumers(), ollama(), llama_server());
     Local { gpus, consumers, ollama, llama_server, llama_running: crate::llama::running().map(Box::new) }

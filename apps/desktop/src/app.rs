@@ -589,7 +589,8 @@ impl App {
         let runs = !self.servers.is_empty()
             || self.chat.working()
             || self.thread().is_some_and(|it| !it.background.is_empty());
-        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() {
+        let pulling = self.pulling();
+        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() || pulling {
             1000
         } else if runs {
             PROGRAMS
@@ -611,6 +612,9 @@ impl App {
             self.recall_limits(now);
             self.recall_watched(now);
             self.watch_clones();
+            if pulling && let Some(link) = &self.link {
+                link.local();
+            }
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.

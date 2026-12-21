@@ -212,6 +212,23 @@ pub struct Local {
     /// The llama-server that Crucible started, or that ended last.
     #[serde(default)]
     pub llama_running: Option<Box<LlamaRunning>>,
+    /// The model Ollama is downloading now.
+    #[serde(default)]
+    pub pulling: Option<Box<Pulling>>,
+}
+
+/// How far a download of Ollama is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pulling {
+    pub model: String,
+    /// What Ollama says it does, such as `pulling manifest`.
+    #[serde(default)]
+    pub status: String,
+    /// Bytes of the part it downloads now, where it says.
+    #[serde(default)]
+    pub completed: u64,
+    #[serde(default)]
+    pub total: u64,
 }
 
 /// How llama-server is to run a model.

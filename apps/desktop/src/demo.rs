@@ -928,6 +928,12 @@ pub const SCENES: &[Scene] = &[
                 ]),
             }),
             llama_server: Some("b7120".into()),
+            pulling: Some(Box::new(crucible_proto::Pulling {
+                model: "phi4:14b".into(),
+                status: "pulling 6a0746a1ec1a".into(),
+                completed: 3_900_000_000,
+                total: 9_100_000_000,
+            })),
             llama_running: Some(Box::new(crucible_proto::LlamaRunning {
                 start: crucible_proto::LlamaStart {
                     model: "D:\\models\\qwen2.5-coder-14b-q4_k_m.gguf".into(),

@@ -213,6 +213,13 @@ pub enum Call {
         #[serde(default)]
         project: Option<ProjectId>,
     },
+    /// Switches an MCP server of an account on or off for the sessions that start from now on. Answered with
+    /// [`Reply::Done`].
+    SwitchServer {
+        account: String,
+        name: String,
+        on: bool,
+    },
     /// After the setup of a thread's worktree failed, the next message starts without it.
     SkipSetup {
         thread: ThreadId,
@@ -678,6 +685,7 @@ mod tests {
             Call::CheckLimits,
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
+            Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },

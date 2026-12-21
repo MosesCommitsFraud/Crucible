@@ -82,7 +82,7 @@ pub fn servers(result: &Value) -> Vec<Server> {
             it["tools"].as_object().into_iter().flat_map(|it| it.keys().cloned()).collect();
         tools.sort_unstable();
         let problem = it["toolsError"].as_str().map(str::to_owned);
-        Some(Server { name, state, tools, problem })
+        Some(Server { name, state, tools, problem, switched_off: false })
     });
     servers.collect()
 }
@@ -122,6 +122,12 @@ pub fn thread(spec: &SessionSpec) -> String {
     });
     if let Some(model) = &spec.model {
         params["model"] = model.as_str().into();
+    }
+    if !spec.off.is_empty() {
+        // The same as `-c mcp_servers.NAME.enabled=false` for this thread alone.
+        let off: serde_json::Map<String, Value> =
+            spec.off.iter().map(|it| (format!("mcp_servers.{it}.enabled"), false.into())).collect();
+        params["config"] = off.into();
     }
     match (&spec.native, &spec.from) {
         (None, Some(from)) => {
@@ -174,6 +180,24 @@ mod tests {
     use crucible_proto::Blob;
 
     use super::*;
+
+    #[test]
+    fn servers_switched_off_are_left_out_of_the_thread() {
+        let spec = SessionSpec {
+            thread: "t".into(),
+            workdir: "/work".into(),
+            native: None,
+            from: None,
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+            off: vec!["docs".into()],
+        };
+        let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
+        assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));
+        let plain: Value = serde_json::from_str(&thread(&SessionSpec { off: Vec::new(), ..spec })).unwrap();
+        assert!(plain["params"].get("config").is_none());
+    }
 
     #[test]
     fn images_go_by_their_path() {

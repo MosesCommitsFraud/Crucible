@@ -571,6 +571,23 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn an_mcp_server_is_switched_off_for_an_account() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("agents"));
+    window.settle();
+    assert!(window.shows(texts.server_switched_off));
+    let docs = |window: &Window| {
+        window.rt.state.mcp.values().flatten().find(|it| it.name == "docs").map(|it| it.switched_off)
+    };
+    assert_eq!(docs(&window), Some(false));
+    let label = format!("{}: docs", texts.server_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of docs").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    assert_eq!(docs(&window), Some(true));
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

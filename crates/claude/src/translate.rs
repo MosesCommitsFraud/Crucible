@@ -606,7 +606,7 @@ fn servers(init: &Value) -> Vec<Server> {
         let prefix = format!("mcp__{name}__");
         let tools = tools.iter().filter_map(|it| it.strip_prefix(&prefix)).map(str::to_owned).collect();
         let problem = it["error"].as_str().map(str::to_owned);
-        Some(Server { name: name.to_owned(), state, tools, problem })
+        Some(Server { name: name.to_owned(), state, tools, problem, switched_off: false })
     });
     servers.collect()
 }

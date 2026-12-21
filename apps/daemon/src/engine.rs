@@ -166,6 +166,12 @@ enum Message {
         of: (String, Option<ProjectId>),
         reply: oneshot::Sender<Answered>,
     },
+    SwitchServer {
+        account: String,
+        name: String,
+        on: bool,
+        reply: oneshot::Sender<Answered>,
+    },
     StopTimedOut {
         thread: ThreadId,
         turn: TurnId,
@@ -702,6 +708,10 @@ impl Engine {
         self.ask(|reply| Message::Skills { of: (account, project), reply }).await
     }
 
+    pub async fn switch_server(&self, account: String, name: String, on: bool) -> Answered {
+        self.ask(|reply| Message::SwitchServer { account, name, on, reply }).await
+    }
+
     pub async fn skip_setup(&self, thread: ThreadId) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         setup::finish(&worktree.folder);
@@ -788,6 +798,8 @@ struct Worker {
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    /// The MCP servers the user switched off, by account. Kept in a file of the profile.
+    off: crate::servers::Off,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -866,6 +878,7 @@ pub fn start(
         keeping: HashMap::new(),
         skills: HashMap::new(),
         servers: HashMap::new(),
+        off: crate::servers::Off::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         measured: Measured::default(),
@@ -1008,7 +1021,11 @@ impl Worker {
             Message::Skills { of, reply } => {
                 let skills = self.skills.get(&of).cloned().unwrap_or_default();
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
+                let servers = self.off.mark(&of.0, servers);
                 let _ = reply.send(Ok(Reply::Skills { skills, servers }));
+            }
+            Message::SwitchServer { account, name, on, reply } => {
+                let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
             }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);
@@ -1640,6 +1657,7 @@ impl Worker {
             model: thread.model.clone(),
             effort: thread.effort.clone(),
             mode: thread.mode,
+            off: self.off.of(&thread.account),
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {

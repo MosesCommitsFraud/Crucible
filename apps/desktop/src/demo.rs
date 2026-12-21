@@ -764,11 +764,13 @@ pub const SCENES: &[Scene] = &[
             state,
             tools: tools.iter().map(|it| (*it).into()).collect(),
             problem: problem.map(Into::into),
+            switched_off: false,
         };
         let servers = vec![
             server("docs", ServerState::Ready, &["search", "read_page"], None),
             server("linear", ServerState::SignIn, &[], None),
             server("postgres", ServerState::Failed, &[], Some("spawn npx ENOENT")),
+            Server { switched_off: true, ..server("browser", ServerState::Off, &[], None) },
         ];
         let skill = |name: &str, detail: &str| Skill {
             name: name.into(),

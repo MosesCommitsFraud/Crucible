@@ -20,6 +20,7 @@ mod local;
 pub mod logfile;
 mod logins;
 mod own;
+mod power;
 mod programs;
 mod quiet;
 mod releases;

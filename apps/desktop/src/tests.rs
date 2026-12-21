@@ -6660,6 +6660,69 @@ fn the_gallery_shows_every_part_of_the_kit() {
 }
 
 #[test]
+fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
+    let mut window = Window::sized((1000.0, 1900.0), |app| *app = scene("environments"));
+    window.settle();
+    let texts = texts();
+    // Only one that answers can be shut down.
+    let found = |window: &Window, end: &str| {
+        window
+            .rt
+            .elements()
+            .into_iter()
+            .filter(|it| it.path.ends_with(end))
+            .map(|it| it.path)
+            .collect::<Vec<_>>()
+    };
+    let downs = found(&window, "/shut-down");
+    assert_eq!(downs.len(), 1);
+    assert!(downs[0].contains("machine-0") && found(&window, "/restart").len() == 1);
+    window.click(&downs[0]);
+    window.settle();
+    assert!(window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
+    assert!(!window.shows(&(texts.turns_broken_off)(1)));
+    window.click(&found(&window, "/cancel")[0]);
+    window.settle();
+    assert!(!window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
+    // An agent starts to work there. Shutting down now stops it, and the dialog says so.
+    let thread = *window
+        .rt
+        .state
+        .state
+        .threads
+        .keys()
+        .find(|it| {
+            window.rt.state.working_on("anna@server") == 0 && {
+                let homes = &window.rt.state.others.homes;
+                homes.of(crate::others::Thing::Thread(**it)).as_deref() == Some("anna@server")
+            }
+        })
+        .unwrap();
+    let turn = Turn {
+        at: None,
+        id: TurnId::new(),
+        thread,
+        state: TurnState::Running,
+        started: window.rt.state.now,
+        ended: None,
+        usage: None,
+        error: None,
+        on_its_own: false,
+        shared: false,
+        compacts: false,
+        using: None,
+    };
+    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(turn) });
+    window.rt.update(|app, _| app.hear(News::Other("anna@server".into(), event)));
+    assert_eq!(window.rt.state.working_on("anna@server"), 1);
+    window.settle();
+    window.click(&found(&window, "/restart")[0]);
+    window.settle();
+    assert!(window.shows(&format!("{}: anna@server", texts.restart_machine)));
+    assert!(window.shows(&(texts.turns_broken_off)(1)));
+}
+
+#[test]
 fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
     let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
     window.settle();

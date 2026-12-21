@@ -6818,3 +6818,57 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     assert!(window.rt.state.open.is_none() && window.rt.state.listed == Listed::Pulls);
     window.rect("the list", |it| it.path.ends_with("/below/pulls"));
 }
+
+#[test]
+fn a_thread_is_handed_over_in_steps_and_given_back_when_the_other_side_refuses() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over"));
+    window.settle();
+    let thread = window.rt.state.handing.as_ref().expect("asked").thread;
+    // The only computer, project and account there are chosen already.
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Packing));
+    let parcel = crucible_proto::Parcel {
+        handover: window.rt.state.handing.as_ref().unwrap().id,
+        thread,
+        title: "t".into(),
+        remote: None,
+        branch: Some("crucible/t".into()),
+        from: None,
+        base: String::new(),
+        head: String::new(),
+        bundle: crucible_proto::Blob(Vec::new()),
+        patch: crucible_proto::Blob(Vec::new()),
+        commits: 1,
+        files: vec!["src/lib.rs".into()],
+        sum: String::new(),
+        story: "User: hi".into(),
+        model: None,
+        effort: None,
+    };
+    window.rt.update(|app, _| app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel))))));
+    window.settle();
+    assert!(window.shows("src/lib.rs") && window.shows("User: hi"));
+    window.click("/act");
+    window.settle();
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, crate::handing::Step::Taking));
+    let refused = Failure::from(Reason::OtherRepository);
+    window.rt.update(|app, _| app.hear(News::Hand(Err(refused))));
+    window.settle();
+    assert!(window.shows(texts().because_other_repository));
+    window.click("/cancel");
+    window.settle();
+    assert!(window.rt.state.handing.is_none());
+}
+
+#[test]
+fn a_thread_that_went_elsewhere_is_only_read_here() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("handed-away"));
+    window.settle();
+    assert!(window.shows(&texts().goes_on_at.replacen("{}", "anna@server", 1)));
+    let thread = window.rt.state.open.unwrap();
+    assert!(!window.rt.state.can_hand_over(thread));
+    window.rt.update(|app, _| app.draft_mut().text = "more".into());
+    window.settle();
+    assert!(!window.rt.state.can_send());
+}

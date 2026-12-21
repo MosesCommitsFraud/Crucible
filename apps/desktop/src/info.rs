@@ -337,7 +337,14 @@ fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .size(size::DETAIL, size::DETAIL)
             .on_press(move |app: &mut App| app.ask_to_move(id))
     });
-    let folder = folder.pr(0.0).child(spacer()).children(away);
+    let over = thread.filter(|it| app.can_hand_over(it.id)).map(|it| {
+        let id = it.id;
+        icon_button(look, &icons::SERVER, texts.hand_over_thread)
+            .key("hand-over")
+            .size(size::DETAIL, size::DETAIL)
+            .on_press(move |app: &mut App| app.ask_to_hand_over(id))
+    });
+    let folder = folder.pr(0.0).child(spacer()).children(away).children(over);
     col()
         .key("place")
         .w_full()

@@ -116,6 +116,7 @@ enum Action {
     Settle,
     Archive,
     Move,
+    HandOver,
     RemoveWorktree,
     OpenPull,
     Pulls,
@@ -208,6 +209,7 @@ impl App {
             (Entry::Action(Action::Settle), Some(thread)) => self.settle(thread, true),
             (Entry::Action(Action::Archive), Some(thread)) => self.archive(thread),
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
+            (Entry::Action(Action::HandOver), Some(thread)) => self.ask_to_hand_over(thread),
             (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
             (Entry::Action(Action::OpenPull), _) => {
                 if let Some(pull) = self.shown_pull() {
@@ -282,6 +284,9 @@ fn actions(app: &App) -> Vec<Action> {
             if app.can_move_thread(thread.id) {
                 actions.push(Action::Move);
             }
+            if app.can_hand_over(thread.id) {
+                actions.push(Action::HandOver);
+            }
             if app.can_remove_worktree(thread.id) {
                 actions.push(Action::RemoveWorktree);
             }
@@ -339,6 +344,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Settle => (&icons::CHECK, texts.settle),
         Action::Archive => (&icons::ARCHIVE, texts.archive),
         Action::Move => (&icons::ARROWS_EXCHANGE, texts.move_thread),
+        Action::HandOver => (&icons::SERVER, texts.hand_over_thread),
         Action::RemoveWorktree => (&icons::FOLDER, texts.worktree_remove),
     }
 }

@@ -954,6 +954,55 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Environments);
         app.others.powering = Some(("anna@server".into(), false));
     }),
+    ("hand-over", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+    }),
+    ("hand-over-check", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+        if let Some(handing) = &mut app.handing {
+            handing.step = crate::handing::Step::Packing;
+        }
+        let files = ["src/load.rs", "src/main.rs", "tests/load.rs"].map(String::from).to_vec();
+        let parcel = crucible_proto::Parcel {
+            handover: crucible_proto::HandoverId::new(),
+            thread,
+            title: app.state.threads[&thread].title.clone(),
+            remote: None,
+            branch: Some("crucible/nightly-load".into()),
+            from: Some("main".into()),
+            base: String::new(),
+            head: String::new(),
+            bundle: crucible_proto::Blob(Vec::new()),
+            patch: crucible_proto::Blob(Vec::new()),
+            commits: 2,
+            files,
+            sum: String::new(),
+            story:
+                "User: Measure the load at night and write it to a file.\n\nAgent: The daemon now measures \
+                every five minutes and keeps a week of it in load.csv. The tests pass."
+                    .into(),
+            model: None,
+            effort: None,
+        };
+        app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel)))));
+    }),
+    ("handed-away", |app| {
+        machines(app);
+        let Some(thread) = resting(app) else { return };
+        if let Some(it) = app.state.threads.get_mut(&thread) {
+            it.gone = Some(crucible_proto::Gone {
+                id: crucible_proto::HandoverId::new(),
+                to: Some("anna@server".into()),
+            });
+        }
+        app.open(thread);
+    }),
     ("elsewhere", |app| {
         machines(app);
         app.open = None;
@@ -1295,6 +1344,15 @@ pub const SCENES: &[Scene] = &[
         app.list.menu = app.open.map(|it| (it, PointerPress { x: 180.0, y: 150.0 }));
     }),
 ];
+
+/// A thread of this computer in a project, at rest.
+fn resting(app: &App) -> Option<ThreadId> {
+    let here =
+        |it: &&crucible_proto::Thread| app.others.homes.of(crate::others::Thing::Thread(it.id)).is_none();
+    let threads = app.state.threads.values().filter(here);
+    let resting = threads.filter(|it| it.project.is_some() && app.state.active_turn(it.id).is_none());
+    resting.min_by_key(|it| it.title.clone()).map(|it| it.id)
+}
 
 /// Two other computers: a server with a project of its own, and one that sleeps.
 fn machines(app: &mut App) {

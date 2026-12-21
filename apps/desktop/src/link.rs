@@ -48,6 +48,8 @@ pub enum News {
     /// A model could not be loaded, unloaded or deleted. What was known stays.
     LocalFailed(Failure),
     Load(Result<crucible_proto::Load, Failure>),
+    /// What a daemon answered to a step of a handover.
+    Hand(Result<Reply, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
     Listening(ThreadId, Vec<Listening>),
@@ -188,6 +190,7 @@ enum Wish {
     ToolGroups(Option<(String, bool)>),
     Local,
     Load,
+    Hand(Call),
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
     Power(bool),
@@ -572,6 +575,14 @@ impl Link {
     /// Answered with [`News::Load`].
     pub fn load(&self) {
         self.wish(Wish::Load);
+    }
+
+    /// A step of a handover on the computer `home`, `None` for this one. Answered with [`News::Hand`].
+    pub fn hand(&self, home: Option<&str>, call: Call) {
+        match home {
+            Some(address) => self.wish_of(address, Wish::Hand(call)),
+            None => self.wish(Wish::Hand(call)),
+        }
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1680,6 +1691,12 @@ async fn serve(
                             tokio::time::sleep(std::time::Duration::from_secs(RETRY)).await;
                             client.retry();
                         }
+                    });
+                }
+                Some(Wish::Hand(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Hand(client.call(call).await.map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Load) => {

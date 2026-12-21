@@ -273,7 +273,9 @@ texts! {
     model_loaded: "Geladen", "Loaded";
     llama_start: "Modell starten", "Start a model";
     llama_start_now: "Starten", "Start";
-    llama_start_detail: "Eine GGUF-Datei auf diesem Rechner. llama-server hört nur auf diesem Rechner, auf Port 8080.", "A GGUF file on this computer. llama-server listens on this computer only, on port 8080.";
+    llama_start_detail: "Eine GGUF-Datei auf diesem Rechner. llama-server hört nur auf diesem Rechner, auf dem ersten freien Port ab 8080.", "A GGUF file on this computer. llama-server listens on this computer only, on the first free port from 8080 on.";
+    llama_free_gpu: "Grafikkarte vorher freimachen", "Free the graphics card first";
+    llama_free_gpu_detail: "Entlädt die Modelle, die Ollama gerade geladen hat, damit ihr Speicher für dieses Modell reicht.", "Unloads the models Ollama holds now, so that their memory is there for this model.";
     llama_context: "Kontext", "Context";
     llama_context_detail: "Wie viele Tokens das Modell auf einmal sieht. Mehr braucht mehr Speicher.", "How many tokens the model sees at once. More needs more memory.";
     llama_gpu: "Auf der Grafikkarte", "On the graphics card";

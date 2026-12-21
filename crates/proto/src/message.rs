@@ -1057,6 +1057,7 @@ mod tests {
                     context: 8192,
                     gpu_layers: 99,
                     port: 8080,
+                    free_gpu: true,
                 }),
             },
             Call::Load,

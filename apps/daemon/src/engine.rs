@@ -300,6 +300,17 @@ impl Engine {
         self.accounts().await
     }
 
+    /// Like [`Self::check_accounts`], but only for what is left of the limits.
+    pub async fn check_limits(&self) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let mut checks = JoinSet::new();
+        for provider in providers.into_values() {
+            checks.spawn_blocking(move || provider.check_limits());
+        }
+        checks.join_all().await;
+        self.accounts().await
+    }
+
     pub async fn known_projects(&self) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         let look = move || {

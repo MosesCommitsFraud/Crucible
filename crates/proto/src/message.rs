@@ -40,6 +40,8 @@ pub enum Call {
     Accounts,
     /// Looks again for versions, logins and models, then answers like [`Call::Accounts`].
     CheckAccounts,
+    /// Asks the agents that can say so how much of their limits is left, then answers like [`Call::Accounts`].
+    CheckLimits,
     /// Another account of the same provider. It still has to be signed in. Without a name it gets a number.
     AddAccount {
         provider: String,
@@ -659,6 +661,7 @@ mod tests {
             Call::Subscribe { after: Some(3) },
             Call::Accounts,
             Call::CheckAccounts,
+            Call::CheckLimits,
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::RemoveAccount { account: "codex-1".into() },

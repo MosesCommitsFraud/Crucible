@@ -1689,6 +1689,7 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
     let found = accounts(add).await.unwrap();
     let account = found.iter().find(|it| it.own).unwrap().id.clone();
     assert_eq!(accounts(Call::CheckAccounts).await.unwrap(), found);
+    assert_eq!(accounts(Call::CheckLimits).await.unwrap(), found);
 
     let terminal = TerminalId::new();
     let call = Call::OpenTerminal {

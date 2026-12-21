@@ -56,6 +56,7 @@ impl Window {
     fn sized(size: (f32, f32), prepare: impl FnOnce(&mut App)) -> Self {
         let mut rt = window().headless_runtime(size, Env::new(true, 1.0));
         prepare(&mut rt.state);
+        speak(&mut rt.state);
         let mut window = Self { rt };
         window.frame();
         window
@@ -73,6 +74,7 @@ impl Window {
         let handle = app.handle();
         let news = move |it| handle.update(move |app: &mut App, tx| app.hear_in(it, tx));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
+        speak(&mut rt.state);
         rt.state.connect(Link::start(profile.clone(), |_| Ok(()), news).unwrap());
         Self { rt }
     }
@@ -294,8 +296,21 @@ impl Window {
 }
 
 /// What the windows are written in here: the language of the system, which is not the same everywhere.
+/// Unless a test chose the language itself.
+fn speak(app: &mut App) {
+    if let (Language::System, Some(language)) = (app.settings.language, demo::language()) {
+        app.settings.language = language;
+    }
+}
+
+/// In the language of the system, as that is what a window speaks. `CRUCIBLE_DEMO_LANGUAGE` chooses another one,
+/// because CI speaks English and much of what is measured depends on it.
 fn texts() -> &'static Texts {
-    Texts::of(rune::system_languages().first().map(String::as_str))
+    let system = rune::system_languages();
+    match demo::language() {
+        Some(language) => language.texts(None),
+        None => Texts::of(system.first().map(String::as_str)),
+    }
 }
 
 /// The state of a scene, without a window.
@@ -3353,6 +3368,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(
         settings,
         Settings {
+            language: demo::language().unwrap_or_default(),
             brightness: Brightness::Light,
             theme: crate::themes::both(Named::Ocean),
             chat_width: ChatWidth::Wide,
@@ -6342,8 +6358,9 @@ fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
     // The one that puts a setting back has as much room around it. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
-    // from the kit at a fixed height. The parts of a time stand in one field.
-    let spared = ["plus", "discard-section", "hue", "reset", "snooze-time-hour", "snooze-time-minute"];
+    // from the kit at a fixed height. The parts of a time stand in one field, and only some languages have the last.
+    let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
+    let spared = [&["plus", "discard-section", "hue", "reset"][..], &time].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

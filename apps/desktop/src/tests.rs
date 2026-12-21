@@ -4114,6 +4114,42 @@ fn the_actions_of_a_project_are_kept_and_started() {
 }
 
 #[test]
+fn the_branch_of_a_project_is_synced_with_one_click() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let [root, server] = ["project", "server"].map(|it| folder.path().join(it));
+        for it in [&root, &server] {
+            std::fs::create_dir(it).unwrap();
+        }
+        git(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]);
+        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(&root, &["config", "user.name", "Test"]);
+        git(&root, &["config", "user.email", "test@example.invalid"]);
+        git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        git(&root, &["remote", "add", "origin", &server.to_string_lossy()]);
+        let mut window = Window::in_project(profile, &root);
+        window.until(|app| app.sync.tracking.is_some());
+        window.settle();
+        // Not on the server yet.
+        assert!(window.shows("Veröffentlichen"));
+        window.click("/branch-sync/sync");
+        window.until(|app| {
+            !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_some())
+        });
+        window.settle();
+        assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "first");
+        git(&root, &["commit", "--quiet", "--allow-empty", "--message", "second"]);
+        window.rt.update(|app, _| app.look_at_sync());
+        window.until(|app| app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 1));
+        window.settle();
+        assert!(window.shows("↓0 ↑1"));
+        window.click("/branch-sync/sync");
+        window.until(|app| !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.ahead == 0));
+        assert_eq!(git(&server, &["log", "-1", "--format=%s", "main"]), "second");
+    });
+}
+
+#[test]
 fn a_release_is_read_and_its_form_is_filled_from_it() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

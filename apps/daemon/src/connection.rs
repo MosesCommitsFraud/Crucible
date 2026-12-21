@@ -340,6 +340,20 @@ async fn read(
                 ));
                 continue;
             }
+            Call::Tracking { project, fetch } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.tracking(project, fetch).await },
+                ));
+                continue;
+            }
+            Call::Sync { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.sync(project).await }));
+                continue;
+            }
             Call::Releases { project } => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));

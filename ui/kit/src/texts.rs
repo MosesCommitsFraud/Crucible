@@ -422,6 +422,8 @@ texts! {
     stand_gone: "Diesen Stand gibt es nicht mehr.", "This no longer exists.";
     stand_files: "Dateien ansehen", "Browse files";
     releases: "Releases", "Releases";
+    sync: "Abgleichen", "Sync";
+    sync_publish: "Veröffentlichen", "Publish";
     releases_loading: "Releases werden gelesen", "Reading the releases";
     releases_none: "Noch kein Release", "No release yet";
     release_new: "Neues Release", "New release";
@@ -897,6 +899,8 @@ texts! {
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
     minutes_ago: ("vor 1 Minute", "vor {n} Minuten"), ("1 minute ago", "{n} minutes ago");
+    sync_behind: ("1 neuer Commit auf dem Server", "{n} neue Commits auf dem Server"), ("1 new commit on the server", "{n} new commits on the server");
+    sync_ahead: ("1 Commit noch nicht dort", "{n} Commits noch nicht dort"), ("1 commit not there yet", "{n} commits not there yet");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");

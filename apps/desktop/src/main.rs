@@ -54,6 +54,7 @@ mod sorting;
 mod stand;
 mod start;
 mod storage;
+mod sync;
 mod tabs;
 mod terminals;
 #[cfg(test)]

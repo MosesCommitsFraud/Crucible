@@ -128,6 +128,16 @@ pub fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option
     let line =
         row().key("place-of").min_w(0.0).shrink().gap(2.0).center_y().child(name(app, project, look, layer));
     let (how, branch) = tree(app, look, layer);
+    // What the server has, beside the branch it is about.
+    let branch = branch.map(|it| {
+        row()
+            .key("branch-sync")
+            .min_w(0.0)
+            .shrink()
+            .center_y()
+            .child(it)
+            .children(crate::sync::chip(app, look))
+    });
     (Some(line.children(how)), branch)
 }
 

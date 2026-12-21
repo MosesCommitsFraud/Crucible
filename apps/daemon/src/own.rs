@@ -67,13 +67,15 @@ pub fn tools() -> Vec<OwnTool> {
             name: TASK_START.into(),
             description: "Give a task to a subagent: a new thread of this project with the same agent and folder. \
                           It works on its own and reports back with a message; you do not need to ask. Tasks go \
-                          two deep and six at once."
+                          two deep and six at once. With worktree it works in a folder of its own on a new branch \
+                          that starts at yours, so that it changes none of your files."
                 .into(),
             schema: json!({
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "A few words that name the task" },
                     "task": { "type": "string", "description": "What to do, with all it needs to know" },
+                    "worktree": { "type": "boolean", "description": "A folder and a branch of its own" },
                 },
                 "required": ["title", "task"],
             }),
@@ -240,9 +242,38 @@ fn name(state: ThreadState) -> &'static str {
     }
 }
 
+/// The branch of a subagent's worktree: its title in a few plain words, and part of its id, so that two of the
+/// same name do not meet.
+pub fn task_branch(title: &str, child: ThreadId) -> String {
+    let words: String =
+        title.to_lowercase().chars().map(|it| if it.is_ascii_alphanumeric() { it } else { ' ' }).collect();
+    let mut name = words.split_whitespace().collect::<Vec<_>>().join("-");
+    if let Some((cut, _)) = name.char_indices().nth(40) {
+        name.truncate(cut);
+        name = name.trim_end_matches('-').to_owned();
+    }
+    let id = child.to_string();
+    let short = &id[id.len() - 6..];
+    if name.is_empty() { format!("task/{short}") } else { format!("task/{name}-{short}") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_branch_is_named_after_its_title() {
+        let child = ThreadId::new();
+        let id = child.to_string();
+        let short = &id[id.len() - 6..];
+        assert_eq!(
+            task_branch("Look it up, über Nacht!", child),
+            format!("task/look-it-up-ber-nacht-{short}")
+        );
+        assert_eq!(task_branch("…", child), format!("task/{short}"));
+        let long = task_branch(&"word ".repeat(20), child);
+        assert!(long.len() <= "task/".len() + 40 + 7 && !long.contains("--"), "{long}");
+    }
 
     #[test]
     fn a_chain_of_messages_stops_after_so_many_hops() {

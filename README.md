@@ -60,6 +60,7 @@ Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordn
 
 | Datei | Inhalt |
 |---|---|
+| [Portierung](docs/portierung.md) | was als Nächstes kommt: der Stand von T3 Code und DevBench in Rune |
 | [Plan](docs/plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
 | [Entscheidungen](docs/entscheidungen/) | Schriften, Farben und Aufbau der Ansichten |
 | [Befunde](docs/befunde.md) | was vor dem Bau geprüft wurde und was noch offen ist |

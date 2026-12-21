@@ -1,5 +1,7 @@
 # 0009: OpenCode Desktop und DevBench als Vorbilder
 
+> Während der [Portierung](../portierung.md) gilt das Aussehen von T3 Code und DevBench.
+
 Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Ausprobieren: Viele Funktionen sind zu mager, und Knöpfe, Schalter und Einstellungen gefallen nicht.
 
 ## Wer wofür Vorbild ist

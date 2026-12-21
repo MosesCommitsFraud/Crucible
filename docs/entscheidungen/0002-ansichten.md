@@ -1,5 +1,7 @@
 # 0002: Ansichten und Bedienung
 
+> Während der [Portierung](../portierung.md) gilt das Aussehen von T3 Code und DevBench.
+
 > Teilweise abgelöst durch [0004: Tiefe und Farbe](0004-tiefe-und-farbe.md): Fenster, Farbe, Schrift der Oberfläche und der Aufbau mehrerer Ansichten.
 
 Stand 19.12.2026. Baut auf [0001](0001-design.md) auf und verwendet dessen Schriften, Farben und Maße.

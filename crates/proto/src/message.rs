@@ -7,12 +7,12 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
-    Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
-    IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
-    MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin,
-    Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run,
-    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
-    Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue, IssueAct,
+    IssueDetail, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup,
+    Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
+    Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft,
+    Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team,
+    TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -646,6 +646,18 @@ pub enum Call {
     },
     /// Projects that are being cloned.
     Clones,
+    /// The agents' programs, with their versions and how to update them. Asks their makers for the newest version,
+    /// with `fresh` even if it did so a short while ago. Answered with [`Reply::Installs`].
+    Installs {
+        #[serde(default)]
+        fresh: bool,
+    },
+    /// Updates the program of this provider, or installs it if it is missing, where [`Install::runs`] says that it
+    /// can. Answers like [`Call::Installs`] once that is over. It goes on without this client, and
+    /// [`Call::Installs`] says how far it is.
+    Install {
+        provider: String,
+    },
     /// Makes a folder with an empty repository, and adds it as a project.
     CreateProject {
         project: ProjectId,
@@ -977,6 +989,9 @@ pub enum Reply {
     Clones {
         clones: Vec<Cloning>,
     },
+    Installs {
+        installs: Vec<Install>,
+    },
     Files(Files),
     Found(Found),
     Said(Said),
@@ -1102,6 +1117,9 @@ reasons! {
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
     NoProgram NotFound "this program is not installed here",
+    Updating Conflict "this agent is being updated",
+    AgentWorks Conflict "a thread works with this agent",
+    NotUpdated Conflict "Crucible cannot update this program",
     NoAction NotFound "this project has no such action",
     FileExists Conflict "there is already a file with this name",
     FolderTaken Conflict "there is already something in this place",
@@ -1374,6 +1392,8 @@ mod tests {
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
             Call::StopClone { project: ProjectId::new() },
             Call::Clones,
+            Call::Installs { fresh: true },
+            Call::Install { provider: "codex".into() },
             Call::CreateProject { project: ProjectId::new(), folder: "/b".into() },
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },

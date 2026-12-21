@@ -112,6 +112,10 @@ pub fn find(name: &str) -> Option<PathBuf> {
         folders.push(home.join(".local").join("bin"));
         folders.push(home.join(format!(".{name}")).join("bin"));
     }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|_| cfg!(windows)) {
+        folders.push(local.join(r"Programs\OpenAI\Codex\bin"));
+        folders.push(local.join(r"agy\bin"));
+    }
     if cfg!(unix) {
         folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     }

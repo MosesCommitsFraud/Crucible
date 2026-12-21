@@ -24,6 +24,7 @@ crucible-codex = { path = "crates/codex" }
 crucible-core = { path = "crates/core" }
 crucible-diff = { path = "ui/features/diff" }
 crucible-disk = { path = "crates/disk" }
+crucible-install = { path = "crates/install" }
 crucible-git = { path = "crates/git" }
 crucible-kit = { path = "ui/kit" }
 crucible-muse = { path = "crates/muse" }

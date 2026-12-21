@@ -1,7 +1,7 @@
 //! The only owner of the state. Every input is decided, stored and applied here, one after the other;
 //! then its events are published and its effects carried out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -250,6 +250,11 @@ enum Message {
         set: Option<(String, Option<u32>)>,
         reply: oneshot::Sender<Answered>,
     },
+    Hold {
+        provider: String,
+        held: bool,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
     /// With `switch`, switches a group first.
     ToolGroups {
         switch: Option<(String, bool)>,
@@ -446,6 +451,18 @@ impl Engine {
 
     pub async fn remove_account(&self, account: String) -> Answered {
         self.ask(|reply| Message::RemoveAccount { account, reply }).await
+    }
+
+    /// The accounts of the programs themselves, as they were last looked at.
+    pub async fn programs(&self) -> Result<Vec<Account>, Failure> {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        Ok(providers.values().map(|it| it.account()).filter(|it| it.id == it.provider).collect())
+    }
+
+    /// Ends the resting sessions of this provider and starts no others until it is let go again. Refused while a
+    /// thread works with it.
+    pub async fn hold(&self, provider: &str, held: bool) -> Result<(), Failure> {
+        self.ask(|reply| Message::Hold { provider: provider.into(), held, reply }).await
     }
 
     /// Asks all of their programs at the same time.
@@ -1613,6 +1630,8 @@ struct Worker {
     providers: Providers,
     /// Those that were added in Crucible.
     logins: Logins,
+    /// Those whose program is being replaced.
+    held: HashSet<String>,
     sessions: HashMap<ThreadId, Open>,
     instances: u64,
     live: broadcast::Sender<(u64, Event)>,
@@ -1729,6 +1748,7 @@ pub fn start(
         state,
         providers,
         logins,
+        held: HashSet::new(),
         sessions: HashMap::new(),
         instances: 0,
         live,
@@ -1841,6 +1861,9 @@ impl Worker {
             }
             Message::RemoveAccount { account, reply } => {
                 let _ = reply.send(self.remove_account(&account));
+            }
+            Message::Hold { provider, held, reply } => {
+                let _ = reply.send(self.hold(provider, held));
             }
             Message::Release { thread, reply } => {
                 let _ = reply.send(self.release(thread));
@@ -2173,6 +2196,30 @@ impl Worker {
         Reply::Accounts { accounts }
     }
 
+    fn hold(&mut self, provider: String, held: bool) -> Result<(), Failure> {
+        if !held {
+            self.held.remove(&provider);
+            return Ok(());
+        }
+        let uses = |id: &ThreadId| self.provider_of(*id).is_some_and(|it| it == provider);
+        let open: Vec<ThreadId> = self.sessions.keys().copied().filter(uses).collect();
+        let works = |id: &ThreadId| {
+            let busy = self.sessions.get(id).is_some_and(|it| it.session.busy());
+            busy || self.state.active_turn(*id).is_some() || self.state.requests_of(*id).next().is_some()
+        };
+        if open.iter().any(works) {
+            return Err(Reason::AgentWorks.into());
+        }
+        open.into_iter().for_each(|id| self.close(id));
+        self.held.insert(provider);
+        Ok(())
+    }
+
+    fn provider_of(&self, thread: ThreadId) -> Option<String> {
+        let account = &self.state.threads.get(&thread)?.account;
+        self.providers.get(account).map(|it| it.account().provider)
+    }
+
     fn remove_account(&mut self, account: &str) -> Answered {
         let threads: Vec<_> = self.state.threads.values().filter(|it| it.account == account).collect();
         if threads.iter().any(|it| it.state != ThreadState::Archived) {
@@ -2196,6 +2243,9 @@ impl Worker {
             return Err(Failure::from(Reason::NoAccount));
         }
         if let Command::Send { thread, .. } = &command {
+            if self.provider_of(*thread).is_some_and(|it| self.held.contains(&it)) {
+                return Err(Reason::Updating.into());
+            }
             self.look_at_project(*thread)?;
         }
         let placed = self.place(command.clone())?;
@@ -3091,6 +3141,7 @@ impl Worker {
         }
         if !self.sessions.contains_key(&id) {
             let provider = provider.context("this account is not available")?;
+            anyhow::ensure!(!self.held.contains(&provider.account().provider), "this agent is being updated");
             self.instances += 1;
             let instance = self.instances;
             let (events, reports) = mpsc::channel(256);

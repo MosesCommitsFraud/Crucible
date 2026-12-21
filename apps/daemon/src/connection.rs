@@ -767,9 +767,11 @@ async fn read(
                 }));
                 continue;
             }
-            Call::Browse { project, act } => {
-                let browsers = browsers.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { browsers.act(project, act).await }));
+            Call::Browse { project, thread, act } => {
+                let (browsers, engine) = (browsers.clone(), engine.clone());
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    browsers.act(engine.browser_place(project, thread).await, act).await
+                }));
                 continue;
             }
             Call::WatchBrowser { channel, .. }
@@ -779,13 +781,14 @@ async fn read(
             {
                 Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
             }
-            Call::WatchBrowser { project, tab, channel, width, height, scale } => {
+            Call::WatchBrowser { project, thread, tab, channel, width, height, scale } => {
                 let (input, taken) = mpsc::unbounded_channel();
                 screens.insert(channel, input);
-                let (browsers, outgoing_) = (browsers.clone(), outgoing.downgrade());
+                let (browsers, engine, outgoing_) = (browsers.clone(), engine.clone(), outgoing.downgrade());
                 let watched = crate::browser::Watched { tab, channel, width, height, scale };
                 looking.spawn(answer(message.id, &outgoing, async move {
-                    browsers.watch(project, watched, taken, outgoing_).await.map(|()| Reply::Done)
+                    let place = engine.browser_place(project, thread).await;
+                    browsers.watch(place, watched, taken, outgoing_).await.map(|()| Reply::Done)
                 }));
                 continue;
             }

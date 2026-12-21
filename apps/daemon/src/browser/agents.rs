@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use crucible_proto::{Failure, FailureKind, OwnTool, ProjectId};
+use crucible_proto::{Failure, FailureKind, OwnTool};
 use serde_json::{Value, json};
 
-use super::{Browsers, address, failed, is_bad, tabs};
+use super::{Browsers, Place, address, failed, is_bad, tabs};
 
 pub const OPEN: &str = "browser_open";
 pub const TABS: &str = "browser_tabs";
@@ -225,10 +225,10 @@ impl Tab {
 
 impl Browsers {
     /// The tab an agent named, else the one it used last, else the newest.
-    async fn tab(&self, project: Option<ProjectId>, named: Option<&str>) -> Result<Tab, Failure> {
-        let browser = self.of(project).await?;
+    async fn tab(&self, place: Place, named: Option<&str>) -> Result<Tab, Failure> {
+        let browser = self.of(place).await?;
         let all = tabs(&browser).await?;
-        let last = self.used.lock().await.get(&project).cloned();
+        let last = self.used.lock().await.get(&place).cloned();
         let id = match named {
             Some(named) => all.iter().find(|it| it.id == named).map(|it| it.id.clone()),
             None => last
@@ -240,23 +240,18 @@ impl Browsers {
         let attached = browser.call(None, "Target.attachToTarget", attached).await.map_err(failed)?;
         let session =
             attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
-        self.used.lock().await.insert(project, id.clone());
+        self.used.lock().await.insert(place, id.clone());
         Ok(Tab { browser, id, session })
     }
 
-    fn is_held(&self, project: Option<ProjectId>) -> bool {
-        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&project)
+    fn is_held(&self, place: Place) -> bool {
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&place)
     }
 
     /// One of the browser tools of an agent of `project`. Waits while the user controls the browser.
-    pub async fn tool(
-        &self,
-        project: Option<ProjectId>,
-        name: &str,
-        arguments: &Value,
-    ) -> Result<String, Failure> {
+    pub async fn tool(&self, place: Place, name: &str, arguments: &Value) -> Result<String, Failure> {
         let until = tokio::time::Instant::now() + HOLD;
-        while self.is_held(project) {
+        while self.is_held(place) {
             if tokio::time::Instant::now() >= until {
                 let said = "the user controls the browser now. Do something else, or try again later.";
                 return Err(Failure::new(FailureKind::Conflict, said));
@@ -267,11 +262,11 @@ impl Browsers {
         if name == OPEN {
             let url = text(arguments, "url").map(str::trim).filter(|it| !it.is_empty());
             let url = address(url.ok_or_else(|| invalid("give the address"))?);
-            let browser = self.of(project).await?;
+            let browser = self.of(place).await?;
             let made =
                 browser.call(None, "Target.createTarget", json!({ "url": url })).await.map_err(failed)?;
             let id = made["targetId"].as_str().ok_or_else(|| failed("no tab"))?.to_owned();
-            let tab = self.tab(project, Some(&id)).await?;
+            let tab = self.tab(place, Some(&id)).await?;
             let loaded = tab.wait(None, LOADING).await?;
             let said = tab.state().await;
             tab.end().await;
@@ -279,12 +274,12 @@ impl Browsers {
             return Ok(format!("{said}.{note} Read it with browser_read."));
         }
         if name == TABS {
-            let browser = self.of(project).await?;
+            let browser = self.of(place).await?;
             let all = tabs(&browser).await?;
             let lines = all.iter().map(|it| format!("{}: \"{}\" at {}", it.id, it.title, it.url));
             return Ok(lines.collect::<Vec<_>>().join("\n"));
         }
-        let tab = self.tab(project, named).await?;
+        let tab = self.tab(place, named).await?;
         let done = self.use_tab(&tab, name, arguments).await;
         tab.end().await;
         done
@@ -393,7 +388,8 @@ mod tests {
         let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("pictures"));
         let page = "data:text/html,<title>Form</title><p>Hello there</p>\
                     <input placeholder='Name'><button onclick=\"document.title='Sent '+document.querySelector('input').value\">Send</button>";
-        let use_ = async |name: &str, arguments: Value| browsers.tool(None, name, &arguments).await;
+        let use_ =
+            async |name: &str, arguments: Value| browsers.tool(Place::Project(None), name, &arguments).await;
         let opened = use_(OPEN, json!({ "url": page })).await.unwrap();
         assert!(opened.contains("\"Form\""), "{opened}");
         let read = use_(READ, json!({})).await.unwrap();
@@ -417,6 +413,16 @@ mod tests {
         assert!(use_(CLICK, json!({ "element": 9 })).await.is_err());
         let tabs = use_(TABS, json!({})).await.unwrap();
         assert!(tabs.contains("\"Sent Ada\""), "{tabs}");
+        // A thread of its own gets another browser, with nothing of the project's and no profile kept.
+        let own = Place::Own(crucible_proto::ThreadId::new());
+        let mine = browsers.tool(own, TABS, &json!({})).await.unwrap();
+        assert!(!mine.contains("Sent Ada"), "{mine}");
+        let kept: Vec<_> = std::fs::read_dir(folder.path().join("browser"))
+            .unwrap()
+            .flatten()
+            .map(|it| it.file_name())
+            .collect();
+        assert_eq!(kept, ["none"]);
         // What the page wrote before anyone asked, and only the bad part when asked for that.
         let noisy = "data:text/html,<title>Noisy</title><script>console.log('starting', 3); \
                      console.warn('slow'); setTimeout(() => { throw new Error('broken') })</script>";
@@ -432,11 +438,11 @@ mod tests {
         let bad = use_(CONSOLE, json!({ "errors": true })).await.unwrap();
         assert!(!bad.contains("now"), "{bad}");
         // While the user holds the browser, the agent waits.
-        browsers.act(None, crucible_proto::BrowserAct::Hold { held: true }).await.unwrap();
+        browsers.act(Place::Project(None), crucible_proto::BrowserAct::Hold { held: true }).await.unwrap();
         let giving = browsers.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(600)).await;
-            giving.act(None, crucible_proto::BrowserAct::Hold { held: false }).await.unwrap();
+            giving.act(Place::Project(None), crucible_proto::BrowserAct::Hold { held: false }).await.unwrap();
         });
         let asked = tokio::time::Instant::now();
         use_(TABS, json!({})).await.unwrap();

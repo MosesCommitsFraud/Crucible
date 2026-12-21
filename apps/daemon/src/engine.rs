@@ -181,6 +181,11 @@ enum Message {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
     },
+    /// The thread that gave a thread its task, if one did.
+    GivenBy {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<Option<ThreadId>, Failure>>,
+    },
     /// The project of a thread, if it has one.
     ProjectOf {
         thread: ThreadId,
@@ -1281,7 +1286,8 @@ impl Engine {
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
                 let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
-                self.browsers.tool(project, name, &arguments).await
+                let place = self.browser_place(project, Some(thread)).await;
+                self.browsers.tool(place, name, &arguments).await
             }
             crate::own::RENAME => {
                 let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
@@ -1507,6 +1513,19 @@ impl Engine {
     }
 
     /// The groups that are off.
+    /// Whose browser `thread` of `project` uses. A thread another agent started gets one of its own, without the
+    /// user's logins, unless the user shares them.
+    pub async fn browser_place(
+        &self,
+        project: Option<ProjectId>,
+        thread: Option<ThreadId>,
+    ) -> crate::browser::Place {
+        let Some(thread) = thread else { return crate::browser::Place::Project(project) };
+        let given = self.ask(|reply| Message::GivenBy { thread, reply }).await.ok().flatten().is_some();
+        let shared = self.groups_off().await.is_ok_and(|off| !off.iter().any(|it| it == crate::own::LOGINS));
+        crate::browser::Place::of(project, thread, given, shared)
+    }
+
     async fn groups_off(&self) -> Result<Vec<String>, Failure> {
         match self.tool_groups(None).await? {
             Reply::ToolGroups { off } => Ok(off),
@@ -2062,6 +2081,9 @@ impl Worker {
                     (None, None) => Ok(crate::own::tasks(&self.state, &self.tasks.children(from))),
                 };
                 let _ = reply.send(answer);
+            }
+            Message::GivenBy { thread, reply } => {
+                let _ = reply.send(Ok(self.tasks.parent_of(thread)));
             }
             Message::ProjectOf { thread, reply } => {
                 let found = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread));

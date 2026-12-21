@@ -1675,6 +1675,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         Reply::ToolGroups {
             off: vec![
                 "browser".into(),
+                "browser-logins".into(),
                 "forge-write".into(),
                 "model-control".into(),
                 "threads".into(),
@@ -1696,7 +1697,13 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     assert_eq!(
         soon(app.client.call(on)).await.unwrap(),
         Reply::ToolGroups {
-            off: vec!["browser".into(), "forge-write".into(), "model-control".into(), "vm-control".into()]
+            off: vec![
+                "browser".into(),
+                "browser-logins".into(),
+                "forge-write".into(),
+                "model-control".into(),
+                "vm-control".into(),
+            ]
         }
     );
     let Reply::Used { text, failed: false } =

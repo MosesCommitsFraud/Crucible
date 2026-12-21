@@ -194,6 +194,9 @@ impl From<Update> for News {
     }
 }
 
+/// Whose browser: a project's, and the thread that has one of its own.
+pub type Whose = (Option<ProjectId>, Option<ThreadId>);
+
 enum Wish {
     /// Also connects to this computer, and does there what comes in.
     Join(Arc<str>, Route, mpsc::UnboundedReceiver<Wish>),
@@ -306,8 +309,8 @@ enum Wish {
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
     Screen(String, crucible_client::ScreenSink),
-    Browse(Option<ProjectId>, crucible_proto::BrowserAct),
-    BrowserTab(Option<ProjectId>, String, (u32, u32, f32), crucible_client::ScreenSink),
+    Browse(Whose, crucible_proto::BrowserAct),
+    BrowserTab(Whose, String, (u32, u32, f32), crucible_client::ScreenSink),
     /// The last is where the new thread will be.
     Attach(Option<ThreadId>, Given, Option<Thing>),
     Files(ThreadId),
@@ -544,8 +547,8 @@ impl Link {
 
     /// Does something to the tabs of the browser of `project` on `home`, `None` for this computer. Answered with
     /// [`News::Browsed`].
-    pub fn browse(&self, home: Option<&str>, project: Option<ProjectId>, act: crucible_proto::BrowserAct) {
-        let wish = Wish::Browse(project, act);
+    pub fn browse(&self, home: Option<&str>, whose: Whose, act: crucible_proto::BrowserAct) {
+        let wish = Wish::Browse(whose, act);
         match home {
             Some(address) => self.wish_of(address, wish),
             None => self.wish(wish),
@@ -556,12 +559,12 @@ impl Link {
     pub fn browser_tab(
         &self,
         home: Option<&str>,
-        project: Option<ProjectId>,
+        whose: Whose,
         tab: &str,
         size: (u32, u32, f32),
         sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
     ) {
-        let wish = Wish::BrowserTab(project, tab.to_owned(), size, Box::new(sink));
+        let wish = Wish::BrowserTab(whose, tab.to_owned(), size, Box::new(sink));
         match home {
             Some(address) => self.wish_of(address, wish),
             None => self.wish(wish),
@@ -1753,14 +1756,14 @@ async fn serve(
                     let screening = client.screen(&vm, sink);
                     report(News::Screening(vm, screening));
                 }
-                Some(Wish::BrowserTab(project, tab, size, sink)) => {
-                    let screening = client.browser(project, &tab, size, sink);
+                Some(Wish::BrowserTab(whose, tab, size, sink)) => {
+                    let screening = client.browser(whose, &tab, size, sink);
                     report(News::BrowserShown(tab, screening));
                 }
-                Some(Wish::Browse(project, act)) => {
+                Some(Wish::Browse((project, thread), act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let tabs = match client.call(Call::Browse { project, act }).await {
+                        let tabs = match client.call(Call::Browse { project, thread, act }).await {
                             Ok(Reply::Browser { tabs, opened }) => Ok((tabs, opened)),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),

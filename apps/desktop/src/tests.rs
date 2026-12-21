@@ -642,6 +642,20 @@ fn a_group_of_crucibles_tools_is_switched_off_and_on() {
 }
 
 #[test]
+fn a_model_is_downloaded_by_its_name() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    let pull =
+        |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
+    window.rt.update(|app, _| app.machine.pull = rune::TextEdit::new("phi4:14b"));
+    window.settle();
+    let [x, y, w, h] = pull(&window);
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(window.rt.state.machine.pull.text, "");
+}
+
+#[test]
 fn a_model_is_deleted_only_after_a_yes() {
     let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
     window.settle();

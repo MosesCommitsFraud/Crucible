@@ -11,6 +11,8 @@ use tokio::process::Command;
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Loading a large model from a slow disk takes its time.
 const LOADING: Duration = Duration::from_secs(300);
+/// A large model over a slow line takes hours.
+const PULLING: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Loads, unloads or deletes a model of Ollama. Says why not, in Ollama's words where it has some.
 pub async fn act(model: &str, act: ModelAct) -> Result<(), String> {
@@ -25,6 +27,7 @@ pub async fn act(model: &str, act: ModelAct) -> Result<(), String> {
         }
         ModelAct::Unload => done(run("ollama", &["stop", model]).await),
         ModelAct::Delete => done(run("ollama", &["rm", model]).await),
+        ModelAct::Pull => done(run_for("ollama", &["pull", model], PULLING).await),
     }
 }
 
@@ -87,11 +90,15 @@ pub async fn all() -> Local {
 
 /// What the program wrote, if it ran and said it went well, and else what it wrote as its error.
 async fn run(program: &str, arguments: &[&str]) -> Option<Result<String, String>> {
+    run_for(program, arguments, PATIENCE).await
+}
+
+async fn run_for(program: &str, arguments: &[&str], patience: Duration) -> Option<Result<String, String>> {
     let mut command = Command::new(program);
     command.args(arguments).stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let output = tokio::time::timeout(PATIENCE, command.output()).await.ok()?.ok()?;
+    let output = tokio::time::timeout(patience, command.output()).await.ok()?.ok()?;
     let said = |it: &[u8]| String::from_utf8_lossy(it).trim().to_owned();
     Some(if output.status.success() { Ok(said(&output.stdout)) } else { Err(said(&output.stderr)) })
 }

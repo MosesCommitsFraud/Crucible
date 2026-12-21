@@ -4,8 +4,8 @@ use crucible_kit::{Look, Texts, button, icon_button, working};
 use crucible_proto::message::Status;
 use crucible_proto::{Failure, Installed, Load, Local, ModelAct, Time};
 use crucible_theme::{font, icons};
-use rune::{El, Tx, el, icon, text};
-use rune_kit::{Select, SelectOption, SelectState, Switch};
+use rune::{El, TextEdit, Tx, el, icon, row, text};
+use rune_kit::{Select, SelectOption, SelectState, Switch, TextInput};
 
 use crate::app::{App, Connection};
 use crate::others;
@@ -32,6 +32,8 @@ pub struct Machine {
     pub groups_off: Option<Vec<String>>,
     /// The model that is being loaded, unloaded or deleted.
     pub acting: Option<String>,
+    /// The name of a model to download, as the user types it.
+    pub pull: TextEdit,
     /// The model the user wants to delete, before they say yes.
     pub deleting: Option<String>,
     /// Why the last change to a model failed.
@@ -83,6 +85,16 @@ impl App {
         self.machine.acting = Some(model.to_owned());
         self.machine.model_failed = None;
         link.local_model(model.to_owned(), act);
+    }
+
+    /// The model named in the field, from Ollama's library.
+    pub fn pull_model(&mut self) {
+        let name = self.machine.pull.text.trim().to_owned();
+        if name.is_empty() || self.machine.acting.is_some() {
+            return;
+        }
+        self.machine.pull = TextEdit::default();
+        self.act_on_model(&name, ModelAct::Pull);
     }
 
     fn delete_model(&mut self) {
@@ -328,6 +340,36 @@ fn local(app: &App, look: &Look) -> Vec<El> {
                 })),
                 Err(said) => models.push(line(look, said, None).key("failed")),
             }
+            // A name that is not listed yet is being downloaded.
+            let listed =
+                ollama.models.as_ref().map(|it| it.iter().map(|it| it.name.as_str()).collect::<Vec<_>>());
+            let pulling = app
+                .machine
+                .acting
+                .as_deref()
+                .filter(|it| listed.as_ref().is_ok_and(|listed| !listed.contains(it)));
+            let field = TextInput::new(&app.machine.pull)
+                .label(texts.model_pull)
+                .placeholder("qwen2.5-coder:7b")
+                .width(Some(200.0))
+                .on_edit(|app: &mut App| &mut app.machine.pull)
+                .on_submit(|app: &mut App, _| app.pull_model())
+                .build(&theme.kit)
+                .key("name");
+            let ready = !app.machine.pull.text.trim().is_empty() && app.machine.acting.is_none();
+            let pull = button(look, texts.model_pull_now, false, ready, App::pull_model).key("pull");
+            let controls = match pulling {
+                Some(name) => row()
+                    .key("controls")
+                    .gap(8.0)
+                    .center_y()
+                    .child(small(name.to_owned()).key("pulling"))
+                    .child(working(look, theme.muted).key("busy")),
+                None => row().key("controls").gap(8.0).center_y().child(field).child(pull),
+            };
+            models.push(
+                line(look, texts.model_pull, Some(texts.model_pull_detail)).key("pull").child(controls),
+            );
         }
         None => models.push(installed("Ollama", texts.ollama_detail, None, "ollama")),
     }

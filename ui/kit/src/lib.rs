@@ -81,6 +81,19 @@ pub fn flat(look: &Look, surface: El) -> El {
     surface.fill(look.theme.raised).border(1.0, look.theme.line)
 }
 
+/// What a region shows while it has nothing else to show: before it is loaded, when it is empty and when it cannot
+/// be read. It fills the region and stands in its middle, at every size of the window. Rows that stand in for content
+/// still to come are no placeholder: they stand in the content's own column.
+pub fn placeholder(look: &Look, words: &str) -> El {
+    col()
+        .key("placeholder")
+        .w_full()
+        .grow(1.0)
+        .center()
+        .padding(24.0)
+        .child(text(words.to_owned()).font(font::UI).color(look.theme.muted).wrap())
+}
+
 /// A block with its own header, such as a change to a file.
 pub fn block(look: &Look, header: El, body: Option<El>) -> El {
     let theme = &look.theme;

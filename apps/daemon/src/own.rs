@@ -77,6 +77,7 @@ pub const ISSUE: &str = "read_issue";
 pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
 pub const CHECK_LOG: &str = "read_check_log";
+pub const VM_CONTROL: &str = "vm_control";
 pub const ISSUE_CREATE: &str = "create_issue";
 pub const COMMENT: &str = "comment";
 pub const ISSUE_CLOSE: &str = "close_issue";
@@ -87,10 +88,20 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 9] =
-    ["threads", "agents", "machine", "models", "model-control", "vms", "forge", "forge-write", "browser"];
+pub const GROUPS: [&str; 10] = [
+    "threads",
+    "agents",
+    "machine",
+    "models",
+    "model-control",
+    "vms",
+    "vm-control",
+    "forge",
+    "forge-write",
+    "browser",
+];
 /// The groups that change something on the computer or for others to see: off until the user switches them on.
-pub const OPT_IN: [&str; 3] = ["model-control", "forge-write", "browser"];
+pub const OPT_IN: [&str; 4] = ["model-control", "vm-control", "forge-write", "browser"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -99,6 +110,7 @@ pub fn group(tool: &str) -> &'static str {
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",
+        VM_CONTROL => "vm-control",
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
         ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
@@ -229,6 +241,25 @@ pub fn tools() -> Vec<OwnTool> {
                 "type": "object",
                 "properties": { "number": { "type": "integer" } },
                 "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: VM_CONTROL.into(),
+            description: "Start a virtual machine of this computer, shut it down, start it again or pull its plug, \
+                          keep its state as a snapshot or go back to one. Going back loses what happened since. \
+                          The names come from list_vms."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "vm": { "type": "string" },
+                    "act": {
+                        "type": "string",
+                        "enum": ["start", "shut_down", "reboot", "power_off", "snapshot", "revert"],
+                    },
+                    "snapshot": { "type": "string", "description": "The name of the snapshot to keep or go back to" },
+                },
+                "required": ["vm", "act"],
             }),
         },
         OwnTool {
@@ -854,5 +885,36 @@ mod tests {
         // Once the user writes, it starts again.
         hops.remove(&a);
         assert_eq!(hop(&mut hops, a, b).unwrap(), 1);
+    }
+}
+
+/// The act `vm_control` asks for, `None` for one it does not know or a snapshot without a name.
+pub fn vm_act(act: &str, snapshot: Option<&str>) -> Option<crucible_proto::VmAct> {
+    use crucible_proto::VmAct;
+    let snapshot = snapshot.map(str::trim).filter(|it| !it.is_empty()).map(str::to_owned);
+    Some(match act {
+        "start" => VmAct::Start,
+        "shut_down" => VmAct::ShutDown,
+        "reboot" => VmAct::Reboot,
+        "power_off" => VmAct::PowerOff,
+        "snapshot" => VmAct::Snapshot { name: snapshot? },
+        "revert" => VmAct::Revert { snapshot: snapshot? },
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod vm_tests {
+    use super::*;
+
+    #[test]
+    fn an_act_on_a_machine_is_read() {
+        assert_eq!(vm_act("start", None), Some(crucible_proto::VmAct::Start));
+        assert_eq!(
+            vm_act("revert", Some(" clean ")),
+            Some(crucible_proto::VmAct::Revert { snapshot: "clean".into() })
+        );
+        assert_eq!(vm_act("snapshot", Some("")), None);
+        assert_eq!(vm_act("delete", None), None);
     }
 }

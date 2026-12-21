@@ -1128,6 +1128,21 @@ impl Engine {
             },
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
+            crate::own::VM_CONTROL => {
+                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str);
+                let vm = text("vm").unwrap_or_default().trim();
+                match crate::own::vm_act(text("act").unwrap_or_default(), text("snapshot")) {
+                    None => Err(Failure::new(
+                        FailureKind::Invalid,
+                        "act is one of start, shut_down, reboot, power_off, snapshot and revert; the last two need \
+                         a snapshot",
+                    )),
+                    Some(act) => crate::vm::act(vm, &act)
+                        .await
+                        .map(|()| format!("Done: {} {vm}.", text("act").unwrap_or_default()))
+                        .map_err(|it| Failure::new(FailureKind::Conflict, it)),
+                }
+            }
             crate::own::MODEL_LOAD | crate::own::MODEL_UNLOAD => {
                 let model = arguments.get("model").and_then(serde_json::Value::as_str).unwrap_or_default();
                 let act = if name == crate::own::MODEL_LOAD {

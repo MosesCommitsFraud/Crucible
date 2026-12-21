@@ -593,6 +593,7 @@ fn own_tools(app: &App, look: &Look) -> Option<El> {
         ("models", texts.local_models, texts.tools_models_detail),
         ("model-control", texts.tools_model_control, texts.tools_model_control_detail),
         ("vms", texts.vms, texts.tools_vms_detail),
+        ("vm-control", texts.tools_vm_control, texts.tools_vm_control_detail),
         ("forge", texts.tools_forge, texts.tools_forge_detail),
         ("forge-write", texts.tools_forge_write, texts.tools_forge_write_detail),
         ("browser", texts.browser, texts.tools_browser_detail),

@@ -8,10 +8,10 @@ use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
-    Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
-    Verdict, WorktreeSetup,
+    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
+    NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
+    ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
+    TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -353,6 +353,11 @@ pub enum Call {
     },
     /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
     Local,
+    /// Loads, unloads or deletes a model of Ollama. Answered with [`Reply::Local`] as it is then.
+    LocalModel {
+        model: String,
+        act: ModelAct,
+    },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
     /// Locks a thread at rest and packs it up for another computer. Answered with [`Reply::Parcel`].
@@ -385,6 +390,10 @@ pub enum Call {
     Arrived {
         thread: ThreadId,
         handover: HandoverId,
+    },
+    /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
+    Power {
+        restart: bool,
     },
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
     SwitchPlugin {
@@ -987,9 +996,11 @@ mod tests {
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
+            Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
             Call::Load,
             Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {

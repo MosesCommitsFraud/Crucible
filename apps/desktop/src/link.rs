@@ -45,6 +45,8 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
+    /// A model could not be loaded, unloaded or deleted. What was known stays.
+    LocalFailed(Failure),
     Load(Result<crucible_proto::Load, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
@@ -180,12 +182,14 @@ enum Wish {
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
+    LocalModel(String, crucible_proto::ModelAct),
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
     Load,
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
+    Power(bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -469,6 +473,11 @@ impl Link {
         self.wish_of(address, Wish::Load);
     }
 
+    /// Shuts another computer down, or starts it again. Only a problem is answered.
+    pub fn power(&self, address: &str, restart: bool) {
+        self.wish_of(address, Wish::Power(restart));
+    }
+
     /// Wakes another computer by the addresses of its network cards.
     pub fn wake(&self, address: &str, cards: Vec<String>) {
         self.wish_of(address, Wish::Wake(cards));
@@ -539,6 +548,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn tasks(&self) {
         self.wish(Wish::Tasks);
+    }
+
+    /// Answered with [`News::Local`], or [`News::LocalFailed`].
+    pub fn local_model(&self, model: String, act: crucible_proto::ModelAct) {
+        self.wish(Wish::LocalModel(model, act));
     }
 
     pub fn pause_agents(&self, paused: bool) {
@@ -1613,11 +1627,31 @@ async fn serve(
                         _ => None,
                     });
                 }
+                Some(Wish::LocalModel(model, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(Call::LocalModel { model, act }).await {
+                            Ok(Reply::Local(local)) => News::Local(Ok(local)),
+                            Ok(_) => News::LocalFailed(Reason::Unknown.into()),
+                            Err(error) => News::LocalFailed(error.into()),
+                        });
+                    });
+                }
                 Some(Wish::PauseAgents(paused)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(Call::PauseAgents { paused }).await {
                             report(News::Problem(error.into()));
+                        }
+                    });
+                }
+                Some(Wish::Power(restart)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        match client.call(Call::Power { restart }).await {
+                            // It may go before it says that it goes.
+                            Ok(_) | Err(ClientError::Disconnected) => {}
+                            Err(error) => report(News::Problem(error.into())),
                         }
                     });
                 }

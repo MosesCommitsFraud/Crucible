@@ -47,10 +47,33 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Einen Ordner dort sucht man im Fenster aus, weil der Dialog des Systems ihn nicht kennt.
 - Einen Rechner zu entfernen trennt nur die Verbindung. Dort bleibt alles, wie es ist.
 
+## Wecken, Herunterfahren, Auslastung
+
+**Entschieden** (Plan 7.8): Wecken per Wake-on-LAN, Herunterfahren und Neustart, mit Warnung bei laufenden Agenten.
+
+**Abgeleitet:**
+
+- Jeder Daemon nennt seine Auslastung und die Adressen seiner Netzwerkkarten. Das Fenster merkt sie sich, damit es einen schlafenden Rechner wecken kann.
+- Das Fenster schickt das Paket selbst, weil der Daemon dort schläft. Es erreicht nur Rechner im selben Netz.
+- Herunterfahren fragt das System in dessen eigenen Worten, mit `sudo` nur ohne Passwort. Crucible fragt nie nach einem.
+
+## Übergabe eines Threads
+
+**Entschieden** (Plan 7.8): protokollierter Wechsel der Zuständigkeit, Schreibrecht immer nur auf einer Seite, Geheimnisse bleiben am Ursprung.
+
+**Abgeleitet:**
+
+- Das Fenster trägt den Thread. Kein Daemon spricht mit einem anderen. Jede Übergabe hat eine Kennung, die beide Seiten behalten.
+- Vier Schritte: Die Quelle sperrt den ruhenden Thread und packt ihn. Das Ziel prüft die Prüfsumme und das Repository, packt aus und legt den Thread gesperrt an. Dann gibt die Quelle ihn ab und bleibt nur noch lesbar. Erst danach gibt das Ziel ihn frei.
+- Bricht es dazwischen ab, bleiben beide Seiten gesperrt, bis das Fenster die Kennung auf beiden Seiten abgeglichen hat. Vor der Abgabe kann die Quelle den Thread zurücknehmen.
+- Mit kommen: die Commits ab dem Stand, den der Server kennt (als `git bundle`), und alles nicht Committete als Patch. Was Git ignoriert, etwa `.env`, bleibt.
+- Das Ziel braucht dasselbe Repository als Projekt. Die Adressen auf dem Server werden verglichen, SSH und HTTPS gelten als gleich.
+- Die Anbietersitzung zieht nicht mit. Am Ziel beginnt eine neue. Der Agent dort bekommt mit der ersten Nachricht einmal, was gesagt wurde, so wie der Nutzer es bestätigt hat. Der alte Verlauf und die Checkpoints bleiben am Ursprung.
+
 ## Offen
 
 - Threads eines Rechners lesen, der nicht erreichbar ist, nachdem das Fenster neu gestartet wurde.
 - Suche in Nachrichten und fremden Projekten auf anderen Rechnern.
 
 - Pakete, die den Daemon für Linux mitbringen.
-- Wecken, Herunterfahren und Übergabe eines Threads an einen anderen Rechner.
+- Übergabe im Fenster: Ziel wählen, Vorschau, Zusammenfassung bestätigen, Abgleich nach einem Abbruch.

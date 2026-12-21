@@ -549,6 +549,15 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, work));
                 continue;
             }
+            Call::Power { restart } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    match crate::power::now(restart).await {
+                        Ok(()) => Ok(Reply::Done),
+                        Err(said) => Err(Failure::new(FailureKind::NotAllowed, said)),
+                    }
+                }));
+                continue;
+            }
             Call::Load => {
                 let data = profile.data().to_owned();
                 looking.spawn(answer(message.id, &outgoing, async move {
@@ -558,6 +567,15 @@ async fn read(
             }
             Call::ToolGroups => engine.tool_groups(None).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
+            Call::LocalModel { model, act } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    crate::local::act(&model, act)
+                        .await
+                        .map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
             Call::Local => {
                 looking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))

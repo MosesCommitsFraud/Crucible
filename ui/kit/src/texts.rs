@@ -264,6 +264,10 @@ texts! {
     ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
     llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
     model_loaded: "Geladen", "Loaded";
+    model_load: "Laden", "Load";
+    model_unload: "Entladen", "Unload";
+    model_delete: "Modell löschen", "Delete model";
+    model_delete_why: "Es verschwindet von diesem Rechner. Ollama kann es später wieder herunterladen.", "It goes from this computer. Ollama can download it again later.";
     no_models: "Noch keine Modelle", "No models yet";
     plugin_use: "Plugin benutzen", "Use the plugin";
     plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";
@@ -949,6 +953,10 @@ texts! {
     wake_machine_detail: "Sendet ein Wake-on-LAN-Paket in dieses Netz", "Sends a Wake-on-LAN packet into this network";
     wake_and_send: "Aufwecken und senden", "Wake and send";
     woken_by: "Weckbar über {}", "Woken by {}";
+    shut_down_machine: "Herunterfahren", "Shut down";
+    restart_machine: "Neu starten", "Restart";
+    shut_down_why: "Bis der Rechner wieder läuft, arbeitet dort kein Agent.", "No agent works there until the computer runs again.";
+    restart_why: "Crucible verbindet sich danach von selbst wieder.", "Crucible connects again by itself afterwards.";
     machine_address: "Name oder Adresse, etwa anna@server", "Name or address, such as anna@server";
     machine_address_wrong: "Das ist keine Adresse. Möglich sind server, anna@server und server:2222.", "This is not an address. It can be server, anna@server or server:2222.";
     machine_how: "Crucible verbindet sich über SSH, mit deinen Schlüsseln und Einstellungen.", "Crucible connects over SSH, with your keys and settings.";
@@ -1000,6 +1008,7 @@ texts! {
     turns: ("1 Anfrage", "{n} Anfragen"), ("1 request", "{n} requests");
     threads_known: ("1 Thread", "{n} Threads"), ("1 thread", "{n} threads");
     turns_running: ("1 Agent arbeitet", "{n} Agenten arbeiten"), ("1 agent at work", "{n} agents at work");
+    turns_broken_off: ("1 Agent arbeitet dort gerade und bricht ab.", "{n} Agenten arbeiten dort gerade und brechen ab."), ("1 agent works there now and stops.", "{n} agents work there now and stop.");
     terminals_open: ("1 Terminal", "{n} Terminals"), ("1 terminal", "{n} terminals");
     messages_waiting: ("1 Nachricht wartet", "{n} Nachrichten warten"), ("1 message waits", "{n} messages wait");
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");

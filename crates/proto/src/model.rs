@@ -120,6 +120,18 @@ pub struct Load {
     pub wake: Vec<String>,
 }
 
+/// What happens to a model of Ollama.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelAct {
+    /// Into memory, where it stays for a while.
+    Load,
+    /// Out of memory, so that its graphics card is free.
+    Unload,
+    /// Off the disk.
+    Delete,
+}
+
 /// Local models on a computer, and the graphics cards they run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {

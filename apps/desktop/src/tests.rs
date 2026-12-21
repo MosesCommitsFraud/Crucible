@@ -642,6 +642,25 @@ fn a_group_of_crucibles_tools_is_switched_off_and_on() {
 }
 
 #[test]
+fn a_model_is_deleted_only_after_a_yes() {
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    window.settle();
+    window.click("/model-1/line/delete");
+    window.settle();
+    assert_eq!(window.rt.state.machine.deleting.as_deref(), Some("llama3.2:latest"));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert_eq!(window.rt.state.machine.deleting, None);
+    // The loaded one offers to unload, the other one to load.
+    let texts = texts();
+    let says = |window: &Window, path: &str, said: &str| {
+        window.rt.elements().iter().any(|it| it.path.contains(path) && it.text.as_deref() == Some(said))
+    };
+    assert!(says(&window, "/model-0/line/toggle", texts.model_unload), "unload");
+    assert!(says(&window, "/model-1/line/toggle", texts.model_load), "load");
+}
+
+#[test]
 fn messages_between_agents_are_paused_and_go_on() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));

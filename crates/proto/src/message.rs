@@ -8,10 +8,10 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
-    Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository,
-    Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict,
-    WorktreeSetup,
+    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
+    NoticeAct, Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
+    Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
+    Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -357,6 +357,11 @@ pub enum Call {
     },
     /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
     Local,
+    /// Loads, unloads or deletes a model of Ollama. Answered with [`Reply::Local`] as it is then.
+    LocalModel {
+        model: String,
+        act: ModelAct,
+    },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
@@ -953,6 +958,7 @@ mod tests {
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
+            Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
             Call::Load,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

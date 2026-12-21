@@ -1,8 +1,8 @@
 //! What this computer brings along: the programs that source control goes through, and the daemon that does the work.
 
-use crucible_kit::{Look, Texts, button, working};
+use crucible_kit::{Look, Texts, button, icon_button, working};
 use crucible_proto::message::Status;
-use crucible_proto::{Failure, Installed, Load, Local, Time};
+use crucible_proto::{Failure, Installed, Load, Local, ModelAct, Time};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
 use rune_kit::{Select, SelectOption, SelectState, Switch};
@@ -30,6 +30,12 @@ pub struct Machine {
     pub load: Option<Load>,
     /// The groups of Crucible's own tools that are off, once the daemon said it.
     pub groups_off: Option<Vec<String>>,
+    /// The model that is being loaded, unloaded or deleted.
+    pub acting: Option<String>,
+    /// The model the user wants to delete, before they say yes.
+    pub deleting: Option<String>,
+    /// Why the last change to a model failed.
+    pub model_failed: Option<Failure>,
 }
 
 impl App {
@@ -71,6 +77,19 @@ impl App {
     }
 
     /// Shown at once. The daemon says how many waited the next time it is asked.
+    pub fn act_on_model(&mut self, model: &str, act: ModelAct) {
+        let Some(link) = &self.link else { return };
+        self.machine.acting = Some(model.to_owned());
+        self.machine.model_failed = None;
+        link.local_model(model.to_owned(), act);
+    }
+
+    fn delete_model(&mut self) {
+        if let Some(model) = self.machine.deleting.take() {
+            self.act_on_model(&model, ModelAct::Delete);
+        }
+    }
+
     pub fn pause_agents(&mut self, paused: bool) {
         if let Some((status, _)) = &mut self.machine.known {
             status.agents_paused = paused;
@@ -202,6 +221,18 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
+    if let Some(model) = &app.machine.deleting {
+        crate::confirm::Confirm {
+            key: "delete-model",
+            title: &format!("{}: {model}", texts.model_delete),
+            why: texts.model_delete_why,
+            lines: Vec::new(),
+            cancel: (texts.cancel, |app: &mut App| app.machine.deleting = None),
+            act: Some((texts.delete, App::delete_model)),
+            harmless: false,
+        }
+        .show(look, layer);
+    }
     let mut all = vec![group(look, "here", Some(texts.this_machine), rows)];
     all.extend(own_tools(app, look));
     all.extend(local(app, look));
@@ -271,13 +302,38 @@ fn local(app: &App, look: &Look) -> Vec<El> {
                             .font(font::SMALL)
                             .color(theme.accent)
                     });
-                    led(below, line(look, &it.name, Some(&it.size)).children(loaded))
+                    let busy = app.machine.acting.as_deref() == Some(it.name.as_str());
+                    let free = app.machine.acting.is_none();
+                    let (name, act) = (
+                        it.name.clone(),
+                        if it.loaded.is_some() { ModelAct::Unload } else { ModelAct::Load },
+                    );
+                    let label = if act == ModelAct::Load { texts.model_load } else { texts.model_unload };
+                    let toggle =
+                        button(look, label, false, free, move |app: &mut App| app.act_on_model(&name, act))
+                            .key("toggle");
+                    let name = it.name.clone();
+                    let delete = icon_button(look, &icons::TRASH, texts.model_delete)
+                        .key("delete")
+                        .on_press(move |app: &mut App, _: &mut Tx| app.machine.deleting = Some(name.clone()));
+                    let controls = if busy {
+                        vec![working(look, theme.muted).key("busy")]
+                    } else {
+                        vec![toggle, delete]
+                    };
+                    led(below, line(look, &it.name, Some(&it.size)).children(loaded).children(controls))
                         .key(format!("model-{at}"))
                 })),
                 Err(said) => models.push(line(look, said, None).key("failed")),
             }
         }
         None => models.push(installed("Ollama", texts.ollama_detail, None, "ollama")),
+    }
+    if let Some(failure) = &app.machine.model_failed {
+        let said = reason::said(failure, texts);
+        models.push(
+            text(said).key("model-failed").font(font::SMALL).color(theme.attention).wrap().px(14.0).py(10.0),
+        );
     }
     models.push(installed(
         "llama-server",

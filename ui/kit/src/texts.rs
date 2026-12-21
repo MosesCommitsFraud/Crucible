@@ -180,6 +180,17 @@ texts! {
     check_failed: "fehlgeschlagen", "failed";
     check_pending: "läuft", "pending";
     remarks: "Kommentare", "Comments";
+    discussions: "Diskussionen an Zeilen", "Discussions on lines";
+    discussions_open: "Offen", "Open";
+    discussions_all: "Alle", "All";
+    discussions_shown: "Welche Diskussionen", "Which discussions";
+    discussions_all_settled: "Alle Diskussionen sind erledigt.", "All discussions are resolved.";
+    discussion_settled: "erledigt", "resolved";
+    discussion_outdated: "veraltet", "outdated";
+    discussion_answer: "Antworten", "Reply";
+    discussion_answer_field: "Antwort", "Reply";
+    discussion_settle: "Erledigen", "Resolve";
+    discussion_reopen: "Wieder öffnen", "Unresolve";
     because_no_forge_program: "Für Pull Requests braucht Crucible die GitHub CLI (gh). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the GitHub CLI (gh) for pull requests. Settings, Source control says how to install it.";
     because_no_forge_login: "Melde dich zuerst mit „gh auth login“ im Terminal bei GitHub an.", "Sign in to GitHub with “gh auth login” in a terminal first.";
     because_no_forge: "Dieses Projekt hat keinen Server bei GitHub.", "This project has no server on GitHub.";

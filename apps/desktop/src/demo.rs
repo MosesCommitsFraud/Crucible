@@ -2094,6 +2094,27 @@ fn pulls(app: &mut App, open: Option<u64>) {
             Remark { on: Some(("src/log.rs".into(), 42)), ..remark("bob", "Flush before the lock goes.", 4, None) },
             remark("cleo", "", 2, Some(Reviewed::Approved)),
         ],
+        discussions: vec![
+            Discussion {
+                id: "T1".into(),
+                path: "src/log.rs".into(),
+                line: 42,
+                settled: false,
+                outdated: false,
+                remarks: vec![
+                    Remark { on: Some(("src/log.rs".into(), 42)), ..remark("bob", "Flush before the lock goes.", 4, None) },
+                    Remark { on: Some(("src/log.rs".into(), 42)), ..remark("ana", "Good catch, I will move it up.", 3, None) },
+                ],
+            },
+            Discussion {
+                id: "T2".into(),
+                path: "src/main.rs".into(),
+                line: 7,
+                settled: true,
+                outdated: true,
+                remarks: vec![Remark { on: Some(("src/main.rs".into(), 7)), ..remark("cleo", "Name it `flush_on_exit`.", 6, None) }],
+            },
+        ],
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }

@@ -6742,6 +6742,43 @@ fn the_runs_of_workflows_show_their_jobs_and_a_failed_one_goes_to_an_agent() {
 }
 
 #[test]
+fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1200.0), |app| *app = scene("pull-page"));
+    window.settle();
+    // Settled ones wait behind the filter, and a remark on a line is said only in its discussion.
+    assert!(window.shows("Good catch") && !window.shows("flush_on_exit"));
+    let said = |window: &Window, text: &str| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .filter(|it| it.text.as_deref().is_some_and(|it| it.contains(text)))
+            .count()
+    };
+    assert_eq!(said(&window, "Flush before the lock goes."), 1);
+    window.rt.update(|app, _| app.pulls.settled_too = true);
+    window.settle();
+    assert!(window.shows("flush_on_exit") && window.shows(texts.discussion_reopen));
+
+    window.click("/discussion-T1/acts/to-answer");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().map(|it| it.0.as_str()), Some("T1"));
+    window.rt.key(KeyEvent::from(Key::Text("Moved.".into())));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
+    let project = window.rt.state.pulls_project().unwrap();
+    window.rt.update(|app, _| app.discussed(project, 42, "T1", Err(Reason::NoForgeLogin.into())));
+    window.settle();
+    // What failed is said there, and the answer stays to be sent again.
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/discussion-T1/failed")));
+    assert!(window.rt.state.pulls.answering.is_some());
+    window.rt.update(|app, _| app.discussed(project, 42, "T1", Ok(())));
+    window.settle();
+    assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussed.is_none());
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

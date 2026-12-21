@@ -16,6 +16,15 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 - Alle Spalten beginnen mit derselben Zeile von 48 px. In der Seitenleiste stehen dort die Fensterknöpfe, das Einklappen und „Neuer Thread“.
 - Der Rahmen deckt 80 % statt 88 %. Schrift bleibt auch vor dem ungünstigsten Hintergrund bei einem Kontrast von 4,5.
 
+**Entschieden** (21.12.2026, #413): Unten steht eine Zeile mit Tastenhinweisen.
+
+**Abgeleitet:**
+
+- Sie liegt auf dem Rahmen unter der Karte, 30 px hoch und ohne Linie. Die Seitenleiste reicht weiter bis ganz unten.
+- Sie nennt rechtsbündig die Kürzel für das, was gerade vorne ist, jeweils als Tastenkappen mit einem kurzen Wort: im Thread Änderungen, Terminal und Suchen, bei einer offenen Freigabe Erlauben, Ablehnen und Suchen, in den Einstellungen nur Suchen, sonst Neuer Thread und Suchen.
+- Fehlt der Platz, fallen die linken Hinweise weg, und Suchen bleibt. Ein Kürzel, das der Nutzer entfernt hat, wird nicht genannt.
+- Für Screenreader ist sie stumm. Die Kürzel stehen in den Einstellungen und in der Befehlspalette.
+
 ## Farbe
 
 **Entschieden:** Das einfarbige Aussehen ist nicht mehr der Standard.

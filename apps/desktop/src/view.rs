@@ -16,8 +16,8 @@ use crate::others;
 use crate::reason::said;
 use crate::shortcuts::Shortcut;
 use crate::{
-    actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
-    settings, sidebar, start, storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, hints, info, making, moving, palette, preparing, project,
+    restore, settings, sidebar, start, storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -144,7 +144,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .motion(app.settings.motion())
         .child(below)
         .child(sidebar::sidebar(app, &look, lights, &mut layer))
-        .child(card);
+        .child(col().key("right").grow(1.0).min_w(0.0).h_full().child(card).child(hints::bar(app, &look)));
     #[cfg(debug_assertions)]
     layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]

@@ -2818,7 +2818,8 @@ fn a_low_window_keeps_room_for_the_lists_below_the_question() {
 
 #[test]
 fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
-    let mut window = Window::new(|app| *app = scene("fonts"));
+    // The whole page fits, also where the bar above it is higher.
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("fonts"));
     window.settle();
     // The list of installed fonts is open, each written in itself.
     assert!(window.rt.state.typefaces.interface.is_open());

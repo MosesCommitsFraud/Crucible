@@ -400,7 +400,7 @@ fn body(app: &App, palette: &Palette, look: &Look) -> El {
                     theme.muted
                 }))
                 .on_press(move |app: &mut App| app.limit_palette(it));
-            if shown { pill.fill(theme.pointed) } else { pill.hover_fill(theme.pointed) }
+            if shown { crucible_kit::raised(look, pill) } else { pill.hover_fill(theme.pointed) }
         }));
 
     let entries = entries(app, palette);

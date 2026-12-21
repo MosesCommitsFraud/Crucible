@@ -15,8 +15,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
     FailureKind, Files, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging,
-    NameKind, Named, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository, Section,
-    Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict,
+    NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason, ReleaseDraft, Reply, Repository,
+    Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict,
     WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
@@ -153,6 +153,10 @@ enum Message {
     Root {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
+    },
+    /// The folders of all projects.
+    Roots {
+        reply: oneshot::Sender<Result<Vec<(ProjectId, PathBuf)>, Failure>>,
     },
     Action {
         place: TerminalPlace,
@@ -491,6 +495,19 @@ impl Engine {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let found = crucible_git::sync(&root).await.map_err(refused)?;
         Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    /// `gh` asks the forge of the user's account, wherever it runs, so it runs in the home folder.
+    pub async fn inbox(&self, all: bool, participating: bool) -> Answered {
+        let roots = self.ask(|reply| Message::Roots { reply }).await?;
+        let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+        Ok(Reply::Inbox { notices: crate::inbox::list(&home, all, participating, &roots).await? })
+    }
+
+    pub async fn act_on_notice(&self, id: String, act: NoticeAct) -> Answered {
+        let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+        crate::inbox::change(&home, &id, act).await?;
+        Ok(Reply::Done)
     }
 
     pub async fn issues(&self, project: ProjectId, closed: bool, search: String) -> Answered {
@@ -1143,6 +1160,10 @@ impl Worker {
                 let project = project.and_then(|it| self.state.projects.get(&it));
                 let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
                 let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
+            }
+            Message::Roots { reply } => {
+                let all = self.state.projects.values().map(|it| (it.id, PathBuf::from(&it.root)));
+                let _ = reply.send(Ok(all.collect()));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));

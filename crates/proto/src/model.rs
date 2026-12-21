@@ -1339,6 +1339,74 @@ pub struct Tracking {
     pub behind: usize,
 }
 
+/// A notification of the forge for the user, about something in any repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    /// The forge's own, to act on it.
+    pub id: String,
+    #[serde(default)]
+    pub unread: bool,
+    #[serde(default)]
+    pub why: NoticeWhy,
+    #[serde(default)]
+    pub kind: NoticeKind,
+    pub title: String,
+    /// Such as `owner/name`.
+    #[serde(default)]
+    pub repository: String,
+    /// The project here that is a copy of that repository, if there is one.
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// Of the issue or pull request it is about.
+    #[serde(default)]
+    pub number: Option<u64>,
+    #[serde(default)]
+    pub updated: Option<Time>,
+    /// Where it can be seen on the web.
+    #[serde(default)]
+    pub url: String,
+}
+
+/// Why the user hears of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeWhy {
+    ReviewRequested,
+    Mention,
+    Assigned,
+    Author,
+    Comment,
+    StateChange,
+    Checks,
+    #[default]
+    #[serde(other)]
+    Watching,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    Issue,
+    PullRequest,
+    Release,
+    Discussion,
+    Commit,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Something to do with a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeAct {
+    Read,
+    /// Gone from the inbox until something new happens there.
+    Done,
+    /// No more about it.
+    Unsubscribe,
+}
+
 /// An issue of a project, as its forge lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Issue {

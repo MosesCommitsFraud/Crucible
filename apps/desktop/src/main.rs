@@ -65,6 +65,7 @@ mod start;
 mod storage;
 mod sync;
 mod tabs;
+mod templates;
 mod terminals;
 #[cfg(test)]
 mod tests;

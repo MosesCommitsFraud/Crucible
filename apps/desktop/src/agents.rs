@@ -652,14 +652,19 @@ impl App {
         }
     }
 
-    /// Lets the thread work as a team with a template, or alone. Shown at once.
-    pub fn lead(&mut self, thread: ThreadId, team: Option<crucible_proto::Team>) {
+    /// Lets the thread work as a team with a template, or alone. A template of the user's own, named, leads
+    /// as its base does. Shown at once.
+    pub fn lead(&mut self, thread: ThreadId, team: Option<crucible_proto::Team>, template: Option<String>) {
         match team {
             Some(team) => self.teams.insert(thread, team),
             None => self.teams.remove(&thread),
         };
+        match &template {
+            Some(name) => self.templated.insert(thread, name.clone()),
+            None => self.templated.remove(&thread),
+        };
         if let Some(link) = &self.link {
-            link.team(thread, team);
+            link.team(thread, team, template);
         }
     }
 

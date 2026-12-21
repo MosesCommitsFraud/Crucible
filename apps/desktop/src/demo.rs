@@ -811,6 +811,29 @@ pub const SCENES: &[Scene] = &[
         ];
         app.hear(News::Mcp(Ok(servers)));
     }),
+    ("team-templates", |app| {
+        overview(app);
+        app.page = Some(Page::Teams);
+        use crucible_proto::ModelClass::{Cheap, Local, Medium, Strong};
+        let template = |name: &str, project, base, workers, advisor_elsewhere| crucible_proto::TeamTemplate {
+            name: name.into(),
+            project,
+            base,
+            workers,
+            advisor_elsewhere,
+        };
+        let templates = vec![
+            template("Nachts lokal", None, crucible_proto::Team::Frugal, [Local, Local, Local, Cheap], false),
+            template(
+                "Sorgfältig",
+                app.project(),
+                crucible_proto::Team::Thorough,
+                [Cheap, Medium, Medium, Strong],
+                true,
+            ),
+        ];
+        app.hear(News::Templates(Ok(templates)));
+    }),
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);

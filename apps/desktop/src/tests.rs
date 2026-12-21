@@ -770,6 +770,35 @@ fn an_account_limits_how_many_of_its_subagents_work_at_once() {
 }
 
 #[test]
+fn a_team_template_is_saved_and_removed() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1600.0), |app| *app = scene("team-templates"));
+    window.settle();
+    assert!(window.shows(texts.team_templates) && window.shows("Nachts lokal"));
+    let names = |window: &Window| {
+        window.rt.state.templates.list.as_ref().unwrap().iter().map(|it| it.name.clone()).collect::<Vec<_>>()
+    };
+    window.rt.update(|app, _| app.templates.name = rune::TextEdit::new(" Schnell "));
+    window.settle();
+    window.click("/add/rows/base/choice/segment0");
+    window.click("/add/rows/hard/choice/segment0");
+    window.click("/add/rows/advisor/choice/segment1");
+    window.settle();
+    window.click("/add/rows/go/save");
+    window.settle();
+    let saved = window.rt.state.templates.list.as_ref().unwrap().last().unwrap().clone();
+    assert_eq!((saved.name.as_str(), saved.base), ("Schnell", crucible_proto::Team::Frugal));
+    assert_eq!(saved.workers[3], crucible_proto::ModelClass::Strong);
+    assert!(saved.advisor_elsewhere && saved.project.is_none());
+    let first = window.rect("remove", |it| {
+        it.path.contains("/templates/rows/Nachts lokal-/") && it.path.ends_with("/remove")
+    });
+    window.press_at(first[0] + first[2] / 2.0, first[1] + first[3] / 2.0);
+    window.settle();
+    assert_eq!(names(&window), ["Sorgfältig", "Schnell"]);
+}
+
+#[test]
 fn an_mcp_server_is_set_up_and_removed() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("mcp"));
@@ -3782,6 +3811,27 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
     window.click("/alone");
     window.settle();
     assert_eq!(window.rt.state.teams.get(&open), None);
+    // A template of the user's own stands in the menu and leads as its base does.
+    let own = crucible_proto::TeamTemplate {
+        name: "Nachts".into(),
+        project: None,
+        base: crucible_proto::Team::Frugal,
+        workers: [crucible_proto::ModelClass::Local; 4],
+        advisor_elsewhere: false,
+    };
+    window.rt.update(|app, _| app.hear(crate::link::News::Templates(Ok(vec![own]))));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/own-Nachts");
+    window.settle();
+    assert_eq!(window.rt.state.teams.get(&open), Some(&crucible_proto::Team::Frugal));
+    assert_eq!(window.rt.state.templated.get(&open).map(String::as_str), Some("Nachts"));
+    assert!(window.shows("Nachts"));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/alone");
+    window.settle();
+    assert_eq!(window.rt.state.templated.get(&open), None);
     window.click("/tasks/lines/from");
     window.settle();
     assert_eq!(window.rt.state.open, Some(parent));

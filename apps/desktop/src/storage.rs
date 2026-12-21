@@ -221,7 +221,7 @@ impl App {
     }
 }
 
-pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let note = |said: String| text(said).font(font::UI).color(theme.muted).wrap();
     // What can be set does not depend on what is found.
@@ -263,7 +263,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     }
     let largest = shown.iter().map(|it| it.bytes).max().unwrap_or(1).max(1);
     if !shown.is_empty() {
-        let lines = shown.into_iter().map(|it| line(app, it, largest, look)).collect();
+        let lines = shown.into_iter().map(|it| line(app, it, largest, width >= WIDE_LINES, look)).collect();
         page.push(settings::group(look, "builds", None, lines));
     }
     page.extend(worktrees(app, look));
@@ -476,7 +476,10 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
     groups
 }
 
-fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
+/// From how wide a page on the lines of folders also have a bar of their size. Below, the names keep that room.
+const WIDE_LINES: f32 = 600.0;
+
+fn line(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) -> El {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let (name, state) = about(app, (folder.project, &folder.owner, &folder.threads), texts);
     let deleting = storage.deleting.contains(&folder.path);
@@ -542,7 +545,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, look: &Look) -> El {
             ),
         )
         .children(deleting.then(|| working(look, theme.muted)))
-        .child(bar)
+        .children(wide.then_some(bar))
         .child(
             row()
                 .key("size")

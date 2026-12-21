@@ -425,7 +425,7 @@ fn detail(app: &App, account: &Account, look: &Look, room: f32) -> Vec<El> {
             look,
             "models",
             Some(&offered(app, account, look)),
-            models(app, account, look, room < BESIDE),
+            models(app, account, look, (room < BESIDE).then_some(room)),
         ));
     }
     all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
@@ -713,8 +713,9 @@ fn offered(app: &App, account: &Account, look: &Look) -> String {
 /// How wide the choice of a class is beside a model's name.
 const CLASSES: f32 = 360.0;
 
-/// Narrow, the class goes under the model's name.
-fn models(app: &App, account: &Account, look: &Look, narrow: bool) -> Vec<El> {
+/// Narrow, with the width of the page, the class goes under the model's name, as chips where its choices do not fit
+/// in one row.
+fn models(app: &App, account: &Account, look: &Look, narrow: Option<f32>) -> Vec<El> {
     let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
     let list = account.models.iter().map(|model| {
         let (offered, of) = (!is_hidden(&model.id), (account.id.clone(), model.id.clone()));
@@ -744,6 +745,14 @@ fn models(app: &App, account: &Account, look: &Look, narrow: bool) -> Vec<El> {
                 texts.class_local,
             ];
             let of = (account.id.clone(), model.id.clone());
+            if let Some(room) = narrow {
+                return crate::settings::choice(look, "class", texts.model_class, &names, at, room - 64.0, {
+                    move |app: &mut App, at| {
+                        let class = at.checked_sub(1).and_then(|it| ModelClass::ALL.get(it).copied());
+                        app.classify(&of.0, &of.1, class);
+                    }
+                });
+            }
             SegmentedControl::new(&names, Some(at))
                 .key("class")
                 .label(texts.model_class)
@@ -756,9 +765,9 @@ fn models(app: &App, account: &Account, look: &Look, narrow: bool) -> Vec<El> {
                 })
                 .build(&look.theme.kit)
         });
-        let class = class.map(|it| if narrow { it } else { it.w(CLASSES) });
+        let class = class.map(|it| if narrow.is_some() { it } else { it.w(CLASSES) });
         let key = format!("model-{}-{}", account.id, model.id);
-        if narrow {
+        if narrow.is_some() {
             let class = class.map(|it| row().key("classes").w_full().px(14.0).pb(10.0).child(it));
             col()
                 .key(key)

@@ -108,18 +108,45 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
 /// request, the branch and the mode. The words go before the signs do.
 fn around(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let machine = (width >= size::CHAT_TIGHT).then(|| {
-        match app.elsewhere() {
-            Some(other) => quiet(&icons::SERVER, &other.address, look),
-            None => quiet(&icons::DEVICE_DESKTOP, texts.this_machine, look),
+    let machine_said = match app.elsewhere() {
+        Some(other) => other.address.to_string(),
+        None => texts.this_machine.to_owned(),
+    };
+    // What does not fit with its words keeps only its sign, the computer first, then the folder, then the branch.
+    let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL_MEDIUM, None).0.ceil();
+    let thread = app.thread();
+    let folder_said = thread.map(|it| folder_word(it, texts));
+    let branch_said = thread.and_then(|it| branch_name(app, it));
+    // A new thread's place: the project's name, and its worktree and branch, which may lose their words.
+    let place = if thread.is_none() { project::place_words(app, look) } else { 0.0 };
+    let project_room = if thread.is_none() { 120.0 } else { 0.0 };
+    let mode_word = mode(app.setup().mode, texts).0;
+    let mode_room = if width >= size::CHAT_TIGHTER { words(mode_word) } else { ICON_ONLY } + 16.0;
+    let pull_room = if app.open.is_some() && app.shown_pull().is_some() { 70.0 } else { 0.0 };
+    let mut need =
+        [Some(machine_said.as_str()), folder_said, branch_said.as_deref()].map(|it| it.map_or(0.0, words));
+    // A little to spare, since the words are measured before the line is laid out.
+    let room = width - 8.0 - 8.0 - 4.0 * 2.0 - 16.0 - mode_room - pull_room - project_room;
+    let mut short = [false; 3];
+    for at in 0..3 {
+        if need.iter().sum::<f32>() + place <= room {
+            break;
         }
-        .key("machine")
-        .help(texts.environments)
-        .on_press(|app: &mut App| app.page = Some(Page::Environments))
-    });
-    let (folder, branch) = match app.thread() {
-        Some(thread) => (Some(folder(app, thread, look)), branch(app, thread, look)),
-        None => project::place(app, look, layer),
+        short[at] = true;
+        need[at] = need[at].min(ICON_ONLY);
+    }
+    let tight = need.iter().sum::<f32>() + place > room;
+    let machine = match app.elsewhere() {
+        Some(_) => quiet(&icons::SERVER, &machine_said, short[0], look),
+        None => quiet(&icons::DEVICE_DESKTOP, &machine_said, short[0], look),
+    }
+    .key("machine")
+    .help(format!("{machine_said}\n{}", texts.environments))
+    .on_press(|app: &mut App| app.page = Some(Page::Environments));
+    let machine = Some(machine);
+    let (folder, branch) = match thread {
+        Some(thread) => (Some(folder(app, thread, short[1], look)), branch(app, thread, short[2], look)),
+        None => project::place(app, look, tight, layer),
     };
     let side = |key: &str| row().key(key.to_owned()).min_w(0.0).gap(2.0).center_y();
     let right = side("how")
@@ -140,8 +167,13 @@ fn around(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .child(right)
 }
 
-/// A button in that line.
-fn quiet(glyph: &'static Icon, said: &str, look: &Look) -> El {
+/// What a button in that line takes besides its words: room on both sides, its sign and the gap.
+const CHIP: f32 = 8.0 + 14.0 + 6.0 + 8.0;
+/// A button in that line with only its sign.
+const ICON_ONLY: f32 = 8.0 + 14.0 + 8.0;
+
+/// A button in that line. `short` leaves out its words, which it then says on hover.
+fn quiet(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
     let theme = &look.theme;
     row()
         .h(size::AROUND)
@@ -157,31 +189,39 @@ fn quiet(glyph: &'static Icon, said: &str, look: &Look) -> El {
         .label(said.to_owned())
         .focusable(true)
         .child(icon(glyph, 14.0).key("sign").color(theme.muted).a11y_hidden())
-        .child(
-            text(said.to_owned()).key("said").font(font::SMALL_MEDIUM).color(theme.muted).truncate().shrink(),
-        )
+        .children((!short).then(|| {
+            text(said.to_owned()).key("said").font(font::SMALL_MEDIUM).color(theme.muted).truncate().shrink()
+        }))
+}
+
+fn folder_word(thread: &Thread, texts: &crucible_kit::Texts) -> &'static str {
+    if thread.branch.is_some() { texts.own_worktree } else { texts.project_folder }
+}
+
+fn branch_name(app: &App, thread: &Thread) -> Option<String> {
+    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
+    thread.branch.clone().or_else(shared)
 }
 
 /// Between its two places a thread moves with a click, once its agent rests.
-fn folder(app: &App, thread: &Thread, look: &Look) -> El {
+fn folder(app: &App, thread: &Thread, short: bool, look: &Look) -> El {
     let texts = look.texts;
-    let said = if thread.branch.is_some() { texts.own_worktree } else { texts.project_folder };
+    let said = folder_word(thread, texts);
     let id = thread.id;
-    let folder = quiet(&icons::FOLDER, said, look).key("folder");
+    let folder = quiet(&icons::FOLDER, said, short, look).key("folder");
     if app.can_move_thread(id) {
         folder
-            .help(format!("{}\n{}", thread.workdir, texts.move_thread))
+            .help(format!("{said}: {}\n{}", thread.workdir, texts.move_thread))
             .on_press(move |app: &mut App| app.ask_to_move(id))
     } else {
-        folder.help(thread.workdir.clone()).disabled(true).cursor(Cursor::Default)
+        folder.help(format!("{said}: {}", thread.workdir)).disabled(true).cursor(Cursor::Default)
     }
 }
 
-fn branch(app: &App, thread: &Thread, look: &Look) -> Option<El> {
-    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
-    let name = thread.branch.clone().or_else(shared)?;
+fn branch(app: &App, thread: &Thread, short: bool, look: &Look) -> Option<El> {
+    let name = branch_name(app, thread)?;
     let help = format!("{name}\n{}", look.texts.copy_branch);
-    let branch = quiet(&icons::GIT_BRANCH, &name, look).key("branch").help(help);
+    let branch = quiet(&icons::GIT_BRANCH, &name, short, look).key("branch").help(help);
     Some(branch.on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone())))
 }
 

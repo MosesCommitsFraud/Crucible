@@ -514,7 +514,7 @@ pub fn page(app: &App, page: Page, look: &Look, room: f32, layer: &mut Vec<El>) 
         Page::Projects => preparing::page(app, look),
         Page::Notices => notices::page(app, look),
         Page::Shortcuts => shortcuts::page(app, look),
-        Page::Storage => storage::page(app, look, layer),
+        Page::Storage => storage::page(app, look, room.min(WIDTH) - 48.0, layer),
         Page::About => about::page(app, look),
     };
     // The program says its name itself.
@@ -775,17 +775,57 @@ pub fn led(picture: El, line: El) -> El {
 }
 
 /// A name with something about it below, and room for a control at the end.
+/// The room the words of a line keep at most beside what is on it: short ones keep all of theirs, longer ones go on
+/// in new lines.
+const MIN_WORDS: f32 = 160.0;
+
 pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     let theme = &look.theme;
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(font::SMALL).color(theme.muted).wrap().wrap_anywhere()
     });
-    row().w_full().min_h(48.0).px(14.0).py(10.0).gap(12.0).center_y().child(
+    // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.
+    let words = rune::text::measure(name, &[], font::UI, None).0.ceil();
+    row().w_full().min_h(48.0).px(14.0).py(10.0).gap(12.0).center_y().flex_wrap().child(
         col()
             .key("about")
             .grow(1.0)
-            .min_w(0.0)
+            .min_w(words.min(MIN_WORDS))
             .child(text(name.to_owned()).key("name").font(font::UI).color(theme.text).wrap())
             .children(detail),
     )
+}
+
+/// A choice between a few things: in one row where they fit in `room`, else as chips that wrap onto more rows, so
+/// that no name is cut off.
+pub fn choice(
+    look: &Look,
+    key: &str,
+    label: &str,
+    names: &[&str],
+    at: usize,
+    room: f32,
+    pick: impl Fn(&mut App, usize) + Clone + 'static,
+) -> El {
+    let theme = &look.theme;
+    let need: f32 = names
+        .iter()
+        .map(|it| rune::text::measure(it, &[], font::UI_MEDIUM, None).0.ceil() + 26.0)
+        .sum::<f32>()
+        + 4.0;
+    if need <= room {
+        return rune_kit::SegmentedControl::new(names, Some(at))
+            .key(key.to_owned())
+            .label(label)
+            .fit()
+            .look(theme.segmented())
+            .on_pick(move |app: &mut App, at, _| pick(app, at))
+            .build(&theme.kit);
+    }
+    let options: Vec<(&str, Option<usize>)> = names.iter().map(|it| (*it, None)).collect();
+    crucible_kit::chips(look, label, &options, at, move |at| {
+        let pick = pick.clone();
+        move |app: &mut App| pick(app, at)
+    })
+    .key(key.to_owned())
 }

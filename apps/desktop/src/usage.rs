@@ -815,16 +815,14 @@ const BESIDE: f32 = 520.0;
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 fn causes(app: &App, turns: &[Used], total: &Sum, look: &Look, room: f32) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
+    let texts = look.texts;
     let (measure, cause) = (app.measure(), app.spending.cause);
     let names = [texts.agent, texts.model, texts.effort, texts.project, texts.thread];
-    let choice = SegmentedControl::new(&names, Some(cause as usize))
-        .key("cause")
-        .label(texts.usage_by)
-        .fit()
-        .look(theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.spending.cause = Cause::ALL[at])
-        .build(&theme.kit);
+    let space = if room < BESIDE { room - 28.0 } else { room / 2.0 };
+    let choice =
+        crate::settings::choice(look, "cause", texts.usage_by, &names, cause as usize, space, |app, at| {
+            app.spending.cause = Cause::ALL[at];
+        });
     // A turn from before its model and effort were kept counts towards what its thread has now.
     let old = turns.iter().any(|it| matches!(it.place, Place::Here(it) if it.using.is_none()));
     let detail = match cause {

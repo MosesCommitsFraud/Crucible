@@ -239,9 +239,9 @@ impl Relief {
     fn new(dark: bool) -> Self {
         if dark {
             Self {
-                top: Color::WHITE.alpha(0.15),
+                top: Color::WHITE.alpha(0.10),
                 bottom: Color::WHITE.alpha(0.09),
-                rim_top: Color::WHITE.alpha(0.20),
+                rim_top: Color::WHITE.alpha(0.08),
                 rim_bottom: Color::WHITE.alpha(0.06),
                 shade: Color::BLACK.alpha(0.35),
                 glint: Color::WHITE.alpha(0.34),
@@ -392,14 +392,32 @@ impl Theme {
         // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
         // holds that to less than text needs. They are read like any other text.
         kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), floor);
-        // A switch is lit like a button: its track has a sheen and its knob a rim and depth.
+        // A switch is flat like a button: a plain track and a round knob with room around it, without sheen,
+        // depth or shadow.
         kit.metrics.switch_look = Some(rune_kit::SwitchLook {
-            sheen: true,
-            knob_depth: true,
+            sheen: false,
+            knob_depth: false,
             track_border: 0.0,
             track_border_off: Color::TRANSPARENT,
             track_border_on: Color::TRANSPARENT,
         });
+        let round = |width: f32, height: f32, inset: f32| rune_kit::SwitchMetrics {
+            track_width: width,
+            track_height: height,
+            knob_width: height - 2.0 * inset,
+            knob_height: height - 2.0 * inset,
+            inset,
+        };
+        kit.metrics.switch = Some(rune_kit::BySize {
+            mini: round(30.0, 18.0, 2.0),
+            small: round(34.0, 20.0, 2.0),
+            regular: round(40.0, 24.0, 3.0),
+            large: round(46.0, 28.0, 3.0),
+            extra_large: round(58.0, 36.0, 4.0),
+        });
+        kit.elevation.switch_on = Vec::new();
+        kit.elevation.switch_off = Vec::new();
+        kit.elevation.elements = Vec::new();
         // A switch's knob has to stand out from its track, on as well as off.
         kit.c.knob = if dark { p.text.color() } else { p.card.color() };
         kit.c.knob_on = p.on_primary.color();
@@ -493,7 +511,7 @@ impl Theme {
         SegmentedLook {
             track_fill: self.raised,
             indicator_fill: self.pointed,
-            indicator_border_color: self.relief.rim_top,
+            indicator_border_color: Color::TRANSPARENT,
             ..usual
         }
     }

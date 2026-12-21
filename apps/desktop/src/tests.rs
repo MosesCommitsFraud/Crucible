@@ -5266,6 +5266,31 @@ fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
 }
 
 #[test]
+fn the_limits_stay_in_sight_when_the_list_is_folded_away() {
+    let texts = texts();
+    let mut window = Window::new(|app| {
+        *app = scene("limits");
+        app.sidebar = false;
+    });
+    window.settle();
+    let rail = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/limits-rail"))
+    };
+    assert!(rail(&window), "the rail has them");
+    window.click("/limits-rail");
+    window.settle();
+    assert!(window.rt.state.spending.limits_open);
+    assert!(window.shows(&format!("{}, Opus", texts.limit_week)), "every window, as at the foot of the list");
+    // With the list spread, they stand at its foot alone.
+    window.rt.update(|app, _| {
+        app.sidebar = true;
+        app.spending.limits_open = false;
+    });
+    window.settle();
+    assert!(!rail(&window));
+}
+
+#[test]
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).

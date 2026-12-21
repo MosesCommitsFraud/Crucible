@@ -916,6 +916,14 @@ pub const SCENES: &[Scene] = &[
         codex_limits(app);
         app.buttons = Some(BUTTONS);
     }),
+    ("limits-folded", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        codex_limits(app);
+        app.sidebar = false;
+        app.spending.limits_open = true;
+        app.buttons = Some(BUTTONS);
+    }),
     ("limits-open", |app| {
         conversation(app, TurnState::Finished);
         spent(app);

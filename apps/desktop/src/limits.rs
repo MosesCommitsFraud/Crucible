@@ -167,19 +167,75 @@ pub fn footer(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .children(more)
         .child(spacer())
         .on_press(|app: &mut App| app.spending.limits_open = !app.spending.limits_open);
+    Some(popover(app, &reported, trigger, Placement::TopStart, look, layer))
+}
+
+/// The same in the narrow rail, while the list beside it is folded away: a short bar for each subscription.
+pub fn rail(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let reported = app.reported();
+    if reported.is_empty() {
+        return None;
+    }
+    let (theme, texts) = (&look.theme, look.texts);
+    let now = (app.clock)();
+    let left = app.settings.limits_left;
+    let mut said = Vec::new();
+    let bars = reported.iter().take(MARKS).map(|it| {
+        let tightest = tightest(it.limits, now);
+        let (share, color) = match tightest {
+            Some(limit) => {
+                said.push(format!("{} {}", it.name, usage::percent(used(limit), left)));
+                (usage::fill(used(limit), left), usage::color(limit, now, look))
+            }
+            None => {
+                said.push(format!("{} –", it.name));
+                (0.0, theme.frame_muted)
+            }
+        };
+        el().key(format!("bar-{}", it.account)).w(24.0).child(meter(look, share, color))
+    });
+    let open = app.spending.limits_open;
+    let trigger = col()
+        .key("limits-rail")
+        .w(size::RAIL_BUTTON)
+        .py(8.0)
+        .gap(5.0)
+        .items_center()
+        .radius(size::RAIL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .help(texts.limits_of_subscriptions)
+        .children(bars.collect::<Vec<_>>())
+        .on_press(|app: &mut App| app.spending.limits_open = !app.spending.limits_open);
+    let trigger = trigger.label(format!("{}: {}", texts.limits_of_subscriptions, said.join(", ")));
+    let trigger =
+        if open { trigger.fill(theme.frame_selected) } else { trigger.hover_fill(theme.frame_hover) };
+    Some(popover(app, &reported, trigger, Placement::RightEnd, look, layer))
+}
+
+/// Every window of every subscription, opened from either place.
+fn popover(
+    app: &App,
+    reported: &[Reported],
+    trigger: El,
+    placement: Placement,
+    look: &Look,
+    layer: &mut Vec<El>,
+) -> El {
     let mut popover = Popover::new("limits")
         .trigger(trigger)
-        .label(texts.limits_of_subscriptions)
+        .label(look.texts.limits_of_subscriptions)
         .open(app.spending.limits_open)
         .on_close(|app: &mut App| app.spending.limits_open = false)
         .close_on_escape(true)
-        .placement(Placement::TopStart)
+        .placement(placement)
         .boundary(crate::view::BELOW_BAR)
         .width(WIDTH);
     if app.spending.limits_open {
-        popover = popover.child(content(app, &reported, now, look));
+        popover = popover.child(content(app, reported, (app.clock)(), look));
     }
-    Some(popover.build(&theme.kit, layer))
+    popover.build(&look.theme.kit, layer)
 }
 
 fn content(app: &App, reported: &[Reported], now: Time, look: &Look) -> El {

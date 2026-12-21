@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use crucible_proto::{Mode, Skill, Tool, ToolState};
+use crucible_proto::{Extras, Mode, Skill, Tool, ToolState};
 
 use super::*;
 use crucible_proto::ServerState;
@@ -13,6 +13,7 @@ fn spec() -> SessionSpec {
         native: None,
         model: None,
         effort: None,
+        extras: Default::default(),
         mode: Mode::Supervised,
         off: Vec::new(),
         crucible: None,
@@ -74,15 +75,17 @@ fn tool(event: &ProviderEvent) -> &Tool {
 
 #[test]
 fn a_message_waits_for_the_thread() {
-    let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), ..spec() });
-    assert_eq!(codex.start().len(), 7);
+    let extras: Extras = [(Extra::Speed, "priority".to_owned())].into();
+    let mut codex = Translator::new(SessionSpec { effort: Some("high".into()), extras, ..spec() });
+    let start = codex.start();
+    assert_eq!((start.len(), asked(&start[6]).1["serviceTier"].as_str()), (7, Some("priority")));
     assert!(codex.send("hello".into()).is_empty());
     let step = thread(&mut codex);
     assert_eq!(step.events, [ProviderEvent::Session { native: "t".into() }]);
     let (method, params) = asked(&step.replies[0]);
     assert_eq!(method, "turn/start");
     assert_eq!(params["input"][0]["text"], "hello");
-    assert_eq!(params["effort"], "high");
+    assert_eq!((&params["effort"], &params["serviceTier"]), (&json!("high"), &json!("priority")));
 }
 
 #[test]

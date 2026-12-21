@@ -20,6 +20,7 @@ pub fn spec(mode: Mode) -> SessionSpec {
         native: None,
         model: None,
         effort: None,
+        extras: Default::default(),
         mode,
         off: Vec::new(),
         crucible: None,

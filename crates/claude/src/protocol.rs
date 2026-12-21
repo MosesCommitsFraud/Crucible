@@ -40,6 +40,12 @@ pub fn context(id: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": request }))
 }
 
+/// Asks how much of the limits is used. Sends nothing to the model either.
+pub fn usage(id: &str) -> String {
+    let request = json!({ "subtype": "get_usage", "skip_behaviors": true });
+    line(&json!({ "type": "control_request", "request_id": id, "request": request }))
+}
+
 pub fn stop_task(id: &str, task: &str) -> String {
     let request = json!({ "subtype": "stop_task", "task_id": task });
     line(&json!({ "type": "control_request", "request_id": id, "request": request }))

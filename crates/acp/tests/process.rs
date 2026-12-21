@@ -19,6 +19,7 @@ fn spec() -> SessionSpec {
         native: None,
         model: None,
         effort: None,
+        extras: Default::default(),
         mode: Mode::Supervised,
         off: Vec::new(),
         crucible: None,

@@ -444,6 +444,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::StopBackground { thread, .. }
         | C::Rename { thread, .. }
         | C::Configure { thread, .. }
+        | C::SetExtras { thread, .. }
         | C::Pin { thread, .. }
         | C::Watch { thread, .. }
         | C::Told { thread, .. }

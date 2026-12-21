@@ -217,6 +217,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         account: "scripted".into(),
         model: None,
         effort: None,
+        extras: Default::default(),
         mode: Mode::default(),
         workdir: tree.to_string_lossy().into_owned(),
         branch: Some("work".into()),

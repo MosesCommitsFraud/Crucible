@@ -148,6 +148,19 @@ fn a_turn_keeps_what_its_thread_was_set_to_when_it_began() {
 }
 
 #[test]
+fn what_a_model_is_told_besides_stays_when_the_rest_changes() {
+    let mut world = World::new();
+    let thread = world.thread;
+    let extras: Extras = [(Extra::Speed, "fast".to_owned())].into();
+    world.run(Command::SetExtras { thread, extras: extras.clone() });
+    // A client that knows nothing of it only sends this.
+    world.run(Command::Configure { thread, model: None, effort: None, mode: Mode::Full });
+    assert_eq!(world.state.threads[&thread].extras, extras);
+    world.run(Command::SetExtras { thread, extras: Extras::new() });
+    assert!(world.state.threads[&thread].extras.is_empty());
+}
+
+#[test]
 fn messages_queue_while_a_turn_runs_and_start_when_it_finished() {
     let mut world = World::new();
     world.send("one");

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, Answer, Mode, Point, Time};
+use crucible_proto::{Account, Answer, Extras, Mode, Point, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -31,6 +31,7 @@ pub struct SessionSpec {
     pub from: Option<Point>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub extras: Extras,
     pub mode: Mode,
     /// MCP servers that the user switched off for this account. The agent does not get their tools. Skills
     /// that are off come as [`SKILL`] and their name.

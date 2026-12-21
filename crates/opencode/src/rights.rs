@@ -109,6 +109,7 @@ mod tests {
             from: None,
             model: None,
             effort: None,
+            extras: Default::default(),
             mode,
             off: off.iter().map(|it| it.to_string()).collect(),
             crucible: None,

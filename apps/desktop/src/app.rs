@@ -13,8 +13,8 @@ use crucible_diff::{Comment, Review, Source};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, Item,
-    ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
+    Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
     Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
     ToolState, TurnId, WorktreeSetup,
 };
@@ -99,6 +99,7 @@ struct Looking {
 pub struct Setup {
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub extras: Extras,
     pub mode: Mode,
 }
 
@@ -1470,7 +1471,12 @@ impl App {
     pub fn setup(&self) -> Setup {
         self.thread().map_or_else(
             || self.setup.clone(),
-            |it| Setup { model: it.model.clone(), effort: it.effort.clone(), mode: it.mode },
+            |it| Setup {
+                model: it.model.clone(),
+                effort: it.effort.clone(),
+                extras: it.extras.clone(),
+                mode: it.mode,
+            },
         )
     }
 
@@ -1612,6 +1618,9 @@ impl App {
             base: self.base().filter(|_| self.apart && self.origin.is_none()).cloned(),
             origin: self.origin,
         });
+        if !setup.extras.is_empty() {
+            self.run(Command::SetExtras { thread: id, extras: setup.extras.clone() });
+        }
         Some(id)
     }
 
@@ -1637,7 +1646,10 @@ impl App {
     pub fn configure(&mut self, setup: Setup) {
         match self.open {
             Some(thread) => {
-                let Setup { model, effort, mode } = setup;
+                let Setup { model, effort, extras, mode } = setup;
+                if self.setup().extras != extras {
+                    self.run(Command::SetExtras { thread, extras });
+                }
                 self.run(Command::Configure { thread, model, effort, mode });
             }
             None => self.setup = setup,

@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Login, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_claude::Claude;
-use crucible_proto::{Answer, ItemKind, Mode};
+use crucible_proto::{Answer, Extra, ItemKind, Mode};
 use tokio::sync::mpsc::{Receiver, channel};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -24,6 +24,7 @@ fn spec() -> SessionSpec {
         native: None,
         model: None,
         effort: None,
+        extras: Default::default(),
         mode: Mode::Supervised,
         off: Vec::new(),
         crucible: None,
@@ -95,6 +96,22 @@ async fn several_turns_share_one_process() {
     assert_eq!(run.exit().await, None);
 }
 
+#[test]
+fn models_and_limits_are_known_before_the_first_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let login = Login { id: "own".into(), name: "Own".into(), folder: folder.path().into() };
+    let claude = fake().another(login).unwrap();
+    claude.check();
+    let account = claude.account();
+    assert_eq!((account.models[0].id.as_str(), account.models[0].offers[0].extra), ("best", Extra::Speed));
+    assert_eq!((account.limits[0].used, account.limits_at.is_some()), (Some(0.25), true));
+
+    // Without a login it is not asked.
+    let claude = fake();
+    claude.check();
+    assert!(claude.account().problem.is_some() && claude.account().limits.is_empty());
+}
+
 #[tokio::test]
 async fn a_crash_is_explained_by_the_error_output() {
     let mut run = open(&fake(), &spec());
@@ -138,6 +155,21 @@ async fn what_is_wrong_with_the_installation_is_said() {
     let nowhere = SessionSpec { workdir: std::env::temp_dir().join("crucible-not-there"), ..spec() };
     let error = claude.open(&nowhere, channel(1).0).err().unwrap();
     assert!(error.to_string().contains("does not exist"), "{error}");
+}
+
+/// Asks the installed program without sending anything: `cargo test -p crucible-claude -- --ignored tells --nocapture`.
+#[test]
+#[ignore = "needs an installed and signed in Claude Code"]
+fn the_installed_claude_code_tells_its_models_and_limits() {
+    let claude = Claude::detect(crucible_claude::find());
+    claude.check();
+    let account = claude.account();
+    for model in &account.models {
+        println!("{} {:?} {} {:?}", model.id, model.efforts, model.steady, model.offers);
+    }
+    let windows: Vec<_> = account.limits.iter().map(|it| (&it.window, it.resets.is_some())).collect();
+    println!("{windows:?}");
+    assert!(account.models.len() > 1 && account.problem.is_none());
 }
 
 /// Uses the installed program and a little of the plan: `cargo test -p crucible-claude -- --ignored`.

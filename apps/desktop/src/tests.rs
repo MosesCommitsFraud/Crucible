@@ -2400,6 +2400,55 @@ fn a_model_can_have_efforts_of_its_own() {
 }
 
 #[test]
+fn a_model_can_be_told_more_than_an_effort() {
+    let mut window = Window::new(|app| {
+        *app = scene("new");
+        let pick = |id: &str, name: &str| Pick { id: id.into(), name: name.into(), detail: String::new() };
+        let speed =
+            Offer { extra: Extra::Speed, choices: vec![pick("priority", "Fast"), pick("warp", "Warp")] };
+        let thinking = Offer { extra: Extra::Thinking, choices: vec![pick("off", "Off")] };
+        app.accounts[0].models[0].offers = vec![speed, thinking];
+        app.accounts[0].models[1].steady = true;
+    });
+    let has = |window: &Window, path: &str| window.rt.elements().iter().any(|it| it.path.ends_with(path));
+    window.click("/picker-trigger");
+    window.settle();
+    // From the models to the efforts, the speeds and the thinking.
+    window.press(Key::Right);
+    window.press(Key::Right);
+    window.press(Key::Down);
+    window.press(Key::Down);
+    assert!(window.shows("Warp"));
+    window.press(Key::Right);
+    window.press(Key::Down);
+    let told = |window: &Window, extra| window.rt.state.setup().extras.get(&extra).cloned();
+    assert_eq!(told(&window, Extra::Speed).as_deref(), Some("warp"));
+    assert_eq!(told(&window, Extra::Thinking).as_deref(), Some("off"));
+    window.press(Key::Left);
+    window.press(Key::Up);
+    window.settle();
+    window.click("/thinking-list/thinking");
+    assert_eq!(
+        (told(&window, Extra::Speed).as_deref(), told(&window, Extra::Thinking)),
+        (Some("priority"), None)
+    );
+    window.press(Key::Enter);
+    window.settle();
+    assert!(has(&window, "/picker-trigger/#0/speed"));
+
+    // The next model takes neither, nor an effort.
+    window.click("/picker-trigger");
+    window.settle();
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.setup().extras.is_empty());
+    window.click("/picker-trigger");
+    window.settle();
+    assert!(!has(&window, "/effort-list") && !has(&window, "/speed-list"));
+}
+
+#[test]
 fn models_are_found_by_agent_star_and_number() {
     let mut window = Window::new(|app| {
         *app = scene("picker");
@@ -6294,6 +6343,9 @@ fn what_an_account_said_last_about_its_limits_counts() {
     let turns = &mut app.spending.known.as_mut().unwrap().1;
     turns.push(SpentTurn { thread, at, limits: vec![limit], ..turns[0].clone() });
     assert_eq!(codex(&app), Some(Some(0.5)));
+    // It did not name the week, which is still known from before.
+    let week = |app: &App| app.reported().iter().any(|it| it.account == "codex" && it.limits.len() == 2);
+    assert!(week(&app));
     // Without anything said, nothing is shown, and the line keeps what a day cost.
     app.spending.known = None;
     app.accounts.iter_mut().for_each(|it| it.limits.clear());
@@ -7302,6 +7354,7 @@ fn a_thread_is_handed_over_in_steps_and_given_back_when_the_other_side_refuses()
         story: "User: hi".into(),
         model: None,
         effort: None,
+        extras: Default::default(),
     };
     window.rt.update(|app, _| app.hear(News::Hand(Ok(crucible_proto::Reply::Parcel(Box::new(parcel))))));
     window.settle();

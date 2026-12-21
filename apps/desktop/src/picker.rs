@@ -1,7 +1,8 @@
-//! Which model works on the next message, and how hard it thinks: the agents, their models and the efforts beside each other.
+//! Which model works on the next message, how hard it thinks and what else it can be told: the agents, their models and
+//! the choices beside each other.
 
 use crucible_kit::{Look, Texts, keycaps, meter};
-use crucible_proto::{Account, Model};
+use crucible_proto::{Account, Extra, Model};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Placement, Popover, TextInput};
@@ -13,7 +14,7 @@ use crate::limits::used;
 use crate::shortcuts::caps;
 use crate::usage;
 
-/// Of the agents and their models, and of the efforts beside them.
+/// Of the agents and their models, and of the choices beside them.
 const WIDTH: f32 = 372.0;
 const EFFORTS: f32 = 188.0;
 /// It stays the same whatever is listed. More than that scrolls.
@@ -32,8 +33,8 @@ pub enum Place {
 pub struct Picker {
     search: TextEdit,
     place: Place,
-    /// The arrow keys are at the efforts and not at the models.
-    aside: bool,
+    /// The arrow keys are at this group of choices, and not at the models.
+    aside: Option<usize>,
     /// Those the user left out are listed too.
     all: bool,
     /// The line the arrow keys are on.
@@ -55,15 +56,15 @@ impl Picker {
 
 impl App {
     pub fn pick(&mut self, tx: &mut Tx) {
-        self.open_picker(false, tx);
+        self.open_picker(None, tx);
     }
 
     /// The same window, with the arrow keys at the efforts.
     pub fn pick_effort(&mut self, tx: &mut Tx) {
-        self.open_picker(true, tx);
+        self.open_picker(Some(0), tx);
     }
 
-    fn open_picker(&mut self, aside: bool, tx: &mut Tx) {
+    fn open_picker(&mut self, aside: Option<usize>, tx: &mut Tx) {
         let Some(place) = self.account().map(|it| Place::Account(it.id.clone())) else { return };
         let searched = String::new();
         self.picker = Some(Picker { search: TextEdit::new(""), place, aside, all: false, line: 0, searched });
@@ -84,7 +85,7 @@ impl App {
         if let Some(picker) = &mut self.picker {
             picker.place = place;
             picker.search = TextEdit::new("");
-            picker.aside = false;
+            picker.aside = None;
         }
         self.point_at_chosen();
         tx.focus_when_shown(SEARCH, false);
@@ -112,14 +113,26 @@ impl App {
         }
     }
 
-    /// The effort above or below the one that is set.
-    fn step_effort(&mut self, down: bool) {
-        let efforts = efforts_of(self);
-        let at = efforts.iter().position(|it| *it == self.setup().effort).unwrap_or(0);
+    /// The choice above or below the one of this group.
+    fn step(&mut self, group: usize, down: bool) {
+        let Some(group) = groups_of(self).into_iter().nth(group) else { return };
+        let at = group.chosen(&self.setup());
         let next = if down { at + 1 } else { at.saturating_sub(1) };
-        if let Some(effort) = efforts.into_iter().nth(next) {
-            self.choose_effort(effort);
+        if let Some(id) = group.choices.into_iter().nth(next) {
+            self.choose_in(group.extra, id);
         }
+    }
+
+    fn choose_in(&mut self, extra: Option<Extra>, id: Option<String>) {
+        let Some(extra) = extra else { return self.choose_effort(id) };
+        let mut setup = self.setup();
+        match id {
+            Some(id) => _ = setup.extras.insert(extra, id),
+            None => _ = setup.extras.remove(&extra),
+        }
+        // Not every model takes it, so it goes with the one that was meant.
+        setup.model = setup.model.or(current(self).map(|it| it.id.clone()));
+        self.configure(setup);
     }
 
     fn point(&mut self, line: usize) {
@@ -229,15 +242,23 @@ impl App {
         match key.key {
             Key::Escape => self.picker = None,
             Key::Tab => self.next_place(key.mods.shift, tx),
-            Key::Right if empty && !aside && !efforts_of(self).is_empty() => self.go_aside(true),
-            Key::Left if aside => self.go_aside(false),
-            Key::Up | Key::Down if aside => self.step_effort(key.key == Key::Down),
+            Key::Right if aside.is_some() || empty => {
+                let next = aside.map_or(0, |it| it + 1);
+                if next < groups_of(self).len() {
+                    self.go_aside(Some(next), tx);
+                }
+            }
+            Key::Left if aside.is_some() => self.go_aside(aside.and_then(|it| it.checked_sub(1)), tx),
+            Key::Up | Key::Down if aside.is_some() => {
+                self.step(aside.unwrap_or(0), key.key == Key::Down);
+                self.go_aside(aside, tx);
+            }
             Key::Up | Key::Down => {
                 let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
                 self.point(line);
                 tx.scroll_into_view(line_key(line));
             }
-            Key::Enter if aside => self.picker = None,
+            Key::Enter if aside.is_some() => self.picker = None,
             Key::Enter if key.mods.shift => self.toggle_other(line),
             Key::Enter => {
                 self.take(line, tx);
@@ -248,7 +269,10 @@ impl App {
         true
     }
 
-    fn go_aside(&mut self, aside: bool) {
+    fn go_aside(&mut self, aside: Option<usize>, tx: &mut Tx) {
+        if let Some(group) = aside.and_then(|it| groups_of(self).into_iter().nth(it)) {
+            tx.scroll_into_view(group.line_key(group.now(&self.setup())));
+        }
         if let Some(picker) = &mut self.picker {
             picker.aside = aside;
         }
@@ -271,7 +295,9 @@ fn line_keys(number: usize) -> String {
 
 /// The same way to work with another model, as far as its agent can do that.
 fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
-    let efforts = account.models.iter().find(|it| it.id == model).map(|it| it.efforts_in(account));
+    let found = account.models.iter().find(|it| it.id == model);
+    let efforts = found.map(|it| it.efforts_in(account));
+    setup.extras = found.map(|it| it.takes(setup.extras)).unwrap_or_default();
     setup.model = Some(model.to_owned());
     setup.effort = setup.effort.filter(|it| efforts.is_some_and(|efforts| efforts.contains(it)));
     if !account.capabilities.modes.contains(&setup.mode) {
@@ -329,6 +355,58 @@ fn is_starred(app: &App, account: &Account, model: &Model) -> bool {
     app.starred.iter().any(|it| it.0 == account.id && it.1 == model.id)
 }
 
+/// Choices of which one is taken. `None` leaves it to the agent.
+struct Group {
+    /// Without one, how hard the model thinks.
+    extra: Option<Extra>,
+    choices: Vec<Option<String>>,
+}
+
+impl Group {
+    fn now<'a>(&self, setup: &'a Setup) -> Option<&'a String> {
+        self.extra.map_or(setup.effort.as_ref(), |it| setup.extras.get(&it))
+    }
+
+    fn chosen(&self, setup: &Setup) -> usize {
+        self.choices.iter().position(|it| it.as_ref() == self.now(setup)).unwrap_or(0)
+    }
+
+    fn line_key(&self, id: Option<&String>) -> String {
+        id.map_or_else(|| self.key().to_owned(), |id| format!("{}-{id}", self.key()))
+    }
+
+    fn key(&self) -> &'static str {
+        match self.extra {
+            None => "effort",
+            Some(Extra::Speed) => "speed",
+            Some(Extra::Thinking) => "thinking",
+            Some(Extra::Window) => "window",
+            Some(Extra::Unknown) => "unknown",
+        }
+    }
+
+    fn title(&self, texts: &Texts) -> &'static str {
+        match self.extra {
+            None | Some(Extra::Unknown) => texts.effort,
+            Some(Extra::Speed) => texts.extra_speed,
+            Some(Extra::Thinking) => texts.extra_thinking,
+            Some(Extra::Window) => texts.context,
+        }
+    }
+}
+
+/// What the chosen model can be told.
+fn groups_of(app: &App) -> Vec<Group> {
+    let efforts = Some(efforts_of(app)).filter(|it| !it.is_empty());
+    let efforts = efforts.map(|choices| Group { extra: None, choices });
+    let offers = current(app).into_iter().flat_map(|it| &it.offers);
+    let extras = offers.filter(|it| it.extra != Extra::Unknown).map(|it| Group {
+        extra: Some(it.extra),
+        choices: std::iter::once(None).chain(it.choices.iter().map(|it| Some(it.id.clone()))).collect(),
+    });
+    efforts.into_iter().chain(extras).collect()
+}
+
 /// `None` leaves it to the agent.
 pub fn efforts_of(app: &App) -> Vec<Option<String>> {
     let efforts = current(app).zip(app.account()).map(|(model, account)| model.efforts_in(account));
@@ -362,7 +440,25 @@ pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
         Some("high") => texts.effort_high.into(),
         Some("xhigh") => texts.effort_xhigh.into(),
         Some("max") => texts.effort_max.into(),
+        Some("ultra") => texts.effort_ultra.into(),
+        Some("persistent") => texts.effort_persistent.into(),
         Some(other) => other.into(),
+    }
+}
+
+/// What a choice is called. Those that are not known here have a name of the agent's.
+fn extra_name(app: &App, extra: Extra, id: Option<&str>, texts: &Texts) -> String {
+    match id {
+        None => texts.effort_default.into(),
+        Some("default") => texts.extra_normal.into(),
+        Some("fast" | "priority") => texts.extra_fast.into(),
+        Some("off") => texts.off.into(),
+        Some("1m") => texts.extra_large.into(),
+        Some(id) => {
+            let offers = current(app).into_iter().flat_map(|it| &it.offers).filter(|it| it.extra == extra);
+            let found = offers.flat_map(|it| &it.choices).find(|it| it.id == id);
+            found.map_or(id, |it| it.name.as_str()).to_owned()
+        }
     }
 }
 
@@ -398,7 +494,15 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
             strength(level, efforts.len().saturating_sub(1), look).key("effort-sign")
         }
     });
-    let label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();
+    let mut label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();
+    // The others show in the window. A faster one costs more, so it is always in sight.
+    let speed = app.setup().extras.get(&Extra::Speed).filter(|it| *it != "default").cloned();
+    if let Some(speed) = &speed {
+        let name = extra_name(app, Extra::Speed, Some(speed), texts);
+        label.push_str(&format!(", {}: {name}", texts.extra_speed));
+    }
+    let speed =
+        speed.map(|_| icon(&icons::BOLT, 12.0).key("speed").color(theme.t.muted_foreground).a11y_hidden());
     let provider = app.account().map(|it| it.provider.as_str()).unwrap_or_default();
     let trigger = control(look)
         .label(format!("{}: {}{label}", texts.model, model.name))
@@ -413,6 +517,7 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
                 .shrink(),
         )
         .children(said)
+        .children(speed)
         .children(others.map(|it| text(it).key("others").font(font::UI).color(theme.muted)))
         .on_press(
             |app: &mut App, tx: &mut Tx| if app.picker.is_some() { app.picker = None } else { app.pick(tx) },
@@ -424,7 +529,7 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         .placement(Placement::TopEnd)
         .boundary(crate::view::BELOW_BAR)
         .padding(0.0)
-        .width(WIDTH + if efforts.is_empty() { 0.0 } else { EFFORTS })
+        .width(WIDTH + if groups_of(app).is_empty() { 0.0 } else { EFFORTS })
         .on_key(App::picker_key)
         .on_close(|app: &mut App| app.picker = None);
     if let Some(picker) = &app.picker {
@@ -446,8 +551,8 @@ fn body(app: &App, picker: &Picker, look: &Look) -> El {
         .child(rail(app, picker, look))
         .child(line("line"))
         .child(models(app, picker, look))
-        .children((!efforts_of(app).is_empty()).then(|| line("line-2")))
-        .children(efforts(app, picker, look))
+        .children((!groups_of(app).is_empty()).then(|| line("line-2")))
+        .children(choices(app, picker, look))
 }
 
 /// The starred models and the agents, one below the other.
@@ -626,7 +731,8 @@ fn models(app: &App, picker: &Picker, look: &Look) -> El {
                 text(texts.each_model_apart).font(font::SMALL).color(theme.muted).wrap().w(0.0).grow(1.0),
             )
         });
-    let below = el().key("line").w_full().h(1.0).fill(if picker.aside { theme.line } else { theme.accent });
+    let below =
+        el().key("line").w_full().h(1.0).fill(if picker.aside.is_some() { theme.line } else { theme.accent });
     col()
         .key("models")
         .w(0.0)
@@ -643,7 +749,7 @@ fn models(app: &App, picker: &Picker, look: &Look) -> El {
 /// A model, with its star, whether it gets the task too, and the keys that choose it.
 fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let pointed = !picker.aside && picker.at() == at;
+    let pointed = picker.aside.is_none() && picker.at() == at;
     let chosen = is_chosen(app, account, model);
     let small = |key: &str, glyph, color, label: &str, on: bool| {
         row()
@@ -722,12 +828,10 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
     if pointed { line.fill(theme.pointed) } else { line }
 }
 
-/// How hard the chosen model thinks. Only some agents can be told.
-fn efforts(app: &App, picker: &Picker, look: &Look) -> Option<El> {
+/// How hard the chosen model thinks, and what else it can be told. Only some can.
+fn choices(app: &App, picker: &Picker, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let efforts = efforts_of(app);
-    let most = efforts.len().checked_sub(1)?;
-    let now = app.setup().effort;
+    let groups = groups_of(app);
     let model = current(app).map(|it| it.name.clone()).unwrap_or_default();
     let head = row()
         .key("head")
@@ -736,14 +840,39 @@ fn efforts(app: &App, picker: &Picker, look: &Look) -> Option<El> {
         .px(12.0)
         .gap(6.0)
         .center_y()
-        .child(text(texts.effort).font(font::UI_MEDIUM).color(theme.text))
+        .child(text(groups.first()?.title(texts)).font(font::UI_MEDIUM).color(theme.text))
         .child(text(model).key("model").font(font::SMALL).color(theme.muted).truncate().shrink());
-    let lines = efforts.into_iter().enumerate().map(|(level, effort)| {
-        let key = format!("effort-{}", effort.as_deref().unwrap_or("default"));
-        let name = effort_name(effort.as_deref(), texts);
-        let chosen = effort == now;
+    let below =
+        el().key("line").w_full().h(1.0).fill(if picker.aside.is_some() { theme.accent } else { theme.line });
+    let list = col()
+        .key("choices")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(6.0)
+        .gap(1.0)
+        .scroll(ScrollSpec::default())
+        .children(groups.into_iter().enumerate().flat_map(|(at, it)| {
+            // The first one is named at the top.
+            let title = (at > 0).then(|| title(it.title(texts), look).key(format!("{}-title", it.key())));
+            title.into_iter().chain([group(app, picker, at, it, look)])
+        }));
+    Some(col().key("efforts").w(EFFORTS).h_full().min_h(0.0).child(head).child(below).child(list))
+}
+
+fn group(app: &App, picker: &Picker, at: usize, group: Group, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let chosen = group.chosen(&app.setup());
+    let most = group.choices.len().saturating_sub(1);
+    let (extra, title) = (group.extra, group.title(texts));
+    let lines = group.choices.iter().cloned().enumerate().map(|(level, id)| {
+        let name = match extra {
+            None => effort_name(id.as_deref(), texts),
+            Some(extra) => extra_name(app, extra, id.as_deref(), texts),
+        };
+        let chosen = level == chosen;
         let line = row()
-            .key(key)
+            .key(group.line_key(id.as_ref()))
             .w_full()
             .h(size::ROW)
             .px(8.0)
@@ -755,30 +884,24 @@ fn efforts(app: &App, picker: &Picker, look: &Look) -> Option<El> {
             .role("radio")
             .label(name.clone())
             .checked(chosen)
-            .child(strength(level, most, look))
+            .children(extra.is_none().then(|| strength(level, most, look)))
             .child(text(name).key("name").font(font::UI_MEDIUM).color(theme.text).truncate().shrink())
             .child(spacer())
             .children(chosen.then(|| icon(&icons::CHECK, 14.0).color(theme.text).a11y_hidden()))
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                app.choose_effort(effort.clone());
-                app.go_aside(true);
+                app.choose_in(extra, id.clone());
+                app.go_aside(Some(at), tx);
                 tx.focus_when_shown(SEARCH, false);
             });
-        if chosen && picker.aside { line.fill(theme.pointed) } else { line }
+        if chosen && picker.aside == Some(at) { line.fill(theme.pointed) } else { line }
     });
-    let below = el().key("line").w_full().h(1.0).fill(if picker.aside { theme.accent } else { theme.line });
-    let list = col()
-        .key("effort-list")
+    col()
+        .key(format!("{}-list", group.key()))
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .padding(6.0)
         .gap(1.0)
         .role("radiogroup")
-        .label(texts.effort)
-        .scroll(ScrollSpec::default())
-        .children(lines);
-    Some(col().key("efforts").w(EFFORTS).h_full().min_h(0.0).child(head).child(below).child(list))
+        .label(title)
+        .children(lines)
 }
 
 /// Bars that fill up with the effort. None of them does where it is left to the agent.

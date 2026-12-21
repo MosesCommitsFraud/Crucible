@@ -3,6 +3,8 @@
 //! Changes are additive. New optional fields have defaults, and kinds a client does not know yet are read
 //! as `Unknown` where they are only displayed.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -600,6 +602,8 @@ pub struct Thread {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Extras::is_empty")]
+    pub extras: Extras,
     #[serde(default)]
     pub mode: Mode,
     pub workdir: String,
@@ -727,6 +731,8 @@ pub struct Parcel {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Extras::is_empty")]
+    pub extras: Extras,
 }
 
 /// Runs in the daemon, also without a window, and ends with it.
@@ -1450,6 +1456,11 @@ pub enum Command {
         model: Option<String>,
         effort: Option<String>,
         mode: Mode,
+    },
+    /// The same for what its model can be told besides, all at once.
+    SetExtras {
+        thread: ThreadId,
+        extras: Extras,
     },
     Pin {
         thread: ThreadId,
@@ -2518,17 +2529,76 @@ pub struct Model {
     /// How hard it can be told to think, where that differs from model to model. Empty means as the account says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
+    /// It thinks as hard as it always does, whatever the account says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steady: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<Offer>,
 }
 
 impl Model {
     pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), blind: false, efforts: Vec::new() }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            blind: false,
+            efforts: Vec::new(),
+            steady: false,
+            offers: Vec::new(),
+        }
     }
 
     /// What it offers in this account.
     pub fn efforts_in<'a>(&'a self, account: &'a Account) -> &'a [String] {
-        if self.efforts.is_empty() { &account.capabilities.efforts } else { &self.efforts }
+        match (self.steady, self.efforts.is_empty()) {
+            (true, _) => &[],
+            (false, true) => &account.capabilities.efforts,
+            (false, false) => &self.efforts,
+        }
     }
+
+    /// What of these it can be told.
+    pub fn takes(&self, mut extras: Extras) -> Extras {
+        extras.retain(|extra, chosen| {
+            let offer = self.offers.iter().find(|it| it.extra == *extra);
+            offer.is_some_and(|it| it.choices.iter().any(|it| it.id == *chosen))
+        });
+        extras
+    }
+}
+
+/// What some models can be told besides how hard to think.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Extra {
+    /// How fast it answers. Faster costs more.
+    Speed,
+    /// Whether it thinks before it answers.
+    Thinking,
+    /// How much it can keep in mind.
+    Window,
+    /// A kind this version does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// What was chosen of that, by its id. What is missing is up to the agent.
+pub type Extras = BTreeMap<Extra, String>;
+
+/// One of these, with what can be chosen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    pub extra: Extra,
+    pub choices: Vec<Pick>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pick {
+    pub id: String,
+    /// As the agent calls it.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 /// What a model is good for. Templates and tasks name a class, not a model.

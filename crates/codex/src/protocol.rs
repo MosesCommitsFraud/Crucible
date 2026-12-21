@@ -2,7 +2,7 @@
 //! add kinds and fields.
 
 use crucible_agent::{Prompt, SessionSpec};
-use crucible_proto::{Mode, Model, Server, ServerState, Skill};
+use crucible_proto::{Extra, Mode, Model, Offer, Pick, Server, ServerState, Skill};
 use serde_json::{Value, json};
 
 /// Ids of the requests every session starts with. Later ones count up from [`FIRST_ID`].
@@ -123,6 +123,9 @@ pub fn thread(spec: &SessionSpec) -> String {
     if let Some(model) = &spec.model {
         params["model"] = model.as_str().into();
     }
+    if let Some(speed) = spec.extras.get(&Extra::Speed) {
+        params["serviceTier"] = speed.as_str().into();
+    }
     // The same as `-c mcp_servers.NAME.enabled=false` and so on, for this thread alone.
     let mut config: serde_json::Map<String, Value> =
         // Codex cannot leave out one skill: Crucible offers that only for Claude Code.
@@ -172,19 +175,57 @@ pub fn input(prompt: &Prompt) -> Value {
 }
 
 pub fn models(result: &Value) -> Vec<Model> {
+    let usual = efforts(result);
     listed(result)
         .filter_map(|it| {
             let id = it["model"].as_str().or(it["id"].as_str())?;
             // Older versions do not say it.
             let sees = it["inputModalities"].as_array().is_none_or(|it| it.contains(&"image".into()));
-            Some(Model { blind: !sees, ..Model::new(id, it["displayName"].as_str().unwrap_or(id)) })
+            let own = efforts_of(it);
+            Some(Model {
+                blind: !sees,
+                steady: own.is_empty() && !usual.is_empty(),
+                efforts: if own == usual { Vec::new() } else { own },
+                offers: speeds(it).into_iter().collect(),
+                ..Model::new(id, it["displayName"].as_str().unwrap_or(id))
+            })
         })
         .collect()
 }
 
+/// The speeds besides the usual one, which can be chosen too: the user's own settings may say another.
+fn speeds(model: &Value) -> Option<Offer> {
+    let pick = |id: &str, name: &str, detail: &str| Pick {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        detail: detail.to_owned(),
+    };
+    let tiers = model["serviceTiers"].as_array().into_iter().flatten().filter_map(|it| {
+        let id = it["id"].as_str().filter(|it| *it != USUAL_SPEED)?;
+        Some(pick(id, it["name"].as_str().unwrap_or(id), it["description"].as_str().unwrap_or_default()))
+    });
+    let mut choices: Vec<Pick> = tiers.collect();
+    if choices.is_empty() {
+        // Older versions only have their names.
+        let names = model["additionalSpeedTiers"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        choices = names.map(|it| pick(it, it, "")).collect();
+    }
+    if choices.is_empty() {
+        return None;
+    }
+    choices.insert(0, pick(USUAL_SPEED, "Standard", ""));
+    Some(Offer { extra: Extra::Speed, choices })
+}
+
+/// What Codex calls the speed without anything paid for it.
+const USUAL_SPEED: &str = "default";
+
 /// What the default model offers.
 pub fn efforts(result: &Value) -> Vec<String> {
-    let Some(model) = listed(result).find(|it| it["isDefault"] == true) else { return Vec::new() };
+    listed(result).find(|it| it["isDefault"] == true).map(efforts_of).unwrap_or_default()
+}
+
+fn efforts_of(model: &Value) -> Vec<String> {
     let efforts = model["supportedReasoningEfforts"].as_array().into_iter().flatten();
     efforts.filter_map(|it| it["reasoningEffort"].as_str()).map(str::to_owned).collect()
 }
@@ -209,6 +250,7 @@ mod tests {
             from: None,
             model: None,
             effort: None,
+            extras: Default::default(),
             mode: Mode::Supervised,
             off: vec!["docs".into()],
             crucible: None,
@@ -263,6 +305,34 @@ mod tests {
         assert_eq!(input(&prompt), json!([{ "type": "text", "text": "look" }, shown]));
         prompt.text.clear();
         assert_eq!(input(&prompt), json!([shown]));
+    }
+
+    #[test]
+    fn a_model_says_how_hard_and_how_fast_it_can_work() {
+        let efforts = |names: &[&str]| -> Value {
+            names.iter().map(|it| json!({ "reasoningEffort": it })).collect::<Vec<_>>().into()
+        };
+        let tier = json!([{ "id": "priority", "name": "Fast", "description": "2x speed, increased usage" }]);
+        let list = json!({ "data": [
+            { "model": "a", "isDefault": true, "supportedReasoningEfforts": efforts(&["low", "high"]),
+              "serviceTiers": tier, "additionalSpeedTiers": ["fast"] },
+            { "model": "b", "supportedReasoningEfforts": efforts(&["low", "high"]) },
+            { "model": "c", "supportedReasoningEfforts": efforts(&["high"]), "additionalSpeedTiers": ["fast"] },
+            { "model": "d", "supportedReasoningEfforts": [] },
+        ] });
+        let found = models(&list);
+        let [a, b, c, d] = found.as_slice() else { panic!("{found:?}") };
+        let speeds = |it: &Model| -> Vec<String> {
+            it.offers.iter().flat_map(|it| &it.choices).map(|it| it.id.clone()).collect()
+        };
+        assert_eq!((speeds(a), a.efforts.len()), (vec!["default".into(), "priority".into()], 0));
+        assert_eq!(a.offers[0].choices[1].detail, "2x speed, increased usage");
+        assert_eq!((speeds(b).len(), b.steady), (0, false));
+        assert_eq!(
+            (speeds(c), c.efforts.as_slice()),
+            (vec!["default".into(), "fast".into()], &["high".to_owned()][..])
+        );
+        assert!(d.steady);
     }
 
     #[test]

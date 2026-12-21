@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, ItemId, ItemKind, Limit, Question, RequestId, RequestKind, Server,
-    Time, ToolClass, Usage,
+    Answer, COMPACT, Choice, Context, Extra, ItemId, ItemKind, Limit, Question, RequestId, RequestKind,
+    Server, Time, ToolClass, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -105,6 +105,9 @@ impl Translator {
         });
         if let Some(effort) = &self.spec.effort {
             params["effort"] = effort.as_str().into();
+        }
+        if let Some(speed) = self.spec.extras.get(&Extra::Speed) {
+            params["serviceTier"] = speed.as_str().into();
         }
         protocol::request(id, "turn/start", &params)
     }

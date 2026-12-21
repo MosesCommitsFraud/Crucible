@@ -2769,6 +2769,9 @@ impl Worker {
             mode: parent.mode,
         };
         self.run(CommandId::new(), create)?;
+        if other.is_none() && classed.is_none() && !parent.extras.is_empty() {
+            self.run(CommandId::new(), Command::SetExtras { thread: child, extras: parent.extras.clone() })?;
+        }
         self.tasks.add(from, child)?;
         self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
         let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
@@ -2888,6 +2891,10 @@ impl Worker {
                     mode: crucible_proto::Mode::ReadOnly,
                 };
                 self.run(CommandId::new(), create)?;
+                if same && !asker.extras.is_empty() {
+                    let extras = asker.extras.clone();
+                    self.run(CommandId::new(), Command::SetExtras { thread: advisor, extras })?;
+                }
                 self.tasks.add(from, advisor)?;
                 let title = if asker.title.is_empty() {
                     "Advisor".to_owned()
@@ -3152,6 +3159,7 @@ impl Worker {
             from: thread.from.clone(),
             model: thread.model.clone(),
             effort: thread.effort.clone(),
+            extras: thread.extras.clone(),
             mode: thread.mode,
             off: self.off.of(&thread.account),
             crucible,

@@ -12,9 +12,9 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
     Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Program, ProjectId, Pull, PullDetail,
-    Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server, Skill, Span,
-    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
+    Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -62,6 +62,9 @@ pub enum News {
     CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
+    /// For whether all and only those taken part in were asked for.
+    Inbox(bool, bool, Result<Vec<Notice>, Failure>),
+    NoticeChanged(Result<(), Failure>),
     /// For whether closed ones were asked for, and what was searched.
     Issues(ProjectId, bool, String, Result<Vec<Issue>, Failure>),
     IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
@@ -189,6 +192,8 @@ enum Wish {
     Names(ProjectId),
     Releases(ProjectId),
     Issues(ProjectId, bool, String),
+    Inbox(bool, bool),
+    ActOnNotice(String, NoticeAct),
     IssueDetail(ProjectId, u64),
     CreateIssue(ProjectId, String, String),
     IssueTemplates(ProjectId),
@@ -578,6 +583,16 @@ impl Link {
     /// Answered with [`News::Tracking`].
     pub fn sync(&self, project: ProjectId) {
         self.wish(Wish::Sync(project));
+    }
+
+    /// Answered with [`News::Inbox`].
+    pub fn inbox(&self, all: bool, participating: bool) {
+        self.wish(Wish::Inbox(all, participating));
+    }
+
+    /// Answered with [`News::NoticeChanged`].
+    pub fn act_on_notice(&self, id: String, act: NoticeAct) {
+        self.wish(Wish::ActOnNotice(id, act));
     }
 
     /// Answered with [`News::Issues`].
@@ -1024,6 +1039,27 @@ async fn serve(
                         report(News::Tracking(project, found, true));
                     });
                 }
+                Some(Wish::Inbox(all, participating)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Inbox { all, participating }).await {
+                            Ok(Reply::Inbox { notices }) => Ok(notices),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Inbox(all, participating, found));
+                    });
+                }
+                Some(Wish::ActOnNotice(id, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::ActOnNotice { notice: id, act }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::NoticeChanged(done));
+                    });
+                }
                 Some(Wish::Issues(project, closed, search)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1040,7 +1076,7 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let found = match client.call(Call::IssueDetail { project, number }).await {
-                            Ok(Reply::IssueDetail(detail)) => Ok(detail),
+                            Ok(Reply::IssueDetail(detail)) => Ok(*detail),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };

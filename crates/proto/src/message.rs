@@ -8,9 +8,9 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Overview, Program, Pull, PullDetail,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
-    TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Overview, Program,
+    Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span,
+    Spent, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,6 +125,20 @@ pub enum Call {
     /// [`Reply::Tracking`].
     Sync {
         project: ProjectId,
+    },
+    /// The notifications of the forge for the user, the newest first. Without `all` only the unread ones.
+    Inbox {
+        #[serde(default)]
+        all: bool,
+        /// Only those about what the user takes part in.
+        #[serde(default)]
+        participating: bool,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnNotice {
+        /// [`Notice::id`](crate::Notice::id).
+        notice: String,
+        act: NoticeAct,
     },
     /// Issues of the project on its forge, the ones updated last first. `search` is in the forge's own words.
     Issues {
@@ -580,7 +594,11 @@ pub enum Reply {
         #[serde(default)]
         issues: Vec<Issue>,
     },
-    IssueDetail(IssueDetail),
+    Inbox {
+        #[serde(default)]
+        notices: Vec<Notice>,
+    },
+    IssueDetail(Box<IssueDetail>),
     IssueTemplates {
         #[serde(default)]
         templates: Vec<IssueTemplate>,
@@ -871,6 +889,8 @@ mod tests {
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
             Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
+            Call::Inbox { all: true, participating: false },
+            Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },
             Call::IssueDetail { project: ProjectId::new(), number: 4 },
             Call::IssueTemplates { project: ProjectId::new() },
             Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },

@@ -4288,6 +4288,69 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
 }
 
 #[test]
+fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        window.rt.state.inbox.held = true;
+        window.click("/rail/inbox");
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project();
+            let notice = |id: &str, kind, number, title: &str| crucible_proto::Notice {
+                id: id.into(),
+                unread: true,
+                why: crucible_proto::NoticeWhy::Mention,
+                kind,
+                title: title.into(),
+                repository: "anna/project".into(),
+                project,
+                number,
+                updated: None,
+                url: String::new(),
+            };
+            let all = vec![
+                notice("1", crucible_proto::NoticeKind::Other, None, "Checks failed"),
+                notice("2", crucible_proto::NoticeKind::Issue, Some(7), "Crash"),
+            ];
+            app.inbox_known(false, false, Ok(all));
+        });
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.unread_notices() == 2);
+        window.click("/inbox/center/middle/notices/notice-1/actions/done");
+        window.settle();
+        // It waits beneath the list until it is brought back or the forge hears of it.
+        assert!(window.rt.state.unread_notices() == 1 && window.rt.state.inbox.leaving.is_some());
+        window.click("/inbox/center/middle/leaving/undo");
+        window.settle();
+        assert!(window.shows("Checks failed") && window.rt.state.inbox.leaving.is_none());
+        window.click("/inbox/center/middle/notices/notice-2");
+        window.settle();
+        let app = &window.rt.state;
+        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Listed::Issues);
+        assert_eq!(app.unread_notices(), 1);
+        // It is closed and so not among the open ones, but what is known of it is enough to show it.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_known(project, false, "", Ok(Vec::new()));
+            let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };
+            let detail = IssueDetail {
+                issue: Some(Box::new(issue)),
+                body: "It stops.".into(),
+                ..IssueDetail::default()
+            };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
+    });
+}
+
+#[test]
 fn a_new_issue_starts_from_a_template_of_the_project() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

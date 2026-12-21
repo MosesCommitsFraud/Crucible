@@ -273,6 +273,9 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
             .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
             .child(dock);
     }
+    if let Some(page) = crate::inbox::page(app, look) {
+        return page;
+    }
     if let Some(page) = crate::pulls::page(app, look, layer) {
         return page;
     }

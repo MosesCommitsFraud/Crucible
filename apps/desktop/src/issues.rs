@@ -261,7 +261,10 @@ impl App {
 
     fn shown_issue(&self) -> Option<&Issue> {
         let number = self.issues.viewing?;
-        self.issues.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)
+        let listed = self.issues.known.as_ref().and_then(|it| it.as_ref().ok());
+        let listed = listed.and_then(|it| it.iter().find(|it| it.number == number));
+        let detail = self.issues.detail.as_ref().filter(|it| it.0 == number);
+        listed.or_else(|| detail?.1.as_ref().ok()?.issue.as_deref())
     }
 }
 

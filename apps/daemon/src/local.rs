@@ -85,7 +85,7 @@ async fn post(address: &str, path: &str, body: &str) -> Result<(), String> {
 
 pub async fn all() -> Local {
     let (gpus, consumers, ollama, llama_server) = tokio::join!(gpus(), consumers(), ollama(), llama_server());
-    Local { gpus, consumers, ollama, llama_server }
+    Local { gpus, consumers, ollama, llama_server, llama_running: crate::llama::running().map(Box::new) }
 }
 
 /// What the program wrote, if it ran and said it went well, and else what it wrote as its error.

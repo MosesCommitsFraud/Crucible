@@ -927,7 +927,22 @@ pub const SCENES: &[Scene] = &[
                     model("llama3.2:latest", "2.0 GB", None),
                 ]),
             }),
-            llama_server: None,
+            llama_server: Some("b7120".into()),
+            llama_running: Some(Box::new(crucible_proto::LlamaRunning {
+                start: crucible_proto::LlamaStart {
+                    model: "D:\\models\\qwen2.5-coder-14b-q4_k_m.gguf".into(),
+                    context: 16384,
+                    gpu_layers: 999,
+                    port: 8080,
+                },
+                pid: Some(5120),
+                ended: None,
+                log: vec![
+                    "load_tensors: offloaded 49/49 layers to GPU".into(),
+                    "llama_context: n_ctx = 16384".into(),
+                    "main: server is listening on http://127.0.0.1:8080".into(),
+                ],
+            })),
         };
         app.hear(News::Local(Ok(local)));
         app.hear(News::ToolGroups(vec!["models".into()]));

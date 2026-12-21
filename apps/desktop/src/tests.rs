@@ -642,6 +642,32 @@ fn a_group_of_crucibles_tools_is_switched_off_and_on() {
 }
 
 #[test]
+fn llama_server_shows_what_it_runs_or_how_to_start_it() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    window.settle();
+    assert!(window.shows("qwen2.5-coder-14b-q4_k_m.gguf"));
+    assert!(window.shows("main: server is listening on http://127.0.0.1:8080"));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/llama-running/stop")));
+    // Once it ended, a model can be started again, with a context of its own and on the processor.
+    window.rt.update(|app, _| {
+        if let Some(Ok(local)) = &mut app.machine.local
+            && let Some(running) = &mut local.llama_running
+        {
+            running.ended = Some("ended with code 1".into());
+        }
+    });
+    window.settle();
+    assert!(window.shows(&format!("{} · ended with code 1", texts.llama_ended)));
+    window.click_text("16k");
+    window.settle();
+    assert_eq!(window.rt.state.machine.llama_context, 2);
+    window.click("/llama-gpu/switch");
+    window.settle();
+    assert!(window.rt.state.machine.llama_cpu);
+}
+
+#[test]
 fn a_model_is_downloaded_by_its_name() {
     let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
     window.settle();
@@ -695,9 +721,9 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
     assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
     assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
     assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
-    // llama-server is not installed.
-    let missing = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/missing"));
-    assert!(missing);
+    // llama-server is installed, in its version.
+    let version = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/version"));
+    assert!(version && window.shows("b7120"));
 }
 
 #[test]

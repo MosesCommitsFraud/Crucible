@@ -271,6 +271,16 @@ texts! {
     ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
     llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
     model_loaded: "Geladen", "Loaded";
+    llama_start: "Modell starten", "Start a model";
+    llama_start_now: "Starten", "Start";
+    llama_start_detail: "Eine GGUF-Datei auf diesem Rechner. llama-server hört nur auf diesem Rechner, auf Port 8080.", "A GGUF file on this computer. llama-server listens on this computer only, on port 8080.";
+    llama_context: "Kontext", "Context";
+    llama_context_detail: "Wie viele Tokens das Modell auf einmal sieht. Mehr braucht mehr Speicher.", "How many tokens the model sees at once. More needs more memory.";
+    llama_gpu: "Auf der Grafikkarte", "On the graphics card";
+    llama_gpu_detail: "Alle Schichten des Modells auf die Grafikkarte, sonst rechnet der Prozessor.", "All layers of the model on the graphics card, otherwise the processor computes.";
+    llama_stop: "Stoppen", "Stop";
+    llama_runs: "Läuft auf Port", "Runs on port";
+    llama_ended: "Beendet", "Ended";
     model_pull: "Modell herunterladen", "Download a model";
     model_pull_now: "Herunterladen", "Download";
     model_pull_detail: "Aus der Bibliothek von Ollama, unter seinem Namen dort.", "From Ollama's library, by its name there.";

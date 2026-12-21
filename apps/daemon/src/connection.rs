@@ -598,6 +598,19 @@ async fn read(
                 }));
                 continue;
             }
+            Call::Llama { start } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    let done = match start {
+                        Some(start) => crate::llama::start(start),
+                        None => crate::llama::stop().await,
+                    };
+                    done.map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    // What it writes first comes right away.
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
             Call::Local => {
                 looking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))

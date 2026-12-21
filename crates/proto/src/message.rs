@@ -375,6 +375,11 @@ pub enum Call {
         model: String,
         act: ModelAct,
     },
+    /// Starts llama-server with a model, or stops it with `None`. Answered with [`Reply::Local`] as it is then.
+    Llama {
+        #[serde(default)]
+        start: Option<crate::LlamaStart>,
+    },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
     /// Locks a thread at rest and packs it up for another computer. Answered with [`Reply::Parcel`].
@@ -1046,6 +1051,14 @@ mod tests {
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
             Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
+            Call::Llama {
+                start: Some(crate::LlamaStart {
+                    model: "/opt/models/m.gguf".into(),
+                    context: 8192,
+                    gpu_layers: 99,
+                    port: 8080,
+                }),
+            },
             Call::Load,
             Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },

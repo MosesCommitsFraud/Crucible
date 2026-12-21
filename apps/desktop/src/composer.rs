@@ -47,9 +47,16 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
                 || app.choose_by_key(key)
                 || app.recall_key(key)
         });
-    let send = round(&icons::ARROW_UP, if working { texts.queue } else { texts.send }, app.can_send(), look)
-        .key("send")
-        .on_press(|app: &mut App| app.send());
+    let asleep = app.elsewhere().and_then(App::wakeable).is_some();
+    let says = if asleep {
+        texts.wake_and_send
+    } else if working {
+        texts.queue
+    } else {
+        texts.send
+    };
+    let send =
+        round(&icons::ARROW_UP, says, app.can_send(), look).key("send").on_press(|app: &mut App| app.send());
     let stop = round(&icons::PLAYER_STOP_FILLED, texts.stop, true, look)
         .key("stop")
         .on_press(|app: &mut App| app.stop());

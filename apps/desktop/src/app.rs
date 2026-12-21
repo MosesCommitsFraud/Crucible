@@ -1334,6 +1334,12 @@ impl App {
                 thread
             }
         };
+        // What is sent waits for the computer it goes to.
+        if let Some(address) =
+            self.elsewhere().filter(|it| App::wakeable(it).is_some()).map(|it| it.address.clone())
+        {
+            self.wake(&address);
+        }
         self.problem = None;
         self.also.clear();
         self.origin = None;

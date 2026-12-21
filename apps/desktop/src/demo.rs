@@ -1319,7 +1319,13 @@ fn machines(app: &mut App) {
         up: 41 * 86_400,
         wake: vec!["a8:a1:59:12:34:56".into()],
     };
-    app.hear(News::OtherLoad(server, Ok(load)));
+    app.hear(News::OtherLoad(server, Ok(load.clone())));
+    // The laptop said once how it is woken, before it went to sleep.
+    let wake = vec!["3c:7c:3f:ab:cd:ef".into()];
+    app.hear(News::OtherLoad(
+        "laptop".into(),
+        Ok(crucible_proto::Load { system: "Windows 11".into(), wake, ..load }),
+    ));
     let reason = "ssh: connect to host laptop port 22: Connection timed out".into();
     app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
 }

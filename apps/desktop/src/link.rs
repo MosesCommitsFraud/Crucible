@@ -178,6 +178,7 @@ enum Wish {
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
+    TasksAtOnce(u32),
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
@@ -523,6 +524,10 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn tasks(&self) {
         self.wish(Wish::Tasks);
+    }
+
+    pub fn tasks_at_once(&self, most: u32) {
+        self.wish(Wish::TasksAtOnce(most));
     }
 
     pub fn pause_agents(&self, paused: bool) {
@@ -1590,6 +1595,14 @@ async fn serve(
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks } => Some(News::Tasks(tasks)),
                         _ => None,
+                    });
+                }
+                Some(Wish::TasksAtOnce(most)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::TasksAtOnce { most }).await {
+                            report(News::Problem(error.into()));
+                        }
                     });
                 }
                 Some(Wish::PauseAgents(paused)) => {

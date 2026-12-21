@@ -530,6 +530,7 @@ async fn read(
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,
+            Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::ToolGroups => engine.tool_groups(None).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::Local => {

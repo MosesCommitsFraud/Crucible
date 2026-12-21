@@ -1802,6 +1802,12 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
         panic!()
     };
     assert!(text.contains("- scripted:"), "{text}");
+    // With none allowed at once, there is no room; a choice that is none is refused.
+    assert!(soon(app.client.call(Call::TasksAtOnce { most: 5 })).await.is_err());
+    assert_eq!(soon(app.client.call(Call::TasksAtOnce { most: 1 })).await.unwrap(), Reply::Done);
+    let Reply::Status(status) = soon(app.client.call(Call::Status)).await.unwrap() else { panic!() };
+    assert_eq!(status.tasks_at_once, 1);
+    assert_eq!(soon(app.client.call(Call::TasksAtOnce { most: 6 })).await.unwrap(), Reply::Done);
     let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
     let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");

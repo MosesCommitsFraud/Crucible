@@ -17,6 +17,10 @@ pub const TASK_STATUS: &str = "task_status";
 pub const TASK_CANCEL: &str = "task_cancel";
 pub const TASK_REPORT: &str = "task_report";
 pub const ACCOUNTS: &str = "list_accounts";
+pub const ADVISOR: &str = "advisor_ask";
+
+/// How often an agent may ask its advisor before the user writes again.
+pub const MOST_ADVICE: u8 = 3;
 
 /// What an agent asks for with `task_start`.
 #[derive(Debug)]
@@ -152,6 +156,24 @@ pub fn tools() -> Vec<OwnTool> {
             }),
         },
         OwnTool {
+            name: ADVISOR.into(),
+            description: "Ask an advisor for a short second opinion: an agent that reads the project and this \
+                          thread's newest messages but changes nothing. Ask after looking around and before \
+                          choosing a way, when the same error comes twice or the approach changes, and before \
+                          saying it is done. At most three questions until the user writes again. Waits for \
+                          the answer, which says what it thinks, the next step and the greatest risk. If the \
+                          advice contradicts what you see in the files, ask once more, then decide yourself."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "What to advise on, with what was tried" },
+                    "account": { "type": "string", "description": "The id of the account the advisor runs with, from list_accounts. The first question decides it; this thread's account if left out" },
+                },
+                "required": ["question"],
+            }),
+        },
+        OwnTool {
             name: READ.into(),
             description: "Read the newest messages of another thread of this project.".into(),
             schema: json!({
@@ -265,6 +287,34 @@ pub fn tasks(state: &State, children: &[ThreadId]) -> String {
         })
         .collect();
     if lines.is_empty() { "No tasks yet.".into() } else { lines.join("\n") }
+}
+
+/// What an advisor gets: who asks, what was said there and the question.
+pub fn advice(title: &str, asker: ThreadId, said: &str, question: &str, first: bool) -> String {
+    let how = if first {
+        "You advise the agent of another thread, not the user. You may read the project but change nothing. \
+         Answer in under 700 tokens with three parts: what you think, the next step, the greatest risk.\n\n"
+    } else {
+        ""
+    };
+    format!(
+        "{how}Question from the agent of the thread \"{title}\" (id {asker}). Its newest messages:\n\n{said}\n\n\
+         Question: {question}"
+    )
+}
+
+/// What the advisor said after the last question to it.
+pub fn answer(conversation: &Conversation) -> String {
+    let asked = conversation.items.iter().rposition(|it| matches!(it.kind, ItemKind::User { .. }));
+    let after = asked.map_or(&conversation.items[..], |at| &conversation.items[at + 1..]);
+    let said: Vec<&str> = after
+        .iter()
+        .filter_map(|it| match &it.kind {
+            ItemKind::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if said.is_empty() { "The advisor gave no answer.".into() } else { said.join("\n\n") }
 }
 
 /// The newest messages of a conversation, the oldest of them first.

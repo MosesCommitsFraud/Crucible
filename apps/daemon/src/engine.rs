@@ -240,6 +240,13 @@ enum Message {
         urgent: bool,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
+    /// A question of the agent of `from` to its advisor. Answered with where the advice will come.
+    Advise {
+        from: ThreadId,
+        question: String,
+        account: Option<String>,
+        reply: oneshot::Sender<Result<oneshot::Receiver<String>, Failure>>,
+    },
     /// A task for a new thread, from the agent of `from`. Answered with what it can tell the agent.
     StartTask {
         from: ThreadId,
@@ -1105,6 +1112,35 @@ impl Engine {
                     None => Err(Failure::new(FailureKind::Invalid, "the result is empty")),
                 }
             }
+            crate::own::ADVISOR => {
+                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                match text("question").filter(|it| !it.is_empty()) {
+                    Some(question) => {
+                        let (question, account) = (question.to_owned(), text("account").map(str::to_owned));
+                        match self
+                            .ask(|reply| Message::Advise { from: thread, question, account, reply })
+                            .await
+                        {
+                            Ok(waiting) => {
+                                match tokio::time::timeout(std::time::Duration::from_secs(20 * 60), waiting)
+                                    .await
+                                {
+                                    Ok(Ok(said)) => Ok(said),
+                                    Ok(Err(_)) => {
+                                        Err(Failure::new(FailureKind::Internal, "the advisor went away"))
+                                    }
+                                    Err(_) => Err(Failure::new(
+                                        FailureKind::Conflict,
+                                        "the advisor did not answer in 20 minutes",
+                                    )),
+                                }
+                            }
+                            Err(failure) => Err(failure),
+                        }
+                    }
+                    None => Err(Failure::new(FailureKind::Invalid, "ask a question")),
+                }
+            }
             crate::own::READ => match crate::own::named(&arguments) {
                 Ok(to) => self.ask(|reply| Message::Peek { from: thread, to, reply }).await,
                 Err(failure) => Err(failure),
@@ -1239,6 +1275,10 @@ struct Worker {
     tokens: HashMap<ThreadId, String>,
     /// How often the messages that reached each thread were passed on from agent to agent.
     hops: HashMap<ThreadId, u8>,
+    /// The advisor of each thread that asked one, and how often it asked since the user wrote.
+    advisors: HashMap<ThreadId, (ThreadId, u8)>,
+    /// Who waits for the answer of an advisor.
+    advice: HashMap<ThreadId, oneshot::Sender<String>>,
     /// Whether messages between agents wait.
     quiet: crate::quiet::Quiet,
     /// The groups of own tools that are off.
@@ -1328,6 +1368,8 @@ pub fn start(
         own_tools,
         tokens: HashMap::new(),
         hops: HashMap::new(),
+        advisors: HashMap::new(),
+        advice: HashMap::new(),
         quiet: crate::quiet::Quiet::open(profile),
         groups: crate::groups::Groups::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
@@ -1374,6 +1416,9 @@ impl Worker {
                 // The user wrote, so agents may pass messages on again.
                 if let Command::Send { thread, .. } = &command {
                     self.hops.remove(thread);
+                    if let Some((_, asked)) = self.advisors.get_mut(thread) {
+                        *asked = 0;
+                    }
                 }
                 // Stopping a thread stops the tasks it gave.
                 if let Command::Stop { thread } = &command {
@@ -1538,10 +1583,13 @@ impl Worker {
                 let _ = reply.send(holder.ok_or_else(refused));
             }
             Message::Relay { from, to, text, urgent, reply } => {
-                let _ = reply.send(self.relay(from, to, &text, urgent));
+                let _ = reply.send(self.only_reads(from).and_then(|()| self.relay(from, to, &text, urgent)));
             }
             Message::StartTask { from, wish, reply } => {
                 let _ = reply.send(self.start_task(from, &wish));
+            }
+            Message::Advise { from, question, account, reply } => {
+                let _ = reply.send(self.advise(from, &question, account.as_deref()));
             }
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
@@ -1845,6 +1893,11 @@ impl Worker {
             {
                 self.keep(turn, "end");
                 self.worked = true;
+                if let Some(waiting) = self.advice.remove(&turn.thread) {
+                    let said = self.store.conversation(turn.thread).map(|it| crate::own::answer(&it));
+                    let _ = waiting
+                        .send(said.unwrap_or_else(|error| format!("The advice could not be read: {error}")));
+                }
             }
             let _ = self.live.send((seq, event));
         }
@@ -2127,6 +2180,7 @@ impl Worker {
     /// A new thread like `from`, in its folder, with the task as its first message.
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
     fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
+        self.only_reads(from)?;
         let crate::own::TaskWish { title, task, worktree, account } = wish;
         let worktree = *worktree;
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
@@ -2189,6 +2243,92 @@ impl Worker {
             None => String::new(),
         };
         Ok(format!("The task runs in the thread {child}{place}. Its result comes as a message."))
+    }
+
+    /// An advisor only reads: it passes nothing on and gives no tasks.
+    fn only_reads(&self, thread: ThreadId) -> Result<(), Failure> {
+        if self.advisors.values().any(|(advisor, _)| *advisor == thread) {
+            return Err(Failure::new(FailureKind::NotAllowed, "an advisor only reads and advises"));
+        }
+        Ok(())
+    }
+
+    /// Asks the advisor of `from`, which is made with the first question: a thread that may change nothing.
+    fn advise(
+        &mut self,
+        from: ThreadId,
+        question: &str,
+        account: Option<&str>,
+    ) -> Result<oneshot::Receiver<String>, Failure> {
+        self.only_reads(from)?;
+        let asker = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
+        let known = self.advisors.get(&from).copied().filter(|(it, _)| self.state.threads.contains_key(it));
+        if let Some((_, asked)) = known
+            && asked >= crate::own::MOST_ADVICE
+        {
+            let said = format!(
+                "the advisor was asked {asked} times since the user wrote: decide yourself or ask the user"
+            );
+            return Err(Failure::new(FailureKind::NotAllowed, said));
+        }
+        let (advisor, asked) = match known {
+            Some(known) => known,
+            None => {
+                let chosen = account.filter(|it| !it.is_empty()).unwrap_or(&asker.account).to_owned();
+                let found = self.providers.get(&chosen).map(|it| it.account());
+                let Some(found) = found.filter(crate::own::usable) else {
+                    return Err(Failure::new(
+                        FailureKind::Invalid,
+                        format!("there is no usable account {chosen}"),
+                    ));
+                };
+                if !found.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly) {
+                    let said =
+                        format!("the account {chosen} cannot be held to reading only, so it cannot advise");
+                    return Err(Failure::new(FailureKind::Invalid, said));
+                }
+                let same = chosen == asker.account;
+                let advisor = ThreadId::new();
+                let create = Command::CreateThread {
+                    id: advisor,
+                    project: asker.project,
+                    account: chosen,
+                    workdir: asker.workdir.clone(),
+                    branch: None,
+                    base: None,
+                    origin: None,
+                    model: if same { asker.model.clone() } else { None },
+                    effort: if same { asker.effort.clone() } else { None },
+                    mode: crucible_proto::Mode::ReadOnly,
+                };
+                self.run(CommandId::new(), create)?;
+                self.tasks.add(from, advisor)?;
+                let title = if asker.title.is_empty() {
+                    "Advisor".to_owned()
+                } else {
+                    format!("Advisor: {}", asker.title)
+                };
+                self.run(CommandId::new(), Command::Rename { thread: advisor, title })?;
+                (advisor, 0)
+            }
+        };
+        if self.advice.contains_key(&advisor) {
+            return Err(Failure::new(FailureKind::Conflict, "the advisor still answers the last question"));
+        }
+        let conversation = self.store.conversation(from).map_err(|error| internal(&error))?;
+        let title = if asker.title.is_empty() { "(no title)" } else { &asker.title };
+        let text = crate::own::advice(title, from, &crate::own::recent(&conversation), question, asked == 0);
+        let send = Command::Send {
+            thread: advisor,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        self.advisors.insert(from, (advisor, asked + 1));
+        let (answer, waiting) = oneshot::channel();
+        self.advice.insert(advisor, answer);
+        Ok(waiting)
     }
 
     /// Stops the thread and every task below it, the lowest first.

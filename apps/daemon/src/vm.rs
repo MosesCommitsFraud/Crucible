@@ -232,6 +232,16 @@ mod tests {
     }
 
     #[test]
+    fn the_screen_is_found_where_libvirt_says() {
+        assert_eq!(display("127.0.0.1:0\n\n"), Some("127.0.0.1:5900".parse().unwrap()));
+        assert_eq!(display(":3"), Some("127.0.0.1:5903".parse().unwrap()));
+        assert_eq!(display("[::]:1"), Some("[::1]:5901".parse().unwrap()));
+        assert_eq!(display("192.168.122.1:2"), Some("192.168.122.1:5902".parse().unwrap()));
+        assert_eq!(display(""), None);
+        assert_eq!(display("no screen"), None);
+    }
+
+    #[test]
     fn nothing_is_passed_that_virsh_takes_for_an_option() {
         assert!(named("builder") && named("Windows 11"));
         assert!(!named("") && !named("--all") && !named("a\nb"));

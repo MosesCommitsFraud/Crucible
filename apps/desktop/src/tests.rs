@@ -4132,7 +4132,7 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
         window.until(|app| app.sync.tracking.is_some() && app.repository().is_some());
         window.settle();
         // Not on the server yet.
-        assert!(window.shows("Veröffentlichen"));
+        assert!(window.shows(texts().sync_publish));
         window.click("/branch-sync/sync");
         window.until(|app| {
             !app.sync.busy && app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_some())

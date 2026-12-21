@@ -355,6 +355,10 @@ pub enum Call {
     Local,
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
+    /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
+    Power {
+        restart: bool,
+    },
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
     SwitchPlugin {
         account: String,
@@ -946,6 +950,7 @@ mod tests {
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
             Call::Load,
+            Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {

@@ -947,6 +947,11 @@ pub const SCENES: &[Scene] = &[
         })));
         app.page = Some(Page::Environments);
     }),
+    ("machine-power", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        app.others.powering = Some(("anna@server".into(), false));
+    }),
     ("elsewhere", |app| {
         machines(app);
         app.open = None;

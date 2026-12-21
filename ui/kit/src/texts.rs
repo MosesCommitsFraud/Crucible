@@ -987,6 +987,12 @@ texts! {
     vm_off: "Aus", "Off";
     vm_changing: "Im Wechsel", "Changing";
     vm_start: "Starten", "Start";
+    vm_screen: "Bildschirm", "Screen";
+    vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
+    vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
+    vm_take_control: "Steuerung übernehmen", "Take control";
+    vm_give_control: "Steuerung abgeben", "Give control back";
+    vm_control_taken: "Zeiger und Tasten gehen jetzt an die VM.", "The pointer and keys go to the VM now.";
     vm_reboot: "Neu starten", "Restart";
     vm_shut_down: "Herunterfahren", "Shut down";
     vm_power_off: "Hart ausschalten", "Power off";

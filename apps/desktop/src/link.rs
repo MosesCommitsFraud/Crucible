@@ -129,6 +129,8 @@ pub enum News {
     RemovedWorktree(Tree, Result<Vec<String>, Failure>),
     /// A terminal is followed until this is dropped.
     Watching(TerminalId, Watching),
+    /// The screen of a virtual machine was started.
+    Screening(String, crucible_client::Screening),
     /// An image for this draft was taken, or not.
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
@@ -263,6 +265,7 @@ enum Wish {
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
+    Screen(String, crucible_client::ScreenSink),
     /// The last is where the new thread will be.
     Attach(Option<ThreadId>, Given, Option<Thing>),
     Files(ThreadId),
@@ -900,6 +903,25 @@ impl Link {
         self.wish(Wish::CloseTerminal(id));
     }
 
+    /// For what happens away from the window's thread.
+    pub fn reporter(&self) -> Report {
+        self.report.clone()
+    }
+
+    /// The screen of a virtual machine on `home`, `None` for this computer. Answered with [`News::Screening`].
+    pub fn screen(
+        &self,
+        home: Option<&str>,
+        vm: &str,
+        sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
+    ) {
+        let wish = Wish::Screen(vm.to_owned(), Box::new(sink));
+        match home {
+            Some(address) => self.wish_of(address, wish),
+            None => self.wish(wish),
+        }
+    }
+
     /// Answered with [`News::Watching`].
     pub fn watch(&self, id: TerminalId, sink: impl FnMut(TerminalData) + Send + 'static) {
         self.wish(Wish::Watch(id, Box::new(sink)));
@@ -1506,6 +1528,10 @@ async fn serve(
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
+                Some(Wish::Screen(vm, sink)) => {
+                    let screening = client.screen(&vm, sink);
+                    report(News::Screening(vm, screening));
+                }
                 Some(Wish::Attach(draft, given, _)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, far).await)) });

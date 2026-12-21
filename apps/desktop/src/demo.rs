@@ -442,6 +442,14 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.toggle_palette(&mut Tx::default());
     }),
+    ("palette-pulls", |app| {
+        overview(app);
+        pulls(app, None);
+        app.toggle_palette(&mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.tab = crate::palette::Tab::Pulls;
+        }
+    }),
     ("finding", |app| {
         conversation(app, TurnState::Finished);
         app.chat.find(&mut Tx::default());

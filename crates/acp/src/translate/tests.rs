@@ -308,3 +308,26 @@ fn commands_are_known_before_the_first_message() {
         Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
     assert_eq!(events, [ProviderEvent::Skills(vec![skill])]);
 }
+
+#[test]
+fn crucibles_own_server_comes_with_the_session() {
+    let crucible = crucible_agent::Crucible {
+        program: "/opt/crucible".into(),
+        data: "/data".into(),
+        token: "t0k".into(),
+    };
+    let mut agent = Translator::new(SessionSpec { crucible: Some(crucible), ..spec() });
+    let step = hello(&mut agent);
+    let new = parsed(&step.replies[0]);
+    assert_eq!(new["method"], "session/new");
+    let server = &new["params"]["mcpServers"][0];
+    assert_eq!(
+        (server["name"].as_str(), server["command"].as_str()),
+        (Some("crucible"), Some("/opt/crucible"))
+    );
+    assert_eq!(server["args"], json!(["mcp"]));
+    assert_eq!(server["env"][1], json!({ "name": "CRUCIBLE_TOKEN", "value": "t0k" }));
+    // Without it, the list is empty.
+    let mut plain = Translator::new(spec());
+    assert_eq!(parsed(&hello(&mut plain).replies[0])["params"]["mcpServers"], json!([]));
+}

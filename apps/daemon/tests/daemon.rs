@@ -1615,6 +1615,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "read_issue",
             "list_pull_requests",
             "read_pull_request",
+            "storage_status",
+            "clean_build_folder",
             "read_check_log",
             "list_vms",
             "agent_send",

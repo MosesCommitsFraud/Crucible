@@ -1128,6 +1128,31 @@ impl Engine {
             },
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
+            crate::own::STORAGE => match self.storage().await? {
+                Reply::Storage(measured) => Ok(crate::own::storage(&measured, thread)),
+                _ => Err(Reason::Unknown.into()),
+            },
+            crate::own::CLEAN_BUILD => {
+                let path = arguments.get("path").and_then(serde_json::Value::as_str).unwrap_or_default();
+                // Only from what was measured, and only where no other thread works.
+                let Reply::Storage(measured) = self.last_storage().await? else {
+                    return Err(Reason::Unknown.into());
+                };
+                match measured.folders.iter().find(|it| it.path == path) {
+                    None => {
+                        Err(Failure::new(FailureKind::Invalid, "storage_status did not list that folder"))
+                    }
+                    Some(it) if it.threads != [thread] => {
+                        Err(Failure::new(FailureKind::NotAllowed, "other threads work in that folder too"))
+                    }
+                    Some(_) => match self.clean_storage(path.into()).await? {
+                        Reply::Cleaned { bytes } => {
+                            Ok(format!("Deleted, {} free again.", crate::own::bytes(bytes)))
+                        }
+                        _ => Err(Reason::Unknown.into()),
+                    },
+                }
+            }
             crate::own::VM_CONTROL => {
                 let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str);
                 let vm = text("vm").unwrap_or_default().trim();

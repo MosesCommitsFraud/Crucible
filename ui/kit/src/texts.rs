@@ -307,6 +307,7 @@ texts! {
     tools_model_control: "Lokale Modelle steuern", "Control local models";
     tools_forge_write: "Issues und Pull Requests ändern", "Change issues and pull requests";
     tools_vm_control: "VMs steuern", "Control VMs";
+    tools_storage_detail: "Freien Platz und die Build-Ordner des eigenen Ordners messen und einen davon löschen, wenn nur dieser Thread dort arbeitet.", "Measure free room and the build folders of the thread's own folder, and delete one where only this thread works.";
     tools_vm_control_detail: "Virtuelle Maschinen starten, herunterfahren, neu starten, ausschalten, Snapshots anlegen und zu einem zurückgehen. Aus, bis du es einschaltest.", "Start, shut down, restart and power off virtual machines, take snapshots and go back to one. Off until you switch it on.";
     tools_forge_write_detail: "Issues anlegen und schließen, Issues und Pull Requests kommentieren, in deinem Namen. Aus, bis du es einschaltest.", "Open and close issues, comment on issues and pull requests, in your name. Off until you switch it on.";
     tools_browser_detail: "Seiten im Browser des Projekts öffnen, lesen, anklicken, ausfüllen und fotografieren. Du siehst es im Tab Browser, auch mit deinen Anmeldungen dort. Aus, bis du es einschaltest.", "Open, read, click, fill in and take pictures of pages in the project's browser. You see it in the Browser tab, also with your logins there. Off until you switch it on.";

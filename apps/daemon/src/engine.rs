@@ -166,6 +166,10 @@ enum Message {
     Status {
         reply: oneshot::Sender<Answered>,
     },
+    PauseAgents {
+        paused: bool,
+        reply: oneshot::Sender<Answered>,
+    },
     Provider {
         thread: ThreadId,
         instance: u64,
@@ -1078,6 +1082,10 @@ impl Engine {
         self.ask(|reply| Message::Status { reply }).await
     }
 
+    pub async fn pause_agents(&self, paused: bool) -> Answered {
+        self.ask(|reply| Message::PauseAgents { paused, reply }).await
+    }
+
     /// Whether requests are no longer answered.
     pub fn has_stopped(&self) -> bool {
         self.inbox.is_closed()
@@ -1132,6 +1140,8 @@ struct Worker {
     tokens: HashMap<ThreadId, String>,
     /// How often the messages that reached each thread were passed on from agent to agent.
     hops: HashMap<ThreadId, u8>,
+    /// Whether messages between agents wait.
+    quiet: crate::quiet::Quiet,
     tasks: crate::tasks::Tasks,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
@@ -1217,6 +1227,7 @@ pub fn start(
         own_tools,
         tokens: HashMap::new(),
         hops: HashMap::new(),
+        quiet: crate::quiet::Quiet::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
         tidied: None,
         pulls: HashMap::new(),
@@ -1397,6 +1408,21 @@ impl Worker {
             }
             Message::StartTask { from, title, task, reply } => {
                 let _ = reply.send(self.start_task(from, &title, &task));
+            }
+            Message::PauseAgents { paused, reply } => {
+                let answer = self.quiet.pause(paused).map(|free| {
+                    for held in free {
+                        if let Err(failure) = self.pass_on(held.to, held.text) {
+                            log::warn!(
+                                "thread {}: a message from thread {} was lost: {failure}",
+                                held.to,
+                                held.from
+                            );
+                        }
+                    }
+                    Reply::Done
+                });
+                let _ = reply.send(answer);
             }
             Message::Tasks { from, report, cancel, reply } => {
                 let answer = match (report, cancel) {
@@ -1704,6 +1730,8 @@ impl Worker {
             active_turns: self.state.turns.values().filter(|turn| turn.state.is_active()).count() as u32,
             open_requests: self.state.requests.len() as u32,
             terminals: 0,
+            agents_paused: self.quiet.paused(),
+            held: self.quiet.held() as u32,
         }
     }
 
@@ -1970,14 +1998,25 @@ impl Worker {
         let title = crate::own::peer(&self.state, from, to)?;
         let hops = crate::own::hop(&mut self.hops, from, to)?;
         let text = crate::own::from_agent(&title, from, text);
+        if self.quiet.paused() {
+            self.quiet.hold(crate::quiet::Held { from, to, text })?;
+            return Ok(
+                "Held: the user paused the messages between agents. It goes out once they let them go on."
+                    .to_owned(),
+            );
+        }
+        self.pass_on(to, text)?;
+        Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
+    }
+
+    fn pass_on(&mut self, to: ThreadId, text: String) -> Result<(), Failure> {
         let send = Command::Send {
             thread: to,
             text,
             attachments: Vec::new(),
             delivery: crucible_proto::Delivery::Queue,
         };
-        self.run(CommandId::new(), send)?;
-        Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
+        self.run(CommandId::new(), send).map(|_| ())
     }
 
     /// Crucible's own tools for the thread, where the program for them is there. The token stays while the

@@ -1666,6 +1666,26 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         soon(app.client.call(using("agent_send", itself))).await.unwrap(),
         Reply::Used { failed: true, .. }
     ));
+    // Paused, a message waits and goes out once they go on.
+    assert_eq!(soon(app.client.call(Call::PauseAgents { paused: true })).await.unwrap(), Reply::Done);
+    let later = serde_json::json!({ "thread": other.to_string(), "text": "wait for me" });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", later))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.starts_with("Held"), "{text}");
+    let Reply::Status(status) = soon(app.client.call(Call::Status)).await.unwrap() else { panic!() };
+    assert_eq!((status.agents_paused, status.held), (true, 1));
+    assert_eq!(soon(app.client.call(Call::PauseAgents { paused: false })).await.unwrap(), Reply::Done);
+    let Reply::Used { text, .. } =
+        soon(app.client.call(using("agent_read", serde_json::json!({ "thread": other.to_string() }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("wait for me"), "{text}");
     let nobody = serde_json::json!({ "thread": "nobody", "text": "me" });
     assert!(matches!(
         soon(app.client.call(using("agent_send", nobody))).await.unwrap(),

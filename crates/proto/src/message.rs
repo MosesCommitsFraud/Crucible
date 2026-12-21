@@ -338,6 +338,10 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// Holds every message between agents from now on, or lets them go on, with those that waited.
+    PauseAgents {
+        paused: bool,
+    },
     /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
     Local,
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
@@ -761,6 +765,12 @@ pub struct Status {
     pub open_requests: u32,
     #[serde(default)]
     pub terminals: u32,
+    /// Whether the user paused the messages between agents.
+    #[serde(default)]
+    pub agents_paused: bool,
+    /// The messages between agents that wait meanwhile.
+    #[serde(default)]
+    pub held: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -912,6 +922,7 @@ mod tests {
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
+            Call::PauseAgents { paused: true },
             Call::Local,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

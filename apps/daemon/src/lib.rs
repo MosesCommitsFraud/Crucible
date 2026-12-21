@@ -19,6 +19,7 @@ pub mod logfile;
 mod logins;
 mod own;
 mod programs;
+mod quiet;
 mod releases;
 mod said;
 mod servers;

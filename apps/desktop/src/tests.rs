@@ -631,6 +631,20 @@ fn a_plugin_of_claude_code_is_switched_off_and_on() {
 }
 
 #[test]
+fn messages_between_agents_are_paused_and_go_on() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    assert!(window.shows(texts.agents_talk_detail));
+    window.click("/talk/line/switch");
+    window.settle();
+    assert!(window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+    assert!(window.shows(texts.agents_paused_detail));
+    window.click("/talk/line/switch");
+    window.settle();
+    assert!(!window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+}
+
+#[test]
 fn the_machine_shows_its_graphics_cards_and_local_models() {
     let texts = texts();
     let window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));

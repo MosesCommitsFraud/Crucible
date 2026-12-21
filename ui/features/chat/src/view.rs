@@ -74,7 +74,7 @@ pub fn transcript<S: 'static>(
                     content = content.fill(mark).radius(size::MESSAGE_RADIUS);
                 }
                 let first = if index == 0 { END } else { 0.0 };
-                let last = if next.is_none() { END } else { 0.0 };
+                let last = if next.is_none() && after.is_none() { END } else { 0.0 };
                 let (above, below) = space(shown, next, closes);
                 row()
                     .w_full()

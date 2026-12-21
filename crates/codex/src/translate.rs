@@ -337,6 +337,7 @@ impl Translator {
             class,
             title,
             input: params.clone(),
+            lasting: true,
         };
         let reason = text(&params["reason"]);
         let (kind, wants) = match method {
@@ -432,8 +433,12 @@ impl Dialect for Translator {
         };
         let result = match (ask.wants, answer) {
             (Wants::Decision, Answer::Allow) => json!({ "decision": "accept" }),
+            (Wants::Decision, Answer::AllowSession) => json!({ "decision": "acceptForSession" }),
             (Wants::Decision, _) => json!({ "decision": "decline" }),
             (Wants::Permissions(asked), Answer::Allow) => json!({ "permissions": asked, "scope": "turn" }),
+            (Wants::Permissions(asked), Answer::AllowSession) => {
+                json!({ "permissions": asked, "scope": "session" })
+            }
             (Wants::Permissions(_), _) => json!({ "permissions": {} }),
             (Wants::Answers(ids), Answer::Choices { choices }) => {
                 let answers: Map<String, Value> = ids

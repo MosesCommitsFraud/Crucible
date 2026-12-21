@@ -49,6 +49,11 @@ pub fn allow(id: &str, input: &Value) -> String {
     answer(id, &json!({ "behavior": "allow", "updatedInput": input }))
 }
 
+/// Allows it and what these rules say for the rest of the session.
+pub fn allow_like(id: &str, input: &Value, rules: &Value) -> String {
+    answer(id, &json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": rules }))
+}
+
 pub fn deny(id: &str, message: &str) -> String {
     answer(id, &json!({ "behavior": "deny", "message": message }))
 }

@@ -1,0 +1,204 @@
+//! What the agent wants to know before it goes on, and how it gets its answer.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use crucible_proto::{Answer, Command, Delivery, Question, Request, RequestId, RequestKind};
+use rune::{Key, KeyEvent, TextEdit, Tx};
+use rune_kit::MenuState;
+
+use crate::app::App;
+
+/// So long the choice is seen before the next question takes its place.
+const SEEN: Duration = Duration::from_millis(200);
+
+#[derive(Default)]
+pub struct Asks {
+    /// The user's own words for each question.
+    own: HashMap<(RequestId, usize), TextEdit>,
+    /// When the next question comes by itself.
+    goes_on: Option<Instant>,
+    /// What else there is to answer to each permission, or to do with a plan.
+    menus: HashMap<RequestId, MenuState>,
+    closed: MenuState,
+    /// The long plans that are shown in full.
+    pub unfolded: Vec<RequestId>,
+}
+
+impl Asks {
+    pub fn menu(&self, id: RequestId) -> &MenuState {
+        self.menus.get(&id).unwrap_or(&self.closed)
+    }
+
+    pub fn menu_mut(&mut self, id: RequestId) -> &mut MenuState {
+        self.menus.entry(id).or_default()
+    }
+}
+
+impl App {
+    /// The request that keys and words answer: the first one.
+    pub fn asked(&self) -> Option<&Request> {
+        self.state.requests_of(self.open?).next()
+    }
+
+    /// The permissions and plans that wait for a decision.
+    pub fn to_decide(&self) -> impl Iterator<Item = &Request> {
+        let all = self.open.into_iter().flat_map(|it| self.state.requests_of(it));
+        all.filter(|it| !matches!(it.kind, RequestKind::Question { .. }))
+    }
+
+    /// The question that is shown: its place among all of the request.
+    pub fn question(&self) -> Option<(RequestId, usize, &[Question])> {
+        let request = self.asked()?;
+        let RequestKind::Question { questions } = &request.kind else { return None };
+        let last = questions.len().checked_sub(1)?;
+        Some((request.id, self.chat.question_at(request.id).min(last), questions))
+    }
+
+    /// What is written as an answer, in place of the draft of a message.
+    pub fn own_answer(&self) -> Option<Option<&TextEdit>> {
+        self.question().map(|(id, at, _)| self.asks.own.get(&(id, at)))
+    }
+
+    pub fn own_answer_mut(&mut self) -> Option<&mut TextEdit> {
+        let (id, at, _) = self.question()?;
+        Some(self.asks.own.entry((id, at)).or_insert_with(|| TextEdit::new("")))
+    }
+
+    /// Own words count more than what is chosen.
+    fn answer_to(&self, id: RequestId, at: usize) -> Option<Vec<String>> {
+        let own = self.asks.own.get(&(id, at)).map(|it| it.text.trim()).filter(|it| !it.is_empty());
+        let chosen = || self.chat.chosen(id, at).to_vec();
+        Some(own.map_or_else(chosen, |it| vec![it.to_owned()])).filter(|it| !it.is_empty())
+    }
+
+    /// Whether the question that is shown has its answer, and before the answers are sent every one.
+    pub fn is_answered(&self) -> bool {
+        self.question().is_some_and(|(id, at, all)| {
+            let last = at + 1 == all.len();
+            (if last { 0..all.len() } else { at..at + 1 }).all(|it| self.answer_to(id, it).is_some())
+        })
+    }
+
+    /// Goes on to the next question, and after the last one sends the answers.
+    pub fn next_question(&mut self) {
+        self.asks.goes_on = None;
+        let Some((id, at, all)) = self.question().filter(|_| self.is_answered()) else { return };
+        let asked = all.len();
+        if at + 1 < asked {
+            return self.turn_to_question(id, at + 1);
+        }
+        self.answer(id, Answer::Choices { choices: self.answers() });
+    }
+
+    /// What was answered to the questions so far.
+    pub fn answers(&self) -> Vec<Vec<String>> {
+        let Some((id, _, all)) = self.question() else { return Vec::new() };
+        (0..all.len()).filter_map(|it| self.answer_to(id, it)).collect()
+    }
+
+    pub fn previous_question(&mut self) {
+        if let Some((id, at, _)) = self.question().filter(|it| it.1 > 0) {
+            self.asks.goes_on = None;
+            self.turn_to_question(id, at - 1);
+        }
+    }
+
+    fn turn_to_question(&mut self, id: RequestId, at: usize) {
+        self.keep_writing(|app| app.chat.turn_to_question(id, at));
+    }
+
+    /// Whoever was writing goes on in the field that `change` puts in its place.
+    pub fn keep_writing(&mut self, change: impl FnOnce(&mut Self)) {
+        let focused = self.draft().focused;
+        change(self);
+        if focused != self.draft().focused {
+            self.draft_mut().focused = focused;
+        }
+    }
+
+    /// Chooses an option of the question that is shown. Returns whether there is one at this place.
+    pub fn choose(&mut self, place: usize, tx: &mut Tx) -> bool {
+        let Some((id, at, all)) = self.question() else { return false };
+        let multiple = all[at].multiple;
+        let Some(label) = all[at].options.get(place).map(|it| it.label.clone()) else { return false };
+        if !self.draft().text.is_empty() {
+            self.draft_mut().replace_text("");
+        }
+        self.chat.choose(id, &label, multiple);
+        if !multiple {
+            self.asks.goes_on = Some(Instant::now() + SEEN);
+            tx.wake_after(SEEN);
+        }
+        true
+    }
+
+    /// Goes on once the choice was seen. Returns whether it did.
+    pub fn go_on(&mut self, tx: &mut Tx) -> bool {
+        let Some(due) = self.asks.goes_on else { return false };
+        let left = due.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            self.next_question();
+        } else {
+            tx.wake_after(left);
+        }
+        left.is_zero()
+    }
+
+    /// A number chooses an option, with Alt where the user writes: `writing`.
+    pub fn choose_by_key(&mut self, key: &KeyEvent, writing: bool, tx: &mut Tx) -> bool {
+        let Key::Text(text) = &key.key else { return false };
+        let mods = key.mods;
+        if mods.alt != writing || mods.ctrl || mods.cmd || mods.shift {
+            return false;
+        }
+        let digit = text.parse::<usize>().ok().filter(|it| (1..=9).contains(it));
+        digit.is_some_and(|it| self.choose(it - 1, tx))
+    }
+
+    /// Forgets what belongs to requests that are closed.
+    pub fn keep_asks(&mut self) {
+        let open = &self.state.requests;
+        self.chat.keep_choices(open.values());
+        self.asks.own.retain(|it, _| open.contains_key(&it.0));
+        self.asks.menus.retain(|it, _| open.contains_key(it));
+        self.asks.unfolded.retain(|it| open.contains_key(it));
+    }
+
+    /// The permission or plan that keys can decide: the one that is asked first, while nothing is written. A
+    /// question needs an answer.
+    pub fn decides(&self) -> Option<RequestId> {
+        let shown = self.page.is_none() && self.palette.is_none();
+        let asked = self.asked().filter(|it| !matches!(it.kind, RequestKind::Question { .. }))?;
+        (shown && !self.written()).then_some(asked.id)
+    }
+
+    pub fn decide(&mut self, answer: Answer) {
+        if let Some(request) = self.decides() {
+            self.answer(request, answer);
+        }
+    }
+
+    pub fn answer(&mut self, request: RequestId, answer: Answer) {
+        if let Some(thread) = self.open {
+            self.run(Command::Answer { thread, request, answer });
+        }
+    }
+
+    /// Words instead of a button: a refusal with what to do instead.
+    pub fn refuse_in_words(&mut self, request: RequestId) {
+        let Some(thread) = self.open else { return };
+        let words = self.take_draft(self.open);
+        let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
+        let steer = self.steers();
+        // An agent that takes nothing while it works does not hear reasons either, so it is told afterwards.
+        let told = steer && attachments.is_empty();
+        let reason = if told { words.clone() } else { String::new() };
+        self.answer(request, Answer::Deny { reason });
+        if !told {
+            let delivery = if steer { Delivery::Steer } else { Delivery::Queue };
+            self.run(Command::Send { thread, text: words, attachments, delivery });
+        }
+        self.save();
+    }
+}

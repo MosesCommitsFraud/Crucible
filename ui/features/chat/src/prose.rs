@@ -1,21 +1,26 @@
 //! Text with Markdown, as both sides write it.
 
-use crucible_kit::{Button, Kind, Link, Place, Size, is_web};
-use crucible_proto::ItemId;
+use crucible_kit::{Button, Kind, Link, Look, Place, Size, is_web};
 use crucible_theme::{file_icon, icons, language_icon};
 use rune::{Color, El, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
 use rune_kit::markdown::{CodeFrame, InlineDecorations};
 use rune_kit::{Markdown, MarkdownStyle};
 
 use crate::view::Rows;
+use crate::{Access, Chat};
 
 /// Above the words of a code block, whose own padding comes on top of it.
 const CODE_HEADER: f32 = 30.6;
 /// Between the sign of a file and its name.
 const SIGN_GAP: f32 = 2.8;
 
+/// What an agent wrote outside of the conversation. The `id` tells it from others.
+pub fn prose<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, id: &str, said: &str) -> Markdown {
+    Rows { chat, look, wide: 0.0, now: 0, access }.prose(id, said, false, look.theme.markdown())
+}
+
 impl<S: 'static> Rows<'_, S> {
-    pub(crate) fn prose(&self, id: ItemId, said: &str, streaming: bool, style: MarkdownStyle) -> Markdown {
+    pub(crate) fn prose(&self, id: &str, said: &str, streaming: bool, style: MarkdownStyle) -> Markdown {
         let theme = &self.look.theme;
         let (follow, dark, mention) = (self.access.follow, theme.dark, theme.t.mention);
         let unwrapped = self.chat.unwrapped(id);
@@ -52,7 +57,7 @@ impl<S: 'static> Rows<'_, S> {
             .on_inline_text_key(dark)
             .code_wrap_key(unwrapped.clone())
             .code_wrap(move |index, _| !unwrapped.contains(&index))
-            .code_frame_key((dark, id))
+            .code_frame_key((dark, id.to_owned()))
             .code_frame(frame)
             .on_link_key(0)
             .on_link_tx(move |state: &mut S, url, tx: &mut Tx| {
@@ -63,15 +68,15 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     /// Says above the code what language it is, and has a way to copy it and to wrap its lines.
-    fn code_frame(&self, id: ItemId) -> impl Fn(El, &CodeFrame<'_>) -> El + 'static {
-        let (look, write) = (self.look.clone(), self.access.write);
+    fn code_frame(&self, id: &str) -> impl Fn(El, &CodeFrame<'_>) -> El + use<S> {
+        let (look, write, unwrapped) = (self.look.clone(), self.access.write, unwrapped_of(id));
         move |card, code| {
             let (theme, texts) = (&look.theme, look.texts);
             let sign = language_icon(code.language.unwrap_or_default());
             let button = |glyph, name| {
                 Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0).help(name)
             };
-            let (key, source) = (format!("{}{}", unwrapped_of(id), code.index), code.source.to_owned());
+            let (key, source) = (format!("{unwrapped}{}", code.index), code.source.to_owned());
             let wraps = if code.wrapped { texts.no_wrap_lines } else { texts.wrap_lines };
             let wrap = button(&icons::TEXT_WRAP, wraps).on(code.wrapped);
             let wrap = wrap.build(&look, move |state: &mut S| write(state).toggle(&key, false)).key("wrap");
@@ -106,7 +111,7 @@ impl<S: 'static> Rows<'_, S> {
 
 /// What the keys begin with under which code blocks are remembered whose lines are not to be wrapped. The place of
 /// the block follows.
-pub(crate) fn unwrapped_of(id: ItemId) -> String {
+pub(crate) fn unwrapped_of(id: &str) -> String {
     format!("unwrapped-{id}-")
 }
 

@@ -13,10 +13,10 @@ use crucible_diff::{Comment, Review, Source};
 use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
-    Account, Answer, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure,
-    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
-    Reason, Repository, Request, RequestId, RequestKind, Server, Skill, Span, Terms, Thread, ThreadId,
-    ThreadState, Time, ToolClass, ToolState, TurnId, WorktreeSetup,
+    Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Failure, Item,
+    ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
+    Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
+    ToolState, TurnId, WorktreeSetup,
 };
 use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
@@ -24,6 +24,7 @@ use rune_kit::{ComboboxState, MenuState};
 
 use crate::actions::Editing;
 use crate::agents::Agents;
+use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
 use crate::broken::Breakage;
@@ -373,6 +374,7 @@ pub struct App {
     /// The page of the settings that is open.
     pub page: Option<Page>,
     pub problem: Option<Failure>,
+    pub asks: Asks,
     /// The failed turn whose error was put away.
     pub seen_failed: Option<TurnId>,
     /// Whether the user works in this window.
@@ -521,6 +523,7 @@ impl App {
             page: None,
             drawn: Cell::new(1.0),
             problem: None,
+            asks: Asks::default(),
             seen_failed: None,
             focused: true,
             teller: None,
@@ -620,6 +623,7 @@ impl App {
     /// Keeps the times right and what was typed safe. Says whether the window has to be drawn again.
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
         self.reveal(tx);
+        let went_on = self.go_on(tx);
         let now = (self.clock)();
         let problem = self.problem.is_some();
         match self.memory.as_mut().map(|it| it.pause(now)) {
@@ -660,7 +664,7 @@ impl App {
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived() | self.emblems.arrived();
-        arrived || due || problem != self.problem.is_some()
+        arrived || due || went_on || problem != self.problem.is_some()
     }
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
@@ -670,7 +674,7 @@ impl App {
     }
 
     pub fn hear(&mut self, news: News) {
-        self.learn(news);
+        self.keep_writing(|app| app.learn(news));
         self.replace_daemon();
     }
 
@@ -938,7 +942,7 @@ impl App {
         } else {
             self.chat.apply(seq, &event);
         }
-        self.chat.keep_choices(self.state.requests.values());
+        self.keep_asks();
         self.arrived();
         self.read();
     }
@@ -1350,16 +1354,20 @@ impl App {
         self.base.as_ref().filter(|it| self.repository().is_some_and(|found| found.branches.contains(it)))
     }
 
+    /// What the user writes: a message, or the answer to a question while there is one.
     pub fn draft(&self) -> &TextEdit {
-        self.drafts.get(&self.open).unwrap_or(&self.blank)
+        self.own_answer().unwrap_or_else(|| self.drafts.get(&self.open)).unwrap_or(&self.blank)
     }
 
     pub fn draft_mut(&mut self) -> &mut TextEdit {
+        if self.question().is_some() {
+            return self.own_answer_mut().expect("it was just there");
+        }
         self.drafts.entry(self.open).or_insert_with(|| TextEdit::new(""))
     }
 
     /// What is written, which leaves an empty field. Whoever was writing goes on in the one of `next`.
-    fn take_draft(&mut self, next: Option<ThreadId>) -> String {
+    pub fn take_draft(&mut self, next: Option<ThreadId>) -> String {
         let Some(written) = self.drafts.remove(&self.open) else { return String::new() };
         self.drafts.entry(next).or_insert_with(|| TextEdit::new("")).focused = written.focused;
         written.text.trim().to_owned()
@@ -1411,9 +1419,7 @@ impl App {
         };
         let written = match self.asked() {
             // Files are no answer.
-            Some(it) if matches!(it.kind, RequestKind::Question { .. }) => {
-                !self.draft().text.trim().is_empty() || self.chat.answers(it).is_some()
-            }
+            Some(_) if self.question().is_some() => self.is_answered(),
             _ => self.written(),
         };
         let decided = self.untrusted().is_none() && self.undecided().is_none();
@@ -1457,8 +1463,11 @@ impl App {
         if !self.can_send() {
             return;
         }
-        if let Some(request) = self.asked().cloned() {
-            return self.answer_in_words(request);
+        if self.question().is_some() {
+            return self.next_question();
+        }
+        if let Some(request) = self.asked().map(|it| it.id) {
+            return self.refuse_in_words(request);
         }
         let text = self.draft().text.trim().to_owned();
         let mut others = Vec::new();
@@ -1549,57 +1558,6 @@ impl App {
     pub fn unqueue(&self, turn: TurnId) {
         if let Some(thread) = self.open {
             self.run(Command::Unqueue { thread, turn });
-        }
-    }
-
-    /// What the open thread waits for, one after the other.
-    pub fn asked(&self) -> Option<&Request> {
-        self.state.requests_of(self.open?).next()
-    }
-
-    /// Words instead of a button: the answer to a question, or a refusal with what to do instead.
-    fn answer_in_words(&mut self, request: Request) {
-        let Some(thread) = self.open else { return };
-        let words = self.take_draft(self.open);
-        if matches!(request.kind, RequestKind::Question { .. }) {
-            if !words.is_empty() {
-                self.chat.answer_in_words(&request, &words);
-            }
-            if let Some(answer) = self.chat.answers(&request) {
-                self.run(Command::Answer { thread, request: request.id, answer });
-            }
-            return self.save();
-        }
-        let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
-        let steer = self.steers();
-        // An agent that takes nothing while it works does not hear reasons either, so it is told afterwards.
-        let told = steer && attachments.is_empty();
-        let reason = if told { words.clone() } else { String::new() };
-        self.run(Command::Answer { thread, request: request.id, answer: Answer::Deny { reason } });
-        if !told {
-            let delivery = if steer { Delivery::Steer } else { Delivery::Queue };
-            self.run(Command::Send { thread, text: words, attachments, delivery });
-        }
-        self.save();
-    }
-
-    /// The permission or plan that keys can decide: the one that is shown, while nothing is written. A question
-    /// is answered with numbers, and what is written is sent with Enter, as a refusal that says what instead.
-    pub fn decides(&self) -> Option<RequestId> {
-        let shown = self.page.is_none() && self.palette.is_none();
-        let asked = self.asked().filter(|it| !matches!(it.kind, RequestKind::Question { .. }))?;
-        (shown && !self.written()).then_some(asked.id)
-    }
-
-    pub fn decide(&mut self, answer: Answer, tx: &mut Tx) {
-        if let Some(request) = self.decides() {
-            self.answer(request, answer, tx);
-        }
-    }
-
-    pub fn answer(&mut self, request: RequestId, answer: Answer, _: &mut Tx) {
-        if let Some(thread) = self.open {
-            self.run(Command::Answer { thread, request, answer });
         }
     }
 

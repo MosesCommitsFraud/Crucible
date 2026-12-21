@@ -28,7 +28,7 @@ impl<S: 'static> Rows<'_, S> {
             let steps = children.iter().filter_map(|it| self.child(*it));
             let answer = (!tool.output.trim().is_empty()).then(|| {
                 let style = self.look.theme.markdown().text(self.look.theme.muted);
-                self.prose(id, &tool.output, false, style).build(&self.look.theme.kit)
+                self.prose(&id.to_string(), &tool.output, false, style).build(&self.look.theme.kit)
             });
             col().gap(8.0).child(col().key("steps").w_full().children(steps)).children(answer)
         });

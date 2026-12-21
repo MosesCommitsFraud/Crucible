@@ -29,7 +29,7 @@ impl Ask {
         reply(
             &self.native,
             match answer {
-                Answer::Allow => json!({ "confirmed": true }),
+                Answer::Allow | Answer::AllowSession => json!({ "confirmed": true }),
                 Answer::Deny { .. } => json!({ "confirmed": false }),
                 Answer::Choices { choices } => match choices.first().and_then(|it| it.first()) {
                     Some(value) => json!({ "value": value }),
@@ -84,7 +84,13 @@ impl Translator {
         let about = serde_json::from_str::<Value>(message).unwrap_or_default()["crucible"].take();
         if !about.is_object() {
             let (tool, title) = (title.to_owned(), message.to_owned());
-            return Ok(RequestKind::Permission { tool, class: ToolClass::Other, title, input: Value::Null });
+            return Ok(RequestKind::Permission {
+                tool,
+                class: ToolClass::Other,
+                title,
+                input: Value::Null,
+                lasting: false,
+            });
         }
         // What only reads was not asked about.
         if self.spec.mode == Mode::ReadOnly {
@@ -98,6 +104,7 @@ impl Translator {
         let known = self.calls.get(text(&about["call"])).map(|it| it.1.clone());
         let tool = known.unwrap_or_else(|| tools::new("", name, input, &self.spec.workdir));
         Ok(RequestKind::Permission {
+            lasting: false,
             tool: tool.name,
             class: tool.class,
             title: tool.title,

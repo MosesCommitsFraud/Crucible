@@ -189,6 +189,7 @@ fn told(projects: &[Project]) -> Vec<Told> {
             input: serde_json::json!({
                 "description": "Creates the table search_rate_limits in the development database."
             }),
+            lasting: true,
         }),
         ..Said::new(
             4 * MINUTE,

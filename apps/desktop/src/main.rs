@@ -7,6 +7,8 @@ mod about;
 mod actions;
 mod agents;
 mod app;
+mod approval;
+mod asks;
 mod attach;
 mod banner;
 mod branch;
@@ -44,10 +46,12 @@ mod others;
 mod overview;
 mod palette;
 mod picker;
+mod plan;
 mod preparing;
 mod project;
 mod pull;
 mod pulls;
+mod question;
 mod queue;
 mod reason;
 mod recall;
@@ -140,7 +144,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {
-        return app.action_key(key, tx);
+        return app.choose_by_key(key, false, tx) || app.action_key(key, tx);
     }
     true
 }

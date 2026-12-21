@@ -110,7 +110,7 @@ impl Translator {
             // What it offers instead goes further, which the user has to know.
             return self.choose(request, params, name, title, step);
         }
-        let kind = RequestKind::Permission { tool: name, class, title, input };
+        let kind = RequestKind::Permission { tool: name, class, title, input, lasting: false };
         self.opens(request, kind, Wants::Permission { allow, deny }, step);
     }
 

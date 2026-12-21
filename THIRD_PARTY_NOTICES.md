@@ -84,6 +84,8 @@ The themes in `ui/theme/src/builtin.rs` come from `packages/shared/src/themePale
 
 `crates/acp` follows how `packages/provider-acp`, `packages/provider-fx` and `packages/provider-kiro` at the same commit drive agents over the Agent Client Protocol, and `apps/server/src/provider/acp/Antigravity*.ts` for what Antigravity adds. The code is new. The recorded sessions in `crates/acp/fixtures` are shortened from those in `apps/server/testkit/fixtures`.
 
+`crates/pi` follows how `packages/provider-pi` at the same commit drives Pi. The code is new, also that of the extension. The recorded sessions in `crates/pi/fixtures` are shortened from those in `apps/server/testkit/fixtures`.
+
 The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`. So do the filled signs of the states of a thread in `ui/theme/src/icons.rs` (`apps/web/src/components/Icons.tsx`), the colours of projects in `ui/theme/src/lib.rs` (`apps/web/src/projectIdentity.ts`) and the look of the sidebar in `apps/desktop/src/sidebar` (`apps/web/src/components/sidebar`, and that of DevBench at commit `1699841f`).
 
 The names, keys and conditions of the shortcuts in `apps/desktop/src/shortcuts.rs` and the form of `keybindings.json` follow `packages/shared/src/keybindings.ts` at the same commit, the page that changes them follows `apps/web/src/components/settings/KeybindingsSettings.tsx`. The code is new.
@@ -221,4 +223,4 @@ Rune brings another as a fallback, under the same license:
 
 ## Logos of the agents
 
-The logos of Claude, OpenAI, OpenCode, fx, Kiro and Antigravity in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode and Antigravity. Those of fx and Kiro come from T3 Code, scaled to the size of the others.
+The logos of Claude, OpenAI, OpenCode, fx, Kiro, Antigravity and Pi in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode and Antigravity. Those of fx, Kiro and Pi come from T3 Code, scaled to the size of the others.

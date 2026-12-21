@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use crucible_proto::{Account, Answer, Model};
@@ -146,6 +146,47 @@ pub fn ask(program: &Path, arguments: &[&str], environment: &Environment) -> Opt
 
 /// The variable that says which thread a program belongs to.
 pub const MARK: &str = "CRUCIBLE_THREAD";
+
+/// Asks a program that talks in lines of JSON something outside a session, and ends it then. `hear` gets what it says,
+/// may reply, and says when it knows enough. Returns whether it got that far.
+pub fn converse(
+    command: std::process::Command,
+    name: &'static str,
+    patience: Duration,
+    first: &[String],
+    mut hear: impl FnMut(&serde_json::Value, &mut Vec<String>) -> bool,
+) -> bool {
+    let mut command = Command::from(command);
+    command.kill_on_drop(true);
+    let talk = async {
+        let mut child = spawn(command, name).ok()?;
+        let pid = child.id();
+        let (mut input, output) = (child.stdin.take()?, child.stdout.take()?);
+        // Nobody reads its errors, but it must not wait for that.
+        tokio::spawn(tail(child.stderr.take()?));
+        let (lines, mut said) = mpsc::channel(64);
+        tokio::spawn(read_lines(output, lines, name));
+        let talk = async {
+            let mut replies = first.to_vec();
+            loop {
+                for line in replies.drain(..) {
+                    input.write_all(line.as_bytes()).await.ok()?;
+                }
+                input.flush().await.ok()?;
+                let line = said.recv().await?;
+                if hear(&serde_json::from_str(&line).unwrap_or_default(), &mut replies) {
+                    return Some(());
+                }
+            }
+        };
+        let answered = tokio::time::timeout(patience, talk).await.ok().flatten();
+        end(&mut child, pid);
+        let _ = child.wait().await;
+        answered
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    runtime.is_ok_and(|it| it.block_on(talk).is_some())
+}
 
 /// What a [`Handle`] passes on to the task that looks after the session.
 pub enum Call {

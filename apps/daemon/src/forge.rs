@@ -3,14 +3,17 @@
 //! `gh` brings its own sign-in, so Crucible keeps no token. Without the program, without a sign-in or without a pull
 //! request the answer is the same: there is none to show.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, LineRemark, Merging,
-    Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason, Remark, Reviewed, Time, Verdict,
+    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard, LineRemark,
+    Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason, Remark, Reviewed, Time,
+    Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -211,6 +214,45 @@ fn on_lines(said: &Value) -> Vec<Remark> {
         })
     };
     list.iter().filter_map(remark).filter(|it| !it.body.trim().is_empty()).collect()
+}
+
+/// How long what the forge said about guarding a branch holds. It is asked whenever the window looks at what
+/// is to be committed, which is often.
+const GUARD_HOLDS: Duration = Duration::from_secs(10 * 60);
+
+type Guards = HashMap<(PathBuf, String), (Instant, Option<Guard>)>;
+
+/// Whether the forge guards the branch, and how. A branch it does not have, a forge it cannot ask or one that does
+/// not say: `None`.
+pub async fn guard(folder: &Path, branch: &str) -> Option<Guard> {
+    static KNOWN: OnceLock<Mutex<Guards>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Mutex::default);
+    let place = (folder.to_path_buf(), branch.to_owned());
+    let held = known.lock().unwrap_or_else(PoisonError::into_inner).get(&place).copied();
+    if let Some((_, guard)) = held.filter(|it| it.0.elapsed() < GUARD_HOLDS) {
+        return guard;
+    }
+    let guard = ask_guard(folder, branch).await;
+    known.lock().unwrap_or_else(PoisonError::into_inner).insert(place, (Instant::now(), guard));
+    guard
+}
+
+async fn ask_guard(folder: &Path, branch: &str) -> Option<Guard> {
+    if branch.is_empty() || branch.starts_with('-') || branch.contains(['?', '#', ' ']) {
+        return None;
+    }
+    let said = ask(folder, &["api", &format!("repos/{{owner}}/{{repo}}/branches/{branch}")]).await.ok()?;
+    // Rules of the repository are read by anybody who may push, the protection itself only by its admins.
+    let rules = ask(folder, &["api", &format!("repos/{{owner}}/{{repo}}/rules/branches/{branch}")]).await;
+    guarded(&said, rules.as_ref().ok())
+}
+
+fn guarded(branch: &Value, rules: Option<&Value>) -> Option<Guard> {
+    let rules = rules.and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let pulls_only = rules.iter().any(|it| it["type"] == "pull_request")
+        || branch["protection"]["required_pull_request_reviews"].is_object();
+    let protected = branch["protected"].as_bool().unwrap_or(false);
+    (protected || pulls_only).then_some(Guard { pulls_only })
 }
 
 pub(crate) async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
@@ -700,6 +742,19 @@ mod tests {
         assert!(change(PullFacet::Assignees, " ", true).is_err());
         assert!(change(PullFacet::Labels, "a\nb", true).is_err());
         assert!(change(PullFacet::Reviewers, "ana,bob", true).is_err());
+    }
+
+    #[test]
+    fn a_branch_is_guarded_as_far_as_the_forge_says() {
+        let open = json!({ "protected": false, "protection": { "enabled": false } });
+        assert_eq!(guarded(&open, Some(&json!([]))), None);
+        let protected = json!({ "protected": true, "protection": { "enabled": true } });
+        assert_eq!(guarded(&protected, None), Some(Guard { pulls_only: false }));
+        let reviewed = json!({ "protected": true, "protection": { "required_pull_request_reviews": {} } });
+        assert_eq!(guarded(&reviewed, None), Some(Guard { pulls_only: true }));
+        // A rule of the repository holds without the branch itself being protected.
+        let rules = json!([{ "type": "deletion" }, { "type": "pull_request" }]);
+        assert_eq!(guarded(&open, Some(&rules)), Some(Guard { pulls_only: true }));
     }
 
     #[test]

@@ -586,7 +586,14 @@ impl Engine {
     pub async fn outgoing(&self, thread: ThreadId) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let found = place.outgoing().await;
-        let outgoing = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        let mut outgoing =
+            found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        // Said before anything is committed, so that nothing is done in vain.
+        if let Some(it) = outgoing.as_mut().filter(|it| it.remote.is_some())
+            && let Some(branch) = it.branch.clone()
+        {
+            it.guarded = crate::forge::guard(&place.folder, &branch).await;
+        }
         Ok(Reply::Outgoing { outgoing })
     }
 
@@ -2876,6 +2883,7 @@ impl Place {
                 .into_iter()
                 .map(|(path, bytes)| LargeFile { path, bytes })
                 .collect(),
+            guarded: None,
         }))
     }
 

@@ -6809,6 +6809,30 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
 }
 
 #[test]
+fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
+    let texts = texts();
+    let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-guarded"));
+    window.settle();
+    assert!(window.shows(&texts.guarded_pulls_only.replacen("{}", "main", 1)));
+    // The thread has a branch of its own already, so there is nowhere else to go.
+    assert!(!window.shows(texts.guarded_branch_off));
+    window.rt.update(|app, _| {
+        if let Some(leaving) = &mut app.leaving {
+            leaving.found.guarded = Some(Guard { pulls_only: false });
+        }
+    });
+    window.settle();
+    assert!(window.shows(&texts.guarded_protected.replacen("{}", "main", 1)));
+    window.rt.update(|app, _| {
+        if let Some(leaving) = &mut app.leaving {
+            leaving.found.guarded = None;
+        }
+    });
+    window.settle();
+    assert!(!window.shows(&texts.guarded_protected.replacen("{}", "main", 1)));
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

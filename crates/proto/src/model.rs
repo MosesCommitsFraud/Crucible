@@ -1592,6 +1592,16 @@ pub struct Outgoing {
     /// The same in commits that are not on the server yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pushed_large: Vec<LargeFile>,
+    /// What the forge guards the branch with, as far as it says. `None` when it does not, or nothing is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guarded: Option<Guard>,
+}
+
+/// A branch on the forge that does not take every push.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guard {
+    /// Changes come in only through a pull request, so a push is refused.
+    pub pulls_only: bool,
 }
 
 /// A commit in the history of a project.

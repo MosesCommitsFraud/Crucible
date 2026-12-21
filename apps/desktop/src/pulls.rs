@@ -198,6 +198,7 @@ impl App {
         self.look_at_history();
         self.look_at_names();
         self.look_at_releases();
+        self.look_at_runs();
         self.look_at_issues();
     }
 
@@ -285,8 +286,8 @@ impl App {
     }
 
     /// Puts for a new thread of the project what failed into its field, for an agent to find out why. The user sends it.
-    fn hand_over(&mut self, written: &str, tx: &mut Tx) {
-        let project = self.pulls.of;
+    pub(crate) fn hand_over(&mut self, written: &str, tx: &mut Tx) {
+        let project = self.project().or(self.pulls.of);
         self.pulls.viewing = None;
         self.new_thread(project);
         *self.draft_mut() = TextEdit::new(written);
@@ -518,7 +519,12 @@ fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
                 .center_y()
                 .child(line.key("line").w(0.0).grow(1.0));
             let shown = app.pulls.log.as_ref().filter(|log| Some(&log.0) == it.url.as_ref());
-            let log = shown.map(|(_, log)| log_view(log.as_ref(), &it.name, detail_number(app), look));
+            let asked = texts.fix_check.replacen("{}", &it.name, 1).replacen(
+                "{}",
+                &detail_number(app).to_string(),
+                1,
+            );
+            let log = shown.map(|(_, log)| log_view(log.as_ref(), asked, look));
             col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
         });
         Some(part("checks", texts.checks, checks.collect(), look))
@@ -717,7 +723,7 @@ fn detail_number(app: &App) -> u64 {
 }
 
 /// The end of a log, and a button that gives it to an agent.
-fn log_view(log: Option<&Result<String, Failure>>, check: &str, number: u64, look: &Look) -> El {
+pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let body = match log {
         None => row().key("waiting").child(working(look, theme.muted)),
@@ -727,7 +733,6 @@ fn log_view(log: Option<&Result<String, Failure>>, check: &str, number: u64, loo
             let written = text(log.clone()).key("text").font(font::CODE).color(theme.text).selectable(true);
             let lines = col().key("lines").w_full().px(10.0).py(10.0).child(written);
             let lines = lines.max_h(320.0).scroll(rune::ScrollSpec::stick_bottom());
-            let asked = texts.fix_check.replacen("{}", check, 1).replacen("{}", &number.to_string(), 1);
             let written = format!("{asked}\n\n```text\n{}\n```\n", log.trim_end());
             let fix = button(look, texts.fix_with_agent, true, true, move |app: &mut App, tx: &mut Tx| {
                 app.hand_over(&written, tx);

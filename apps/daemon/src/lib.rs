@@ -25,6 +25,7 @@ mod power;
 mod programs;
 mod quiet;
 mod releases;
+mod runs;
 mod said;
 mod servers;
 mod setup;

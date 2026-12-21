@@ -6705,6 +6705,43 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
 }
 
 #[test]
+fn the_runs_of_workflows_show_their_jobs_and_a_failed_one_goes_to_an_agent() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("runs"));
+    window.settle();
+    // A failed run can start its failed jobs again, a running one can only be cancelled.
+    assert!(
+        window.shows(texts.rerun_failed) && window.shows(texts.rerun_all) && !window.shows(texts.cancel_run)
+    );
+    // A step that passed in a job that failed says nothing new.
+    assert!(window.shows("Upload the logs") && !window.shows("Checkout"));
+    // Without a link to the daemon nothing goes out.
+    window.click("/run-103/detail/actions/rerun-failed");
+    window.settle();
+    assert!(window.rt.state.runs.acted.is_none());
+    window.rt.update(|app, _| {
+        app.runs.acted = Some(crate::runs::Acted { run: 103, act: RunAct::RerunFailed, done: None })
+    });
+    let project = window.rt.state.project().unwrap();
+    window.rt.update(|app, _| app.acted_on_run(project, 103, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.run_started_again));
+
+    window.click("/found/buttons/fix");
+    window.settle();
+    let draft = window.rt.state.draft().text.clone();
+    let asked = texts.fix_job.replacen("{}", "Daemon and CLI (windows-latest)", 1).replacen("{}", "CI", 1);
+    assert!(draft.starts_with(&asked), "{draft}");
+    assert!(draft.contains("exit code 101"));
+
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("runs"));
+    window.settle();
+    window.click("/run-104/line");
+    window.settle();
+    assert!(window.rt.state.runs.open == Some(104) && window.shows(texts.cancel_run));
+}
+
+#[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));

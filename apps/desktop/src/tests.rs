@@ -577,6 +577,8 @@ fn files_that_github_refuses_are_named_before_the_commit() {
     let window = Window::new(|app| *app = scene("commit-large"));
     assert!(has(&window, "/large/refused") && has(&window, "/large/warned"));
     assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_refused)));
+    // In commits only what GitHub refuses, as nothing else stops the push.
+    assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_in_commits)));
     // Without such files, nothing is said.
     let window = Window::new(|app| *app = scene("commit"));
     assert!(!has(&window, "/large/"));
@@ -5288,6 +5290,23 @@ fn the_limits_stay_in_sight_when_the_list_is_folded_away() {
     });
     window.settle();
     assert!(!rail(&window));
+}
+
+#[test]
+fn limits_that_are_told_only_when_asked_are_asked_again_now_and_then() {
+    let mut app = scene("limits");
+    let start = 1_000_000;
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, Some(start), "the start asks anyway");
+    app.recall_limits(start + crate::limits::AGAIN - 1);
+    assert_eq!(app.limits_asked, Some(start));
+    app.recall_limits(start + crate::limits::AGAIN);
+    assert_eq!(app.limits_asked, Some(start + crate::limits::AGAIN));
+    // Without such an account there is nothing to ask.
+    let mut app = scene("limits");
+    app.accounts.iter_mut().for_each(|it| it.limits_at = None);
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, None);
 }
 
 #[test]

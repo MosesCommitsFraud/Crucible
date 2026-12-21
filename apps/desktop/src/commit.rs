@@ -236,6 +236,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .wrap()
     });
     let large = large(found, look);
+    let pushed_large = (unpushed > 0).then(|| in_commits(found, look)).flatten();
     let can_commit = app.can_commit();
     if let Some(message) = &leaving.message {
         let written = can_commit && !message.text.trim().is_empty();
@@ -304,7 +305,31 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
                 .uncommitted
                 .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
         );
-    Some(bar.child(line).children(note).children(large))
+    Some(bar.child(line).children(note).children(large).children(pushed_large))
+}
+
+/// The files that GitHub would refuse in commits that are not on the server, which a push would take along.
+fn in_commits(found: &Outgoing, look: &Look) -> Option<El> {
+    const SHOWN: usize = 3;
+    let (theme, texts) = (&look.theme, look.texts);
+    let refused: Vec<_> = found.pushed_large.iter().filter(|it| it.refused()).collect();
+    if refused.is_empty() {
+        return None;
+    }
+    let named: Vec<_> = refused
+        .iter()
+        .take(SHOWN)
+        .map(|it| format!("{} ({})", it.path, crate::storage::bytes(it.bytes, texts)))
+        .collect();
+    let more = refused.len().saturating_sub(SHOWN);
+    let more = if more > 0 { format!(" +{more}") } else { String::new() };
+    Some(
+        text(format!("{} {}{more}", texts.large_in_commits, named.join(", ")))
+            .key("in-commits")
+            .font(font::SMALL)
+            .color(theme.error)
+            .wrap(),
+    )
 }
 
 /// The files that GitHub would refuse or warn about, before they are committed. Three at most, with their sizes.

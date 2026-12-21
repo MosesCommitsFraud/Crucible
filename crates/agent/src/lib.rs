@@ -70,6 +70,9 @@ pub trait Provider: Send + Sync {
     /// Looks for the version and the login again, which can take a while.
     fn check(&self) {}
 
+    /// Asks how much of the limits of the subscription is left, where the program can say so without a turn.
+    fn check_limits(&self) {}
+
     fn sign_in(&self) -> Option<SignIn> {
         None
     }

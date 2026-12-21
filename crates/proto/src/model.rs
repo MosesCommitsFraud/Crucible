@@ -1278,6 +1278,9 @@ pub struct Outgoing {
     /// Files that a commit would take and that servers warn about or refuse, the largest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub large: Vec<LargeFile>,
+    /// The same in commits that are not on the server yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pushed_large: Vec<LargeFile>,
 }
 
 /// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.

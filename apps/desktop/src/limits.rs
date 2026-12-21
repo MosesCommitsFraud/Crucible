@@ -8,6 +8,9 @@ use rune::{Cursor, El, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Placement, Popover, SegmentedControl};
 
 use crate::app::App;
+
+/// How often accounts that tell their limits only when asked are asked again.
+pub const AGAIN: Time = 10 * 60_000;
 use crate::emblem;
 use crate::settings::Page;
 use crate::usage::{self, from_now};
@@ -26,6 +29,21 @@ pub struct Reported<'a> {
 }
 
 impl App {
+    /// Asks again now and then, while an account tells its limits only when asked.
+    pub fn recall_limits(&mut self, now: Time) {
+        let asks = self.accounts.iter().any(|it| it.limits_at.is_some() && !it.missing);
+        if !asks || self.limits_asked.is_some_and(|it| now.saturating_sub(it) < AGAIN) {
+            return;
+        }
+        // The first time is at the start, when the accounts are looked at anyway.
+        if self.limits_asked.replace(now).is_none() {
+            return;
+        }
+        if let Some(link) = &self.link {
+            link.accounts(crucible_proto::Call::CheckLimits);
+        }
+    }
+
     /// What each account said last about its limits, in a turn or when its program was looked at. The one closest
     /// to a limit comes first.
     pub fn reported(&self) -> Vec<Reported<'_>> {

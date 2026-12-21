@@ -647,7 +647,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
-Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests mit Beschreibung, Checks und Kommentaren. Alles andere aus 7.3 und 7.4 fehlt noch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
 
 ### 7.5 Nutzung
 
@@ -827,6 +827,8 @@ Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md
 ```
 
 Links oben steht das Zeichen von Crucible und führt zu allen Projekten. Links unten stehen laufende Arbeit, Nutzung, Maschinen und die Einstellungen.
+
+Knöpfe, Schalter und der gewählte Reiter stehen erhaben da: ein leichter Verlauf von oben nach unten, eine Kante, die oben heller und unten dunkler ist, und ein kurzer Schatten. Die Hauptaktion trägt dasselbe in ihrer eigenen Farbe. Knöpfe nur mit Symbol bleiben ohne Fläche, bis man auf sie zeigt. Öffnen sie etwas, stehen sie erhaben da, solange es offen ist. Im Kontrast-Theme des Systems ist alles flach. Einzelheiten stehen in [0009](entscheidungen/0009-vorbilder.md).
 
 - **Farbe** nur für Zustände: Bernstein heißt „du bist dran“, Rot heißt Fehler, immer mit Symbol oder Text. Die Hauptaktion hebt sich durch Helligkeit ab. Alles andere bleibt neutral. Durchscheinend ist nur der Rahmen.
 - **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als reine Dekoration, Status-Pillen überall.

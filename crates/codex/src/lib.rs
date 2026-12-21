@@ -97,6 +97,13 @@ impl Provider for Codex {
         self.look()();
     }
 
+    /// The app server says it when asked, together with what it says at the start anyway.
+    fn check_limits(&self) {
+        if !self.account.lock().missing {
+            self.look()();
+        }
+    }
+
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = vec!["login".to_owned()];
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })

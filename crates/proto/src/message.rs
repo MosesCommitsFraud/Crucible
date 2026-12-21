@@ -184,6 +184,9 @@ pub enum Call {
     CommitDiff {
         project: ProjectId,
         commit: String,
+        /// Compared to this commit, instead of the one before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
     },
     /// Sends a review of the pull request as of its commit `head`. Answered with [`Reply::Done`].
     ReviewPull {
@@ -807,7 +810,8 @@ mod tests {
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new(), file: None },
             Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
-            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into() },
+            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: None },
+            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: Some("2e".into()) },
             Call::ReviewPull {
                 project: ProjectId::new(),
                 number: 7,

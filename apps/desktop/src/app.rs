@@ -645,7 +645,9 @@ impl App {
             }
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
-            News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
+            News::CommitDiff(project, id, since, found) => {
+                self.commit_diff_known(project, &id, since.as_deref(), found);
+            }
             News::Names(project, found) => self.names_known(project, found),
             News::Releases(project, found) => self.releases_known(project, found),
             News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),

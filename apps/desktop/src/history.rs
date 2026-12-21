@@ -5,7 +5,7 @@ use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{Changes, Failure, Logged, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::TextInput;
+use rune_kit::{Menu, MenuItem, TextInput};
 
 use crate::app::App;
 use crate::overview;
@@ -29,6 +29,10 @@ pub struct History {
     pub search: TextEdit,
     /// Only the commits that changed this file.
     pub file: Option<String>,
+    /// The commit that the one on its page is compared to, instead of the one before it.
+    pub since: Option<String>,
+    /// The list to choose it from.
+    pub choosing: rune_kit::MenuState,
 }
 
 /// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
@@ -96,21 +100,40 @@ impl App {
     }
 
     pub fn view_commit(&mut self, id: String) {
+        self.history.since = None;
+        self.compare_commit(id);
+    }
+
+    /// What the commit changed since `history.since`, or since the one before it.
+    fn compare_commit(&mut self, id: String) {
         let Some(project) = self.history.of else { return };
         self.history.files = Review::default();
-        self.history.failed = None;
+        (self.history.failed, self.history.choosing) = (None, rune_kit::MenuState::default());
         if let Some(link) = &self.link {
-            link.commit_diff(project, id.clone());
+            link.commit_diff(project, id.clone(), self.history.since.clone());
         }
         self.history.viewing = Some(id);
+    }
+
+    fn compare_to(&mut self, since: Option<String>) {
+        let Some(id) = self.history.viewing.clone() else { return };
+        self.history.since = since.filter(|it| *it != id);
+        self.compare_commit(id);
     }
 
     fn leave_commit(&mut self) {
         self.history.viewing = None;
     }
 
-    pub fn commit_diff_known(&mut self, project: ProjectId, id: &str, found: Result<Changes, Failure>) {
-        if self.history.of != Some(project) || self.history.viewing.as_deref() != Some(id) {
+    pub fn commit_diff_known(
+        &mut self,
+        project: ProjectId,
+        id: &str,
+        since: Option<&str>,
+        found: Result<Changes, Failure>,
+    ) {
+        let asked = self.history.viewing.as_deref() == Some(id) && self.history.since.as_deref() == since;
+        if self.history.of != Some(project) || !asked {
             return;
         }
         match found {
@@ -181,6 +204,51 @@ pub fn list(app: &App, look: &Look) -> El {
         }
     };
     col().key("history").w_full().gap(1.0).child(controls).children(file).children(rows)
+}
+
+/// What the commit is compared to, with a list of the others to choose from.
+fn compared(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let all = app.history.known.as_ref().and_then(|it| it.as_ref().ok()).map_or(&[][..], Vec::as_slice);
+    let since = app.history.since.as_deref();
+    let chosen = since.and_then(|id| all.iter().find(|it| it.id == id));
+    let name = chosen
+        .map_or_else(|| texts.the_one_before.to_owned(), |it| format!("{} · {}", short(&it.id), it.title));
+    let trigger = row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .child(text(name).key("since").font(font::UI).color(theme.text).truncate().shrink())
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+    let viewing = app.history.viewing.clone();
+    let menu = Menu::new("compare")
+        .label(texts.compared_to)
+        .trigger(trigger)
+        .open_state(&app.history.choosing, |app: &mut App| &mut app.history.choosing);
+    let before = MenuItem::new(texts.the_one_before)
+        .key("before")
+        .selected(since.is_none())
+        .on_select(|app: &mut App| app.compare_to(None));
+    let others = all.iter().filter(|it| Some(&it.id) != viewing.as_ref()).enumerate().map(|(at, it)| {
+        let id = it.id.clone();
+        MenuItem::new(it.title.clone())
+            .key(format!("since-{at}"))
+            .description(short(&it.id).to_owned())
+            .selected(since == Some(it.id.as_str()))
+            .on_select(move |app: &mut App| app.compare_to(Some(id.clone())))
+    });
+    let menu = others.fold(menu.item(before), Menu::item);
+    row()
+        .key("compared")
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .child(text(texts.compared_to).font(font::SMALL).color(theme.muted))
+        .child(menu.build(&theme.kit, layer).shrink())
 }
 
 fn short(id: &str) -> &str {
@@ -292,8 +360,17 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
                 .key("files"),
         )
         .child(copy);
-    let head =
-        col().key("head").w_full().gap(10.0).px(24.0).pt(12.0).pb(8.0).child(back).child(title).child(meta);
+    let head = col()
+        .key("head")
+        .w_full()
+        .gap(10.0)
+        .px(24.0)
+        .pt(12.0)
+        .pb(8.0)
+        .child(back)
+        .child(title)
+        .child(meta)
+        .child(compared(app, look, layer));
     let body = match (&app.history.failed, app.history.files.totals()) {
         (Some(failure), _) => {
             col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))

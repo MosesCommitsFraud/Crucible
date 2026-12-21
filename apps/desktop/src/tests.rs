@@ -675,6 +675,30 @@ fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
 }
 
 #[test]
+fn a_commit_is_compared_to_any_other() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-commit"));
+    window.settle();
+    assert!(window.shows(texts.compared_to) && window.shows(texts.the_one_before));
+    let older = demo::HISTORY[2];
+    window.click_text(texts.the_one_before);
+    window.settle();
+    window.click_text(older.1);
+    window.settle();
+    assert_eq!(window.rt.state.history.since.as_deref(), Some(older.0));
+    // The changes are asked for anew, and the choice is shown.
+    assert!(window.rt.state.history.files.totals().is_none());
+    assert!(window.shows(&format!("{} · {}", &older.0[..7], older.1)));
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        let id = app.history.viewing.clone().unwrap();
+        // A late answer for the one before is not taken for this one.
+        app.commit_diff_known(project, &id, None, Ok(Changes { patch: "x".into(), ..Changes::default() }));
+    });
+    assert!(window.rt.state.history.files.totals().is_none());
+}
+
+#[test]
 fn the_history_is_limited_to_one_file_and_back() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("history-commit"));

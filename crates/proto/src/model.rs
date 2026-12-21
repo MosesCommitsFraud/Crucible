@@ -130,6 +130,8 @@ pub enum ModelAct {
     Unload,
     /// Off the disk.
     Delete,
+    /// From Ollama's library onto the disk.
+    Pull,
 }
 
 /// What happens to a virtual machine.

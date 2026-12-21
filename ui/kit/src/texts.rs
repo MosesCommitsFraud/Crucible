@@ -271,6 +271,9 @@ texts! {
     ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
     llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
     model_loaded: "Geladen", "Loaded";
+    model_pull: "Modell herunterladen", "Download a model";
+    model_pull_now: "Herunterladen", "Download";
+    model_pull_detail: "Aus der Bibliothek von Ollama, unter seinem Namen dort.", "From Ollama's library, by its name there.";
     model_load: "Laden", "Load";
     model_unload: "Entladen", "Unload";
     model_delete: "Modell löschen", "Delete model";

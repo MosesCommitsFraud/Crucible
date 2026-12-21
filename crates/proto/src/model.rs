@@ -1435,6 +1435,9 @@ pub struct Issue {
 /// What an issue says, and what was said about it, the oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueDetail {
+    /// The issue itself, for one that is not in the list at hand.
+    #[serde(default)]
+    pub issue: Option<Box<Issue>>,
     #[serde(default)]
     pub body: String,
     #[serde(default)]

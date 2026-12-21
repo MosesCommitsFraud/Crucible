@@ -578,7 +578,7 @@ pub enum Reply {
         #[serde(default)]
         notices: Vec<Notice>,
     },
-    IssueDetail(IssueDetail),
+    IssueDetail(Box<IssueDetail>),
     IssueTemplates {
         #[serde(default)]
         templates: Vec<IssueTemplate>,

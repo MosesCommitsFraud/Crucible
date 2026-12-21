@@ -517,7 +517,7 @@ impl Engine {
 
     pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::IssueDetail(crate::issues::detail(&root, number).await?))
+        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&root, number).await?)))
     }
 
     pub async fn issue_templates(&self, project: ProjectId) -> Answered {

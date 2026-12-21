@@ -4303,6 +4303,20 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         let app = &window.rt.state;
         assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Listed::Issues);
         assert_eq!(app.unread_notices(), 1);
+        // It is closed and so not among the open ones, but what is known of it is enough to show it.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_known(project, false, "", Ok(Vec::new()));
+            let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };
+            let detail = IssueDetail {
+                issue: Some(Box::new(issue)),
+                body: "It stops.".into(),
+                ..IssueDetail::default()
+            };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
     });
 }
 

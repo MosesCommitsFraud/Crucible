@@ -1076,7 +1076,7 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let found = match client.call(Call::IssueDetail { project, number }).await {
-                            Ok(Reply::IssueDetail(detail)) => Ok(detail),
+                            Ok(Reply::IssueDetail(detail)) => Ok(*detail),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };

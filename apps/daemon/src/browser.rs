@@ -196,6 +196,7 @@ impl Browsers {
             session,
             tab: watched.tab,
             size: (watched.width, watched.height, watched.scale),
+            mobile: false,
             _watching: watching,
         };
         page.call("Page.enable", json!({})).await?;
@@ -268,6 +269,7 @@ struct Page {
     tab: String,
     /// Points wide and high, and pixels a point of the window.
     size: (u32, u32, f32),
+    mobile: bool,
     _watching: Watching,
 }
 
@@ -279,9 +281,14 @@ impl Page {
     async fn size(&self) -> Result<(), Failure> {
         let (width, height, scale) = self.size;
         let (width, height) = (width.clamp(1, 8000), height.clamp(1, 8000));
+        let mobile = self.mobile;
         let metrics =
-            json!({ "width": width, "height": height, "deviceScaleFactor": DRAWN, "mobile": false });
+            json!({ "width": width, "height": height, "deviceScaleFactor": DRAWN, "mobile": mobile });
         self.call("Emulation.setDeviceMetricsOverride", metrics).await?;
+        self.call("Emulation.setTouchEmulationEnabled", json!({ "enabled": mobile, "maxTouchPoints": 5 }))
+            .await?;
+        let touch = json!({ "enabled": mobile, "configuration": "mobile" });
+        self.call("Emulation.setEmitTouchEventsForMouse", touch).await?;
         let _ = self.call("Page.stopScreencast", json!({})).await;
         // Without a size, Chromium makes the pictures one pixel a point.
         let scale = f64::from(scale).clamp(0.5, DRAWN);
@@ -358,9 +365,15 @@ impl Page {
                 let up = json!({ "type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": number, "modifiers": modifiers });
                 self.call("Input.dispatchKeyEvent", up).await?;
             }
-            BrowserInput::Size { width, height, scale } => {
+            BrowserInput::Size { width, height, scale, mobile } => {
                 self.size = (width, height, scale);
+                self.mobile = mobile;
                 self.size().await?;
+            }
+            BrowserInput::Scheme { dark } => {
+                let value = dark.map_or("", |dark| if dark { "dark" } else { "light" });
+                let media = json!({ "features": [{ "name": "prefers-color-scheme", "value": value }] });
+                self.call("Emulation.setEmulatedMedia", media).await?;
             }
             BrowserInput::Go { url } => {
                 self.call("Page.navigate", json!({ "url": address(&url) })).await?;

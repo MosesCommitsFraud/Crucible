@@ -284,6 +284,13 @@ pub enum BrowserInput {
         width: u32,
         height: u32,
         scale: f32,
+        /// The page takes itself for one on a phone or tablet: touch, and the narrow layout.
+        #[serde(default)]
+        mobile: bool,
+    },
+    /// The colors the page is asked for: `None` as the system has them.
+    Scheme {
+        dark: Option<bool>,
     },
     Go {
         url: String,

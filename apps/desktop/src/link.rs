@@ -13,9 +13,9 @@ use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Program, ProjectId, Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
-    Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time,
-    Verdict, WorktreeSetup,
+    Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
+    ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -79,6 +79,9 @@ pub enum News {
     CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
+    Runs(ProjectId, Result<Vec<Run>, Failure>),
+    RunDetail(ProjectId, u64, Result<RunDetail, Failure>),
+    ActedOnRun(ProjectId, u64, Result<(), Failure>),
     /// For whether all and only those taken part in were asked for.
     Inbox(bool, bool, Result<Vec<Notice>, Failure>),
     NoticeChanged(Result<(), Failure>),
@@ -102,6 +105,8 @@ pub enum News {
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// The pull request and the discussion on it.
     Discussed(ProjectId, u64, String, Result<(), Failure>),
+    PullOptions(ProjectId, Result<PullOptions, Failure>),
+    PullEdited(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
@@ -233,6 +238,9 @@ enum Wish {
     CommitDiff(ProjectId, String, Option<String>),
     Names(ProjectId),
     Releases(ProjectId),
+    Runs(ProjectId),
+    RunDetail(ProjectId, u64),
+    ActOnRun(ProjectId, u64, RunAct),
     Issues(ProjectId, bool, String),
     Inbox(bool, bool),
     ActOnNotice(String, NoticeAct),
@@ -250,6 +258,8 @@ enum Wish {
     FileAt(ProjectId, String, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     Discuss(ProjectId, u64, String, Discussing),
+    PullOptions(ProjectId),
+    EditPull(ProjectId, u64, PullEdit),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
@@ -346,6 +356,9 @@ impl Wish {
             | Self::CommitDiff(it, _, _)
             | Self::Names(it)
             | Self::Releases(it)
+            | Self::Runs(it)
+            | Self::RunDetail(it, _)
+            | Self::ActOnRun(it, ..)
             | Self::Issues(it, ..)
             | Self::IssueDetail(it, _)
             | Self::CreateIssue(it, ..)
@@ -360,7 +373,9 @@ impl Wish {
             | Self::FilesAt(it, _)
             | Self::FileAt(it, ..)
             | Self::ReviewPull(it, ..)
-            | Self::Discuss(it, ..) => Some(Thing::Project(*it)),
+            | Self::Discuss(it, ..)
+            | Self::PullOptions(it)
+            | Self::EditPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
@@ -702,6 +717,16 @@ impl Link {
         self.wish(Wish::ReviewPull(project, number, head, verdict, body, remarks));
     }
 
+    /// Answered with [`News::PullOptions`].
+    pub fn pull_options(&self, project: ProjectId) {
+        self.wish(Wish::PullOptions(project));
+    }
+
+    /// Answered with [`News::PullEdited`].
+    pub fn edit_pull(&self, project: ProjectId, number: u64, edit: PullEdit) {
+        self.wish(Wish::EditPull(project, number, edit));
+    }
+
     /// Answered with [`News::Discussed`].
     pub fn discuss(&self, project: ProjectId, number: u64, discussion: String, act: Discussing) {
         self.wish(Wish::Discuss(project, number, discussion, act));
@@ -780,6 +805,21 @@ impl Link {
     /// Answered with [`News::IssueChanged`].
     pub fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) {
         self.wish(Wish::ActOnIssue(project, number, act));
+    }
+
+    /// Answered with [`News::Runs`].
+    pub fn runs(&self, project: ProjectId) {
+        self.wish(Wish::Runs(project));
+    }
+
+    /// Answered with [`News::RunDetail`].
+    pub fn run_detail(&self, project: ProjectId, run: u64) {
+        self.wish(Wish::RunDetail(project, run));
+    }
+
+    /// Answered with [`News::ActedOnRun`].
+    pub fn act_on_run(&self, project: ProjectId, run: u64, act: RunAct) {
+        self.wish(Wish::ActOnRun(project, run, act));
     }
 
     /// Answered with [`News::Releases`].
@@ -1175,6 +1215,28 @@ async fn serve(
                         report(News::Reviewed(project, number, done));
                     });
                 }
+                Some(Wish::PullOptions(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::PullOptions { project }).await {
+                            Ok(Reply::PullOptions(options)) => Ok(options),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullOptions(project, found));
+                    });
+                }
+                Some(Wish::EditPull(project, number, edit)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::EditPull { project, number, edit }).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullEdited(project, number, done));
+                    });
+                }
                 Some(Wish::Discuss(project, number, discussion, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1345,6 +1407,39 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::IssueChanged(project, number, done));
+                    });
+                }
+                Some(Wish::Runs(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Runs { project }).await {
+                            Ok(Reply::Runs { runs }) => Ok(runs),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Runs(project, found));
+                    });
+                }
+                Some(Wish::RunDetail(project, run)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::RunDetail { project, run }).await {
+                            Ok(Reply::RunDetail(detail)) => Ok(detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::RunDetail(project, run, found));
+                    });
+                }
+                Some(Wish::ActOnRun(project, run, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::ActOnRun { project, run, act }).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::ActedOnRun(project, run, done));
                     });
                 }
                 Some(Wish::Releases(project)) => {

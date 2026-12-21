@@ -663,6 +663,22 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn runs(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Runs { runs: crate::runs::list(&root).await? })
+    }
+
+    pub async fn run_detail(&self, project: ProjectId, run: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::RunDetail(crate::runs::detail(&root, run).await?))
+    }
+
+    pub async fn act_on_run(&self, project: ProjectId, run: u64, act: crucible_proto::RunAct) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::runs::act_on(&root, run, act).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn releases(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Releases { releases: crate::releases::list(&root).await? })
@@ -841,6 +857,22 @@ impl Engine {
     ) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crate::forge::review(&root, number, &head, verdict, &body, &remarks).await?;
+        Ok(Reply::Done)
+    }
+
+    pub async fn pull_options(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullOptions(crate::forge::options(&root).await?))
+    }
+
+    pub async fn edit_pull(
+        &self,
+        project: ProjectId,
+        number: u64,
+        edit: crucible_proto::PullEdit,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::edit(&root, number, &edit).await?;
         Ok(Reply::Done)
     }
 

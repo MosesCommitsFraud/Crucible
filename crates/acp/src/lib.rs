@@ -21,6 +21,8 @@ pub struct OpenCode {
     account: SharedAccount,
 }
 
+pub use local::llama_from;
+
 pub fn find() -> Option<PathBuf> {
     process::find("opencode")
 }
@@ -56,7 +58,8 @@ impl Provider for OpenCode {
         command.arg("acp").current_dir(&spec.workdir);
         let mut environment = rights::environment(spec.mode);
         let (address, models) = local::models();
-        local::add(&mut environment, local::provider(&address, &models));
+        local::add(&mut environment, local::PROVIDER, local::provider(&address, &models));
+        local::add(&mut environment, local::LLAMA, local::llama_provider(local::llama()));
         command.envs(environment).env(MARK, &spec.thread);
         start(command, "OpenCode", Translator::new(spec.clone()), events, self.account.clone())
     }

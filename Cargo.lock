@@ -185,6 +185,7 @@ dependencies = [
  "crucible-core",
  "crucible-proto",
  "log",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

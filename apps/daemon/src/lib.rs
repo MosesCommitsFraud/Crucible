@@ -14,6 +14,7 @@ mod forge;
 mod known;
 pub mod logfile;
 mod logins;
+mod own;
 mod programs;
 mod releases;
 mod said;
@@ -25,6 +26,7 @@ mod tools;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -55,6 +57,8 @@ pub type Providers = BTreeMap<String, Arc<dyn Provider>>;
 pub struct Home {
     profile: Profile,
     _lock: File,
+    /// The program that serves Crucible's own tools to agents, if there is one.
+    own_tools: Option<PathBuf>,
 }
 
 impl Home {
@@ -67,7 +71,7 @@ impl Home {
         let start = Instant::now();
         loop {
             match lock.try_lock() {
-                Ok(()) => return Ok(Self { profile, _lock: lock }),
+                Ok(()) => return Ok(Self { profile, _lock: lock, own_tools: beside() }),
                 Err(TryLockError::WouldBlock) if start.elapsed() < PATIENCE => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -78,6 +82,21 @@ impl Home {
             }
         }
     }
+}
+
+impl Home {
+    /// Gives agents Crucible's own tools through this program instead.
+    pub fn with_own_tools(mut self, program: PathBuf) -> Self {
+        self.own_tools = Some(program);
+        self
+    }
+}
+
+/// `crucible` beside this program, which serves Crucible's own tools to agents with `crucible mcp`.
+fn beside() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let crucible = program.with_file_name(format!("crucible{}", std::env::consts::EXE_SUFFIX));
+    crucible.is_file().then_some(crucible)
 }
 
 /// Serves clients until one asks for a shutdown or the system does.
@@ -109,8 +128,14 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     };
     let attachments = Attachments::new(home.profile.attachments());
     let terminals = Terminals::new();
-    let (engine, mut stopped) =
-        engine::start((store, state), providers, &home.profile, attachments.clone(), terminals.clone())?;
+    let (engine, mut stopped) = engine::start(
+        (store, state),
+        providers,
+        &home.profile,
+        attachments.clone(),
+        terminals.clone(),
+        home.own_tools.clone(),
+    )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
     let common =

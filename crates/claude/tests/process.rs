@@ -26,6 +26,7 @@ fn spec() -> SessionSpec {
         effort: None,
         mode: Mode::Supervised,
         off: Vec::new(),
+        crucible: None,
     }
 }
 

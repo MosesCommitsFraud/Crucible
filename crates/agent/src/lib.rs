@@ -34,6 +34,38 @@ pub struct SessionSpec {
     pub mode: Mode,
     /// MCP servers that the user switched off for this account. The agent does not get their tools.
     pub off: Vec<String>,
+    /// Crucible's own tools, for this thread alone.
+    pub crucible: Option<Crucible>,
+}
+
+/// Crucible's own MCP server: the program that serves it, and the token that ties it to one thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crucible {
+    pub program: PathBuf,
+    /// The daemon's data folder, so that the server reaches this daemon and no other.
+    pub data: PathBuf,
+    pub token: String,
+}
+
+impl Crucible {
+    /// The name the agent knows the server by.
+    pub const NAME: &'static str = "crucible";
+
+    pub fn arguments(&self) -> Vec<String> {
+        vec!["mcp".into()]
+    }
+
+    pub fn environment(&self) -> Vec<(String, String)> {
+        let data = self.data.to_string_lossy().into_owned();
+        vec![("CRUCIBLE_DATA".into(), data), ("CRUCIBLE_TOKEN".into(), self.token.clone())]
+    }
+
+    /// How an agent that reads MCP servers as JSON starts it.
+    pub fn server(&self) -> serde_json::Value {
+        let environment: serde_json::Map<String, serde_json::Value> =
+            self.environment().into_iter().map(|(name, value)| (name, value.into())).collect();
+        serde_json::json!({ "command": self.program, "args": self.arguments(), "env": environment })
+    }
 }
 
 impl SessionSpec {

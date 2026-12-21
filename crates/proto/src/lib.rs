@@ -13,6 +13,6 @@ pub use blob::Blob;
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use ids::{CommandId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
-pub use message::{Call, ClientMessage, Failure, FailureKind, Reason, Reply, ServerMessage};
+pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Reply, ServerMessage};
 pub use model::*;
 pub use terminal::TerminalData;

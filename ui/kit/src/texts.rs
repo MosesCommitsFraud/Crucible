@@ -264,6 +264,10 @@ texts! {
     ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
     llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
     model_loaded: "Geladen", "Loaded";
+    model_load: "Laden", "Load";
+    model_unload: "Entladen", "Unload";
+    model_delete: "Modell löschen", "Delete model";
+    model_delete_why: "Es verschwindet von diesem Rechner. Ollama kann es später wieder herunterladen.", "It goes from this computer. Ollama can download it again later.";
     no_models: "Noch keine Modelle", "No models yet";
     plugin_use: "Plugin benutzen", "Use the plugin";
     plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";

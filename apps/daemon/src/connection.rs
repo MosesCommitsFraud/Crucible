@@ -539,6 +539,15 @@ async fn read(
             }
             Call::ToolGroups => engine.tool_groups(None).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
+            Call::LocalModel { model, act } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    crate::local::act(&model, act)
+                        .await
+                        .map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    Ok(Reply::Local(crate::local::all().await))
+                }));
+                continue;
+            }
             Call::Local => {
                 looking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))

@@ -3,11 +3,82 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use crucible_proto::{Gpu, GpuConsumer, Local, LocalModel, Ollama};
+use crucible_proto::{Gpu, GpuConsumer, Local, LocalModel, ModelAct, Ollama};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 /// A program that takes longer to answer is of no use here.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// Loading a large model from a slow disk takes its time.
+const LOADING: Duration = Duration::from_secs(300);
+
+/// Loads, unloads or deletes a model of Ollama. Says why not, in Ollama's words where it has some.
+pub async fn act(model: &str, act: ModelAct) -> Result<(), String> {
+    if !named(model) {
+        return Err(format!("{model:?} is no name of a model"));
+    }
+    match act {
+        // An empty request loads it, and it stays for as long as asked.
+        ModelAct::Load => {
+            let body = serde_json::json!({ "model": model, "keep_alive": "10m" }).to_string();
+            post(&address(std::env::var("OLLAMA_HOST").ok().as_deref()), "/api/generate", &body).await
+        }
+        ModelAct::Unload => done(run("ollama", &["stop", model]).await),
+        ModelAct::Delete => done(run("ollama", &["rm", model]).await),
+    }
+}
+
+fn done(ran: Option<Result<String, String>>) -> Result<(), String> {
+    match ran {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(said)) => Err(said),
+        None => Err("ollama did not answer".into()),
+    }
+}
+
+/// Such as `qwen2.5-coder:7b` or `library/llama3`.
+fn named(model: &str) -> bool {
+    !model.is_empty()
+        && !model.starts_with('-')
+        && model.chars().all(|it| it.is_ascii_alphanumeric() || ":._-/".contains(it))
+}
+
+/// Where Ollama's server listens, by `OLLAMA_HOST` as Ollama reads it, always on this computer.
+fn address(host: Option<&str>) -> String {
+    let host = host.map(str::trim).filter(|it| !it.is_empty()).unwrap_or("127.0.0.1:11434");
+    let host = host.trim_start_matches("http://").trim_end_matches('/');
+    let (name, port) = host.rsplit_once(':').unwrap_or((host, "11434"));
+    let name = if name.is_empty() || name == "0.0.0.0" { "127.0.0.1" } else { name };
+    format!("{name}:{port}")
+}
+
+/// A small HTTP request, enough for Ollama's server on this computer.
+async fn post(address: &str, path: &str, body: &str) -> Result<(), String> {
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let exchange = async {
+        let mut stream = tokio::net::TcpStream::connect(address).await?;
+        stream.write_all(request.as_bytes()).await?;
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await?;
+        Ok::<_, std::io::Error>(answer)
+    };
+    let answer = match tokio::time::timeout(LOADING, exchange).await {
+        Ok(Ok(answer)) => String::from_utf8_lossy(&answer).into_owned(),
+        Ok(Err(error)) => return Err(format!("Ollama's server at {address} is not reached: {error}")),
+        Err(_) => return Err("Ollama took too long".into()),
+    };
+    let status = answer.lines().next().unwrap_or_default();
+    if status.split_whitespace().nth(1) == Some("200") {
+        Ok(())
+    } else {
+        let said = answer.split("\r\n\r\n").nth(1).unwrap_or(status).trim();
+        Err(said.to_owned())
+    }
+}
 
 pub async fn all() -> Local {
     let (gpus, consumers, ollama, llama_server) = tokio::join!(gpus(), consumers(), ollama(), llama_server());
@@ -117,6 +188,50 @@ fn models(listed: &str, loaded: &[Vec<String>]) -> Vec<LocalModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_names_of_models_go_to_ollama() {
+        assert!(named("qwen2.5-coder:7b") && named("library/llama3:latest"));
+        assert!(!named("") && !named("--help") && !named("a b") && !named("x;y"));
+    }
+
+    #[test]
+    fn ollamas_address_is_on_this_computer() {
+        assert_eq!(address(None), "127.0.0.1:11434");
+        assert_eq!(address(Some("0.0.0.0:9000")), "127.0.0.1:9000");
+        assert_eq!(address(Some("http://localhost:11500/")), "localhost:11500");
+        assert_eq!(address(Some("box")), "box:11434");
+    }
+
+    #[tokio::test]
+    async fn a_model_is_loaded_with_an_empty_request() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut asked = vec![0; 4096];
+            let read = stream.read(&mut asked).await.unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+            String::from_utf8_lossy(&asked[..read]).into_owned()
+        });
+        post(&at, "/api/generate", r#"{"model":"m"}"#).await.unwrap();
+        let asked = server.await.unwrap();
+        assert!(
+            asked.starts_with("POST /api/generate HTTP/1.1") && asked.ends_with(r#"{"model":"m"}"#),
+            "{asked}"
+        );
+        let refused = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = refused.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = refused.accept().await.unwrap();
+            let mut asked = vec![0; 4096];
+            let _ = stream.read(&mut asked).await.unwrap();
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\n\r\n{\"error\":\"model not found\"}").await.unwrap();
+        });
+        let error = post(&at, "/api/generate", "{}").await.unwrap_err();
+        server.await.unwrap();
+        assert!(error.contains("model not found"), "{error}");
+    }
 
     #[test]
     fn graphics_cards_and_their_consumers_are_read() {

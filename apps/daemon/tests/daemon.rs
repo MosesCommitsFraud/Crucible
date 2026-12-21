@@ -1695,6 +1695,45 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
 }
 
 #[tokio::test]
+async fn a_subagent_works_in_a_worktree_of_its_own() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let task = serde_json::json!({ "title": "Look it up", "task": "say done", "worktree": true });
+    let start = Call::UseTool { token, name: "task_start".into(), arguments: task };
+    let Reply::Used { text, failed: false } = soon(app.client.call(start)).await.unwrap() else { panic!() };
+    assert!(text.contains("on the branch task/look-it-up-"), "{text}");
+    let child: ThreadId =
+        text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
+    // Its worktree is made with its first turn, on a branch that starts where the parent's is.
+    let mut tree = None;
+    app.until(|update| match update {
+        Update::Event { event: Event::Thread(thread), .. } if thread.id == child => {
+            assert_eq!(thread.base.as_deref(), Some("crucible/work"));
+            tree = Some(std::path::PathBuf::from(&thread.workdir));
+            None
+        }
+        Update::Event { event: Event::Turn(turn), .. } if turn.thread == child && turn.ended.is_some() => {
+            Some(())
+        }
+        _ => None,
+    })
+    .await;
+    let tree = tree.expect("the subagent's thread");
+    assert!(tree.starts_with(profile.worktrees()));
+    assert!(git(&tree, &["branch", "--show-current"]).starts_with("task/look-it-up-"));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

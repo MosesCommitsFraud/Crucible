@@ -202,6 +202,7 @@ enum Message {
         from: ThreadId,
         title: String,
         task: String,
+        worktree: bool,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
     /// What the tasks of `from` do, its report to the thread that gave it, or the end of one of its tasks.
@@ -1000,7 +1001,10 @@ impl Engine {
                 match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
                     (Some(title), Some(task)) => {
                         let (title, task) = (title.to_owned(), task.to_owned());
-                        self.ask(|reply| Message::StartTask { from: thread, title, task, reply }).await
+                        let worktree =
+                            arguments.get("worktree").and_then(serde_json::Value::as_bool) == Some(true);
+                        self.ask(|reply| Message::StartTask { from: thread, title, task, worktree, reply })
+                            .await
                     }
                     _ => Err(Failure::new(FailureKind::Invalid, "a task needs a title and what to do")),
                 }
@@ -1406,8 +1410,8 @@ impl Worker {
             Message::Relay { from, to, text, reply } => {
                 let _ = reply.send(self.relay(from, to, &text));
             }
-            Message::StartTask { from, title, task, reply } => {
-                let _ = reply.send(self.start_task(from, &title, &task));
+            Message::StartTask { from, title, task, worktree, reply } => {
+                let _ = reply.send(self.start_task(from, &title, &task, worktree));
             }
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {
@@ -1953,8 +1957,18 @@ impl Worker {
     }
 
     /// A new thread like `from`, in its folder, with the task as its first message.
-    fn start_task(&mut self, from: ThreadId, title: &str, task: &str) -> Result<String, Failure> {
+    /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
+    fn start_task(
+        &mut self,
+        from: ThreadId,
+        title: &str,
+        task: &str,
+        worktree: bool,
+    ) -> Result<String, Failure> {
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
+        if worktree && parent.project.is_none() {
+            return Err(Failure::new(FailureKind::Invalid, "a worktree needs a thread in a project"));
+        }
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
         self.tasks.may_start(from, busy)?;
@@ -1964,8 +1978,9 @@ impl Worker {
             project: parent.project,
             account: parent.account.clone(),
             workdir: parent.workdir.clone(),
-            branch: None,
-            base: None,
+            branch: worktree.then(|| crate::own::task_branch(title, child)),
+            // Where the parent's own branch is, or else what the project is on.
+            base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
             origin: None,
             model: parent.model.clone(),
             effort: parent.effort.clone(),
@@ -1984,7 +1999,11 @@ impl Worker {
             delivery: crucible_proto::Delivery::Queue,
         };
         self.run(CommandId::new(), send)?;
-        Ok(format!("The task runs in the thread {child}. Its result comes as a message."))
+        let place = match self.state.threads.get(&child).and_then(|it| it.branch.as_ref()) {
+            Some(branch) => format!(" on the branch {branch}"),
+            None => String::new(),
+        };
+        Ok(format!("The task runs in the thread {child}{place}. Its result comes as a message."))
     }
 
     /// Stops the thread and every task below it, the lowest first.

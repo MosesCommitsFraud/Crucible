@@ -65,6 +65,14 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     thread: false,
 };
 
+impl Pulls {
+    /// How many wait in the project, once they are known.
+    pub fn waiting(&self, project: ProjectId) -> Option<usize> {
+        let known = self.known.as_ref()?.as_ref().ok()?;
+        (self.of == Some(project) && !self.ended).then_some(known.len())
+    }
+}
+
 impl App {
     /// Shows a pull request on a page of its own.
     pub fn view_pull(&mut self, number: u64) {

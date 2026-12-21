@@ -300,6 +300,13 @@ texts! {
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
     because_stopped: "Abgebrochen.", "It was stopped.";
+    because_no_start: "Der Commit, bei dem die Arbeit begann, ist dort weder im Repository noch auf seinem Server.", "The commit the work began at is neither in the repository there nor on its server.";
+    because_handed_over: "Dieser Thread geht auf einem anderen Rechner weiter.", "This thread goes on on another computer.";
+    because_asking: "Beantworte zuerst die offenen Fragen und Freigaben.", "Answer the open questions and permissions first.";
+    because_other_handover: "Dieser Thread wird gerade schon übergeben.", "This thread is already being handed over.";
+    because_damaged: "Die Arbeit kam nicht so an, wie sie losging.", "The work did not arrive as it left.";
+    because_other_repository: "Das Projekt dort ist ein anderes Repository.", "The project there is another repository.";
+    because_no_repository: "Nur ein Thread in einem Git-Repository lässt sich übergeben.", "Only a thread in a Git repository can be handed over.";
     because_no_parent: "Den Ordner, in dem es liegen soll, gibt es nicht.", "The folder it should be in does not exist.";
     because_account_used: "Archiviere zuerst die Threads dieses Kontos.", "Archive the threads of this account first.";
     because_no_action: "Diese Aktion gibt es im Projekt nicht mehr.", "The project does not have this action any more.";

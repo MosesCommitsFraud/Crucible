@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use crucible_kit::{change_bars, counts, file_name, said_counts, word};
+use crucible_kit::{change_bars, counts, file_name, file_sign, said_counts, word};
 use crucible_proto::{Conversation, ItemId, ItemKind, ToolState, TurnId};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, IntoPressHandler, Tx, col, icon, row, spacer, text};
+use crucible_theme::{font, size};
+use rune::{Cursor, El, IntoPressHandler, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffState, FileStatus};
 
 use crate::view::{Rows, inside};
@@ -129,8 +129,6 @@ impl<S: 'static> Rows<'_, S> {
 
     fn file(&self, turn: TurnId, at: usize, file: &Changed) -> El {
         let (theme, show) = (&self.look.theme, self.access.show_changes);
-        let prose = ["md", "txt", "rst"].iter().any(|it| file.path.ends_with(&format!(".{it}")));
-        let glyph = if prose { &icons::FILE_TEXT } else { &icons::CODE };
         let letter = match file.status {
             FileStatus::Added => Some(("A", theme.added)),
             FileStatus::Deleted => Some(("D", theme.removed)),
@@ -140,7 +138,7 @@ impl<S: 'static> Rows<'_, S> {
         let shown = line()
             .key(format!("file-{at}"))
             .hover_group()
-            .child(icon(glyph, size::ICON).color(theme.muted).key("sign").a11y_hidden())
+            .child(file_sign(self.look, &file.path, size::ICON))
             .child(name.font(font::UI).truncate())
             .children(letter.map(|(it, ink)| text(it).key("status").font(font::SMALL_MEDIUM).color(ink)))
             .child(folder.group_opacity(0.0, 1.0))

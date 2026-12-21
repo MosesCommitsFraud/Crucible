@@ -1,9 +1,9 @@
 //! What is attached to a message.
 
-use crucible_theme::{font, icons, size};
-use rune::{El, Image, SurfaceFit, el, icon, row, text};
+use crucible_theme::{font, size};
+use rune::{El, Image, SurfaceFit, el, row, text};
 
-use crate::{Look, split_path};
+use crate::{Look, file_sign, split_path};
 
 /// How wide an image may get in relation to its height.
 const WIDEST: f32 = 2.4;
@@ -47,6 +47,6 @@ pub fn file(look: &Look, path: &str) -> El {
         .radius(size::CONTROL_RADIUS)
         .border(1.0, look.theme.line)
         .help(path)
-        .child(icon(&icons::FILE_TEXT, 14.0).color(look.theme.muted).a11y_hidden())
+        .child(file_sign(look, path, 14.0))
         .child(text(name.to_owned()).font(font::SMALL).color(look.theme.text).truncate().shrink())
 }

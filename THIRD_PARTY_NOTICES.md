@@ -165,6 +165,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Pierre trees
+
+The signs for kinds of files in `ui/theme/src/filetypes.rs`, and which file gets which, come from [`@pierre/trees`](https://github.com/pierrecomputer/pierre) 1.0.0, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt), with the additions of T3 Code in `packages/shared/src/fileTreeIcons.ts` at commit `21ade2d3701`. Among those are icons of Lucide (see above), of Pierre VS Code Icons 0.0.10 under the MIT License and of [Simple Icons](https://github.com/simple-icons/simple-icons) under CC0. The shapes are unchanged, only their colours are set by Crucible. Logos of languages and tools are trademarks of their owners and only say which kind of file is meant.
+
 ## Fonts
 
 OpenMono is included as published, Inter in the files that Rune comes with. Both are under the SIL Open Font License 1.1.

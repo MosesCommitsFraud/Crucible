@@ -323,6 +323,7 @@ pub struct App {
     /// The screen of a virtual machine that is open.
     pub screen: Option<crate::screen::Screen>,
     pub screens: crate::screen::Screens,
+    pub browser: crate::browser::Browsing,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -460,6 +461,7 @@ impl App {
             vms: Default::default(),
             screen: None,
             screens: Default::default(),
+            browser: Default::default(),
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -750,7 +752,9 @@ impl App {
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
-            News::Drawn => {}
+            News::Drawn => self.browser_seen(),
+            News::Browsed(home, tabs) => self.browsed(home, tabs),
+            News::BrowserShown(tab, shown) => self.browser_shown(&tab, shown),
             News::Screening(vm, screening) => self.screening(&vm, screening),
             News::Problem(problem) => {
                 self.agents.checking = false;
@@ -976,7 +980,7 @@ impl App {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
         let something = match self.tab {
             Tab::Changes => self.review.can_find(),
-            Tab::Context => false,
+            Tab::Context | Tab::Browser => false,
             Tab::Files | Tab::Terminal(_) => true,
         };
         self.reviewing
@@ -996,7 +1000,7 @@ impl App {
         match self.tab {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
-            Tab::Context => {}
+            Tab::Context | Tab::Browser => {}
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }

@@ -195,6 +195,136 @@ pub struct Vms {
     pub libvirt: Option<Result<Vec<Vm>, String>>,
 }
 
+/// A page of the browser of a project on a computer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BrowserTab {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+}
+
+/// What is done to the tabs of a browser. Answered with all of them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "snake_case")]
+pub enum BrowserAct {
+    /// Starts the browser if it does not run yet.
+    List,
+    Open {
+        url: String,
+    },
+    Close {
+        tab: String,
+    },
+}
+
+/// How a watched page is now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BrowserPage {
+    pub url: String,
+    pub title: String,
+    pub loading: bool,
+    pub back: bool,
+    pub forward: bool,
+}
+
+/// A mouse button, as the page sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerButton {
+    #[default]
+    None,
+    Left,
+    Middle,
+    Right,
+}
+
+/// What the user does to a watched page. Sizes and places are in points of the page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "input", rename_all = "snake_case")]
+pub enum BrowserInput {
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Press {
+        x: f32,
+        y: f32,
+        button: PointerButton,
+        clicks: u8,
+    },
+    Release {
+        x: f32,
+        y: f32,
+        button: PointerButton,
+        clicks: u8,
+    },
+    Wheel {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    /// Text as it is written.
+    Write {
+        text: String,
+    },
+    /// A key that is no text, pressed and let go: `key` and `code` as the web names them, with the held
+    /// modifiers as the web counts them: alt 1, ctrl 2, meta 4, shift 8.
+    Key {
+        key: String,
+        code: String,
+        number: u32,
+        modifiers: u8,
+    },
+    Size {
+        width: u32,
+        height: u32,
+        scale: f32,
+    },
+    Go {
+        url: String,
+    },
+    Back,
+    Forward,
+    Reload,
+}
+
+impl BrowserInput {
+    pub fn encode(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap_or_default()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
+}
+
+/// What comes from a watched page: a picture, or how the page is now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BrowserSeen {
+    /// A JPEG.
+    Picture(Vec<u8>),
+    Page(BrowserPage),
+}
+
+impl BrowserSeen {
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Picture(jpeg) => [&[0], jpeg.as_slice()].concat(),
+            Self::Page(page) => [vec![1], serde_json::to_vec(page).unwrap_or_default()].concat(),
+        }
+    }
+
+    /// `None` for what this version does not know, and for the empty frame that ends it.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes.split_first()? {
+            (0, jpeg) => Some(Self::Picture(jpeg.to_vec())),
+            (1, page) => serde_json::from_slice(page).ok().map(Self::Page),
+            _ => None,
+        }
+    }
+}
+
 /// Local models on a computer, and the graphics cards they run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {

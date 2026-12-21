@@ -23,6 +23,7 @@ icons! {
     ARCHIVE "tabler-archive" r#"<path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-10"/><path d="M10 12l4 0"/>"#;
     ARROW_BACK_UP "tabler-arrow-back-up" r#"<path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/>"#;
     ARROW_LEFT "tabler-arrow-left" r#"<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>"#;
+    ARROW_RIGHT "tabler-arrow-right" r#"<path d="M5 12l14 0"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/>"#;
     ARROW_UP "tabler-arrow-up" r#"<path d="M12 5l0 14"/><path d="M18 11l-6 -6"/><path d="M6 11l6 -6"/>"#;
     ARROWS_EXCHANGE "tabler-arrows-exchange" r#"<path d="M7 10h14l-4 -4"/><path d="M17 14h-14l4 4"/>"#;
     ASTERISK "tabler-asterisk" r#"<path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/><path d="M12 12l8 4.5"/><path d="M12 3v9"/><path d="M12 12l-8 4.5"/>"#;

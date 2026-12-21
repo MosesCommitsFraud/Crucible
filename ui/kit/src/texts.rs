@@ -1015,6 +1015,17 @@ texts! {
     vm_screen: "Bildschirm", "Screen";
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
+    browser: "Browser", "Browser";
+    browser_back: "Zurück", "Back";
+    browser_forward: "Vor", "Forward";
+    browser_reload: "Neu laden", "Reload";
+    browser_address: "Adresse", "Address";
+    browser_new_tab: "Neuer Tab", "New tab";
+    browser_close_tab: "Tab schließen", "Close tab";
+    browser_tabs: "Tabs des Browsers", "Tabs of the browser";
+    browser_starting: "Starte den Browser …", "Starting the browser …";
+    browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
+    browser_page: "Seite", "Page";
     vm_take_control: "Steuerung übernehmen", "Take control";
     vm_give_control: "Steuerung abgeben", "Give control back";
     vm_control_taken: "Zeiger und Tasten gehen jetzt an die VM.", "The pointer and keys go to the VM now.";

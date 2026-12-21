@@ -131,6 +131,10 @@ pub enum News {
     Watching(TerminalId, Watching),
     /// The screen of a virtual machine was started.
     Screening(String, crucible_client::Screening),
+    /// The tabs of a browser on a computer, `None` for this one.
+    Browsed(Option<Arc<str>>, Result<Vec<crucible_proto::BrowserTab>, Failure>),
+    /// A tab of a browser is shown until this is dropped.
+    BrowserShown(String, crucible_client::Screening),
     /// An image for this draft was taken, or not.
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
@@ -268,6 +272,8 @@ enum Wish {
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
     Screen(String, crucible_client::ScreenSink),
+    Browse(Option<ProjectId>, crucible_proto::BrowserAct),
+    BrowserTab(Option<ProjectId>, String, (u32, u32, f32), crucible_client::ScreenSink),
     /// The last is where the new thread will be.
     Attach(Option<ThreadId>, Given, Option<Thing>),
     Files(ThreadId),
@@ -412,6 +418,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
             News::Load(load) => News::OtherLoad(address.clone(), load),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
+            News::Browsed(None, tabs) => News::Browsed(Some(address.clone()), tabs),
             news => news,
         });
     })
@@ -489,6 +496,32 @@ impl Link {
         match home {
             Some(address) => self.wish_of(address, Wish::Vms(order)),
             None => self.wish(Wish::Vms(order)),
+        }
+    }
+
+    /// Does something to the tabs of the browser of `project` on `home`, `None` for this computer. Answered with
+    /// [`News::Browsed`].
+    pub fn browse(&self, home: Option<&str>, project: Option<ProjectId>, act: crucible_proto::BrowserAct) {
+        let wish = Wish::Browse(project, act);
+        match home {
+            Some(address) => self.wish_of(address, wish),
+            None => self.wish(wish),
+        }
+    }
+
+    /// Shows a tab of the browser of `project` on `home`. Answered with [`News::BrowserShown`].
+    pub fn browser_tab(
+        &self,
+        home: Option<&str>,
+        project: Option<ProjectId>,
+        tab: &str,
+        size: (u32, u32, f32),
+        sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
+    ) {
+        let wish = Wish::BrowserTab(project, tab.to_owned(), size, Box::new(sink));
+        match home {
+            Some(address) => self.wish_of(address, wish),
+            None => self.wish(wish),
         }
     }
 
@@ -1543,6 +1576,21 @@ async fn serve(
                 Some(Wish::Screen(vm, sink)) => {
                     let screening = client.screen(&vm, sink);
                     report(News::Screening(vm, screening));
+                }
+                Some(Wish::BrowserTab(project, tab, size, sink)) => {
+                    let screening = client.browser(project, &tab, size, sink);
+                    report(News::BrowserShown(tab, screening));
+                }
+                Some(Wish::Browse(project, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let tabs = match client.call(Call::Browse { project, act }).await {
+                            Ok(Reply::Browser { tabs }) => Ok(tabs),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Browsed(None, tabs));
+                    });
                 }
                 Some(Wish::Attach(draft, given, _)) => {
                     let (client, report) = (client.clone(), report.clone());

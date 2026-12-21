@@ -3,6 +3,7 @@
 mod attachments;
 mod backups;
 mod broken;
+mod browser;
 mod clones;
 mod connection;
 mod elsewhere;
@@ -148,8 +149,14 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
-    let common =
-        Common { engine, terminals, attachments, clones: Clones::default(), profile: home.profile.clone() };
+    let common = Common {
+        engine,
+        terminals,
+        attachments,
+        clones: Clones::default(),
+        browsers: browser::Browsers::new(home.profile.data().join("browser")),
+        profile: home.profile.clone(),
+    };
     let mut connections = JoinSet::new();
     let terminated = terminated();
     tokio::pin!(terminated);

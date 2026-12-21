@@ -6,12 +6,12 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
-    Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
-    NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
-    ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
-    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Account, Attachment, Blamed, Broken, BrowserAct, BrowserTab, Changes, Cloning, Command, Content,
+    Conversation, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct,
+    IssueDetail, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured,
+    Merging, ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull,
+    PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent,
+    Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -524,6 +524,22 @@ pub enum Call {
     UnwatchScreen {
         channel: u32,
     },
+    /// The tabs of the browser of `project`, or of the one without a project. Answered with [`Reply::Browser`].
+    Browse {
+        project: Option<ProjectId>,
+        act: BrowserAct,
+    },
+    /// Passes the pictures of a tab through `channel`, each a [`BrowserSeen`], and takes what the user does there
+    /// as [`BrowserInput`]. An empty frame there says the tab went away. Ended with [`Call::UnwatchScreen`].
+    /// Answered with [`Reply::Done`] once it is shown.
+    WatchBrowser {
+        project: Option<ProjectId>,
+        tab: String,
+        channel: u32,
+        width: u32,
+        height: u32,
+        scale: f32,
+    },
     /// Keeps an image, so that a message can have it.
     Attach {
         name: String,
@@ -805,6 +821,9 @@ pub enum Reply {
         thread: ThreadId,
     },
     Vms(Vms),
+    Browser {
+        tabs: Vec<BrowserTab>,
+    },
     Tasks {
         tasks: Vec<TaskLink>,
         /// The threads whose agent may ask an advisor.
@@ -1008,6 +1027,24 @@ impl Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_page_shows_and_takes_survives_its_frame() {
+        use crate::model::{BrowserInput, BrowserPage, BrowserSeen, PointerButton};
+        let picture = BrowserSeen::Picture(vec![0xff, 0xd8]);
+        assert_eq!(BrowserSeen::decode(&picture.encode()), Some(picture));
+        let page = BrowserSeen::Page(BrowserPage {
+            url: "http://localhost:3000/".into(),
+            back: true,
+            ..Default::default()
+        });
+        assert_eq!(BrowserSeen::decode(&page.encode()), Some(page));
+        assert_eq!(BrowserSeen::decode(&[]), None);
+        assert_eq!(BrowserSeen::decode(&[9, 1]), None);
+        let press = BrowserInput::Press { x: 4.5, y: 8.0, button: PointerButton::Left, clicks: 2 };
+        assert_eq!(BrowserInput::decode(&press.encode()), Some(press));
+        assert_eq!(BrowserInput::decode(b"{\"input\":\"jump\"}"), None);
+    }
     use crate::ids::{ItemId, TurnId};
     use crate::model::{Item, ItemKind, Mode};
 
@@ -1184,6 +1221,15 @@ mod tests {
             Call::UnwatchTerminal { channel: 3 },
             Call::WatchScreen { vm: "builder".into(), channel: 4 },
             Call::UnwatchScreen { channel: 4 },
+            Call::Browse { project: None, act: BrowserAct::Open { url: "http://localhost:3000".into() } },
+            Call::WatchBrowser {
+                project: None,
+                tab: "A1".into(),
+                channel: 5,
+                width: 800,
+                height: 600,
+                scale: 1.5,
+            },
             Call::RestoreDatabase { backup: Some(3) },
             Call::Status,
             Call::Logs { lines: 5 },

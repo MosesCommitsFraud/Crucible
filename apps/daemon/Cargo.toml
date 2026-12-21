@@ -11,6 +11,7 @@ publish.workspace = true
 anyhow.workspace = true
 crucible-acp.workspace = true
 crucible-agent.workspace = true
+crucible-browser.workspace = true
 crucible-claude.workspace = true
 crucible-codex.workspace = true
 crucible-client.workspace = true

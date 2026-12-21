@@ -719,6 +719,36 @@ fn the_history_is_limited_to_one_file_and_back() {
 }
 
 #[test]
+fn the_graph_of_the_history_follows_each_line() {
+    use crate::history::{Lanes, graph};
+    let commit = |id: &str, parents: &[&str]| Logged {
+        id: id.into(),
+        title: id.into(),
+        author: String::new(),
+        at: 0,
+        refs: Vec::new(),
+        parents: parents.iter().map(|it| (*it).to_owned()).collect(),
+    };
+    let lanes =
+        |at, above: &[bool], below: &[bool]| Lanes { at, above: above.to_vec(), below: below.to_vec() };
+    // A straight line stays in the first lane.
+    let straight = graph(&[commit("c", &["b"]), commit("b", &["a"]), commit("a", &[])]);
+    assert_eq!(straight, [lanes(0, &[], &[true]), lanes(0, &[true], &[true]), lanes(0, &[true], &[])]);
+    // A merge opens a second lane, which ends where the branch began.
+    let merged =
+        graph(&[commit("m", &["b", "x"]), commit("b", &["a"]), commit("x", &["a"]), commit("a", &[])]);
+    assert_eq!(
+        merged,
+        [
+            lanes(0, &[], &[true, true]),
+            lanes(0, &[true, true], &[true, true]),
+            lanes(1, &[true, true], &[true, true]),
+            lanes(0, &[true, true], &[]),
+        ]
+    );
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

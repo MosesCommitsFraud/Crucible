@@ -551,6 +551,7 @@ async fn the_history_lists_the_newest_commit_first_with_its_branches_and_tags() 
     assert_eq!(all[0].refs, ["main", "v1"]);
     assert_eq!((all[1].refs.len(), all[0].author.as_str(), all[0].id.len()), (0, "Test", 40));
     assert!(all[0].at >= all[2].at && all[0].at > 1_600_000_000);
+    assert_eq!((all[0].parents.as_slice(), all[2].parents.len()), (std::slice::from_ref(&all[1].id), 0));
     assert_eq!(crate::history(root, 2, None).await.unwrap().len(), 2);
 }
 

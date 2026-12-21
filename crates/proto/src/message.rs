@@ -1058,6 +1058,7 @@ mod tests {
                     gpu_layers: 99,
                     port: 8080,
                     free_gpu: true,
+                    idle_minutes: Some(30),
                 }),
             },
             Call::Load,

@@ -277,6 +277,8 @@ texts! {
     llama_start: "Modell starten", "Start a model";
     llama_start_now: "Starten", "Start";
     llama_start_detail: "Eine GGUF-Datei auf diesem Rechner. llama-server hört nur auf diesem Rechner, auf dem ersten freien Port ab 8080.", "A GGUF file on this computer. llama-server listens on this computer only, on the first free port from 8080 on.";
+    llama_idle: "Stoppen nach", "Stop after";
+    llama_idle_detail: "So lange ohne Anfrage, dann gibt llama-server Speicher und Grafikkarte wieder frei.", "So long without a request, then llama-server frees memory and graphics card again.";
     llama_free_gpu: "Grafikkarte vorher freimachen", "Free the graphics card first";
     llama_free_gpu_detail: "Entlädt die Modelle, die Ollama gerade geladen hat, damit ihr Speicher für dieses Modell reicht.", "Unloads the models Ollama holds now, so that their memory is there for this model.";
     llama_context: "Kontext", "Context";

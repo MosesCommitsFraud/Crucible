@@ -38,6 +38,8 @@ pub struct Machine {
     pub llama_context: usize,
     /// Whether the model runs on the graphics card; it does unless the user says otherwise.
     pub llama_cpu: bool,
+    /// Which of [`IDLE`] llama-server rests at most.
+    pub llama_idle: usize,
     /// Whether the models of Ollama stay on the graphics card when llama-server starts there.
     pub llama_keep_ollama: bool,
     /// The name of a model to download, as the user types it.
@@ -105,6 +107,7 @@ impl App {
             gpu_layers: if self.machine.llama_cpu { 0 } else { 999 },
             port: 0,
             free_gpu: !self.machine.llama_keep_ollama,
+            idle_minutes: IDLE[self.machine.llama_idle.min(IDLE.len() - 1)],
         });
         self.machine.acting = Some("llama-server".into());
         self.machine.model_failed = None;
@@ -418,6 +421,9 @@ fn local(app: &App, look: &Look) -> Vec<El> {
     ]
 }
 
+/// After how many minutes without a request llama-server stops; the first is never.
+const IDLE: [Option<u32>; 4] = [None, Some(15), Some(30), Some(60)];
+
 /// What llama-server gets to choose from as its context.
 const CONTEXTS: [u32; 4] = [4096, 8192, 16384, 32768];
 
@@ -492,6 +498,18 @@ fn llama(app: &App, running: Option<&crucible_proto::LlamaRunning>, look: &Look)
         &names,
         (Some(app.machine.llama_context), Some(0)),
         |app: &mut App, at, _: &mut Tx| app.machine.llama_context = at,
+    ));
+    let names: Vec<String> =
+        IDLE.iter().map(|it| it.map_or_else(|| texts.never.to_owned(), |it| format!("{it} min"))).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    rows.push(crate::settings::setting(
+        look,
+        "llama-idle",
+        texts.llama_idle,
+        Some(texts.llama_idle_detail),
+        &names,
+        (Some(app.machine.llama_idle), Some(0)),
+        |app: &mut App, at, _: &mut Tx| app.machine.llama_idle = at,
     ));
     let on = !app.machine.llama_cpu;
     let switch = Switch::new(on)

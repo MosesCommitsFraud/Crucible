@@ -644,7 +644,7 @@ fn a_group_of_crucibles_tools_is_switched_off_and_on() {
 #[test]
 fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 2600.0), |app| *app = scene("environments"));
     window.settle();
     assert!(window.shows("qwen2.5-coder-14b-q4_k_m.gguf"));
     assert!(window.shows("main: server is listening on http://127.0.0.1:8080"));
@@ -662,6 +662,9 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     window.click_text("16k");
     window.settle();
     assert_eq!(window.rt.state.machine.llama_context, 2);
+    window.click_text("30 min");
+    window.settle();
+    assert_eq!(window.rt.state.machine.llama_idle, 2);
     // On the graphics card, Ollama's models leave it first unless the user keeps them.
     let freeing =
         |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/llama-free/switch"));

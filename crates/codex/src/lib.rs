@@ -79,6 +79,10 @@ impl Codex {
             if !found.efforts.is_empty() {
                 account.capabilities.efforts = found.efforts;
             }
+            if !found.limits.is_empty() {
+                account.limits = found.limits;
+                account.limits_at = Some(crucible_agent::now());
+            }
         }
     }
 }
@@ -148,5 +152,7 @@ fn undetected(installed: bool) -> Account {
             efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
         },
         models: Vec::new(),
+        limits: Vec::new(),
+        limits_at: None,
     }
 }

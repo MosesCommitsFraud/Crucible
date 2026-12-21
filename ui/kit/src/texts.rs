@@ -687,7 +687,14 @@ texts! {
     tokens_output_detail: "Was der Agent schreibt und denkt. Je Token der teuerste Teil.", "What the agent writes and thinks. The most expensive kind per token.";
     limits: "Limits", "Limits";
     limits_unknown: "Noch kein Agent hat Limits gemeldet", "No agent has reported its limits yet";
-    limits_detail: "Claude Code meldet sie für ein Abo, während es arbeitet. Crucible schätzt sie nicht.", "Claude Code reports them for a subscription while it works. Crucible does not guess them.";
+    limits_detail: "Claude Code meldet sie für ein Abo, während es arbeitet, Codex auch beim Start. Crucible schätzt sie nicht.", "Claude Code reports them for a subscription while it works, Codex also when it starts. Crucible does not guess them.";
+    limits_of_subscriptions: "Limits der Abos", "Subscription limits";
+    limits_as_of: "Stand {}", "As of {}";
+    limits_used: "Verbraucht", "Used";
+    limits_left: "Übrig", "Left";
+    limits_old_all: "Seit dem letzten Stand neu begonnen", "Started over since last reported";
+    just_now: "gerade eben", "just now";
+    open_usage: "Ganze Nutzung ansehen", "See all usage";
     limit_five_hours: "5 Stunden", "5 hours";
     limit_week: "Woche", "Week";
     limit_starts_over: "Beginnt {} neu", "Starts over {}";
@@ -834,6 +841,7 @@ texts! {
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
+    minutes_ago: ("vor 1 Minute", "vor {n} Minuten"), ("1 minute ago", "{n} minutes ago");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");

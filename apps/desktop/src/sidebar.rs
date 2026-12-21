@@ -16,6 +16,7 @@ use rune_kit::{HoverCard, Placement, TextInput};
 use crate::app::{App, Connection, Notice};
 use crate::daemon;
 use crate::emblem::{self, emblem};
+use crate::limits;
 use crate::making;
 use crate::marks;
 use crate::others::Thing;
@@ -160,6 +161,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .help(look.texts.storage)
                 .on_press(|app: &mut App| app.show_page(Page::Storage))
         }))
+        .children(limits::footer(app, look, layer))
         .children(app.spent_lately(look.texts).map(|(it, priced)| {
             let said = format!("{it} {}", look.texts.in_a_day);
             let muted = look.theme.frame_muted;

@@ -103,5 +103,7 @@ fn undetected(installed: bool) -> Account {
             efforts: Vec::new(),
         },
         models: Vec::new(),
+        limits: Vec::new(),
+        limits_at: None,
     }
 }

@@ -21,6 +21,7 @@ use crate::attachments::Attachments;
 use crate::clones::Clones;
 use crate::engine::{self, Engine, Subscription};
 use crate::folders;
+use crate::installs::Installs;
 use crate::terminals::{Starts, Terminals, View};
 use crate::{clones, files, logfile, programs, said, tools};
 
@@ -47,6 +48,7 @@ pub struct Common {
     pub terminals: Terminals,
     pub attachments: Attachments,
     pub clones: Clones,
+    pub installs: Installs,
     pub browsers: crate::browser::Browsers,
     pub profile: Profile,
 }
@@ -90,7 +92,7 @@ async fn read(
     wants_terminals: bool,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
-    let Common { engine, terminals, attachments, clones, browsers, profile } = common;
+    let Common { engine, terminals, attachments, clones, installs, browsers, profile } = common;
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // What the client sends to the screens it watches. Dropping one ends its relay.
@@ -731,6 +733,20 @@ async fn read(
             }
             Call::StopClone { project } => clones.stop(project),
             Call::Clones => Ok(clones.list()),
+            Call::Installs { fresh } => {
+                let (engine, installs) = (engine.clone(), installs.clone());
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { installs.list(&engine, fresh).await },
+                ));
+                continue;
+            }
+            Call::Install { provider } => {
+                let (engine, begun) = (engine.clone(), installs.begin(&provider));
+                later(message.id, &outgoing, async move { begun?.run(engine).await });
+                continue;
+            }
             Call::Programs => {
                 Ok(Reply::Programs { programs: programs::all().into_iter().map(|it| it.program).collect() })
             }

@@ -454,6 +454,9 @@ texts! {
     because_too_large: "Dieses Bild ist zu groß", "This image is too large";
     because_no_terminal: "Dieses Terminal gibt es nicht mehr.", "This terminal no longer exists.";
     because_no_program: "Dieses Programm ist hier nicht installiert.", "This program is not installed here.";
+    because_updating: "Dieser Agent wird gerade aktualisiert.", "This agent is being updated.";
+    because_agent_works: "Ein Thread arbeitet gerade mit diesem Agenten.", "A thread is working with this agent.";
+    because_not_updated: "Dieses Programm kann Crucible nicht aktualisieren.", "Crucible cannot update this program.";
     because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
     because_unsaved: "Darin liegt etwas, das nirgends gesichert ist.", "Something in it is not saved anywhere.";
     because_open: "Dort ist noch ein Terminal offen.", "A terminal is still open there.";

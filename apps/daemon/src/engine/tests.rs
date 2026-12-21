@@ -132,6 +132,54 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     stopped.await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_program_is_only_replaced_while_nothing_works_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Arc::new(Watched::default());
+    let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let profile = Profile::new(dir.path().to_owned());
+    let store = opened(Store::in_memory().unwrap());
+    let (engine, stopped) = start(store, providers, &profile, attachments, Terminals::new(), None).unwrap();
+    let thread = ThreadId::new();
+    let create = Command::CreateThread {
+        id: thread,
+        project: None,
+        account: "scripted".into(),
+        workdir: dir.path().to_string_lossy().into_owned(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        branch: None,
+        base: None,
+        origin: None,
+    };
+    engine.run(CommandId::new(), create).await.unwrap();
+    send(&engine, thread, "say one").await;
+    tokio::time::sleep(ROUND).await;
+    provider.busy.store(true, Ordering::SeqCst);
+    assert_eq!(engine.hold("scripted", true).await, Err(Reason::AgentWorks.into()));
+    provider.busy.store(false, Ordering::SeqCst);
+
+    // The resting session lets go of the program, and no other takes it meanwhile.
+    engine.hold("scripted", true).await.unwrap();
+    assert_eq!(provider.ended.load(Ordering::SeqCst), 1);
+    let again = || Command::Send {
+        thread,
+        text: "say two".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    let refused = engine.run(CommandId::new(), again()).await;
+    assert_eq!(refused.err(), Some(Reason::Updating.into()));
+    engine.hold("scripted", false).await.unwrap();
+    engine.run(CommandId::new(), again()).await.unwrap();
+    assert_eq!(provider.opened.load(Ordering::SeqCst), 2);
+
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
 #[tokio::test]
 async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     let dir = tempfile::tempdir().unwrap();

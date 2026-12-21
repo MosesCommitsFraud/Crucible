@@ -750,6 +750,60 @@ pub struct Installed {
     pub version: Option<String>,
 }
 
+/// The program of an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Install {
+    pub provider: String,
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The one an update would bring, if that is known.
+    #[serde(default)]
+    pub newest: Option<String>,
+    /// That one is newer than the installed one.
+    #[serde(default)]
+    pub outdated: bool,
+    /// `None` if it is not installed.
+    #[serde(default)]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub way: Way,
+    /// Crucible can update it, or install it if it is missing.
+    #[serde(default)]
+    pub runs: bool,
+    /// The command for that, or the one for the user where Crucible cannot.
+    #[serde(default)]
+    pub line: Option<String>,
+    /// It is being installed. This is what the tool said last.
+    #[serde(default)]
+    pub running: Option<String>,
+    /// Why that did not work the last time, in the words of the tool.
+    #[serde(default)]
+    pub problem: Option<String>,
+}
+
+/// How a program came to the computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// By the installer of its maker, and it updates itself.
+    Own,
+    Npm,
+    Pnpm,
+    Bun,
+    Yarn,
+    Volta,
+    Homebrew,
+    Mise,
+    Winget,
+    Chocolatey,
+    MacPorts,
+    Nix,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
 /// Something that can run in a terminal instead of the user's own shell.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {

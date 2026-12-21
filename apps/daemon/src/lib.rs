@@ -15,6 +15,7 @@ mod folders;
 mod forge;
 mod groups;
 mod inbox;
+mod installs;
 mod issues;
 mod known;
 mod llama;
@@ -61,6 +62,7 @@ use crate::broken::Next;
 use crate::clones::Clones;
 use crate::connection::Common;
 use crate::engine::Engine;
+use crate::installs::Installs;
 use crate::terminals::Terminals;
 
 /// How long the last daemon's lock may outlive it. A program it started just before its end holds the lock too,
@@ -166,6 +168,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         terminals,
         attachments,
         clones: Clones::default(),
+        installs: Installs::default(),
         profile: home.profile.clone(),
     };
     let mut connections = JoinSet::new();

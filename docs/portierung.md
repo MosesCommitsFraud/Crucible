@@ -128,7 +128,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Pi über seinen RPC-Modus. Rückfragen vor Werkzeugen und die Werkzeuge von Crucible bringt eine kleine Erweiterung mit, die Crucible beim Start mitgibt. Geprüft mit aufgezeichneten Sitzungen und die Erweiterung in Node, nicht mit dem echten Programm.
 - [x] Muse Code über `muse serve`, geprüft mit vier aufgezeichneten Sitzungen, nicht mit dem echten Programm. Abzweigen kann es nicht.
 - [x] Grok Build über ACP mit dem CLI `grok` von xAI, nur gegen nachgestellte Nachrichten geprüft. T3 Code nutzt inzwischen das SDK von Cursor, ein geschlossenes Paket für Node, und damit den Zugang von Cursor. Das bleibt weg. Wer nur einen Zugang von Cursor hat, bräuchte dessen eigenes CLI, das auch ACP spricht (`cursor-agent acp`).
-- [ ] CLIs aus der App installieren, anmelden und aktualisieren
+- [ ] CLIs aus der App installieren, anmelden und aktualisieren. Der Daemon kann es (`crates/install`), die Knöpfe kommen mit den Einstellungen.
 - [ ] Weitere Hoster nach GitHub (GitLab, Forgejo, Bitbucket, Azure DevOps), Linear, Jira und 1Password
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.

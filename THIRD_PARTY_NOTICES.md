@@ -84,6 +84,8 @@ The themes in `ui/theme/src/builtin.rs` come from `packages/shared/src/themePale
 
 `crates/acp` follows how `packages/provider-acp`, `packages/provider-fx` and `packages/provider-kiro` at the same commit drive agents over the Agent Client Protocol, and `apps/server/src/provider/acp/Antigravity*.ts` for what Antigravity adds. What Grok Build adds follows `packages/provider-grok` as it was before commit `2576936451f`. The code is new. The recorded sessions in `crates/acp/fixtures` are shortened from those in `apps/server/testkit/fixtures`.
 
+`crates/install` follows how `packages/provider-core/src/server/maintenanceResolver.ts` and the drivers of the providers at the same commit tell where a program came from and what updates it. The code is new.
+
 `crates/pi` and `crates/muse` follow how `packages/provider-pi` and `packages/provider-muse` at the same commit drive Pi and Muse Code. The code is new, also that of the extension for Pi. The recorded sessions in their `fixtures` are shortened from those in `apps/server/testkit/fixtures`.
 
 The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`. So do the filled signs of the states of a thread in `ui/theme/src/icons.rs` (`apps/web/src/components/Icons.tsx`), the colours of projects in `ui/theme/src/lib.rs` (`apps/web/src/projectIdentity.ts`) and the look of the sidebar in `apps/desktop/src/sidebar` (`apps/web/src/components/sidebar`, and that of DevBench at commit `1699841f`).

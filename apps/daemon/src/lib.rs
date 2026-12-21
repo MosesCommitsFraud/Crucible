@@ -11,6 +11,7 @@ mod expiry;
 mod files;
 mod folders;
 mod forge;
+mod groups;
 mod inbox;
 mod issues;
 mod known;

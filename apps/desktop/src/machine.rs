@@ -26,6 +26,8 @@ pub struct Machine {
     pub local: Option<Result<Local, Failure>>,
     /// How busy this computer is, as the daemon said last.
     pub load: Option<Load>,
+    /// The groups of Crucible's own tools that are off, once the daemon said it.
+    pub groups_off: Option<Vec<String>>,
 }
 
 impl App {
@@ -39,8 +41,22 @@ impl App {
             link.programs();
             link.local();
             link.load();
+            link.tool_groups(None);
         }
         self.ask_loads();
+    }
+
+    /// Shown at once, and as the daemon says it then.
+    pub fn switch_tool_group(&mut self, group: &str, on: bool) {
+        if let Some(off) = &mut self.machine.groups_off {
+            off.retain(|it| it != group);
+            if !on {
+                off.push(group.to_owned());
+            }
+        }
+        if let Some(link) = &self.link {
+            link.tool_groups(Some((group.to_owned(), on)));
+        }
     }
 
     /// Shown at once. The daemon says how many waited the next time it is asked.
@@ -173,6 +189,7 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
     let mut all = vec![group(look, "here", Some(texts.this_machine), rows)];
+    all.extend(own_tools(app, look));
     all.extend(local(app, look));
     all.push(others::settings(app, look));
     all
@@ -258,6 +275,38 @@ fn local(app: &App, look: &Look) -> Vec<El> {
         group(look, "gpus", Some(texts.graphics_cards), cards),
         group(look, "local", Some(texts.local_models), models),
     ]
+}
+
+/// A switch for each group of Crucible's own tools.
+fn own_tools(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let off = app.machine.groups_off.as_ref()?;
+    let groups = [
+        ("threads", texts.tools_threads, texts.tools_threads_detail),
+        ("agents", texts.tools_agents, texts.tools_agents_detail),
+        ("machine", texts.tools_machine, texts.tools_machine_detail),
+        ("models", texts.local_models, texts.tools_models_detail),
+    ];
+    let about = text(texts.own_tools_detail)
+        .key("about")
+        .font(font::SMALL)
+        .color(theme.muted)
+        .wrap()
+        .px(14.0)
+        .py(10.0);
+    let rows = groups.into_iter().map(|(id, name, detail)| {
+        let on = !off.iter().any(|it| it == id);
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(name)
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.switch_tool_group(id, !on))
+            .build(&theme.kit)
+            .min_h(crucible_theme::size::TARGET)
+            .center_y();
+        line(look, name, Some(detail)).child(switch).key(id)
+    });
+    Some(group(look, "own-tools", Some(texts.own_tools), std::iter::once(about).chain(rows).collect()))
 }
 
 /// The switch that holds every message between agents.

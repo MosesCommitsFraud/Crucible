@@ -244,6 +244,15 @@ texts! {
     history: "Verlauf", "History";
     plugins: "Plugins", "Plugins";
     agents_talk: "Nachrichten zwischen Agenten", "Messages between agents";
+    own_tools: "Werkzeuge von Crucible", "Crucible's tools";
+    own_tools_detail: "Was Agenten über Crucible tun dürfen. Ein Agent sieht eine Gruppe ab seiner nächsten Sitzung nicht mehr, und Crucible lehnt sie sofort ab.", "What agents may do through Crucible. An agent no longer sees a group from its next session, and Crucible refuses it at once.";
+    tools_threads: "Threads und Projekte", "Threads and projects";
+    tools_threads_detail: "Den eigenen Thread umbenennen und über ihn und die anderen Threads des Projekts Auskunft geben.", "Rename their own thread and tell about it and the other threads of the project.";
+    tools_agents: "Agenten", "Agents";
+    tools_agents_detail: "Einander schreiben und Aufgaben an Subagenten geben.", "Write to each other and give tasks to subagents.";
+    tools_machine: "Rechner", "Computer";
+    tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
+    tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
     agents_talk_detail: "Agenten schreiben sich über Crucible und geben einander Aufgaben.", "Agents write to each other through Crucible and give each other tasks.";
     agents_paused_detail: "Angehalten. Was sie sich schreiben, wartet, bis du sie weitermachen lässt.", "Paused. What they write waits until you let them go on.";
     local_models: "Lokale Modelle", "Local models";

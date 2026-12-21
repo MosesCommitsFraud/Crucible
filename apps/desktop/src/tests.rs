@@ -631,6 +631,17 @@ fn a_plugin_of_claude_code_is_switched_off_and_on() {
 }
 
 #[test]
+fn a_group_of_crucibles_tools_is_switched_off_and_on() {
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    assert_eq!(window.rt.state.machine.groups_off.as_deref(), Some(&["models".to_owned()][..]));
+    window.click("/own-tools/rows/agents/switch");
+    window.settle();
+    window.click("/own-tools/rows/models/switch");
+    window.settle();
+    assert_eq!(window.rt.state.machine.groups_off.as_deref(), Some(&["agents".to_owned()][..]));
+}
+
+#[test]
 fn messages_between_agents_are_paused_and_go_on() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));

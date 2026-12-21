@@ -537,6 +537,8 @@ async fn read(
                 }));
                 continue;
             }
+            Call::ToolGroups => engine.tool_groups(None).await,
+            Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::Local => {
                 looking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))

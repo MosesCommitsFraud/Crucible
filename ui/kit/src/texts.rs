@@ -69,6 +69,7 @@ texts! {
     no_threads: "Noch keine Threads", "No threads yet";
     search: "Suchen", "Search";
     palette: "Threads, Projekte und Aktionen suchen", "Search threads, projects and actions";
+    hint_palette: "Suchen", "Search";
     everything: "Alle", "All";
     change_effort: "Aufwand wechseln", "Change the effort";
     key_ctrl: "Strg", "Ctrl";

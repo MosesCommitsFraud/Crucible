@@ -815,6 +815,41 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
 }
 
 #[test]
+fn the_line_below_names_the_keys_for_what_is_in_front() {
+    let mut window = Window::new(|app| *app = scene("windows"));
+    window.settle();
+    let named = |window: &Window| {
+        let elements = window.rt.elements();
+        let mut keys: Vec<String> = elements
+            .iter()
+            .filter_map(|it| it.path.strip_prefix(&format!("{}/", hints_path(window))))
+            .filter(|it| !it.contains('/'))
+            .map(str::to_owned)
+            .collect();
+        keys.dedup();
+        keys
+    };
+    assert_eq!(named(&window), ["Changes", "Terminal", "Palette"]);
+    // A key the user took away is not named.
+    window.rt.update(|app, _| app.shortcuts = serde_json::from_str(r#"{ "terminal": "none" }"#).unwrap());
+    window.settle();
+    assert_eq!(named(&window), ["Changes", "Palette"]);
+    window.rt.update(|app, _| app.show_page(Page::Shortcuts));
+    window.settle();
+    assert_eq!(named(&window), ["Palette"]);
+}
+
+fn hints_path(window: &Window) -> String {
+    window
+        .rt
+        .elements()
+        .iter()
+        .find(|it| it.path.ends_with("/hints"))
+        .map(|it| it.path.clone())
+        .expect("no hints")
+}
+
+#[test]
 fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
     let mut window = Window::new(|app| *app = scene("windows-project"));
     window.settle();
@@ -1157,7 +1192,8 @@ fn the_window_takes_the_colours_of_a_contrast_theme_of_the_system() {
     window.settle();
     // Everything is written in the colour of the system, second lines too.
     assert!(written(&window, asks.text) > 10 && own_text(&window) == 0);
-    let card = window.rt.elements().into_iter().find(|it| it.path.ends_with("window/card")).map(|it| it.fill);
+    let card =
+        window.rt.elements().into_iter().find(|it| it.path.ends_with("window/right/card")).map(|it| it.fill);
     assert_eq!(card, Some(asks.window), "the card is the window of the system");
     window.rt.set_system_contrast(None);
     window.settle();

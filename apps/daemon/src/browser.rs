@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use crucible_browser::{Browser, Event, Frame};
+use crucible_browser::{Browser, Event, Frame, fetch};
 use crucible_proto::{
     BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Failure,
     FailureKind, PointerButton, ProjectId, Reply, ThreadId,
@@ -58,6 +58,7 @@ pub struct Browsers {
     held: Arc<std::sync::Mutex<std::collections::HashSet<Place>>>,
     /// When each browser was last used, and how many tabs of it a window watches now.
     used_at: UsedAt,
+    installing: Arc<Mutex<()>>,
 }
 
 /// When each browser was last used, and how many of its tabs windows watch.
@@ -90,6 +91,7 @@ impl Browsers {
             shots,
             held: Arc::default(),
             used_at: Arc::default(),
+            installing: Arc::default(),
         }
     }
 
@@ -139,9 +141,13 @@ impl Browsers {
         if let Some(browser) = running.get(&place).filter(|it| !it.is_gone()) {
             return Ok(browser.clone());
         }
-        let program = crucible_browser::find().ok_or_else(|| {
-            Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed on this computer")
-        })?;
+        let program =
+            crucible_browser::find().or_else(|| fetch::installed(&self.program())).ok_or_else(|| {
+                Failure::new(
+                    FailureKind::NotFound,
+                    "no Chromium, Chrome or Edge is installed on this computer",
+                )
+            })?;
         // A thread's own browser gets a profile of its own that goes with it.
         let folder = match place {
             Place::Project(project) => {
@@ -157,11 +163,21 @@ impl Browsers {
         Ok(browser)
     }
 
+    /// Where a downloaded Chromium goes.
+    fn program(&self) -> PathBuf {
+        self.folder.join("program")
+    }
+
     pub async fn act(&self, place: Place, act: BrowserAct) -> Result<Reply, Failure> {
+        if act == BrowserAct::Install {
+            // One at a time: a second asks after the first is done, and finds it there.
+            let _installing = self.installing.lock().await;
+            fetch::fetch(&self.program()).await.map_err(failed)?;
+        }
         let browser = self.of(place).await?;
         let mut opened = None;
         match act {
-            BrowserAct::List => {}
+            BrowserAct::List | BrowserAct::Install => {}
             BrowserAct::Open { url } => {
                 let made = browser
                     .call(None, "Target.createTarget", json!({ "url": address(&url) }))

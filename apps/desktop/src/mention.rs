@@ -2,10 +2,10 @@
 
 use std::cmp::Reverse;
 
-use crucible_kit::{Look, file_name};
+use crucible_kit::{Look, file_name, file_sign};
 use crucible_proto::TerminalPlace;
-use crucible_theme::{icons, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row};
+use crucible_theme::size;
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, row};
 
 use crate::app::App;
 
@@ -160,7 +160,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .role("option")
             .label(path.to_owned())
             .a11y_selected(at == pointed)
-            .child(icon(&icons::FILE_TEXT, 14.0).key("sign").color(theme.muted).a11y_hidden())
+            .child(file_sign(look, path, 14.0))
             .children(file_name(look, path))
             .on_press(move |app: &mut App| app.mention(&taken));
         if at == pointed { line.fill(theme.pointed) } else { line }

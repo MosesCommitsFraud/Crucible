@@ -15,7 +15,7 @@ use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyl
 
 pub use attached::{file, full, picture};
 pub use control::{Button, Kind, Size, ToggleKind, Tone, badge, toggle};
-pub use file::{change_bars, counts, file_name, said_counts, split_path};
+pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use mark::{alert, alert_button, empty, keycaps, separator, skeleton, spinner};
 pub use step::Step;

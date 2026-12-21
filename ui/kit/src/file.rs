@@ -1,13 +1,19 @@
 //! How a file and what changed in it are named.
 
-use crucible_theme::font;
-use rune::{El, row, text};
+use crucible_theme::{file_icon, font};
+use rune::{El, icon, row, text};
 
 use crate::Look;
 
 /// The folder and the name.
 pub fn split_path(path: &str) -> (&str, &str) {
     path.rfind(['/', '\\']).map_or(("", path), |at| (&path[..at], &path[at + 1..]))
+}
+
+/// What kind of file it is, as a sign in its own colour.
+pub fn file_sign(look: &Look, path: &str, size: f32) -> El {
+    let sign = file_icon(path);
+    icon(&sign.icon, size).key("sign").color(sign.color(look.theme.dark)).a11y_hidden()
 }
 
 /// The name first, because it says the most, then the folder as far as there is room.

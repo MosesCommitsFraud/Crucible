@@ -1,6 +1,7 @@
 //! Every colour, size and icon of the interface, by role. Nothing else names a raw value.
 
 mod controls;
+mod filetypes;
 pub mod fonts;
 pub mod icons;
 mod lucide;
@@ -16,6 +17,7 @@ use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedLook};
 use serde::{Deserialize, Serialize};
 
 use controls::shape;
+pub use filetypes::{FileIcon, file_icon, language_icon};
 pub use palette::{Both, CLEAR, Colors, LEGIBLE, Rgb, Role};
 use palette::{CODE, CRUCIBLE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, TERMINAL};
 pub use tokens::Tokens;

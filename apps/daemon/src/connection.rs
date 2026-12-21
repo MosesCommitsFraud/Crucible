@@ -499,6 +499,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::Discuss { project, discussion, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.discuss(project, discussion, act).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::CheckLog { project, url } => {
                 let engine = engine.clone();
                 let look = async move { engine.check_log(project, url).await };

@@ -3,8 +3,8 @@
 use crucible_diff::Review;
 use crucible_kit::{Look, button, chips, icon_button, working};
 use crucible_proto::{
-    Changes, CheckState, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState, Remark, Reviewed,
-    ThreadId, ThreadState, Verdict,
+    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, ProjectId, Pull, PullDetail, PullState,
+    Remark, Reviewed, ThreadId, ThreadState, Verdict,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
@@ -41,6 +41,14 @@ pub struct Pulls {
     pub sent: Option<Result<(), Failure>>,
     /// The log that is unfolded, by the address of its check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
+    /// Settled discussions are shown too.
+    pub settled_too: bool,
+    /// The discussion that is being answered, and the answer.
+    pub answering: Option<(String, TextEdit)>,
+    /// The discussion whose change is on its way.
+    pub discussing: Option<String>,
+    /// Why the last change of a discussion failed.
+    pub discussed: Option<(String, Failure)>,
 }
 
 /// What the page of a pull request shows.
@@ -86,6 +94,7 @@ impl App {
             (Review::default(), false, None);
         (self.pulls.verdict, self.pulls.summary, self.pulls.sent) =
             (Verdict::Comment, TextEdit::new(""), None);
+        (self.pulls.answering, self.pulls.discussing, self.pulls.discussed) = (None, None, None);
     }
 
     /// The project whose pull requests are known.
@@ -167,6 +176,64 @@ impl App {
             }
         }
         self.pulls.sent = Some(done);
+    }
+
+    /// Opens the field for an answer under a discussion.
+    fn answer_discussion(&mut self, discussion: String, tx: &mut Tx) {
+        let scope = format!("answer-{discussion}");
+        self.pulls.answering = Some((discussion, TextEdit::new("")));
+        tx.focus_when_shown_in(scope, "answer", false);
+    }
+
+    fn discussion_answer(&mut self) -> &mut TextEdit {
+        &mut self.pulls.answering.get_or_insert_with(|| (String::new(), TextEdit::new(""))).1
+    }
+
+    /// Sends what is to be done with a discussion of the pull request on its page.
+    pub fn discuss(&mut self, discussion: String, act: Discussing) {
+        if self.pulls.discussing.is_some() {
+            return;
+        }
+        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
+        else {
+            return;
+        };
+        link.discuss(project, number, discussion.clone(), act);
+        (self.pulls.discussing, self.pulls.discussed) = (Some(discussion), None);
+    }
+
+    fn send_answer(&mut self) {
+        let Some((discussion, said)) = &self.pulls.answering else { return };
+        let said = said.text.trim().to_owned();
+        if !said.is_empty() {
+            self.discuss(discussion.clone(), Discussing::Answer(said));
+        }
+    }
+
+    pub fn discussed(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        discussion: &str,
+        done: Result<(), Failure>,
+    ) {
+        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+            return;
+        }
+        self.pulls.discussing = None;
+        match done {
+            Ok(()) => {
+                self.pulls.discussed = None;
+                if self.pulls.answering.as_ref().is_some_and(|it| it.0 == discussion) {
+                    self.pulls.answering = None;
+                }
+                // What changed is there now.
+                if let Some(link) = &self.link {
+                    link.pull_detail(project, number);
+                }
+            }
+            Err(failure) => self.pulls.discussed = Some((discussion.to_owned(), failure)),
+        }
     }
 
     fn summary(&mut self) -> &mut TextEdit {
@@ -631,7 +698,12 @@ pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El
     let counted = |n: usize| (n > 0).then(|| n.to_string());
     let files = app.pulls.files.files().len();
     let tabs = [
-        (PullTab::Talk, texts.conversation, "talk", known.and_then(|it| counted(it.remarks.len()))),
+        (
+            PullTab::Talk,
+            texts.conversation,
+            "talk",
+            known.and_then(|it| counted(said(it).len() + it.discussions.len())),
+        ),
         (PullTab::Checks, texts.checks, "checks", known.and_then(|it| counted(it.checks.len()))),
         (PullTab::Files, texts.pull_files, "files", counted(files)),
     ]
@@ -686,7 +758,7 @@ pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El
         (tab, Some(Ok(detail))) => {
             let parts: Vec<El> = match tab {
                 PullTab::Checks => checks(app, detail, look).into_iter().collect(),
-                _ => std::iter::once(body(detail, look)).chain(remarks(app, detail, look)).collect(),
+                _ => talk(app, detail, look),
             };
             let parts =
                 col().key("parts").w_full().max_w(look.chat).px(24.0).py(12.0).gap(16.0).children(parts);
@@ -705,6 +777,151 @@ pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El
             .child(row().key("rule").w_full().h(1.0).fill(theme.line))
             .child(body),
     )
+}
+
+/// What is said of the pull request as a whole. Remarks on lines are in their discussions, where those are known.
+fn said(detail: &PullDetail) -> Vec<&Remark> {
+    let known = !detail.discussions.is_empty();
+    detail.remarks.iter().filter(|it| !known || it.on.is_none()).collect()
+}
+
+/// The page's talk: the description, what is said of the whole, and the discussions on lines.
+fn talk(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
+    let mut parts = vec![body(detail, look)];
+    let said = said(detail);
+    if !said.is_empty() {
+        let rows = said.into_iter().enumerate().map(|(at, it)| remark(app, at, it, look)).collect();
+        parts.push(part("remarks", look.texts.remarks, rows, look).gap(12.0));
+    }
+    parts.extend(discussions(app, detail, look));
+    parts
+}
+
+fn discussions(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
+    if detail.discussions.is_empty() {
+        return None;
+    }
+    let (theme, texts) = (&look.theme, look.texts);
+    let names = [texts.discussions_open, texts.discussions_all];
+    let chosen = usize::from(app.pulls.settled_too);
+    let shown = SegmentedControl::new(&names, Some(chosen))
+        .key("shown")
+        .label(texts.discussions_shown)
+        .width(None)
+        .look(theme.segmented())
+        .on_pick(|app: &mut App, at, _| app.pulls.settled_too = at == 1)
+        .build(&theme.kit);
+    let name = text(texts.discussions).key("name").font(font::UI_MEDIUM).color(theme.text);
+    let head = row()
+        .key("head")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(name)
+        .child(spacer())
+        .child(row().key("shown-box").w(180.0).child(shown));
+    let shown: Vec<_> = detail.discussions.iter().filter(|it| app.pulls.settled_too || !it.settled).collect();
+    let rows: Vec<El> = if shown.is_empty() {
+        vec![text(texts.discussions_all_settled).key("none").font(font::SMALL).color(theme.muted)]
+    } else {
+        shown.into_iter().map(|it| discussion(app, it, look)).collect()
+    };
+    Some(col().key("discussions").w_full().gap(12.0).child(head).children(rows))
+}
+
+fn discussion(app: &App, discussion: &Discussion, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let id = discussion.id.clone();
+    let small = |it: &str, color| text(it.to_owned()).font(font::SMALL).color(color);
+    let place = format!("{}:{}", discussion.path, discussion.line);
+    let place = text(place).key("place").font(font::CODE).color(theme.muted).truncate().shrink();
+    let head = row()
+        .key("head")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(place)
+        .children(
+            discussion.outdated.then(|| small(texts.discussion_outdated, theme.attention).key("outdated")),
+        )
+        .children(discussion.settled.then(|| small(texts.discussion_settled, theme.added).key("settled")));
+    let said = discussion.remarks.iter().enumerate().map(|(at, it)| {
+        let mut it = it.clone();
+        it.on = None;
+        remark(app, at, &it, look)
+    });
+    let busy = app.pulls.discussing.as_ref() == Some(&discussion.id);
+    let answering = app.pulls.answering.as_ref().filter(|it| it.0 == discussion.id);
+    let answer = answering.map(|(_, said)| {
+        let field = TextArea::new(said)
+            .plain()
+            .label(texts.discussion_answer_field)
+            .placeholder(texts.discussion_answer_field)
+            .width(None)
+            .auto_grow(1, 6)
+            .on_edit(App::discussion_answer)
+            .build(&theme.kit)
+            .key("answer");
+        let field = row()
+            .key(format!("answer-{}", discussion.id))
+            .w_full()
+            .px(8.0)
+            .py(4.0)
+            .radius(size::CONTROL_RADIUS)
+            .border(1.0, theme.line)
+            .child(field.grow(1.0));
+        let can = !busy && !said.text.trim().is_empty();
+        let cancel = button(look, texts.cancel, false, true, |app: &mut App| app.pulls.answering = None);
+        let send = button(look, texts.send, true, can, App::send_answer);
+        let line = row()
+            .key("answer-line")
+            .w_full()
+            .gap(8.0)
+            .child(spacer())
+            .child(cancel.key("cancel"))
+            .child(send.key("send"));
+        col().key("answering").w_full().gap(6.0).child(field).child(line)
+    });
+    let settle = if discussion.settled {
+        (texts.discussion_reopen, Discussing::Reopen)
+    } else {
+        (texts.discussion_settle, Discussing::Settle)
+    };
+    let to_answer = (answering.is_none()).then(|| {
+        let id = id.clone();
+        button(look, texts.discussion_answer, false, !busy, move |app: &mut App, tx: &mut Tx| {
+            app.answer_discussion(id.clone(), tx)
+        })
+        .key("to-answer")
+    });
+    let (name, act) = settle;
+    let settle = button(look, name, false, !busy, move |app: &mut App| app.discuss(id.clone(), act.clone()))
+        .key("settle");
+    let acts = row()
+        .key("acts")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(spacer())
+        .children(busy.then(|| working(look, theme.muted)))
+        .children(to_answer)
+        .child(settle);
+    let failed = app.pulls.discussed.as_ref().filter(|it| it.0 == discussion.id).map(|(_, failure)| {
+        text(reason::said(failure, texts)).key("failed").font(font::SMALL).color(theme.error).wrap()
+    });
+    col()
+        .key(format!("discussion-{}", discussion.id))
+        .w_full()
+        .gap(8.0)
+        .px(12.0)
+        .py(12.0)
+        .radius(size::CONTROL_RADIUS)
+        .border(1.0, theme.line)
+        .child(head)
+        .children(said)
+        .children(answer)
+        .child(acts)
+        .children(failed)
 }
 
 /// Whether the address leads to a job of GitHub Actions, which has a log.

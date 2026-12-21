@@ -1940,6 +1940,35 @@ pub struct PullDetail {
     /// Comments and reviews, the oldest first.
     #[serde(default)]
     pub remarks: Vec<Remark>,
+    /// The talks on lines of the changes, in the order of the files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discussions: Vec<Discussion>,
+}
+
+/// A talk about lines of what a pull request changes: a remark and the answers to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Discussion {
+    /// How GitHub knows it, to answer it or settle it.
+    pub id: String,
+    pub path: String,
+    /// The line in the changes, or where it was when they have moved on since.
+    pub line: u32,
+    /// Somebody said that nothing more is to be done about it.
+    #[serde(default)]
+    pub settled: bool,
+    /// The lines changed after it was written.
+    #[serde(default)]
+    pub outdated: bool,
+    /// The first and the answers to it, the oldest first.
+    pub remarks: Vec<Remark>,
+}
+
+/// What the user does with a discussion on a pull request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Discussing {
+    Answer(String),
+    Settle,
+    Reopen,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

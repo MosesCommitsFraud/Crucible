@@ -1606,6 +1606,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     assert_eq!(
         names,
         [
+            "find_tools",
             "rename_thread",
             "about_thread",
             "list_threads",
@@ -1615,10 +1616,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "read_issue",
             "list_pull_requests",
             "read_pull_request",
-            "storage_status",
-            "clean_build_folder",
             "read_check_log",
-            "list_vms",
             "agent_send",
             "list_accounts",
             "task_start",
@@ -1647,6 +1645,29 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     let empty =
         soon(app.client.call(using("rename_thread", serde_json::json!({ "title": " " })))).await.unwrap();
     assert!(matches!(empty, Reply::Used { failed: true, .. }));
+    // Seldom tools are listed once the agent found them, and only those of groups that are on.
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("find_tools", serde_json::json!({ "query": "storage" })))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("- storage_status:") && !text.contains("list_vms"), "{text}");
+    let Reply::Used { text, .. } =
+        soon(app.client.call(using("find_tools", serde_json::json!({ "query": "shut down" }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.starts_with("No tool fits"), "{text}");
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        tools.iter().any(|it| it.name == "storage_status") && !tools.iter().any(|it| it.name == "list_vms")
+    );
     // A group that is off is neither offered nor done.
     let off = Call::SwitchToolGroup { group: "threads".into(), on: false };
     assert_eq!(

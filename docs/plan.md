@@ -445,6 +445,8 @@ Der Agent sieht nur aktivierte Gruppen. Seltene Werkzeuge lassen sich per Suche 
 
 **Fremde MCP-Server** werden einmal global oder pro Projekt eingerichtet. Die Einstellungsseite zeigt Verbindung, Werkzeuge, Freigabe, Anmeldung und Fehler. Die Übergabe erfolgt pro Sitzung über den unterstützten Adapterweg. Bestehende CLI-Konfigurationen bleiben unverändert. Kann der Anbieter Anmeldung oder Isolation nicht abbilden, bleibt der Server dort deaktiviert und die Oberfläche erklärt den Grund.
 
+Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code und Codex bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Er bietet bisher die Gruppe „Threads und Projekte“ an: Thread umbenennen, Auskunft über den Thread und die anderen Threads des Projekts. Es fehlen noch: Server in Crucible selbst einrichten, Anmeldung bei einem Server, die übrigen Werkzeuggruppen mit eigenen Rechten und der Server für OpenCode (#23).
+
 ### 6.8 Team: Orchestrator, Advisor, Arbeiter
 
 Ein Schalter im Eingabefeld macht aus einem Thread ein Team. Einzurichten ist vorher nichts.
@@ -619,6 +621,8 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 - Committen und pushen mit vorgeschlagener Nachricht.
 - Dateien ansehen und einfache Änderungen direkt machen. Kein vollständiger Editor, dafür „Öffnen in …“.
 
+Stand: Die Seite eines Projekts hat einen Reiter „Verlauf“ mit den Commits, ihren Branches und Tags und einer Suche. Jeder Commit hat eine eigene Seite mit seinen Änderungen. Dort lässt er sich mit jedem anderen Commit vergleichen, und jede Datei führt zu ihrem eigenen Verlauf, auch über Umbenennungen hinweg. Unter „Branches & Tags“ und von einem Commit aus lassen sich die Dateien jedes Stands ansehen. Im Menü der geänderten Dateien steht vor jeder Datei ihr Zustand als farbiger Buchstabe. Es fehlen noch ein Graph der Branches, Blame und Rückgängig für Git-Schritte (#408).
+
 #### Checkpoints und Zurücksetzen
 
 1. Vor dem ersten Turn und bei zwischenzeitlichen Änderungen die Ausgangslage sichern. Nach jedem Turn mit Dateizugriff den Stand erfassen. HEAD, Index, Arbeitsdateien und neue, nicht ignorierte Dateien getrennt halten. Die Sicherung verwendet einen temporären Index und eigene lokale Git-Referenzen. Ignorierte Daten und ausgeschlossene Geheimnisse bleiben außen vor. Lücken im Umfang, etwa verschachtelte Repos, vor dem Zurücksetzen anzeigen.
@@ -647,7 +651,7 @@ Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Model
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
-Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests, die Befehlspalette findet die offenen nach Titel oder Nummer. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
 
 ### 7.5 Nutzung
 

@@ -4097,7 +4097,7 @@ fn a_release_is_read_and_its_form_is_filled_from_it() {
             app.releases_known(project, Ok(vec![release]));
         });
         window.settle();
-        assert!(window.shows("First") && window.shows("Neuestes"));
+        assert!(window.shows("First") && window.shows(texts().release_is_latest));
         window.click("/releases/v1");
         window.rt.update(|app, _| {
             let project = app.project().unwrap();
@@ -4109,7 +4109,7 @@ fn a_release_is_read_and_its_form_is_filled_from_it() {
         // Deleting asks once more, and nothing goes before that.
         window.click("/release/actions/delete");
         window.settle();
-        assert!(window.shows("Wirklich löschen") && window.rt.state.releases.deleting);
+        assert!(window.shows(texts().release_delete_sure) && window.rt.state.releases.deleting);
         window.click("/release/actions/edit");
         window.settle();
         let form = &window.rt.state.releases.form;

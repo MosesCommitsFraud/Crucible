@@ -561,6 +561,16 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
         std::fs::remove_file(tree.join(name)).unwrap();
     }
     assert_eq!(outgoing(&tree).await.unwrap().large, []);
+    // Once committed, it still goes with the push, even when the next commit removes it.
+    sized("warned", crate::outgoing::LARGE);
+    commit_all(&tree, "Add a large file").await.unwrap();
+    std::fs::remove_file(tree.join("warned")).unwrap();
+    commit_all(&tree, "Remove it again").await.unwrap();
+    let found = outgoing(&tree).await.unwrap();
+    assert_eq!(found.large, []);
+    assert_eq!(found.pushed_large, [("warned".to_owned(), crate::outgoing::LARGE)]);
+    say(&tree, &["reset", "--quiet", "--hard", "HEAD~2"]).await;
+    assert_eq!(outgoing(&tree).await.unwrap().pushed_large, []);
     // It is on the server now, but not in the branch it is meant for.
     let titles = |found: Option<(String, Vec<Commit>)>| {
         found.map(|(onto, all)| (onto, all.into_iter().map(|it| it.title).collect::<Vec<_>>()))

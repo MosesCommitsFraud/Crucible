@@ -1009,7 +1009,7 @@ pub const SCENES: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
-        let found = Outgoing { large: large_files(), ..outgoing(false) };
+        let found = Outgoing { large: large_files(), pushed_large: large_files(), ..outgoing(false) };
         app.leaving = Some(Leaving { found, ..Leaving::default() });
     }),
     ("pulls", |app| {
@@ -1451,6 +1451,7 @@ fn outgoing(signed: bool) -> Outgoing {
         onto: Some("main".into()),
         beyond: vec![commit("Logger beim Beenden leeren", false)],
         large: Vec::new(),
+        pushed_large: Vec::new(),
     }
 }
 

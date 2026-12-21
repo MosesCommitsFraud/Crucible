@@ -27,6 +27,9 @@ pub struct Outgoing {
     pub remote: Option<String>,
     /// Files that a commit would take and that are at least [`LARGE`], with their size, the largest first.
     pub large: Vec<(String, u64)>,
+    /// The same in commits that are not on the server. GitHub refuses a push with one of them even if a later
+    /// commit removed it.
+    pub pushed_large: Vec<(String, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,14 +48,58 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     let Some(branch) = branch(folder).await? else {
         return Ok(Outgoing { uncommitted, large, ..Outgoing::default() });
     };
-    let log = match followed(folder).await? {
-        Some(upstream) => run(folder, ["log", FORMAT, &format!("{upstream}..HEAD")]).await?,
-        // Nothing of this branch is known to be on the server, only what other branches share with it.
-        None => run(folder, ["log", FORMAT, "HEAD", "--not", "--remotes"]).await?,
+    // Without an upstream nothing of this branch is known to be on the server, only what other branches share with it.
+    let range = match followed(folder).await? {
+        Some(upstream) => vec![format!("{upstream}..HEAD")],
+        None => vec!["HEAD".to_owned(), "--not".to_owned(), "--remotes".to_owned()],
     };
-    let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
+    let log = run(folder, ["log", FORMAT].into_iter().map(str::to_owned).chain(range.clone())).await?;
+    let commits: Vec<_> = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
     done(log)?;
-    Ok(Outgoing { uncommitted, commits, remote: remote(folder, &branch).await?, large })
+    let remote = remote(folder, &branch).await?;
+    // Without a server, all of history would count, and nothing is pushed anyway.
+    let pushed_large = match remote {
+        Some(_) if !commits.is_empty() => in_commits(folder, &range).await?,
+        _ => Vec::new(),
+    };
+    Ok(Outgoing { uncommitted, commits, remote, large, pushed_large })
+}
+
+/// The files of at least [`LARGE`] in the commits of `range`, each once, the largest first.
+async fn in_commits(folder: &Path, range: &[String]) -> Result<Vec<(String, u64)>> {
+    // Git leaves out the large ones when asked, and they are what is missing then.
+    let listed = |filter: Option<String>| {
+        let arguments = ["rev-list".to_owned(), "--objects".to_owned()]
+            .into_iter()
+            .chain(filter)
+            .chain(range.iter().cloned())
+            .collect::<Vec<_>>();
+        async move {
+            let out = run(folder, arguments).await?;
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            done(out)?;
+            Ok::<_, anyhow::Error>(text)
+        }
+    };
+    let all = listed(None).await?;
+    let small = listed(Some(format!("--filter=blob:limit={}", LARGE - 1))).await?;
+    let small: std::collections::HashSet<&str> =
+        small.lines().filter_map(|it| it.split(' ').next()).collect();
+    let mut found = Vec::new();
+    for line in all.lines() {
+        let Some((id, path)) = line.split_once(' ') else { continue };
+        if small.contains(id) || found.iter().any(|it: &(String, u64, String)| it.2 == id) {
+            continue;
+        }
+        let size = run(folder, ["cat-file", "-s", id]).await?;
+        let bytes = text(&size.stdout).parse().unwrap_or(0);
+        if bytes >= LARGE {
+            found.push((path.to_owned(), bytes, id.to_owned()));
+        }
+    }
+    let mut found: Vec<_> = found.into_iter().map(|(path, bytes, _)| (path, bytes)).collect();
+    found.sort_by_key(|it| std::cmp::Reverse(it.1));
+    Ok(found)
 }
 
 /// The files that differ from the last commit and are at least [`LARGE`], the largest first.

@@ -577,6 +577,8 @@ fn files_that_github_refuses_are_named_before_the_commit() {
     let window = Window::new(|app| *app = scene("commit-large"));
     assert!(has(&window, "/large/refused") && has(&window, "/large/warned"));
     assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_refused)));
+    // In commits only what GitHub refuses, as nothing else stops the push.
+    assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_in_commits)));
     // Without such files, nothing is said.
     let window = Window::new(|app| *app = scene("commit"));
     assert!(!has(&window, "/large/"));

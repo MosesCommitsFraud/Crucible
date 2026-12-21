@@ -5049,6 +5049,18 @@ fn the_choice_of_agents_says_how_close_each_is_to_its_limit() {
 }
 
 #[test]
+fn a_comment_says_when_its_lines_have_changed_since() {
+    let texts = texts();
+    for (scene_name, changed) in [("comments", false), ("comments-changed", true)] {
+        let mut window = Window::new(|app| *app = scene(scene_name));
+        window.settle();
+        assert_eq!(window.shows(texts.comment_changed), changed, "{scene_name}");
+        let sent = window.rt.state.review.message(texts);
+        assert_eq!(sent.contains(texts.changed_since), changed, "{sent}");
+    }
+}
+
+#[test]
 fn the_sidebar_shows_the_tightest_window_of_every_subscription() {
     let mut window = Window::new(|app| *app = scene("limits"));
     window.settle();

@@ -6,6 +6,7 @@ use crucible_proto::{Answer, Choice, Question, RequestId, RequestKind};
 use serde_json::{Value, json};
 
 use super::{Translator, line};
+use crate::agent::Reply;
 use crate::form::{self, Field};
 use crate::rights::{self, Touched};
 use crate::tools::text;
@@ -25,6 +26,8 @@ enum Wants {
     /// What the options are called, and their ids.
     Option(Vec<(String, Value)>),
     Form(Vec<Field>),
+    /// What it asked in a way of its own.
+    Own(Value, Reply),
 }
 
 fn selected(option: &Value) -> Value {
@@ -57,13 +60,15 @@ impl Ask {
                 None => json!({ "action": "cancel" }),
             },
             (Wants::Form(_), _) => json!({ "action": "decline" }),
+            (Wants::Own(params, reply), answer) => reply(params, Some(answer)),
         })
     }
 
     /// The turn was stopped.
     pub fn cancel(&self) -> String {
-        self.say(&match self.wants {
+        self.say(&match &self.wants {
             Wants::Form(_) => json!({ "action": "cancel" }),
+            Wants::Own(params, reply) => reply(params, None),
             _ => selected(&Value::Null),
         })
     }
@@ -137,6 +142,16 @@ impl Translator {
         };
         self.work(step);
         self.opens(request, RequestKind::Question { questions }, Wants::Form(fields), step);
+    }
+
+    pub(super) fn own_request(&mut self, method: &str, request: &Value, params: &Value, step: &mut Step) {
+        self.rouse();
+        let Some((kind, reply)) = self.agent.wants(method, params) else { return };
+        if self.idle() {
+            return step.replies.push(line(&json!({ "id": request, "result": reply(params, None) })));
+        }
+        self.work(step);
+        self.opens(request, kind, Wants::Own(params.clone(), reply), step);
     }
 
     fn opens(&mut self, request: &Value, kind: RequestKind, wants: Wants, step: &mut Step) {

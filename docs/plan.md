@@ -321,7 +321,7 @@ Ein Tag, ein Testprogramm: der Nutzungs-Scan aus [7.5](#75-nutzung) auf den echt
 | **Claude Code** | `claude -p` mit `stream-json` in beide Richtungen | ein Prozess pro Thread, `--resume` und Freigaben im Kontrollprotokoll mit S6 prüfen |
 | **Codex** | `codex app-server`, JSON-RPC über stdio | Prozess je Umgebung, Konto und kompatiblem Rechtekontext. Nur nach nachgewiesener Isolation zwischen Threads teilen |
 | **OpenCode** | ab Version 2 `opencode serve`, HTTP und Ereignisse als SSE. Version 1 `opencode acp`, JSON-RPC über stdio | ein Prozess pro Sitzung |
-| **fx, Kiro, Antigravity** | `fx acp`, `kiro-cli acp` und `agy acp`, JSON-RPC über stdio | ein Prozess pro Sitzung, Besonderheiten in `crates/acp` |
+| **fx, Grok Build, Kiro, Antigravity** | `fx acp`, `grok agent stdio`, `kiro-cli acp` und `agy acp`, JSON-RPC über stdio | ein Prozess pro Sitzung, Besonderheiten in `crates/acp` |
 | **Pi** | `pi --mode rpc`, JSON-Zeilen über stdio, dazu eine Erweiterung von Crucible für Rückfragen und MCP-Server | ein Prozess pro Sitzung |
 | **Muse Code** | `muse serve`, JSON-RPC über stdio | ein Prozess pro Sitzung |
 | **Spätere** | ACP | neuer Agent meist ohne neuen Adapter |

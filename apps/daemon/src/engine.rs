@@ -3105,7 +3105,7 @@ impl Worker {
 }
 
 /// Agents that listen themselves, for their own windows.
-const AGENTS: [&str; 8] = ["agy", "claude", "codex", "fx", "kiro-cli", "muse", "opencode", "pi"];
+const AGENTS: [&str; 9] = ["agy", "claude", "codex", "fx", "grok", "kiro-cli", "muse", "opencode", "pi"];
 
 pub async fn listening(thread: ThreadId) -> Answered {
     let look = move || crucible_running::listening((MARK, &thread.to_string()), &AGENTS);

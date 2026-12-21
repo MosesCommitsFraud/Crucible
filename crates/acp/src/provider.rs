@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -16,7 +16,7 @@ use crate::agent::Agent;
 use crate::translate::{Translator, hello};
 
 /// How long a program gets to answer a question about itself.
-const PATIENCE: Duration = Duration::from_secs(15);
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What is known of a program before it is looked at.
 pub struct Kind {
@@ -24,7 +24,7 @@ pub struct Kind {
     pub name: &'static str,
     pub program: &'static str,
     /// Make it speak the protocol.
-    pub arguments: &'static [&'static str],
+    pub arguments: fn(Mode) -> &'static [&'static str],
     /// What it finds in its environment besides the user's own.
     pub variables: &'static [(&'static str, &'static str)],
     pub modes: &'static [Mode],
@@ -43,11 +43,21 @@ pub struct Look {
 impl Look {
     /// What it prints, whether it succeeds or not.
     pub fn ask(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Option<String> {
-        let mut command = self.command(arguments);
-        command.envs(variables.iter().copied()).stdin(Stdio::null()).stderr(Stdio::null());
-        let output = wait(async { command.output().await.ok() })?;
-        let text = String::from_utf8(output.stdout).ok()?;
+        let text = String::from_utf8(self.run(arguments, variables)?.stdout).ok()?;
         (!text.trim().is_empty()).then_some(text)
+    }
+
+    /// What it prints, with what it says beside that. Nothing if it fails.
+    pub fn all(&self, arguments: &[&str]) -> Option<String> {
+        let output = self.run(arguments, &[]).filter(|it| it.status.success())?;
+        let texts = [&output.stdout, &output.stderr].map(|it| String::from_utf8_lossy(it));
+        Some(texts.join("\n"))
+    }
+
+    fn run(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Option<Output> {
+        let mut command = self.command(arguments);
+        command.envs(variables.iter().copied()).stdin(Stdio::null());
+        wait(async { command.output().await.ok() })
     }
 
     pub fn json(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Option<Value> {
@@ -68,7 +78,7 @@ impl Look {
 
     /// What it says about itself when it is greeted. That opens no session.
     fn greet(&self, kind: &Kind) -> Option<Value> {
-        let command = self.command(kind.arguments);
+        let command = self.command((kind.arguments)(Mode::Supervised));
         let agent = (kind.agent)();
         wait(async move {
             let mut child = process::spawn(command, kind.name).ok()?;
@@ -130,13 +140,15 @@ fn inspect(kind: &Kind, look: &Look, shared: &SharedAccount) {
     if account.problem.is_none() {
         match look.greet(kind) {
             Some(hello) => {
-                let agent = (kind.agent)();
+                let mut agent = (kind.agent)();
+                agent.hears(&hello);
                 let able = &hello["agentCapabilities"];
                 account.capabilities.steer = agent.steering(&hello).is_some();
                 account.capabilities.fork = agent.fork(&hello, "").is_some();
                 account.capabilities.resume =
                     able["loadSession"] == true || !able["sessionCapabilities"]["resume"].is_null();
-                let blind = able["promptCapabilities"]["image"] != true;
+                account.models = agent.models().unwrap_or(account.models);
+                let blind = able["promptCapabilities"]["image"] != true && !agent.sees();
                 account.models.iter_mut().for_each(|it| it.blind = blind);
             }
             None => account.problem = Some(format!("{} does not answer", kind.name)),
@@ -173,7 +185,7 @@ impl Provider for Speaker {
         let name = self.kind.name;
         let program = self.program.path().with_context(|| format!("{name} is not installed"))?;
         let mut command = Command::new(program);
-        command.args(self.kind.arguments).current_dir(&spec.workdir);
+        command.args((self.kind.arguments)(spec.mode)).current_dir(&spec.workdir);
         command.envs(self.kind.variables.iter().copied()).env(MARK, &spec.thread);
         let translator = Translator::new((self.kind.agent)(), spec.clone());
         process::start(command, name, translator, events, self.account.clone())

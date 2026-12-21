@@ -18,7 +18,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Child;
 use tokio::sync::mpsc;
 
-use crate::agent::{Agent, News, Steering, Whose, Wish};
+use crate::agent::{Agent, Done, News, Steering, Told, Whose, Wish};
 use crate::options::Options;
 use crate::rights::Touched;
 use crate::tools::{self, text};
@@ -31,6 +31,9 @@ const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Stands for the prompt of a turn that the agent began without one. No prompt has the id of the greeting.
 const WOKEN: u64 = session::INITIALIZE;
+
+/// What Crucible calls its prompts, before their ids.
+const PROMPT: &str = "crucible-";
 
 /// A part of the answer that is still being written.
 struct Writing {
@@ -73,6 +76,8 @@ pub struct Translator {
     model: Option<String>,
     /// How long a late setting is waited for.
     patience: Option<Instant>,
+    /// When an old conversation counts as loaded, once the agent repeats it.
+    loading: Option<Instant>,
     ready: bool,
     early: Vec<Prompt>,
     /// It takes no images.
@@ -101,6 +106,8 @@ pub struct Translator {
     beyond: Vec<Background>,
     /// Where the session can be branched off once the turn is over.
     point: Option<String>,
+    /// `_meta` of the message that is being read.
+    meta: Value,
     writing: Option<Writing>,
     calls: HashMap<String, Call>,
     /// The calls that started subagents, by the names of those.
@@ -130,11 +137,15 @@ fn greeting(agent: &dyn Agent) -> String {
     if !more.is_null() {
         abilities["_meta"] = more;
     }
-    let params = json!({
+    let mut params = json!({
         "protocolVersion": 1,
         "clientCapabilities": abilities,
         "clientInfo": { "name": "crucible", "title": "Crucible", "version": env!("CARGO_PKG_VERSION") },
     });
+    let meta = agent.greeting();
+    if !meta.is_null() {
+        params["_meta"] = meta;
+    }
     line(&json!({ "id": session::INITIALIZE, "method": "initialize", "params": params }))
 }
 
@@ -177,6 +188,7 @@ impl Translator {
             setting: None,
             model: None,
             patience: None,
+            loading: None,
             ready: false,
             early: Vec::new(),
             blind: false,
@@ -194,6 +206,7 @@ impl Translator {
             fading: None,
             beyond: Vec::new(),
             point: None,
+            meta: Value::Null,
             writing: None,
             calls: HashMap::new(),
             children: HashMap::new(),
@@ -216,6 +229,8 @@ impl Translator {
         let images = images.map(|it| json!({ "type": "image", "mimeType": it.media, "data": it.data }));
         let content: Value = words.into_iter().chain(images).collect();
         let mut params = json!({ "sessionId": self.native, "prompt": content });
+        let named = self.agent.prompt(&format!("{PROMPT}{}", self.next + 1));
+        let meta = if meta.is_null() { &named } else { meta };
         if !meta.is_null() {
             params["_meta"] = meta.clone();
         }
@@ -261,6 +276,10 @@ impl Translator {
             return self.finish(how, step);
         }
         if let Some(at) = self.unread.iter().position(|it| it.request == Some(id)) {
+            if matches!(self.steering, Some(Steering::Joins(_))) && error.is_none() {
+                self.unread.remove(at);
+                return;
+            }
             // Without a name it was not taken, and goes out once the turn is over.
             let name = result["messageId"].as_str().filter(|_| error.is_none());
             if name.is_some_and(|it| self.read.remove(it)) {
@@ -384,7 +403,7 @@ impl Translator {
 
     /// Begins a turn without a prompt if there is none and the agent does so.
     fn rouse(&mut self) {
-        if self.idle() && self.ready && !self.interrupted && self.agent.wakes() {
+        if self.idle() && self.ready && !self.interrupted && self.agent.wakes(&self.meta) {
             self.own = Some((TurnId::new(), WOKEN));
         }
     }
@@ -432,6 +451,7 @@ impl Translator {
                 Some(at) => drop(self.unread.remove(at)),
                 None => drop(self.read.insert(name)),
             },
+            Some(News::Done(done)) => done.into_iter().for_each(|it| self.done(it, step)),
             None => {}
         }
         match text(&update["sessionUpdate"]) {
@@ -444,7 +464,8 @@ impl Translator {
                 return;
             }
             "available_commands_update" => {
-                step.events.push(ProviderEvent::Skills(skills(&update)));
+                let skills = skills(&update["availableCommands"], &*self.agent);
+                step.events.push(ProviderEvent::Skills(skills));
                 return;
             }
             "config_option_update" | "current_mode_update" => return self.changed(&update, step),
@@ -484,6 +505,52 @@ impl Translator {
                 step.events.push(ProviderEvent::Item { id, kind: checklist(&update["entries"]) });
             }
             _ => {}
+        }
+    }
+
+    fn told(&mut self, told: Told, step: &mut Step) {
+        let (prompt, answer, cost) = match told {
+            Told::Done(done) => return self.done(done, step),
+            Told::Over { prompt, answer, cost } => (prompt, answer, cost),
+        };
+        let id = prompt.strip_prefix(PROMPT).and_then(|it| it.parse().ok());
+        match id.filter(|it| self.prompts.contains(it)) {
+            Some(id) => {
+                self.cost.0 += cost;
+                self.response(id, &answer, step);
+            }
+            None if self.woken() && self.agent.wakes(&json!({ "promptId": prompt })) => {
+                self.cost.0 += cost;
+                self.count(&answer["result"]["usage"]);
+                let error = answer.get("error").map(|it| Ended::Failed(failure(it, self.agent.name())));
+                let how = if self.interrupted { Ended::Stopped } else { error.unwrap_or(Ended::Finished) };
+                self.finish(how, step);
+            }
+            None => {}
+        }
+    }
+
+    /// What a call began is through, during its turn or after it.
+    fn done(&mut self, done: Done, step: &mut Step) {
+        if let Some(at) = self.beyond.iter().position(|it| it.id == done.call) {
+            self.beyond.remove(at);
+            return step.events.push(ProviderEvent::Background(self.beyond.clone()));
+        }
+        if !self.calls.contains_key(&done.call) {
+            return;
+        }
+        let status = if done.failed { "failed" } else { "completed" };
+        let mut update = json!({ "toolCallId": done.call, "status": status });
+        if let Some(output) = done.output {
+            update["content"] = json!([{ "type": "content", "content": { "type": "text", "text": output } }]);
+        }
+        self.call(&update, &Whose::Own, step);
+    }
+
+    fn filled(&mut self, context: Context, step: &mut Step) {
+        if self.context != Some(context) {
+            self.context = Some(context);
+            step.events.push(ProviderEvent::Context(context));
         }
     }
 
@@ -574,7 +641,12 @@ impl Translator {
 
     fn cancel(&mut self) -> String {
         self.held = None;
-        line(&json!({ "method": "session/cancel", "params": { "sessionId": self.native } }))
+        let mut params = json!({ "sessionId": self.native });
+        let meta = self.agent.stop();
+        if !meta.is_null() {
+            params["_meta"] = meta;
+        }
+        line(&json!({ "method": "session/cancel", "params": params }))
     }
 }
 
@@ -623,6 +695,17 @@ impl Dialect for Translator {
                 let params = json!({ "sessionId": self.native, "message": message.text });
                 Some(self.request(method, &params))
             }
+            Some(Steering::Joins(method)) => {
+                let images = message.images.iter();
+                let images =
+                    images.map(|it| json!({ "type": "image", "mimeType": it.media, "data": it.data }));
+                let images: Vec<Value> = images.collect();
+                let mut params = json!({ "sessionId": self.native, "text": message.text });
+                if !images.is_empty() {
+                    params["content"] = images.into();
+                }
+                Some(self.request(method, &params))
+            }
             _ => None,
         };
         self.unread.push(Unread { message, request: request.as_ref().map(|it| it.0), name: None });
@@ -661,6 +744,15 @@ impl Dialect for Translator {
             return step;
         };
         let params = &message["params"];
+        self.meta = params["_meta"].clone();
+        if self.agent.loads_silently()
+            && !self.ready
+            && self.native.is_none()
+            && self.spec.native.is_some()
+            && params["sessionId"].as_str() == self.spec.native.as_deref()
+        {
+            self.loading = Some(Instant::now() + PATIENCE);
+        }
         // Agents that this one starts have sessions of their own.
         let ours = || params["sessionId"].as_str() == self.native.as_deref();
         match (message["method"].as_str(), message.get("id")) {
@@ -668,12 +760,27 @@ impl Dialect for Translator {
             (Some("elicitation/create" | "session/elicitation" | "_session/elicitation"), Some(id)) => {
                 self.form(id, params, &mut step);
             }
+            (Some(method), Some(id)) if self.agent.wants(method, params).is_some() => {
+                self.own_request(method, id, params, &mut step);
+            }
             (Some(method), Some(id)) => {
                 let text = format!("Crucible does not handle {method}");
                 let error = json!({ "code": -32601, "message": text });
                 step.replies.push(line(&json!({ "id": id, "error": error })));
             }
-            (Some("session/update"), None) if ours() => self.update(params["update"].clone(), &mut step),
+            (Some(method), None) if ours() => {
+                let told = self.agent.told(method, params);
+                if method == "session/update" {
+                    let model = self.model.as_deref();
+                    if let Some(context) = self.agent.context(&self.meta, model) {
+                        self.filled(context, &mut step);
+                    }
+                    self.update(params["update"].clone(), &mut step);
+                }
+                if let Some(told) = told {
+                    self.told(told, &mut step);
+                }
+            }
             (None, Some(id)) => {
                 if let Some(id) = id.as_u64() {
                     self.response(id, &message, &mut step);
@@ -695,7 +802,7 @@ impl Dialect for Translator {
     }
 
     fn due(&self) -> Option<Instant> {
-        self.held.or(self.fading).or(self.patience)
+        self.held.or(self.fading).or(self.patience).or(self.loading)
     }
 
     fn wake(&mut self) -> Step {
@@ -707,6 +814,9 @@ impl Dialect for Translator {
         if self.fading.is_some_and(|it| it <= now) {
             self.finish(Ended::Stopped, &mut step);
         }
+        if self.loading.take_if(|it| *it <= now).is_some() {
+            self.opened(session::SESSION, &Value::Null, None, &mut step);
+        }
         if self.patience.is_some_and(|it| it <= now) {
             log::warn!("{} does not say what its model can", self.agent.name());
             self.wishes.pop_front();
@@ -717,8 +827,8 @@ impl Dialect for Translator {
     }
 }
 
-fn skills(update: &Value) -> Vec<Skill> {
-    let commands = update["availableCommands"].as_array().into_iter().flatten();
+fn skills(commands: &Value, agent: &dyn Agent) -> Vec<Skill> {
+    let commands = commands.as_array().into_iter().flatten();
     let commands = commands.filter_map(|it| {
         let (name, detail) = (it["name"].as_str()?, text(&it["description"]));
         Some(Skill {
@@ -729,7 +839,7 @@ fn skills(update: &Value) -> Vec<Skill> {
         })
     });
     // The user finds that one under its own name.
-    commands.filter(|it| it.text != COMPACT).collect()
+    commands.filter(|it| it.text != COMPACT && !agent.hides(&it.name)).collect()
 }
 
 /// The steps the agent plans to take, as one entry that changes.

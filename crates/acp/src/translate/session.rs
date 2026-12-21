@@ -6,8 +6,9 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use serde_json::{Value, json};
 
-use super::{PATIENCE, Translator, line, text};
+use super::{PATIENCE, Translator, line, skills, text};
 use crate::agent::Lacking;
+use crate::options;
 
 pub const INITIALIZE: u64 = 0;
 pub const SESSION: u64 = 1;
@@ -26,7 +27,9 @@ impl Translator {
         match id {
             INITIALIZE | LOGIN | SESSION if error.is_some() => step.fatal = error.cloned(),
             INITIALIZE => {
-                self.blind = result["agentCapabilities"]["promptCapabilities"]["image"] != true;
+                self.agent.hears(result);
+                self.blind =
+                    result["agentCapabilities"]["promptCapabilities"]["image"] != true && !self.agent.sees();
                 self.steering = self.agent.steering(result);
                 self.hello = result.clone();
                 match self.agent.login(result) {
@@ -40,6 +43,17 @@ impl Translator {
             }
             LOGIN => self.open(step),
             SESSION => {
+                self.loading = None;
+                if self.ready {
+                    // It had fallen silent before.
+                    return true;
+                }
+                self.agent.hears(result);
+                let commands = &self.hello["_meta"]["availableCommands"];
+                if commands.is_array() {
+                    let skills = skills(commands, &*self.agent);
+                    step.events.push(ProviderEvent::Skills(skills));
+                }
                 // Continuing does not name it again.
                 self.native = result["sessionId"].as_str().map(str::to_owned).or(self.spec.native.clone());
                 if let Some(native) = &self.native {
@@ -165,7 +179,11 @@ impl Translator {
                 continue;
             }
             let value = value.clone();
-            let (method, params) = self.options.change(wish.option, &value, self.native.as_deref());
+            let (method, mut params) = self.options.change(wish.option, &value, self.native.as_deref());
+            let chooses = self.agent.chooses(&self.spec);
+            if method == options::MODEL && !chooses.is_null() {
+                params["_meta"] = chooses;
+            }
             let (id, line) = self.request(method, &params);
             self.setting = Some((id, wish, value));
             step.replies.push(line);

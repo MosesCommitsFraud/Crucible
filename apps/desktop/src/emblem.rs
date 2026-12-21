@@ -222,6 +222,7 @@ fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
         "claude" => (&icons::CLAUDE, Some(Color::srgb(CLAUDE))),
         "codex" => (&icons::OPENAI, None),
         "fx" => (&icons::FX, None),
+        "grok" => (&icons::GROK, None),
         "kiro" => (&icons::KIRO, Some(Color::srgb(KIRO))),
         "muse" => (&icons::META, Some(Color::srgb(META))),
         "pi" => (&icons::PI, None),

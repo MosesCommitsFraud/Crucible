@@ -1,6 +1,6 @@
 # Crucible
 
-Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex, OpenCode, fx, Kiro, Antigravity, Muse Code und Pi. Anmeldung, Einstellungen und Limits bleiben dort.
+Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code und Pi. Anmeldung, Einstellungen und Limits bleiben dort.
 
 **Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch keine veröffentlichte Version. Ein Paket für dein System kannst du selbst bauen. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
 

@@ -22,7 +22,7 @@ pub static KIND: Kind = Kind {
     name: "Kiro",
     program: "kiro-cli",
     // The other engine speaks something else, and with this login the tokens stay in Kiro.
-    arguments: &["acp", "--agent-engine=v3", "--auth-method=cli"],
+    arguments: |_| &["acp", "--agent-engine=v3", "--auth-method=cli"],
     variables: &[],
     modes: &[Mode::Supervised, Mode::Full],
     sign_in: &["login"],

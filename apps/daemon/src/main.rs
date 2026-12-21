@@ -57,6 +57,7 @@ fn providers() -> Providers {
         Arc::new(OpenCode::detect(crucible_opencode::find())),
         Arc::new(Speaker::detect(&crucible_acp::ANTIGRAVITY)),
         Arc::new(Speaker::detect(&crucible_acp::FX)),
+        Arc::new(Speaker::detect(&crucible_acp::GROK)),
         Arc::new(Speaker::detect(&crucible_acp::KIRO)),
         Arc::new(Muse::detect(crucible_muse::find())),
         Arc::new(Pi::detect(crucible_pi::find())),

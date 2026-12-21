@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::tools::text;
 
 const MODE: &str = "session/set_mode";
-const MODEL: &str = "session/set_model";
+pub const MODEL: &str = "session/set_model";
 /// Where an option that came apart says how it is set.
 const BY: &str = "by";
 

@@ -14,7 +14,7 @@ pub static KIND: Kind = Kind {
     id: "fx",
     name: "fx",
     program: "fx",
-    arguments: &["acp"],
+    arguments: |_| &["acp"],
     variables: &[],
     modes: &[Mode::Supervised, Mode::Automatic, Mode::Full],
     sign_in: &["login"],

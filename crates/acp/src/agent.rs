@@ -1,7 +1,7 @@
 //! What sets one agent apart from the others that speak the protocol.
 
 use crucible_agent::SessionSpec;
-use crucible_proto::{Mode, Model, Tool, ToolClass};
+use crucible_proto::{Answer, Context, Mode, Model, RequestKind, Tool, ToolClass};
 use serde_json::Value;
 
 /// A setting of the session. They are made one after another, because one may change what the next offers.
@@ -51,6 +51,8 @@ pub enum Steering {
     Prompt(Value),
     /// By a request of the agent's own that takes text alone. The agent says when it was read.
     Request(&'static str),
+    /// By a request of the agent's own. The message is part of the turn once that is answered.
+    Joins(&'static str),
 }
 
 /// Whose an update is.
@@ -74,7 +76,32 @@ pub enum News {
     Prompt(String),
     /// The message that was added to the turn under this name has been read.
     Read(String),
+    /// What these calls began in the background is through.
+    Done(Vec<Done>),
 }
+
+/// The end of something that went on after the call that began it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Done {
+    pub call: String,
+    pub failed: bool,
+    pub output: Option<String>,
+}
+
+/// What a notification of the agent's own says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Told {
+    /// The turn of this prompt is over, with what the answer to it would say, and what it cost in dollars.
+    Over {
+        prompt: String,
+        answer: Value,
+        cost: f64,
+    },
+    Done(Done),
+}
+
+/// Words the answer to a request of the agent's own. There is none if the turn was stopped.
+pub type Reply = fn(&Value, Option<&Answer>) -> Value;
 
 pub trait Agent: Send + 'static {
     /// For messages.
@@ -83,6 +110,19 @@ pub trait Agent: Send + 'static {
     /// What it wants to know of Crucible, as `_meta` of the client's capabilities.
     fn client(&self) -> Value {
         Value::Null
+    }
+
+    /// `_meta` of the first message.
+    fn greeting(&self) -> Value {
+        Value::Null
+    }
+
+    /// Gets what the agent says when it is greeted and when it opened a session.
+    fn hears(&mut self, _said: &Value) {}
+
+    /// The models it told of so far, for one that does so when it is greeted.
+    fn models(&self) -> Option<Vec<Model>> {
+        None
     }
 
     /// How it signs in once it started, for one that does not do so by itself.
@@ -104,6 +144,36 @@ pub trait Agent: Send + 'static {
     }
 
     fn wishes(&self, spec: &SessionSpec) -> Vec<Wish>;
+
+    /// `_meta` of the request that sets the model, where that is no setting like the others.
+    fn chooses(&self, _spec: &SessionSpec) -> Value {
+        Value::Null
+    }
+
+    /// Whether it takes images without saying so.
+    fn sees(&self) -> bool {
+        false
+    }
+
+    /// `_meta` of a prompt that Crucible calls so.
+    fn prompt(&self, _name: &str) -> Value {
+        Value::Null
+    }
+
+    /// `_meta` of a stop.
+    fn stop(&self) -> Value {
+        Value::Null
+    }
+
+    /// Whether it may repeat an old conversation without saying when it is through.
+    fn loads_silently(&self) -> bool {
+        false
+    }
+
+    /// Whether a command is of no use here.
+    fn hides(&self, _command: &str) -> bool {
+        false
+    }
 
     /// Whether the models a session offers are all there are, by the names Crucible knows them.
     fn lists_models(&self) -> bool {
@@ -144,8 +214,9 @@ pub trait Agent: Send + 'static {
         false
     }
 
-    /// Whether it goes on without a prompt, and ends that with a `usage_update`.
-    fn wakes(&self) -> bool {
+    /// Whether it goes on without a prompt, going by the `_meta` of a message. It ends that with a `usage_update`
+    /// or says so.
+    fn wakes(&self, _meta: &Value) -> bool {
         false
     }
 
@@ -168,6 +239,21 @@ pub trait Agent: Send + 'static {
     /// Looks at an update before it is read, and may change it.
     fn see(&mut self, _update: &mut Value) -> (Whose, Option<News>) {
         (Whose::Own, None)
+    }
+
+    /// Reads a notification that belongs to the session.
+    fn told(&mut self, _method: &str, _params: &Value) -> Option<Told> {
+        None
+    }
+
+    /// How full the context of this model is, if the `_meta` of an update says so.
+    fn context(&self, _meta: &Value, _model: Option<&str>) -> Option<Context> {
+        None
+    }
+
+    /// Reads a request of the agent's own.
+    fn wants(&self, _method: &str, _params: &Value) -> Option<(RequestKind, Reply)> {
+        None
     }
 
     /// Words a call as the protocol does, where it has names of its own.

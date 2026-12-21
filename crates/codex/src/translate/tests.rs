@@ -164,7 +164,7 @@ fn every_changed_file_has_its_own_diff() {
 
     let params = json!({ "threadId": "t", "itemId": "f" });
     let request = json!({ "id": 5, "method": "item/fileChange/requestApproval", "params": params });
-    let step = read(&mut codex, request);
+    let step = read(&mut codex, request.clone());
     let ProviderEvent::RequestOpened { native, kind: RequestKind::Permission { title, .. }, .. } =
         &step.events[0]
     else {
@@ -173,6 +173,10 @@ fn every_changed_file_has_its_own_diff() {
     assert_eq!(title, "a.rs, b.rs");
     let answer: Value = serde_json::from_str(&codex.answer(native, &Answer::Allow)[0]).unwrap();
     assert_eq!(answer, json!({ "id": 5, "result": { "decision": "accept" } }));
+    let native = native.clone();
+    read(&mut codex, request);
+    let answer: Value = serde_json::from_str(&codex.answer(&native, &Answer::AllowSession)[0]).unwrap();
+    assert_eq!(answer["result"]["decision"], "acceptForSession");
 }
 
 #[test]

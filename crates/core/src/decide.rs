@@ -676,6 +676,7 @@ impl State {
                 questions.len() == choices.len()
             }
             (RequestKind::Permission { .. } | RequestKind::Plan { .. }, Answer::Allow) => true,
+            (RequestKind::Permission { lasting, .. }, Answer::AllowSession) => *lasting,
             _ => false,
         };
         if !fits {

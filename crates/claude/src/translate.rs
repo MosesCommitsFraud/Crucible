@@ -40,6 +40,8 @@ struct Ask {
     id: RequestId,
     input: Value,
     questions: bool,
+    /// What Claude would add to its rules to not ask for this again.
+    rules: Value,
 }
 
 #[derive(Default)]
@@ -180,6 +182,7 @@ impl Translator {
             }
             (Answer::Deny { reason }, _) => protocol::deny(native, reason),
             (Answer::Allow, Some(ask)) => protocol::allow(native, &ask.input),
+            (Answer::AllowSession, Some(ask)) => protocol::allow_like(native, &ask.input, &ask.rules),
             (Answer::Choices { choices }, Some(mut ask)) if ask.questions => {
                 let questions = ask.input["questions"].as_array().into_iter().flatten();
                 let answers: Map<String, Value> = questions
@@ -533,10 +536,12 @@ impl Translator {
                 class: tools::class(name),
                 title: tools::title(&input, &self.workdir),
                 input: input.clone(),
+                lasting: true,
             },
         };
         let id = RequestId::new();
-        self.asks.insert(native.clone(), Ask { id, input, questions: name == "AskUserQuestion" });
+        let rules = tools::rules(name, &request["permission_suggestions"]);
+        self.asks.insert(native.clone(), Ask { id, input, questions: name == "AskUserQuestion", rules });
         step.events.push(ProviderEvent::RequestOpened { id, native, kind });
     }
 }

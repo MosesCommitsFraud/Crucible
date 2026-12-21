@@ -1229,6 +1229,9 @@ pub enum RequestKind {
         title: String,
         #[serde(default)]
         input: Value,
+        /// Whether it can be given for as long as the agent's session lives.
+        #[serde(default)]
+        lasting: bool,
     },
     Question {
         questions: Vec<Question>,
@@ -1260,6 +1263,8 @@ pub struct Choice {
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Answer {
     Allow,
+    /// This and what is like it, for as long as the agent's session lives.
+    AllowSession,
     Deny {
         #[serde(default)]
         reason: String,

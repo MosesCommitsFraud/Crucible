@@ -225,6 +225,7 @@ impl Actor {
                         class: ToolClass::Command,
                         title: rest.into(),
                         input: Default::default(),
+                        lasting: true,
                     };
                     let id = RequestId::new();
                     self.emit(ProviderEvent::RequestOpened { id, native: native.clone(), kind }).await;
@@ -307,7 +308,7 @@ impl Actor {
         loop {
             match self.inbox.recv().await {
                 Some(Call::Answer(id, answer)) if Some(id.as_str()) == native => {
-                    return Ok(answer == Answer::Allow);
+                    return Ok(matches!(answer, Answer::Allow | Answer::AllowSession));
                 }
                 Some(Call::Interrupt) if !self.ignores_stops => return Err(Cut::Ended(Ended::Stopped)),
                 Some(Call::StopBackground(id)) => self.stop_background(&id).await,

@@ -1,12 +1,12 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
+mod asking;
 mod filling;
 mod find;
 mod message;
 mod opened;
 mod progress;
 mod prose;
-mod request;
 mod rows;
 mod steps;
 mod task;
@@ -16,16 +16,14 @@ mod view;
 use std::collections::HashMap;
 
 use crucible_kit::Link;
-use crucible_proto::{
-    Attachment, Conversation, Event, Item, ItemId, ItemKind, Request, RequestId, ThreadId, TurnId,
-};
+use crucible_proto::{Attachment, Conversation, Event, Item, ItemId, ItemKind, ThreadId, TurnId};
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use progress::{Agent, Mark, Todo};
-pub use request::request;
+pub use prose::prose;
 use rows::Row;
 use view::TRANSCRIPT;
 pub use view::{After, gutter, transcript};
@@ -41,8 +39,7 @@ pub struct Chat {
     toggled: HashMap<String, bool>,
     diffs: HashMap<ItemId, DiffState>,
     nothing: DiffState,
-    /// The chosen labels for each question of an open request.
-    chosen: HashMap<RequestId, Vec<Vec<String>>>,
+    asking: asking::Asking,
     /// What the user looked for and where, and whether it was already scrolled to.
     sought: Option<(ThreadId, ItemId, bool)>,
     /// The turn the user went back to. It and all after it are not shown.
@@ -249,7 +246,7 @@ impl Chat {
     }
 
     /// The code blocks of an answer whose long lines are not wrapped.
-    fn unwrapped(&self, id: ItemId) -> Vec<usize> {
+    fn unwrapped(&self, id: &str) -> Vec<usize> {
         let of = prose::unwrapped_of(id);
         let blocks = self.toggled.iter().filter(|it| *it.1);
         let mut blocks: Vec<_> = blocks.filter_map(|it| it.0.strip_prefix(&of)?.parse().ok()).collect();
@@ -314,12 +311,6 @@ impl Chat {
 
     fn diff_mut(&mut self, id: ItemId) -> &mut DiffState {
         self.diffs.get_mut(&id).unwrap_or(&mut self.nothing)
-    }
-
-    /// Forgets choices for requests that are closed.
-    pub fn keep_choices<'a>(&mut self, open: impl Iterator<Item = &'a Request>) {
-        let open: Vec<_> = open.map(|it| it.id).collect();
-        self.chosen.retain(|id, _| open.contains(id));
     }
 }
 

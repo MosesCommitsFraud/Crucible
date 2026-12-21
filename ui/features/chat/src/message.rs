@@ -64,7 +64,7 @@ impl<S: 'static> Rows<'_, S> {
         let found = self.chat.found_in(id);
         if is_marked(said) {
             let style = theme.markdown().text(theme.text);
-            let mut shown = self.prose(id, said, false, style).hard_breaks(true);
+            let mut shown = self.prose(&id.to_string(), said, false, style).hard_breaks(true);
             if let Some((words, current)) = found {
                 shown = shown.highlights(marks(said, words, current));
             }
@@ -120,7 +120,7 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn answer(&self, state: &S, id: ItemId, last: bool) -> El {
         let Some(Item { kind: ItemKind::Text { text }, turn, .. }) = self.chat.item(id) else { return col() };
         let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
-        let mut shown = self.prose(id, text, streaming, self.look.theme.markdown());
+        let mut shown = self.prose(&id.to_string(), text, streaming, self.look.theme.markdown());
         if let Some((words, current)) = self.chat.found_in(id) {
             shown = shown.highlights(marks(text, words, current));
         }

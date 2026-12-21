@@ -1,11 +1,12 @@
 //! The messages that wait for the running turn, where they will end up.
 
 use crucible_kit::{Button, Kind, Look, Size, keycaps};
-use crucible_proto::{Queued, RequestKind, TurnId};
+use crucible_proto::{Queued, TurnId};
 use crucible_theme::{font, icons, size};
-use rune::{El, col, row, text};
+use rune::{El, col, icon, row, text};
 
 use crate::app::App;
+use crate::approval::cards;
 use crate::attach::shown;
 
 /// So many are shown before the rest folds away.
@@ -22,11 +23,11 @@ impl App {
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
     let t = &look.theme.t;
     let waiting = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
-    let waits = app.asked().map(|it| match it.kind {
-        RequestKind::Question { .. } => look.texts.awaits_answer,
-        _ => look.texts.awaits_permission,
+    let waits = app.question().map(|_| {
+        let words = text(look.texts.awaits_answer).font(font::CHAT).color(t.muted_foreground);
+        let sign = icon(&icons::MESSAGE_CIRCLE, size::ICON).color(t.muted_foreground).a11y_hidden();
+        row().key("waits").w_full().h(size::STEP).px(6.0).gap(10.0).center_y().child(sign).child(words)
     });
-    let waits = waits.map(|it| text(it).key("waits").font(font::UI).color(t.muted_foreground));
     let folds = waiting.len() > SHOWN;
     let shown = if folds && !app.all_waiting { SHOWN } else { waiting.len() };
     let first = app.first_waiting();
@@ -46,9 +47,9 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
                 .key("more")
                 .expanded(app.all_waiting)
         });
-        col().key("queue").w_full().gap(12.0).items_end().children(messages).children(more)
+        col().key("queue").w_full().pt(16.0).gap(12.0).items_end().children(messages).children(more)
     });
-    waits.into_iter().chain(list).collect()
+    waits.into_iter().chain(cards(app, look)).chain(list).collect()
 }
 
 /// Dashed and without a ground: it has not been sent yet.

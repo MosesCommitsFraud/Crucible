@@ -74,6 +74,7 @@ impl World {
             class: ToolClass::Command,
             title: "ls".into(),
             input: Default::default(),
+            lasting: false,
         };
         self.report(ProviderEvent::RequestOpened { id, native: "n1".into(), kind });
         id
@@ -212,9 +213,11 @@ fn an_answer_has_to_fit_the_request() {
     let mut world = World::new();
     world.send("one");
     let request = world.ask();
-    let answer = Answer::Choices { choices: vec![vec!["yes".into()]] };
     let thread = world.thread;
-    assert_eq!(world.refused(Command::Answer { thread, request, answer }), FailureKind::Invalid);
+    // Nor does one that lasts, where the agent cannot keep it.
+    for answer in [Answer::Choices { choices: vec![vec!["yes".into()]] }, Answer::AllowSession] {
+        assert_eq!(world.refused(Command::Answer { thread, request, answer }), FailureKind::Invalid);
+    }
 }
 
 #[test]

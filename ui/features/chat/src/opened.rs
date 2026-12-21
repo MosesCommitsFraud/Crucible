@@ -23,7 +23,7 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn thought(&self, id: ItemId, text: &str, done: bool) -> El {
         let theme = &self.look.theme;
         let style = theme.markdown().text(theme.muted);
-        let said = self.prose(id, text, !done && self.chat.working(), style).build(&theme.kit);
+        let said = self.prose(&id.to_string(), text, !done && self.chat.working(), style).build(&theme.kit);
         col().w_full().pt(2.0).pb(6.0).pl(26.0).pr(8.0).child(said)
     }
 

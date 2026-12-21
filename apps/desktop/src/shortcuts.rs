@@ -301,8 +301,8 @@ impl Shortcut {
             Self::PreviousProject => app.step_project(false, tx),
             Self::NextMessage => app.chat.step_message(true, tx),
             Self::PreviousMessage => app.chat.step_message(false, tx),
-            Self::Allow => app.decide(Answer::Allow, tx),
-            Self::Deny => app.decide(Answer::Deny { reason: String::new() }, tx),
+            Self::Allow => app.decide(Answer::Allow),
+            Self::Deny => app.decide(Answer::Deny { reason: String::new() }),
         }
     }
 }

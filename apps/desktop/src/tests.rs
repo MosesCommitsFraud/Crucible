@@ -447,6 +447,16 @@ fn a_permission_is_asked_for_and_answered() {
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert_eq!(window.rt.state.problem, None);
 
+        // Allowed for the session, from the menu beside the buttons.
+        window.send("ask make it always");
+        window.until(|app| !app.state.requests.is_empty());
+        let id = window.rt.state.asked().unwrap().id;
+        window.click(&format!("/more-{id}-trigger"));
+        window.settle();
+        window.click("/always");
+        window.until(|app| app.state.requests.is_empty() && !app.chat.working());
+        assert_eq!(window.rt.state.problem, None);
+
         // Words refuse it and say what to do instead.
         window.send("ask make another thing");
         window.until(|app| !app.state.requests.is_empty());
@@ -507,9 +517,7 @@ fn every_scene_fits_the_smallest_window() {
     // Words are longer in one language here and in the other one there.
     let ways = [90, 100, 125].map(|size| [Language::German, Language::English].map(|it| (size, it)));
     for (size, language) in ways.into_iter().flatten() {
-        // A long plan and two questions at once do not fit yet: they stand over the box in full length.
-        let late = ["harbor-plan", "harbor-question"];
-        for (name, prepare) in demo::SCENES.iter().filter(|it| !late.contains(&it.0)) {
+        for (name, prepare) in demo::SCENES {
             let smallest = Settings { size, ..Settings::default() }.smallest();
             let mut rt = window().headless_runtime(smallest, Env::new(true, 1.0));
             prepare(&mut rt.state);
@@ -3394,27 +3402,36 @@ fn a_thread_that_is_started_or_chosen_by_key_is_written_in_at_once() {
 }
 
 #[test]
-fn a_question_is_answered_with_a_number_or_in_words() {
-    let chosen = |window: &Window| {
-        let app = &window.rt.state;
-        match app.chat.answers(app.asked().unwrap()) {
-            Some(Answer::Choices { choices }) => choices.concat(),
-            _ => Vec::new(),
-        }
+fn questions_are_answered_one_after_the_other() {
+    let mut window = Window::new(|app| *app = scene("harbor-question"));
+    let at = |window: &Window| window.rt.state.question().unwrap().1;
+    let alt = |window: &mut Window, text: &str| {
+        window.rt.key(KeyEvent { key: Key::Text(text.into()), mods: Mods { alt: true, ..Mods::default() } });
+        window.frame();
     };
-    let mut window = Window::new(|app| *app = scene("question"));
     window.click("/line/text/input");
+    assert!(!window.rt.state.can_send());
+    // In the field a number alone is written, and with Alt it chooses, after which the next question comes.
     window.press(Key::Text("2".into()));
-    assert_eq!(chosen(&window), ["Im Datenordner"]);
-    assert!(window.rt.state.can_send() && window.rt.state.draft().text.is_empty());
-    window.press(Key::Text("1".into()));
-    assert_eq!(chosen(&window), ["Im Projekt"]);
-    // With something written, numbers are text.
-    window.press(Key::Text("In ".into()));
-    window.press(Key::Text("2".into()));
-    window.press(Key::Text(" Ordnern".into()));
+    assert_eq!((window.rt.state.draft().text.as_str(), at(&window)), ("2", 0));
+    alt(&mut window, "2");
+    assert_eq!(window.rt.state.answers(), [["Switch to fnm"]]);
+    assert!(window.rt.state.draft().text.is_empty());
+    window.until(|app| app.question().unwrap().1 == 1);
+    // The cursor stays where the answer is written, and own words count more than a choice.
+    window.press(Key::Text("Only at night".into()));
     window.press(Key::Enter);
-    assert_eq!(chosen(&window), ["In 2 Ordnern"]);
+    assert_eq!(window.rt.state.answers(), [["Switch to fnm"], ["Only at night"]]);
+    // Each question keeps its answer.
+    window.click("/controls/before");
+    assert_eq!((window.rt.state.draft().text.as_str(), at(&window)), ("", 0));
+    window.click("/controls/send");
+    assert_eq!((window.rt.state.draft().text.as_str(), at(&window)), ("Only at night", 1));
+    // Folded away, only the question is left.
+    let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    window.click("/head/toggle");
+    window.settle();
+    assert!(has(&window, "/toggle/asks") && !has(&window, "/options"));
 }
 
 #[test]
@@ -4270,7 +4287,7 @@ fn files_and_images_go_along_with_a_message() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
         let mut window = Window::in_project(profile, folder.path());
-        let image = ClipboardImage::from_rgba(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        let image = ClipboardImage::from_rgba(40, 20, &[255, 0, 0, 255].repeat(800)).unwrap();
         let (dot, fake, notes) =
             (folder.path().join("dot.png"), folder.path().join("b.PNG"), folder.path().join("n.md"));
         std::fs::write(&dot, image.png()).unwrap();
@@ -4295,7 +4312,8 @@ fn files_and_images_go_along_with_a_message() {
         window.click(&format!("/attached/{shown}/shown"));
         window.wait("the image's shape", |window| {
             let image = window.rt.elements().into_iter().find(|it| it.path.ends_with("/image"));
-            image.is_some_and(|it| it.rect[2] == 2.0 * it.rect[3])
+            // Its place decides how its sides are rounded.
+            image.is_some_and(|it| (it.rect[2] - 40.0).abs() <= 1.0 && (it.rect[3] - 20.0).abs() <= 1.0)
         });
         window.press(Key::Escape);
         assert!(window.rt.state.enlarged.is_none());

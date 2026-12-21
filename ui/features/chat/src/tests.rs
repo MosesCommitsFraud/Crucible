@@ -252,13 +252,15 @@ fn only_events_of_the_open_conversation_count() {
 fn a_question_takes_one_answer_unless_it_allows_more() {
     let mut chat = Chat::default();
     let id = RequestId::new();
-    chat.choose((id, 1, 2), "a", false);
-    chat.choose((id, 1, 2), "b", false);
-    assert_eq!(chat.chosen[&id], [vec![], vec!["b".to_owned()]]);
-    chat.choose((id, 0, 2), "a", true);
-    chat.choose((id, 0, 2), "c", true);
-    chat.choose((id, 0, 2), "a", true);
-    assert_eq!(chat.chosen[&id][0], ["c"]);
+    chat.turn_to_question(id, 1);
+    chat.choose(id, "a", false);
+    chat.choose(id, "b", false);
+    assert_eq!((chat.chosen(id, 0), chat.chosen(id, 1)), (&[][..], &["b".to_owned()][..]));
+    chat.turn_to_question(id, 0);
+    for label in ["a", "c", "a"] {
+        chat.choose(id, label, true);
+    }
+    assert_eq!(chat.chosen(id, 0), ["c"]);
 }
 
 #[test]

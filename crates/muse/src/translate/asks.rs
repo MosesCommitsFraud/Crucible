@@ -31,7 +31,7 @@ impl Ask {
             return Some(self.reply(answer));
         }
         let (decisions, reason): (&[&str], &str) = match answer {
-            Answer::Allow => (&["approved"], ""),
+            Answer::Allow | Answer::AllowSession => (&["approved"], ""),
             Answer::Deny { reason } => (&["denied", "abort"], reason),
             Answer::Choices { .. } => (&["denied", "abort"], ""),
         };
@@ -174,7 +174,13 @@ impl Translator {
         // What it is about, in Muse's own words. The arguments are only what the model wanted.
         let about = ["command", "path", "host", "target"].iter().find_map(|it| subject[*it].as_str());
         let title = about.map(str::to_owned).unwrap_or(tool.title);
-        RequestKind::Permission { tool: tool.name, class: tool.class, title, input: tool.input }
+        RequestKind::Permission {
+            tool: tool.name,
+            class: tool.class,
+            title,
+            input: tool.input,
+            lasting: false,
+        }
     }
 }
 

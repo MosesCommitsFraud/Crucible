@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, After, find_bar, gutter, request, transcript};
+use crucible_chat::{Access, After, find_bar, gutter, transcript};
 use crucible_diff::review;
 use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
@@ -13,13 +13,12 @@ use crate::attach;
 use crate::context;
 use crate::emblem::emblem;
 use crate::others;
-use crate::shortcuts::Shortcut;
 use crate::{
     actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
     settings, sidebar, start, storage, tabs, themes, worktree,
 };
 
-const CHAT: Access<App> = Access {
+pub const CHAT: Access<App> = Access {
     read: |app| &app.chat,
     write: |app| &mut app.chat,
     can_go_back: App::can_restore,
@@ -271,9 +270,8 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         return start::page(app, look);
     }
     let open = app.open.is_some();
-    let waiting = app.open.map_or(0, |thread| app.state.requests_of(thread).count());
-    let keys = [Shortcut::Deny, Shortcut::Allow].map(|it| app.shortcuts.said(it, look.texts));
-    let asks = app.asked().map(|it| request(&app.chat, it, look, CHAT, App::answer, waiting, keys));
+    let asks = crate::question::panel(app, look, high);
+    crate::approval::menus(app, look, layer);
     let dock = col()
         .key("dock")
         .w_full()

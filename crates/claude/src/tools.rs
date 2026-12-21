@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crucible_agent::{clip, inside};
 use crucible_proto::ToolClass;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub fn class(name: &str) -> ToolClass {
     match name {
@@ -25,6 +25,22 @@ pub fn name(claude: &str) -> String {
         Some((server, tool)) => format!("{server}: {tool}"),
         None => claude.into(),
     }
+}
+
+/// The rules that let this call through for the rest of the session, after what Claude `suggests`.
+pub fn rules(claude: &str, suggests: &Value) -> Value {
+    // The mode stays the one that Crucible shows.
+    let kept = suggests.as_array().into_iter().flatten().filter(|it| it["type"] != "setMode");
+    let kept = kept.cloned().map(|mut it| {
+        it["destination"] = "session".into();
+        it
+    });
+    let kept: Vec<Value> = kept.collect();
+    if !kept.is_empty() {
+        return kept.into();
+    }
+    let rule = json!({ "toolName": claude });
+    json!([{ "type": "addRules", "rules": [rule], "behavior": "allow", "destination": "session" }])
 }
 
 /// One line that says what the call is about.

@@ -171,6 +171,19 @@ fn permissions_questions_and_plans_are_answered_as_claude_expects() {
     assert_eq!(allowed, json!({ "behavior": "allow", "updatedInput": { "command": "rm -r build" } }));
     assert_eq!(run.0.answer("r1", &Answer::Allow), None);
 
+    // Allowed for the session, it keeps the rules Claude suggests, but not another mode.
+    let mut request = ask("Edit", json!({}));
+    let rule = json!({ "type": "addDirectories", "directories": ["/b"], "destination": "localSettings" });
+    let mode = json!({ "type": "setMode", "mode": "acceptEdits", "destination": "session" });
+    request["request"]["permission_suggestions"] = json!([mode, rule]);
+    run.read(request);
+    let kept = reply(run.0.answer("r1", &Answer::AllowSession));
+    let rule = json!({ "type": "addDirectories", "directories": ["/b"], "destination": "session" });
+    assert_eq!(kept["updatedPermissions"], json!([rule]));
+    run.read(ask("Edit", json!({})));
+    let kept = reply(run.0.answer("r1", &Answer::AllowSession));
+    assert_eq!(kept["updatedPermissions"][0]["rules"], json!([{ "toolName": "Edit" }]));
+
     let options = json!([{ "label": "Red" }, { "label": "Blue", "description": "calm" }]);
     let question =
         json!({ "question": "Which?", "header": "Colour", "multiSelect": true, "options": options });

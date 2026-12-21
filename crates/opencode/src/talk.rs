@@ -628,7 +628,14 @@ impl Talk {
         let title = same.map(|it| it.title.clone()).filter(|it| !it.is_empty()).unwrap_or(resources);
         let class = same.map_or_else(|| parts::class(action), |it| it.class);
         let input = known.map(|it| it.input.clone()).unwrap_or_default();
-        let kind = RequestKind::Permission { tool: action.into(), class, title, input };
+        let kind = RequestKind::Permission {
+            tool: action.into(),
+            class,
+            title,
+            input,
+            // What it calls always outlives the session.
+            lasting: false,
+        };
         let asked = Asked {
             id: RequestId::new(),
             session: session.into(),

@@ -1,9 +1,9 @@
 //! Where messages are written, with the model they go to.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, col, el, icon, row, spacer};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{TextArea, TextAreaMetrics};
 
 use crate::app::App;
@@ -17,15 +17,16 @@ use crate::{mention, slash, strip};
 const LINES: (usize, usize) = (2, 9);
 
 /// A box for what is written and which model gets it. A new thread says below it where it will work.
-/// `asks` is what the agent wants to know.
+/// `question` is what the agent wants to know.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
-pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mut Vec<El>) -> El {
+pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let t = &theme.t;
+    let asks = question.is_some();
     let actions = row()
         .key("actions")
         .w_full()
-        .h(size::SEND)
+        .h(if asks { size::STEP } else { size::SEND })
         .gap(8.0)
         .center_y()
         .child(
@@ -47,13 +48,21 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
                 .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
                 .children(app.open.map(|_| modes(app, look, width >= size::CHAT_TIGHTER, layer))),
         )
-        .child(controls(app, look));
+        .child(if asks { answers(app, look) } else { controls(app, look) });
     let field = col()
         .key("write")
         .w_full()
         .children(attached(app, look))
         .children(blind(app, look))
-        .child(row().key("line").w_full().px(13.0).pt(13.0).pb(4.0).child(input(app, look)))
+        .child(
+            row()
+                .key("line")
+                .w_full()
+                .px(13.0)
+                .pt(13.0)
+                .pb(if asks { 12.0 } else { 4.0 })
+                .child(input(app, look)),
+        )
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
     // On a light ground a shadow lifts it, on a dark one the light on its upper edge.
     let relief = if theme.dark {
@@ -72,7 +81,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .children(mention::list(app, look))
         .child(field);
     let place = app.open.is_none().then(|| strip::strip(app, look, width, layer));
-    col().key("composer").w_full().child(above(app, look, asks, field)).children(place)
+    col().key("composer").w_full().child(above(app, look, question, field)).children(place)
 }
 
 fn input(app: &App, look: &Look) -> El {
@@ -99,7 +108,7 @@ fn input(app: &App, look: &Look) -> El {
                 || takes
                 || app.slash_key(key, texts, tx)
                 || app.mention_key(key, tx)
-                || app.choose_by_key(key)
+                || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
                 || app.other_way_key(key)
         });
@@ -108,6 +117,11 @@ fn input(app: &App, look: &Look) -> El {
 
 fn hint(app: &App, texts: &Texts) -> &'static str {
     match app.asked().map(|it| &it.kind) {
+        Some(RequestKind::Question { .. })
+            if app.question().is_some_and(|it| it.2[it.1].options.is_empty()) =>
+        {
+            texts.type_answer
+        }
         Some(RequestKind::Question { .. }) => texts.own_answer,
         Some(_) => texts.instead,
         None => match app.next_step(texts) {
@@ -124,10 +138,7 @@ fn controls(app: &App, look: &Look) -> El {
     let working = app.open.is_some() && app.chat.working();
     let place = row().key("controls").center_y();
     if working && !app.can_send() {
-        let square = el().key("sign").size(8.0, 8.0).radius(1.5).fill(Color::WHITE);
-        let red = look.theme.t.destructive.alpha(0.9);
-        let stop = round(texts.stop, Some(red), square).key("stop").on_press(|app: &mut App| app.stop());
-        return place.child(stop);
+        return place.child(stop(look, size::SEND));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
     let (says, glyph): (_, &'static Icon) = if asleep {
@@ -143,7 +154,7 @@ fn controls(app: &App, look: &Look) -> El {
     let (ink, fill) =
         if app.can_send() { (t.primary_foreground, Some(t.primary)) } else { (t.muted_foreground, None) };
     let sign = icon(glyph, size::ICON).key("sign").color(ink).a11y_hidden();
-    let face = round(says, fill, sign).key("send");
+    let face = round(says, size::SEND, fill, sign).key("send");
     place.child(if app.can_send() {
         face.on_press(|app: &mut App| app.send())
     } else {
@@ -151,12 +162,48 @@ fn controls(app: &App, look: &Look) -> El {
     })
 }
 
-/// The one round button. Without a `fill` it cannot be pressed.
-fn round(label: &str, fill: Option<Color>, sign: El) -> El {
-    let face = row()
-        .size(size::SEND, size::SEND)
+/// Leads from one question to the next and sends the answers in the end. Stopping stays possible.
+fn answers(app: &App, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let Some((_, at, all)) = app.question() else { return row() };
+    let before = (at > 0).then(|| {
+        let before = Button::sign(&icons::CHEVRON_LEFT, texts.previous_question);
+        let before = before.kind(Kind::Outline).size(Size::Sm);
+        before.build(look, App::previous_question).key("before").keeps_focus()
+    });
+    let says = if at + 1 < all.len() { texts.next_question } else { texts.submit_answers };
+    let next = row()
+        .key("send")
+        .h(size::STEP)
+        .px(12.0)
         .center()
-        .radius(size::SEND / 2.0)
+        .radius(size::STEP / 2.0)
+        .fill(t.primary)
+        .role("button")
+        .label(says)
+        .keeps_focus()
+        .child(text(says).font(font::UI_MEDIUM).color(t.primary_foreground));
+    let next = if app.can_send() {
+        next.hover(Color::WHITE.alpha(0.10)).focusable(true).cursor(Cursor::Pointer).on_press(App::send)
+    } else {
+        next.disabled(true).cursor(Cursor::Default).opacity(0.64)
+    };
+    let stop = app.chat.working().then(|| stop(look, size::STEP));
+    row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
+}
+
+fn stop(look: &Look, side: f32) -> El {
+    let square = el().key("sign").size(8.0, 8.0).radius(1.5).fill(Color::WHITE);
+    let red = look.theme.t.destructive.alpha(0.9);
+    round(look.texts.stop, side, Some(red), square).key("stop").on_press(|app: &mut App| app.stop())
+}
+
+/// The one round button. Without a `fill` it cannot be pressed.
+fn round(label: &str, side: f32, fill: Option<Color>, sign: El) -> El {
+    let face = row()
+        .size(side, side)
+        .center()
+        .radius(side / 2.0)
         .role("button")
         .label(label)
         .help(label)
@@ -190,16 +237,6 @@ pub fn control(look: &Look) -> El {
 }
 
 impl App {
-    /// A number answers a question, unless something is being written.
-    fn choose_by_key(&mut self, key: &KeyEvent) -> bool {
-        let Key::Text(text) = &key.key else { return false };
-        let Some(number) = ('1'..='9').position(|it| text.as_str().eq(it.encode_utf8(&mut [0; 4]))) else {
-            return false;
-        };
-        let Some(request) = self.asked().filter(|_| !self.written()).cloned() else { return false };
-        self.chat.choose_number(&request, number)
-    }
-
     /// Enter with the control key sends the other way than Enter alone: it waits instead of reaching the agent at
     /// once. In an empty field it is about the first message that waits.
     fn other_way_key(&mut self, key: &KeyEvent) -> bool {

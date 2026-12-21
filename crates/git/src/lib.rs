@@ -2,6 +2,7 @@
 //! and sign-ins apply as they do in a terminal.
 
 mod clone;
+mod history;
 mod outgoing;
 mod search;
 
@@ -16,6 +17,7 @@ use tempfile::TempDir;
 use tokio::process::Command;
 
 pub use clone::{clone, create};
+pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, outgoing, push};
 pub use search::{Line, search};
 

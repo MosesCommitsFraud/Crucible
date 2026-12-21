@@ -7,9 +7,9 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging,
-    Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span, Spent,
-    Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
+    Merging, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill, Span,
+    Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +116,15 @@ pub enum Call {
     PullDiff {
         project: ProjectId,
         number: u64,
+    },
+    /// The newest commits of what is checked out in the project's folder. Answered with [`Reply::History`].
+    History {
+        project: ProjectId,
+    },
+    /// What one commit in the project's folder changed. Answered with [`Reply::Changes`].
+    CommitDiff {
+        project: ProjectId,
+        commit: String,
     },
     /// Sends a review of the pull request as of its commit `head`. Answered with [`Reply::Done`].
     ReviewPull {
@@ -441,6 +450,10 @@ pub enum Reply {
         #[serde(default)]
         pulls: Vec<Pull>,
     },
+    History {
+        #[serde(default)]
+        commits: Vec<Logged>,
+    },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
     CheckLog {
@@ -578,6 +591,7 @@ reasons! {
     NoForge NotFound "this repository has no server on GitHub",
     NoServer Conflict "this repository has no server to push to",
     NoBranch Conflict "no branch is checked out",
+    NoCommit NotFound "this commit does not exist",
     Behind Conflict "the server has newer commits on this branch",
     Protected NotAllowed "the branch is protected on the server",
     LargeFile Conflict "a commit holds a file that is too large for the server",
@@ -677,6 +691,8 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
+            Call::History { project: ProjectId::new() },
+            Call::CommitDiff { project: ProjectId::new(), commit: "1f".into() },
             Call::ReviewPull {
                 project: ProjectId::new(),
                 number: 7,

@@ -1030,6 +1030,19 @@ pub const SCENES: &[Scene] = &[
         pulls(app, Some(42));
         app.view_pull(42);
     }),
+    ("history", |app| {
+        overview(app);
+        history(app);
+    }),
+    ("history-commit", |app| {
+        overview(app);
+        history(app);
+        let id = HISTORY[0].0.to_owned();
+        app.view_commit(id.clone());
+        if let Some(project) = app.project() {
+            app.commit_diff_known(project, &id, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
+        }
+    }),
     ("pull-files", |app| {
         overview(app);
         pulls(app, Some(42));
@@ -1376,6 +1389,44 @@ assertion `left == right` failed
 test result: FAILED. 41 passed; 1 failed; 0 ignored
 error: test failed, to rerun pass `--lib`
 ##[error]Process completed with exit code 101.";
+
+/// Id, title, author, minutes ago and the branches and tags at it, the newest first.
+pub const HISTORY: [(&str, &str, &str, Time, &[&str]); 5] = [
+    (
+        "9f3c2a17d0b4e8c61a2f5d9b3e7c0a4f6b8d1e23",
+        "Logger beim Beenden leeren",
+        "Moritz",
+        25,
+        &["main", "origin/main"],
+    ),
+    ("4b1e8d02c7a95f3e6d0b2c4a8e1f7d3b5c9a0e66", "Bilder im Verlauf anzeigen", "Moritz", 180, &[]),
+    (
+        "c7d5a3e91f0b8c2d4e6a7b9f1c3e5d7a9b0c2e48",
+        "Pfade unter Windows vergleichen",
+        "Moritz",
+        1_500,
+        &["v0.4.0"],
+    ),
+    ("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", "Schriften selbst ausliefern", "Moritz", 3_000, &[]),
+    ("e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3", "Erste Fassung", "Moritz", 9_000, &["v0.1.0"]),
+];
+
+fn history(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.list_on_page(Listed::History);
+    let commits = HISTORY
+        .iter()
+        .map(|(id, title, author, minutes, refs)| Logged {
+            id: (*id).into(),
+            title: (*title).into(),
+            author: (*author).into(),
+            at: NOW - minutes * MINUTE,
+            refs: refs.iter().map(|it| (*it).to_owned()).collect(),
+        })
+        .collect();
+    app.history_known(project, Ok(commits));
+}
 
 fn pulls(app: &mut App, open: Option<u64>) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;

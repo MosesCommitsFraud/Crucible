@@ -486,6 +486,27 @@ async fn only_the_checkpoints_that_were_meant_are_forgotten() {
     assert_eq!(say(root, &["branch", "--list"]).await, "* main");
 }
 
+#[tokio::test]
+async fn the_history_lists_the_newest_commit_first_with_its_branches_and_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    assert_eq!(crate::history(root, 10).await.unwrap(), []);
+    for title in ["First", "Second", "Third"] {
+        say(root, &["commit", "--quiet", "--allow-empty", "--message", title]).await;
+    }
+    say(root, &["tag", "v1"]).await;
+    let all = crate::history(root, 10).await.unwrap();
+    let titles: Vec<_> = all.iter().map(|it| it.title.as_str()).collect();
+    assert_eq!(titles, ["Third", "Second", "First"]);
+    assert_eq!(all[0].refs, ["main", "v1"]);
+    assert_eq!((all[1].refs.len(), all[0].author.as_str(), all[0].id.len()), (0, "Test", 40));
+    assert!(all[0].at >= all[2].at && all[0].at > 1_600_000_000);
+    assert_eq!(crate::history(root, 2).await.unwrap().len(), 2);
+}
+
 #[test]
 fn a_refused_push_says_why() {
     use crate::Refusal::*;

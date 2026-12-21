@@ -29,6 +29,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoForge) => texts.because_no_forge,
         Some(Reason::NoServer) => texts.because_no_server,
         Some(Reason::NoBranch) => texts.because_no_branch,
+        Some(Reason::NoCommit) => texts.because_no_commit,
         Some(Reason::Behind) => texts.because_behind,
         Some(Reason::Protected) => texts.because_protected,
         Some(Reason::LargeFile) => texts.because_large_file,

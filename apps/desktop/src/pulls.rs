@@ -186,6 +186,7 @@ impl App {
     pub fn list_on_page(&mut self, listed: Listed) {
         self.listed = listed;
         self.look_at_pulls();
+        self.look_at_history();
     }
 
     /// Asks for the list if it is in sight. What is known of another project is gone then.

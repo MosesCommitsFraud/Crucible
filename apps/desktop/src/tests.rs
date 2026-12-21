@@ -571,6 +571,24 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn a_project_shows_its_history_and_what_a_commit_changed() {
+    let texts = texts();
+    let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
+    let mut window = Window::new(|app| *app = scene("history"));
+    window.settle();
+    assert!(window.shows(texts.history) && window.shows(demo::HISTORY[0].1));
+    assert!(window.shows("v0.4.0") && window.shows("9f3c2a1 · Moritz"));
+    // A commit opens on a page of its own and asks for what it changed.
+    window.click_text(demo::HISTORY[1].1);
+    window.settle();
+    assert_eq!(window.rt.state.history.viewing.as_deref(), Some(demo::HISTORY[1].0));
+    assert!(has(&window, "/commit-page/") && window.rt.state.history.files.totals().is_none());
+    let window = Window::new(|app| *app = scene("history-commit"));
+    assert!(has(&window, "/commit-page/") && window.rt.state.history.files.totals().is_some());
+    assert!(window.shows(demo::HISTORY[0].1) && has(&window, "/meta/copy"));
+}
+
+#[test]
 fn files_that_github_refuses_are_named_before_the_commit() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

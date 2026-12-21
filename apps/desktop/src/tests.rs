@@ -626,6 +626,21 @@ fn the_tabs_of_a_project_say_how_many_there_are() {
 }
 
 #[test]
+fn the_list_of_files_says_what_happened_to_each() {
+    let mut window = Window::new(|app| *app = scene("changes-files"));
+    window.settle();
+    let letters: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/file-") && it.path.contains("/status"))
+        .filter_map(|it| it.text)
+        .collect();
+    // writer.rs and main.rs were changed, log.rs is new.
+    assert_eq!(letters, ["M", "M", "A"]);
+}
+
+#[test]
 fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("theme-own"));
@@ -2298,6 +2313,29 @@ fn an_unreadable_memory_is_set_aside() {
     assert_eq!(app.draft().text, "");
     let aside = std::fs::read_to_string(folder.path().join("window.json.unreadable")).unwrap();
     assert!(aside.contains("half"));
+}
+
+#[test]
+fn the_palette_finds_the_pull_requests_of_the_project() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("pulls"));
+    window.settle();
+    let waiting: Vec<(u64, String)> =
+        window.rt.state.waiting_pulls().iter().map(|it| (it.number, it.title.clone())).collect();
+    assert!(!waiting.is_empty());
+    let (number, title) = waiting[0].clone();
+    window.rt.update(|app, tx| app.toggle_palette(tx));
+    window.settle();
+    window
+        .rt
+        .update(|app, _| app.palette.as_mut().unwrap().search = rune::TextEdit::new(format!("#{number}")));
+    window.settle();
+    assert!(window.shows(&title));
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.palette.is_none());
+    assert!(window.shows(texts.pull_requests) || window.shows(&title));
+    assert_eq!(window.rt.state.pulls.viewing, Some(number));
 }
 
 #[test]

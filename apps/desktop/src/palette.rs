@@ -43,17 +43,19 @@ pub enum Tab {
     All,
     Threads,
     Projects,
+    Pulls,
     Actions,
 }
 
 impl Tab {
-    const ALL: [Self; 4] = [Self::All, Self::Threads, Self::Projects, Self::Actions];
+    const ALL: [Self; 5] = [Self::All, Self::Threads, Self::Projects, Self::Pulls, Self::Actions];
 
     fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::All => texts.everything,
             Self::Threads => texts.threads,
             Self::Projects => texts.projects,
+            Self::Pulls => texts.pull_requests,
             Self::Actions => texts.actions,
         }
     }
@@ -73,6 +75,8 @@ impl Tab {
 enum Entry {
     Thread(ThreadId),
     Place(ProjectId),
+    /// One that waits in the project, by its number.
+    Pull(u64),
     /// One of the project's, by its place.
     Project(usize),
     Action(Action),
@@ -83,6 +87,7 @@ impl Entry {
         match self {
             Self::Thread(_) => Tab::Threads,
             Self::Place(_) => Tab::Projects,
+            Self::Pull(_) => Tab::Pulls,
             Self::Project(_) | Self::Action(_) => Tab::Actions,
         }
     }
@@ -121,6 +126,7 @@ impl App {
         if self.palette.take().is_none() {
             self.picker = None;
             self.palette = Some(Palette::default());
+            self.look_at_waiting_pulls();
             tx.focus_when_shown(SEARCH, false);
         }
     }
@@ -166,6 +172,12 @@ impl App {
             (Entry::Place(project), _) => {
                 self.new_thread(Some(project));
                 self.write(tx);
+            }
+            (Entry::Pull(number), _) => {
+                let project = self.pulls_project();
+                self.new_thread(project);
+                self.list_on_page(crate::project::Listed::Pulls);
+                self.view_pull(number);
             }
             (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Action(Action::CopyAnswer), _) => {
@@ -238,7 +250,13 @@ fn entries(app: &App, palette: &Palette) -> Vec<Entry> {
         words.iter().all(|word| name.contains(word))
     });
     let places = places.map(|it| Entry::Place(it.id));
-    let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(own);
+    // Those of the project in sight, found by title or number.
+    let pulls = app.waiting_pulls().iter().filter(|it| {
+        let name = format!("{} #{}", it.title.to_lowercase(), it.number);
+        words.iter().all(|word| name.contains(word))
+    });
+    let pulls = pulls.map(|it| Entry::Pull(it.number));
+    let found = threads.iter().map(|it| Entry::Thread(it.id)).chain(places).chain(pulls).chain(own);
     found.chain(actions.map(Entry::Action)).filter(|it| tab.has(*it)).collect()
 }
 
@@ -446,6 +464,10 @@ fn line(app: &App, entry: Entry, pointed: bool, look: &Look) -> Option<El> {
         Entry::Place(project) => {
             let project = app.state.projects.get(&project)?;
             (emblem(app, project, look, size::ICON), project.name.as_str(), None)
+        }
+        Entry::Pull(number) => {
+            let pull = app.waiting_pulls().iter().find(|it| it.number == number)?;
+            (sign(&icons::GIT_PULL_REQUEST), pull.title.as_str(), Some(format!("#{number}")))
         }
         Entry::Project(index) => {
             let action = app.actions().get(index)?;

@@ -1175,9 +1175,14 @@ impl Engine {
                 .await
                 .map(|()| "llama-server stopped.".to_owned())
                 .map_err(|it| Failure::new(FailureKind::Conflict, it)),
-            crate::own::ISSUES | crate::own::ISSUE | crate::own::PULLS | crate::own::PULL => {
-                self.forge_tool(thread, &name, &arguments).await
-            }
+            crate::own::ISSUES
+            | crate::own::ISSUE
+            | crate::own::PULLS
+            | crate::own::PULL
+            | crate::own::CHECK_LOG
+            | crate::own::ISSUE_CREATE
+            | crate::own::COMMENT
+            | crate::own::ISSUE_CLOSE => self.forge_tool(thread, &name, &arguments).await,
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
                 let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
@@ -1317,6 +1322,7 @@ impl Engine {
         let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await?;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let flag = |key: &str| arguments.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+        let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
         let number = || {
             arguments
                 .get("number")
@@ -1333,6 +1339,27 @@ impl Engine {
                 Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
             }
             crate::own::PULLS => Ok(crate::own::pulls(&crate::forge::pulls(&root, flag("ended")).await?)),
+            crate::own::CHECK_LOG => {
+                let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
+                crate::forge::log(&root, url).await
+            }
+            crate::own::ISSUE_CREATE => {
+                let title =
+                    text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
+                let number = crate::issues::create(&root, title, text("body").unwrap_or_default()).await?;
+                Ok(format!("Issue #{number} is open."))
+            }
+            crate::own::COMMENT => {
+                let (number, body) = (number()?, text("body").unwrap_or_default().to_owned());
+                crate::issues::change(&root, number, &crucible_proto::IssueAct::Comment { body }).await?;
+                Ok(format!("The comment is on #{number}."))
+            }
+            crate::own::ISSUE_CLOSE => {
+                let number = number()?;
+                let act = crucible_proto::IssueAct::Close { not_planned: flag("not_planned") };
+                crate::issues::change(&root, number, &act).await?;
+                Ok(format!("Issue #{number} is closed."))
+            }
             _ => {
                 let number = number()?;
                 Ok(crate::own::pull(number, &crate::forge::detail(&root, number).await?))

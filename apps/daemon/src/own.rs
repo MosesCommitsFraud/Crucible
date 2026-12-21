@@ -76,6 +76,10 @@ pub const ISSUES: &str = "list_issues";
 pub const ISSUE: &str = "read_issue";
 pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
+pub const CHECK_LOG: &str = "read_check_log";
+pub const ISSUE_CREATE: &str = "create_issue";
+pub const COMMENT: &str = "comment";
+pub const ISSUE_CLOSE: &str = "close_issue";
 
 pub const MODEL_LOAD: &str = "model_load";
 pub const MODEL_UNLOAD: &str = "model_unload";
@@ -83,10 +87,10 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 8] =
-    ["threads", "agents", "machine", "models", "model-control", "vms", "forge", "browser"];
-/// The groups that change something on the computer: off until the user switches them on.
-pub const OPT_IN: [&str; 2] = ["model-control", "browser"];
+pub const GROUPS: [&str; 9] =
+    ["threads", "agents", "machine", "models", "model-control", "vms", "forge", "forge-write", "browser"];
+/// The groups that change something on the computer or for others to see: off until the user switches them on.
+pub const OPT_IN: [&str; 3] = ["model-control", "forge-write", "browser"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -97,7 +101,8 @@ pub fn group(tool: &str) -> &'static str {
         VMS => "vms",
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
-        ISSUES | ISSUE | PULLS | PULL => "forge",
+        ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
+        ISSUE_CREATE | COMMENT | ISSUE_CLOSE => "forge-write",
         _ => "agents",
     }
 }
@@ -223,6 +228,48 @@ pub fn tools() -> Vec<OwnTool> {
             schema: json!({
                 "type": "object",
                 "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: CHECK_LOG.into(),
+            description: "Read the log of a check of a pull request, by the address read_pull_request gives \
+                          for it. Reads only."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "url": { "type": "string" } },
+                "required": ["url"],
+            }),
+        },
+        OwnTool {
+            name: ISSUE_CREATE.into(),
+            description: "Open an issue in this thread's project, in the user's name. Say in it that an agent \
+                          wrote it."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "title": { "type": "string" }, "body": { "type": "string" } },
+                "required": ["title", "body"],
+            }),
+        },
+        OwnTool {
+            name: COMMENT.into(),
+            description: "Comment on an issue or a pull request of this thread's project, in the user's name."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" }, "body": { "type": "string" } },
+                "required": ["number", "body"],
+            }),
+        },
+        OwnTool {
+            name: ISSUE_CLOSE.into(),
+            description: "Close an issue of this thread's project as done, or with not_planned as not to be done."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" }, "not_planned": { "type": "boolean" } },
                 "required": ["number"],
             }),
         },
@@ -648,7 +695,10 @@ pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
                 crucible_proto::CheckState::Pending => "pending",
                 crucible_proto::CheckState::Passed => "passed",
             };
-            said.push(format!("- {}: {state}", it.name));
+            match &it.url {
+                Some(url) => said.push(format!("- {}: {state} ({url})", it.name)),
+                None => said.push(format!("- {}: {state}", it.name)),
+            }
         }
     }
     remarks(&mut said, &found.remarks);

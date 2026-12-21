@@ -1,6 +1,7 @@
 //! Claude Code as a provider. Each session is one `claude -p` process that speaks stream-json in both
 //! directions; it keeps its own login, settings and limits.
 
+mod aside;
 mod history;
 mod install;
 mod limits;

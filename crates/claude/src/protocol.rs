@@ -51,6 +51,12 @@ pub fn stop_task(id: &str, task: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": request }))
 }
 
+/// Lets this call go on in the background, as Ctrl+B does in Claude Code itself.
+pub fn background(id: &str, call: &str) -> String {
+    let request = json!({ "subtype": "background_tasks", "tool_use_id": call });
+    line(&json!({ "type": "control_request", "request_id": id, "request": request }))
+}
+
 pub fn allow(id: &str, input: &Value) -> String {
     answer(id, &json!({ "behavior": "allow", "updatedInput": input }))
 }

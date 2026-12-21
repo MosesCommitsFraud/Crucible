@@ -1,6 +1,7 @@
 //! How a `claude` process is started and what is said to it.
 
 use std::path::Path;
+use std::time::Instant;
 
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Crucible, Prompt, SessionSpec};
@@ -161,6 +162,15 @@ impl Dialect for Translator {
 
     fn busy(&self) -> bool {
         self.background
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.waits_for_call().then(|| self.aside.due()).flatten()
+    }
+
+    fn wake(&mut self) -> Step {
+        let replies = if self.waits_for_call() { self.aside.wake(Instant::now()) } else { Vec::new() };
+        Step { replies, ..Step::default() }
     }
 }
 

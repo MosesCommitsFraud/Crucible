@@ -215,6 +215,34 @@ fn a_withdrawn_request_closes_and_an_unknown_one_gets_an_error() {
 }
 
 #[test]
+fn a_message_moves_the_command_it_waits_for_aside() {
+    let mut run = Run::new();
+    run.message("a");
+    run.block(json!({ "type": "tool_use", "id": "c1", "name": "Bash" }), &[]);
+    assert!(run.0.aside.due().is_some() && !run.0.waits_for_call());
+    run.0.steer("s", &"Hurry".into());
+    assert!(run.0.waits_for_call());
+
+    // First the user has to let the command run.
+    run.read(ask("Bash", json!({})));
+    assert!(!run.0.waits_for_call());
+    run.0.answer("r1", &Answer::Allow);
+    assert!(run.0.waits_for_call());
+
+    let result = json!({ "type": "tool_result", "tool_use_id": "c1", "content": "running" });
+    run.read(json!({ "type": "user", "message": { "content": [result] } }));
+    assert_eq!(run.0.aside.due(), None);
+    run.read(json!({ "type": "user", "uuid": "s", "message": { "content": "Hurry" } }));
+    assert!(!run.0.waits_for_call());
+
+    // The calls of a subagent do not keep Claude from reading.
+    let call = json!({ "type": "tool_use", "id": "c2", "name": "Bash", "input": {} });
+    let message = json!({ "id": "b", "content": [call] });
+    run.read(json!({ "type": "assistant", "parent_tool_use_id": "c1", "message": message }));
+    assert_eq!(run.0.aside.due(), None);
+}
+
+#[test]
 fn an_mcp_server_asks_through_claude() {
     let ask = |more: Value| {
         let mut request =

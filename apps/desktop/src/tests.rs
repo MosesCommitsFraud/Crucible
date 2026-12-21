@@ -2538,6 +2538,22 @@ fn the_palette_is_limited_by_its_tabs() {
 }
 
 #[test]
+fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
+    let mut window = Window::new(|app| *app = scene("fonts"));
+    window.settle();
+    // The list of installed fonts is open, each written in itself.
+    assert!(window.rt.state.typefaces.interface.is_open());
+    assert!(window.shows("Consolas") && window.shows(texts().font_bundled));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.rt.state.typefaces.interface.is_open());
+    window.click("/code-font/reset");
+    window.settle();
+    assert_eq!(window.rt.state.settings.code_font, crate::typefaces::Typeface(None));
+    assert_eq!(window.rt.state.typeface(crate::typefaces::Slot::Code), crucible_theme::fonts::FAMILIES.1);
+}
+
+#[test]
 fn branches_are_named_after_the_message() {
     let name = |message: &str| {
         let id = ThreadId::new();

@@ -62,6 +62,7 @@ mod terminals;
 #[cfg(test)]
 mod tests;
 mod themes;
+mod typefaces;
 mod usage;
 mod used_up;
 mod view;
@@ -221,6 +222,7 @@ fn main() {
                         app.problem = Some(reason::own(&error));
                     }
                     tx.set_color_scheme(app.settings.scheme());
+                    app.apply_typefaces(tx);
                     app.fit_window(tx);
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });

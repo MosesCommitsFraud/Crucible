@@ -606,6 +606,31 @@ fn an_mcp_server_that_wants_a_sign_in_offers_one() {
 }
 
 #[test]
+fn a_plugin_of_claude_code_is_switched_off_and_on() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let helper = |window: &Window| {
+        window
+            .rt
+            .state
+            .plugins
+            .values()
+            .flatten()
+            .find(|it| it.name == "commit-helper")
+            .map(|it| it.switched_off)
+    };
+    assert_eq!(helper(&window), Some(false));
+    assert!(window.shows("frontend-design@claude-plugins"));
+    let label = format!("{}: commit-helper", texts.plugin_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the plugin").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(helper(&window), Some(true));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));
@@ -2604,6 +2629,22 @@ fn the_palette_is_limited_by_its_tabs() {
         };
         assert!(happened, "{name}");
     }
+}
+
+#[test]
+fn a_font_is_shown_in_itself_and_put_back_with_one_press() {
+    let mut window = Window::new(|app| *app = scene("fonts"));
+    window.settle();
+    // The list of installed fonts is open, each written in itself.
+    assert!(window.rt.state.typefaces.interface.is_open());
+    assert!(window.shows("Consolas") && window.shows(texts().font_bundled));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.rt.state.typefaces.interface.is_open());
+    window.click("/code-font/reset");
+    window.settle();
+    assert_eq!(window.rt.state.settings.code_font, crate::typefaces::Typeface(None));
+    assert_eq!(window.rt.state.typeface(crate::typefaces::Slot::Code), crucible_theme::fonts::FAMILIES.1);
 }
 
 #[test]

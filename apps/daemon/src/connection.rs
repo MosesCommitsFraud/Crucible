@@ -528,6 +528,9 @@ async fn read(
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
+            Call::SwitchPlugin { account, plugin, on } => {
+                engine.switch_server(account, format!("{}{plugin}", crucible_agent::PLUGIN), on).await
+            }
             Call::SwitchSkill { account, name, on } => {
                 engine.switch_server(account, format!("{}{name}", crucible_agent::SKILL), on).await
             }

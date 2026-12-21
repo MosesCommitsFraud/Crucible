@@ -417,6 +417,7 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
     }
     all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
     all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
+    all.push(group(look, "plugins", Some(texts.plugins), plugins(app, account, look)));
     all
 }
 
@@ -494,6 +495,38 @@ fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
     rows.collect()
 }
 
+/// The plugins the agent named last, each with a switch.
+fn plugins(app: &App, account: &Account, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    if account.provider != "claude" {
+        return vec![line(look, texts.plugins_only_claude, None).key("only-claude")];
+    }
+    let found = reported(app, account, &app.plugins, |it| &it.id);
+    if found.is_empty() {
+        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
+    }
+    let rows = found.into_iter().enumerate().map(|(at, plugin)| {
+        let (id, on) = (plugin.id.clone(), !plugin.switched_off);
+        let account_id = account.id.clone();
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(format!("{}: {}", texts.plugin_use, plugin.name))
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.switch_plugin(&account_id, &id, !on))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
+        let off = plugin
+            .switched_off
+            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
+        line(look, &plugin.name, Some(plugin.id.as_str()))
+            .key(format!("plugin-{at}"))
+            .children(off)
+            .child(switch)
+    });
+    rows.collect()
+}
+
 /// The skills the agent named last.
 fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
     let texts = look.texts;
@@ -535,6 +568,18 @@ impl App {
         }
         if let Some(link) = &self.link {
             link.switch_server(account.to_owned(), name.to_owned(), on);
+        }
+    }
+
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_plugin(&mut self, account: &str, id: &str, on: bool) {
+        for (_, plugins) in self.plugins.iter_mut().filter(|it| it.0.0 == account) {
+            for plugin in plugins.iter_mut().filter(|it| it.id == id) {
+                plugin.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_plugin(account.to_owned(), id.to_owned(), on);
         }
     }
 

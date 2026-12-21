@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use crucible_agent::SKILL;
 use crucible_client::Profile;
-use crucible_proto::{Failure, FailureKind, Server, ServerState, Skill};
+use crucible_proto::{Failure, FailureKind, Plugin, Server, ServerState, Skill};
 
 const FILE: &str = "servers-off.json";
 
@@ -47,6 +47,16 @@ impl Off {
             })
     }
 
+    /// Marks the plugins that are off.
+    pub fn mark_plugins(&self, account: &str, mut plugins: Vec<Plugin>) -> Vec<Plugin> {
+        let off = self.of(account);
+        for plugin in &mut plugins {
+            plugin.switched_off =
+                off.iter().any(|it| it.strip_prefix(crucible_agent::PLUGIN) == Some(&plugin.id));
+        }
+        plugins
+    }
+
     /// Marks the skills that are off.
     pub fn mark_skills(&self, account: &str, mut skills: Vec<Skill>) -> Vec<Skill> {
         let off = self.of(account);
@@ -58,7 +68,8 @@ impl Off {
 
     /// Marks what is off, and adds those that the agent no longer names because they are off.
     pub fn mark(&self, account: &str, mut servers: Vec<Server>) -> Vec<Server> {
-        let off: Vec<String> = self.of(account).into_iter().filter(|it| !it.starts_with(SKILL)).collect();
+        let off: Vec<String> =
+            self.of(account).into_iter().filter(|it| crucible_agent::server_off(it)).collect();
         for server in &mut servers {
             server.switched_off = off.contains(&server.name);
         }
@@ -113,6 +124,10 @@ mod tests {
         let marked = off.mark_skills("claude-1", vec![skill("deploy"), skill("notes")]);
         assert_eq!(marked.iter().map(|it| it.switched_off).collect::<Vec<_>>(), [true, false]);
         assert!(off.mark("claude-1", Vec::new()).is_empty(), "a skill is no server");
-        assert_eq!(off.of("claude-1"), ["skill:deploy"]);
+        off.switch("claude-1", "plugin:notes@market", false).unwrap();
+        let plugin = Plugin { name: "notes".into(), id: "notes@market".into(), switched_off: false };
+        assert!(off.mark_plugins("claude-1", vec![plugin])[0].switched_off);
+        assert!(off.mark("claude-1", Vec::new()).is_empty(), "a plugin is no server");
+        assert_eq!(off.of("claude-1"), ["plugin:notes@market", "skill:deploy"]);
     }
 }

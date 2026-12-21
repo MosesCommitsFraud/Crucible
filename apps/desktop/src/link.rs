@@ -42,7 +42,7 @@ pub enum News {
     MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
-    Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>),
+    Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -173,6 +173,7 @@ enum Wish {
     Skills(String, Option<ProjectId>),
     SwitchServer(String, String, bool),
     SwitchSkill(String, String, bool),
+    SwitchPlugin(String, String, bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -505,6 +506,10 @@ impl Link {
 
     pub fn switch_skill(&self, account: String, name: String, on: bool) {
         self.wish(Wish::SwitchSkill(account, name, on));
+    }
+
+    pub fn switch_plugin(&self, account: String, id: String, on: bool) {
+        self.wish(Wish::SwitchPlugin(account, id, on));
     }
 
     pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
@@ -1545,6 +1550,14 @@ async fn serve(
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
                     });
                 }
+                Some(Wish::SwitchPlugin(account, id, on)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::SwitchPlugin { account, plugin: id, on }).await {
+                            report(News::Problem(error.into()));
+                        }
+                    });
+                }
                 Some(Wish::SwitchSkill(account, name, on)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1564,7 +1577,9 @@ async fn serve(
                 Some(Wish::Skills(account, project)) => {
                     let call = Call::Skills { account: account.clone(), project };
                     ask(&client, call, &report, move |reply| match reply {
-                        Reply::Skills { skills, servers } => Some(News::Skills((account, project), skills, servers)),
+                        Reply::Skills { skills, servers, plugins } => {
+                            Some(News::Skills((account, project), skills, servers, plugins))
+                        }
                         _ => None,
                     });
                 }

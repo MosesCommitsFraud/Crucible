@@ -41,6 +41,13 @@ pub struct SessionSpec {
 
 /// What a skill that is switched off begins with in [`SessionSpec::off`].
 pub const SKILL: &str = "skill:";
+/// The same for a plugin, followed by its id.
+pub const PLUGIN: &str = "plugin:";
+
+/// The name of an MCP server that is switched off, and not a skill or plugin.
+pub fn server_off(name: &str) -> bool {
+    !name.starts_with(SKILL) && !name.starts_with(PLUGIN)
+}
 
 /// Crucible's own MCP server: the program that serves it, and the token that ties it to one thread.
 #[derive(Clone, Debug, PartialEq, Eq)]

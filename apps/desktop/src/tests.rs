@@ -732,7 +732,7 @@ fn the_list_of_files_says_what_happened_to_each() {
 #[test]
 fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
     let texts = texts();
-    let mut window = Window::new(|app| *app = scene("theme-own"));
+    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
     window.settle();
     assert!(window.shows(texts.make_legible));
     // The picker of the colour is open, and the first click would only close it.
@@ -744,6 +744,36 @@ fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
     let read = |dark| window.rt.state.colors(dark).contrast(crucible_theme::Role::Muted).unwrap();
     assert!(read(true) >= crucible_theme::LEGIBLE || read(false) >= crucible_theme::LEGIBLE);
     assert!(!window.shows(texts.make_legible));
+}
+
+#[test]
+fn one_press_gives_the_main_action_a_tone_in_light_and_dark() {
+    use crucible_theme::{LEGIBLE, Role};
+    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    let before = [true, false].map(|dark| window.rt.state.colors(dark).primary);
+    let tone = window
+        .rt
+        .elements()
+        .iter()
+        .find(|it| it.path.ends_with("/accents/tones/tone-5"))
+        .unwrap()
+        .path
+        .clone();
+    window.click(&tone);
+    window.settle();
+    for (dark, before) in [true, false].into_iter().zip(before) {
+        let colors = window.rt.state.colors(dark);
+        assert_ne!(colors.primary, before, "dark {dark}");
+        assert!(colors.contrast(Role::OnPrimary).unwrap() >= LEGIBLE, "dark {dark}");
+        // A blue, the tone of the sixth.
+        let hue = colors.primary.lch()[2];
+        assert!((245.0..275.0).contains(&hue), "{hue}");
+    }
+    // The muted text was left as unreadable as it was.
+    assert!(window.rt.state.colors(true).contrast(Role::Muted).unwrap() < LEGIBLE);
 }
 
 #[test]

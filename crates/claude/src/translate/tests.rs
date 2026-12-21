@@ -486,6 +486,20 @@ fn the_limits_of_the_subscription_come_with_the_usage_of_a_turn() {
 }
 
 #[test]
+fn the_plugins_come_with_the_id_of_their_marketplace() {
+    let mut run = Run::new();
+    let plugins = json!([
+        { "name": "notes", "path": "/srv/claude/plugins/cache/market/notes/1.0.0" },
+        { "name": "local", "path": "C:\\work\\local" },
+    ]);
+    let init = json!({ "type": "system", "subtype": "init", "plugins": plugins });
+    let plugin = |name: &str, id: &str| Plugin { name: name.into(), id: id.into(), switched_off: false };
+    let expected = vec![plugin("notes", "notes@market"), plugin("local", "local")];
+    assert_eq!(run.read(init.clone()).events, [ProviderEvent::Plugins(expected)]);
+    assert_eq!(run.read(init).events, []);
+}
+
+#[test]
 fn the_mcp_servers_come_with_their_state_and_tools() {
     let mut run = Run::new();
     let init = json!({

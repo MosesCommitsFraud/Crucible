@@ -710,6 +710,12 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("terminal-ended", |app| terminal(app, true)),
+    ("fonts", |app| {
+        overview(app);
+        app.show_page(crate::settings::Page::Appearance);
+        app.settings.code_font = crate::typefaces::Typeface(Some("Consolas"));
+        app.typefaces.interface.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+    }),
     ("settings", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
@@ -788,7 +794,13 @@ pub const SCENES: &[Scene] = &[
             switched_off: false,
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
-        app.hear(News::Skills((account, None), skills, servers));
+        let plugin = |name: &str, off| crucible_proto::Plugin {
+            name: name.into(),
+            id: format!("{name}@claude-plugins"),
+            switched_off: off,
+        };
+        let plugins = vec![plugin("commit-helper", false), plugin("frontend-design", true)];
+        app.hear(News::Skills((account, None), skills, servers, plugins));
     }),
     ("same-login", |app| {
         overview(app);

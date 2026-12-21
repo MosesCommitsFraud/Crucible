@@ -12,6 +12,10 @@ pub const ABOUT: &str = "about_thread";
 pub const SIBLINGS: &str = "list_threads";
 pub const SEND: &str = "agent_send";
 pub const READ: &str = "agent_read";
+pub const TASK_START: &str = "task_start";
+pub const TASK_STATUS: &str = "task_status";
+pub const TASK_CANCEL: &str = "task_cancel";
+pub const TASK_REPORT: &str = "task_report";
 
 /// How often a message may be passed on from agent to agent before the user has to write again.
 pub const MOST_HOPS: u8 = 8;
@@ -54,6 +58,44 @@ pub fn tools() -> Vec<OwnTool> {
                     "text": { "type": "string" },
                 },
                 "required": ["thread", "text"],
+            }),
+        },
+        OwnTool {
+            name: TASK_START.into(),
+            description: "Give a task to a subagent: a new thread of this project with the same agent and folder. \
+                          It works on its own and reports back with a message; you do not need to ask. Tasks go \
+                          two deep and six at once."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "A few words that name the task" },
+                    "task": { "type": "string", "description": "What to do, with all it needs to know" },
+                },
+                "required": ["title", "task"],
+            }),
+        },
+        OwnTool {
+            name: TASK_STATUS.into(),
+            description: "List the tasks this thread gave, with their id and state.".into(),
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        OwnTool {
+            name: TASK_CANCEL.into(),
+            description: "Stop a task this thread gave, and the tasks it gave in turn.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "thread": { "type": "string", "description": "The id of the task's thread" } },
+                "required": ["thread"],
+            }),
+        },
+        OwnTool {
+            name: TASK_REPORT.into(),
+            description: "Report the result of the task this thread was given to the thread that gave it.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "result": { "type": "string" } },
+                "required": ["result"],
             }),
         },
         OwnTool {
@@ -145,6 +187,31 @@ pub fn hop(hops: &mut HashMap<ThreadId, u8>, from: ThreadId, to: ThreadId) -> Re
 /// The message as the other agent gets it, so that it never takes it for one of the user.
 pub fn from_agent(title: &str, from: ThreadId, text: &str) -> String {
     format!("Message from the agent of the thread \"{title}\" (id {from}), not from the user:\n\n{text}")
+}
+
+/// The task as the subagent gets it.
+pub fn task(title: &str, from: ThreadId, task: &str) -> String {
+    format!(
+        "Task from the agent of the thread \"{title}\" (id {from}), not from the user. When it is done, \
+         report the result with the tool task_report.\n\n{task}"
+    )
+}
+
+/// The tasks of a thread, one a line.
+pub fn tasks(state: &State, children: &[ThreadId]) -> String {
+    let lines: Vec<String> = children
+        .iter()
+        .filter_map(|id| state.threads.get(id))
+        .map(|it| {
+            let busy = if state.turns.values().any(|turn| turn.thread == it.id && turn.state.is_active()) {
+                "working"
+            } else {
+                name(it.state)
+            };
+            format!("- {} ({busy}), id {}", if it.title.is_empty() { "(no title)" } else { &it.title }, it.id)
+        })
+        .collect();
+    if lines.is_empty() { "No tasks yet.".into() } else { lines.join("\n") }
 }
 
 /// The newest messages of a conversation, the oldest of them first.

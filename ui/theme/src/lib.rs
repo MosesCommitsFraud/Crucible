@@ -108,9 +108,12 @@ pub mod font {
     /// The question on the page of a project.
     pub const QUESTION: TextStyle = TextStyle::new(28.0, 600.0).lh(36.0);
     pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).mono().lh(20.0);
-    /// The same with ligatures. Rune always turns them off for its monospaced family, but not for a font that is
-    /// asked for by name.
-    pub const CODE_LIGATURES: TextStyle = CODE.family(Family::Named(crate::fonts::FAMILIES.1));
+
+    /// The same with ligatures, in `family`. Rune always turns them off for its monospaced family, but not for a
+    /// font that is asked for by name.
+    pub const fn code_ligatures(family: &'static str) -> TextStyle {
+        CODE.family(Family::Named(family))
+    }
 }
 
 /// The themes that come with Crucible.
@@ -295,20 +298,20 @@ fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
 
 impl Theme {
     /// `glass` says whether the system draws a backdrop behind the window.
-    pub fn new(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
+    pub fn new(p: &Colors, dark: bool, glass: bool, ligatures: Option<&'static str>) -> Self {
         Self::held(p, dark, glass, ligatures, LEGIBLE)
     }
 
     /// The theme for a system that asks for more contrast. It keeps its colours and makes second lines, the
     /// faintest writing and the edges stronger.
-    pub fn clearer(p: &Colors, dark: bool, glass: bool, ligatures: bool) -> Self {
+    pub fn clearer(p: &Colors, dark: bool, glass: bool, ligatures: Option<&'static str>) -> Self {
         Self::held(&p.clearer(), dark, glass, ligatures, CLEAR)
     }
 
     /// The theme for a system that brings its own colours: a contrast theme of Windows. Nothing of the chosen
     /// theme remains. What is raised, chosen or pointed at is the window with some of the text in it, edges are
     /// drawn in the colour the system gives to the edge of a button, and there is neither glass nor shadow.
-    pub fn forced(asks: &rune::SystemContrast, ligatures: bool) -> Self {
+    pub fn forced(asks: &rune::SystemContrast, ligatures: Option<&'static str>) -> Self {
         let dark = asks.window.luminance() < asks.text.luminance();
         let mut theme = Self::held(&Colors::forced(asks), dark, false, ligatures, CLEAR);
         let (clear, edge) = (Color::TRANSPARENT, asks.button_text);
@@ -354,8 +357,8 @@ impl Theme {
     }
 
     /// `floor` is the contrast the faintest writing is held to.
-    fn held(p: &Colors, dark: bool, glass: bool, ligatures: bool, floor: f32) -> Self {
-        let code_font = if ligatures { font::CODE_LIGATURES } else { font::CODE };
+    fn held(p: &Colors, dark: bool, glass: bool, ligatures: Option<&'static str>, floor: f32) -> Self {
+        let code_font = ligatures.map_or(font::CODE, font::code_ligatures);
         let (code, signals) = if dark { (&CODE.dark, &SIGNALS.dark) } else { (&CODE.light, &SIGNALS.light) };
         let ink = if dark { WHITE } else { BLACK };
         // A colour that says something does not only stand on the card: a state stands in a group, a count in the
@@ -524,7 +527,7 @@ mod tests {
         };
         for named in Named::ALL {
             for dark in [true, false] {
-                let theme = Theme::new(named.colors(dark), dark, false, false);
+                let theme = Theme::new(named.colors(dark), dark, false, None);
                 for on in faint_grounds(&theme.kit, theme.code) {
                     let reads = ratio(theme.kit.c.text_faint, on);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
@@ -542,8 +545,8 @@ mod tests {
         for named in Named::ALL {
             for dark in [true, false] {
                 let colors = named.colors(dark);
-                let plain = Theme::new(colors, dark, false, false);
-                let clear = Theme::clearer(colors, dark, false, false);
+                let plain = Theme::new(colors, dark, false, None);
+                let clear = Theme::clearer(colors, dark, false, None);
                 for (theme, least) in [(plain, LEGIBLE), (clear, CLEAR)] {
                     let reads = ratio(theme.on_pointed, theme.pointed);
                     assert!(reads >= least, "{named:?} dark: {dark}, {reads}");
@@ -562,7 +565,7 @@ mod tests {
         };
         for named in Named::ALL {
             for dark in [true, false] {
-                let theme = Theme::new(named.colors(dark), dark, false, false);
+                let theme = Theme::new(named.colors(dark), dark, false, None);
                 let stands = [
                     ("accent in a group", theme.accent, theme.panel),
                     ("added in the chosen tab", theme.added, theme.raised),
@@ -604,7 +607,7 @@ mod tests {
                 button_text: edge,
                 link: highlight,
             };
-            let theme = Theme::forced(&asks, false);
+            let theme = Theme::forced(&asks, None);
             // One ground and one colour to write with, and the selection for the main action.
             assert_eq!((theme.frame, theme.card), (window, window));
             assert_eq!((theme.text, theme.muted, theme.frame_muted), (text, text, text));
@@ -635,7 +638,7 @@ mod tests {
             for dark in [true, false] {
                 let colors = named.colors(dark);
                 let (plain, clear) =
-                    (Theme::new(colors, dark, false, false), Theme::clearer(colors, dark, false, false));
+                    (Theme::new(colors, dark, false, None), Theme::clearer(colors, dark, false, None));
                 // The colours of the theme stay.
                 assert_eq!((clear.card, clear.text, clear.primary), (plain.card, plain.text, plain.primary));
                 for on in [clear.card, clear.field] {
@@ -683,8 +686,7 @@ mod tests {
         }
         for (what, colors) in cards {
             let dark = colors.dark();
-            for theme in
-                [Theme::new(&colors, dark, false, false), Theme::clearer(&colors, dark, false, false)]
+            for theme in [Theme::new(&colors, dark, false, None), Theme::clearer(&colors, dark, false, None)]
             {
                 let fills = [
                     ("group", theme.panel, theme.card),

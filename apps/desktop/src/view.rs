@@ -73,9 +73,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
     // A contrast theme of Windows brings its own colours, and every app is to draw with them.
     let asked = app.contrast.or(cx.system_contrast());
+    let ligatures = app.settings.ligatures.then(|| app.typeface(crate::typefaces::Slot::Code));
     let theme = match &asked {
-        Some(asks) => Theme::forced(asks, app.settings.ligatures),
-        None => build(&app.colors(dark), dark, glass, app.settings.ligatures),
+        Some(asks) => Theme::forced(asks, ligatures),
+        None => build(&app.colors(dark), dark, glass, ligatures),
     };
     let look = Look {
         theme: Rc::new(theme),

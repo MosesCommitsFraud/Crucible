@@ -242,6 +242,9 @@ texts! {
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
+    plugins: "Plugins", "Plugins";
+    plugin_use: "Plugin benutzen", "Use the plugin";
+    plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";
     skill_use: "Skill benutzen", "Use the skill";
     skill_switched_off: "Aus", "Off";
     skills_only_claude: "Einzelne Skills abschalten kann bisher nur Claude Code.", "Only Claude Code can switch single skills off so far.";
@@ -638,6 +641,9 @@ texts! {
     role_on_primary: "Schrift der Hauptaktion", "Text of the main action";
     size: "Größe", "Size";
     ligatures: "Ligaturen im Code", "Ligatures in code";
+    font_interface: "Schrift der Oberfläche", "Font of the interface";
+    font_code: "Schrift für Code", "Font for code";
+    font_bundled: "mitgeliefert", "comes with Crucible";
     ligatures_detail: "Zeichen wie != und => erscheinen als eines. Befehle und Terminals zeigen immer jedes einzeln.", "Signs such as != and => are shown as one. Commands and terminals always show each on its own.";
     chat_width: "Breite des Chats", "Width of the chat";
     normal: "Normal", "Normal";

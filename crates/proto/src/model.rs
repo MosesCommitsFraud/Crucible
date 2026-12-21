@@ -93,6 +93,17 @@ pub struct Skill {
     pub switched_off: bool,
 }
 
+/// A plugin of an agent, as the agent last said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plugin {
+    pub name: String,
+    /// How the agent's settings name it, such as `name@marketplace`.
+    pub id: String,
+    /// The user switched it off in Crucible, for the agent's sessions from then on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
+}
+
 /// An MCP server of an agent, as the agent last said.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {

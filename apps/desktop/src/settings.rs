@@ -20,6 +20,7 @@ use crate::preparing;
 use crate::shortcuts;
 use crate::storage;
 use crate::themes::{self, Choice};
+use crate::typefaces::Slot;
 use crate::usage;
 
 /// Every size on offer, in percent.
@@ -46,6 +47,12 @@ pub struct Settings {
     pub lively: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
+    /// What the interface is written in, else the font that comes with Crucible.
+    #[serde(skip_serializing_if = "is_bundled")]
+    pub font: crate::typefaces::Typeface,
+    /// What code is written in.
+    #[serde(skip_serializing_if = "is_bundled")]
+    pub code_font: crate::typefaces::Typeface,
     #[serde(rename = "second_line")]
     pub below: Below,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
@@ -63,6 +70,10 @@ pub struct Settings {
     pub editor: Option<crate::files::EditorKind>,
 }
 
+fn is_bundled(font: &crate::typefaces::Typeface) -> bool {
+    font.0.is_none()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -73,6 +84,8 @@ impl Default for Settings {
             wide: false,
             lively: false,
             ligatures: false,
+            font: crate::typefaces::Typeface::default(),
+            code_font: crate::typefaces::Typeface::default(),
             below: Below::default(),
             least_free: 50,
             most_builds: 50,
@@ -591,6 +604,8 @@ fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El>
                     (Some(now.ligatures.into()), Some(usual.ligatures.into())),
                     |app, choice, _| app.settings.ligatures = choice == 1,
                 ),
+                font_line(app, Slot::Interface, look, layer),
+                font_line(app, Slot::Code, look, layer),
             ],
         ),
         group(
@@ -714,6 +729,30 @@ pub fn setting(
         .on_pick(choose)
         .build(&look.theme.kit);
     line(look, name, detail).key(key.to_owned()).children(reset).child(control)
+}
+
+/// The font in itself, and a way back to the one that comes with Crucible.
+fn font_line(app: &App, slot: Slot, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let (key, name, chosen) = match slot {
+        Slot::Interface => ("font", texts.font_interface, app.settings.font),
+        Slot::Code => ("code-font", texts.font_code, app.settings.code_font),
+    };
+    let reset = chosen.0.map(|_| {
+        icon_button(look, &icons::ARROW_BACK_UP, texts.reset).key("reset").on_press(
+            move |app: &mut App, tx: &mut Tx| {
+                match slot {
+                    Slot::Interface => app.settings.font = crate::typefaces::Typeface::default(),
+                    Slot::Code => app.settings.code_font = crate::typefaces::Typeface::default(),
+                }
+                app.apply_typefaces(tx);
+            },
+        )
+    });
+    line(look, name, None)
+        .key(key.to_owned())
+        .children(reset)
+        .child(crate::typefaces::choice(app, slot, look, layer))
 }
 
 /// The same behind a picture.

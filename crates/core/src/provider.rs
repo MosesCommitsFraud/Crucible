@@ -58,6 +58,8 @@ pub enum ProviderEvent {
     Skills(Vec<Skill>),
     /// The whole list of its MCP servers.
     Servers(Vec<Server>),
+    /// The whole list of its plugins.
+    Plugins(Vec<crucible_proto::Plugin>),
     /// The session's process is gone.
     Exited {
         error: Option<String>,

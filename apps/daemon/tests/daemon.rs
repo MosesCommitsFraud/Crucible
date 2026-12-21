@@ -1897,12 +1897,23 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
     let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
-    let task = serde_json::json!({ "title": "Look it up", "task": "crucible" });
+    let unknown = serde_json::json!({ "title": "Odd", "task": "crucible", "kind": "huge" });
+    let refused = soon(app.client.call(using(&token, "task_start", unknown))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
+    // A light task runs with the first cheap model.
+    let cheap = Call::ModelClass {
+        account: "scripted".into(),
+        model: "quick".into(),
+        class: Some(ModelClass::Cheap),
+    };
+    soon(app.client.call(cheap)).await.unwrap();
+    let task = serde_json::json!({ "title": "Look it up", "task": "crucible", "kind": "light" });
     let Reply::Used { text, failed: false } =
         soon(app.client.call(using(&token, "task_start", task))).await.unwrap()
     else {
         panic!()
     };
+    assert!(text.contains("with quick of scripted"), "{text}");
     let child: ThreadId =
         text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
     let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };

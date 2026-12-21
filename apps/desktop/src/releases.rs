@@ -27,6 +27,9 @@ pub struct Releases {
     /// What the forge said to the last change, while it is in sight.
     pub failed: Option<Failure>,
     pub busy: bool,
+    /// A test fills in what the forge would say, since it cannot be reached from there.
+    #[cfg(test)]
+    held: bool,
 }
 
 /// A release being written. Its fields are there even while it is closed, since a field needs one.
@@ -68,6 +71,7 @@ impl App {
         }
         if let (Some(project), Some(link)) = (project, &self.link)
             && !self.releases.asking
+            && self.releases_reach_forge()
         {
             self.releases.asking = true;
             link.releases(project);
@@ -78,7 +82,18 @@ impl App {
     #[cfg(test)]
     pub fn releases_of(&mut self, project: ProjectId) {
         self.listed = Listed::Releases;
-        self.releases = Releases { of: Some(project), ..Releases::default() };
+        self.releases = Releases { of: Some(project), held: true, ..Releases::default() };
+    }
+
+    /// Whether the forge may be asked.
+    #[cfg(test)]
+    fn releases_reach_forge(&self) -> bool {
+        !self.releases.held
+    }
+
+    #[cfg(not(test))]
+    fn releases_reach_forge(&self) -> bool {
+        true
     }
 
     pub fn releases_known(&mut self, project: ProjectId, found: Result<Vec<Release>, Failure>) {
@@ -90,7 +105,9 @@ impl App {
     pub fn view_release(&mut self, tag: String) {
         let Some(project) = self.releases.of else { return };
         (self.releases.detail, self.releases.deleting, self.releases.failed) = (None, false, None);
-        if let Some(link) = &self.link {
+        if let Some(link) = &self.link
+            && self.releases_reach_forge()
+        {
             link.release_detail(project, tag.clone());
         }
         self.releases.viewing = Some(tag);
@@ -160,6 +177,7 @@ impl App {
         let (tag, target) = (form.tag.text.trim().to_owned(), form.target.text.trim().to_owned());
         if let (Some(project), Some(link)) = (self.releases.of, &self.link)
             && !tag.is_empty()
+            && self.releases_reach_forge()
         {
             self.releases.busy = true;
             link.release_notes(project, tag, target);
@@ -192,7 +210,9 @@ impl App {
         if release.tag.is_empty() || self.releases.busy {
             return;
         }
-        if let (Some(project), Some(link)) = (self.releases.of, &self.link) {
+        if let (Some(project), Some(link)) = (self.releases.of, &self.link)
+            && self.releases_reach_forge()
+        {
             self.releases.busy = true;
             link.save_release(project, self.releases.form.was.clone(), release);
         }
@@ -204,6 +224,7 @@ impl App {
             return;
         }
         if let (Some(project), Some(tag), Some(link)) = (self.releases.of, &self.releases.viewing, &self.link)
+            && self.releases_reach_forge()
         {
             self.releases.busy = true;
             link.delete_release(project, tag.clone());

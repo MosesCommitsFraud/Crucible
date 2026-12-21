@@ -114,6 +114,11 @@ fn beside() -> Option<PathBuf> {
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     // Read now: later an update may have put another file in its place.
     hello();
+    // OpenCode is offered llama-server while it runs and has not ended.
+    crucible_acp::llama_from(|| {
+        let running = llama::running().filter(|it| it.ended.is_none())?;
+        Some((running.start.port, running.start.model))
+    });
     let mut listener = None;
     let (store, state) = loop {
         let error = match open(&home.profile) {

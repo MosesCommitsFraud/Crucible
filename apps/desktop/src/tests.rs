@@ -2500,6 +2500,11 @@ fn branches_are_named_after_the_message() {
         "crucible/one-two-three-four-five-six-seven-eight"
     );
     assert_eq!(name(&"x".repeat(90)).len(), "crucible/".len() + 40);
+    // One started for an issue says which, so that a pull request from it closes that issue.
+    let started = crate::branch::name("Issue #7: Crash on start", ThreadId::new());
+    assert_eq!(crate::branch::issue(&started), Some(7));
+    assert_eq!(crate::branch::issue(&crate::branch::name("7 things to do", ThreadId::new())), None);
+    assert_eq!(crate::branch::issue("feature/issue-7-x"), None);
 }
 
 fn git(folder: &Path, arguments: &[&str]) -> String {
@@ -4331,7 +4336,7 @@ fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
         window.settle();
         let app = &window.rt.state;
         assert!(app.apart && app.issues.viewing.is_none() && app.open.is_none());
-        assert_eq!(app.draft().text, "#7: Crash on start\n\nIt stops.");
+        assert_eq!(app.draft().text, "Issue #7: Crash on start\n\nIt stops.");
     });
 }
 
@@ -6116,6 +6121,18 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.click("/actions/cancel");
     window.settle();
     assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
+
+    // A branch started for an issue closes it, which links them on the forge.
+    window.rt.update(|app, _| {
+        let thread = app.open.unwrap();
+        app.state.threads.get_mut(&thread).unwrap().branch = Some("crucible/issue-7-crash-a1b2c3".into());
+    });
+    window.click("/commit/status/pull");
+    window.settle();
+    let body = window.rt.state.leaving.as_ref().unwrap().pull.as_ref().unwrap().body.text.clone();
+    assert_eq!(body, "Closes #7");
+    window.click("/actions/cancel");
+    window.settle();
 
     // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
     window.rt.update(|app, _| app.no_pull = None);

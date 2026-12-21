@@ -278,10 +278,10 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if let Some(page) = crate::inbox::page(app, look) {
         return page;
     }
-    if let Some(page) = crate::pulls::page(app, look, layer) {
+    if let Some(page) = crate::pulls::page(app, look, high < project::LOW, layer) {
         return page;
     }
-    if let Some(page) = crate::issues::page(app, look) {
+    if let Some(page) = crate::issues::page(app, look, high < project::LOW) {
         return page;
     }
     if let Some(page) = crate::releases::page(app, look) {

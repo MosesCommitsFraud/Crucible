@@ -6445,6 +6445,23 @@ fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
 }
 
 #[test]
+fn the_head_of_a_pull_request_copies_its_branches_and_leads_to_its_checks() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pull-page"));
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    let meta = "/pull-page/head/meta";
+    window.click(&format!("{meta}/branches/head/copy"));
+    assert_eq!(clipboard.text().unwrap().as_str(), "fix/logger-flush");
+    window.click(&format!("{meta}/branches/base/copy"));
+    assert_eq!(clipboard.text().unwrap().as_str(), "main");
+    assert!(window.shows(&(texts().checks_failed)(1)));
+    window.click(&format!("{meta}/actions/checks-summary"));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Checks);
+}
+
+#[test]
 fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("pull-files"));

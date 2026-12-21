@@ -128,11 +128,41 @@ pub async fn push(folder: &Path) -> Result<()> {
         bail!("the commit \"{}\" names an agent as an author", commit.title);
     }
     let remote = outgoing.remote.ok_or(Refusal::NoServer)?;
-    if followed(folder).await?.is_some() {
-        return done(run(folder, ["push", "--quiet"]).await?);
+    let pushed = if followed(folder).await?.is_some() {
+        run(folder, ["push", "--quiet"]).await?
+    } else {
+        let name = format!("refs/heads/{branch}:refs/heads/{branch}");
+        run(folder, ["push", "--quiet", "--set-upstream", &remote, &name]).await?
+    };
+    if !pushed.status.success()
+        && let Some(refusal) = rejected(&String::from_utf8_lossy(&pushed.stderr))
+    {
+        bail!(refusal);
     }
-    let name = format!("refs/heads/{branch}:refs/heads/{branch}");
-    done(run(folder, ["push", "--quiet", "--set-upstream", &remote, &name]).await?)
+    done(pushed)
+}
+
+/// Why the server refused a push, as far as what Git and GitHub said tells it.
+pub fn rejected(said: &str) -> Option<Refusal> {
+    let said = said.to_lowercase();
+    let has = |all: &[&str]| all.iter().any(|it| said.contains(it));
+    Some(if has(&["gh001", "large files detected", "exceeds github's file size limit"]) {
+        Refusal::LargeFile
+    } else if has(&["gh007", "would publish a private email"]) {
+        Refusal::PrivateEmail
+    } else if has(&["gh006", "protected branch", "gh013", "repository rule violations"]) {
+        Refusal::Protected
+    } else if has(&["(fetch first)", "(non-fast-forward)"]) {
+        Refusal::Behind
+    } else if has(&["authentication failed", "could not read username", "permission denied (publickey)"]) {
+        Refusal::NoSignIn
+    } else if has(&["the requested url returned error: 403"])
+        || (said.contains("permission to") && said.contains("denied"))
+    {
+        Refusal::NoPermission
+    } else {
+        return None;
+    })
 }
 
 async fn branch(folder: &Path) -> Result<Option<String>> {

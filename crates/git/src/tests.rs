@@ -486,6 +486,41 @@ async fn only_the_checkpoints_that_were_meant_are_forgotten() {
     assert_eq!(say(root, &["branch", "--list"]).await, "* main");
 }
 
+#[test]
+fn a_refused_push_says_why() {
+    use crate::Refusal::*;
+    let cases = [
+        (" ! [rejected]        work -> work (fetch first)\nerror: failed to push some refs", Some(Behind)),
+        (" ! [rejected]        work -> work (non-fast-forward)", Some(Behind)),
+        ("remote: error: GH006: Protected branch update failed for refs/heads/main.", Some(Protected)),
+        ("remote: error: GH013: Repository rule violations found for refs/heads/main.", Some(Protected)),
+        (
+            "remote: error: GH001: Large files detected. You may want to try Git Large File Storage",
+            Some(LargeFile),
+        ),
+        ("remote: error: GH007: Your push would publish a private email address.", Some(PrivateEmail)),
+        ("remote: Permission to someone/thing.git denied to other.", Some(NoPermission)),
+        (
+            "fatal: unable to access 'https://example.invalid/': The requested URL returned error: 403",
+            Some(NoPermission),
+        ),
+        ("git@example.invalid: Permission denied (publickey).", Some(NoSignIn)),
+        ("fatal: Authentication failed for 'https://example.invalid/'", Some(NoSignIn)),
+        (
+            "fatal: could not read Username for 'https://example.invalid': terminal prompts disabled",
+            Some(NoSignIn),
+        ),
+        ("fatal: the remote end hung up unexpectedly", None),
+    ];
+    for (said, why) in cases {
+        assert_eq!(
+            crate::outgoing::rejected(said).map(|it| it.to_string()),
+            why.map(|it| it.to_string()),
+            "{said}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn work_is_committed_and_pushed_in_the_users_name_only() {
     let dir = tempfile::tempdir().unwrap();

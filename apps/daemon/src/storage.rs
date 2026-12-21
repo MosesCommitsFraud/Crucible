@@ -206,6 +206,12 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::Taken => Reason::FolderTaken,
         Git::NoFolder => Reason::NoParent,
         Git::Stopped => Reason::Stopped,
+        Git::Behind => Reason::Behind,
+        Git::Protected => Reason::Protected,
+        Git::LargeFile => Reason::LargeFile,
+        Git::PrivateEmail => Reason::PrivateEmail,
+        Git::NoPermission => Reason::NoPermission,
+        Git::NoSignIn => Reason::NoSignIn,
     });
     match disk.or(git) {
         Some(reason) => reason.into(),

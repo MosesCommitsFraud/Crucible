@@ -1107,6 +1107,16 @@ texts! {
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";
+    browser_view: "Ansicht", "View";
+    browser_zoom: "Zoom", "Zoom";
+    browser_width: "Breite", "Width";
+    browser_width_fit: "Wie der Platz", "As wide as its place";
+    browser_phone: "Telefon", "Phone";
+    browser_tablet: "Tablet", "Tablet";
+    browser_colors: "Farben", "Colors";
+    browser_colors_system: "Wie das System", "As the system";
+    browser_light: "Hell", "Light";
+    browser_dark: "Dunkel", "Dark";
     browser_take_control: "Steuerung übernehmen", "Take control";
     browser_give_control: "Steuerung abgeben", "Give control back";
     browser_held: "Du steuerst. Agenten warten, bis du sie abgibst.", "You are in control. Agents wait until you give it back.";

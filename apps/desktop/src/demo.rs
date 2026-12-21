@@ -1058,43 +1058,12 @@ pub const SCENES: &[Scene] = &[
         app.screen =
             Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
     }),
-    ("browser", |app| {
-        conversation(app, TurnState::Finished);
-        app.reviewing = true;
-        app.tab = crate::tabs::Tab::Browser;
-        // A small web app: a bar, a heading, two lines and a button.
-        let (width, height) = (600u32, 760u32);
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                let pixel = match (x, y) {
-                    (_, 0..56) => [24, 28, 36, 255],
-                    (40..360, 96..128) => [40, 44, 52, 255],
-                    (40..560, 152..164) | (40..440, 180..192) => [196, 200, 208, 255],
-                    (40..200, 224..268) => [37, 99, 235, 255],
-                    _ => [255, 255, 255, 255],
-                };
-                rgba.extend_from_slice(&pixel);
-            }
-        }
-        let pixels = rune::Pixels::from_rgba(width, height, rgba);
-        let project = app.thread().and_then(|it| it.project);
-        let tab = |id: &str, url: &str, title: &str| crucible_proto::BrowserTab {
-            id: id.into(),
-            url: url.into(),
-            title: title.into(),
-        };
-        let tabs = vec![
-            tab("1", "http://localhost:5173/", "Writer"),
-            tab("2", "http://localhost:5173/settings", "Settings"),
-        ];
-        let page = crucible_proto::BrowserPage {
-            url: "http://localhost:5173/settings".into(),
-            title: "Settings".into(),
-            back: true,
-            ..Default::default()
-        };
-        app.browser = crate::browser::Browsing::still((None, project), tabs, page, pixels);
+    ("browser", |app| browsing(app, 600)),
+    ("browser-view", |app| {
+        browsing(app, 390);
+        app.browser.view = crate::browser::View { width: crate::browser::Width::Phone, ..Default::default() };
+        app.browser.size.0 = 390;
+        app.browser.view_menu.open();
     }),
     ("vm-revert", |app| {
         machines(app);
@@ -2788,4 +2757,45 @@ fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
         let _ = std::fs::write(&path, image.png());
     }
     Attachment { name: name.into(), image: true, ..plain(&path) }
+}
+
+/// The browser beside the chat with a small web app `width` points wide: a bar, a heading, two lines and a button.
+fn browsing(app: &mut App, width: u32) {
+    conversation(app, TurnState::Finished);
+    app.reviewing = true;
+    app.tab = crate::tabs::Tab::Browser;
+    // A small web app: a bar, a heading, two lines and a button.
+    let height = 760u32;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = match (x, y) {
+                (_, 0..56) => [24, 28, 36, 255],
+                (40..360, 96..128) => [40, 44, 52, 255],
+                (40.., 152..164) if x + 40 < width => [196, 200, 208, 255],
+                (40.., 180..192) if x + 160 < width => [196, 200, 208, 255],
+                (40..200, 224..268) => [37, 99, 235, 255],
+                _ => [255, 255, 255, 255],
+            };
+            rgba.extend_from_slice(&pixel);
+        }
+    }
+    let pixels = rune::Pixels::from_rgba(width, height, rgba);
+    let project = app.thread().and_then(|it| it.project);
+    let tab = |id: &str, url: &str, title: &str| crucible_proto::BrowserTab {
+        id: id.into(),
+        url: url.into(),
+        title: title.into(),
+    };
+    let tabs = vec![
+        tab("1", "http://localhost:5173/", "Writer"),
+        tab("2", "http://localhost:5173/settings", "Settings"),
+    ];
+    let page = crucible_proto::BrowserPage {
+        url: "http://localhost:5173/settings".into(),
+        title: "Settings".into(),
+        back: true,
+        ..Default::default()
+    };
+    app.browser = crate::browser::Browsing::still((None, project), tabs, page, pixels);
 }

@@ -7295,6 +7295,22 @@ fn the_browser_shows_its_page_beside_the_chat_and_gives_it_that_size() {
     window.click("/browser-bar/control");
     window.settle();
     assert!(window.rt.state.browser.controlled && window.shows(texts().browser_held));
+    // As a phone: the page is that wide, stands in the middle, and a press at its left edge is at 0.
+    window.click("/browser-bar/browser-view-trigger");
+    window.settle();
+    assert!(window.shows(texts().browser_dark) && window.shows("125 %"));
+    window.click("/width-phone");
+    window.settle();
+    assert_eq!(window.rt.state.browser.size.0, 390);
+    let place = window.rect("page", |it| it.path.ends_with(crate::browser::PAGE));
+    let (x, _) = window.rt.state.in_page((place[2] - 390.0) / 2.0, 10.0);
+    assert!(x.abs() < 0.5, "{x}");
+    // At twice the size, the page has half the points.
+    window.rt.update(|app, _| {
+        app.view_browser(crate::browser::View { zoom: 2.0, ..crate::browser::View::default() })
+    });
+    window.settle();
+    assert_eq!(window.rt.state.browser.size.0, (place[2] / 2.0).round() as u32);
 }
 
 /// Needs a Chromium: `cargo test -p crucible-desktop -- --ignored a_real_browser`.
@@ -7326,6 +7342,21 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         // As wide as its place: the window is drawn at one pixel a point.
         let (wide, _) = window.rt.state.browser.pixels.size();
         assert_eq!(wide, window.rt.state.browser.size.0);
+        // As a phone in dark colors, then at twice the size: the page sees it.
+        let told = "data:text/html,<meta name='viewport' content='width=device-width'><script>const tell = () => document.title = innerWidth + ' ' + \
+                    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') + ' ' + \
+                    navigator.maxTouchPoints; setInterval(tell, 100)</script>";
+        window.rt.update(move |app, _| app.browser.send(&BrowserInput::Go { url: told.into() }));
+        window.until(|app| title(app).ends_with(" 0"));
+        let wide = window.rt.state.browser.size.0;
+        let phone = crate::browser::View { width: crate::browser::Width::Phone, dark: Some(true), zoom: 1.0 };
+        window.rt.update(move |app, _| app.view_browser(phone));
+        window.until(|app| title(app) == "390 dark 5");
+        let fit = crate::browser::View { width: crate::browser::Width::Fit, dark: Some(false), zoom: 2.0 };
+        window.rt.update(move |app, _| app.view_browser(fit));
+        window.until(|app| title(app).ends_with(" light 0"));
+        let seen: u32 = title(&window.rt.state).split(' ').next().unwrap().parse().unwrap();
+        assert!(seen.abs_diff(wide / 2) <= 1, "{seen} of {wide}");
         // As a click on a port of a program opens it: in a new tab, shown at once.
         let opened = "data:text/html,<title>Opened</title>".to_owned();
         window.rt.update(move |app, tx| app.open_in_browser(opened, tx));

@@ -578,6 +578,13 @@ fn a_project_shows_its_history_and_what_a_commit_changed() {
     window.settle();
     assert!(window.shows(texts.history) && window.shows(demo::HISTORY[0].1));
     assert!(window.shows("v0.4.0") && window.shows("9f3c2a1 · Moritz"));
+    // Words find commits by title, id or tag, whatever the case.
+    for (words, left) in [("windows PFADE", 1), ("v0.1", 1), ("4b1e8", 1), ("nothing like it", 0), ("", 5)] {
+        window.rt.update(|app, _| app.history.search = rune::TextEdit::new(words));
+        window.settle();
+        let shown = demo::HISTORY.iter().filter(|it| window.shows(it.1)).count();
+        assert_eq!(shown, left, "{words}");
+    }
     // A commit opens on a page of its own and asks for what it changed.
     window.click_text(demo::HISTORY[1].1);
     window.settle();

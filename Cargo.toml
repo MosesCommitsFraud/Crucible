@@ -26,6 +26,7 @@ crucible-diff = { path = "ui/features/diff" }
 crucible-disk = { path = "crates/disk" }
 crucible-git = { path = "crates/git" }
 crucible-kit = { path = "ui/kit" }
+crucible-muse = { path = "crates/muse" }
 crucible-opencode = { path = "crates/opencode" }
 crucible-pi = { path = "crates/pi" }
 crucible-proto = { path = "crates/proto" }

@@ -18,6 +18,7 @@ crucible-client.workspace = true
 crucible-core.workspace = true
 crucible-disk.workspace = true
 crucible-git.workspace = true
+crucible-muse.workspace = true
 crucible-opencode.workspace = true
 crucible-pi.workspace = true
 crucible-proto.workspace = true

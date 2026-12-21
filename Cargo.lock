@@ -406,6 +406,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-muse"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-acp",
+ "crucible-agent",
+ "crucible-proto",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "crucible-opencode"
 version = "0.0.1"
 dependencies = [
@@ -518,6 +531,7 @@ dependencies = [
  "crucible-core",
  "crucible-disk",
  "crucible-git",
+ "crucible-muse",
  "crucible-opencode",
  "crucible-pi",
  "crucible-proto",

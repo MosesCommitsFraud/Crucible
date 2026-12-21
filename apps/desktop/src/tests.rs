@@ -3768,6 +3768,20 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
     window.click("/tasks/lines/advisor/switch");
     window.settle();
     assert!(!window.rt.state.advised.as_ref().unwrap().contains(&open));
+    // It works as a team with a template, and alone again.
+    assert_eq!(window.rt.state.teams.get(&open), None);
+    assert!(window.shows(texts.team_alone));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/thorough");
+    window.settle();
+    assert_eq!(window.rt.state.teams.get(&open), Some(&crucible_proto::Team::Thorough));
+    assert!(window.shows(texts.team_thorough));
+    window.click("/tasks/lines/team-trigger");
+    window.settle();
+    window.click("/alone");
+    window.settle();
+    assert_eq!(window.rt.state.teams.get(&open), None);
     window.click("/tasks/lines/from");
     window.settle();
     assert_eq!(window.rt.state.open, Some(parent));

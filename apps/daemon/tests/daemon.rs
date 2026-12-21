@@ -2506,3 +2506,32 @@ async fn an_mcp_server_set_up_in_crucible_stays() {
     let removed = Call::RemoveMcp { name: "docs".into(), project: None };
     assert_eq!(soon(app.client.call(removed)).await.unwrap(), Reply::McpSetups { servers: Vec::new() });
 }
+
+#[tokio::test]
+async fn a_thread_leads_a_team() {
+    let (_dir, profile) = profile();
+    let _daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let tools = |token: String| Call::OwnTools { token };
+    let Reply::OwnTools { tools: alone } = soon(app.client.call(tools(token.clone()))).await.unwrap() else {
+        panic!()
+    };
+    assert!(!alone.iter().any(|it| it.name == "advisor_ask"));
+    let lead = Call::Team { thread: app.thread, team: Some(Team::Thorough) };
+    let Reply::Tasks { teams, .. } = soon(app.client.call(lead)).await.unwrap() else { panic!() };
+    assert_eq!(teams, [(app.thread, Team::Thorough)]);
+    // A team has an advisor, and its agent is told how to lead.
+    let Reply::OwnTools { tools: leading } = soon(app.client.call(tools(token.clone()))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(leading.iter().any(|it| it.name == "advisor_ask"));
+    let start = leading.iter().find(|it| it.name == "task_start").unwrap();
+    assert!(start.description.contains("lead a team: workers with medium models"), "{}", start.description);
+    let alone = Call::Team { thread: app.thread, team: None };
+    let Reply::Tasks { teams, .. } = soon(app.client.call(alone)).await.unwrap() else { panic!() };
+    assert!(teams.is_empty());
+}

@@ -2374,3 +2374,20 @@ pub struct McpSetup {
     #[serde(default)]
     pub url: Option<String>,
 }
+
+/// How a thread works as a team: it gives parts to workers and asks an advisor. Each template has its own
+/// classes of model for the workers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Team {
+    /// Workers cheap or local.
+    Frugal,
+    /// Workers cheap, hard parts medium.
+    Balanced,
+    /// Workers medium, the advisor of another provider.
+    Thorough,
+}
+
+impl Team {
+    pub const ALL: [Self; 3] = [Self::Frugal, Self::Balanced, Self::Thorough];
+}

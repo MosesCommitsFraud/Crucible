@@ -11,8 +11,8 @@ use crate::model::{
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
     Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program,
     Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
-    RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
-    Verdict, VmAct, Vms, WorktreeSetup,
+    RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, Terminal, TerminalPlace,
+    Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -412,6 +412,12 @@ pub enum Call {
         account: String,
         #[serde(default)]
         most: Option<u32>,
+    },
+    /// Lets the thread work as a team with a template, or alone with `None`. Answered with [`Reply::Tasks`].
+    Team {
+        thread: ThreadId,
+        #[serde(default)]
+        team: Option<Team>,
     },
     /// How many subagents may work at once on this computer, one of a few choices.
     TasksAtOnce {
@@ -888,6 +894,9 @@ pub enum Reply {
         /// The threads whose agent may ask an advisor.
         #[serde(default)]
         advised: Vec<ThreadId>,
+        /// The threads that work as a team, with their template.
+        #[serde(default)]
+        teams: Vec<(ThreadId, Team)>,
     },
     ToolGroups {
         off: Vec<String>,
@@ -1149,6 +1158,7 @@ mod tests {
             Call::AccountTasks,
             Call::ModelClasses,
             Call::McpSetups,
+            Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced) },
             Call::SetUpMcp {
                 server: McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() },
             },

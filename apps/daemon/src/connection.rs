@@ -608,6 +608,7 @@ async fn read(
                 engine.model_classes(Some((account, model, class))).await
             }
             Call::Advised { thread, on } => engine.advised(thread, on).await,
+            Call::Team { thread, team } => engine.set_team(thread, team).await,
             Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {

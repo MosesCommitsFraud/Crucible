@@ -163,6 +163,8 @@ pub struct App {
     pub tasks: std::collections::HashMap<ThreadId, ThreadId>,
     /// The threads whose agent may ask an advisor, once the daemon said it.
     pub advised: Option<std::collections::HashSet<ThreadId>>,
+    /// The threads that work as a team, with their template.
+    pub teams: HashMap<ThreadId, crucible_proto::Team>,
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
@@ -205,6 +207,8 @@ pub struct App {
     pub editors: Vec<Editor>,
     /// The menus in the infos about the thread: with which editor, and which action.
     pub editor_menu: MenuState,
+    /// The choice of a team for the open thread.
+    pub team_menu: MenuState,
     pub action_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
@@ -357,6 +361,7 @@ impl App {
             now: clock(),
             tasks: std::collections::HashMap::new(),
             advised: None,
+            teams: HashMap::new(),
             clock,
             list: Sidebar::default(),
             link: None,
@@ -386,6 +391,7 @@ impl App {
             edits: HashMap::new(),
             editors: Vec::new(),
             editor_menu: MenuState::new(),
+            team_menu: MenuState::new(),
             action_menu: MenuState::new(),
             programs: Vec::new(),
             adding: MenuState::new(),
@@ -679,9 +685,10 @@ impl App {
                 self.set_up.failed = Some(failure);
                 self.look_at_mcp();
             }
-            News::Tasks(tasks, advised) => {
+            News::Tasks(tasks, advised, teams) => {
                 self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
                 self.advised = Some(advised.into_iter().collect());
+                self.teams = teams.into_iter().collect();
             }
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),

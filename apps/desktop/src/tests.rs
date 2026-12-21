@@ -683,7 +683,7 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
 
 #[test]
 fn a_model_is_downloaded_by_its_name() {
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 1900.0), |app| *app = scene("environments"));
     window.settle();
     let pull =
         |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
@@ -705,7 +705,7 @@ fn a_model_is_downloaded_by_its_name() {
 
 #[test]
 fn a_model_is_deleted_only_after_a_yes() {
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 1900.0), |app| *app = scene("environments"));
     window.settle();
     window.click("/model-1/line/delete");
     window.settle();
@@ -6937,7 +6937,7 @@ fn the_gallery_shows_every_part_of_the_kit() {
 
 #[test]
 fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
-    let mut window = Window::sized((1000.0, 2100.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1000.0, 2300.0), |app| *app = scene("environments"));
     window.settle();
     let texts = texts();
     // Only one that answers can be shut down.

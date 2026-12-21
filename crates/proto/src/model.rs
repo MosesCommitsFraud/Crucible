@@ -318,6 +318,18 @@ pub enum BrowserSeen {
     Page(BrowserPage),
     /// All tabs of the browser, once one came, went or changed. Also those an agent opened.
     Tabs(Vec<BrowserTab>),
+    /// A warning or an error of the page, from its console or the browser's log.
+    Said(BrowserSaid),
+    /// A new document was loaded: what the one before said is over.
+    Loaded,
+}
+
+/// A line of a page's console.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserSaid {
+    /// As the console names it: `warning`, `error` and so on.
+    pub level: String,
+    pub text: String,
 }
 
 impl BrowserSeen {
@@ -326,6 +338,8 @@ impl BrowserSeen {
             Self::Picture(jpeg) => [&[0], jpeg.as_slice()].concat(),
             Self::Page(page) => [vec![1], serde_json::to_vec(page).unwrap_or_default()].concat(),
             Self::Tabs(tabs) => [vec![2], serde_json::to_vec(tabs).unwrap_or_default()].concat(),
+            Self::Said(said) => [vec![3], serde_json::to_vec(said).unwrap_or_default()].concat(),
+            Self::Loaded => vec![4],
         }
     }
 
@@ -335,6 +349,8 @@ impl BrowserSeen {
             (0, jpeg) => Some(Self::Picture(jpeg.to_vec())),
             (1, page) => serde_json::from_slice(page).ok().map(Self::Page),
             (2, tabs) => serde_json::from_slice(tabs).ok().map(Self::Tabs),
+            (3, said) => serde_json::from_slice(said).ok().map(Self::Said),
+            (4, _) => Some(Self::Loaded),
             _ => None,
         }
     }
@@ -2172,6 +2188,68 @@ pub struct PullDetail {
     pub labels: Vec<String>,
     #[serde(default)]
     pub milestone: Option<String>,
+    /// What stands between it and its merge, once the forge says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<Box<MergeBox>>,
+}
+
+/// What stands between a pull request and its merge, and how it can be merged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeBox {
+    pub state: MergeState,
+    /// The ways the repository allows, the user's usual one first.
+    #[serde(default)]
+    pub ways: Vec<Merging>,
+    /// It is merged by itself once nothing stands in the way any more, in this way.
+    #[serde(default)]
+    pub auto: Option<Merging>,
+    /// The user may let it be merged by itself.
+    #[serde(default)]
+    pub can_auto: bool,
+    /// The user may bring its branch up to date with the base.
+    #[serde(default)]
+    pub can_update: bool,
+    /// It waits in the merge queue.
+    #[serde(default)]
+    pub queued: bool,
+    /// The forge deletes its branch by itself after the merge.
+    #[serde(default)]
+    pub deletes_branch: bool,
+    /// Its branch is in another repository, so it is not deleted from here.
+    #[serde(default)]
+    pub foreign: bool,
+}
+
+/// Whether a pull request can be merged now, or why not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MergeState {
+    /// The forge is still working it out.
+    #[default]
+    Unknown,
+    Clean,
+    /// Checks failed or still run, but nothing requires them.
+    Unstable,
+    /// Required reviews or checks are missing.
+    Blocked,
+    /// Its branch is behind the base, which the base requires to be otherwise.
+    Behind,
+    Conflicts,
+    Draft,
+}
+
+/// What is done about the merge of a pull request from its page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MergeAct {
+    /// Merges it now, and deletes its branch afterwards if asked.
+    Merge {
+        how: Merging,
+        delete: bool,
+    },
+    /// Lets it be merged by itself once nothing stands in the way.
+    Auto(Merging),
+    StopAuto,
+    /// Merges the base into its branch.
+    Update,
 }
 
 /// What a pull request of a repository can be given.

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard, LineRemark,
-    Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason, Remark, Reviewed, Time,
-    Verdict,
+    MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState,
+    Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -81,7 +81,115 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
         }
     }
     detail.remarks.sort_by_key(|it| it.at);
+    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", MERGE];
+    detail.merge = ask(folder, &asked).await.ok().and_then(|it| merge_box(&it)).map(Box::new);
     Ok(detail)
+}
+
+/// How a pull request can be merged, and what the repository allows.
+const MERGE: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
+    repository(owner: $owner, name: $name) { squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed \
+    deleteBranchOnMerge viewerDefaultMergeMethod pullRequest(number: $number) { mergeStateStatus \
+    isCrossRepository isInMergeQueue autoMergeRequest { mergeMethod } viewerCanUpdateBranch \
+    viewerCanEnableAutoMerge } } }";
+
+fn merge_box(said: &Value) -> Option<MergeBox> {
+    let repository = &said["data"]["repository"];
+    let pull = &repository["pullRequest"];
+    let state = match pull["mergeStateStatus"].as_str()? {
+        "CLEAN" | "HAS_HOOKS" => MergeState::Clean,
+        "UNSTABLE" => MergeState::Unstable,
+        "BLOCKED" => MergeState::Blocked,
+        "BEHIND" => MergeState::Behind,
+        "DIRTY" => MergeState::Conflicts,
+        "DRAFT" => MergeState::Draft,
+        _ => MergeState::Unknown,
+    };
+    let way = |said: &Value| match said.as_str() {
+        Some("SQUASH") => Some(Merging::Squash),
+        Some("MERGE") => Some(Merging::Merge),
+        Some("REBASE") => Some(Merging::Rebase),
+        _ => None,
+    };
+    let allowed = [
+        (Merging::Squash, "squashMergeAllowed"),
+        (Merging::Merge, "mergeCommitAllowed"),
+        (Merging::Rebase, "rebaseMergeAllowed"),
+    ];
+    let mut ways: Vec<_> = allowed
+        .into_iter()
+        .filter(|(_, it)| repository[*it].as_bool() == Some(true))
+        .map(|it| it.0)
+        .collect();
+    if let Some(usual) = way(&repository["viewerDefaultMergeMethod"]) {
+        ways.sort_by_key(|it| *it != usual);
+    }
+    let yes = |said: &Value| said.as_bool() == Some(true);
+    Some(MergeBox {
+        state,
+        ways,
+        auto: way(&pull["autoMergeRequest"]["mergeMethod"]),
+        can_auto: yes(&pull["viewerCanEnableAutoMerge"]),
+        can_update: yes(&pull["viewerCanUpdateBranch"]),
+        queued: yes(&pull["isInMergeQueue"]),
+        deletes_branch: yes(&repository["deleteBranchOnMerge"]),
+        foreign: yes(&pull["isCrossRepository"]),
+    })
+}
+
+/// Merges a pull request of the repository, only while `head` is its last commit, or lets it be merged by itself,
+/// or brings its branch up to date. A branch that other pull requests go into is not deleted, since they would be
+/// closed with it.
+pub async fn merge_on_page(folder: &Path, number: u64, head: &str, what: MergeAct) -> Result<(), Failure> {
+    let failed = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+    let name = number.to_string();
+    let way = match what {
+        MergeAct::StopAuto => return act_on(folder, &["pr", "merge", &name, "--disable-auto"]).await,
+        MergeAct::Update => return act_on(folder, &["pr", "update-branch", &name]).await,
+        MergeAct::Merge { how, .. } | MergeAct::Auto(how) => how,
+    };
+    if head.is_empty() {
+        return Err(Reason::Unknown.into());
+    }
+    let said = ask(folder, &["pr", "view", &name, "--json", FIELDS]).await?;
+    let pull = read(&said).ok_or_else(|| Failure::from(Reason::Unknown))?;
+    let mut arguments = merging(&pull, head, way);
+    if matches!(what, MergeAct::Auto(_)) {
+        arguments.push("--auto".into());
+    }
+    act(folder, &arguments.iter().map(String::as_str).collect::<Vec<_>>(), "").await.map_err(failed)?;
+    if let MergeAct::Merge { delete: true, .. } = what
+        && !pull.branch.is_empty()
+    {
+        let onto = ["pr", "list", "--base", &pull.branch, "--state", "open", "--json", "number"];
+        let built_on = ask(folder, &onto).await.ok().and_then(|it| it.as_array().map(Vec::len));
+        if built_on == Some(0) {
+            let path = format!("repos/{{owner}}/{{repo}}/git/refs/heads/{}", in_path(&pull.branch));
+            // It is merged. A branch that stays is no reason to say otherwise.
+            if let Err(error) = act(folder, &["api", "-X", "DELETE", &path], "").await {
+                log::warn!("the branch of #{number} stays: {error:#}");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn act_on(folder: &Path, arguments: &[&str]) -> Result<(), Failure> {
+    act(folder, arguments, "")
+        .await
+        .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))
+}
+
+/// A branch's name as a part of an address. Its slashes stay, since the address of a branch has them too.
+fn in_path(name: &str) -> String {
+    name.bytes()
+        .map(|it| match it {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                (it as char).to_string()
+            }
+            _ => format!("%{it:02X}"),
+        })
+        .collect()
 }
 
 /// The discussions on lines of a pull request, with all that is said in them.
@@ -578,6 +686,7 @@ fn read_detail(said: &Value) -> PullDetail {
         assignees: names("assignees", "login"),
         labels: names("labels", "name"),
         milestone: said["milestone"]["title"].as_str().filter(|it| !it.is_empty()).map(str::to_owned),
+        merge: None,
     }
 }
 
@@ -861,6 +970,35 @@ mod tests {
         assert!(all.iter().any(|it| it.number == pull.number), "{all:?}");
         assert!(pulls(here, true).await.unwrap().iter().all(|it| it.ended.is_some()));
         println!("{:?}", detail(here, pull.number).await.unwrap().checks);
+    }
+
+    #[test]
+    fn what_stands_before_a_merge_is_read_as_the_forge_says_it() {
+        let said = json!({ "data": { "repository": {
+            "squashMergeAllowed": true, "mergeCommitAllowed": false, "rebaseMergeAllowed": true,
+            "deleteBranchOnMerge": true, "viewerDefaultMergeMethod": "REBASE",
+            "pullRequest": { "mergeStateStatus": "BEHIND", "isCrossRepository": true, "isInMergeQueue": false,
+                "autoMergeRequest": { "mergeMethod": "SQUASH" }, "viewerCanUpdateBranch": true,
+                "viewerCanEnableAutoMerge": false } } } });
+        let merge = merge_box(&said).unwrap();
+        assert_eq!(merge.state, MergeState::Behind);
+        assert_eq!(merge.ways, [Merging::Rebase, Merging::Squash]);
+        assert_eq!(merge.auto, Some(Merging::Squash));
+        assert!(
+            merge.can_update && !merge.can_auto && !merge.queued && merge.deletes_branch && merge.foreign
+        );
+        let unknown =
+            json!({ "data": { "repository": { "pullRequest": { "mergeStateStatus": "SOMETHING" } } } });
+        let merge = merge_box(&unknown).unwrap();
+        assert_eq!((merge.state, merge.ways.len(), merge.auto), (MergeState::Unknown, 0, None));
+        assert!(merge_box(&json!({})).is_none());
+    }
+
+    #[test]
+    fn a_branch_is_named_in_an_address_as_it_is() {
+        assert_eq!(in_path("fix/a-b_c.d"), "fix/a-b_c.d");
+        assert_eq!(in_path("a#b %c"), "a%23b%20%25c");
+        assert_eq!(in_path("ä"), "%C3%A4");
     }
 
     #[test]

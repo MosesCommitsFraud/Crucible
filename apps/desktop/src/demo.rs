@@ -1065,6 +1065,22 @@ pub const SCENES: &[Scene] = &[
         app.browser.size.0 = 390;
         app.browser.view_menu.open();
     }),
+    ("browser-console", |app| {
+        browsing(app, 600);
+        let said = |level: &str, text: &str| BrowserSaid { level: level.into(), text: text.into() };
+        app.browser.live.lock().expect("nobody else holds it").said = vec![
+            said("warning", "The resource /fonts/inter.woff2 was preloaded but not used"),
+            said(
+                "error",
+                "Failed to load resource: the server responded with a status of 404 (http://localhost:5173/api/me)",
+            ),
+            said(
+                "error",
+                "TypeError: Cannot read properties of undefined (reading 'name')\n    at Settings (settings.tsx:12:20)",
+            ),
+        ];
+        app.browser.console = true;
+    }),
     ("vm-revert", |app| {
         machines(app);
         app.page = Some(Page::Environments);
@@ -1373,6 +1389,12 @@ pub const SCENES: &[Scene] = &[
         let project = app.pulls_project().expect("it is listed");
         let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
         app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
+    }),
+    ("pull-merge", |app| {
+        overview(app);
+        pulls(app, Some(42));
+        app.view_pull(42);
+        app.pulls.confirming = true;
     }),
     ("history", |app| {
         overview(app);
@@ -2209,6 +2231,12 @@ fn pulls(app: &mut App, open: Option<u64>) {
         assignees: Vec::new(),
         labels: vec!["bug".into()],
         milestone: Some("v0.5".into()),
+        merge: Some(Box::new(MergeBox {
+            state: MergeState::Clean,
+            ways: vec![Merging::Squash, Merging::Merge, Merging::Rebase],
+            can_auto: true,
+            ..MergeBox::default()
+        })),
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }

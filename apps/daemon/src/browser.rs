@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, Frame};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSeen, BrowserTab, Channel, Failure, FailureKind,
-    PointerButton, ProjectId, Reply,
+    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Failure,
+    FailureKind, PointerButton, ProjectId, Reply,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -202,12 +202,58 @@ impl Browsers {
         page.call("Page.enable", json!({})).await?;
         // A title a script sets is not always told by Chromium, so the page tells it.
         page.call("Runtime.enable", json!({})).await?;
+        // Also what the page said before: Chromium keeps it until it is asked.
+        page.call("Log.enable", json!({})).await?;
         page.call("Runtime.addBinding", json!({ "name": TITLE_TOLD })).await?;
         page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": TELL_TITLE })).await?;
         page.call("Runtime.evaluate", json!({ "expression": TELL_TITLE })).await?;
         page.size().await?;
         tokio::spawn(page.show(watched.channel, (events, all), taken, outgoing));
         Ok(())
+    }
+}
+
+fn text_of(value: &Value) -> Option<String> {
+    value.as_str().filter(|it| !it.is_empty()).map(str::to_owned)
+}
+
+/// A warning or an error, in the words of the console and of Chromium's log.
+fn is_bad(level: &str) -> bool {
+    matches!(level, "warning" | "warn" | "error" | "assert")
+}
+
+/// The level and text of a line of the console, or of Chromium's log, that `event` tells.
+fn said(event: &Event) -> Option<(String, String)> {
+    let params = &event.params;
+    match event.method.as_str() {
+        "Runtime.consoleAPICalled" => {
+            let parts: Vec<_> = params["args"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|it| match &it["value"] {
+                    Value::String(text) => text.clone(),
+                    Value::Null => text_of(&it["description"])
+                        .unwrap_or_else(|| text_of(&it["type"]).unwrap_or_default()),
+                    other => other.to_string(),
+                })
+                .collect();
+            Some((text_of(&params["type"]).unwrap_or_default(), parts.join(" ")))
+        }
+        "Runtime.exceptionThrown" => {
+            let thrown = &params["exceptionDetails"];
+            let text = text_of(&thrown["exception"]["description"]).or_else(|| text_of(&thrown["text"]));
+            Some(("error".to_owned(), text.unwrap_or_default()))
+        }
+        "Log.entryAdded" => {
+            let entry = &params["entry"];
+            let mut text = text_of(&entry["text"]).unwrap_or_default();
+            if let Some(url) = text_of(&entry["url"]) {
+                text = format!("{text} ({url})");
+            }
+            Some((text_of(&entry["level"]).unwrap_or_default(), text))
+        }
+        _ => None,
     }
 }
 
@@ -419,7 +465,16 @@ impl Page {
                         }
                         continue;
                     }
+                    if let Some((level, text)) = said(&event) {
+                        if is_bad(&level) && !send(Some(BrowserSeen::Said(BrowserSaid { level, text }))).await {
+                            return self.end().await;
+                        }
+                        continue;
+                    }
                     let main = event.params["frame"]["parentId"].is_null();
+                    if event.method == "Page.frameNavigated" && main && !send(Some(BrowserSeen::Loaded)).await {
+                        return self.end().await;
+                    }
                     let changed = match event.method.as_str() {
                         "Page.frameStartedLoading" => {
                             loading = true;
@@ -553,6 +608,13 @@ mod tests {
         input.send(BrowserInput::Press { x, y, button, clicks }.encode()).unwrap();
         input.send(BrowserInput::Release { x, y, button, clicks }.encode()).unwrap();
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Pressed")).await;
+        // A warning and an error reach the window, and a new page ends them.
+        let noisy = "data:text/html,<title>Noisy</title><script>console.warn('slow'); \
+                     setTimeout(() => { throw new Error('broken') })</script>";
+        input.send(BrowserInput::Go { url: noisy.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Loaded)).await;
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Said(said) if said.text == "slow")).await;
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Said(said) if said.text.contains("broken"))).await;
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
         browsers.act(None, BrowserAct::Open { url: other.into() }).await.unwrap();

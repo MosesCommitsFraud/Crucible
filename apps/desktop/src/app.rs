@@ -745,6 +745,7 @@ impl App {
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::PullOptions(project, found) => self.pull_options_known(project, found),
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
+            News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),
             News::Discussed(project, number, discussion, done) => {
                 self.discussed(project, number, &discussion, done);
             }

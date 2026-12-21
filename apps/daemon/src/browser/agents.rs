@@ -6,7 +6,7 @@ use std::time::Duration;
 use crucible_proto::{Failure, FailureKind, OwnTool, ProjectId};
 use serde_json::{Value, json};
 
-use super::{Browsers, address, failed, tabs};
+use super::{Browsers, address, failed, is_bad, tabs};
 
 pub const OPEN: &str = "browser_open";
 pub const TABS: &str = "browser_tabs";
@@ -130,15 +130,6 @@ fn invalid(said: &str) -> Failure {
 }
 
 /// A tab an agent works in, attached for one call.
-fn text_of(value: &Value) -> Option<String> {
-    value.as_str().filter(|it| !it.is_empty()).map(str::to_owned)
-}
-
-/// A warning or an error, in the words of the console and of Chromium's log.
-fn is_bad(level: &str) -> bool {
-    matches!(level, "warning" | "warn" | "error" | "assert")
-}
-
 struct Tab {
     browser: std::sync::Arc<crucible_browser::Browser>,
     id: String,
@@ -219,38 +210,7 @@ impl Tab {
         let mut said = Vec::new();
         // What was kept comes at once; then it is quiet.
         while let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await {
-            let params = &event.params;
-            match event.method.as_str() {
-                "Runtime.consoleAPICalled" => {
-                    let parts: Vec<_> = params["args"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|it| match &it["value"] {
-                            Value::String(text) => text.clone(),
-                            Value::Null => text_of(&it["description"])
-                                .unwrap_or_else(|| text_of(&it["type"]).unwrap_or_default()),
-                            other => other.to_string(),
-                        })
-                        .collect();
-                    said.push((text_of(&params["type"]).unwrap_or_default(), parts.join(" ")));
-                }
-                "Runtime.exceptionThrown" => {
-                    let thrown = &params["exceptionDetails"];
-                    let text =
-                        text_of(&thrown["exception"]["description"]).or_else(|| text_of(&thrown["text"]));
-                    said.push(("error".to_owned(), text.unwrap_or_default()));
-                }
-                "Log.entryAdded" => {
-                    let entry = &params["entry"];
-                    let mut text = text_of(&entry["text"]).unwrap_or_default();
-                    if let Some(url) = text_of(&entry["url"]) {
-                        text = format!("{text} ({url})");
-                    }
-                    said.push((text_of(&entry["level"]).unwrap_or_default(), text));
-                }
-                _ => {}
-            }
+            said.extend(super::said(&event));
         }
         let _ = self.call("Log.disable", json!({})).await;
         Ok(said)

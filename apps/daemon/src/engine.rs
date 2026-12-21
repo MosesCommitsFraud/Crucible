@@ -658,6 +658,22 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn runs(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Runs { runs: crate::runs::list(&root).await? })
+    }
+
+    pub async fn run_detail(&self, project: ProjectId, run: u64) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::RunDetail(crate::runs::detail(&root, run).await?))
+    }
+
+    pub async fn act_on_run(&self, project: ProjectId, run: u64, act: crucible_proto::RunAct) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::runs::act_on(&root, run, act).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn releases(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Releases { releases: crate::releases::list(&root).await? })

@@ -1246,6 +1246,10 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         issues(app, true);
     }),
+    ("runs", |app| {
+        overview(app);
+        runs(app);
+    }),
     ("releases", |app| {
         overview(app);
         releases(app, 0);
@@ -1914,6 +1918,74 @@ fn issues(app: &mut App, open: bool) {
         ..IssueDetail::default()
     };
     app.issue_detail_known(project, 52, Ok(detail));
+}
+
+/// The runs of the workflows, the failed one unfolded with the log of its failed job.
+fn runs(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Runs;
+    app.look_at_runs();
+    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
+    let run = |id, title: &str, workflow: &str, branch: &str, event: &str, state, at| Run {
+        id,
+        workflow: workflow.into(),
+        title: title.into(),
+        branch: branch.into(),
+        event: event.into(),
+        state,
+        at,
+        url: "https://example.org/runs".into(),
+    };
+    let all = vec![
+        run(
+            104,
+            "Flush the logger on exit",
+            "CI",
+            "fix/logger-flush",
+            "pull_request",
+            RunState::Running,
+            hours(0),
+        ),
+        run(
+            103,
+            "Flush the logger on exit",
+            "CI",
+            "fix/logger-flush",
+            "pull_request",
+            RunState::Failed,
+            hours(1),
+        ),
+        run(102, "Sidebar and history", "CI", "main", "push", RunState::Passed, hours(3)),
+        run(101, "v0.4.0", "Release", "v0.4.0", "push", RunState::Cancelled, hours(26)),
+    ];
+    app.runs_known(project, Ok(all));
+    app.unfold_run(103);
+    let step = |name: &str, state| (name.to_owned(), state);
+    let detail = RunDetail {
+        jobs: vec![
+            Job {
+                name: "Daemon and CLI (windows-latest)".into(),
+                state: RunState::Failed,
+                url: JOB.into(),
+                steps: vec![
+                    step("Checkout", RunState::Passed),
+                    step("Test", RunState::Failed),
+                    step("Upload the logs", RunState::Skipped),
+                ],
+            },
+            Job {
+                name: "Daemon and CLI (macos-latest)".into(),
+                state: RunState::Passed,
+                url: String::new(),
+                steps: Vec::new(),
+            },
+            Job { name: "Rules".into(), state: RunState::Passed, url: String::new(), steps: Vec::new() },
+        ],
+    };
+    app.run_detail_known(project, 103, Ok(detail));
+    let log = "Test\nthread 'log::flushes_on_exit' panicked at src/log.rs:42:9:\nthe last line is missing\nError: Process completed with exit code 101.";
+    app.runs.log = Some((JOB.into(), Some(Ok(log.into()))));
 }
 
 /// The list, with `step` 1 one release, and with 2 the form for it.

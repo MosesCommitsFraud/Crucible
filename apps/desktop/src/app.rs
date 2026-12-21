@@ -280,6 +280,7 @@ pub struct App {
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
+    pub runs: crate::runs::Runs,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
     pub inbox: crate::inbox::Inbox,
@@ -427,6 +428,7 @@ impl App {
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
+            runs: crate::runs::Runs::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
             inbox: crate::inbox::Inbox::default(),
@@ -676,7 +678,10 @@ impl App {
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
             News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
-            News::CheckLog(url, log) => self.log_known(&url, log),
+            News::CheckLog(url, log) => {
+                self.run_log_known(&url, log.clone());
+                self.log_known(&url, log);
+            }
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::Steps(project, found) => self.steps_known(project, found),
@@ -687,6 +692,9 @@ impl App {
             }
             News::Names(project, found) => self.names_known(project, found),
             News::Releases(project, found) => self.releases_known(project, found),
+            News::Runs(project, found) => self.runs_known(project, found),
+            News::RunDetail(project, run, found) => self.run_detail_known(project, run, found),
+            News::ActedOnRun(project, run, done) => self.acted_on_run(project, run, done),
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
             News::NoticeChanged(done) => self.notice_changed(done),
             News::Issues(project, closed, search, found) => {
@@ -1212,6 +1220,7 @@ impl App {
         self.look_at_pulls();
         self.look_at_names();
         self.look_at_releases();
+        self.look_at_runs();
         self.look_at_sync();
         self.look_at_issues();
         let project = match self.open {

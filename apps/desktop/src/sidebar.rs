@@ -517,6 +517,12 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
             .child(crucible_kit::working(look, theme.frame_accent))
             .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
     });
+    let reading = app.inbox.shown && app.page.is_none();
+    let unread = app.unread_notices();
+    let inbox = quiet(&icons::INBOX, texts.inbox, "inbox").on_press(App::toggle_inbox);
+    let inbox = if reading { inbox.fill(theme.frame_selected) } else { inbox };
+    let dot = el().key("badge").absolute(size::RAIL_BUTTON - 12.0, 4.0).size(8.0, 8.0).radius(4.0);
+    let inbox = inbox.children((unread > 0).then(|| dot.fill(theme.frame_accent).a11y_hidden()));
     let counted = app.page == Some(Page::Usage);
     let usage = quiet(&icons::CHART_BAR, texts.usage, "usage")
         .on_press(move |app: &mut App| if counted { app.page = None } else { app.show_page(Page::Usage) });
@@ -566,6 +572,7 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         .children(working)
         // Below the list it stands at its foot. Folded away, it is here.
         .children((!app.spread()).then(|| crate::limits::rail(app, look, layer)).flatten())
+        .child(inbox)
         .child(usage)
         .child(machines)
         .child(settings)

@@ -8,9 +8,9 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Overview, Program, Pull,
-    PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent,
-    Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Overview, Program,
+    Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span,
+    Spent, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

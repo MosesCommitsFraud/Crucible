@@ -1043,6 +1043,10 @@ pub const SCENES: &[Scene] = &[
             Tracking { branch: "main".into(), upstream: Some("origin/main".into()), ahead: 2, behind: 3 };
         app.tracking_known(project, Ok(Some(tracking)), false);
     }),
+    ("inbox", |app| {
+        overview(app);
+        inbox(app);
+    }),
     ("issues", |app| {
         overview(app);
         issues(app, false);
@@ -1491,6 +1495,68 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, None, Ok(commits));
+}
+
+fn inbox(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").map(|it| it.id);
+    app.inbox.shown = true;
+    let notice = |id: &str, why, kind, title: &str, repository: &str, number, minutes: Time, unread| {
+        crucible_proto::Notice {
+            id: id.into(),
+            unread,
+            why,
+            kind,
+            title: title.into(),
+            repository: repository.into(),
+            project: project.filter(|_| repository.ends_with("/crucible")),
+            number,
+            updated: Some(NOW - minutes * MINUTE),
+            url: String::new(),
+        }
+    };
+    let all = vec![
+        notice(
+            "1",
+            crucible_proto::NoticeWhy::ReviewRequested,
+            crucible_proto::NoticeKind::PullRequest,
+            "Keep the sidebar width per window",
+            "anna/crucible",
+            Some(58),
+            6,
+            true,
+        ),
+        notice(
+            "2",
+            crucible_proto::NoticeWhy::Mention,
+            crucible_proto::NoticeKind::Issue,
+            "The sidebar cannot be moved on Linux",
+            "anna/crucible",
+            Some(52),
+            40,
+            true,
+        ),
+        notice(
+            "3",
+            crucible_proto::NoticeWhy::Checks,
+            crucible_proto::NoticeKind::Other,
+            "CI failed for fix/logger-flush",
+            "anna/crucible",
+            None,
+            95,
+            false,
+        ),
+        notice(
+            "4",
+            crucible_proto::NoticeWhy::Watching,
+            crucible_proto::NoticeKind::Release,
+            "v2.4.0",
+            "jonas/website",
+            None,
+            60 * 26,
+            false,
+        ),
+    ];
+    app.inbox_known(false, false, Ok(all));
 }
 
 fn issues(app: &mut App, open: bool) {

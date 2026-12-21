@@ -51,7 +51,8 @@ impl Provider for OpenCode {
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context("OpenCode is not installed")?;
         let mut command = Command::new(program);
-        command.arg("acp").arg("--cwd").arg(&spec.workdir).current_dir(&spec.workdir);
+        // The folder comes as where it runs and with the session: OpenCode 2 knows no `--cwd` any more.
+        command.arg("acp").current_dir(&spec.workdir);
         command.envs(rights::environment(spec.mode)).env(MARK, &spec.thread);
         start(command, "OpenCode", Translator::new(spec.clone()), events, self.account.clone())
     }

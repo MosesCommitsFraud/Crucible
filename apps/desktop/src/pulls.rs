@@ -785,6 +785,10 @@ fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
         .center_y()
         .child(text(remark.author.clone()).key("author").font(font::SMALL_MEDIUM).color(theme.text))
         .children(review.map(|(said, color)| text(said).key("review").font(font::SMALL).color(color)))
+        .children(remark.on.as_ref().map(|(path, line)| {
+            let place = format!("{path}:{line}");
+            text(place).key("on").font(font::CODE).color(theme.muted).truncate()
+        }))
         .children(overview::span(remark.at, app.now).map(|it| small(it).key("at")));
     let body = (!remark.body.trim().is_empty()).then(|| written(&format!("remark-{at}"), &remark.body, look));
     col().key(format!("remark-{at}")).w_full().gap(4.0).child(who).children(body)

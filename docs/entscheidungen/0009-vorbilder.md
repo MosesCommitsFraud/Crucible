@@ -27,7 +27,7 @@ Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr
 
 ## Knöpfe
 
-Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Projektleiste: oben etwas heller als unten, eine Kante, die oben Licht fängt, und einen kurzen Schatten. Der Hauptknopf behält seine Farbe, ist oben etwas heller und hat eine Kante, die oben hell und unten dunkel ist. Das ersetzt für Knöpfe „keine Farbverläufe, keine hellen Kanten“ aus [0004](0004-tiefe-und-farbe.md). Eingabefelder bleiben ohne Schatten. In einem Kontrastthema von Windows fallen Verlauf und Schatten weg, die Kante bleibt.
+Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Projektleiste: oben etwas heller als unten, eine Kante, die oben Licht fängt, und einen kurzen Schatten. Der Hauptknopf behält seine Farbe, ist oben etwas heller und hat eine Kante, die oben hell und unten dunkel ist. Das ersetzt für Knöpfe „keine Farbverläufe, keine hellen Kanten“ aus [0004](0004-tiefe-und-farbe.md). Schalter bekommen dieselbe Tiefe: die Bahn einen Schimmer, der Knopf eine Kante und einen Verlauf. Eingabefelder bleiben ohne Schatten. In einem Kontrastthema von Windows fallen Verlauf und Schatten weg, die Kante bleibt.
 
 ## Regeln dafür
 

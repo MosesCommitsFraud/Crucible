@@ -387,10 +387,10 @@ impl Theme {
         // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
         // holds that to less than text needs. They are read like any other text.
         kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &faint_grounds(&kit, surface), floor);
-        // A switch is as flat as every other control.
+        // A switch is lit like a button: its track has a sheen and its knob a rim and depth.
         kit.metrics.switch_look = Some(rune_kit::SwitchLook {
-            sheen: false,
-            knob_depth: false,
+            sheen: true,
+            knob_depth: true,
             track_border: 0.0,
             track_border_off: Color::TRANSPARENT,
             track_border_on: Color::TRANSPARENT,

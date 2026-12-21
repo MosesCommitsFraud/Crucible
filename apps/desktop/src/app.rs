@@ -345,6 +345,8 @@ pub struct App {
     pub screens: crate::screen::Screens,
     pub browser: crate::browser::Browsing,
     pub clones: Vec<Cloning>,
+    /// Those that ended since the window is connected. A list that was on its way may still name them.
+    pub cloned: HashSet<ProjectId>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
     pub going_back: Option<GoingBack>,
@@ -498,6 +500,7 @@ impl App {
             screens: Default::default(),
             browser: Default::default(),
             clones: Vec::new(),
+            cloned: HashSet::new(),
             unsaved: None,
             going_back: None,
             leaving: None,
@@ -795,7 +798,7 @@ impl App {
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
             News::Said(words, only, result) => self.said_found(words, only, result),
-            News::Clones(clones) => self.clones = clones,
+            News::Clones(clones) => self.clones_known(clones),
             News::Made(project, result) => self.made(project, result),
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
@@ -829,6 +832,8 @@ impl App {
 
     /// Asks for what the daemon only says when it is asked.
     fn look_up(&mut self) {
+        // One whose end is only a lost connection goes on.
+        self.cloned.clear();
         if let Some(link) = &self.link {
             link.accounts(Call::Accounts);
             link.programs();

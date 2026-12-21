@@ -86,8 +86,14 @@ impl App {
         self.making = None;
     }
 
+    pub fn clones_known(&mut self, clones: Vec<Cloning>) {
+        self.clones = clones;
+        self.clones.retain(|it| !self.cloned.contains(&it.project));
+    }
+
     /// The project is there, or it will not be.
     pub fn made(&mut self, project: ProjectId, result: Result<(), Failure>) {
+        self.cloned.insert(project);
         self.clones.retain(|it| it.project != project);
         match result {
             // Whoever works in a thread by now stays there.

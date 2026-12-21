@@ -5196,6 +5196,25 @@ fn projects_are_cloned_and_made_from_the_window() {
 }
 
 #[test]
+fn a_clone_that_ended_does_not_come_back_with_a_late_answer() {
+    let mut window = Window::new(|app| *app = scene("cloning"));
+    let running = window.rt.state.clones.clone();
+    let shown =
+        |window: &Window| window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/clones"));
+    window.settle();
+    assert!(shown(&window));
+    window.rt.update(|app, _| app.hear(News::Made(running[0].project, Err(Reason::Stopped.into()))));
+    window.rt.update(|app, _| app.hear(News::Clones(running.clone())));
+    window.settle();
+    assert!(!shown(&window));
+    // A lost connection ends only the waiting for it, and the daemon still names it afterwards.
+    window.rt.update(|app, _| app.hear(News::from(Update::Resumed)));
+    window.rt.update(|app, _| app.hear(News::Clones(running)));
+    window.settle();
+    assert!(shown(&window));
+}
+
+#[test]
 fn marked_code_goes_into_the_message_with_its_place() {
     let mut window = Window::new(|app| *app = scene("file"));
     window.settle();

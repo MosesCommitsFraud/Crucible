@@ -45,11 +45,12 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Agenten arbeiten im selben Browser, den der Nutzer neben dem Chat sieht. Jeder Schritt ist dort zu sehen, und der Nutzer kann jederzeit eingreifen.
 - `browser_read` gibt Titel, Adresse, Text und nummerierte Elemente. `browser_click` und `browser_type` nehmen diese Nummern und drücken wie mit der Maus. Die Nummern gelten bis zum nächsten Lesen.
 - Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
+- `browser_console` gibt Warnungen, Fehler, nicht gefangene Ausnahmen und fehlgeschlagene Anfragen seit dem Laden. Chromium hebt sie auf, bis jemand fragt. Einfache Logs von vorher hebt es nicht immer auf.
 - Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
 - „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
 
 ## Offen
 
 - Temporäre Profile für selbstständige Agenten, Anmeldungen getrennt freigeben.
-- Zoom, Gerätegrößen, hell und dunkel, Konsole und Netzwerkfehler.
+- Zoom, Gerätegrößen, hell und dunkel. Konsole und Netzwerkfehler im Fenster.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.

@@ -93,7 +93,7 @@ fn day_time(at: Time, texts: &Texts, zone: Zone) -> String {
 
 /// When the clock of the user shows that. `None` for an hour that the change to summer time leaves out.
 fn moment(day: DateValue, hour: u8, minute: u8, zone: Zone) -> Option<Time> {
-    let minutes = i64::from(EPOCH.days_until(day)) * 24 * 60 + i64::from(hour) * 60 + i64::from(minute);
+    let minutes = EPOCH.days_until(day) * 24 * 60 + i64::from(hour) * 60 + i64::from(minute);
     let plain = minutes * 60_000;
     // The clock may be another one there than at the first guess.
     let moved = |at: i64| plain - i64::from(zone(at).offset) * 1000;

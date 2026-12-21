@@ -161,7 +161,6 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
         border_color: Some(t.border),
         // Like every other button the one that closes a dialog needs 24 points to be hit.
         close_button_size: Some(ControlSize::Regular),
-        ..DialogMetrics::kit(kit)
     });
 }
 

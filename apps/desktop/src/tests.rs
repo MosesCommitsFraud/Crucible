@@ -184,7 +184,7 @@ impl Window {
     }
 
     /// Where a project is set up.
-    fn to_project(&mut self, project: ProjectId) {
+    fn show_project(&mut self, project: ProjectId) {
         self.rt.update(|app, _| app.show_page(Page::Projects));
         self.settle();
         assert!(self.rt.elements().iter().any(|it| it.path.ends_with(&format!("/{project}"))));
@@ -4741,7 +4741,7 @@ fn trust_can_be_taken_back_and_given_again() {
             app.open.is_some_and(|it| app.state.turns.get(&it).is_some_and(|it| it.ended.is_some()))
         });
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.to_project(project);
+        window.show_project(project);
         window.click("/distrust");
         window.until(|app| app.untrusted().is_some() && !app.can_send());
         window.rt.update(|app, _| app.close_settings());
@@ -4759,7 +4759,7 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.send("say done");
         window.until(|app| app.thread().is_some());
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.to_project(project);
+        window.show_project(project);
         window.click("/edit-actions");
         window.settle();
         window.click("/name-0");
@@ -5072,7 +5072,7 @@ fn new_worktrees_are_set_up_only_as_agreed() {
 
         // What the user writes here needs no question, and when it fails there is a way on.
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.to_project(project);
+        window.show_project(project);
         window.click("/edit-setup");
         window.settle();
         window.rt.state.preparing.as_mut().unwrap().set("exit 3");
@@ -5382,7 +5382,7 @@ fn a_project_without_threads_leaves_the_list() {
         window.until(|app| app.thread().is_some() && app.state.active_turn(app.open.unwrap()).is_none());
         let remove = |window: &mut Window| {
             let project = *window.rt.state.state.projects.keys().next().unwrap();
-            window.to_project(project);
+            window.show_project(project);
             window.click("/remove");
             window.settle();
         };

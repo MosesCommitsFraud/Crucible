@@ -1815,6 +1815,14 @@ async fn an_agent_asks_an_advisor_that_only_reads() {
         panic!()
     };
     assert!(tools.iter().any(|it| it.name == "advisor_ask"));
+    // The first strong model advises.
+    let strong = Call::ModelClass {
+        account: "scripted".into(),
+        model: "deep".into(),
+        class: Some(ModelClass::Strong),
+    };
+    let Reply::ModelClasses { classes } = soon(app.client.call(strong)).await.unwrap() else { panic!() };
+    assert_eq!(classes.len(), 1);
     // The scripted agent says each line back, so the last line of its answer is the question.
     let Reply::Used { text, failed: false } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
         panic!()
@@ -1824,11 +1832,13 @@ async fn an_agent_asks_an_advisor_that_only_reads() {
     let advisor = tasks.iter().find(|it| it.parent == app.thread).expect("the advisor").child;
     let mode = app
         .until(|update| match update {
-            Update::Event { event: Event::Thread(thread), .. } if thread.id == advisor => Some(thread.mode),
+            Update::Event { event: Event::Thread(thread), .. } if thread.id == advisor => {
+                Some((thread.mode, thread.model.clone()))
+            }
             _ => None,
         })
         .await;
-    assert_eq!(mode, Mode::ReadOnly);
+    assert_eq!(mode, (Mode::ReadOnly, Some("deep".into())));
     // The same advisor answers twice more, then the agent decides itself.
     for _ in 0..2 {
         let Reply::Used { failed: false, .. } = soon(app.client.call(ask("and now?"))).await.unwrap() else {

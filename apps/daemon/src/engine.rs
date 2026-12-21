@@ -2477,7 +2477,18 @@ impl Worker {
         let (advisor, asked) = match known {
             Some(known) => known,
             None => {
-                let chosen = account.filter(|it| !it.is_empty()).unwrap_or(&asker.account).to_owned();
+                // Unless the agent names an account, the first strong model that can be held to reading.
+                let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+                let reads = |it: &Account| it.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly);
+                let named = account.filter(|it| !it.is_empty());
+                let strong = match named {
+                    Some(_) => None,
+                    None => self.classes.pick(&accounts, crucible_proto::ModelClass::Strong, reads),
+                };
+                let chosen = match &strong {
+                    Some((account, _)) => account.clone(),
+                    None => named.unwrap_or(&asker.account).to_owned(),
+                };
                 let found = self.providers.get(&chosen).map(|it| it.account());
                 let Some(found) = found.filter(crate::own::usable) else {
                     return Err(Failure::new(
@@ -2500,7 +2511,11 @@ impl Worker {
                     branch: None,
                     base: None,
                     origin: None,
-                    model: if same { asker.model.clone() } else { None },
+                    model: match strong {
+                        Some((_, model)) => Some(model),
+                        None if same => asker.model.clone(),
+                        None => None,
+                    },
                     effort: if same { asker.effort.clone() } else { None },
                     mode: crucible_proto::Mode::ReadOnly,
                 };

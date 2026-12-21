@@ -47,10 +47,16 @@ impl Classes {
         std::fs::write(path, written).map_err(|error| internal(error.to_string()))
     }
 
-    /// The first model of `class` whose account can be used now, with that account.
-    #[cfg_attr(not(test), expect(dead_code, reason = "tasks name a class once task_start takes a kind"))]
-    pub fn pick(&self, accounts: &[Account], class: ModelClass) -> Option<(String, String)> {
-        let usable = |id: &str| accounts.iter().any(|it| it.id == id && !it.missing && it.problem.is_none());
+    /// The first model of `class` whose account can be used now and `fits`, with that account.
+    pub fn pick(
+        &self,
+        accounts: &[Account],
+        class: ModelClass,
+        fits: impl Fn(&Account) -> bool,
+    ) -> Option<(String, String)> {
+        let usable = |id: &str| {
+            accounts.iter().any(|it| it.id == id && !it.missing && it.problem.is_none() && fits(it))
+        };
         self.of(accounts)
             .into_iter()
             .filter(|it| it.class == class && usable(&it.account))
@@ -131,7 +137,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            classes.pick(&accounts, ModelClass::Cheap),
+            classes.pick(&accounts, ModelClass::Cheap, |_| true),
             Some(("claude".into(), "claude-haiku-5-5".into()))
         );
 
@@ -140,10 +146,10 @@ mod tests {
         classes.set(&accounts, "claude", "claude-haiku-5-5", None).unwrap();
         let again = Classes::open(&Profile::new(dir.path()));
         assert_eq!(
-            again.pick(&accounts, ModelClass::Cheap),
+            again.pick(&accounts, ModelClass::Cheap, |_| true),
             Some(("claude".into(), "claude-sonnet-5-5".into()))
         );
-        assert_eq!(again.pick(&accounts, ModelClass::Medium), None);
+        assert_eq!(again.pick(&accounts, ModelClass::Medium, |_| true), None);
         assert!(classes_of(&again).iter().all(|(model, _)| model != "claude-haiku-5-5"));
     }
 
@@ -155,7 +161,7 @@ mod tests {
         let mut classes = Classes::default();
         classes.set(&accounts, "codex", "gpt-6.3-astra", Some(ModelClass::Strong)).unwrap();
         assert_eq!(
-            classes.pick(&accounts, ModelClass::Strong),
+            classes.pick(&accounts, ModelClass::Strong, |_| true),
             Some(("codex".into(), "gpt-6.3-astra".into()))
         );
     }

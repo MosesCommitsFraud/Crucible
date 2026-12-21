@@ -56,23 +56,16 @@ pub fn shimmer(look: &Look, label: &str, font: TextStyle) -> El {
     row().child(text(label.to_owned()).key("label").font(font).color(theme.muted)).child(light)
 }
 
-/// Makes a tile of the rail stand out from the one below it. It keeps its own shape and what is on it.
+/// Makes a button, a chosen tab or a tile of the rail stand out from what is below it: a flat fill a little
+/// lighter than the card and a fine edge, without light or shadow. It keeps its own shape and what is on it.
 pub fn raised(look: &Look, surface: El) -> El {
     let relief = &look.theme.relief;
-    surface
-        .gradient(relief.top, relief.bottom)
-        .border_gradient(1.0, relief.rim_top, relief.rim_bottom)
-        .shadow(1.0, 3.0, relief.shade)
+    surface.fill(relief.top).border(1.0, relief.rim_top)
 }
 
-/// A surface of a strong colour of its own, lit from above like a raised one: a little lighter at the top, a rim
-/// that is light above and dark below, and a short shadow.
-pub fn lit(look: &Look, surface: El, color: Color) -> El {
-    let relief = &look.theme.relief;
-    surface
-        .gradient(color.mix(Color::WHITE, relief.sheen), color)
-        .border_gradient(1.0, relief.glint, relief.edge)
-        .shadow(1.0, 3.0, relief.shade)
+/// A surface of a strong colour of its own, flat like every other.
+pub fn lit(_look: &Look, surface: El, color: Color) -> El {
+    surface.fill(color)
 }
 
 /// A button that opens something stands out like a pressed one while that is open, and is only seen on hover

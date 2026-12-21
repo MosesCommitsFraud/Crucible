@@ -481,23 +481,30 @@ fn git(app: &App, look: &Look) -> Option<El> {
     let changes = app.review.totals().map(|(added, removed)| {
         let said = if added + removed == 0 { texts.no_changes } else { texts.changes };
         let base = thread.branch.as_ref().and(thread.base.as_deref().or(shared));
-        let base = base.filter(|_| added + removed > 0).map(|it| {
-            let it = text(format!("{} {it}", texts.against)).font(font::UI).color(theme.muted);
-            it.key("base").truncate().shrink()
-        });
-        pressed(
+        let base = base.filter(|_| added + removed > 0).map(|it| format!("{} {it}", texts.against));
+        // What the changes are compared with stands beside them where it fits, and is said on hover otherwise.
+        let words = |it: &str| rune::text::measure(it, &[], font::UI, None).0;
+        let counted = words(&format!("+{added} −{removed}")) + 16.0;
+        let fits = base.as_deref().is_some_and(|it| words(said) + words(it) + counted + 64.0 <= size::INFO);
+        let help = base.clone().filter(|_| !fits);
+        let base = base.filter(|_| fits).map(|it| text(it).key("base").font(font::UI).color(theme.muted));
+        let face = pressed(
             bare(&icons::FILE_TEXT, look).child(title(said, look)),
             format!("{} +{added} −{removed}", texts.changes),
             look,
-        )
-        .key("changes")
-        .on_press(|app: &mut App| {
-            app.info = false;
-            app.toggle_review();
-        })
-        .children(base)
-        .child(spacer())
-        .children(counts(look, added, removed))
+        );
+        let face = match help {
+            Some(help) => face.help(help),
+            None => face,
+        };
+        face.key("changes")
+            .on_press(|app: &mut App| {
+                app.info = false;
+                app.toggle_review();
+            })
+            .children(base)
+            .child(spacer())
+            .children(counts(look, added, removed))
     });
     let lines: Vec<El> =
         [branch, pull::line(app, look), leaving(app, look), changes].into_iter().flatten().collect();

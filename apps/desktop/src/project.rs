@@ -128,11 +128,12 @@ fn name(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) 
 
 /// Where a new thread works: the project and whether it gets a worktree for itself alone, and beside that the branch.
 /// Without Git there is only the project's folder.
-pub fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
+/// `tight` leaves the words of the worktree and of the branch out, which they then say on hover.
+pub fn place(app: &App, look: &Look, tight: bool, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
     let project = app.project().and_then(|it| app.state.projects.get(&it));
     let line =
         row().key("place-of").min_w(0.0).shrink().gap(2.0).center_y().child(name(app, project, look, layer));
-    let (how, branch) = tree(app, look, layer);
+    let (how, branch) = tree(app, look, tight, layer);
     // What the server has, beside the branch it is about.
     let branch = branch.map(|it| {
         row()
@@ -146,7 +147,21 @@ pub fn place(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option
     (Some(line.children(how)), branch)
 }
 
-fn tree(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
+/// The words a new thread's place takes beside the project's name: the worktree and the branch.
+pub fn place_words(app: &App, look: &Look) -> f32 {
+    let words = |said: &str| rune::text::measure(said, &[], font::SMALL_MEDIUM, None).0.ceil();
+    if app.project().is_some() && app.lacks_git() {
+        // The sentence may lose its end, which it says on hover; the rest keeps its words.
+        return words(look.texts.without_git).min(220.0);
+    }
+    let Some(found) = app.repository().filter(|_| app.project().is_some()) else { return 0.0 };
+    let branch = found.branch.as_deref().map_or(0.0, |it| words(it) + 36.0);
+    // What the server has stands beside the branch.
+    let sync = if crate::sync::chip(app, look).is_some() { 60.0 } else { 0.0 };
+    words(look.texts.own_worktree) + 8.0 + 16.0 + 7.0 + 8.0 + branch + sync
+}
+
+fn tree(app: &App, look: &Look, tight: bool, layer: &mut Vec<El>) -> (Option<El>, Option<El>) {
     let (theme, texts) = (&look.theme, look.texts);
     if app.project().is_none() {
         return (None, None);
@@ -162,23 +177,24 @@ fn tree(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>)
     }
     if app.lacks_git() {
         let said = text(texts.without_git).font(font::SMALL).color(theme.muted);
-        return (Some(said.key("without-git").truncate().shrink()), None);
+        return (Some(said.key("without-git").truncate().shrink().help(texts.without_git)), None);
     }
     let Some(found) = app.repository() else { return (None, None) };
     let branch = base(app, look, layer).or_else(|| {
         let name = text(found.branch.clone()?).key("name").font(font::SMALL_MEDIUM).color(theme.muted);
+        let help = found.branch.clone()?;
         let branch = row().key("branch").h(size::AROUND).px(8.0).gap(6.0).center_y().min_w(0.0).shrink();
-        Some(branch.child(sign(look)).child(name.truncate().shrink()))
+        let branch = branch.child(sign(look));
+        Some(if tight { branch.help(help) } else { branch.child(name.truncate().shrink()) })
     });
     let said = text(texts.own_worktree).font(font::SMALL_MEDIUM).color(if app.apart {
         theme.text
     } else {
         theme.muted
     });
-    let apart = Checkbox::new(app.apart)
-        .label(texts.own_worktree)
-        .label_with(|_, _| said)
-        .gap(7.0)
+    let apart = Checkbox::new(app.apart).label(texts.own_worktree);
+    let apart = if tight { apart.hide_label() } else { apart.label_with(|_, _| said).gap(7.0) };
+    let apart = apart
         .on_toggle(|app: &mut App| app.apart = !app.apart)
         .build(&theme.kit)
         .min_h(size::TARGET)
@@ -187,9 +203,13 @@ fn tree(app: &App, look: &Look, layer: &mut Vec<El>) -> (Option<El>, Option<El>)
         .key("apart")
         .h(size::AROUND)
         .px(8.0)
+        .min_w(0.0)
+        .shrink()
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_fill(theme.raised)
+        .children(tight.then(|| icon(&icons::GIT_FORK, 14.0).color(theme.muted).mr(6.0).a11y_hidden()))
+        .help(texts.own_worktree)
         .child(apart);
     (Some(apart), branch)
 }

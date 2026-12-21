@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-crucible-acp.workspace = true
 crucible-agent.workspace = true
 crucible-browser.workspace = true
 crucible-claude.workspace = true
@@ -18,6 +17,7 @@ crucible-client.workspace = true
 crucible-core.workspace = true
 crucible-disk.workspace = true
 crucible-git.workspace = true
+crucible-opencode.workspace = true
 crucible-proto.workspace = true
 crucible-pty.workspace = true
 crucible-running.workspace = true

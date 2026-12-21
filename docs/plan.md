@@ -320,7 +320,7 @@ Ein Tag, ein Testprogramm: der Nutzungs-Scan aus [7.5](#75-nutzung) auf den echt
 |---|---|---|
 | **Claude Code** | `claude -p` mit `stream-json` in beide Richtungen | ein Prozess pro Thread, `--resume` und Freigaben im Kontrollprotokoll mit S6 prüfen |
 | **Codex** | `codex app-server`, JSON-RPC über stdio | Prozess je Umgebung, Konto und kompatiblem Rechtekontext. Nur nach nachgewiesener Isolation zwischen Threads teilen |
-| **OpenCode** | `opencode acp`, JSON-RPC über stdio | zunächst ein Prozess pro unabhängiger Sitzung |
+| **OpenCode** | ab Version 2 `opencode serve`, HTTP und Ereignisse als SSE. Version 1 `opencode acp`, JSON-RPC über stdio | ein Prozess pro Sitzung |
 | **Spätere** | ACP | neuer Agent meist ohne neuen Adapter |
 
 **OpenCode.** [ACP](https://opencode.ai/docs/cli/acp/) startet selbst einen privaten Server. Übergebene MCP-Server gelten innerhalb eines Prozesses für weitere Sitzungen desselben Verzeichnisses. Deshalb prüft S3 zwei Threads im gleichen Ordner mit verschiedenen Rechten, auch nach Wiederaufnahme. Native Kinder dürfen nur gemeinsam erlaubte Werkzeuge erreichen. Andernfalls die betroffene Funktion abschalten.

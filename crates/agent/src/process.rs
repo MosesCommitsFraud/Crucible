@@ -60,12 +60,12 @@ impl Program {
     }
 }
 
-/// What a line leads to.
+/// What something the provider said leads to.
 #[derive(Debug, Default, PartialEq)]
-pub struct Step {
+pub struct Step<Reply = String> {
     pub events: Vec<ProviderEvent>,
-    /// Lines for the provider.
-    pub replies: Vec<String>,
+    /// For the provider: lines, where it talks in lines.
+    pub replies: Vec<Reply>,
     /// The models this login offers, if the line says so.
     pub models: Option<Vec<Model>>,
     /// Why the session cannot go on.
@@ -139,7 +139,8 @@ pub fn ask(program: &Path, arguments: &[&str], environment: &Environment) -> Opt
 /// The variable that says which thread a program belongs to.
 pub const MARK: &str = "CRUCIBLE_THREAD";
 
-enum Call {
+/// What a [`Handle`] passes on to the task that looks after the session.
+pub enum Call {
     Send(Prompt),
     Steer(Prompt),
     Answer(String, Answer),
@@ -148,13 +149,21 @@ enum Call {
     Kill,
 }
 
-struct Handle {
+/// The daemon's end of a session that a task looks after.
+pub struct Handle {
     name: &'static str,
     calls: mpsc::UnboundedSender<Call>,
     busy: Arc<AtomicBool>,
 }
 
 impl Handle {
+    /// Also where its calls arrive, and where the task says whether something goes on in the background.
+    pub fn new(name: &'static str) -> (Self, mpsc::UnboundedReceiver<Call>, Arc<AtomicBool>) {
+        let (calls, inbox) = mpsc::unbounded_channel();
+        let busy = Arc::new(AtomicBool::new(false));
+        (Self { name, calls, busy: busy.clone() }, inbox, busy)
+    }
+
     fn call(&self, call: Call) -> Result<()> {
         self.calls.send(call).map_err(|_| anyhow!("{} has ended", self.name))
     }
@@ -192,26 +201,39 @@ impl Session for Handle {
 
 /// Starts `command` and speaks `dialect` with it until it ends. `name` is the provider's, for messages.
 pub fn start(
-    mut command: Command,
+    command: Command,
     name: &'static str,
     dialect: impl Dialect,
     events: Events,
     account: SharedAccount,
 ) -> Result<Box<dyn Session>> {
+    let child = spawn(command, name)?;
+    let (handle, inbox, busy) = Handle::new(name);
+    tokio::spawn(run(child, name, dialect, inbox, events, account, busy));
+    Ok(Box::new(handle))
+}
+
+/// Starts a program so that [`end`] reaches everything it starts.
+pub fn spawn(mut command: Command, name: &str) -> Result<Child> {
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     // Its own group, so that ending it reaches the commands it started.
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let child = command.spawn().with_context(|| match command.as_std().get_current_dir() {
+    command.spawn().with_context(|| match command.as_std().get_current_dir() {
         Some(folder) if !folder.is_dir() => format!("the folder {} does not exist", folder.display()),
         _ => format!("{name} does not start"),
-    })?;
-    let (calls, inbox) = mpsc::unbounded_channel();
-    let busy = Arc::new(AtomicBool::new(false));
-    tokio::spawn(run(child, name, dialect, inbox, events, account, busy.clone()));
-    Ok(Box::new(Handle { name, calls, busy }))
+    })
+}
+
+/// Why a program that nobody ended is gone. `said` is the end of its error output.
+pub fn ended(name: &str, said: &str, status: std::io::Result<std::process::ExitStatus>) -> String {
+    match (said.trim(), status) {
+        ("", Ok(status)) => format!("{name} ended unexpectedly ({status})"),
+        ("", Err(error)) => format!("{name} ended unexpectedly ({error})"),
+        (said, _) => said.to_owned(),
+    }
 }
 
 async fn run(
@@ -293,11 +315,7 @@ async fn run(
         // What it left running belongs to a session that is gone.
         end(&mut child, pid);
         let said = errors.await.unwrap_or_default();
-        Some(match (said.trim(), status) {
-            ("", Ok(status)) => format!("{name} ended unexpectedly ({status})"),
-            ("", Err(error)) => format!("{name} ended unexpectedly ({error})"),
-            (said, _) => said.to_owned(),
-        })
+        Some(ended(name, &said, status))
     };
     let _ = events.send(ProviderEvent::Exited { error }).await;
 }
@@ -377,7 +395,7 @@ async fn pass_on(mut output: impl AsyncRead + Unpin, said: mpsc::Sender<String>)
 }
 
 /// Ends the process and everything it started.
-fn end(child: &mut Child, pid: Option<u32>) {
+pub fn end(child: &mut Child, pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
         // The group keeps its number while any of its processes lives, so this cannot hit another one.
@@ -400,7 +418,8 @@ fn end(child: &mut Child, pid: Option<u32>) {
     let _ = child.start_kill();
 }
 
-async fn read_lines(output: impl AsyncRead + Unpin, lines: mpsc::Sender<String>, name: &str) {
+/// Passes on what it prints, line by line.
+pub async fn read_lines(output: impl AsyncRead + Unpin, lines: mpsc::Sender<String>, name: &str) {
     let mut output = BufReader::new(output);
     let mut line = Vec::new();
     let mut skipping = false;
@@ -434,7 +453,7 @@ async fn read_lines(output: impl AsyncRead + Unpin, lines: mpsc::Sender<String>,
 }
 
 /// The end of the error output. Reads all of it, so that the process never waits for us.
-async fn tail(mut output: impl AsyncRead + Unpin) -> String {
+pub async fn tail(mut output: impl AsyncRead + Unpin) -> String {
     let mut kept = Vec::new();
     let mut bytes = [0; 1024];
     while let Ok(read @ 1..) = output.read(&mut bytes).await {

@@ -69,7 +69,7 @@ fn class(kind: &str) -> ToolClass {
 }
 
 /// One line that says what the call is about.
-fn title(input: &Value, workdir: &Path) -> String {
+pub fn title(input: &Value, workdir: &Path) -> String {
     let path = ["filePath", "path"].iter().find_map(|key| input[*key].as_str()).map(|it| inside(it, workdir));
     let line =
         ["command", "pattern", "query", "url", "description"].iter().find_map(|key| input[*key].as_str());

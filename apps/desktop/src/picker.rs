@@ -210,7 +210,10 @@ impl App {
     }
 
     fn choose_effort(&mut self, effort: Option<String>) {
-        self.configure(Setup { effort, ..self.setup() });
+        // Where every model has its own, the choice only means something together with the model.
+        let bound = current(self).filter(|it| effort.is_some() && !it.efforts.is_empty());
+        let model = self.setup().model.or(bound.map(|it| it.id.clone()));
+        self.configure(Setup { effort, model, ..self.setup() });
     }
 
     fn picker_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
@@ -267,10 +270,10 @@ fn line_keys(number: usize) -> String {
 
 /// The same way to work with another model, as far as its agent can do that.
 fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
-    let offers = &account.capabilities;
+    let efforts = account.models.iter().find(|it| it.id == model).map(|it| it.efforts_in(account));
     setup.model = Some(model.to_owned());
-    setup.effort = setup.effort.filter(|it| offers.efforts.contains(it));
-    if !offers.modes.contains(&setup.mode) {
+    setup.effort = setup.effort.filter(|it| efforts.is_some_and(|efforts| efforts.contains(it)));
+    if !account.capabilities.modes.contains(&setup.mode) {
         setup.mode = Default::default();
     }
     setup
@@ -326,8 +329,9 @@ fn is_starred(app: &App, account: &Account, model: &Model) -> bool {
 }
 
 /// `None` leaves it to the agent.
-fn efforts_of(app: &App) -> Vec<Option<String>> {
-    let efforts = app.account().map(|it| it.capabilities.efforts.as_slice()).unwrap_or_default();
+pub fn efforts_of(app: &App) -> Vec<Option<String>> {
+    let efforts = current(app).zip(app.account()).map(|(model, account)| model.efforts_in(account));
+    let efforts = efforts.unwrap_or_default();
     if efforts.is_empty() {
         return Vec::new();
     }

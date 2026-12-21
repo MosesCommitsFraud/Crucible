@@ -2428,11 +2428,19 @@ pub struct Model {
     /// It cannot see images.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blind: bool,
+    /// How hard it can be told to think, where that differs from model to model. Empty means as the account says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
 }
 
 impl Model {
     pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), blind: false }
+        Self { id: id.into(), name: name.into(), blind: false, efforts: Vec::new() }
+    }
+
+    /// What it offers in this account.
+    pub fn efforts_in<'a>(&'a self, account: &'a Account) -> &'a [String] {
+        if self.efforts.is_empty() { &account.capabilities.efforts } else { &self.efforts }
     }
 }
 

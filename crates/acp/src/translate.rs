@@ -11,7 +11,6 @@ use crucible_proto::{
 };
 use serde_json::{Value, json};
 
-use crate::rights::READ_ONLY;
 use crate::tools::{self, text};
 
 const INITIALIZE: u64 = 0;
@@ -30,11 +29,21 @@ struct Ask {
     options: Value,
 }
 
+/// What there is to know about an agent before it says anything.
+#[derive(Clone, Copy, Debug)]
+pub struct Agent {
+    /// For messages.
+    pub name: &'static str,
+    /// The mode in which it can only look, by its own name for it.
+    pub read_only: &'static str,
+}
+
 pub struct Translator {
+    agent: Agent,
     spec: SessionSpec,
     next: u64,
     native: Option<String>,
-    /// Settings OpenCode has not confirmed yet. Messages wait for them.
+    /// Settings the agent has not confirmed yet. Messages wait for them.
     settings: HashSet<u64>,
     ready: bool,
     early: Vec<Prompt>,
@@ -62,8 +71,9 @@ fn line(message: &Value) -> String {
 }
 
 impl Translator {
-    pub fn new(spec: SessionSpec) -> Self {
+    pub fn new(agent: Agent, spec: SessionSpec) -> Self {
         Self {
+            agent,
             spec,
             next: SESSION,
             native: None,
@@ -114,7 +124,7 @@ impl Translator {
                     // Repeats the conversation first, which nobody needs.
                     "session/load"
                 } else {
-                    return Err("This version of OpenCode cannot continue a session".into());
+                    return Err(format!("This version of {} cannot continue a session", self.agent.name));
                 }
             }
         };
@@ -122,7 +132,7 @@ impl Translator {
     }
 
     fn response(&mut self, id: u64, message: &Value, step: &mut Step) {
-        let error = message.get("error").map(failure);
+        let error = message.get("error").map(|it| failure(it, self.agent.name));
         let result = &message["result"];
         match id {
             INITIALIZE => {
@@ -168,7 +178,7 @@ impl Translator {
     }
 
     fn configure(&mut self, session: &Value, step: &mut Step) {
-        let agent = (self.spec.mode == Mode::ReadOnly).then(|| READ_ONLY.to_owned());
+        let agent = (self.spec.mode == Mode::ReadOnly).then(|| self.agent.read_only.to_owned());
         let wanted = [
             ("model", self.spec.model.clone()),
             ("mode", agent),
@@ -188,7 +198,8 @@ impl Translator {
                 }
                 // Going on would give it more rights than the user chose.
                 None if category == "mode" => {
-                    step.fatal = Some("This version of OpenCode cannot be kept from changing things".into());
+                    let name = self.agent.name;
+                    step.fatal = Some(format!("This version of {name} cannot be kept from changing things"));
                 }
                 None => {}
             }
@@ -307,7 +318,7 @@ impl Translator {
             "plan" => {
                 self.close(step);
                 let id = *self.plan.get_or_insert_with(ItemId::new);
-                step.events.push(ProviderEvent::Item { id, kind: plan(update) });
+                step.events.push(ProviderEvent::Item { id, kind: checklist(&update["entries"]) });
             }
             _ => {}
         }
@@ -425,7 +436,7 @@ impl Dialect for Translator {
         let mut step = Step::default();
         let Ok(message @ Value::Object(_)) = serde_json::from_str::<Value>(message) else { return step };
         let params = &message["params"];
-        // Agents that OpenCode starts have sessions of their own.
+        // Agents that this one starts have sessions of their own.
         let ours = || params["sessionId"].as_str() == self.native.as_deref();
         match (message["method"].as_str(), message.get("id")) {
             (Some("session/request_permission"), Some(id)) => self.ask(id, params, &mut step),
@@ -490,8 +501,8 @@ fn models(session: &Value) -> Option<Vec<Model>> {
 }
 
 /// The steps the agent plans to take, as one entry that changes.
-fn plan(update: &Value) -> ItemKind {
-    let entries = || update["entries"].as_array().into_iter().flatten();
+pub fn checklist(entries: &Value) -> ItemKind {
+    let entries = || entries.as_array().into_iter().flatten();
     let lines = entries().map(|entry| {
         let mark = match text(&entry["status"]) {
             "completed" => "x",
@@ -515,10 +526,10 @@ fn plan(update: &Value) -> ItemKind {
 }
 
 /// The details often say more than the message, which may just be "Internal error".
-fn failure(error: &Value) -> String {
+fn failure(error: &Value, name: &str) -> String {
     let details = [&error["data"]["message"], &error["data"]["details"], &error["data"], &error["message"]];
     let said = details.map(text).into_iter().find(|it| !it.is_empty());
-    said.unwrap_or("OpenCode stopped for an unknown reason").to_owned()
+    said.map_or_else(|| format!("{name} stopped for an unknown reason"), str::to_owned)
 }
 
 #[cfg(test)]

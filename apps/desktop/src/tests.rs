@@ -2465,6 +2465,34 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
 }
 
 #[test]
+fn a_model_can_have_efforts_of_its_own() {
+    let mut window = Window::new(|app| {
+        *app = scene("new");
+        let agent = &mut app.accounts[2];
+        agent.models[0].efforts = vec!["low".into(), "high".into()];
+        agent.models.push(Model::new("plain", "Plain"));
+    });
+    let choose = |window: &mut Window, name: &str| {
+        window.click("/picker-trigger");
+        window.settle();
+        window.press(Key::Text(name.into()));
+        window.press(Key::Enter);
+        window.settle();
+    };
+    choose(&mut window, "pickle");
+    window.click("/picker-trigger");
+    window.settle();
+    window.press(Key::Right);
+    window.press(Key::Down);
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("high"));
+    choose(&mut window, "plain");
+    assert_eq!(window.rt.state.setup().effort, None, "this one has none");
+}
+
+#[test]
 fn models_are_found_by_agent_star_and_number() {
     let mut window = Window::new(|app| {
         *app = scene("picker");
@@ -2625,7 +2653,7 @@ fn several_models_get_the_same_task() {
         git(folder.path(), &["commit", "--quiet", "--allow-empty", "--message", "first"]);
         let mut window = Window::in_project(profile, folder.path());
         window.until(|app| app.repository().is_some());
-        let models = ["one", "two", "three"].map(|it| Model { id: it.into(), name: it.into(), blind: false });
+        let models = ["one", "two", "three"].map(|it| Model::new(it, it));
         window.rt.state.accounts[0].models = models.to_vec();
         window.click("/line/text/input");
         window.settle();

@@ -53,7 +53,8 @@ Jede Runde merkt sich ihre Stelle beim Anbieter. Die nächste Sitzung zweigt dor
 |---|---|
 | Claude Code | `--resume`, `--resume-session-at` mit der letzten Nachricht des Agenten und `--fork-session` |
 | Codex | `thread/fork` mit `lastTurnId` |
-| OpenCode über ACP | kennt nur das Abzweigen ganzer Sitzungen. Die Knöpfe fehlen dort. |
+| OpenCode ab Version 2 | `fork` mit der Nachricht, die auf die Stelle folgt |
+| OpenCode 1 über ACP | kennt nur das Abzweigen ganzer Sitzungen. Die Knöpfe fehlen dort. |
 
 Runden aus der Zeit davor haben keine solche Stelle. Hinter ihnen geht es nicht zurück.
 

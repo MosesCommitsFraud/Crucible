@@ -1,6 +1,7 @@
 //! OpenCode as a provider, over the [Agent Client Protocol](https://agentclientprotocol.com). Each session
 //! is one `opencode acp` process; it keeps its own logins and settings.
 
+mod local;
 mod rights;
 mod tools;
 mod translate;
@@ -53,7 +54,10 @@ impl Provider for OpenCode {
         let mut command = Command::new(program);
         // The folder comes as where it runs and with the session: OpenCode 2 knows no `--cwd` any more.
         command.arg("acp").current_dir(&spec.workdir);
-        command.envs(rights::environment(spec.mode)).env(MARK, &spec.thread);
+        let mut environment = rights::environment(spec.mode);
+        let (address, models) = local::models();
+        local::add(&mut environment, local::provider(&address, &models));
+        command.envs(environment).env(MARK, &spec.thread);
         start(command, "OpenCode", Translator::new(spec.clone()), events, self.account.clone())
     }
 }
@@ -66,13 +70,18 @@ fn inspect(program: &Path, account: &SharedAccount) {
         account.problem = Some("OpenCode does not start".into());
         return;
     };
-    let models: Vec<Model> = ask(program, &["models"], &None)
+    let mut models: Vec<Model> = ask(program, &["models"], &None)
         .unwrap_or_default()
         .lines()
         .map(str::trim)
         .filter(|it| it.contains('/') && !it.contains(' '))
         .map(|it| Model::new(it, it))
         .collect();
+    // Those of Ollama come with every session, as a provider of their own.
+    let (_, local) = local::models();
+    models.extend(
+        local.iter().map(|it| Model::new(format!("{}/{it}", local::PROVIDER), format!("{it} (Ollama)"))),
+    );
     let mut account = account.lock();
     account.missing = false;
     account.version = version.split_whitespace().last().map(str::to_owned);

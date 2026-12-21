@@ -2,6 +2,15 @@
 
 Stand der Zielwerte aus [Abschnitt 12 des Plans](plan.md#12-qualität).
 
+## 21.12.2026, Windows, Browser (S4)
+
+Gleicher Rechner, Release-Profil. Edge 159 ohne Fenster, eine Seite von 800 × 600 Punkten, die bei jedem Druck die Farbe wechselt. Bilder als JPEG mit Qualität 80. Gemessen vom Senden des Drucks bis zum entpackten Bild, das ihn zeigt, je 40 Drucke in drei Läufen; hier der schlechteste.
+
+| Pixeldichte | Bild | Druck bis Bild, 50 % | 95 % | Entpacken, 50 % |
+|---|---|---|---|---|
+| 1 | 800 × 600, 6 kB | 8,3 ms | 19,4 ms | 0,9 ms |
+| 2 | 1600 × 1200, 19 kB | 15,7 ms | 24,1 ms | 2,9 ms |
+
 ## 20.12.2026, Windows
 
 AMD Ryzen 7 9800X3D, 62 GB, Windows 11 (10.0.26200), Skalierung 125 %. Dev-Profil, eigene Crates mit `opt-level=3`, Abhängigkeiten mit 2. Jeweils der schlechtere von zwei Läufen.

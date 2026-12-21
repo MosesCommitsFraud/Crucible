@@ -286,6 +286,7 @@ texts! {
     tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
     tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
     tools_model_control: "Lokale Modelle steuern", "Control local models";
+    tools_browser_detail: "Seiten im Browser des Projekts öffnen, lesen, anklicken, ausfüllen und fotografieren. Du siehst es im Tab Browser, auch mit deinen Anmeldungen dort. Aus, bis du es einschaltest.", "Open, read, click, fill in and take pictures of pages in the project's browser. You see it in the Browser tab, also with your logins there. Off until you switch it on.";
     tools_model_control_detail: "Modelle von Ollama laden und entladen, llama-server starten und stoppen. Aus, bis du es einschaltest.", "Load and unload models of Ollama, start and stop llama-server. Off until you switch it on.";
     tools_forge: "Issues und Pull Requests", "Issues and pull requests";
     tools_forge_detail: "Issues und Pull Requests des Projekts auf GitHub lesen, mit Kommentaren und Checks.", "Read the issues and pull requests of the project on GitHub, with comments and checks.";
@@ -1064,6 +1065,9 @@ texts! {
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";
+    browser_take_control: "Steuerung übernehmen", "Take control";
+    browser_give_control: "Steuerung abgeben", "Give control back";
+    browser_held: "Du steuerst. Agenten warten, bis du sie abgibst.", "You are in control. Agents wait until you give it back.";
     vm_take_control: "Steuerung übernehmen", "Take control";
     vm_give_control: "Steuerung abgeben", "Give control back";
     vm_control_taken: "Zeiger und Tasten gehen jetzt an die VM.", "The pointer and keys go to the VM now.";

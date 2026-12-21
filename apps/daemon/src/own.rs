@@ -46,9 +46,10 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 7] = ["threads", "agents", "machine", "models", "model-control", "vms", "forge"];
+pub const GROUPS: [&str; 8] =
+    ["threads", "agents", "machine", "models", "model-control", "vms", "forge", "browser"];
 /// The groups that change something on the computer: off until the user switches them on.
-pub const OPT_IN: [&str; 1] = ["model-control"];
+pub const OPT_IN: [&str; 2] = ["model-control", "browser"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -58,6 +59,7 @@ pub fn group(tool: &str) -> &'static str {
         MODELS => "models",
         VMS => "vms",
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
+        tool if crate::browser::TOOLS.contains(&tool) => "browser",
         ISSUES | ISSUE | PULLS | PULL => "forge",
         _ => "agents",
     }
@@ -287,6 +289,9 @@ pub fn tools() -> Vec<OwnTool> {
             }),
         },
     ]
+    .into_iter()
+    .chain(crate::browser::agent_tools())
+    .collect()
 }
 
 /// What a tool that only reads says about the thread.

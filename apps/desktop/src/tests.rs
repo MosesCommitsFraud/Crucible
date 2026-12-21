@@ -6893,7 +6893,7 @@ fn the_gallery_shows_every_part_of_the_kit() {
 
 #[test]
 fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
-    let mut window = Window::sized((1000.0, 1900.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1000.0, 2100.0), |app| *app = scene("environments"));
     window.settle();
     let texts = texts();
     // Only one that answers can be shut down.
@@ -7160,6 +7160,13 @@ fn the_browser_shows_its_page_beside_the_chat_and_gives_it_that_size() {
     assert!(!button("back") && button("forward"));
     assert!(window.shows("http://localhost:5173/settings"));
     assert!(window.shows("Writer"));
+    // Agents may not use it, so there is nothing to take over.
+    assert!(!window.shows(texts().browser_take_control));
+    window.rt.update(|app, _| app.machine.groups_off = Some(Vec::new()));
+    window.settle();
+    window.click("/browser-bar/control");
+    window.settle();
+    assert!(window.rt.state.browser.controlled && window.shows(texts().browser_held));
 }
 
 /// Needs a Chromium: `cargo test -p crucible-desktop -- --ignored a_real_browser`.

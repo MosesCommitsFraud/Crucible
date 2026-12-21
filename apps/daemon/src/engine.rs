@@ -355,6 +355,7 @@ pub struct Engine {
     terminals: Terminals,
     profile: Profile,
     elsewhere: elsewhere::Shared,
+    browsers: crate::browser::Browsers,
 }
 
 impl Engine {
@@ -1085,6 +1086,11 @@ impl Engine {
     }
 
     /// One of Crucible's own tools, for the thread of the token and no other.
+    /// The browsers of the projects, which the window and the agents share.
+    pub fn browsers(&self) -> crate::browser::Browsers {
+        self.browsers.clone()
+    }
+
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let group = crate::own::group(&name);
@@ -1156,6 +1162,11 @@ impl Engine {
                 .map_err(|it| Failure::new(FailureKind::Conflict, it)),
             crate::own::ISSUES | crate::own::ISSUE | crate::own::PULLS | crate::own::PULL => {
                 self.forge_tool(thread, &name, &arguments).await
+            }
+            name if crate::browser::TOOLS.contains(&name) => {
+                // A thread without a project has the browser of none.
+                let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
+                self.browsers.tool(project, name, &arguments).await
             }
             crate::own::RENAME => {
                 let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
@@ -1410,6 +1421,7 @@ struct Open {
 }
 
 struct Worker {
+    browsers: crate::browser::Browsers,
     store: Store,
     state: State,
     providers: Providers,
@@ -1515,7 +1527,12 @@ pub fn start(
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
     let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
+    let browsers = crate::browser::Browsers::new(
+        profile.data().join("browser"),
+        profile.data().join("browser-pictures"),
+    );
     let mut worker = Worker {
+        browsers: browsers.clone(),
         store,
         state,
         providers,
@@ -1581,7 +1598,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers }, stopped))
 }
 
 impl Worker {
@@ -2741,7 +2758,14 @@ impl Worker {
 
     fn engine(&self) -> Engine {
         let (inbox, terminals) = (self.inbox.clone(), self.terminals.clone());
-        Engine { inbox, terminals, profile: self.profile.clone(), elsewhere: self.elsewhere.clone() }
+        let browsers = self.browsers.clone();
+        Engine {
+            inbox,
+            terminals,
+            profile: self.profile.clone(),
+            elsewhere: self.elsewhere.clone(),
+            browsers,
+        }
     }
 
     /// Ends sessions that only take up memory.

@@ -273,6 +273,13 @@ impl Browser {
         Ok(session)
     }
 
+    /// A PNG of what the page of `session` shows now.
+    pub async fn picture(&self, session: &str) -> Result<Vec<u8>> {
+        let taken = self.call(Some(session), "Page.captureScreenshot", json!({ "format": "png" })).await?;
+        let data = taken["data"].as_str().context("a picture without data")?;
+        Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
+    }
+
     /// Ends Chromium and waits for it.
     pub async fn close(mut self) {
         let _ = self.call(None, "Browser.close", json!({})).await;

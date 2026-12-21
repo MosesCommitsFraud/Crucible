@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crucible_client::{ScreenBytes, Screening};
-use crucible_kit::{Look, icon_button};
+use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{
     BrowserAct, BrowserInput, BrowserPage, BrowserSeen, BrowserTab, PointerButton, ProjectId,
 };
@@ -42,6 +42,8 @@ pub struct Browsing {
     pub failed: Option<String>,
     /// A new tab was asked for, and is shown once it is there.
     opening: bool,
+    /// The user controls the browser, and agents wait.
+    pub controlled: bool,
     pub address: TextEdit,
     /// The user writes into the address bar, which the page then does not overwrite.
     editing: bool,
@@ -66,6 +68,7 @@ impl Default for Browsing {
             shown: None,
             failed: None,
             opening: false,
+            controlled: false,
             address: TextEdit::new(""),
             editing: false,
             live: Arc::default(),
@@ -225,6 +228,11 @@ impl App {
         link.browse(home.as_deref(), *project, act);
     }
 
+    fn hold_browser(&mut self) {
+        self.browser.controlled = !self.browser.controlled;
+        self.act_on_browser(BrowserAct::Hold { held: self.browser.controlled });
+    }
+
     fn new_browser_tab(&mut self) {
         self.browser.opening = true;
         self.act_on_browser(BrowserAct::Open { url: "about:blank".into() });
@@ -382,6 +390,12 @@ pub fn browser(app: &App, look: &Look) -> El {
         .w_full();
     let new =
         icon_button(look, &icons::PLUS, texts.browser_new_tab).key("new-tab").on_press(App::new_browser_tab);
+    // Only where agents may use the browser is there something to take over from them.
+    let agents = app.machine.groups_off.as_ref().is_some_and(|off| !off.iter().any(|it| it == "browser"));
+    let control = (agents || browsing.controlled).then(|| {
+        let name = if browsing.controlled { texts.browser_give_control } else { texts.browser_take_control };
+        button(look, name, browsing.controlled, browsing.place.is_some(), App::hold_browser).key("control")
+    });
     let bar = row()
         .key("browser-bar")
         .w_full()
@@ -393,7 +407,11 @@ pub fn browser(app: &App, look: &Look) -> El {
         .child(forward)
         .child(reload)
         .child(address)
-        .child(new);
+        .child(new)
+        .children(control);
+    let held = browsing.controlled.then(|| {
+        text(texts.browser_held).key("held").font(font::SMALL).color(theme.accent).px(12.0).py(4.0).wrap()
+    });
     let tabs = (browsing.tabs.len() > 1).then(|| {
         let tabs = browsing.tabs.iter().enumerate().map(|(at, tab)| {
             let chosen = browsing.shown.as_ref() == Some(&tab.id);
@@ -508,7 +526,7 @@ pub fn browser(app: &App, look: &Look) -> El {
                 .child(picture)
         }
     };
-    col().key("browser").w_full().grow(1.0).min_h(0.0).child(bar).children(tabs).child(shown)
+    col().key("browser").w_full().grow(1.0).min_h(0.0).child(bar).children(held).children(tabs).child(shown)
 }
 
 #[cfg(test)]

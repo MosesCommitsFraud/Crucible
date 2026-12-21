@@ -64,12 +64,12 @@ mod tests {
     #[test]
     fn only_known_groups_are_switched() {
         let mut groups = Groups::default();
-        assert_eq!(groups.off(), ["model-control"]);
+        assert_eq!(groups.off(), ["browser", "model-control"]);
         groups.switch("models", false).unwrap();
         groups.switch("agents", false).unwrap();
-        assert_eq!(groups.off(), ["agents", "model-control", "models"]);
+        assert_eq!(groups.off(), ["agents", "browser", "model-control", "models"]);
         groups.switch("agents", true).unwrap();
-        assert_eq!(groups.off(), ["model-control", "models"]);
+        assert_eq!(groups.off(), ["browser", "model-control", "models"]);
         assert!(groups.switch("everything", false).is_err());
     }
 
@@ -80,6 +80,7 @@ mod tests {
         let mut groups = Groups::open(&profile);
         assert!(groups.off().contains(&"model-control".to_owned()));
         groups.switch("model-control", true).unwrap();
+        groups.switch("browser", true).unwrap();
         assert!(Groups::open(&profile).off().is_empty());
     }
 }

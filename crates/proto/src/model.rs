@@ -215,6 +215,10 @@ pub enum BrowserAct {
     Close {
         tab: String,
     },
+    /// The user takes over the browser: agents wait until it is given back.
+    Hold {
+        held: bool,
+    },
 }
 
 /// How a watched page is now.

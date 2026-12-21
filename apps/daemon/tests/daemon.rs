@@ -1648,7 +1648,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     let off = Call::SwitchToolGroup { group: "threads".into(), on: false };
     assert_eq!(
         soon(app.client.call(off)).await.unwrap(),
-        Reply::ToolGroups { off: vec!["model-control".into(), "threads".into()] }
+        Reply::ToolGroups { off: vec!["browser".into(), "model-control".into(), "threads".into()] }
     );
     let Reply::OwnTools { tools } =
         soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
@@ -1663,7 +1663,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     let on = Call::SwitchToolGroup { group: "threads".into(), on: true };
     assert_eq!(
         soon(app.client.call(on)).await.unwrap(),
-        Reply::ToolGroups { off: vec!["model-control".into()] }
+        Reply::ToolGroups { off: vec!["browser".into(), "model-control".into()] }
     );
     let Reply::Used { text, failed: false } =
         soon(app.client.call(using("machine_status", serde_json::Value::Null))).await.unwrap()

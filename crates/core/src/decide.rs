@@ -128,6 +128,11 @@ pub enum Effect {
     Close {
         thread: ThreadId,
     },
+    /// Removes what was kept of the files in `folder` for a thread that is gone.
+    Forget {
+        thread: ThreadId,
+        folder: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -431,6 +436,7 @@ impl State {
                     pinned: false,
                     watching: None,
                     snoozed_until: None,
+                    stays: false,
                     revived: None,
                     settled: None,
                     restored: false,
@@ -525,7 +531,13 @@ impl State {
                     watching.since = watching.since.max(since);
                 })
             }
-            Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),
+            Command::Snooze { thread, until } => self.change(thread, |it| {
+                // Nobody touched it meanwhile, and it is not done with only because of that.
+                if until.is_none() && it.snoozed_until.is_some() {
+                    it.revived = Some(context.now);
+                }
+                it.snoozed_until = until;
+            }),
             Command::SetState { thread, state } => {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
                     return Err(Failure::from(Reason::Running));
@@ -548,7 +560,24 @@ impl State {
             }
             Command::MarkRead { thread } => self.change(thread, |it| it.unread = false),
             Command::MarkUnread { thread } => self.change(thread, |it| it.unread = true),
+            Command::SettleAlone { thread, on } => self.change(thread, |it| it.stays = !on),
+            Command::DeleteThread { thread } => self.delete(thread),
         }
+    }
+
+    fn delete(&self, id: ThreadId) -> Decided {
+        let thread = self.thread(id)?;
+        if self.active_turn(id).is_some() {
+            return Err(Failure::from(Reason::Running));
+        }
+        let mut effects = vec![Effect::Close { thread: id }];
+        // Another one may still have to start with these files.
+        if !self.threads.values().any(|it| it.origin.is_some_and(|it| it.thread == id)) {
+            let project = thread.project.and_then(|it| self.projects.get(&it));
+            let folder = project.map_or(&thread.workdir, |it| &it.root).clone();
+            effects.push(Effect::Forget { thread: id, folder });
+        }
+        Ok(Decision { events: vec![Event::ThreadRemoved(id)], effects })
     }
 
     fn project(&self, id: ProjectId) -> Result<&Project, Failure> {
@@ -632,6 +661,7 @@ impl State {
             pinned: false,
             watching: None,
             snoozed_until: None,
+            stays: false,
             revived: None,
             settled: None,
             kept: Vec::new(),

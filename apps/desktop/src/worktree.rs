@@ -59,6 +59,12 @@ impl App {
         }
     }
 
+    fn keep_worktree(&mut self) {
+        if let Some(unsaved) = self.unsaved.take() {
+            self.done_with_tree(&unsaved.tree);
+        }
+    }
+
     pub fn removed_worktree(&mut self, tree: Tree, result: Result<Vec<String>, Failure>) {
         let path = self.path_of(&tree).unwrap_or_default();
         self.storage.deleting.remove(&path);
@@ -69,9 +75,13 @@ impl App {
                 if self.open.is_some_and(|it| tree == Tree::Of(it)) {
                     self.look_at_changes();
                 }
+                self.done_with_tree(&tree);
             }
             Ok(lost) => self.unsaved = Some(Unsaved { tree, lost }),
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => {
+                self.problem = Some(problem);
+                self.done_with_tree(&tree);
+            }
         }
     }
 }
@@ -91,7 +101,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         title: texts.worktree_unsaved,
         why: texts.worktree_lost,
         lines,
-        cancel: (texts.worktree_keep, |app: &mut App| app.unsaved = None),
+        cancel: (texts.worktree_keep, App::keep_worktree),
         act: Some((texts.worktree_discard, App::discard_worktree)),
         harmless: false,
     }

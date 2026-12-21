@@ -621,6 +621,9 @@ pub struct Thread {
     pub watching: Option<Watching>,
     #[serde(default)]
     pub snoozed_until: Option<Time>,
+    /// It never settles on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stays: bool,
     /// When the user last brought it back from the settled or archived ones.
     #[serde(default)]
     pub revived: Option<Time>,
@@ -1484,6 +1487,15 @@ pub enum Command {
     MarkUnread {
         thread: ThreadId,
     },
+    /// Whether it may settle on its own, as [`Terms::settle`] says.
+    SettleAlone {
+        thread: ThreadId,
+        on: bool,
+    },
+    /// With all that was said there, for good. Refused while it works.
+    DeleteThread {
+        thread: ThreadId,
+    },
 }
 
 /// A change that happened. Records are sent whole, so applying an event twice is harmless; only `Append`
@@ -1496,6 +1508,7 @@ pub enum Event {
     ProjectRemoved(ProjectId),
     Terms(Terms),
     Thread(Thread),
+    ThreadRemoved(ThreadId),
     Turn(Turn),
     Item(Item),
     /// More text for a text, a thought or a tool's output.

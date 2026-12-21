@@ -2,17 +2,18 @@
 //! the picture of the same content in the app it is modelled on, so words and times are the same there.
 
 use crucible_proto::*;
-use rune::{TextEdit, Tx};
+use rune::{Mods, PointerPress, TextEdit, Tx};
 
 use super::{MINUTE, NOW, Scene, overview};
 use crate::app::App;
 use crate::link::News;
+use crate::sidebar::Submenu;
 use crucible_client::Update;
 
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 13] = [
+pub const SCENES: [Scene; 20] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -36,6 +37,35 @@ pub const SCENES: [Scene; 13] = [
     ("harbor-settings", |app| {
         seed(app);
         app.page = Some(crate::settings::Page::Appearance);
+    }),
+    ("harbor-hover", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.list.pointed = titled(app, "Fix the flaky checkout test");
+    }),
+    ("harbor-menu", |app| thread_menu(app, None)),
+    ("harbor-snooze", |app| thread_menu(app, Some(Submenu::Snooze))),
+    ("harbor-snooze-custom", |app| {
+        thread_menu(app, None);
+        let thread = app.list.menu.take().map(|it| it.0);
+        app.choose_snooze(thread.into_iter().collect(), &mut Tx::default());
+    }),
+    ("harbor-marks", |app| {
+        thread_menu(app, None);
+        let threads = overview::listed(app).into_iter().skip(1).take(4).map(|it| it.id).collect::<Vec<_>>();
+        let mods = Mods { ctrl: true, cmd: true, ..Mods::default() };
+        for thread in threads {
+            app.press_thread(thread, mods);
+        }
+    }),
+    ("harbor-rename", |app| {
+        show(app, "Sync offline edits on reconnect");
+        if let Some(thread) = titled(app, "Fix the flaky checkout test") {
+            app.rename_in_sidebar(thread, &mut Tx::default());
+        }
+    }),
+    ("harbor-delete", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.ask_to_delete(titled(app, "Fix the flaky checkout test").into_iter().collect());
     }),
     ("harbor-draft", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -600,4 +630,16 @@ fn show(app: &mut App, title: &str) {
     app.open(id);
     app.hear(News::Conversation(id, conversation));
     *app.draft_mut() = TextEdit::new("");
+}
+
+fn titled(app: &App, title: &str) -> Option<ThreadId> {
+    app.state.threads.values().find(|it| it.title == title).map(|it| it.id)
+}
+
+/// The menu of a thread that is not open, where a press on its row opens it.
+fn thread_menu(app: &mut App, submenu: Option<Submenu>) {
+    show(app, "Sync offline edits on reconnect");
+    app.list.menu =
+        titled(app, "Fix the flaky checkout test").map(|it| (it, PointerPress { x: 119.0, y: 352.0 }));
+    app.list.submenu = submenu;
 }

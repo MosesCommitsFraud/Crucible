@@ -268,6 +268,27 @@ fn what_was_used_is_known_for_each_turn() {
 }
 
 #[test]
+fn nothing_of_a_deleted_thread_stays_but_what_it_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    let thread = world.thread;
+    world.send("a secret");
+    let usage = Some(Usage { input: 3, ..Usage::default() });
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage });
+    world.step(Input::Command(create(ThreadId::new())));
+    world.step(Input::Command(Command::DeleteThread { thread }));
+    assert_eq!(world.state.threads.len(), 1);
+    assert_eq!(Store::open(&path).unwrap().load().unwrap(), world.state);
+    let left = world.store.conversation(thread).unwrap();
+    assert_eq!((left.turns.len(), left.items.len()), (0, 0));
+    assert_eq!(spent(&path, 0).unwrap().len(), 1, "it was paid for");
+    let events = "SELECT count(*) FROM events WHERE data LIKE '%secret%'";
+    let events: u64 = world.store.db.query_row(events, [], |row| row.get(0)).unwrap();
+    assert_eq!(events, 0);
+}
+
+#[test]
 fn what_was_taken_back_is_gone_but_stays_counted() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");

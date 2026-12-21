@@ -296,6 +296,7 @@ mod tests {
             pinned: false,
             watching: None,
             snoozed_until: None,
+            stays: false,
             revived: None,
             settled: Some(1),
             restored: false,

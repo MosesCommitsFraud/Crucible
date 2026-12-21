@@ -451,7 +451,9 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Snooze { thread, .. }
         | C::SetState { thread, .. }
         | C::MarkRead { thread }
-        | C::MarkUnread { thread } => Thing::Thread(*thread),
+        | C::MarkUnread { thread }
+        | C::SettleAlone { thread, .. }
+        | C::DeleteThread { thread } => Thing::Thread(*thread),
     })
 }
 

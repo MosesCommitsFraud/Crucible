@@ -1,11 +1,13 @@
-//! A question before something happens to files, with a list of those it is about.
+//! A question before something happens, with a list of what it is about.
 
-use crucible_kit::{Look, button};
-use crucible_theme::{font, size};
-use rune::{El, ScrollSpec, col, row, spacer, text};
-use rune_kit::Dialog;
+use crucible_kit::{Button, Kind, Look};
+use crucible_theme::size;
+use rune::{El, ScrollSpec, col};
 
 use crate::app::App;
+use crate::sheet::Sheet;
+
+const WIDTH: f32 = 512.0;
 
 /// What a button says and does.
 type Choice<'a> = (&'a str, fn(&mut App));
@@ -24,9 +26,8 @@ pub struct Confirm<'a> {
 
 impl Confirm<'_> {
     pub fn show(self, look: &Look, layer: &mut Vec<El>) {
-        let theme = &look.theme;
         let list = (!self.lines.is_empty()).then(|| {
-            col()
+            let list = col()
                 .key("list")
                 .w_full()
                 .max_h(240.0)
@@ -34,30 +35,17 @@ impl Confirm<'_> {
                 .py(8.0)
                 .gap(4.0)
                 .radius(size::CONTROL_RADIUS)
-                .border(1.0, theme.line)
+                .border(1.0, look.theme.t.border)
                 .scroll(ScrollSpec::default())
-                .children(self.lines)
+                .children(self.lines);
+            col().child(list)
         });
-        let (go_on, (label, back)) = (self.act.is_some() && self.harmless, self.cancel);
-        let cancel = button(look, label, !go_on, true, back).key("cancel");
-        let act = self.act.map(|(label, act)| button(look, label, go_on, true, act).key("act"));
-        // What most people want is at the end.
-        let (first, last) = if go_on { (Some(cancel), act) } else { (act, Some(cancel)) };
-        let buttons = row().key("buttons").w_full().gap(8.0).child(spacer()).children(first).children(last);
-        let body = col()
-            .w_full()
-            .gap(16.0)
-            .child(text(self.why.to_owned()).key("why").font(font::UI).color(theme.muted).wrap())
-            .children(list)
-            .child(buttons);
-        Dialog::alert(self.key, self.title)
-            .layer_margin(size::DIALOG_MARGIN)
-            .open(true)
-            .width(480.0)
-            .fit()
-            .body_padded(true)
-            .on_close(back)
-            .child(body)
-            .build(&theme.kit, layer);
+        let (label, back) = self.cancel;
+        let cancel = Button::new(label).kind(Kind::Outline).build(look, back).key("cancel");
+        let kind = if self.harmless { Kind::Main } else { Kind::Destructive };
+        let act = self.act.map(|(label, act)| Button::new(label).kind(kind).build(look, act).key("act"));
+        let buttons = std::iter::once(cancel).chain(act).collect();
+        Sheet { key: self.key, title: self.title, why: self.why, width: WIDTH, body: list, buttons, back }
+            .ask(look, layer);
     }
 }

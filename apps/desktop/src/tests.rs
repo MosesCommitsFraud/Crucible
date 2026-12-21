@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod rows;
 mod speed;
 mod themes;
 
@@ -180,6 +181,13 @@ impl Window {
         self.rt.secondary_down(x + width / 2.0, y + height / 2.0);
         self.rt.secondary_up(x + width / 2.0, y + height / 2.0);
         self.settle();
+    }
+
+    /// Where a project is set up.
+    fn show_project(&mut self, project: ProjectId) {
+        self.rt.update(|app, _| app.show_page(Page::Projects));
+        self.settle();
+        assert!(self.rt.elements().iter().any(|it| it.path.ends_with(&format!("/{project}"))));
     }
 
     /// An entry of a list that opened.
@@ -1893,9 +1901,13 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
 
 #[test]
 fn a_project_settles_all_it_is_done_with_at_once() {
-    let mut window = Window::new(|app| *app = scene("project-menu"));
+    let mut window = Window::new(|app| {
+        *app = scene("project-menu");
+        let project = app.list.project_menu.take().unwrap().0;
+        app.new_thread(Some(project));
+    });
     window.settle();
-    let project = window.rt.state.list.project_menu.unwrap().0;
+    let project = window.rt.state.project().unwrap();
     let active = |app: &App| overview::all_of(app, Some(project), Shelf::Active).len();
     let (read, before) = (window.rt.state.read_of(project), active(&window.rt.state));
     // Only what is read and at rest goes. What is pinned, new or failed stays.
@@ -1904,23 +1916,32 @@ fn a_project_settles_all_it_is_done_with_at_once() {
         let thread = &window.rt.state.state.threads[id];
         assert!(!thread.pinned && !thread.unread);
     }
-    assert!(window.shows(&format!("{} ({})", texts().settle_read, read.len())));
-    window.click("/settle-read");
+    let offered = |window: &mut Window| {
+        window.command('k');
+        window.settle();
+        window.press(Key::Text(texts().settle_read.into()));
+        window.settle();
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| it.role == "option" && it.label.as_deref() == Some(texts().settle_read))
+    };
+    assert!(offered(&mut window));
+    window.press(Key::Enter);
     window.settle();
     let app = &window.rt.state;
-    assert!(app.list.project_menu.is_none());
     assert!(matches!(&app.list.notice, Some(Notice::Settled(threads, _)) if *threads == read));
 
-    // With nothing of the kind left, the menu does not offer it.
+    // With nothing of the kind left, it is not offered.
     window.rt.update(|app, _| {
         for id in &read {
             app.state.threads.get_mut(id).unwrap().state = ThreadState::Settled;
         }
-        app.list.project_menu = Some((project, rune::PointerPress { x: 180.0, y: 112.0 }));
     });
     window.settle();
     assert_eq!(active(&window.rt.state), before - read.len());
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/settle-read")));
+    assert!(!offered(&mut window));
 }
 
 #[test]
@@ -2051,7 +2072,7 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.click("/rename");
         window.rt.settle_all();
         window.frame();
-        window.rt.key(KeyEvent::from(Key::Text(" again".into())));
+        window.rt.key(KeyEvent::from(Key::Text("say Hello again".into())));
         window.frame();
         window.rt.key(KeyEvent::from(Key::Enter));
         window.until(|app| app.state.threads[&id].title == "say Hello again");
@@ -2124,7 +2145,7 @@ fn settling_moves_on_and_can_be_undone() {
             .until(|app| state(app, one) == ThreadState::Settled && state(app, two) == ThreadState::Settled);
         assert_eq!(window.rt.state.open, Some(three));
         window.settle();
-        assert!(window.shows(&(texts().settled_threads)(2)));
+        assert!(window.shows(&format!("{} 2,", texts().settled)));
         window.rt.state.undo();
         window.until(|app| listed(app).len() == 3);
         assert_eq!(window.rt.state.open, Some(one));
@@ -4720,10 +4741,11 @@ fn trust_can_be_taken_back_and_given_again() {
             app.open.is_some_and(|it| app.state.turns.get(&it).is_some_and(|it| it.ended.is_some()))
         });
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.click_secondary(&format!("/{project}/heading"));
-        window.settle();
+        window.show_project(project);
         window.click("/distrust");
         window.until(|app| app.untrusted().is_some() && !app.can_send());
+        window.rt.update(|app, _| app.close_settings());
+        window.settle();
         window.click("/trust-yes");
         window.until(|app| app.untrusted().is_none());
     });
@@ -4737,8 +4759,7 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.send("say done");
         window.until(|app| app.thread().is_some());
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.click_secondary(&format!("/{project}/heading"));
-        window.settle();
+        window.show_project(project);
         window.click("/edit-actions");
         window.settle();
         window.click("/name-0");
@@ -5051,8 +5072,7 @@ fn new_worktrees_are_set_up_only_as_agreed() {
 
         // What the user writes here needs no question, and when it fails there is a way on.
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        window.click_secondary(&format!("/{project}/heading"));
-        window.settle();
+        window.show_project(project);
         window.click("/edit-setup");
         window.settle();
         window.rt.state.preparing.as_mut().unwrap().set("exit 3");
@@ -5362,14 +5382,13 @@ fn a_project_without_threads_leaves_the_list() {
         window.until(|app| app.thread().is_some() && app.state.active_turn(app.open.unwrap()).is_none());
         let remove = |window: &mut Window| {
             let project = *window.rt.state.state.projects.keys().next().unwrap();
-            window.click_secondary(&format!("/{project}/heading"));
-            window.settle();
+            window.show_project(project);
             window.click("/remove");
+            window.settle();
         };
         // Its threads would have nowhere to be.
         remove(&mut window);
-        window.until(|app| app.problem.is_some());
-        assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::ThreadsLeft));
+        assert_eq!((window.rt.state.state.projects.len(), &window.rt.state.problem), (1, &None));
 
         let thread = window.rt.state.open.unwrap();
         window.rt.state.archive(thread);
@@ -5403,8 +5422,8 @@ fn several_threads_are_put_away_and_come_back_together() {
         assert_eq!(window.rt.state.marked(), [listed[2]]);
         window.click_holding(&format!("/{}", listed[1]), Mods::SHIFT);
         assert_eq!(window.rt.state.marked(), listed[1..]);
-        window.settle();
-        window.click("/marks/to-archived");
+        window.click_secondary(&format!("/{}", listed[2]));
+        window.click("/rows/archive");
         window.until(|app| states(app)[1..] == [ThreadState::Archived; 2]);
         assert!(window.rt.state.marked().is_empty() && states(&window.rt.state)[0] == ThreadState::Active);
         window.settle();
@@ -5585,6 +5604,8 @@ fn a_thread_is_marked_as_unread_and_copied() {
         let thread = format!("/{id}");
         window.settle();
         window.click_secondary(&thread);
+        window.click("/rows/copy");
+        window.settle();
         window.click("/copy-thread");
         let copied = clipboard.text().unwrap();
         assert!(copied.starts_with(&format!("**{}**\n\nsay Hello\n\n**", texts().you_said)), "{copied:?}");
@@ -6273,14 +6294,17 @@ fn what_an_account_said_last_about_its_limits_counts() {
 }
 
 #[test]
-fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
-    let mut window = Window::new(|app| *app = scene("thread-menu"));
+fn the_palette_watches_a_pull_request_for_the_agent() {
+    let mut window = Window::new(|app| *app = scene("pull-request"));
     window.settle();
-    let thread = window.rt.state.list.menu.expect("the menu is open").0;
+    let thread = window.rt.state.open.unwrap();
     assert!(!window.rt.state.watches(thread));
-    window.click_text(texts().watch_pull);
+    window.command('k');
     window.settle();
-    assert!(window.rt.state.list.menu.is_none());
+    window.press(Key::Text(texts().watch_pull.into()));
+    window.settle();
+    window.press(Key::Enter);
+    window.settle();
     // The daemon watches it and says so in the thread, for every window.
     window.rt.update(|app, _| {
         let watching = Some(crucible_proto::Watching::default());
@@ -6311,8 +6335,8 @@ fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
     // The one that puts a setting back has as much room around it. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
-    // from the kit at a fixed height.
-    let spared = ["plus", "discard-section", "hue", "reset"];
+    // from the kit at a fixed height. The parts of a time stand in one field.
+    let spared = ["plus", "discard-section", "hue", "reset", "snooze-time-hour", "snooze-time-minute"];
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

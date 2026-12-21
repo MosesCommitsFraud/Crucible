@@ -2539,6 +2539,7 @@ impl Worker {
                 (thread, self.existing(thread, |session| session.stop_background(&id)))
             }
             Effect::Close { thread } => return self.close(thread),
+            Effect::Forget { thread, folder } => return self.forget(thread, folder.into()),
         };
         self.check(thread, result);
     }
@@ -2616,6 +2617,27 @@ impl Worker {
             open.session.kill();
             self.report(thread, ProviderEvent::Background(Vec::new()));
         }
+    }
+
+    /// The thread is gone, and nobody goes back to its files any more.
+    fn forget(&mut self, thread: ThreadId, folder: PathBuf) {
+        let keeping = self.keeping.remove(&thread).unwrap_or_default();
+        let placing = self.placing.clone();
+        tokio::spawn(async move {
+            if !folder.exists() || !crucible_git::in_repository(&folder) {
+                return;
+            }
+            // What was kept last may still be on its way there.
+            let (_last, _held) = (keeping.lock().await, placing.lock().await);
+            let of = format!("{PREFIX}{thread}/");
+            let forgotten = async {
+                let found = crucible_git::checkpoints(&folder, &of).await?;
+                crucible_git::forget(&folder, &found).await
+            };
+            if let Err(error) = forgotten.await {
+                log::warn!("the checkpoints of a deleted thread stay: {error:#}");
+            }
+        });
     }
 
     /// Ends the session and its turn if something could not be handed over.

@@ -14,8 +14,8 @@ use crate::context;
 use crate::emblem::emblem;
 use crate::others;
 use crate::{
-    actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
-    settings, sidebar, start, storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, deleting, info, making, moving, palette, preparing, project,
+    restore, settings, sidebar, snooze, start, storage, tabs, themes, worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -136,6 +136,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::screen::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
+    deleting::dialog(app, &look, &mut layer);
+    snooze::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialog(app, &look, &mut layer);

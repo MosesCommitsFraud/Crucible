@@ -5,7 +5,7 @@ use std::time::Duration;
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Terminal, TerminalPlace, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, TextEdit, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextInput;
 
 use super::{RING, menu, state};
@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::emblem::{self, emblem};
 use crate::others::Thing;
 use crate::overview::{self, Below, Shelf, Status};
-use crate::pull;
+use crate::{pull, snooze};
 
 /// Where the title starts, below the name of its project.
 const NESTED: f32 = 36.0;
@@ -40,7 +40,7 @@ fn recedes(app: &App, thread: &Thread) -> bool {
     match overview::status(app, thread) {
         Status::Working(_) => true,
         Status::Question | Status::Plan | Status::Failed => false,
-        Status::Permission | Status::Idle(_) => !thread.unread,
+        Status::Permission | Status::Idle(_) => !thread.unread && !overview::woke(app, thread),
     }
 }
 
@@ -50,10 +50,12 @@ fn surface(app: &App, thread: &Thread, face: El, look: &Look) -> El {
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
     let said = state::describe(overview::status(app, thread), thread.unread, app.now, look);
+    let face = face.key(id.to_string()).w_full().radius(size::SMALL_ROW_RADIUS);
+    // A press belongs to the field now.
+    if app.list.renaming.as_ref().is_some_and(|it| it.0 == id) {
+        return if open { face.fill(t.row_active) } else { face };
+    }
     let face = face
-        .key(id.to_string())
-        .w_full()
-        .radius(size::SMALL_ROW_RADIUS)
         .cursor(Cursor::Pointer)
         .a11y_selected(open || marked)
         .focusable(true)
@@ -86,6 +88,9 @@ fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
 }
 
 fn title(app: &App, thread: &Thread, look: &Look) -> El {
+    if let Some(field) = rename(app, thread, look) {
+        return field;
+    }
     let ink = look.theme.t.sidebar_foreground;
     let title = text(titled(thread, look).to_owned()).key("title").truncate().grow(1.0).shrink();
     if recedes(app, thread) {
@@ -109,7 +114,8 @@ fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
         let number = text((at + 1).to_string()).key("number").font(font::SMALL_MEDIUM);
         return place.child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
     }
-    let Some((glyph, side, label, act)) = action(app, thread, look) else {
+    let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
+    let Some((glyph, side, label, act)) = action(app, thread, look).filter(|_| !renamed) else {
         return place.child(shown);
     };
     // The menu of the row holds what it does, so Tab passes it by.
@@ -140,18 +146,14 @@ fn action(app: &App, thread: &Thread, look: &Look) -> Option<Act> {
     match overview::shelf(app, thread) {
         Shelf::Active if app.state.active_turn(thread.id).is_some() => None,
         Shelf::Active => Some((&icons::CHECK, 12.0, texts.settle, |app, id| app.settle(id, true))),
-        Shelf::Snoozed => Some((&icons::ALARM_CLOCK_OFF, 12.0, texts.wake, |app, id| app.snooze(id, None))),
-        Shelf::Settled | Shelf::Archived => {
-            Some((&icons::UNDO_2, 14.0, texts.unsettle, |app, id| app.settle(id, false)))
-        }
+        Shelf::Snoozed => Some((&icons::ALARM_CLOCK_OFF, 12.0, texts.wake, |app, id| app.wake_thread(id))),
+        Shelf::Settled => Some((&icons::UNDO_2, 14.0, texts.unsettle, |app, id| app.settle(id, false))),
+        Shelf::Archived => Some((&icons::UNDO_2, 14.0, texts.bring_back, |app, id| app.settle(id, false))),
     }
 }
 
 /// Below its project.
 pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
-    if let Some(field) = rename(app, thread, high(app), NESTED - 8.0, look) {
-        return field;
-    }
     let first =
         row().key("top").w_full().h(24.0).gap(10.0).center_y().child(title(app, thread, look)).child(end(
             app,
@@ -165,9 +167,6 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
 
 /// With its project, for a place that does not say it.
 pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
-    if let Some(field) = rename(app, thread, size::THREAD_CARD, 2.0, look) {
-        return field;
-    }
     let t = &look.theme.t;
     let project = overview::project(app, thread);
     let first = row()
@@ -197,15 +196,14 @@ pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
 
 /// One line for what was put away or found.
 pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
-    if let Some(field) = rename(app, thread, size::THREAD_LOW, 2.0, look) {
-        return field;
-    }
     let t = &look.theme.t;
     let shelf = overview::shelf(app, thread);
     let away = shelf != Shelf::Active && app.open != Some(thread.id);
     let sign = sign(app, thread, 16.0, look);
     let sign = if away { sign.grayscale(1.0).group_opacity(0.4, 1.0) } else { sign };
-    let title = if away {
+    let title = if let Some(field) = rename(app, thread, look) {
+        field
+    } else if away {
         let title = text(titled(thread, look).to_owned()).key("title").font(font::UI);
         title.color(t.secondary_label).group_color(t.sidebar_foreground).truncate().grow(1.0).shrink()
     } else {
@@ -213,7 +211,7 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
     };
     let shown = match thread.snoozed_until.filter(|_| shelf == Shelf::Snoozed) {
         Some(until) => {
-            let left = overview::short(app.now, until).unwrap_or_else(|| "1m".into());
+            let left = snooze::left(until, app.now);
             row()
                 .key("state")
                 .gap(4.0)
@@ -300,33 +298,46 @@ fn about(app: &App, thread: &Thread, look: &Look) -> Option<El> {
     )
 }
 
-/// The field for another name, in the place of the row.
-fn rename(app: &App, thread: &Thread, high: f32, left: f32, look: &Look) -> Option<El> {
+/// The field for another name, in the place of the title. The rest of the row stays as it was.
+fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
     let (_, title) = app.list.renaming.as_ref().filter(|it| it.0 == thread.id)?;
-    Some(
-        row()
-            .key(thread.id.to_string())
-            .w_full()
-            .h(high)
-            .pl(left)
-            .pr(6.0)
-            .center_y()
-            .child(row().key("rename").grow(1.0).min_w(0.0).child(field(title, look)))
-            .on_escape(|app: &mut App, _| app.list.renaming = None),
-    )
-}
-
-fn field(title: &TextEdit, look: &Look) -> El {
-    TextInput::new(title)
-        .label(look.texts.rename)
+    let t = &look.theme.t;
+    let field = TextInput::new(title)
+        .plain()
+        .label(look.texts.rename_thread)
+        .text_style(font::UI_MEDIUM)
+        .height(20.0)
         .width(None)
+        .select_all_on_focus(true)
         .on_edit(|app: &mut App| match &mut app.list.renaming {
             Some((_, title)) => title,
             None => &mut app.list.search,
         })
         .on_submit(|app: &mut App, _| app.rename())
+        .on_focus_change(|app: &mut App, inside, _| {
+            if !inside {
+                app.rename();
+            }
+        })
         .build(&look.theme.kit)
         .key(menu::RENAME)
+        .ml(-7.0)
+        .mr(-7.0);
+    Some(
+        row()
+            .key("rename")
+            .h(20.0)
+            .mx(-4.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .center_y()
+            .radius(size::SMALL_RADIUS)
+            .fill(t.background)
+            .border(1.0, t.sidebar_foreground)
+            .clip_rounded(size::SMALL_RADIUS)
+            .child(field)
+            .on_escape(|app: &mut App, _| app.list.renaming = None),
+    )
 }
 
 impl App {

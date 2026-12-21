@@ -113,6 +113,11 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
     }
 }
 
+/// Whether a thread that was put off is back and nobody looked at it since.
+pub fn woke(app: &App, thread: &Thread) -> bool {
+    thread.state == ThreadState::Active && thread.snoozed_until.is_some_and(|it| it <= app.now)
+}
+
 /// Pinned ones first, as the user put them, then by their last work. What waits for the user is there whichever
 /// agent the list is limited to, but not from a project it leaves out.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {

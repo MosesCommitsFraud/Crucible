@@ -316,6 +316,8 @@ pub struct App {
     pub moving: Option<ThreadId>,
     /// A thread on its way to another computer.
     pub handing: Option<crate::handing::Handing>,
+    /// The virtual machines of each computer.
+    pub vms: crate::vms::Machines,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -449,6 +451,7 @@ impl App {
             preparing: None,
             moving: None,
             handing: None,
+            vms: Default::default(),
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -658,6 +661,7 @@ impl App {
             }
             News::Load(result) => self.machine.load = result.ok(),
             News::Hand(answer) => self.handed(answer),
+            News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::Tasks(tasks) => self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect(),

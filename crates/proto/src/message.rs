@@ -11,7 +11,7 @@ use crate::model::{
     KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
     NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
     ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
-    TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -403,6 +403,13 @@ pub enum Call {
         thread: ThreadId,
         handover: HandoverId,
     },
+    /// The virtual machines of this computer. Answered with [`Reply::Vms`].
+    Vms,
+    /// Starts, stops or keeps a virtual machine. Answered with [`Reply::Vms`] as they are then.
+    VmAct {
+        vm: String,
+        act: VmAct,
+    },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
     Power {
         restart: bool,
@@ -777,6 +784,7 @@ pub enum Reply {
     TakenOver {
         thread: ThreadId,
     },
+    Vms(Vms),
     Tasks {
         tasks: Vec<TaskLink>,
     },
@@ -1022,6 +1030,8 @@ mod tests {
             Call::Load,
             Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Vms,
+            Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

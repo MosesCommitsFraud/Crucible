@@ -568,6 +568,18 @@ async fn read(
                 }));
                 continue;
             }
+            Call::Vms => {
+                looking
+                    .spawn(answer(message.id, &outgoing, async { Ok(Reply::Vms(crate::vm::all().await)) }));
+                continue;
+            }
+            Call::VmAct { vm, act } => {
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    crate::vm::act(&vm, &act).await.map_err(|it| Failure::new(FailureKind::Conflict, it))?;
+                    Ok(Reply::Vms(crate::vm::all().await))
+                }));
+                continue;
+            }
             Call::ToolGroups => engine.tool_groups(None).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::LocalModel { model, act } => {

@@ -6893,3 +6893,29 @@ fn a_thread_that_went_elsewhere_is_only_read_here() {
     window.settle();
     assert!(!window.rt.state.can_send());
 }
+
+#[test]
+fn virtual_machines_are_listed_per_computer_and_only_reverted_after_a_yes() {
+    let mut window = Window::sized((1100.0, 2400.0), |app| *app = scene("vms"));
+    window.settle();
+    assert!(window.shows("builder") && window.shows("windows-11") && window.shows(texts().vm_paused));
+    // This computer has no libvirt, so it shows no group.
+    assert!(!window.rt.elements().iter().any(|it| it.key.as_deref() == Some("vms-here")));
+    let elements = window.rt.elements();
+    let revert =
+        elements.iter().find(|it| it.path.contains("vm-0-snapshot-0/") && it.path.ends_with("/revert"));
+    let revert = revert.expect("a revert button").path.clone();
+    window.click(&revert);
+    window.settle();
+    let asked = window.rt.state.vms.asking.clone().expect("asked first");
+    assert_eq!(asked.2, crucible_proto::VmAct::Revert { snapshot: "clean".into() });
+    window.rt.update(|app, _| app.vms.asking = None);
+    window.settle();
+    // A failed order is said below its computer's machines, and what was known stays.
+    let server: crate::vms::Home = Some("anna@server".into());
+    window.rt.update(|app, _| app.vms.acting = Some((server.clone(), "builder".into())));
+    window.rt.update(|app, _| app.hear(News::Vms(server.clone(), Err(Failure::from(Reason::Unknown)), true)));
+    window.settle();
+    assert!(window.rt.state.vms.acting.is_none() && window.shows("builder"));
+    assert!(window.rt.state.vms.failed.is_some());
+}

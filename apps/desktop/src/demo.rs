@@ -1295,6 +1295,13 @@ pub const SCENES: &[Scene] = &[
         };
         app.leaving = Some(Leaving { found, ..Leaving::default() });
     }),
+    ("commit-elsewhere", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+        app.reviewing = true;
+        let found = Outgoing { uncommitted: false, elsewhere: Some("main".into()), ..outgoing(false) };
+        app.leaving = Some(Leaving { found, asking_elsewhere: true, ..Leaving::default() });
+    }),
     ("pulls", |app| {
         overview(app);
         pulls(app, None);
@@ -2221,6 +2228,7 @@ fn outgoing(signed: bool) -> Outgoing {
         large: Vec::new(),
         pushed_large: Vec::new(),
         guarded: None,
+        elsewhere: None,
     }
 }
 

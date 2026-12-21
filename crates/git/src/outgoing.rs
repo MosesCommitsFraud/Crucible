@@ -30,6 +30,9 @@ pub struct Outgoing {
     /// The same in commits that are not on the server. GitHub refuses a push with one of them even if a later
     /// commit removed it.
     pub pushed_large: Vec<(String, u64)>,
+    /// The branch on the server that this one follows, if it has another name. A push goes there only once the user
+    /// said so.
+    pub elsewhere: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +65,8 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
         Some(_) if !commits.is_empty() => in_commits(folder, &range).await?,
         _ => Vec::new(),
     };
-    Ok(Outgoing { uncommitted, commits, remote, large, pushed_large })
+    let elsewhere = elsewhere(folder, &branch).await?;
+    Ok(Outgoing { uncommitted, commits, remote, large, pushed_large, elsewhere })
 }
 
 /// The files of at least [`LARGE`] in the commits of `range`, each once, the largest first.
@@ -167,15 +171,21 @@ pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
     done(run(folder, ["commit", "--quiet", "-m", message]).await?)
 }
 
-/// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
-pub async fn push(folder: &Path) -> Result<()> {
+/// Pushes the branch that is checked out, and never by force. A new one is followed from then on. One that follows a
+/// branch of another name on the server is pushed there only if `onto` names that branch, since the user said so.
+pub async fn push(folder: &Path, onto: Option<&str>) -> Result<()> {
     let branch = branch(folder).await?.ok_or(Refusal::NoBranch)?;
     let outgoing = outgoing(folder).await?;
     if let Some(commit) = outgoing.commits.iter().find(|it| it.credits_agent) {
         bail!("the commit \"{}\" names an agent as an author", commit.title);
     }
     let remote = outgoing.remote.ok_or(Refusal::NoServer)?;
-    let pushed = if followed(folder).await?.is_some() {
+    let pushed = if let Some(there) = outgoing.elsewhere {
+        ensure!(onto == Some(there.as_str()), Refusal::Elsewhere);
+        // Git refuses that by itself unless told where, as the user's settings may have it.
+        let name = format!("HEAD:refs/heads/{there}");
+        run(folder, ["push", "--quiet", &remote, &name]).await?
+    } else if followed(folder).await?.is_some() {
         run(folder, ["push", "--quiet"]).await?
     } else {
         let name = format!("refs/heads/{branch}:refs/heads/{branch}");
@@ -221,6 +231,22 @@ pub(crate) async fn branch(folder: &Path) -> Result<Option<String>> {
 async fn followed(folder: &Path) -> Result<Option<String>> {
     let found = run(folder, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).await?;
     Ok(found.status.success().then(|| text(&found.stdout)))
+}
+
+/// The name of the branch on a server that `branch` follows, if it is another than its own.
+async fn elsewhere(folder: &Path, branch: &str) -> Result<Option<String>> {
+    let setting = async |key: String| {
+        let found = run(folder, ["config", "--get", &key]).await?;
+        Ok::<_, anyhow::Error>(found.status.success().then(|| text(&found.stdout)))
+    };
+    // A branch here that follows another branch here is no matter of the server.
+    let remote = setting(format!("branch.{branch}.remote")).await?;
+    if remote.is_none_or(|it| it == ".") {
+        return Ok(None);
+    }
+    let merge = setting(format!("branch.{branch}.merge")).await?;
+    let name = merge.as_deref().and_then(|it| it.strip_prefix("refs/heads/")).map(str::to_owned);
+    Ok(name.filter(|it| it != branch))
 }
 
 /// The same choice as Git's: what the user set, then `origin`, then the only one there is.

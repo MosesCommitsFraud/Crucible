@@ -1086,7 +1086,7 @@ async fn work_is_committed_at_rest_and_pushed() {
         assert_eq!(git(&server, &["branch", "--list", "crucible/work"]), "");
         std::fs::write(&go, "").unwrap();
     };
-    let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);
+    let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread, onto: None }), meanwhile);
     let pushed = pushed.unwrap().unwrap();
     assert!(pushed.commits.is_empty());
     // It is on the server, but not in its main branch.

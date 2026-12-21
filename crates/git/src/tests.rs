@@ -674,7 +674,7 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     repository_in(&root).await;
     add_worktree(&root, &tree, "work", None).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().remote, None);
-    assert!(push(&tree).await.unwrap_err().to_string().contains("no server"));
+    assert!(push(&tree, None).await.unwrap_err().to_string().contains("no server"));
 
     say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
     say(&root, &["push", "--quiet", "origin", "main"]).await;
@@ -687,7 +687,7 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     assert_eq!((found.uncommitted, found.remote.as_deref()), (false, Some("origin")));
     assert_eq!(found.commits.iter().map(|it| it.title.as_str()).collect::<Vec<_>>(), ["Add a file"]);
     assert_eq!(say(&tree, &["log", "-1", "--format=%an"]).await, "Test");
-    push(&tree).await.unwrap();
+    push(&tree, None).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().commits, []);
     // Large files are named before they are committed, the largest first, and small ones are not.
     let sized =
@@ -730,11 +730,37 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     assert!(commit_all(&tree, signed).await.is_err());
     say(&tree, &["commit", "--quiet", "--allow-empty", "--message", signed]).await;
     assert!(outgoing(&tree).await.unwrap().commits[0].credits_agent);
-    assert!(push(&tree).await.unwrap_err().to_string().contains("More"));
+    assert!(push(&tree, None).await.unwrap_err().to_string().contains("More"));
     say(&tree, &["commit", "--quiet", "--amend", "--allow-empty", "--message", "Explain Claude Code"]).await;
-    push(&tree).await.unwrap();
+    push(&tree, None).await.unwrap();
     let there = say(&server, &["log", "--format=%s", "work"]).await;
     assert_eq!(there, "Explain Claude Code\nAdd a file\nfirst");
+}
+
+#[tokio::test]
+async fn a_branch_that_follows_another_name_is_pushed_there_only_when_the_user_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, root) = (dir.path().join("server"), dir.path().join("project"));
+    std::fs::create_dir(&server).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    say(&server, &["init", "--quiet", "--bare"]).await;
+    repository_in(&root).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    push(&root, None).await.unwrap();
+    assert_eq!(outgoing(&root).await.unwrap().elsewhere, None);
+    say(&root, &["checkout", "--quiet", "-b", "feature", "--track", "origin/main"]).await;
+    std::fs::write(root.join("new"), "").unwrap();
+    commit_all(&root, "Add a file").await.unwrap();
+    assert_eq!(outgoing(&root).await.unwrap().elsewhere.as_deref(), Some("main"));
+    let refused = push(&root, None).await.unwrap_err();
+    assert!(matches!(refused.downcast_ref(), Some(Refusal::Elsewhere)), "{refused:#}");
+    assert!(push(&root, Some("other")).await.is_err());
+    push(&root, Some("main")).await.unwrap();
+    assert_eq!(say(&server, &["log", "-1", "--format=%s", "main"]).await, "Add a file");
+    assert!(!say(&server, &["branch", "--list"]).await.contains("feature"));
+    // One that follows a branch here is pushed as usual.
+    say(&root, &["checkout", "--quiet", "-b", "local", "--track", "feature"]).await;
+    assert_eq!(outgoing(&root).await.unwrap().elsewhere, None);
 }
 
 #[tokio::test]
@@ -746,10 +772,10 @@ async fn nothing_on_the_server_is_overwritten() {
     say(&server, &["init", "--quiet", "--bare"]).await;
     repository_in(&root).await;
     say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
-    push(&root).await.unwrap();
+    push(&root, None).await.unwrap();
     let pushed = say(&server, &["rev-parse", "main"]).await;
     say(&root, &["commit", "--quiet", "--amend", "--message", "other"]).await;
-    assert!(push(&root).await.is_err());
+    assert!(push(&root, None).await.is_err());
     assert_eq!(say(&server, &["rev-parse", "main"]).await, pushed);
 }
 

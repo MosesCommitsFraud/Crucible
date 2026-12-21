@@ -1740,6 +1740,10 @@ pub struct Outgoing {
     /// What the forge guards the branch with, as far as it says. `None` when it does not, or nothing is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guarded: Option<Guard>,
+    /// The branch on the server that this one follows, if it has another name. A push goes there only once the user
+    /// said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<String>,
 }
 
 /// A branch on the forge that does not take every push.

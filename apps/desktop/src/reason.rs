@@ -37,6 +37,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoPermission) => texts.because_no_permission,
         Some(Reason::NoSignIn) => texts.because_no_sign_in,
         Some(Reason::Diverged) => texts.because_diverged,
+        Some(Reason::Elsewhere) => texts.because_elsewhere,
         Some(Reason::NoFile) => texts.because_no_file,
         Some(Reason::AccountUsed) => texts.because_account_used,
         Some(Reason::NoAction) => texts.because_no_action,

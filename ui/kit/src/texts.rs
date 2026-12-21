@@ -396,6 +396,9 @@ texts! {
     because_private_email: "Ein Commit trägt eine E-Mail-Adresse, die auf GitHub privat ist. Stell in Git die noreply-Adresse aus deinen GitHub-Einstellungen ein und committe neu.", "A commit carries an email address that is private on GitHub. Set the noreply address from your GitHub settings in Git and commit again.";
     because_no_permission: "Dein Konto darf in dieses Repository nicht pushen. Push in einen eigenen Fork oder bitte um Schreibrechte.", "Your account may not push to this repository. Push to a fork of your own or ask for write access.";
     because_diverged: "Hier und auf dem Server gibt es je eigene Commits. Führ die beiden mit einem Merge oder Rebase zusammen, dann klappt das Abgleichen.", "There are commits here and on the server that the other does not have. Bring them together with a merge or a rebase, then syncing works.";
+    because_elsewhere: "Dieser Branch folgt auf dem Server einem Branch mit anderem Namen. Push ihn unter den Änderungen des Threads, dort wird vorher gefragt.", "This branch follows a branch of another name on the server. Push it below the changes of the thread, where you are asked first.";
+    follows_ask: "„{}“ folgt auf dem Server „{}“. Dorthin pushen?", "“{}” follows “{}” on the server. Push there?";
+    follows_push: "Nach „{}“ pushen", "Push to “{}”";
     because_no_sign_in: "Git konnte sich beim Server nicht anmelden. Prüf die Anmeldung von Git, etwa mit `gh auth setup-git` oder deinem SSH-Schlüssel.", "Git could not sign in to the server. Check how Git signs in, for example with `gh auth setup-git` or your SSH key.";
     because_no_branch: "Es ist kein Branch ausgecheckt.", "No branch is checked out.";
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";

@@ -324,6 +324,9 @@ pub enum Call {
     /// Pushes the branch of the thread's folder, never by force. Refused if a commit names an agent as an author.
     Push {
         thread: ThreadId,
+        /// The branch of another name on the server that the user agreed to push to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onto: Option<String>,
     },
     /// Removes the thread's own worktree and keeps its branch. The next message makes it again.
     RemoveWorktree {
@@ -1071,6 +1074,7 @@ reasons! {
     NoPermission NotAllowed "this account may not push to this repository",
     NoSignIn NotAllowed "Git could not sign in to the server",
     Diverged Conflict "the branch and its branch on the server went apart",
+    Elsewhere Conflict "the branch follows a branch of another name on the server",
     NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
     NoFit Conflict "the changes do not fit the files there",
@@ -1322,7 +1326,8 @@ mod tests {
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into() },
-            Call::Push { thread },
+            Call::Push { thread, onto: None },
+            Call::Push { thread, onto: Some("main".into()) },
             Call::Storage,
             Call::LastStorage,
             Call::CleanStorage { path: "/project/target".into() },

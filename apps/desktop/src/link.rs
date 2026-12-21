@@ -281,8 +281,9 @@ enum Wish {
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed.
-    Commit(ThreadId, String, bool),
-    Push(ThreadId),
+    /// Pushed too if asked, to the branch of another name that the user agreed to.
+    Commit(ThreadId, String, bool, Option<String>),
+    Push(ThreadId, Option<String>),
     Storage,
     /// Since then.
     Spent(Time),
@@ -357,7 +358,7 @@ impl Wish {
             | Self::Pull(it)
             | Self::ActOnPull(it, _)
             | Self::Commit(it, ..)
-            | Self::Push(it)
+            | Self::Push(it, _)
             | Self::Files(it)
             | Self::Search(it, _)
             | Self::ChangeFile(it, _)
@@ -942,8 +943,8 @@ impl Link {
         self.wish(Wish::ActOnPull(thread, Call::MergePull { thread, number, head, how }));
     }
 
-    pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
-        self.wish(Wish::Commit(thread, message, push));
+    pub fn commit(&self, thread: ThreadId, message: String, push: bool, onto: Option<String>) {
+        self.wish(Wish::Commit(thread, message, push, onto));
     }
 
     pub fn storage(&self) {
@@ -971,8 +972,9 @@ impl Link {
         self.wish(Wish::CleanStorage(path));
     }
 
-    pub fn push(&self, thread: ThreadId) {
-        self.wish(Wish::Push(thread));
+    /// `onto` is the branch of another name on the server that the user agreed to.
+    pub fn push(&self, thread: ThreadId, onto: Option<String>) {
+        self.wish(Wish::Push(thread, onto));
     }
 
     /// `discard` also removes what is not saved.
@@ -1613,14 +1615,14 @@ async fn serve(
                         }));
                     });
                 }
-                Some(Wish::Commit(thread, message, push)) => {
+                Some(Wish::Commit(thread, message, push, onto)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let mut result = leave(&client, Call::Commit { thread, message }).await;
                         if push && let Ok(found) = &result {
                             // It stays committed, also if the server refuses it.
                             report(News::Outgoing(thread, found.clone()));
-                            result = leave(&client, Call::Push { thread }).await;
+                            result = leave(&client, Call::Push { thread, onto }).await;
                         }
                         report(News::Left(thread, result));
                     });
@@ -1840,10 +1842,10 @@ async fn serve(
                         report(News::Cleaned(path, cleaned.map(drop).map_err(Failure::from)));
                     });
                 }
-                Some(Wish::Push(thread)) => {
+                Some(Wish::Push(thread, onto)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        report(News::Left(thread, leave(&client, Call::Push { thread }).await));
+                        report(News::Left(thread, leave(&client, Call::Push { thread, onto }).await));
                     });
                 }
                 Some(Wish::RemoveWorktree(tree, discard)) => {

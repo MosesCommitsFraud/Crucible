@@ -27,6 +27,21 @@ pub struct Leaving {
     /// How the pull request will be merged, while that is asked.
     pub merging: Option<Merging>,
     pub nothing: TextEdit,
+    /// A push waits for the user to agree that it goes to the branch of another name that this one follows.
+    pub asking_elsewhere: bool,
+    /// That branch, once the user agreed.
+    pub agreed: Option<String>,
+}
+
+impl Leaving {
+    /// Where a push goes beyond the branch's own name, or `Err` while the user has not agreed to that yet.
+    fn onto(&self) -> Result<Option<String>, ()> {
+        match &self.found.elsewhere {
+            None => Ok(None),
+            Some(name) if self.agreed.as_ref() == Some(name) => Ok(Some(name.clone())),
+            Some(_) => Err(()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -93,7 +108,10 @@ impl App {
             return;
         };
         if ready {
-            link.commit(thread, message.to_owned(), push);
+            // Committed now, and pushed once the user agreed where to.
+            let onto = leaving.onto();
+            leaving.asking_elsewhere = push && onto.is_err();
+            link.commit(thread, message.to_owned(), push && onto.is_ok(), onto.ok().flatten());
             leaving.busy = true;
         }
     }
@@ -196,9 +214,22 @@ impl App {
         if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
             && !leaving.busy
         {
-            link.push(thread);
-            leaving.busy = true;
+            match leaving.onto() {
+                Ok(onto) => {
+                    link.push(thread, onto);
+                    leaving.busy = true;
+                }
+                Err(()) => leaving.asking_elsewhere = true,
+            }
         }
+    }
+
+    /// The user agreed that a push goes to the branch of another name that this one follows.
+    fn push_elsewhere(&mut self) {
+        if let Some(leaving) = &mut self.leaving {
+            (leaving.agreed, leaving.asking_elsewhere) = (leaving.found.elsewhere.clone(), false);
+        }
+        self.push();
     }
 
     /// Nothing half done is committed.
@@ -246,6 +277,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     });
     let large = large(found, look);
     let guarded = guarded(app, found, look);
+    let elsewhere = elsewhere(leaving, look);
     let pushed_large = (unpushed > 0).then(|| in_commits(found, look)).flatten();
     let can_commit = app.can_commit();
     if let Some(message) = &leaving.message {
@@ -288,6 +320,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .child(input.grow(1.0));
         return Some(
             bar.children(note)
+                .children(elsewhere)
                 .children(guarded)
                 .children(large)
                 .child(field)
@@ -316,14 +349,40 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
                 .uncommitted
                 .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
         );
-    Some(bar.child(line).children(note).children(guarded).children(large).children(pushed_large))
+    Some(
+        bar.child(line)
+            .children(elsewhere)
+            .children(note)
+            .children(guarded)
+            .children(large)
+            .children(pushed_large),
+    )
+}
+
+/// Asks whether a push goes to the branch of another name on the server that this one follows.
+fn elsewhere(leaving: &Leaving, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let there = leaving.found.elsewhere.as_deref().filter(|_| leaving.asking_elsewhere)?;
+    let here = leaving.found.branch.as_deref().unwrap_or_default();
+    let question = texts.follows_ask.replacen("{}", here, 1).replacen("{}", there, 1);
+    let question = text(question).key("question").font(font::SMALL).color(theme.text).wrap().grow(1.0);
+    let cancel = button(look, texts.cancel, false, true, |app: &mut App| {
+        if let Some(leaving) = &mut app.leaving {
+            leaving.asking_elsewhere = false;
+        }
+    })
+    .key("cancel");
+    let push =
+        button(look, &texts.follows_push.replacen("{}", there, 1), true, !leaving.busy, App::push_elsewhere)
+            .key("push-there");
+    Some(row().key("elsewhere").w_full().gap(8.0).center_y().child(question).child(cancel).child(push))
 }
 
 /// What GitHub makes of a push to this branch, and a way around it where the thread can take one.
 fn guarded(app: &App, found: &Outgoing, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let guard = found.guarded?;
-    let branch = found.branch.as_deref()?;
+    let branch = found.elsewhere.as_deref().or(found.branch.as_deref())?;
     let (said, color) = if guard.pulls_only {
         (texts.guarded_pulls_only, theme.error)
     } else {

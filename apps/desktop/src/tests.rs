@@ -7364,3 +7364,27 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| app.browser.tabs.len() >= 2);
     });
 }
+
+#[test]
+fn a_push_to_a_branch_of_another_name_waits_until_the_user_agrees() {
+    let texts = texts();
+    let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-elsewhere"));
+    window.rt.update(|app, _| app.leaving.as_mut().unwrap().asking_elsewhere = false);
+    window.settle();
+    let question = texts.follows_ask.replacen("{}", "fix/logger-flush", 1).replacen("{}", "main", 1);
+    assert!(!window.shows(&question));
+    window.click("/status/push");
+    window.settle();
+    assert!(window.rt.state.leaving.as_ref().unwrap().asking_elsewhere);
+    assert!(window.shows(&question));
+    window.click("/elsewhere/cancel");
+    window.settle();
+    assert!(!window.shows(&question));
+    window.click("/status/push");
+    window.settle();
+    window.click("/elsewhere/push-there");
+    window.settle();
+    let leaving = window.rt.state.leaving.as_ref().unwrap();
+    assert_eq!((leaving.agreed.as_deref(), leaving.asking_elsewhere), (Some("main"), false));
+    assert!(!window.shows(&question));
+}

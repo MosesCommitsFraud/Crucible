@@ -615,7 +615,7 @@ impl Engine {
             found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         // Said before anything is committed, so that nothing is done in vain.
         if let Some(it) = outgoing.as_mut().filter(|it| it.remote.is_some())
-            && let Some(branch) = it.branch.clone()
+            && let Some(branch) = it.elsewhere.clone().or_else(|| it.branch.clone())
         {
             it.guarded = crate::forge::guard(&place.folder, &branch).await;
         }
@@ -954,13 +954,13 @@ impl Engine {
         self.outgoing(thread).await
     }
 
-    pub async fn push(&self, thread: ThreadId) -> Answered {
+    pub async fn push(&self, thread: ThreadId, onto: Option<String>) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let mut held = Vec::new();
         for keeping in place.allowed()? {
             held.push(keeping.lock_owned().await);
         }
-        let done = crucible_git::push(&place.folder).await;
+        let done = crucible_git::push(&place.folder, onto.as_deref()).await;
         done.map_err(refused)?;
         self.outgoing(thread).await
     }
@@ -3184,6 +3184,7 @@ impl Place {
                 .map(|(path, bytes)| LargeFile { path, bytes })
                 .collect(),
             guarded: None,
+            elsewhere: found.elsewhere,
         }))
     }
 

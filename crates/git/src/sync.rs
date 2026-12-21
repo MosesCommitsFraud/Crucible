@@ -67,7 +67,7 @@ pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
         done(run(folder, ["merge", "--ff-only", "--quiet", "@{upstream}"]).await?)?;
     }
     if now.upstream.is_none() || now.ahead > 0 {
-        push(folder).await?;
+        push(folder, None).await?;
     }
     tracking(folder).await
 }

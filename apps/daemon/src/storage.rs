@@ -213,6 +213,7 @@ pub fn refused(error: anyhow::Error) -> Failure {
         Git::NoPermission => Reason::NoPermission,
         Git::NoSignIn => Reason::NoSignIn,
         Git::Diverged => Reason::Diverged,
+        Git::Elsewhere => Reason::Elsewhere,
         Git::NoStart => Reason::NoStart,
     });
     match disk.or(git) {

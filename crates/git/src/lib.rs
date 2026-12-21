@@ -750,6 +750,8 @@ pub enum Refusal {
     NoSignIn,
     #[error("the branch and its branch on the server went apart")]
     Diverged,
+    #[error("the branch follows a branch of another name on the server")]
+    Elsewhere,
 }
 
 /// One path from the top of the repository, whatever characters it has.

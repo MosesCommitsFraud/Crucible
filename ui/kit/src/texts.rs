@@ -891,6 +891,11 @@ texts! {
     daemon: "Daemon", "Daemon";
     version: "Version", "Version";
     running_for: "läuft seit {}", "running for {}";
+    load: "Auslastung", "Load";
+    load_cpu: "Prozessor {} %", "Processor {} %";
+    load_memory: "Speicher {}", "Memory {}";
+    load_disk: "{} von {} frei", "{} of {} free";
+    used_of: "{} von {}", "{} of {}";
     just_started: "gerade gestartet", "just started";
     right_now: "Gerade", "Right now";
     other_machines: "Weitere Rechner", "Other computers";

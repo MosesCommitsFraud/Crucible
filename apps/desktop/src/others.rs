@@ -12,7 +12,7 @@ use crucible_proto::{
     ThreadId,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
@@ -73,6 +73,8 @@ pub struct Other {
     pub reach: Reach,
     pub accounts: Vec<Account>,
     pub version: Option<String>,
+    /// How busy it is, as it said last. Kept while it cannot be reached, for the addresses that wake it.
+    pub load: Option<crucible_proto::Load>,
 }
 
 #[derive(Default)]
@@ -159,7 +161,7 @@ impl App {
             link.join(&address, route);
         }
         let (reach, accounts) = (Reach::default(), Vec::new());
-        self.others.all.push(Other { address, reach, accounts, version: None });
+        self.others.all.push(Other { address, reach, accounts, version: None, load: None });
     }
 
     fn leave_machine(&mut self) {
@@ -243,6 +245,23 @@ impl App {
     fn ask_accounts_of(&self, address: &str) {
         if let Some(link) = &self.link {
             link.accounts_of(address);
+            link.load_of(address);
+        }
+    }
+
+    /// Asks every computer that can be reached how busy it is.
+    pub fn ask_loads(&self) {
+        let reached = self.others.all.iter().filter(|it| it.reach == Reach::Connected);
+        if let Some(link) = &self.link {
+            reached.for_each(|it| link.load_of(&it.address));
+        }
+    }
+
+    pub fn load_known_of(&mut self, address: &str, load: Option<crucible_proto::Load>) {
+        if let Some(other) = self.others.get_mut(address)
+            && load.is_some()
+        {
+            other.load = load;
         }
     }
 
@@ -386,11 +405,17 @@ pub fn settings(app: &App, look: &Look) -> El {
         let sign = icon(&icons::SERVER, 18.0).key("sign").color(color).a11y_hidden();
         let about = line(look, &it.address, Some(&reached(it, texts)));
         let busy = (it.reach == Reach::Connecting).then(|| working(look, theme.muted));
-        led(sign, about.children(busy).child(remove)).key(format!("machine-{at}"))
+        let row = led(sign, about.children(busy).child(remove)).key(format!("machine-{at}"));
+        // What it said last stays readable while it cannot be reached.
+        let load = it.load.as_ref().map(|load| {
+            let below = el().key("none").size(18.0, 18.0);
+            led(below, crate::machine::busy(load, look)).key(format!("load-{at}"))
+        });
+        std::iter::once(row).chain(load)
     });
     let add = button(look, texts.add, false, app.link.is_some(), App::add_machine).key("more");
     let add = line(look, texts.add_machine, Some(texts.add_machine_detail)).key("add").child(add);
-    group(look, "others", Some(texts.other_machines), known.chain([add]).collect())
+    group(look, "others", Some(texts.other_machines), known.flatten().chain([add]).collect())
 }
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {

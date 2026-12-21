@@ -1,6 +1,6 @@
 # Crucible: Plan
 
-Stand 20.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht (zuletzt geprüft am 20.12.2026).
+Stand 21.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht (zuletzt geprüft am 21.12.2026).
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
 Was sich durch Blood noch ändern kann, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans funktioniert auch ohne Blood.
 

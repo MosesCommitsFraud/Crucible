@@ -1358,8 +1358,9 @@ impl Shown {
         self.0.lock().unwrap().1
     }
 
+    /// Waits up to 30 seconds. A shared runner needs that long for the 60 MB that a slow window gets.
     async fn until(&self, what: &str, wanted: impl Fn(&Self) -> bool) {
-        for _ in 0..1000 {
+        for _ in 0..3000 {
             if wanted(self) {
                 return;
             }

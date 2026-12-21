@@ -1,22 +1,35 @@
 //! What can be done with a thread and with a project.
 
-use std::time::Duration;
-
 use crucible_kit::Look;
-use crucible_proto::{ThreadId, ThreadState};
+use crucible_proto::ThreadId;
 use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, Tx, el, row, spacer, text};
-use rune_kit::{MenuItem, context_menu};
+use rune::{El, Icon, TextEdit, Tx, el, icon, row, spacer, text};
+use rune_kit::{MenuEntry, MenuItem};
 
 use super::button;
 use crate::app::App;
-use crate::others::Thing;
 use crate::overview::{Only, Shelf, shelf};
+
+mod marked;
+mod project;
+mod thread;
+
+pub use project::project_menu;
+pub use thread::thread_menu;
+
+/// The picture stands closer to the edge than the kit puts it.
+const LEAD: f32 = -4.0;
+
+/// The part of a menu that is open beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submenu {
+    Snooze,
+    Settling,
+    Copy,
+}
 
 /// The field a thread is renamed in.
 pub const RENAME: &str = "rename-field";
-
-const HOUR: Duration = Duration::from_secs(60 * 60);
 
 /// The agent the list is limited to, and the way back to all of them.
 pub fn limits(app: &App, look: &Look) -> Option<El> {
@@ -72,157 +85,62 @@ impl App {
     }
 }
 
-/// The menu of the thread it was opened on.
-pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
-    let texts = look.texts;
-    let mut layer = Vec::new();
-    let Some((id, at)) = app.list.menu else { return layer };
-    let Some(thread) = app.state.threads.get(&id) else { return layer };
-    if app.list.marks.has(id) && app.marked().len() > 1 {
-        let mut menu = context_menu("thread-menu", el(), Some(at))
-            .label(texts.more)
-            .on_close(|app: &mut App| app.list.menu = None);
-        for (name, key, to) in [
-            (texts.bring_back, "back", ThreadState::Active),
-            (texts.settle, "settle", ThreadState::Settled),
-            (texts.archive, "archive", ThreadState::Archived),
-        ] {
-            let item = MenuItem::new(name).key(key).aria_disabled(!app.can_move_marked(to));
-            menu = menu.item(item.on_select(move |app: &mut App| {
-                app.list.menu = None;
-                app.move_marked(to);
-            }));
-        }
-        menu.build_overlay(&look.theme.kit, &mut layer);
-        return layer;
-    }
-    let item = |name: &str, key: &str, act: fn(&mut App, crucible_proto::ThreadId)| {
-        MenuItem::new(name).key(key).on_select(move |app: &mut App| {
-            app.list.menu = None;
-            act(app, id);
-        })
-    };
-    let busy = app.state.active_turn(id).is_some();
-    let mut menu = context_menu("thread-menu", el(), Some(at))
-        .label(texts.more)
-        .on_close(|app: &mut App| app.list.menu = None)
-        .item(item(if thread.pinned { texts.unpin } else { texts.pin }, "pin", App::pin))
-        .item(MenuItem::new(texts.rename).key("rename").on_select_tx(move |app: &mut App, tx| {
-            app.list.menu = None;
-            app.rename_in_sidebar(id, tx);
-        }));
-    if app.can_mark_unread(id) {
-        menu = menu.item(item(texts.mark_unread, "unread", App::mark_unread));
-    }
-    // Only a branch of a project can have a pull request.
-    if thread.project.is_some() {
-        let watch = MenuItem::new(texts.watch_pull).key("watch").checked(app.watches(id));
-        menu = menu.item(watch.on_select(move |app: &mut App| {
-            app.list.menu = None;
-            app.toggle_watch(id);
-        }));
-    }
-    // Others would have to be loaded first.
-    if app.open == Some(id) && !app.chat.items().is_empty() {
-        menu = menu.item(MenuItem::new(texts.copy_thread).key("copy-thread").on_select_tx(
-            move |app: &mut App, tx| {
-                app.list.menu = None;
-                app.copy_thread(texts, tx);
-            },
-        ));
-    }
-    menu = menu.separator();
-    menu = match shelf(app, thread) {
-        Shelf::Active => menu
-            .item(item(texts.snooze_hour, "hour", |app, id| app.snooze(id, Some(HOUR))))
-            .item(item(texts.snooze_day, "day", |app, id| app.snooze(id, Some(24 * HOUR))))
-            .item(item(texts.snooze_week, "week", |app, id| app.snooze(id, Some(7 * 24 * HOUR)))),
-        Shelf::Snoozed => menu.item(item(texts.bring_back, "back", |app, id| app.snooze(id, None))),
-        Shelf::Settled | Shelf::Archived => {
-            menu.item(item(texts.bring_back, "back", |app, id| app.settle(id, false)))
-        }
-    };
-    if !busy {
-        menu = menu.separator();
-        if thread.state == ThreadState::Active {
-            menu = menu.item(item(texts.settle, "settle", |app, id| app.settle(id, true)));
-        }
-        if thread.state != ThreadState::Archived {
-            menu = menu.item(item(texts.archive, "archive", App::archive));
-        }
-        if app.can_move_thread(id) {
-            menu = menu.item(item(texts.move_thread, "move", App::ask_to_move));
-        }
-        if app.can_remove_worktree(id) {
-            menu = menu.item(item(texts.worktree_remove, "remove-worktree", App::remove_worktree));
-        }
-    }
-    menu.build_overlay(&look.theme.kit, &mut layer);
-    layer
+/// A line of a menu, with its picture as the reference draws it.
+fn item(look: &Look, glyph: &'static Icon, name: impl Into<String>, key: &'static str) -> MenuItem {
+    let sign = icon(glyph, size::ICON).color(look.theme.t.muted_foreground).ml(LEAD).a11y_hidden();
+    MenuItem::new(name).key(key).lead(sign)
 }
 
-/// The menu of the project it was opened on.
-pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
+/// The same for what cannot be taken back.
+fn harmful(look: &Look, glyph: &'static Icon, name: impl Into<String>, key: &'static str) -> MenuItem {
+    let sign = icon(glyph, size::ICON).color(look.theme.t.destructive_foreground).ml(LEAD).a11y_hidden();
+    MenuItem::new(name).key(key).lead(sign).danger(true)
+}
+
+/// A line between the parts of a menu, which stays off its edges.
+fn apart(look: &Look) -> El {
+    el().h(1.0).mx(8.0).my(4.0).fill(look.theme.t.border).role("separator")
+}
+
+/// More lines beside one, while the pointer is there or it was opened with a key.
+fn more(app: &App, item: MenuItem, which: Submenu, lines: Vec<MenuEntry>) -> MenuItem {
+    item.submenu(lines, app.list.submenu == Some(which)).on_submenu(move |app: &mut App, open| {
+        if open {
+            app.list.submenu = Some(which);
+        } else {
+            app.list.submenu.take_if(|it| *it == which);
+        }
+    })
+}
+
+/// The times that threads can be put off until.
+fn snooze(app: &App, look: &Look, name: impl Into<String>, threads: Vec<ThreadId>) -> MenuItem {
     let texts = look.texts;
-    let mut layer = Vec::new();
-    let Some((id, at)) = app.list.project_menu else { return layer };
-    let Some(project) = app.state.projects.get(&id) else { return layer };
-    let root = project.root.clone();
-    let trusted = project.trusted;
-    let distrust = trusted.then(|| {
-        MenuItem::new(texts.distrust).key("distrust").on_select(move |app: &mut App| {
-            app.list.project_menu = None;
-            app.distrust(id);
-        })
-    });
-    // Clears the list of what is done with, in one go. The notice at its foot takes it back.
-    let read = app.read_of(id);
-    let settle = (!read.is_empty()).then(|| {
-        let name = format!("{} ({})", texts.settle_read, read.len());
-        MenuItem::new(name).key("settle-read").on_select(move |app: &mut App| {
-            app.list.project_menu = None;
-            app.settle_all(app.read_of(id));
-        })
-    });
-    let menu = context_menu("project-menu", el(), Some(at))
-        .label(texts.more)
-        .on_close(|app: &mut App| app.list.project_menu = None)
-        .item(MenuItem::new(texts.new_thread).key("new").on_select(move |app: &mut App| {
-            app.list.project_menu = None;
-            app.new_thread(Some(id));
-        }))
-        .item(MenuItem::new(texts.copy_path).key("copy-path").on_select_tx({
-            let root = root.clone();
-            move |app: &mut App, tx| {
-                app.list.project_menu = None;
-                tx.copy(root.clone());
-            }
-        }));
-    let folder = app.machine_of(Thing::Project(id)).is_none().then(|| {
-        MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {
-            app.list.project_menu = None;
-            let _ = tx.open_path(&root);
-        })
-    });
-    let menu = settle.into_iter().chain(folder).fold(menu, |menu, it| menu.item(it)).item(
-        MenuItem::new(texts.edit_actions).key("edit-actions").on_select_tx(move |app: &mut App, tx| {
-            app.list.project_menu = None;
-            app.edit_actions(id, tx);
-        }),
-    );
-    let setup = trusted.then(|| {
-        MenuItem::new(texts.worktree_setup).key("edit-setup").on_select_tx(move |app: &mut App, tx| {
-            app.list.project_menu = None;
-            app.edit_setup(id, tx);
-        })
-    });
-    distrust
+    let mut lines: Vec<_> = crate::snooze::presets(app.now, texts)
         .into_iter()
-        .fold(setup.into_iter().fold(menu, |menu, it| menu.item(it)).separator(), |menu, it| menu.item(it))
-        .item(MenuItem::new(texts.remove_project).key("remove").on_select(move |app: &mut App| {
-            app.list.project_menu = None;
-            app.remove_project(id);
-        }))
-        .build_overlay(&look.theme.kit, &mut layer);
-    layer
+        .map(|it| {
+            let threads = threads.clone();
+            let line = MenuItem::new(it.name).key(it.key);
+            let line = it.when.into_iter().fold(line, MenuItem::shortcut);
+            MenuEntry::item(line.on_select(move |app: &mut App| {
+                app.close_menu();
+                app.list.marks.clear();
+                app.snooze(threads.clone(), it.until);
+            }))
+        })
+        .collect();
+    let own = MenuItem::new(texts.custom).key("custom").on_select_tx(move |app: &mut App, tx| {
+        app.close_menu();
+        app.choose_snooze(threads.clone(), tx);
+    });
+    lines.extend([MenuEntry::Custom(apart(look)), MenuEntry::item(own)]);
+    more(app, item(look, &icons::CLOCK, name, "snooze"), Submenu::Snooze, lines)
+}
+
+impl App {
+    fn close_menu(&mut self) {
+        self.list.menu = None;
+        self.list.project_menu = None;
+        self.list.submenu = None;
+    }
 }

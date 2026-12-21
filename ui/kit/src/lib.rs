@@ -21,7 +21,7 @@ pub use link::{Link, Place, is_web, link_at};
 pub use mark::{alert, alert_button, empty, keycaps, separator, skeleton, spinner};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
-pub use time::{clock, duration};
+pub use time::{clock, duration, on_the_clock};
 
 /// What every part of the interface is drawn with.
 #[derive(Clone)]

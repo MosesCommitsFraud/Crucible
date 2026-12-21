@@ -531,7 +531,13 @@ impl State {
                     watching.since = watching.since.max(since);
                 })
             }
-            Command::Snooze { thread, until } => self.change(thread, |it| it.snoozed_until = until),
+            Command::Snooze { thread, until } => self.change(thread, |it| {
+                // Nobody touched it meanwhile, and it is not done with only because of that.
+                if until.is_none() && it.snoozed_until.is_some() {
+                    it.revived = Some(context.now);
+                }
+                it.snoozed_until = until;
+            }),
             Command::SetState { thread, state } => {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
                     return Err(Failure::from(Reason::Running));

@@ -31,6 +31,7 @@ use crate::broken::Breakage;
 use crate::commit::Leaving;
 use crate::context::Inspected;
 use crate::daemon::Daemon;
+use crate::deleting::{Deleting, Doom};
 use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
 use crate::link::{Link, News};
@@ -54,8 +55,9 @@ use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Binding, Shortcuts};
-use crate::sidebar::Scope;
+use crate::sidebar::{Scope, Submenu};
 use crate::slash::Slash;
+use crate::snooze::Custom;
 use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::storage::Storage;
@@ -106,6 +108,8 @@ pub enum Notice {
     Archived(Vec<(ThreadId, ThreadState)>),
     /// Done with together, and the one of them that was open.
     Settled(Vec<ThreadId>, Option<ThreadId>),
+    /// Out of sight for a while, and the one of them that was open.
+    Snoozed(Vec<ThreadId>, Option<ThreadId>),
     WorktreeRemoved,
     /// A thread works somewhere else now.
     Moved,
@@ -114,6 +118,21 @@ pub enum Notice {
     Discarded(ThreadId, Vec<String>, Kept),
     /// The files before a turn were not kept.
     NotKept,
+}
+
+/// How long it says that threads were put away.
+const NOTICED: Time = 5000;
+
+impl Notice {
+    /// Whether taking it back would need this thread.
+    pub fn is_about(&self, thread: ThreadId) -> bool {
+        match self {
+            Self::Archived(threads) => threads.iter().any(|it| it.0 == thread),
+            Self::Settled(threads, _) | Self::Snoozed(threads, _) => threads.contains(&thread),
+            Self::Restored(it, _) | Self::Discarded(it, ..) => *it == thread,
+            Self::WorktreeRemoved | Self::Moved | Self::NotKept => false,
+        }
+    }
 }
 
 /// What the sidebar looks like, apart from what the daemon knows.
@@ -148,11 +167,14 @@ pub struct Sidebar {
     /// The thread whose menu is open, and where.
     pub menu: Option<(ThreadId, PointerPress)>,
     pub project_menu: Option<(ProjectId, PointerPress)>,
+    pub submenu: Option<Submenu>,
     pub renaming: Option<(ThreadId, TextEdit)>,
     pub marks: Marks,
     /// Where the menu with the ways to a project is open.
     pub adding: Option<PointerPress>,
     pub notice: Option<Notice>,
+    /// Since when it says that threads were put away.
+    pub noticed: Option<Time>,
     /// The threads a number opens, as they are listed while the key for that is held.
     pub numbered: Vec<ThreadId>,
     /// What each agent did last, as far as this window saw it.
@@ -350,6 +372,12 @@ pub struct App {
     pub cloned: HashSet<ProjectId>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
+    /// The time the user chooses to put threads off until.
+    pub snoozing: Option<Custom>,
+    /// What the user is asked before threads are deleted.
+    pub deleting: Option<Deleting>,
+    /// The threads that are deleted as soon as something else is done.
+    pub doomed: HashMap<ThreadId, Doom>,
     pub going_back: Option<GoingBack>,
     pub leaving: Option<Leaving>,
     /// The pull request of a thread's branch, as the forge said last.
@@ -505,6 +533,9 @@ impl App {
             clones: Vec::new(),
             cloned: HashSet::new(),
             unsaved: None,
+            snoozing: None,
+            deleting: None,
+            doomed: HashMap::new(),
             going_back: None,
             leaving: None,
             pull: None,
@@ -626,6 +657,7 @@ impl App {
         let went_on = self.go_on(tx);
         let now = (self.clock)();
         let problem = self.problem.is_some();
+        let forgot = self.forget_notice(now, tx);
         match self.memory.as_mut().map(|it| it.pause(now)) {
             Some(Some(pause)) => tx.wake_after(Duration::from_millis(pause)),
             Some(None) => self.save(),
@@ -664,7 +696,7 @@ impl App {
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived() | self.emblems.arrived();
-        arrived || due || went_on || problem != self.problem.is_some()
+        arrived || due || went_on || forgot || problem != self.problem.is_some()
     }
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
@@ -921,7 +953,15 @@ impl App {
         if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
             self.list.steps.insert(*thread, tool.title.clone());
         }
+        if let Event::ThreadRemoved(thread) = &event {
+            self.thread_is_gone(*thread);
+        }
         self.state.apply(&event);
+        if let Event::Turn(turn) = &event
+            && !turn.state.is_active()
+        {
+            self.came_to_rest(turn.thread);
+        }
         // What it used is known now, and the list says so at its next look.
         if matches!(&event, Event::Turn(it) if !it.state.is_active()) {
             self.spending.recalled = None;
@@ -1123,6 +1163,12 @@ impl App {
         }
     }
 
+    /// What was written for a thread that is gone.
+    pub fn forget_draft(&mut self, thread: ThreadId) {
+        self.drafts.remove(&Some(thread));
+        self.attached.remove(&Some(thread));
+    }
+
     /// As a reminder. An open thread is read, so this is for the others.
     pub fn mark_unread(&mut self, thread: ThreadId) {
         self.run(Command::MarkUnread { thread });
@@ -1144,6 +1190,10 @@ impl App {
     fn read(&self) {
         if let Some(thread) = self.thread().filter(|it| it.unread) {
             self.run(Command::MarkRead { thread: thread.id });
+        }
+        // Whoever looks at a thread that came back knows that it did.
+        if let Some(thread) = self.thread().filter(|it| overview::woke(self, it)) {
+            self.wake_thread(thread.id);
         }
     }
 
@@ -1639,12 +1689,6 @@ impl App {
         }
     }
 
-    /// Out of sight for a while, or back if there is no time.
-    pub fn snooze(&mut self, thread: ThreadId, time: Option<Duration>) {
-        let until = time.map(|it| (self.clock)() + it.as_millis() as Time);
-        self.run(Command::Snooze { thread, until });
-    }
-
     pub fn settle(&mut self, thread: ThreadId, settled: bool) {
         if settled {
             return self.settle_all(vec![thread]);
@@ -1661,6 +1705,15 @@ impl App {
         if threads.is_empty() {
             return;
         }
+        let open = self.move_on(&threads);
+        for thread in &threads {
+            self.run(Command::SetState { thread: *thread, state: ThreadState::Settled });
+        }
+        self.put_away(Notice::Settled(threads, open));
+    }
+
+    /// If the open thread is among those that leave the list, the next one of it is opened. Says which one it was.
+    pub fn move_on(&mut self, threads: &[ThreadId]) -> Option<ThreadId> {
         let open = self.open.filter(|it| threads.contains(it));
         if let Some(open) = open {
             let listed = overview::listed(self).into_iter();
@@ -1676,13 +1729,9 @@ impl App {
                 None => self.new_thread(self.place()),
             }
         }
-        for thread in &threads {
-            self.run(Command::SetState { thread: *thread, state: ThreadState::Settled });
-        }
-        self.list.notice = Some(Notice::Settled(threads, open));
+        open
     }
 
-    /// The open thread, if it neither works nor is put away already.
     /// The threads of a project that nothing holds in the list: read, not pinned, and neither at work nor failed
     /// nor asking.
     pub fn read_of(&self, project: ProjectId) -> Vec<ThreadId> {
@@ -1693,6 +1742,7 @@ impl App {
         all.into_iter().filter(rests).map(|it| it.id).collect()
     }
 
+    /// Whether the open thread neither works nor is put away already.
     pub fn can_settle(&self) -> bool {
         let rests = |it: &Thread| it.state == ThreadState::Active && self.state.active_turn(it.id).is_none();
         self.thread().is_some_and(rests)
@@ -1718,7 +1768,29 @@ impl App {
         if self.open.is_some_and(|open| before.iter().any(|it| it.0 == open)) {
             self.new_thread(None);
         }
-        self.list.notice = (!before.is_empty()).then_some(Notice::Archived(before));
+        if !before.is_empty() {
+            self.put_away(Notice::Archived(before));
+        }
+    }
+
+    /// Says at the foot of the list what went out of sight, for as long as it can be taken back there.
+    pub fn put_away(&mut self, notice: Notice) {
+        self.list.notice = Some(notice);
+        self.list.noticed = Some((self.clock)());
+    }
+
+    /// Whether what was said about that is over now.
+    fn forget_notice(&mut self, now: Time, tx: &mut Tx) -> bool {
+        let Some(since) = self.list.noticed else { return false };
+        let rest = (since + NOTICED).saturating_sub(now);
+        if rest > 0 {
+            tx.wake_after(Duration::from_millis(rest));
+            return false;
+        }
+        self.list.noticed = None;
+        let over =
+            |it: &mut Notice| matches!(it, Notice::Settled(..) | Notice::Snoozed(..) | Notice::Archived(_));
+        self.list.notice.take_if(over).is_some()
     }
 
     pub fn undo(&mut self) {
@@ -1731,6 +1803,14 @@ impl App {
             Some(Notice::Settled(threads, open)) => {
                 for thread in threads {
                     self.run(Command::SetState { thread, state: ThreadState::Active });
+                }
+                if let Some(open) = open {
+                    self.open(open);
+                }
+            }
+            Some(Notice::Snoozed(threads, open)) => {
+                for thread in threads {
+                    self.wake_thread(thread);
                 }
                 if let Some(open) = open {
                     self.open(open);
@@ -1756,6 +1836,11 @@ impl App {
         {
             self.run(Command::Rename { thread, title: title.text.trim().to_owned() });
         }
+    }
+
+    /// Whether a thread is put away once nothing happens in it for as long as the settings say.
+    pub fn settle_alone(&mut self, thread: ThreadId, on: bool) {
+        self.run(Command::SettleAlone { thread, on });
     }
 
     pub fn set_terms(&self, terms: Terms) {

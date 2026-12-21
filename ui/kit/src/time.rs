@@ -40,13 +40,7 @@ fn clock_in(texts: &Texts, at: u64, now: u64, zone: fn(i64) -> LocalTime) -> Str
         (i64::try_from(time / SECOND).unwrap_or(i64::MAX) + i64::from(read.offset)).div_euclid(24 * 3600)
     };
     let (then, today) = (read(at), read(now));
-    let time = match texts.half_days.split_once(' ') {
-        Some((am, pm)) => {
-            let hour = if then.hour.is_multiple_of(12) { 12 } else { then.hour % 12 };
-            format!("{hour}:{:02} {}", then.minute, if then.hour < 12 { am } else { pm })
-        }
-        None => format!("{:02}:{:02}", then.hour, then.minute),
-    };
+    let time = on_the_clock(texts, then.hour, then.minute);
     match day(now, today) - day(at, then) {
         ..=0 => time,
         1 => texts.yesterday_at.replace("{}", &time),
@@ -55,6 +49,17 @@ fn clock_in(texts: &Texts, at: u64, now: u64, zone: fn(i64) -> LocalTime) -> Str
             let date = form.replace("{d}", &then.day.to_string()).replace("{m}", &then.month.to_string());
             format!("{} {time}", date.replace("{y}", &then.year.to_string()))
         }
+    }
+}
+
+/// A time of day alone: "9:05 AM", or "09:05" where a day has 24 hours.
+pub fn on_the_clock(texts: &Texts, hour: u32, minute: u32) -> String {
+    match texts.half_days.split_once(' ') {
+        Some((am, pm)) => {
+            let shown = if hour.is_multiple_of(12) { 12 } else { hour % 12 };
+            format!("{shown}:{minute:02} {}", if hour < 12 { am } else { pm })
+        }
+        None => format!("{hour:02}:{minute:02}"),
     }
 }
 

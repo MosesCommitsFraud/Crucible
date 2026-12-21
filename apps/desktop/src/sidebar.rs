@@ -18,6 +18,7 @@ mod scope;
 mod state;
 
 pub use head::{signs, toggle};
+pub use menu::Submenu;
 pub use scope::Scope;
 pub use state::{describe, symbol};
 

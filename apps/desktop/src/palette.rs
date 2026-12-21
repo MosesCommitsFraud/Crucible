@@ -119,7 +119,11 @@ enum Action {
     Stop,
     Pin,
     Settle,
+    SettleRead,
     Archive,
+    Delete,
+    /// What reviewers and checks say goes to the agent, or no longer.
+    Watch,
     Move,
     HandOver,
     RemoveWorktree,
@@ -231,6 +235,13 @@ impl App {
             (Entry::Action(Action::Pin), Some(thread)) => self.pin(thread),
             (Entry::Action(Action::Settle), Some(thread)) => self.settle(thread, true),
             (Entry::Action(Action::Archive), Some(thread)) => self.archive(thread),
+            (Entry::Action(Action::SettleRead), _) => {
+                if let Some(project) = self.project() {
+                    self.settle_all(self.read_of(project));
+                }
+            }
+            (Entry::Action(Action::Delete), Some(thread)) => self.ask_to_delete(vec![thread]),
+            (Entry::Action(Action::Watch), Some(thread)) => self.toggle_watch(thread),
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
             (Entry::Action(Action::HandOver), Some(thread)) => self.ask_to_hand_over(thread),
             (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
@@ -339,6 +350,11 @@ fn actions(app: &App) -> Vec<Action> {
                 actions.push(Action::RemoveWorktree);
             }
         }
+        actions.push(Action::Delete);
+        // Only a branch of a project can have a pull request.
+        if thread.project.is_some() {
+            actions.push(Action::Watch);
+        }
         if app.shown_pull().is_some() {
             actions.push(Action::OpenPull);
         }
@@ -355,6 +371,8 @@ fn actions(app: &App) -> Vec<Action> {
     if !efforts_of(app).is_empty() {
         actions.push(Action::Effort);
     }
+    let read = app.project().is_some_and(|it| !app.read_of(it).is_empty());
+    actions.extend(read.then_some(Action::SettleRead));
     actions.extend(app.can_go_to_last().then_some(Action::Back));
     actions.extend(app.can_go_to_next().then_some(Action::Forward));
     actions.extend(app.list.only.account.is_some().then_some(Action::AllAgents));
@@ -401,7 +419,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         }
         Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
         Action::Find => (&icons::SEARCH, texts.find_in_thread),
-        Action::Rename => (&icons::PENCIL, texts.rename),
+        Action::Rename => (&icons::PENCIL, texts.rename_thread),
         Action::Model => (&icons::ROBOT, texts.slash_model_detail),
         Action::Effort => (&icons::BRAIN, texts.change_effort),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
@@ -414,10 +432,14 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::ToggleSidebar => (&icons::LAYOUT_SIDEBAR, texts.toggle_sidebar),
         Action::Settings => (&icons::SETTINGS, texts.settings),
         Action::Stop => (&icons::PLAYER_STOP_FILLED, texts.stop),
-        Action::Pin if app.thread().is_some_and(|it| it.pinned) => (&icons::PIN, texts.unpin),
-        Action::Pin => (&icons::PIN, texts.pin),
+        Action::Pin if app.thread().is_some_and(|it| it.pinned) => (&icons::PIN, texts.unpin_thread),
+        Action::Pin => (&icons::PIN, texts.pin_thread),
         Action::Settle => (&icons::CHECK, texts.settle),
-        Action::Archive => (&icons::ARCHIVE, texts.archive),
+        Action::SettleRead => (&icons::CHECK_CHECK, texts.settle_read),
+        Action::Archive => (&icons::ARCHIVE, texts.archive_thread),
+        Action::Delete => (&icons::TRASH, texts.delete_thread),
+        Action::Watch if app.open.is_some_and(|it| app.watches(it)) => (&icons::EYE_OFF, texts.unwatch_pull),
+        Action::Watch => (&icons::EYE, texts.watch_pull),
         Action::Move => (&icons::ARROWS_EXCHANGE, texts.move_thread),
         Action::HandOver => (&icons::SERVER, texts.hand_over_thread),
         Action::RemoveWorktree => (&icons::FOLDER, texts.worktree_remove),

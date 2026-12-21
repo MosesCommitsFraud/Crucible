@@ -7,7 +7,7 @@ use rune_kit::{
     SegmentedLook, SegmentedMetrics, SelectMetrics, SwitchLook, SwitchMetrics,
 };
 
-use crate::{LEGIBLE, Tokens, above_all, floating, font, size};
+use crate::{LEGIBLE, Tokens, above_all, floating, font, icons, size};
 
 /// What the kit's faintest writing stands on: the card, what opens, and code.
 pub(crate) fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
@@ -31,12 +31,13 @@ pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, glass: u16, floor: f3
     colours(kit, t, dark, floor);
     kit.ty.ui = font::UI;
     kit.ty.ui_medium = font::UI_MEDIUM;
-    kit.ty.ui_compact = font::SMALL;
+    kit.ty.ui_compact = font::UI;
     kit.ty.small = font::SMALL;
     kit.ty.small_medium = font::SMALL_MEDIUM;
     kit.ty.body = font::CHAT;
     kit.ty.body_medium = TextStyle { weight: 500.0, ..font::CHAT };
     kit.ty.mono = font::CODE;
+    kit.glyph.caret_right = &icons::CHEVRON_RIGHT;
     kit.radius.xs = size::SMALL_RADIUS;
     kit.radius.sm = size::SMALL_RADIUS;
     kit.radius.md = size::CONTROL_RADIUS;
@@ -140,7 +141,8 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
         Some(PopupRowMetrics { height: 28.0, radius: small, selected_fill: Some(t.foreground.alpha(0.08)) });
     kit.metrics.select = Some(SelectMetrics { chevron: 14.0, chevron_box: 16.0 });
     kit.metrics.menu = Some(MenuMetrics {
-        padding: 4.0,
+        // The edge is drawn on it.
+        padding: 5.0,
         separator_above: 4.0,
         separator_below: 4.0,
         standard_inner_border: 0.0,
@@ -154,6 +156,7 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
         radius: size::DIALOG_RADIUS,
         padding: 24.0,
         title: Some(font::DIALOG),
+        fill: Some(t.background),
         border_width: 1.0,
         border_color: Some(t.border),
         // Like every other button the one that closes a dialog needs 24 points to be hit.

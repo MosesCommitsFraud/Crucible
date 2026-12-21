@@ -46,6 +46,11 @@ pub fn slot(app: &App, thread: &Thread, side: f32, lasts: bool, look: &Look) -> 
             .children(time.map(|it| word(it, color).key("time")));
     }
     let Status::Idle(since) = status else { return place };
+    if app.open != Some(thread.id) && overview::woke(app, thread) {
+        let color = t.warning_foreground;
+        let glyph = icon(&icons::ALARM_CLOCK, side).key("glyph").color(color);
+        return place.child(glyph).child(word(look.texts.woke.to_owned(), color).key("word"));
+    }
     let said = overview::short(since, app.now).unwrap_or_else(|| look.texts.just_now.to_owned());
     place.child(text(said).key("time").font(font::SMALL).color(t.secondary_label))
 }

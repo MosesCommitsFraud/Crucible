@@ -1,9 +1,11 @@
 //! How new worktrees of a project are made ready: agreeing to what the project says, changing it, and what to do
 //! when it fails.
 
-use crucible_kit::{Look, button};
-use crucible_proto::{Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, TurnId, WorktreeSetup};
-use crucible_theme::{font, size};
+use crucible_kit::{Button, Kind, Look, button};
+use crucible_proto::{
+    Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, Thread, ThreadState, TurnId, WorktreeSetup,
+};
+use crucible_theme::{font, icons, size};
 use rune::{Color, El, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea, TextInput};
 
@@ -308,7 +310,19 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         let about = settings::line(look, &project.name, Some(&project.root));
         let actions = button(look, texts.actions, false, true, edit_actions).key("edit-actions");
         let setup = button(look, texts.worktree_setup, false, project.trusted, edit_setup).key("edit-setup");
-        let buttons = row().key("buttons").pr(16.0).gap(8.0).child(actions).child(setup);
+        let sign =
+            |glyph, label, key: &str| (Button::sign(glyph, label).kind(Kind::GhostMuted), key.to_owned());
+        let distrust = project.trusted.then(|| {
+            let (button, key) = sign(&icons::SHIELD_OFF, texts.distrust, "distrust");
+            button.build(look, move |app: &mut App| app.distrust(id)).key(key)
+        });
+        // The threads in it would have nowhere to be.
+        let used = |it: &Thread| it.project == Some(id) && it.state != ThreadState::Archived;
+        let empty = !app.state.threads.values().any(used);
+        let (remove, key) = sign(&icons::X, texts.remove_project, "remove");
+        let remove = remove.enabled(empty).build(look, move |app: &mut App| app.remove_project(id)).key(key);
+        let buttons = row().key("buttons").pr(16.0).gap(8.0).center_y().child(actions).child(setup);
+        let buttons = buttons.children(distrust).child(remove);
         settings::led(emblem(app, project, look, 22.0), about).key(id.to_string()).child(buttons)
     });
     vec![settings::group(look, "all", None, rows.collect())]

@@ -2,13 +2,13 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, col, el, row, spacer, text};
+use rune::{Cursor, El, col, el, row, text};
 
 use super::{button, hint, sentence};
 use crate::app::{App, Connection, Notice};
+use crate::daemon;
 use crate::others::Reach;
 use crate::settings::Page;
-use crate::{daemon, marks};
 
 const SIDE: f32 = 32.0;
 
@@ -27,8 +27,6 @@ pub fn foot(app: &App, look: &Look) -> El {
         .pb(size::INSET)
         .gap(size::INSET)
         .children(connection(app, look))
-        .children(marks::bar(app, look))
-        .children(app.list.notice.as_ref().map(|it| notice(it, look)))
         .children(daemon::outdated(app, look))
         .children(warned)
         .child(ways(app, look))
@@ -64,6 +62,7 @@ fn ways(app: &App, look: &Look) -> El {
         )
         .children(machines)
         .children(inbox)
+        .children(app.list.notice.as_ref().map(|it| notice(it, look)))
 }
 
 fn connection(app: &App, look: &Look) -> Option<El> {
@@ -76,45 +75,47 @@ fn connection(app: &App, look: &Look) -> Option<El> {
     Some(hint(said, look).key("connection").live_region(rune::LiveRegion::Polite))
 }
 
+/// What was done last, beside the ways and never over the list.
 fn notice(notice: &Notice, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let counted;
+    let several = |one: &str, count: usize| if count > 1 { format!("{one} {count}") } else { one.to_owned() };
     let (said, undo) = match notice {
-        Notice::Archived(..) => (texts.archived, true),
-        Notice::Settled(threads, _) if threads.len() > 1 => {
-            counted = (texts.settled_threads)(threads.len());
-            (counted.as_str(), true)
-        }
-        Notice::Settled(..) => (texts.settled, true),
-        Notice::WorktreeRemoved => (texts.worktree_removed, false),
-        Notice::Moved => (texts.moved, false),
-        Notice::Restored(..) => (texts.restored, true),
-        Notice::Discarded(..) => (texts.discarded, true),
-        Notice::NotKept => (texts.turn_not_kept, false),
+        Notice::Archived(threads) => (several(texts.archived, threads.len()), true),
+        Notice::Settled(threads, _) => (several(texts.settled, threads.len()), true),
+        Notice::Snoozed(threads, _) => (several(texts.snoozed, threads.len()), true),
+        Notice::WorktreeRemoved => (texts.worktree_removed.to_owned(), false),
+        Notice::Moved => (texts.moved.to_owned(), false),
+        Notice::Restored(..) => (texts.restored.to_owned(), true),
+        Notice::Discarded(..) => (texts.discarded.to_owned(), true),
+        Notice::NotKept => (texts.turn_not_kept.to_owned(), false),
     };
+    let said = if undo { format!("{said},") } else { said };
     let undo = undo.then(|| {
+        let word = text(texts.undo).font(font::TINY).color(t.sidebar_muted);
         row()
             .key("undo")
             .h(24.0)
-            .px(8.0)
             .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover(t.row_hover)
+            .radius(size::SMALL_RADIUS)
+            .hover_group()
+            .child(word.group_color(t.sidebar_foreground))
             .cursor(Cursor::Pointer)
             .role("button")
             .label(texts.undo)
             .focusable(true)
-            .child(text(texts.undo).font(font::SMALL_MEDIUM).color(t.sidebar_foreground))
+            .focus_ring(2.0, 0.0, look.focus)
             .on_press(|app: &mut App| app.undo())
     });
+    let words = text(said.clone()).key("words").font(font::TINY).color(t.sidebar_muted);
     row()
         .key("notice")
-        .w_full()
-        .h(size::ROW)
-        .pl(10.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(24.0)
+        .gap(4.0)
         .center_y()
+        .justify_end()
         .live_region(rune::LiveRegion::Polite)
-        .child(text(said.to_owned()).font(font::SMALL).color(t.sidebar_muted).truncate().shrink())
-        .child(spacer())
+        .child(words.truncate().shrink().help(said))
         .children(undo)
 }

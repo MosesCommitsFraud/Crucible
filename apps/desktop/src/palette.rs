@@ -120,6 +120,7 @@ enum Action {
     Pin,
     Settle,
     SettleRead,
+    Settled,
     Archive,
     Delete,
     /// What reviewers and checks say goes to the agent, or no longer.
@@ -240,6 +241,7 @@ impl App {
                     self.settle_all(self.read_of(project));
                 }
             }
+            (Entry::Action(Action::Settled), _) => self.show_settled(),
             (Entry::Action(Action::Delete), Some(thread)) => self.ask_to_delete(vec![thread]),
             (Entry::Action(Action::Watch), Some(thread)) => self.toggle_watch(thread),
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
@@ -377,6 +379,7 @@ fn actions(app: &App) -> Vec<Action> {
     actions.extend(app.can_go_to_next().then_some(Action::Forward));
     actions.extend(app.list.only.account.is_some().then_some(Action::AllAgents));
     actions.extend([
+        Action::Settled,
         Action::Pulls,
         Action::Issues,
         Action::Inbox,
@@ -436,6 +439,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Pin => (&icons::PIN, texts.pin_thread),
         Action::Settle => (&icons::CHECK, texts.settle),
         Action::SettleRead => (&icons::CHECK_CHECK, texts.settle_read),
+        Action::Settled => (&icons::HISTORY, texts.settled_threads),
         Action::Archive => (&icons::ARCHIVE, texts.archive_thread),
         Action::Delete => (&icons::TRASH, texts.delete_thread),
         Action::Watch if app.open.is_some_and(|it| app.watches(it)) => (&icons::EYE_OFF, texts.unwatch_pull),

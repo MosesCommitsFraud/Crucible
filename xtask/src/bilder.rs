@@ -30,6 +30,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-question", "frage"),
     ("harbor-rename", "zeile-umbenennen"),
     ("harbor-settings", "einstellungen-appearance"),
+    ("harbor-settled", "erledigt"),
     ("harbor-snooze", "zeile-schlummern"),
     ("harbor-work", "gespraech-arbeit"),
     ("harbor-working", "laeuft"),

@@ -146,8 +146,8 @@ pub struct Sidebar {
     /// The menu that limits it to projects.
     pub scope: Option<Scope>,
     pub only: Only,
-    /// The shelf that shows all it holds, however much that is.
-    pub whole: Option<Shelf>,
+    /// How many more than at first a shelf shows.
+    pub deeper: Option<(Shelf, usize)>,
     /// Projects that show only how many threads they have.
     pub closed: HashSet<ProjectId>,
     /// Those that show all of them, however many there are.
@@ -333,6 +333,7 @@ pub struct App {
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
+    pub settled: crate::settled::Settled,
     pub runs: crate::runs::Runs,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
@@ -511,6 +512,7 @@ impl App {
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
+            settled: Default::default(),
             runs: crate::runs::Runs::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
@@ -852,7 +854,7 @@ impl App {
             News::Programs(programs) => self.programs = programs,
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
-            News::Said(words, only, result) => self.said_found(words, only, result),
+            News::Said(words, seeker, result) => self.said_found(words, seeker, result),
             News::Clones(clones) => self.clones_known(clones),
             News::Made(project, result) => self.made(project, result),
             News::Mentionable(place, paths) => self.mentionable(place, paths),
@@ -1283,7 +1285,7 @@ impl App {
         match last.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id) {
             Some(thread) => self.open(thread),
             None if self.open.is_some() || self.project() != Some(project) => self.new_thread(Some(project)),
-            None => {}
+            None => self.settled.shown = false,
         }
     }
 
@@ -1293,6 +1295,7 @@ impl App {
             return;
         }
         self.leave();
+        self.settled.shown = false;
         self.open = Some(thread);
         self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
@@ -1376,6 +1379,7 @@ impl App {
         let wanted = project.or(self.place()).or(last).or(self.project);
         // Before the project changes, as that is where one was.
         self.leave();
+        self.settled.shown = false;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         self.open = None;
         self.origin = None;

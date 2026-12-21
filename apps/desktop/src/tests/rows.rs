@@ -316,3 +316,74 @@ fn what_was_put_away_is_said_for_a_moment() {
     window.settle();
     assert!(!there(&window, "notice"));
 }
+
+#[test]
+fn settled_threads_are_found_on_a_page_of_their_own() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let [one, two, three] =
+            ["say apples", "Pears\nsay quinces", "say plums"].map(|it| thread(&mut window, it));
+        window.rt.state.settle_all(vec![one, two]);
+        window.until(|app| [one, two].iter().all(|it| app.state.threads[it].state == ThreadState::Settled));
+        assert_eq!(window.rt.state.open, Some(three));
+        window.settle();
+        window.click("/settled/heading");
+        window.settle();
+        window.click("/settled/all");
+        window.settle();
+        let listed = |window: &Window| -> Vec<_> {
+            crate::settled::listed(&window.rt.state).0.iter().map(|it| it.thread.id).collect()
+        };
+        assert_eq!(listed(&window).len(), 2);
+
+        // By its name at once, by what was said in it once the daemon has looked.
+        window.click("/settled-search");
+        window.press(Key::Text("apples".into()));
+        window.settle();
+        assert_eq!(listed(&window), [one]);
+        window.command('a');
+        window.press(Key::Text("quinces".into()));
+        window.wait("hit", |window| listed(window) == [two]);
+        window.settle();
+        window.click(&format!("/settled-page/center/middle/found/{two}"));
+        assert_eq!(window.rt.state.open, Some(two));
+
+        // The way back leads to the page as it was, and from there to where one came from.
+        window.rt.state.go_to_last();
+        window.settle();
+        assert!(window.rt.state.settled.shown && listed(&window) == [two]);
+        window.press(Key::Escape);
+        window.click("/ways/back");
+        window.settle();
+        assert!(!window.rt.state.settled.shown);
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn the_filters_of_the_settled_threads_leave_what_they_name() {
+    let mut window = Window::new(|app| *app = scene("harbor-settled"));
+    window.settle();
+    let listed = |window: &Window| crate::settled::listed(&window.rt.state).0.len();
+    assert_eq!(listed(&window), 3);
+    // Those of the last week, then those that are older than three months.
+    for (choice, left) in [("1", 3), ("4", 0)] {
+        window.click("/settled-by-1-trigger");
+        window.settle();
+        window.click(&format!("/rows/{choice}"));
+        window.settle();
+        assert_eq!(listed(&window), left);
+    }
+    assert!(window.shows(texts().none_match));
+    window.click("/clear");
+    window.settle();
+    assert_eq!(listed(&window), 3);
+
+    let project = window.rt.state.state.projects.values().find(|it| it.name == "harbor").unwrap().id;
+    window.click("/settled-by-0-trigger");
+    window.settle();
+    window.click(&format!("/rows/{project}"));
+    window.settle();
+    assert_eq!(listed(&window), 1);
+}

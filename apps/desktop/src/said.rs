@@ -1,6 +1,8 @@
 //! Looks for words in what was said, beside the names of the threads. The daemon reads the conversations, so
 //! the hits arrive a little later.
 
+use std::ops::Range;
+
 use crucible_kit::Look;
 use crucible_proto::{Failure, ItemId, Said, SaidLine, ThreadId};
 use crucible_theme::{font, size};
@@ -18,6 +20,15 @@ pub struct Hits {
     found: Option<(String, Only, Said)>,
 }
 
+/// Who wants to know where something was said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seeker {
+    /// The list of the threads, within these limits.
+    List(Only),
+    /// The page of the settled threads.
+    Settled,
+}
+
 impl App {
     /// Asks for what the user looks for, unless an answer is still on its way.
     pub fn search_said(&mut self) {
@@ -31,15 +42,20 @@ impl App {
         {
             hits.asked = true;
             let threads = self.state.threads.values().filter(|it| only.has(it)).map(|it| it.id);
-            link.search_threads(words.to_owned(), only.clone(), only.any().then(|| threads.collect()));
+            let among = only.any().then(|| threads.collect());
+            link.search_threads(words.to_owned(), Seeker::List(only.clone()), among);
         }
     }
 
-    pub fn said_found(&mut self, words: String, only: Only, result: Result<Said, Failure>) {
+    pub fn said_found(&mut self, words: String, seeker: Seeker, result: Result<Said, Failure>) {
         let said = result.unwrap_or_else(|problem| {
             self.problem = Some(problem);
             Said::default()
         });
+        let only = match seeker {
+            Seeker::List(only) => only,
+            Seeker::Settled => return self.settled_found(words, said),
+        };
         self.list.hits = Hits { asked: false, found: Some((words, only, said)) };
         // The user may have typed on.
         self.search_said();
@@ -49,10 +65,11 @@ impl App {
     pub fn said_lost(&mut self) {
         self.list.hits = Hits::default();
         self.search_said();
+        self.settled_lost();
     }
 
     /// Opens the thread where this was said. The conversation may have to be loaded first.
-    fn open_said(&mut self, thread: ThreadId, item: ItemId, tx: &mut Tx) {
+    pub fn open_said(&mut self, thread: ThreadId, item: ItemId, tx: &mut Tx) {
         self.go_to(thread);
         self.chat.seek(thread, item);
         self.chat.arrive(tx);
@@ -61,16 +78,13 @@ impl App {
 
 pub fn hits(app: &App, look: &Look) -> Vec<El> {
     let Some((words, _, said)) = &app.list.hits.found else { return Vec::new() };
-    let words: Vec<_> = words.split_whitespace().map(|it| FoldSearcher::new(Fold::default(), it)).collect();
-    said.lines.iter().filter_map(|it| line(app, it, &words, look)).collect()
+    said.lines.iter().filter_map(|it| line(app, it, words, look)).collect()
 }
 
-fn line(app: &App, hit: &SaidLine, words: &[FoldSearcher], look: &Look) -> Option<El> {
-    let theme = &look.theme;
-    let title = &app.state.threads.get(&hit.thread)?.title;
-    let title = if title.is_empty() { look.texts.new_thread } else { title };
-    let mut marks: Vec<_> =
-        words.iter().flat_map(|it| it.find(&hit.text, &mut FoldScratch::default())).collect();
+/// Where the words are in a text.
+pub fn marks(words: &str, text: &str) -> Vec<Range<usize>> {
+    let words = words.split_whitespace().map(|it| FoldSearcher::new(Fold::default(), it));
+    let mut marks: Vec<_> = words.flat_map(|it| it.find(text, &mut FoldScratch::default())).collect();
     marks.sort_by_key(|it| it.start);
     // Where words overlap, the first one counts.
     let mut end = 0;
@@ -79,6 +93,14 @@ fn line(app: &App, hit: &SaidLine, words: &[FoldSearcher], look: &Look) -> Optio
         end = if apart { it.end } else { end };
         apart
     });
+    marks
+}
+
+fn line(app: &App, hit: &SaidLine, words: &str, look: &Look) -> Option<El> {
+    let theme = &look.theme;
+    let title = &app.state.threads.get(&hit.thread)?.title;
+    let title = if title.is_empty() { look.texts.new_thread } else { title };
+    let marks = marks(words, &hit.text);
     let (thread, item) = (hit.thread, hit.item);
     let line = col()
         .key(format!("said-{item}"))

@@ -157,7 +157,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         // Above both, as it stays where it is when the sidebar goes.
         .child(sidebar::toggle(app, &look, lights));
     #[cfg(debug_assertions)]
-    layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
+    layer.extend(app.buttons.filter(|it| *it > 0.0).map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]
     layer.extend(app.lights.map(|_| crate::demo::lights(&look)));
     rune_kit::root(window, layer)
@@ -208,8 +208,12 @@ fn width(app: &App, room: f32, column: bool) -> f32 {
 /// the infos about the thread are beside the chat already.
 fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
-    let title =
-        app.thread().map_or("", |it| if it.title.is_empty() { look.texts.new_thread } else { &it.title });
+    let title = match app.thread() {
+        Some(it) if it.title.is_empty() => look.texts.new_thread,
+        Some(it) => &it.title,
+        None if app.settled.shown => look.texts.settled_threads,
+        None => "",
+    };
     let place = app.thread().and_then(|it| app.state.projects.get(&it.project?));
     // It leads to the page of the project.
     let place = place.map(|it| {
@@ -292,6 +296,9 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
             .children(find_bar(&app.chat, look, CHAT))
             .child(transcript(&app.chat, look, app.now, width, CHAT, after))
             .child(dock);
+    }
+    if let Some(page) = crate::settled::page(app, look, layer) {
+        return page;
     }
     if let Some(page) = crate::inbox::page(app, look) {
         return page;

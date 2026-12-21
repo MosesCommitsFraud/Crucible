@@ -21,9 +21,9 @@ use tokio::sync::mpsc;
 
 use crate::attach::plain;
 use crate::others::{Homes, Thing};
-use crate::overview::Only;
 use crate::preparing::Known;
 use crate::reason::own;
+use crate::said::Seeker;
 use crate::worktree::Tree;
 
 /// What the window hears from the daemon.
@@ -177,7 +177,7 @@ pub enum News {
     /// Where these words are.
     Found(ThreadId, String, Result<Found, Failure>),
     /// Where these words were said.
-    Said(String, Only, Result<Said, Failure>),
+    Said(String, Seeker, Result<Said, Failure>),
     /// What is in a file, or why that is not known.
     File(ThreadId, String, Result<Content, Failure>),
     /// The version of a file after it was written, or why it was not.
@@ -317,7 +317,7 @@ enum Wish {
     Mentionable(TerminalPlace),
     Search(ThreadId, String),
     /// In these threads, if it is limited.
-    SearchThreads(String, Only, Option<Vec<ThreadId>>),
+    SearchThreads(String, Seeker, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
     File(ThreadId, String),
     SaveFile(ThreadId, Save),
@@ -1101,8 +1101,8 @@ impl Link {
         self.wish(Wish::Search(thread, words));
     }
 
-    pub fn search_threads(&self, words: String, only: Only, among: Option<Vec<ThreadId>>) {
-        self.wish(Wish::SearchThreads(words, only, among));
+    pub fn search_threads(&self, words: String, seeker: Seeker, among: Option<Vec<ThreadId>>) {
+        self.wish(Wish::SearchThreads(words, seeker, among));
     }
 
     pub fn save_file(&self, thread: ThreadId, save: Save) {
@@ -1824,7 +1824,7 @@ async fn serve(
                         report(News::Found(thread, words, found));
                     });
                 }
-                Some(Wish::SearchThreads(words, only, among)) => {
+                Some(Wish::SearchThreads(words, seeker, among)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let call = Call::SearchThreads { words: words.clone(), among };
@@ -1833,7 +1833,7 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Said(words, only, said));
+                        report(News::Said(words, seeker, said));
                     });
                 }
                 Some(Wish::File(thread, path)) => {

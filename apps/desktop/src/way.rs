@@ -10,6 +10,8 @@ enum Stop {
     Thread(ThreadId),
     /// A new thread that is being written, in a project or in none.
     New(Option<ProjectId>),
+    /// The page of the settled threads.
+    Settled,
 }
 
 /// How far back it goes.
@@ -25,13 +27,18 @@ pub struct Way {
 
 impl App {
     fn stop_here(&self) -> Stop {
-        self.open.map_or_else(|| Stop::New(self.project()), Stop::Thread)
+        match self.open {
+            Some(thread) => Stop::Thread(thread),
+            None if self.settled.shown => Stop::Settled,
+            None => Stop::New(self.project()),
+        }
     }
 
     fn is_there(&self, stop: Stop) -> bool {
         match stop {
             Stop::Thread(it) => self.state.threads.contains_key(&it),
             Stop::New(project) => project.is_none_or(|it| self.state.projects.contains_key(&it)),
+            Stop::Settled => true,
         }
     }
 
@@ -87,6 +94,7 @@ impl App {
             match stop {
                 Stop::Thread(thread) => self.go_to(thread),
                 Stop::New(project) => self.new_thread(project),
+                Stop::Settled => self.return_to_settled(),
             }
             self.way.walks = false;
         } else {

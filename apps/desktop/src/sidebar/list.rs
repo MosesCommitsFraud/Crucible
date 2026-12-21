@@ -17,6 +17,8 @@ use crate::sorting::{Row, sortable, takes};
 
 /// How many threads that were put away are shown at first.
 const SHELF: usize = 10;
+/// How many more it shows each time.
+const DEEPER: usize = 25;
 
 pub fn list(app: &App, look: &Look) -> El {
     let search = app.list.search.text.trim();
@@ -187,16 +189,19 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
         return Some(group(key, Some(heading), None));
     }
     // A long one shows its newest, the rest on demand.
-    let hidden = threads.len().saturating_sub(SHELF);
-    let cut = hidden > 0 && app.list.whole != Some(shelf);
-    let shown = if cut { SHELF } else { threads.len() };
-    let more = cut.then(|| {
-        step(&icons::CHEVRON_DOWN, false, &(texts.show_more)(hidden), look)
+    let shown = SHELF + app.list.deeper.filter(|it| it.0 == shelf).map_or(0, |it| it.1);
+    let hidden = threads.len().saturating_sub(shown);
+    let more = (hidden > 0).then(|| {
+        step(&icons::CHEVRON_DOWN, false, &(texts.show_more)(hidden.min(DEEPER)), look)
             .key("more")
-            .on_press(move |app: &mut App| app.list.whole = Some(shelf))
+            .on_press(move |app: &mut App| app.list.deeper = Some((shelf, shown - SHELF + DEEPER)))
+    });
+    let all = (shelf == Shelf::Settled).then(|| {
+        step(&icons::HISTORY, false, texts.all_settled, look).key("all").on_press(App::show_settled)
     });
     let rows = threads.into_iter().take(shown).collect();
-    Some(group(key, Some(heading), on_demand(rows, size::THREAD_LOW, look, thread::slim)).children(more))
+    let group = group(key, Some(heading), on_demand(rows, size::THREAD_LOW, look, thread::slim));
+    Some(group.children(more).children(all))
 }
 
 fn group(key: &str, heading: Option<El>, rows: Option<El>) -> El {

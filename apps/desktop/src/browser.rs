@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use crucible_client::{ScreenBytes, Screening};
 use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSeen, BrowserTab, PointerButton, ProjectId,
+    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, PointerButton, ProjectId,
 };
 use crucible_theme::{font, icons, size};
 use rune::{
-    Cursor, El, ImageCache, Key, KeyEvent, Pixels, SurfaceFit, TextEdit, Tx, Waker, col, icon, row, spacer,
-    text,
+    Cursor, El, ImageCache, Key, KeyEvent, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, Waker, col, icon,
+    row, spacer, text,
 };
 use rune_kit::{Menu, MenuItem, MenuState, Placement, TextInput};
 
@@ -25,6 +25,8 @@ use crate::vms::Home;
 pub const ADDRESS: &str = "browser-address";
 /// The picture of the page, which takes the keys once it was pressed.
 pub const PAGE: &str = "browser-page";
+/// At most so many lines of a page's console are kept, the newest.
+const MOST_SAID: usize = 200;
 /// The zooms offered, as parts of the page's own size.
 pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -69,6 +71,8 @@ pub struct Live {
     pub page: BrowserPage,
     /// The tabs as the browser told them last, until the window takes them.
     pub tabs: Option<Vec<BrowserTab>>,
+    /// The warnings and errors of the page since it loaded.
+    pub said: Vec<BrowserSaid>,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
 }
@@ -93,6 +97,8 @@ pub struct Browsing {
     pub size: (u32, u32, f32),
     pub view: View,
     pub view_menu: MenuState,
+    /// The page's console is open below it.
+    pub console: bool,
     /// Points wide and high of the picture's place, and pixels a point of the window.
     room: (f32, f32, f32),
     at: (f32, f32),
@@ -118,6 +124,7 @@ impl Default for Browsing {
             size: (800, 600, 1.0),
             view: View::default(),
             view_menu: MenuState::default(),
+            console: false,
             room: (800.0, 600.0, 1.0),
             at: (0.0, 0.0),
             held: PointerButton::None,
@@ -184,6 +191,20 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
         Some(BrowserSeen::Tabs(tabs)) => {
             lock(live).tabs = Some(tabs);
             true
+        }
+        Some(BrowserSeen::Said(said)) => {
+            let mut live = lock(live);
+            if live.said.len() >= MOST_SAID {
+                live.said.remove(0);
+            }
+            live.said.push(said);
+            true
+        }
+        Some(BrowserSeen::Loaded) => {
+            let mut live = lock(live);
+            let had = !live.said.is_empty();
+            live.said.clear();
+            had
         }
         None => false,
     }
@@ -508,6 +529,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(reload)
         .child(address)
         .child(new)
+        .children(said_button(&live.said, look))
         .child(view_menu(app, look, layer))
         .children(control);
     let held = browsing.controlled.then(|| {
@@ -631,7 +653,101 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .child(picture)
         }
     };
-    col().key("browser").w_full().grow(1.0).min_h(0.0).child(bar).children(held).children(tabs).child(shown)
+    let console = browsing.console.then(|| console(&live.said, look));
+    col()
+        .key("browser")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(bar)
+        .children(held)
+        .children(tabs)
+        .child(shown)
+        .children(console)
+}
+
+/// How many warnings and errors the page has, once it has any. Opens its console.
+fn said_button(said: &[BrowserSaid], look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    if said.is_empty() {
+        return None;
+    }
+    let errors = said.iter().any(|it| it.level == "error" || it.level == "assert");
+    let ink = if errors { theme.error } else { theme.attention };
+    let sign = if errors { &icons::ALERT_CIRCLE } else { &icons::ALERT_TRIANGLE };
+    Some(
+        row()
+            .key("console")
+            .h(size::TARGET)
+            .px(6.0)
+            .gap(4.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("{}: {}", texts.browser_console, said.len()))
+            .help(texts.browser_console)
+            .focusable(true)
+            .on_press(|app: &mut App| app.browser.console = !app.browser.console)
+            .child(icon(sign, 14.0).color(ink).a11y_hidden())
+            .child(text(said.len().to_string()).font(font::SMALL_MEDIUM).color(ink)),
+    )
+}
+
+/// The page's warnings and errors, below it.
+fn console(said: &[BrowserSaid], look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let close = icon_button(look, &icons::X, texts.browser_console_close)
+        .key("close-console")
+        .on_press(|app: &mut App| app.browser.console = false);
+    let head = row()
+        .key("head")
+        .w_full()
+        .pl(12.0)
+        .pr(4.0)
+        .center_y()
+        .child(text(texts.browser_console).font(font::SMALL_MEDIUM).color(theme.text))
+        .child(spacer())
+        .child(close);
+    let lines = said.iter().enumerate().map(|(at, it)| {
+        let error = it.level == "error" || it.level == "assert";
+        let (sign, ink) = if error {
+            (&icons::ALERT_CIRCLE, theme.error)
+        } else {
+            (&icons::ALERT_TRIANGLE, theme.attention)
+        };
+        row()
+            .key(format!("said-{at}"))
+            .w_full()
+            .px(12.0)
+            .py(4.0)
+            .gap(8.0)
+            .child(icon(sign, 14.0).color(ink).a11y_hidden().mt(3.0))
+            .child(text(it.text.clone()).font(font::CODE).color(theme.text).wrap().shrink())
+    });
+    let empty = said.is_empty().then(|| {
+        text(texts.browser_console_empty).key("empty").font(font::SMALL).color(theme.muted).px(12.0).py(4.0)
+    });
+    col()
+        .key("browser-console")
+        .role("log")
+        .label(texts.browser_console)
+        .w_full()
+        .h(180.0)
+        .child(row().key("rule").w_full().h(1.0).fill(theme.line))
+        .child(head)
+        .child(
+            col()
+                .key("lines")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .pb(6.0)
+                .children(empty)
+                .children(lines),
+        )
 }
 
 /// Zoom, width and colors of the page.

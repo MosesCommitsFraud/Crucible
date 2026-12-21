@@ -318,6 +318,18 @@ pub enum BrowserSeen {
     Page(BrowserPage),
     /// All tabs of the browser, once one came, went or changed. Also those an agent opened.
     Tabs(Vec<BrowserTab>),
+    /// A warning or an error of the page, from its console or the browser's log.
+    Said(BrowserSaid),
+    /// A new document was loaded: what the one before said is over.
+    Loaded,
+}
+
+/// A line of a page's console.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserSaid {
+    /// As the console names it: `warning`, `error` and so on.
+    pub level: String,
+    pub text: String,
 }
 
 impl BrowserSeen {
@@ -326,6 +338,8 @@ impl BrowserSeen {
             Self::Picture(jpeg) => [&[0], jpeg.as_slice()].concat(),
             Self::Page(page) => [vec![1], serde_json::to_vec(page).unwrap_or_default()].concat(),
             Self::Tabs(tabs) => [vec![2], serde_json::to_vec(tabs).unwrap_or_default()].concat(),
+            Self::Said(said) => [vec![3], serde_json::to_vec(said).unwrap_or_default()].concat(),
+            Self::Loaded => vec![4],
         }
     }
 
@@ -335,6 +349,8 @@ impl BrowserSeen {
             (0, jpeg) => Some(Self::Picture(jpeg.to_vec())),
             (1, page) => serde_json::from_slice(page).ok().map(Self::Page),
             (2, tabs) => serde_json::from_slice(tabs).ok().map(Self::Tabs),
+            (3, said) => serde_json::from_slice(said).ok().map(Self::Said),
+            (4, _) => Some(Self::Loaded),
             _ => None,
         }
     }

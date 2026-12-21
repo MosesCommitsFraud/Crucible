@@ -3838,6 +3838,32 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
 }
 
 #[test]
+fn the_warnings_and_errors_of_a_page_open_below_it() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("browser-console"));
+    window.settle();
+    assert!(window.shows("TypeError: Cannot read properties of undefined (reading 'name')"));
+    window.click("/close-console");
+    window.settle();
+    assert!(!window.shows("TypeError: Cannot read properties of undefined (reading 'name')"));
+    // The bar tells how many there are, and opens them again.
+    window.click("/browser-bar/console");
+    window.settle();
+    assert!(window.rt.state.browser.console && window.shows("Failed to load resource"));
+    // A new page has said nothing yet: the button goes.
+    let live = window.rt.state.browser.live.clone();
+    assert!(crate::browser::take(
+        crucible_client::ScreenBytes::Bytes(BrowserSeen::Loaded.encode()),
+        &live,
+        |_, _, _| {}
+    ));
+    // As the waker of the pictures does.
+    window.rt.update(|app, _| app.browser_seen());
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/browser-bar/console")));
+    assert!(window.shows(texts().browser_console_empty));
+}
+
+#[test]
 fn a_port_opens_in_the_browser_beside_the_chat() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info"));
     window.settle();

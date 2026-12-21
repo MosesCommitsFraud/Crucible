@@ -794,6 +794,13 @@ pub const SCENES: &[Scene] = &[
         more_accounts(app);
         let account = app.accounts[0].id.clone();
         app.hear(News::AccountTasks([(account.clone(), 2)].into()));
+        let classes = app.accounts[0].models.iter().zip(crucible_proto::ModelClass::ALL);
+        let classes = classes.map(|(model, class)| crucible_proto::ClassModel {
+            account: account.clone(),
+            model: model.id.clone(),
+            class,
+        });
+        app.hear(News::ModelClasses(classes.collect()));
         let server = |name: &str, state, tools: &[&str], problem: Option<&str>| Server {
             name: name.into(),
             state,

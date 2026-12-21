@@ -2200,3 +2200,25 @@ impl Model {
         Self { id: id.into(), name: name.into(), blind: false }
     }
 }
+
+/// What a model is good for. Templates and tasks name a class, not a model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelClass {
+    Strong,
+    Medium,
+    Cheap,
+    Local,
+}
+
+impl ModelClass {
+    pub const ALL: [Self; 4] = [Self::Strong, Self::Medium, Self::Cheap, Self::Local];
+}
+
+/// A model of an account in a class. The models of a class are tried in the order they are listed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassModel {
+    pub account: String,
+    pub model: String,
+    pub class: ModelClass,
+}

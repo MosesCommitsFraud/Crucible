@@ -3,11 +3,13 @@
 use crucible_kit::{Look, button, icon_button, panel, working};
 use std::collections::HashMap;
 
-use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace, ThreadId};
+use crucible_proto::{
+    Account, Call, ModelClass, ProjectId, ServerState, TerminalId, TerminalPlace, ThreadId,
+};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Dialog, Switch, TextInput};
+use rune_kit::{Dialog, SegmentedControl, Switch, TextInput};
 
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -56,6 +58,8 @@ pub struct Agents {
     pub signing: Option<Signing>,
     /// How many subagents of each limited account may work at once, once the daemon said it.
     pub task_limits: Option<std::collections::BTreeMap<String, u32>>,
+    /// Which models are in which class, once the daemon said it.
+    pub classes: Option<Vec<crucible_proto::ClassModel>>,
 }
 
 /// The agent's own program signs the user in.
@@ -251,8 +255,10 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         .label(texts.providers)
         .children(entries);
     let list = panel(look, [list]).key("list");
-    let detail =
-        col().key("detail").min_w(0.0).children(chosen.map(|it| detail(app, it, look)).unwrap_or_default());
+    let detail = col()
+        .key("detail")
+        .min_w(0.0)
+        .children(chosen.map(|it| detail(app, it, look, room)).unwrap_or_default());
     let both = if room >= BESIDE {
         row().key("both").w_full().gap(16.0).items_start().child(list.w(LIST)).child(detail.w(0.0).grow(1.0))
     } else {
@@ -304,7 +310,7 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look) -> El {
 }
 
 /// Everything about one account: whether it can be used, its login, and its models.
-fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
+fn detail(app: &App, account: &Account, look: &Look, room: f32) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let id = account.id.clone();
     let first = app.accounts.iter().find(|it| !it.own && it.provider == account.provider);
@@ -415,7 +421,12 @@ fn detail(app: &App, account: &Account, look: &Look) -> Vec<El> {
         group(look, "login", Some(texts.account), login),
     ];
     if !account.models.is_empty() {
-        all.push(group(look, "models", Some(&offered(app, account, look)), models(app, account, look)));
+        all.push(group(
+            look,
+            "models",
+            Some(&offered(app, account, look)),
+            models(app, account, look, room < BESIDE),
+        ));
     }
     all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
     all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
@@ -624,6 +635,21 @@ impl App {
             link.skills(account.id.clone(), project);
         }
         link.account_tasks(None);
+        link.model_classes(None);
+    }
+
+    /// Puts the model into a class, at its end, or out of all. Shown at once.
+    pub fn classify(&mut self, account: &str, model: &str, class: Option<ModelClass>) {
+        if let Some(classes) = &mut self.agents.classes {
+            classes.retain(|it| !(it.account == account && it.model == model));
+            if let Some(class) = class {
+                let (account, model) = (account.to_owned(), model.to_owned());
+                classes.push(crucible_proto::ClassModel { account, model, class });
+            }
+        }
+        if let Some(link) = &self.link {
+            link.model_classes(Some((account.to_owned(), model.to_owned(), class)));
+        }
     }
 
     /// Lets the agent of the thread ask an advisor, or no longer. Shown at once.
@@ -668,7 +694,11 @@ fn offered(app: &App, account: &Account, look: &Look) -> String {
 }
 
 /// Each model of an account, and whether it is offered where a model is chosen.
-fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
+/// How wide the choice of a class is beside a model's name.
+const CLASSES: f32 = 360.0;
+
+/// Narrow, the class goes under the model's name.
+fn models(app: &App, account: &Account, look: &Look, narrow: bool) -> Vec<El> {
     let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
     let list = account.models.iter().map(|model| {
         let (offered, of) = (!is_hidden(&model.id), (account.id.clone(), model.id.clone()));
@@ -684,7 +714,44 @@ fn models(app: &App, account: &Account, look: &Look) -> Vec<El> {
             .build(&look.theme.kit)
             .min_h(size::TARGET)
             .center_y();
-        line(look, &model.name, None).key(format!("model-{}-{}", account.id, model.id)).child(switch)
+        let class = app.agents.classes.as_ref().map(|classes| -> El {
+            let now = classes.iter().find(|it| it.account == account.id && it.model == model.id);
+            let at = now
+                .and_then(|now| ModelClass::ALL.iter().position(|it| *it == now.class))
+                .map_or(0, |it| it + 1);
+            let texts = look.texts;
+            let names = [
+                texts.class_none,
+                texts.class_strong,
+                texts.class_medium,
+                texts.class_cheap,
+                texts.class_local,
+            ];
+            let of = (account.id.clone(), model.id.clone());
+            SegmentedControl::new(&names, Some(at))
+                .key("class")
+                .label(texts.model_class)
+                // Narrow, it shares the width; wide, each choice is as wide as the widest.
+                .width(None)
+                .look(look.theme.segmented())
+                .on_pick(move |app: &mut App, at, _| {
+                    let class = at.checked_sub(1).and_then(|it| ModelClass::ALL.get(it).copied());
+                    app.classify(&of.0, &of.1, class);
+                })
+                .build(&look.theme.kit)
+        });
+        let class = class.map(|it| if narrow { it } else { it.w(CLASSES) });
+        let key = format!("model-{}-{}", account.id, model.id);
+        if narrow {
+            let class = class.map(|it| row().key("classes").w_full().px(14.0).pb(10.0).child(it));
+            col()
+                .key(key)
+                .w_full()
+                .child(line(look, &model.name, None).key("line").child(switch))
+                .children(class)
+        } else {
+            line(look, &model.name, None).key(key).children(class).child(switch)
+        }
     });
     list.collect()
 }

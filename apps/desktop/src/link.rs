@@ -56,6 +56,7 @@ pub enum News {
     Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>),
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
+    ModelClasses(Vec<crucible_proto::ClassModel>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -200,6 +201,7 @@ enum Wish {
     TasksAtOnce(u32),
     Advised(ThreadId, bool),
     AccountTasks(Option<(String, Option<u32>)>),
+    ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
@@ -599,6 +601,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn advised(&self, thread: ThreadId, on: bool) {
         self.wish(Wish::Advised(thread, on));
+    }
+
+    /// Answered with [`News::ModelClasses`], after putting a model into a class if one is named.
+    pub fn model_classes(&self, set: Option<(String, String, Option<crucible_proto::ModelClass>)>) {
+        self.wish(Wish::ModelClasses(set));
     }
 
     /// Answered with [`News::AccountTasks`], after limiting one if it is named.
@@ -1823,6 +1830,16 @@ async fn serve(
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::ModelClasses(set)) => {
+                    let call = match set {
+                        Some((account, model, class)) => Call::ModelClass { account, model, class },
+                        None => Call::ModelClasses,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::ModelClasses { classes } => Some(News::ModelClasses(classes)),
                         _ => None,
                     });
                 }

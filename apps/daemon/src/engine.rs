@@ -220,6 +220,11 @@ enum Message {
         most: u32,
         reply: oneshot::Sender<Answered>,
     },
+    /// With `set`, puts a model into a class first, or out of all.
+    ModelClasses {
+        set: Option<(String, String, Option<crucible_proto::ModelClass>)>,
+        reply: oneshot::Sender<Answered>,
+    },
     /// With `set`, limits an account first, or lifts its limit.
     AccountTasks {
         set: Option<(String, Option<u32>)>,
@@ -1355,6 +1360,13 @@ impl Engine {
         }
     }
 
+    pub async fn model_classes(
+        &self,
+        set: Option<(String, String, Option<crucible_proto::ModelClass>)>,
+    ) -> Answered {
+        self.ask(|reply| Message::ModelClasses { set, reply }).await
+    }
+
     pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
         self.ask(|reply| Message::AccountTasks { set, reply }).await
     }
@@ -1442,6 +1454,7 @@ struct Worker {
     /// The groups of own tools that are off.
     groups: crate::groups::Groups,
     tasks: crate::tasks::Tasks,
+    classes: crate::classes::Classes,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1533,6 +1546,7 @@ pub fn start(
         quiet: crate::quiet::Quiet::open(profile),
         groups: crate::groups::Groups::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
+        classes: crate::classes::Classes::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         watched: HashMap::new(),
@@ -1755,6 +1769,15 @@ impl Worker {
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
                 let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+            }
+            Message::ModelClasses { set, reply } => {
+                let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+                let done = match set {
+                    Some((account, model, class)) => self.classes.set(&accounts, &account, &model, class),
+                    None => Ok(()),
+                };
+                let classes = self.classes.of(&accounts);
+                let _ = reply.send(done.map(|()| Reply::ModelClasses { classes }));
             }
             Message::AccountTasks { set, reply } => {
                 let done = match set {

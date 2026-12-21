@@ -935,7 +935,8 @@ impl Engine {
         if crucible_git::credits_agent(body) || crucible_git::credits_agent(title) {
             return Err(Reason::CreditsAgent.into());
         }
-        self.push(thread).await?;
+        // A pull request is for the branch itself, never for one of another name that it follows.
+        self.push(thread, None).await?;
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
         let branch = found.branch.ok_or(Reason::NoBranch)?;

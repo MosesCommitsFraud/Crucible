@@ -211,16 +211,14 @@ impl App {
     }
 
     pub fn push(&mut self) {
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
-            && !leaving.busy
-        {
-            match leaving.onto() {
-                Ok(onto) => {
-                    link.push(thread, onto);
-                    leaving.busy = true;
-                }
-                Err(()) => leaving.asking_elsewhere = true,
-            }
+        let Some(leaving) = self.leaving.as_mut().filter(|it| !it.busy) else { return };
+        let Ok(onto) = leaving.onto() else {
+            leaving.asking_elsewhere = true;
+            return;
+        };
+        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+            link.push(thread, onto);
+            leaving.busy = true;
         }
     }
 

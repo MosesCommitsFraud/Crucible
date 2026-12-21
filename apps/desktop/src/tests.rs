@@ -4082,6 +4082,46 @@ fn the_actions_of_a_project_are_kept_and_started() {
 }
 
 #[test]
+fn a_release_is_read_and_its_form_is_filled_from_it() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        let mut window = Window::in_project(profile, root);
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.releases_of(project);
+            let release =
+                Release { tag: "v1".into(), name: "First".into(), latest: true, ..Release::default() };
+            app.releases_known(project, Ok(vec![release]));
+        });
+        window.settle();
+        assert!(window.shows("First") && window.shows("Neuestes"));
+        window.click("/releases/v1");
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            let detail = ReleaseDetail { body: "**Bold** notes".into(), ..ReleaseDetail::default() };
+            app.release_detail_known(project, "v1".into(), Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("Bold") && !window.shows("**Bold**"));
+        // Deleting asks once more, and nothing goes before that.
+        window.click("/release/actions/delete");
+        window.settle();
+        assert!(window.shows("Wirklich löschen") && window.rt.state.releases.deleting);
+        window.click("/release/actions/edit");
+        window.settle();
+        let form = &window.rt.state.releases.form;
+        assert!(form.open && form.was.as_deref() == Some("v1") && form.name.text == "First");
+        assert_eq!(form.body.text, "**Bold** notes");
+        window.click("/form/actions/cancel");
+        window.settle();
+        assert!(!window.rt.state.releases.form.open && window.shows("Bold"));
+    });
+}
+
+#[test]
 fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

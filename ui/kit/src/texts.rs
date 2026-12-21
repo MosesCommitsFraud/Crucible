@@ -244,6 +244,7 @@ texts! {
     history: "Verlauf", "History";
     server_use: "Server benutzen", "Use server";
     server_switched_off: "In Crucible aus, gilt ab der nächsten Sitzung", "Off in Crucible, from the next session on";
+    make_legible: "Lesbar machen", "Make readable";
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
     commit_files: "Geänderte Dateien", "Changed files";

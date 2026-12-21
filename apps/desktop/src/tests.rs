@@ -620,6 +620,23 @@ fn earlier_messages_come_back_with_the_arrows() {
 }
 
 #[test]
+fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("theme-own"));
+    window.settle();
+    assert!(window.shows(texts.make_legible));
+    // The picker of the colour is open, and the first click would only close it.
+    window.press(Key::Escape);
+    window.settle();
+    window.click_text(texts.make_legible);
+    window.settle();
+    // Only the version in sight changes, and the other one still says so when it is shown.
+    let read = |dark| window.rt.state.colors(dark).contrast(crucible_theme::Role::Muted).unwrap();
+    assert!(read(true) >= crucible_theme::LEGIBLE || read(false) >= crucible_theme::LEGIBLE);
+    assert!(!window.shows(texts.make_legible));
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

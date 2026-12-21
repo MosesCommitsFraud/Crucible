@@ -59,6 +59,8 @@ pub enum News {
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
+    Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
+    WentBack(ProjectId, Result<(), Failure>),
     CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
@@ -188,6 +190,8 @@ enum Wish {
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
     History(ProjectId, Option<String>),
+    Steps(ProjectId),
+    GoBack(ProjectId, String),
     CommitDiff(ProjectId, String, Option<String>),
     Names(ProjectId),
     Releases(ProjectId),
@@ -563,6 +567,16 @@ impl Link {
     /// Answered with [`News::History`].
     pub fn history(&self, project: ProjectId, file: Option<String>) {
         self.wish(Wish::History(project, file));
+    }
+
+    /// Answered with [`News::Steps`].
+    pub fn steps(&self, project: ProjectId) {
+        self.wish(Wish::Steps(project));
+    }
+
+    /// Answered with [`News::WentBack`].
+    pub fn go_back(&self, project: ProjectId, to: String) {
+        self.wish(Wish::GoBack(project, to));
     }
 
     /// Answered with [`News::CommitDiff`].
@@ -982,6 +996,24 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Reviewed(project, number, done));
+                    });
+                }
+                Some(Wish::Steps(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Steps { project }).await {
+                            Ok(Reply::Steps { steps }) => Ok(steps),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Steps(project, found));
+                    });
+                }
+                Some(Wish::GoBack(project, to)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = client.call(Call::GoBack { project, to }).await.map(|_| ()).map_err(Failure::from);
+                        report(News::WentBack(project, done));
                     });
                 }
                 Some(Wish::History(project, file)) => {

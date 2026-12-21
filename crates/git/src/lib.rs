@@ -6,6 +6,7 @@ mod history;
 mod outgoing;
 mod revision;
 mod search;
+mod steps;
 mod sync;
 
 use std::collections::{BTreeSet, HashSet};
@@ -23,6 +24,7 @@ pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, origin, outgoing, push};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
+pub use steps::{Step, go_back, steps};
 pub use sync::{Tracking, fetch, sync, tracking};
 
 /// The branch a folder is on, if it belongs to a repository.

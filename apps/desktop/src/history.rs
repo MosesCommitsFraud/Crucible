@@ -2,7 +2,7 @@
 
 use crucible_diff::Review;
 use crucible_kit::{Look, button, icon_button, working};
-use crucible_proto::{Changes, Failure, Logged, ProjectId};
+use crucible_proto::{Changes, Failure, Logged, ProjectId, Step};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, TextInput};
@@ -104,6 +104,9 @@ pub struct History {
     pub since: Option<String>,
     /// The list to choose it from.
     pub choosing: rune_kit::MenuState,
+    /// The steps of the branch that can be undone, and the list of them.
+    pub steps: Option<Result<Vec<Step>, Failure>>,
+    pub undoing: rune_kit::MenuState,
 }
 
 /// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
@@ -143,7 +146,34 @@ impl App {
         {
             self.history.asking = true;
             link.history(project, self.history.file.clone());
+            link.steps(project);
         }
+    }
+
+    pub fn steps_known(&mut self, project: ProjectId, found: Result<Vec<Step>, Failure>) {
+        if self.history.of == Some(project) {
+            self.history.steps = Some(found);
+        }
+    }
+
+    /// Undoes the steps from the newest to this one.
+    fn undo_steps(&mut self, to: String) {
+        self.history.undoing = rune_kit::MenuState::default();
+        if let (Some(project), Some(link)) = (self.history.of, &self.link) {
+            link.go_back(project, to);
+        }
+    }
+
+    /// Everything that is shown of the branch is different now.
+    pub fn went_back(&mut self, project: ProjectId, done: Result<(), Failure>) {
+        if let Err(failure) = done {
+            self.problem = Some(failure);
+        }
+        if self.history.of == Some(project) {
+            (self.history.asking, self.history.viewing) = (false, None);
+            self.look_at_history();
+        }
+        self.look_at_sync();
     }
 
     pub fn history_known(
@@ -214,7 +244,7 @@ impl App {
     }
 }
 
-pub fn list(app: &App, look: &Look) -> El {
+pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(|app: &mut App| {
@@ -246,6 +276,7 @@ pub fn list(app: &App, look: &Look) -> El {
         .center_y()
         .child(search)
         .children(app.history.asking.then(|| working(look, look.theme.muted)))
+        .child(undo(app, look, layer))
         .child(again);
     // The file the list is limited to, with the way back to all commits.
     let file = app.history.file.as_ref().map(|path| {
@@ -287,6 +318,42 @@ pub fn list(app: &App, look: &Look) -> El {
 }
 
 /// What the commit is compared to, with a list of the others to choose from.
+/// The steps of the branch, the newest first. Choosing one undoes it and all newer ones.
+fn undo(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let steps = app.history.steps.as_ref().and_then(|it| it.as_ref().ok()).map_or(&[][..], Vec::as_slice);
+    let trigger = row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .child(icon(&icons::ARROW_BACK_UP, 14.0).color(theme.muted).a11y_hidden())
+        .child(text(texts.undo_steps).font(font::UI).color(theme.text))
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+    let menu = Menu::new("undo")
+        .label(texts.undo_steps)
+        .trigger(trigger)
+        .open_state(&app.history.undoing, |app: &mut App| &mut app.history.undoing);
+    if steps.is_empty() {
+        return menu
+            .item(MenuItem::new(texts.no_steps).key("none").aria_disabled(true))
+            .build(&theme.kit, layer);
+    }
+    let each = steps.iter().enumerate().map(|(at, it)| {
+        let before = it.before.clone();
+        let when = overview::span(it.at, app.now).unwrap_or_default();
+        MenuItem::new(it.what.clone())
+            .key(format!("step-{at}"))
+            .description(when)
+            .a11y_description(texts.undo_hint)
+            .on_select(move |app: &mut App| app.undo_steps(before.clone()))
+    });
+    each.fold(menu, Menu::item).build(&theme.kit, layer)
+}
+
 fn compared(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let all = app.history.known.as_ref().and_then(|it| it.as_ref().ok()).map_or(&[][..], Vec::as_slice);

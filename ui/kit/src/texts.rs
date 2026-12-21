@@ -248,6 +248,9 @@ texts! {
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
     file_history: "Verlauf der Datei", "History of the file";
+    undo_steps: "Rückgängig", "Undo";
+    no_steps: "Noch nichts rückgängig zu machen", "Nothing to undo yet";
+    undo_hint: "Macht den Schritt und alle neueren rückgängig. Nicht committete Änderungen bleiben.", "Undoes the step and all newer ones. Changes that are not committed stay.";
     whole_history: "Ganzer Verlauf", "Whole history";
     compared_to: "Verglichen mit", "Compared to";
     the_one_before: "dem Commit davor", "the commit before";

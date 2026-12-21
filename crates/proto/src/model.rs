@@ -1302,6 +1302,16 @@ pub struct Logged {
     pub parents: Vec<String>,
 }
 
+/// A step of a project's branch that can be undone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// The commit the branch goes back to when it is undone.
+    pub before: String,
+    /// What Git says it was, such as `commit: Fix the logger`.
+    pub what: String,
+    pub at: Time,
+}
+
 /// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LargeFile {

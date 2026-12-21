@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crucible_kit::Texts;
-use crucible_theme::size;
+use crucible_theme::{Both, Wishes, size};
 use rune::{ColorScheme, Spring};
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,10 @@ const SIZES: [u16; 4] = [90, 100, 110, 125];
 /// The smallest window at the usual size of text. Every view is made to fit into it.
 pub const SMALLEST: (f32, f32) = (720.0, 480.0);
 
+/// The least and the most of them, in percent.
+const CONTRAST: (u16, u16) = (50, 200);
+const GLASS: (u16, u16) = (40, 100);
+
 /// How far the size of text of the system is followed. Windows goes up to 2.25.
 const SYSTEM_TEXT: (f32, f32) = (0.8, 2.25);
 
@@ -37,7 +41,13 @@ const SYSTEM_TEXT: (f32, f32) = (0.8, 2.25);
 pub struct Settings {
     pub language: Language,
     pub brightness: Brightness,
-    pub theme: Choice,
+    /// One for the light and one for the dark window.
+    #[serde(deserialize_with = "crate::themes::chosen")]
+    pub theme: Both<Choice>,
+    /// How strong inks and edges are, in percent.
+    pub contrast: u16,
+    /// How much of what opens covers the window behind it, in percent.
+    pub glass: u16,
     /// How large everything is, in percent.
     pub size: u16,
     /// Lines of the chat may get longer.
@@ -77,7 +87,9 @@ impl Default for Settings {
         Self {
             language: Language::System,
             brightness: Brightness::System,
-            theme: Choice::default(),
+            theme: Both::default(),
+            contrast: 100,
+            glass: 80,
             size: 100,
             wide: false,
             lively: false,
@@ -148,6 +160,15 @@ impl Settings {
             Brightness::System => system,
             Brightness::Light => false,
             Brightness::Dark => true,
+        }
+    }
+
+    /// What the user set about how things are drawn. `code` is the font of code.
+    pub fn wishes(&self, code: &'static str) -> Wishes {
+        Wishes {
+            ligatures: self.ligatures.then_some(code),
+            contrast: self.contrast.clamp(CONTRAST.0, CONTRAST.1),
+            glass: self.glass.clamp(GLASS.0, GLASS.1),
         }
     }
 

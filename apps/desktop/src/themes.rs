@@ -1,17 +1,21 @@
-//! Choosing a theme in the settings, and making one's own.
+//! The themes of the user, and which theme is in use.
 
 use std::path::Path;
 
-use anyhow::Result;
 use crucible_kit::{Look, Texts, button};
-use crucible_theme::{Both, Colors, LEGIBLE, Named, Rgb, Role, font, icons, size};
-use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, Tx, col, icon, row, spacer, text};
+use crucible_theme::{Both, Colors, Named, Role, Tokens, Tone, font, size};
+use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{ColorPicker, ColorPickerLabel, Hsv, Placement, Popover, TextInput};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason::own;
+
+mod file;
+
+use file::{Fault, Theme};
 
 /// As many tiles stand in a row where there is room for them, and fewer where one would get too narrow to read.
 const IN_A_ROW: usize = 6;
@@ -19,13 +23,12 @@ const NARROWEST: f32 = 90.0;
 const BETWEEN: f32 = 8.0;
 /// With less room than this the colours of an own theme stand in one column, so that their names stay whole.
 const TWO_COLUMNS: f32 = 440.0;
-/// The format of the files. A newer one may mean something else.
-const VERSION: u32 = 1;
 /// No theme is anywhere near as large, in bytes.
-const LARGEST: u64 = 64 * 1024;
-const NAME_LENGTH: usize = 40;
+const LARGEST: u64 = 256 * 1024;
+/// Under which a theme that is kept has its number, beside what is in a file.
+const NUMBER: &str = "number";
 
-/// The theme in use: one that comes with Crucible, or one of the user's.
+/// The theme of one version of the window: one that comes with Crucible, or one of the user's.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Choice {
@@ -39,34 +42,39 @@ impl Default for Choice {
     }
 }
 
+/// The same theme for light and dark.
+#[cfg(debug_assertions)]
+pub fn both(theme: Named) -> Both<Choice> {
+    Both { dark: Choice::Named(theme), light: Choice::Named(theme) }
+}
+
+/// Reads the themes for light and dark. Earlier versions had one for both, and one that nobody knows is the first.
+pub fn chosen<'de, D: Deserializer<'de>>(from: D) -> Result<Both<Choice>, D::Error> {
+    let kept = Value::deserialize(from)?;
+    let half = |dark| match &kept {
+        Value::Object(halves) => halves.get(dark).cloned(),
+        both => Some(both.clone()),
+    };
+    let known = |dark| half(dark).and_then(|it| serde_json::from_value(it).ok()).unwrap_or_default();
+    Ok(Both { dark: known("dark"), light: known("light") })
+}
+
 /// A theme of the user's.
 #[derive(Clone, Debug)]
 pub struct Own {
+    /// Means something to this window only.
     pub id: u32,
     pub name: TextEdit,
-    pub colors: Both<Colors>,
-}
-
-/// How it is written down.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Written {
-    /// Missing in a file, since it means something to this window only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    id: Option<u32>,
-    version: u32,
-    name: String,
-    #[serde(flatten)]
-    colors: Both<Colors>,
+    pub theme: Theme,
 }
 
 impl Own {
-    pub fn written(&self) -> Written {
-        Written {
-            id: Some(self.id),
-            version: VERSION,
-            name: self.name.text.trim().to_owned(),
-            colors: self.colors,
-        }
+    /// As the window keeps it.
+    fn kept(&self) -> Value {
+        let theme = Theme { name: self.name.text.trim().to_owned(), ..self.theme.clone() };
+        let mut value = serde_json::to_value(theme.written()).unwrap_or_default();
+        value[NUMBER] = self.id.into();
+        value
     }
 }
 
@@ -83,161 +91,166 @@ pub struct Mixing {
 #[derive(Default)]
 pub struct Themes {
     pub own: Vec<Own>,
+    /// What this version cannot read. It is kept for one that can.
+    unknown: Vec<Value>,
     mixing: Option<Mixing>,
-    /// Whether the chosen file was no theme.
-    unreadable: bool,
-    deleting: bool,
+    /// Why the chosen file is no theme.
+    fault: Option<Fault>,
+    /// The one it asks about before it goes.
+    deleting: Option<u32>,
 }
 
 impl Themes {
-    pub fn read(written: Vec<Written>) -> Self {
+    pub fn read(kept: Vec<Value>) -> Self {
         let mut themes = Self::default();
-        for it in written {
-            themes.add(it.id, &it.name, it.colors);
+        for it in kept {
+            // Before there were files with a name for each theme its number was its `id`.
+            let id = it.get(NUMBER).or(it.get("id")).and_then(Value::as_u64);
+            match Theme::of(&it, false) {
+                Ok(theme) => drop(themes.add(id.and_then(|it| it.try_into().ok()), theme)),
+                Err(_) => themes.unknown.push(it),
+            }
         }
         themes
     }
 
-    /// Takes a theme up, under a new id if `id` is taken.
-    fn add(&mut self, id: Option<u32>, name: &str, colors: Both<Colors>) -> u32 {
+    pub fn kept(&self) -> Vec<Value> {
+        self.own.iter().map(Own::kept).chain(self.unknown.iter().cloned()).collect()
+    }
+
+    /// Takes a theme up, under a new number if `id` is taken.
+    fn add(&mut self, id: Option<u32>, theme: Theme) -> u32 {
         let free = |id: &u32| self.own.iter().all(|it| it.id != *id);
         let next = || self.own.iter().map(|it| it.id).max().map_or(1, |it| it.saturating_add(1));
         let id = id.filter(free).unwrap_or_else(next);
-        let name: String = name.trim().chars().filter(|it| !it.is_control()).take(NAME_LENGTH).collect();
-        self.own.push(Own { id, name: TextEdit::new(name), colors });
+        self.own.push(Own { id, name: TextEdit::new(theme.name.clone()), theme });
         id
     }
 
-    fn find(&mut self, id: u32) -> Option<&mut Own> {
+    pub fn find(&self, id: u32) -> Option<&Own> {
+        self.own.iter().find(|it| it.id == id)
+    }
+
+    fn find_mut(&mut self, id: u32) -> Option<&mut Own> {
         self.own.iter_mut().find(|it| it.id == id)
+    }
+
+    fn half(&self, choice: Choice, dark: bool) -> Option<&Colors> {
+        match choice {
+            Choice::Named(it) => Some(it.colors(dark)),
+            Choice::Own(id) => self.find(id)?.theme.half(dark),
+        }
     }
 }
 
 impl App {
-    /// The colours of the theme in use. One that is gone is the first.
+    /// The theme in use for dark or light. One that is gone, or has no such version, is the first.
+    fn theme_of(&self, dark: bool) -> Choice {
+        let choice = *self.settings.theme.of(dark);
+        self.themes.half(choice, dark).map_or(Choice::default(), |_| choice)
+    }
+
     pub fn colors(&self, dark: bool) -> Colors {
-        match self.settings.theme {
-            Choice::Named(it) => *it.colors(dark),
-            Choice::Own(id) => self
-                .themes
-                .own
-                .iter()
-                .find(|it| it.id == id)
-                .map_or(*Named::default().colors(dark), |it| *it.colors.of(dark)),
+        *self.themes.half(self.theme_of(dark), dark).unwrap_or(Named::default().colors(dark))
+    }
+
+    /// What the window is drawn with.
+    pub fn tokens(&self, dark: bool) -> Tokens {
+        match self.theme_of(dark) {
+            Choice::Named(it) => it.tokens(dark),
+            Choice::Own(_) => Tokens::of(&self.colors(dark), dark),
         }
     }
 
-    fn own_theme(&self) -> Option<&Own> {
-        let Choice::Own(id) = self.settings.theme else { return None };
-        self.themes.own.iter().find(|it| it.id == id)
+    fn own_theme(&self, dark: bool) -> Option<&Own> {
+        let Choice::Own(id) = self.theme_of(dark) else { return None };
+        self.themes.find(id)
     }
 
-    fn choose_theme(&mut self, theme: Choice) {
-        self.settings.theme = theme;
-        (self.themes.mixing, self.themes.unreadable) = (None, false);
+    /// For light and dark, or for the one version it has.
+    fn choose_theme(&mut self, choice: Choice) {
+        for dark in [true, false] {
+            if self.themes.half(choice, dark).is_some() {
+                *self.settings.theme.of_mut(dark) = choice;
+            }
+        }
+        (self.themes.mixing, self.themes.fault) = (None, None);
     }
 
     /// A new theme begins as what is seen now.
     fn new_theme(&mut self) {
-        let colors = Both { dark: self.colors(true), light: self.colors(false) };
-        let id = self.themes.add(None, "", colors);
+        let halves = Both { dark: Some(self.colors(true)), light: Some(self.colors(false)) };
+        let theme = Theme {
+            key: file::key(""),
+            name: String::new(),
+            dark: true,
+            halves,
+            collection: None,
+            managed: false,
+        };
+        let id = self.themes.add(None, theme);
         self.choose_theme(Choice::Own(id));
     }
 
-    /// One with a colour that can hardly be read, and its picker open.
+    /// One of the user's, with the picker of a colour open.
     #[cfg(debug_assertions)]
-    pub fn weak_theme(&mut self) {
+    pub fn mixed_theme(&mut self) {
         self.new_theme();
         let Some(own) = self.themes.own.last_mut() else { return };
         own.name = TextEdit::new("Abend");
-        for dark in [true, false] {
-            let colors = own.colors.of_mut(dark);
-            colors.muted = colors.line;
-        }
-        self.mix(Role::Muted, true);
+        self.mix(Role::MutedForeground, true);
     }
 
     fn delete_theme(&mut self) {
-        if let Choice::Own(id) = self.settings.theme {
-            self.themes.own.retain(|it| it.id != id);
-            self.choose_theme(Choice::default());
+        let Some(id) = self.themes.deleting.take() else { return };
+        self.themes.own.retain(|it| it.id != id);
+        for dark in [true, false] {
+            *self.settings.theme.of_mut(dark) = self.theme_of(dark);
         }
-        self.themes.deleting = false;
-    }
-
-    /// Sets one colour of the own theme in use, in its dark or light version.
-    fn set_own_color(&mut self, role: Role, dark: bool, color: Rgb) {
-        let Choice::Own(id) = self.settings.theme else { return };
-        if let Some(own) = self.themes.find(id) {
-            own.colors.of_mut(dark).set(role, color);
-        }
-        if self.themes.mixing.as_ref().is_some_and(|it| it.role == role && it.dark == dark) {
-            self.mix(role, dark);
-        }
-    }
-
-    /// The main action of the own theme in use takes the tone `hue`, in its dark and in its light version.
-    fn set_accent(&mut self, hue: f32) {
-        let Choice::Own(id) = self.settings.theme else { return };
-        if let Some(own) = self.themes.find(id) {
-            for dark in [true, false] {
-                let colors = own.colors.of_mut(dark);
-                *colors = colors.with_accent(hue);
-            }
-        }
-        if let Some(mixing) =
-            self.themes.mixing.as_ref().filter(|it| matches!(it.role, Role::Primary | Role::OnPrimary))
-        {
-            self.mix(mixing.role, mixing.dark);
-        }
+        self.themes.mixing = None;
     }
 
     fn mix(&mut self, role: Role, dark: bool) {
-        let code = self.colors(dark).get(role).to_string();
+        let code = self.colors(dark).get(role).rgb.to_string();
         let hsv = Hsv::from_hex(&code).unwrap_or(Hsv::new(0.0, 0.0, 0.0));
         self.themes.mixing = Some(Mixing { role, dark, hsv, code: TextEdit::new(code) });
     }
 
     fn mixed(&mut self, hsv: Hsv, dark: bool) {
-        let Choice::Own(id) = self.settings.theme else { return };
+        let Choice::Own(id) = self.theme_of(dark) else { return };
         let Some(mixing) = &mut self.themes.mixing else { return };
         mixing.hsv = hsv;
         let role = mixing.role;
-        if let (Some(theme), Ok(color)) = (self.themes.find(id), hsv.hex().parse()) {
-            theme.colors.of_mut(dark).set(role, color);
+        let Ok(tone) = hsv.hex().parse::<Tone>() else { return };
+        if let Some(colors) = self.themes.find_mut(id).and_then(|it| it.theme.halves.of_mut(dark).as_mut()) {
+            *colors = colors.with_family(role, tone);
         }
     }
 
     pub fn import_theme(&mut self, path: &Path) {
-        match read(path) {
-            Ok(Some(it)) => {
-                let id = self.themes.add(None, &it.name, it.colors);
+        let content = std::fs::metadata(path).and_then(|it| match it.len() {
+            ..=LARGEST => std::fs::read(path),
+            _ => Ok(Vec::new()),
+        });
+        match content.map(|it| Theme::read(&String::from_utf8_lossy(&it))) {
+            Ok(Ok(theme)) => {
+                let id = self.themes.add(None, theme);
                 self.choose_theme(Choice::Own(id));
             }
-            Ok(None) => self.themes.unreadable = true,
+            Ok(Err(fault)) => self.themes.fault = Some(fault),
             Err(error) => self.problem = Some(own(&error)),
         }
     }
 
-    pub fn export_theme(&mut self, path: &Path) {
-        let Some(theme) = self.own_theme() else { return };
-        let file = Written { id: None, ..theme.written() };
-        let written = serde_json::to_string_pretty(&file)
-            .map_err(anyhow::Error::from)
-            .and_then(|it| Ok(std::fs::write(path, it + "\n")?));
-        if let Err(error) = written {
+    pub fn export_theme(&mut self, id: u32, path: &Path) {
+        let Some(it) = self.themes.find(id) else { return };
+        let name = name(it, self.settings.texts(None));
+        let theme = Theme { name, ..it.theme.clone() };
+        let written = theme.file().map_err(anyhow::Error::from);
+        if let Err(error) = written.and_then(|it| Ok(std::fs::write(path, it)?)) {
             self.problem = Some(own(&error));
         }
     }
-}
-
-/// The theme in a file, or `None` if it holds none that this version knows.
-fn read(path: &Path) -> Result<Option<Written>> {
-    if std::fs::metadata(path)?.len() > LARGEST {
-        return Ok(None);
-    }
-    let file: Option<Written> = serde_json::from_slice(&std::fs::read(path)?).ok();
-    Ok(file.filter(|it| it.version == VERSION))
 }
 
 fn name(own: &Own, texts: &Texts) -> String {
@@ -248,18 +261,17 @@ fn name(own: &Own, texts: &Texts) -> String {
 /// `room` is how wide the tiles may get together.
 pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
+    let (now, mine_now) = (app.theme_of(theme.dark), app.own_theme(theme.dark));
     let in_a_row = (((room + BETWEEN) / (NARROWEST + BETWEEN)) as usize).clamp(2, IN_A_ROW);
-    let named = Named::ALL.map(|it| {
-        let name = if it == Named::Monochrome { texts.monochrome.into() } else { format!("{it:?}") };
-        (Choice::Named(it), name, *it.colors(theme.dark))
-    });
-    let mine =
-        app.themes.own.iter().map(|it| (Choice::Own(it.id), name(it, texts), *it.colors.of(theme.dark)));
+    let named = Named::ALL.map(|it| (Choice::Named(it), it.name().to_owned()));
+    let mine = app.themes.own.iter().map(|it| (Choice::Own(it.id), name(it, texts)));
     let mut tiles: Vec<El> = named
         .into_iter()
         .chain(mine)
-        .map(|(choice, name, colors)| {
-            tile(name, &colors, app.settings.theme == choice, look)
+        .map(|(choice, name)| {
+            // One without this version is shown in the other.
+            let colors = app.themes.half(choice, theme.dark).or(app.themes.half(choice, !theme.dark));
+            tile(name, colors.unwrap_or(Named::default().colors(theme.dark)), now == choice, look)
                 .key(match choice {
                     Choice::Named(it) => format!("{it:?}"),
                     Choice::Own(id) => id.to_string(),
@@ -282,9 +294,9 @@ pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         tiles = rest;
     }
     let border = |it: El| it.border(1.0, theme.line);
-    let editor = app.own_theme().map(|it| editor(app, it, look, room >= TWO_COLUMNS, layer));
-    let unreadable = app.themes.unreadable.then(|| {
-        text(texts.theme_unreadable)
+    let editor = mine_now.map(|it| editor(app, it, look, room >= TWO_COLUMNS, layer));
+    let unreadable = app.themes.fault.as_ref().map(|it| {
+        text(it.said(texts))
             .key("unreadable")
             .font(font::SMALL)
             .color(theme.error)
@@ -309,13 +321,14 @@ pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
             .key("import"),
         ))
         .children(
-            app.own_theme()
+            mine_now
                 .map(|it| {
+                    let id = it.id;
                     let file_name = Some(format!("{}.json", file_name(&name(it, texts))));
                     button(look, texts.export, false, true, move |_: &mut App, tx: &mut Tx| {
                         let options = FileDialogOptions { file_name: file_name.clone(), ..file() };
-                        tx.save_file(options, |app: &mut App, chosen, _| match chosen {
-                            Ok(Some(path)) => app.export_theme(&path),
+                        tx.save_file(options, move |app: &mut App, chosen, _| match chosen {
+                            Ok(Some(path)) => app.export_theme(id, &path),
                             Ok(None) => {}
                             Err(error) => app.problem = Some(own(&error)),
                         });
@@ -326,10 +339,13 @@ pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         )
         .child(spacer())
         .children(
-            app.own_theme()
-                .map(|_| {
-                    button(look, texts.delete, false, true, |app: &mut App| app.themes.deleting = true)
-                        .key("delete")
+            mine_now
+                .map(|it| {
+                    let id = it.id;
+                    button(look, texts.delete, false, true, move |app: &mut App| {
+                        app.themes.deleting = Some(id)
+                    })
+                    .key("delete")
                 })
                 .map(border),
         );
@@ -352,29 +368,36 @@ fn file_name(name: &str) -> String {
 /// A theme as a small window in its own colours.
 fn tile(name: String, p: &Colors, chosen: bool, look: &Look) -> El {
     let theme = &look.theme;
-    let bar = |width: f32, color: Rgb| row().w(width).h(4.0).radius(2.0).fill(color.color());
+    let ink = |role: Role| p.get(role).color();
+    let bar = |width: f32, role: Role| row().w(width).h(4.0).radius(2.0).fill(ink(role));
     let card = col()
         .grow(1.0)
         .h_full()
         .radius(5.0)
-        .fill(p.card.color())
-        .border(1.0, p.line.color())
+        .fill(ink(Role::Canvas))
+        .border(1.0, ink(Role::Border))
         .padding(8.0)
         .gap(6.0)
-        .child(bar(38.0, p.text))
-        .child(bar(52.0, p.muted))
+        .child(bar(38.0, Role::Text))
+        .child(bar(52.0, Role::MutedForeground))
         .child(spacer())
-        .child(row().w_full().child(spacer()).child(bar(22.0, p.primary).h(10.0).radius(3.0)));
+        .child(row().w_full().child(spacer()).child(bar(22.0, Role::MessageAction).h(10.0).radius(3.0)));
     let window = row()
         .w_full()
         .h(72.0)
         .radius(size::CONTROL_RADIUS)
-        .fill(p.frame.color())
+        .fill(ink(Role::Sidebar))
         .py(5.0)
         .pl(8.0)
         .pr(5.0)
         .gap(7.0)
-        .child(col().pt(6.0).gap(6.0).child(bar(16.0, p.text)).child(bar(13.0, p.frame_muted)))
+        .child(
+            col()
+                .pt(6.0)
+                .gap(6.0)
+                .child(bar(16.0, Role::SidebarForeground))
+                .child(bar(13.0, Role::SidebarMutedForeground)),
+        )
         .child(card);
     let (font, color) = if chosen { (font::UI_MEDIUM, theme.text) } else { (font::UI, theme.muted) };
     col()
@@ -411,7 +434,7 @@ fn editor(app: &App, own: &Own, look: &Look, beside: bool, layer: &mut Vec<El>) 
         })
         .build(&theme.kit)
         .key("name");
-    let mut colors: Vec<El> = Role::ALL.map(|role| color(app, own, role, look, layer)).into();
+    let mut colors: Vec<El> = CHANGED.map(|role| color(app, own, role, look, layer)).into();
     let right = colors.split_off(colors.len() / 2);
     let half = |key: &str, rows| {
         let half = col().key(key.to_owned()).gap(2.0).children(rows);
@@ -439,87 +462,28 @@ fn editor(app: &App, own: &Own, look: &Look, beside: bool, layer: &mut Vec<El>) 
                 .color(theme.muted)
                 .wrap(),
         )
-        .child(accents(own, look))
         .child(colors)
 }
 
-/// Tones in OKLCH that the main action can take: red, orange, yellow, green, teal, blue, violet and pink.
-const TONES: [f32; 8] = [25.0, 55.0, 95.0, 145.0, 195.0, 260.0, 300.0, 350.0];
+/// The colours that can be changed here. Others follow from them.
+const CHANGED: [Role; 8] = [
+    Role::Sidebar,
+    Role::Canvas,
+    Role::Text,
+    Role::MutedForeground,
+    Role::Border,
+    Role::MessageAction,
+    Role::MessageSurface,
+    Role::Accent,
+];
 
-/// The tones, each as the main action would look in it. One press sets it for dark and light.
-fn accents(own: &Own, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let colors = own.colors.of(theme.dark);
-    let now = colors.primary.lch()[2];
-    let tone = |(at, hue): (usize, f32)| {
-        let accented = colors.with_accent(hue);
-        let off = (now - hue).abs().min(360.0 - (now - hue).abs());
-        let chosen = accented.primary == colors.primary || (off < 1.0 && colors.primary.lch()[1] > 0.02);
-        let face = row()
-            .key(format!("tone-{at}"))
-            .size(size::TARGET, size::TARGET)
-            .justify_center()
-            .center_y()
-            .radius(size::TARGET / 2.0)
-            .cursor(Cursor::Pointer)
-            .role("radio")
-            .label(format!("{} {}", texts.accent_tone, at + 1))
-            .a11y_selected(chosen)
-            .focusable(true)
-            .hover_fill(theme.raised)
-            .child(
-                row()
-                    .size(20.0, 20.0)
-                    .radius(10.0)
-                    .fill(accented.primary.color())
-                    .justify_center()
-                    .center_y()
-                    .children(chosen.then(|| icon(&icons::CHECK, 12.0).color(accented.on_primary.color()))),
-            )
-            .on_press(move |app: &mut App| app.set_accent(hue));
-        face.help(accented.primary.to_string())
-    };
-    col()
-        .key("accents")
-        .w_full()
-        .gap(4.0)
-        .child(text(texts.accent_tone).font(font::UI_MEDIUM).color(theme.text))
-        .child(text(texts.accent_tone_detail).font(font::SMALL).color(theme.muted).wrap())
-        .child(row().key("tones").gap(2.0).flex_wrap().children(TONES.into_iter().enumerate().map(tone)))
-}
-
-/// One colour with its picker, and whether it can be read.
+/// One colour with its picker.
 fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts, dark) = (&look.theme, look.texts, look.theme.dark);
-    let colors = own.colors.of(dark);
-    let (value, name) = (colors.get(role), role_name(role, texts));
+    let value = own.theme.half(dark).unwrap_or(Named::default().colors(dark)).get(role);
+    let name = role_name(role, texts);
     let mixing = app.themes.mixing.as_ref().filter(|it| it.role == role && it.dark == dark);
     let open = mixing.is_some();
-    let better = colors.legible(role);
-    let weak = colors.contrast(role).filter(|it| *it < LEGIBLE).map(|it| {
-        // Rounded down, so that it never says what would be enough.
-        let said = format!("{:.1} : 1", (it * 10.0).floor() / 10.0).replace('.', texts.decimal_point);
-        row()
-            .key("weak")
-            .w_full()
-            .gap(4.0)
-            .center_y()
-            .child(icon(&icons::ALERT_TRIANGLE, 12.0).color(theme.attention).a11y_hidden())
-            .child(
-                text(format!("{} {said}", texts.low_contrast))
-                    .font(font::SMALL)
-                    .color(theme.attention)
-                    .truncate()
-                    .shrink(),
-            )
-    });
-    // Beside the colour, as one button cannot hold another.
-    let fix = better.map(|color| {
-        button(look, texts.make_legible, false, true, move |app: &mut App| {
-            app.set_own_color(role, dark, color)
-        })
-        .key("legible")
-    });
     let trigger = row()
         .key("color")
         .w_full()
@@ -534,13 +498,7 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
         .label(format!("{name} {value}"))
         .focusable(true)
         .child(row().size(28.0, 20.0).radius(5.0).fill(value.color()).border(1.0, theme.muted.alpha(0.5)))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(name).font(font::UI).color(theme.text).truncate())
-                .children(weak),
-        )
+        .child(text(name).font(font::UI).color(theme.text).truncate().grow(1.0).min_w(0.0))
         .child(text(value.to_string()).font(font::CODE).color(theme.muted))
         .on_press(move |app: &mut App| if open { app.themes.mixing = None } else { app.mix(role, dark) });
     let mut popover = Popover::new(format!("mix-{role:?}"))
@@ -570,33 +528,31 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
                 .build(&theme.kit),
         );
     }
-    // Under the warning, in line with the name, so that the warning keeps its room.
-    let fix = fix.map(|it| row().key("fix").w_full().pl(46.0).pb(4.0).child(it));
-    col().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full()).children(fix)
+    col().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full())
 }
 
 fn role_name(role: Role, texts: &Texts) -> &'static str {
     match role {
-        Role::Frame => texts.role_frame,
-        Role::Card => texts.role_card,
+        Role::Sidebar => texts.role_frame,
+        Role::Canvas => texts.role_card,
         Role::Text => texts.role_text,
-        Role::Muted => texts.role_muted,
-        Role::FrameMuted => texts.role_frame_muted,
-        Role::Line => texts.role_line,
-        Role::Primary => texts.role_primary,
-        Role::OnPrimary => texts.role_on_primary,
+        Role::MutedForeground => texts.role_muted,
+        Role::Border => texts.role_line,
+        Role::MessageAction => texts.role_primary,
+        Role::MessageSurface => texts.role_message,
+        _ => texts.role_accent,
     }
 }
 
 pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
-    let Some(theme) = app.own_theme().filter(|_| app.themes.deleting) else { return };
+    let Some(theme) = app.themes.deleting.and_then(|it| app.themes.find(it)) else { return };
     let texts = look.texts;
     Confirm {
         key: "delete-theme",
         title: &name(theme, texts),
         why: texts.theme_lost,
         lines: Vec::new(),
-        cancel: (texts.cancel, |app: &mut App| app.themes.deleting = false),
+        cancel: (texts.cancel, |app: &mut App| app.themes.deleting = None),
         act: Some((texts.delete, App::delete_theme)),
         harmless: false,
     }

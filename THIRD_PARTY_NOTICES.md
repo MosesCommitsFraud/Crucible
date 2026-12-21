@@ -78,7 +78,7 @@ SOFTWARE.
 
 ## T3 Code
 
-The colours of the themes Grove, Ocean, Ember and Iris in `ui/theme/src/palette.rs` come from `packages/shared/src/themePalettes.ts` of [T3 Code](https://github.com/pingdotgg/t3code) at commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, converted from OKLCH to sRGB.
+The themes in `ui/theme/src/builtin.rs` come from `packages/shared/src/themePalettes.ts` of [T3 Code](https://github.com/pingdotgg/t3code) at commit `21ade2d3701`, converted from OKLCH to sRGB. How a theme is made from two colours in `ui/theme/src/generate.rs` and `ui/theme/src/oklch.rs`, the roles in `ui/theme/src/roles.rs` and the files with themes in `apps/desktop/src/themes/file.rs` follow `apps/web/src/themePalette.ts` at the same commit. `ui/theme/src/generate/expected.txt` is what that file gives.
 
 `crates/opencode` follows how `packages/provider-opencode` at the same commit drives the server of OpenCode 2. The code is new.
 
@@ -89,6 +89,35 @@ The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/
 ```text
 MIT License
 
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## DevBench
+
+The colours of Crucible's own theme and of Orchid in `ui/theme/src/builtin.rs`, and how contrast and glass change the colours in `ui/theme/src/tokens.rs` and `ui/theme/src/controls.rs`, come from `packages/shared/src/themePalettes.ts` and `apps/web/src/index.css` of [DevBench](https://github.com/MosesCommitsFraud/DevBench) at commit `4f372a281c7`, which goes back to T3 Code.
+
+```text
+MIT License
+
+Copyright (c) 2026 Moritz Schäfer
 Copyright (c) 2026 T3 Tools Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

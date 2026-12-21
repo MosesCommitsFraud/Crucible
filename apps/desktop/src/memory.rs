@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::overview::Grouping;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
-use crate::themes::Written;
 
 const FILE: &str = "window.json";
 /// How long something typed may stay unsaved.
@@ -54,8 +53,8 @@ pub struct Kept {
     pub starred: BTreeSet<(String, String)>,
     /// The agent and model new threads of a project start with: those chosen there last.
     pub usual: BTreeMap<ProjectId, (String, String)>,
-    /// The user's own.
-    pub themes: Vec<Written>,
+    /// The user's own, as they stand in files.
+    pub themes: Vec<serde_json::Value>,
     /// Comments on changes that were not sent.
     pub comments: BTreeMap<ThreadId, Vec<Comment>>,
     /// Which changed files the user has seen.

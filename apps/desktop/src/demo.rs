@@ -755,11 +755,11 @@ const OWN: &[Scene] = &[
     }),
     ("theme-grove", |app| {
         conversation(app, TurnState::Finished);
-        app.settings.theme = themes::Choice::Named(Named::Grove);
+        app.settings.theme = themes::both(Named::Grove);
     }),
     ("theme-ember", |app| {
         conversation(app, TurnState::Finished);
-        app.settings.theme = themes::Choice::Named(Named::Ember);
+        app.settings.theme = themes::both(Named::Ember);
     }),
     // Two of the contrast themes of Windows 11: "Night sky" and "Desert".
     ("contrast-night", |app| {
@@ -773,8 +773,8 @@ const OWN: &[Scene] = &[
     ("theme-own", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
-        app.settings.theme = themes::Choice::Named(Named::Iris);
-        app.weak_theme();
+        app.settings.theme = themes::both(Named::Iris);
+        app.mixed_theme();
     }),
     ("start", |app| {
         overview(app);

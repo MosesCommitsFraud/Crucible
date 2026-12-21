@@ -655,6 +655,53 @@ mod tests {
         }
     }
 
+    /// The least contrast between a fill and what it lies on. Controls are told from their surface by their fill, not
+    /// by an outline, so every fill has to be seen as one, in every theme and on any card an own theme may have.
+    const STANDS_OFF: f32 = 1.035;
+    #[test]
+    fn every_fill_stands_off_what_it_lies_on() {
+        let ratio = |a: Color, b: Color| {
+            let (a, b) = (a.luminance(), b.luminance());
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        // The themes that come with Crucible, and cards an own theme may have: grey and tinted, from black to white.
+        let mut cards: Vec<(String, Colors)> = Vec::new();
+        for named in Named::ALL {
+            for dark in [true, false] {
+                cards.push((format!("{named:?} dark: {dark}"), *named.colors(dark)));
+            }
+        }
+        for level in (0..=255_u32).step_by(5) {
+            for tint in [0x01_01_01_u32, 0x01_01_00, 0x00_01_01, 0x01_00_01] {
+                let card = Rgb::of(Color::srgb(level * tint + level / 2 * (0x01_01_01 - tint)));
+                let mut colors = *Named::Crucible.colors(true);
+                colors.card = card;
+                cards.push((format!("card {card}"), colors));
+            }
+        }
+        for (what, colors) in cards {
+            let dark = colors.dark();
+            for theme in
+                [Theme::new(&colors, dark, false, false), Theme::clearer(&colors, dark, false, false)]
+            {
+                let fills = [
+                    ("group", theme.panel, theme.card),
+                    ("code", theme.code, theme.card),
+                    ("raised", theme.raised, theme.card),
+                    ("field", theme.field, theme.card),
+                    ("pointed on the card", theme.pointed, theme.card),
+                    ("pointed in a field", theme.pointed, theme.field),
+                    ("pointed in a group", theme.pointed, theme.panel),
+                    ("pointed in a menu", theme.pointed, theme.kit.c.surface_raised),
+                ];
+                for (fill, color, on) in fills {
+                    let stands = ratio(color, on);
+                    assert!(stands >= STANDS_OFF, "{what}, {fill}: {stands}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn what_opens_lies_higher_than_a_button_and_a_dialog_highest() {
         for dark in [true, false] {

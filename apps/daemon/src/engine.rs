@@ -14,9 +14,9 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, LargeFile, LineRemark, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason,
-    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
-    Turn, TurnId, Verdict, WorktreeSetup,
+    Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, Outgoing, ProjectAction, ProjectId,
+    Reason, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied,
+    Time, Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -468,6 +468,31 @@ impl Engine {
     pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
+    }
+
+    pub async fn history(&self, project: ProjectId) -> Answered {
+        const MOST: usize = 200;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::history(&root, MOST).await.map_err(refused)?;
+        let commits = found
+            .into_iter()
+            .map(|it| Logged {
+                id: it.id,
+                title: it.title,
+                author: it.author,
+                at: it.at * 1000,
+                refs: it.refs,
+            })
+            .collect();
+        Ok(Reply::History { commits })
+    }
+
+    pub async fn commit_diff(&self, project: ProjectId, id: &str) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::changes_of(&root, id, LONGEST_PATCH, false).await.map_err(refused)?;
+        let found = found.ok_or(Failure::from(Reason::NoCommit))?;
+        let changes = Changes { patch: found.patch, cut: found.cut, apart: Vec::new() };
+        Ok(Reply::Changes { changes: Some(changes) })
     }
 
     pub async fn pull_diff(&self, project: ProjectId, number: u64) -> Answered {

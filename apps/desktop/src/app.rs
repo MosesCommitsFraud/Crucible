@@ -276,6 +276,7 @@ pub struct App {
     /// What the page of a project lists.
     pub listed: Listed,
     pub pulls: Pulls,
+    pub history: crate::history::History,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -402,6 +403,7 @@ impl App {
             places: ComboboxState::default(),
             listed: Listed::default(),
             pulls: Pulls::default(),
+            history: crate::history::History::default(),
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),
@@ -633,6 +635,8 @@ impl App {
                 self.log_known(&url, log);
             }
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
+            News::History(project, found) => self.history_known(project, found),
+            News::CommitDiff(project, id, found) => self.commit_diff_known(project, &id, found),
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),

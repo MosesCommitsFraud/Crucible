@@ -240,6 +240,11 @@ texts! {
     because_merging: "Schließe zuerst den Merge in diesem Ordner ab oder brich ihn ab.", "Finish or abort the merge in this folder first.";
     because_credits_agent: "Die Nachricht nennt einen Agenten als Autor.", "The message names an agent as an author.";
     because_no_server: "Dieses Repository hat keinen Server zum Pushen.", "This repository has no server to push to.";
+    because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
+    history: "Verlauf", "History";
+    no_history: "Noch keine Commits.", "No commits yet.";
+    commit_files: "Geänderte Dateien", "Changed files";
+    copy_id: "ID kopieren", "Copy ID";
     because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";
     because_protected: "Dieser Branch ist auf dem Server geschützt. Leg einen eigenen Branch an und öffne dafür einen Pull Request.", "This branch is protected on the server. Create a branch of your own and open a pull request for it.";
     because_large_file: "Ein Commit enthält eine Datei über 100 MB, die GitHub nicht annimmt. Nimm sie aus dem Commit oder nutze Git LFS.", "A commit holds a file over 100 MB, which GitHub refuses. Take it out of the commit or use Git LFS.";

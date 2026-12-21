@@ -11,9 +11,9 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Measured, Merging, Outgoing,
-    Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill, Span,
-    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
+    Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Reply, Repository, Said, Section, Server, Skill,
+    Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -57,6 +57,8 @@ pub enum News {
     Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
+    History(ProjectId, Result<Vec<Logged>, Failure>),
+    CommitDiff(ProjectId, String, Result<Changes, Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
@@ -161,6 +163,8 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
+    History(ProjectId),
+    CommitDiff(ProjectId, String),
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
@@ -253,6 +257,8 @@ impl Wish {
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, _)
+            | Self::History(it)
+            | Self::CommitDiff(it, _)
             | Self::ReviewPull(it, ..) => Some(Thing::Project(*it)),
             Self::Attach(None, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
@@ -491,6 +497,16 @@ impl Link {
         remarks: Vec<LineRemark>,
     ) {
         self.wish(Wish::ReviewPull(project, number, head, verdict, body, remarks));
+    }
+
+    /// Answered with [`News::History`].
+    pub fn history(&self, project: ProjectId) {
+        self.wish(Wish::History(project));
+    }
+
+    /// Answered with [`News::CommitDiff`].
+    pub fn commit_diff(&self, project: ProjectId, id: String) {
+        self.wish(Wish::CommitDiff(project, id));
     }
 
     /// Answered with [`News::PullDiff`].
@@ -820,6 +836,28 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Reviewed(project, number, done));
+                    });
+                }
+                Some(Wish::History(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::History { project }).await {
+                            Ok(Reply::History { commits }) => Ok(commits),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::History(project, found));
+                    });
+                }
+                Some(Wish::CommitDiff(project, id)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::CommitDiff { project, commit: id.clone() }).await {
+                            Ok(Reply::Changes { changes: Some(changes) }) => Ok(changes),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::CommitDiff(project, id, found));
                     });
                 }
                 Some(Wish::PullDiff(project, number)) => {

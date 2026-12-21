@@ -1283,6 +1283,19 @@ pub struct Outgoing {
     pub pushed_large: Vec<LargeFile>,
 }
 
+/// A commit in the history of a project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Logged {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    pub at: Time,
+    /// The branches and tags that point at it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<String>,
+}
+
 /// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LargeFile {

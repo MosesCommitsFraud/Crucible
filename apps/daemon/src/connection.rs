@@ -352,6 +352,18 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::History { project } => {
+                let engine = engine.clone();
+                let look = async move { engine.history(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::CommitDiff { project, commit } => {
+                let engine = engine.clone();
+                let look = async move { engine.commit_diff(project, &commit).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::ReviewPull { project, number, head, verdict, body, remarks } => {
                 let engine = engine.clone();
                 let send =

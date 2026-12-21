@@ -52,6 +52,8 @@ pub struct Kept {
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     pub starred: BTreeSet<(String, String)>,
+    /// Threads whose pull request is watched for their agent.
+    pub watched: BTreeMap<ThreadId, crate::watch::Watch>,
     /// The user's own.
     pub themes: Vec<Written>,
     /// Comments on changes that were not sent.

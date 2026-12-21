@@ -56,6 +56,7 @@ mod tests;
 mod themes;
 mod usage;
 mod view;
+mod watch;
 mod worktree;
 
 use crucible_client::{Profile, launch};

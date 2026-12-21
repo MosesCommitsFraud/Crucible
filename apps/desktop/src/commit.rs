@@ -245,6 +245,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .wrap()
     });
     let large = large(found, look);
+    let guarded = guarded(app, found, look);
     let pushed_large = (unpushed > 0).then(|| in_commits(found, look)).flatten();
     let can_commit = app.can_commit();
     if let Some(message) = &leaving.message {
@@ -287,6 +288,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .child(input.grow(1.0));
         return Some(
             bar.children(note)
+                .children(guarded)
                 .children(large)
                 .child(field)
                 .child(actions)
@@ -314,7 +316,30 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
                 .uncommitted
                 .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
         );
-    Some(bar.child(line).children(note).children(large).children(pushed_large))
+    Some(bar.child(line).children(note).children(guarded).children(large).children(pushed_large))
+}
+
+/// What GitHub makes of a push to this branch, and a way around it where the thread can take one.
+fn guarded(app: &App, found: &Outgoing, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let guard = found.guarded?;
+    let branch = found.branch.as_deref()?;
+    let (said, color) = if guard.pulls_only {
+        (texts.guarded_pulls_only, theme.error)
+    } else {
+        (texts.guarded_protected, theme.muted)
+    };
+    let said =
+        text(said.replacen("{}", branch, 1)).key("said").font(font::SMALL).color(color).wrap().grow(1.0);
+    // A thread in the project's folder can go on in a worktree of its own, taking along what is not committed.
+    let thread = app.open.filter(|it| {
+        app.can_move_thread(*it) && app.state.threads.get(it).is_some_and(|it| it.branch.is_none())
+    });
+    let away = thread.map(|id| {
+        button(look, texts.guarded_branch_off, false, true, move |app: &mut App| app.ask_to_move(id))
+            .key("branch-off")
+    });
+    Some(row().key("guarded").w_full().gap(8.0).center_y().child(said).children(away))
 }
 
 /// The files that GitHub would refuse in commits that are not on the server, which a push would take along.

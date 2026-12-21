@@ -50,6 +50,7 @@ pub enum News {
     Load(Result<crucible_proto::Load, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
+    AccountTasks(std::collections::BTreeMap<String, u32>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -183,6 +184,7 @@ enum Wish {
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
     TasksAtOnce(u32),
+    AccountTasks(Option<(String, Option<u32>)>),
     LocalModel(String, crucible_proto::ModelAct),
     Tasks,
     ToolGroups(Option<(String, bool)>),
@@ -549,6 +551,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn tasks(&self) {
         self.wish(Wish::Tasks);
+    }
+
+    /// Answered with [`News::AccountTasks`], after limiting one if it is named.
+    pub fn account_tasks(&self, set: Option<(String, Option<u32>)>) {
+        self.wish(Wish::AccountTasks(set));
     }
 
     pub fn tasks_at_once(&self, most: u32) {
@@ -1629,6 +1636,16 @@ async fn serve(
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks } => Some(News::Tasks(tasks)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::AccountTasks(set)) => {
+                    let call = match set {
+                        Some((account, most)) => Call::AccountTasksAtOnce { account, most },
+                        None => Call::AccountTasks,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::AccountTasks { limits } => Some(News::AccountTasks(limits)),
                         _ => None,
                     });
                 }

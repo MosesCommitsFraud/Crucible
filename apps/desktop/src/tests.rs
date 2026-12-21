@@ -687,6 +687,27 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
 }
 
 #[test]
+fn an_account_limits_how_many_of_its_subagents_work_at_once() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let account = window.rt.state.accounts[0].id.clone();
+    let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
+    assert_eq!(limit(&window), Some(2));
+    assert!(window.shows(texts.account_tasks));
+    let [x, y, w, h] = window
+        .rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some(texts.as_many));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), None);
+    let [x, y, w, h] =
+        window.rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some("4"));
+    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.settle();
+    assert_eq!(limit(&window), Some(4));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));

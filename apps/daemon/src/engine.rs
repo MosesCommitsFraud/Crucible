@@ -177,6 +177,11 @@ enum Message {
         most: u32,
         reply: oneshot::Sender<Answered>,
     },
+    /// With `set`, limits an account first, or lifts its limit.
+    AccountTasks {
+        set: Option<(String, Option<u32>)>,
+        reply: oneshot::Sender<Answered>,
+    },
     /// With `switch`, switches a group first.
     ToolGroups {
         switch: Option<(String, bool)>,
@@ -1139,6 +1144,10 @@ impl Engine {
         }
     }
 
+    pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
+        self.ask(|reply| Message::AccountTasks { set, reply }).await
+    }
+
     pub async fn tasks_at_once(&self, most: u32) -> Answered {
         self.ask(|reply| Message::TasksAtOnce { most, reply }).await
     }
@@ -1480,6 +1489,15 @@ impl Worker {
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
                 let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+            }
+            Message::AccountTasks { set, reply } => {
+                let done = match set {
+                    Some((account, most)) => self.tasks.set_account(&account, most.map(|it| it as usize)),
+                    None => Ok(()),
+                };
+                let per_account =
+                    self.tasks.per_account().iter().map(|(it, most)| (it.clone(), *most as u32));
+                let _ = reply.send(done.map(|()| Reply::AccountTasks { limits: per_account.collect() }));
             }
             Message::TasksAtOnce { most, reply } => {
                 let _ = reply.send(self.tasks.set_most(most as usize).map(|()| Reply::Done));
@@ -2063,6 +2081,10 @@ impl Worker {
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
         self.tasks.may_start(from, busy)?;
+        let threads = &self.state.threads;
+        let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
+        let chosen = account.as_deref().unwrap_or(&parent.account);
+        self.tasks.account_allows(chosen, busy, account_of)?;
         let child = ThreadId::new();
         let create = Command::CreateThread {
             id: child,

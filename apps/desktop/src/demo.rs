@@ -792,6 +792,7 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Agents);
         more_accounts(app);
         let account = app.accounts[0].id.clone();
+        app.hear(News::AccountTasks([(account.clone(), 2)].into()));
         let server = |name: &str, state, tools: &[&str], problem: Option<&str>| Server {
             name: name.into(),
             state,
@@ -929,6 +930,7 @@ pub const SCENES: &[Scene] = &[
         };
         app.hear(News::Local(Ok(local)));
         app.hear(News::ToolGroups(vec!["models".into()]));
+        app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("pwsh", "PowerShell 7", false),

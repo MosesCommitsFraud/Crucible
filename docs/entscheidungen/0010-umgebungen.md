@@ -69,6 +69,7 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Mit kommen: die Commits ab dem Stand, den der Server kennt (als `git bundle`), und alles nicht Committete als Patch. Was Git ignoriert, etwa `.env`, bleibt.
 - Das Ziel braucht dasselbe Repository als Projekt. Die Adressen auf dem Server werden verglichen, SSH und HTTPS gelten als gleich.
 - Die Anbietersitzung zieht nicht mit. Am Ziel beginnt eine neue. Der Agent dort bekommt mit der ersten Nachricht einmal, was gesagt wurde, so wie der Nutzer es bestätigt hat. Der alte Verlauf und die Checkpoints bleiben am Ursprung.
+- Im Fenster: Ziel, Projekt und Konto wählen, dann zeigt eine Vorschau Branch, Commits und Dateien. Die Zusammenfassung für den Agenten dort lässt sich vor dem Übergeben kürzen. Der Thread zeigt dann „Geht auf … weiter“ und nimmt keine Nachricht mehr an. Eine abgebrochene Übergabe zeigt „Abschließen“, wenn beide Seiten zu sehen sind, und „Zurücknehmen“, solange die Quelle den Thread noch nicht abgegeben hat.
 
 ## Offen
 
@@ -76,4 +77,4 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Suche in Nachrichten und fremden Projekten auf anderen Rechnern.
 
 - Pakete, die den Daemon für Linux mitbringen.
-- Übergabe im Fenster: Ziel wählen, Vorschau, Zusammenfassung bestätigen, Abgleich nach einem Abbruch.
+- Vorschlag des passenden Projekts am Ziel nach der Adresse des Repositorys, statt nur bei einem einzigen Projekt.

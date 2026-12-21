@@ -96,6 +96,7 @@ pub fn composer(app: &App, look: &Look, width: f32, asks: Option<El>, layer: &mu
         .border(1.0, if app.dropping { theme.accent } else { theme.line })
         .children(used_up::bar(app, look))
         .children(rewind::bar(app, look))
+        .children(crate::handing::bar(app, look))
         .children(asks)
         .children(slash::list(app, look))
         .children(mention::list(app, look))

@@ -129,6 +129,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
+    crate::handing::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);

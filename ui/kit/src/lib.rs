@@ -164,6 +164,56 @@ impl KeepsFocus for El {
     }
 }
 
+/// Filters as a row of chips, such as „Offen“ and „Geschlossen“: the chosen one raised, the others with an edge.
+/// Behind each stands its count in grey, where it is known. A press on one calls `pick` with where it stands.
+pub fn chips<H: IntoPressHandler<M>, M>(
+    look: &Look,
+    label: &str,
+    options: &[(&str, Option<usize>)],
+    chosen: usize,
+    pick: impl Fn(usize) -> H,
+) -> El {
+    let theme = &look.theme;
+    let chip = |(at, (name, count)): (usize, &(&str, Option<usize>))| {
+        let on = at == chosen;
+        let said = match count {
+            Some(count) => format!("{name}, {count}"),
+            None => (*name).to_owned(),
+        };
+        let face = row()
+            .key(format!("chip-{at}"))
+            .h(28.0)
+            .px(12.0)
+            .gap(6.0)
+            .center_y()
+            .radius(14.0)
+            .cursor(Cursor::Pointer)
+            .role("radio")
+            .label(said)
+            .a11y_selected(on)
+            .keeps_focus()
+            .child(
+                text((*name).to_owned())
+                    .font(font::UI_MEDIUM)
+                    .color(if on { theme.text } else { theme.muted })
+                    .a11y_hidden(),
+            )
+            .children(count.map(|it| {
+                text(it.to_string()).key("count").font(font::SMALL).color(theme.muted).a11y_hidden()
+            }));
+        let face =
+            if on { raised(look, face) } else { face.border(1.0, theme.line).hover_fill(theme.raised) };
+        face.on_press(pick(at))
+    };
+    row()
+        .role("radiogroup")
+        .label(label)
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .children(options.iter().enumerate().map(chip))
+}
+
 /// A quiet word that does something. Like [`button`], a click leaves the keyboard where it was.
 pub fn word(look: &Look, said: &str) -> El {
     row()

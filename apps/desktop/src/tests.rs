@@ -6570,6 +6570,23 @@ fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
 }
 
 #[test]
+fn filters_are_chips_and_the_chosen_one_counts_what_it_shows() {
+    let mut window = Window::sized((1000.0, 900.0), |app| *app = scene("issues"));
+    window.settle();
+    let count = |window: &Window, at: usize| {
+        let end = format!("/controls/state/chip-{at}/count");
+        window.rt.elements().into_iter().find(|it| it.path.ends_with(&end)).and_then(|it| it.text)
+    };
+    assert_eq!(count(&window, 0).as_deref(), Some("3"));
+    assert_eq!(count(&window, 1), None);
+    window.click("/controls/state/chip-1");
+    window.settle();
+    assert!(window.rt.state.issues.closed);
+    // The closed ones are not known yet, so nothing is counted.
+    assert_eq!((count(&window, 0), count(&window, 1)), (None, None));
+}
+
+#[test]
 fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
@@ -6593,8 +6610,7 @@ fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
     window.settle();
     assert!(window.shows("Keep what was typed"));
-    let [x, y, width, height] = window.rect("the kinds", |it| it.path.ends_with("/controls/state"));
-    window.press_at(x + width * 0.75, y + height / 2.0);
+    window.click("/controls/state/chip-1");
     window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
     window.settle();
     assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));

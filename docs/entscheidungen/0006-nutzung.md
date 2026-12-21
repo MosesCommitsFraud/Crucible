@@ -58,6 +58,7 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Konten, die in Crucible angelegt wurden, haben einen eigenen Ordner, den nur Crucible nutzt. Nach ihnen wird nicht gefragt.
 - Ein Ordner innerhalb eines Projekts zählt zum Projekt, jeder andere steht unter seinem Namen.
 - Der Daemon merkt sich, wie weit er eine Datei gelesen hat, und liest danach nur, was dazukam. Nach einem Neustart liest er einmal alles.
+- Claude Code und Codex löschen alte Verlaufsdateien nach einer Weile. Deshalb legt der Daemon jede gelesene Antwort in einer eigenen Datei in seinem Datenordner ab, mit denselben Angaben wie oben und ohne Text. Was dort steht, zählt weiter, auch wenn die Verlaufsdatei fehlt oder der Daemon neu startet. Älter als 400 Tage fällt weg. Wer das Lesen ausschaltet, löscht auch diese Ablage für den Agenten.
 - Die Verlaufsdateien nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 20.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Ein Modell, das dort fehlt, hat „Preis unbekannt“. Für Anfragen in Crucible gilt weiter, was der Agent meldet.
 
 ## Offen

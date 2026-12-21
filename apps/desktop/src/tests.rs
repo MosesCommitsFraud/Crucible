@@ -3890,6 +3890,25 @@ fn a_thread_another_agent_started_has_a_browser_of_its_own() {
 }
 
 #[test]
+fn a_computer_without_a_browser_offers_to_download_one() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("browser"));
+    window.settle();
+    let missing =
+        Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed on this computer");
+    window.rt.update(move |app, _| app.browsed(None, Err(missing)));
+    window.settle();
+    assert!(window.shows(texts().browser_missing));
+    window.click("/install");
+    window.settle();
+    assert!(window.rt.state.browser.installing && window.shows(texts().browser_installing));
+    // Any other failure says only what failed.
+    let other = Failure::new(FailureKind::Internal, "the browser did not start");
+    window.rt.update(move |app, _| app.browsed(None, Err(other)));
+    window.settle();
+    assert!(window.shows("the browser did not start") && !window.shows(texts().browser_missing));
+}
+
+#[test]
 fn a_port_opens_in_the_browser_beside_the_chat() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info"));
     window.settle();

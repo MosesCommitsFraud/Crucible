@@ -1125,6 +1125,9 @@ texts! {
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";
+    browser_missing: "Auf dem Rechner dieses Threads ist kein Chromium, Chrome oder Edge installiert. Crucible kann eine eigene Kopie von Chrome for Testing laden, gut 100 MB. Sie liegt dann bei den Daten von Crucible.", "The computer of this thread has no Chromium, Chrome or Edge installed. Crucible can download its own copy of Chrome for Testing, a little over 100 MB. It is then kept with Crucible's data.";
+    browser_install: "Chromium laden", "Download Chromium";
+    browser_installing: "Chromium wird geladen …", "Downloading Chromium …";
     browser_console: "Konsole", "Console";
     browser_console_close: "Konsole schließen", "Close the console";
     browser_console_empty: "Keine Warnungen und Fehler.", "No warnings or errors.";

@@ -5,7 +5,7 @@ use crucible_diff::review;
 use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Cursor, Cx, El, col, el, icon, row, spacer, text};
+use rune::{Cursor, Cx, El, Titlebar, col, el, icon, row, spacer, text};
 use rune_kit::SplitPane;
 
 use crate::app::App;
@@ -16,8 +16,8 @@ use crate::others;
 use crate::reason::said;
 use crate::shortcuts::Shortcut;
 use crate::{
-    actions, agents, broken, commit, composer, hints, info, making, moving, palette, preparing, project,
-    restore, settings, sidebar, start, storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
+    settings, sidebar, start, storage, tabs, themes, worktree,
 };
 
 const CHAT: Access<App> = Access {
@@ -64,7 +64,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let zoom = app.settings.zoom_in(cx.system_text_scale(), room);
     app.drawn.set(zoom);
     cx.zoom(zoom);
-    cx.titlebar_height(size::HEADER * zoom);
+    let (bar, own_buttons) = bar(app);
+    if own_buttons {
+        cx.titlebar_height(bar * zoom);
+    } else {
+        cx.set_titlebar(Titlebar::new(bar * zoom).controls(false));
+    }
     let dark = app.settings.dark(cx.system_dark());
     // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
@@ -80,6 +85,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         texts: app.settings.texts(cx.locale()),
         chat: app.settings.chat(),
         focus: asked.map_or(cx.focus_color(), |it| it.highlight),
+        bar,
     };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();
@@ -89,7 +95,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         (None, None) => (taken.leading, taken.trailing),
     };
     let mut layer = Vec::new();
-    let room = cx.window_size().0 - sidebar::width(app) - 1.0;
+    let room = cx.window_size().0 - sidebar::width(app);
     let column = info::fits(app, room);
     let width = width(app, room, column);
     let body = main(app, &look, width, cx.window_size().1, &mut layer);
@@ -119,7 +125,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             chat
         },
     );
-    let bar = if lights > 0.0 || buttons > 0.0 { size::HEADER } else { 0.0 };
+    let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
@@ -136,7 +142,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::dialog(app, &look, &mut layer);
     attach::dialog(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();
-    let below = el().key(BELOW_BAR).absolute(0.0, size::HEADER).size(wide, (high - size::HEADER).max(0.0));
+    let below = el().key(BELOW_BAR).absolute(0.0, look.bar).size(wide, (high - look.bar).max(0.0));
     let window = row()
         .key("window")
         .on_window_focus(|app: &mut App, focused, _| app.focus(focused))
@@ -145,13 +151,26 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.frame)
         .motion(app.settings.motion())
         .child(below)
-        .child(sidebar::sidebar(app, &look, lights, &mut layer))
-        .child(col().key("right").grow(1.0).min_w(0.0).h_full().child(card).child(hints::bar(app, &look)));
+        .children(sidebar::sidebar(app, &look, lights, &mut layer))
+        .child(card)
+        // Above both, as it stays where it is when the sidebar goes.
+        .child(sidebar::toggle(app, &look, lights));
     #[cfg(debug_assertions)]
     layer.extend(app.buttons.map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]
     layer.extend(app.lights.map(|_| crate::demo::lights(&look)));
     rune_kit::root(window, layer)
+}
+
+/// How high the row at the top of the window is, and whether the system draws its buttons into it. Windows has
+/// lower ones than the others.
+fn bar(app: &App) -> (f32, bool) {
+    match app.buttons {
+        Some(0.0) => (size::BAR, false),
+        Some(_) => (size::BAR_WINDOWS, true),
+        None if cfg!(windows) && app.lights.is_none() => (size::BAR_WINDOWS, true),
+        None => (size::BAR, true),
+    }
 }
 
 /// The chat with the changes next to it, or over it if there is no room for both.
@@ -209,20 +228,18 @@ fn header(app: &App, look: &Look, lights: f32, buttons: f32, known: bool, layer:
             .child(emblem(app, it, look, 16.0))
             .on_press(move |app: &mut App| app.new_thread(Some(id)))
     });
-    // The window's own buttons reach over the rail into the card, unless the list is in between.
-    let start = (lights - sidebar::width(app)).max(0.0) + 10.0;
+    let start = if app.sidebar { 20.0 } else { sidebar::signs(lights) };
     // What is beside the chat has them instead.
     let end = if app.reviewing && app.open.is_some() { 16.0 } else { buttons.max(16.0) };
     row()
         .key("header")
         .w_full()
-        .h(size::HEADER)
+        .h(look.bar)
         .pl(start)
         .pr(end)
         .gap(5.0)
         .center_y()
         .window_drag()
-        .child(sidebar::toggle(look).mr(3.0))
         .children(place)
         .child(
             text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(theme.text).truncate().shrink(),

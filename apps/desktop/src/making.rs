@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use crucible_kit::{KeepsFocus, Look, button};
 use crucible_proto::{Cloning, Failure, ProjectId, Reason};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, FileDialogOptions, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{Dialog, Menu, MenuItem, TextInput};
+use rune::{Cursor, El, FileDialogOptions, TextEdit, Tx, col, el, icon, row, spacer, text};
+use rune_kit::{Dialog, MenuItem, TextInput, context_menu};
 
 use crate::app::App;
 use crate::others::Reach;
@@ -48,6 +48,10 @@ impl Making {
 }
 
 impl App {
+    pub fn add_project_from(&mut self, tx: &Tx) {
+        self.list.adding = Some(crate::sidebar::pressed(tx));
+    }
+
     pub fn make_project(&mut self, kind: Kind, tx: &mut Tx) {
         // Most people keep their projects beside each other.
         let last = self.state.projects.values().next_back().and_then(|it| Path::new(&it.root).parent());
@@ -102,33 +106,36 @@ impl App {
     }
 }
 
-/// The ways to a project, opened by `trigger`.
-pub fn menu(app: &App, trigger: El, look: &Look, layer: &mut Vec<El>) -> El {
+/// The ways to a project, where the button for them was pressed.
+pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let Some(at) = app.list.adding else { return };
     let texts = look.texts;
     let making = |label: &str, key: &str, kind| {
-        MenuItem::new(label)
-            .key(key)
-            .on_select_tx(move |app: &mut App, tx: &mut Tx| app.make_project(kind, tx))
+        MenuItem::new(label).key(key).on_select_tx(move |app: &mut App, tx: &mut Tx| {
+            app.list.adding = None;
+            app.make_project(kind, tx);
+        })
     };
     let others = app.others.all.iter().filter(|it| it.reach == Reach::Connected).enumerate();
     let others = others.map(|(at, it)| {
         let address = it.address.clone();
-        MenuItem::new(texts.project_on.replacen("{}", &it.address, 1))
-            .key(format!("other-{at}"))
-            .on_select(move |app: &mut App| app.browse(address.clone(), String::new()))
-    });
-    let menu = Menu::new("add-project")
-        .label(texts.add_project)
-        .trigger(trigger)
-        .open_state(&app.list.adding, |app: &mut App| &mut app.list.adding)
-        .item(
-            MenuItem::new(texts.choose_folder)
-                .key("folder")
-                .on_select_tx(|_: &mut App, tx: &mut Tx| pick_project(tx)),
+        MenuItem::new(texts.project_on.replacen("{}", &it.address, 1)).key(format!("other-{at}")).on_select(
+            move |app: &mut App| {
+                app.list.adding = None;
+                app.browse(address.clone(), String::new());
+            },
         )
+    });
+    let menu = context_menu("add-project", el(), Some(at))
+        .label(texts.add_project)
+        .on_close(|app: &mut App| app.list.adding = None)
+        .item(MenuItem::new(texts.choose_folder).key("folder").on_select_tx(|app: &mut App, tx: &mut Tx| {
+            app.list.adding = None;
+            pick_project(tx);
+        }))
         .item(making(texts.clone_project, "clone", Kind::Clone))
         .item(making(texts.create_project, "empty", Kind::Empty));
-    others.fold(menu, |menu, it| menu.item(it)).build(&look.theme.kit, layer)
+    others.fold(menu, |menu, it| menu.item(it)).build_overlay(&look.theme.kit, layer);
 }
 
 /// Those that are being cloned, below the projects.

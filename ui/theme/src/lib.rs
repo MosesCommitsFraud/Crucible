@@ -8,7 +8,7 @@ mod lucide;
 mod palette;
 mod tokens;
 
-use rune::{Color, Shadow, TextStyle, oklch};
+use rune::{Color, Shadow, TextStyle};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
@@ -22,8 +22,27 @@ pub use palette::{Both, CLEAR, Colors, LEGIBLE, Rgb, Role};
 use palette::{CODE, CRUCIBLE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, TERMINAL};
 pub use tokens::Tokens;
 
-/// The hues that projects without an icon get.
-const HUES: [f32; 8] = [25.0, 50.0, 150.0, 185.0, 235.0, 265.0, 300.0, 350.0];
+/// What projects are told apart by, in a dark window and in a light one.
+const NAMES: [(u32, u32); 18] = [
+    (0x99a1af, 0x4a5565),
+    (0xff6467, 0xe7000b),
+    (0xff8904, 0xf54900),
+    (0xffb900, 0xe17100),
+    (0xfcc800, 0xd08700),
+    (0x9ae600, 0x5ea500),
+    (0x05df72, 0x00a63e),
+    (0x00d492, 0x009966),
+    (0x00d5be, 0x009689),
+    (0x00d3f2, 0x0092b8),
+    (0x00bcff, 0x0084d1),
+    (0x50a2ff, 0x155dfc),
+    (0x7c86ff, 0x4f39f6),
+    (0xa684ff, 0x7f22fe),
+    (0xc27aff, 0x9810fa),
+    (0xed6bff, 0xc800de),
+    (0xfb64b6, 0xe60076),
+    (0xff637e, 0xec003f),
+];
 
 /// Distances in points.
 pub mod size {
@@ -36,24 +55,29 @@ pub mod size {
     /// Rows of a menu, badges and keys.
     pub const SMALL_RADIUS: f32 = 4.0;
     pub const MESSAGE_RADIUS: f32 = 16.0;
-    /// The list of threads beside the rail.
+    /// The sidebar, at first.
     pub const SIDEBAR: f32 = 256.0;
-    /// The projects, one below the other. It is always there and never wider.
     /// How far a dialog stays from the edge of the window. The window's own buttons lie above everything, and a
     /// dialog that reached under them would have its own button to close it below the one that minimizes.
-    pub const DIALOG_MARGIN: f32 = HEADER;
-    pub const RAIL: f32 = 60.0;
-    pub const RAIL_BUTTON: f32 = 40.0;
-    pub const RAIL_RADIUS: f32 = 12.0;
-    /// The row at the top of every column, next to the window's own buttons.
+    pub const DIALOG_MARGIN: f32 = BAR;
+    /// The row at the top of the window, with the buttons of the window in it.
+    pub const BAR: f32 = 52.0;
+    /// The same where Windows draws those buttons.
+    pub const BAR_WINDOWS: f32 = 40.0;
+    /// The row at the top of what opens inside the window.
     pub const HEADER: f32 = 48.0;
     pub const ROW: f32 = 30.0;
-    /// The line below the card with the keys for what is in front of the user.
-    pub const HINTS: f32 = 30.0;
     /// A button in the line below the composer.
     pub const AROUND: f32 = 26.0;
-    /// A row of the sidebar with two lines of text.
-    pub const THREAD: f32 = 50.0;
+    /// A thread below its project in the sidebar, with what is known about it,
+    pub const THREAD: f32 = 54.0;
+    /// and with its title alone. Every other row there is as high.
+    pub const THREAD_LOW: f32 = 36.0;
+    /// A thread in the sidebar that says itself which project it belongs to.
+    pub const THREAD_CARD: f32 = 78.0;
+    /// The heading of a project or a group in the sidebar.
+    pub const FOLDER: f32 = 32.0;
+    pub const SMALL_ROW_RADIUS: f32 = 6.0;
     /// A step of the conversation that opens and closes.
     pub const STEP: f32 = 28.0;
     /// The header of a block, such as a change to a file.
@@ -83,8 +107,7 @@ pub mod size {
     /// in one is as high as the line.
     pub const TARGET: f32 = 24.0;
     /// How round the corners of a project's icon are, by its side.
-    pub const EMBLEM_ROUND: f32 = 0.26;
-    pub const RAIL_ICON: f32 = 18.0;
+    pub const EMBLEM_ROUND: f32 = 0.25;
 }
 
 /// Type by use.
@@ -403,13 +426,10 @@ impl Theme {
 
     /// A colour that stays with a name.
     pub fn named(&self, name: &str) -> Color {
-        let hash = name.bytes().fold(5381_u32, |hash, it| hash.wrapping_mul(33) ^ u32::from(it));
-        self.hue(HUES[hash as usize % HUES.len()])
-    }
-
-    /// A sign in this hue, as strong as every other.
-    pub fn hue(&self, hue: f32) -> Color {
-        if self.dark { oklch(0.76, 0.13, hue) } else { oklch(0.54, 0.15, hue) }
+        let name = name.trim().to_lowercase();
+        let name = if name.is_empty() { "project" } else { &name };
+        let at = name.chars().fold(0, |at, it| (at * 31 + it as usize) % NAMES.len());
+        Color::srgb(if self.dark { NAMES[at].0 } else { NAMES[at].1 })
     }
 
     /// A choice between a few things in one row.

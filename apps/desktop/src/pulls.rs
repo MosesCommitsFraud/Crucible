@@ -370,9 +370,15 @@ impl App {
     }
 
     /// Shows the list of a project, wherever the window was.
+    /// Those of the project in front.
     pub fn show_pulls(&mut self) {
-        self.new_thread(self.place());
+        self.new_thread(self.in_front());
         self.list_on_page(Listed::Pulls);
+    }
+
+    pub fn show_issues(&mut self) {
+        self.new_thread(self.in_front());
+        self.list_on_page(Listed::Issues);
     }
 
     pub fn list_on_page(&mut self, listed: Listed) {

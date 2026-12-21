@@ -48,6 +48,32 @@ filled! {
     STAR_FILLED "star-filled" r#"<path fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>"#;
 }
 
+/// A filled shape with the edge of a sign cut out of it, and `accent` drawn beside it.
+macro_rules! cut {
+    ($($name:ident $id:literal $shape:literal $sign:literal $accent:literal;)*) => {$(
+        pub static $name: Icon = Icon {
+            name: $id,
+            view: 24.0,
+            body: concat!(
+                r#"<path fill="currentColor" fill-rule="evenodd" d=""#, $shape, $sign,
+                r#""/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                $shape, $accent, r#""/>"#
+            ),
+        };
+    )*};
+}
+
+// The states of a thread, after T3 Code, see THIRD_PARTY_NOTICES.md.
+#[rustfmt::skip]
+cut! {
+    CIRCLE_CHECK_FILLED "circle-check-filled" "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z" "M6.62 12.88L9.62 15.88A1.25 1.25 0 0 0 11.38 15.88L17.38 9.88A1.25 1.25 0 0 0 15.62 8.12L10.5 13.23L8.38 11.12A1.25 1.25 0 0 0 6.62 12.88Z" "";
+    CIRCLE_ALERT_FILLED "circle-alert-filled" "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z" "M10.75 7L10.75 12.5A1.25 1.25 0 0 0 13.25 12.5L13.25 7A1.25 1.25 0 0 0 10.75 7ZM10.75 16.5a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z" "";
+    CIRCLE_HELP_FILLED "circle-help-filled" "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z" "M10.18 9.62L10.59 8.91L11.05 8.53L11.61 8.32L12.21 8.32L12.78 8.52L13.24 8.9L13.54 9.42L13.64 9.94L13.49 10.48L13.05 10.99L12.39 11.44L11.8 11.74L11.55 11.84A1.25 1.25 0 0 0 12.47 14.16L12.82 14.02L13.67 13.6L14.74 12.85L15.57 11.89A1.25 1.25 0 0 0 15.82 11.42L16.12 10.34A1.25 1.25 0 0 0 16.15 9.77L15.96 8.75A1.25 1.25 0 0 0 15.81 8.35L15.28 7.45A1.25 1.25 0 0 0 15 7.12L14.2 6.46A1.25 1.25 0 0 0 13.83 6.24L12.85 5.89A1.25 1.25 0 0 0 12.42 5.82L11.38 5.82A1.25 1.25 0 0 0 10.96 5.9L9.98 6.26A1.25 1.25 0 0 0 9.61 6.47L8.81 7.14A1.25 1.25 0 0 0 8.54 7.48L8.02 8.38A1.25 1.25 0 0 0 10.18 9.62ZM10.75 17a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z" "";
+    SHIELD_ALERT_FILLED "shield-alert-filled" "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" "M10.75 8L10.75 12A1.25 1.25 0 0 0 13.25 12L13.25 8A1.25 1.25 0 0 0 10.75 8ZM10.75 16a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z" "";
+    USER_ALERT_FILLED "user-alert-filled" "M6 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM2 21a8 8 0 0 1 12-6.9V21z" "" "M20 13v4.5M20 21h.01";
+    ALARM_CLOCK_FILLED "alarm-clock-filled" "M4 13a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z" "M10.75 9.5L10.75 13A1.25 1.25 0 0 0 11.17 13.93L13.42 15.93A1.25 1.25 0 0 0 15.08 14.07L13.25 12.44L13.25 9.5A1.25 1.25 0 0 0 10.75 9.5Z" "M5 3 2 6m20 0-3-3";
+}
+
 macro_rules! logos {
     ($($name:ident $id:literal $path:literal;)*) => {$(
         pub static $name: Icon = Icon {

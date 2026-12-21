@@ -32,6 +32,8 @@ pub struct Look {
     pub chat: f32,
     /// What the system rings the place of the keyboard with.
     pub focus: Color,
+    /// How high the row at the top of the window is.
+    pub bar: f32,
 }
 
 const SHIMMER: f64 = 1.8;

@@ -12,6 +12,8 @@ use crate::app::App;
 pub enum Status {
     Permission,
     Question,
+    /// A plan that waits for a yes.
+    Plan,
     /// Since when the agent works.
     Working(Time),
     Failed,
@@ -21,7 +23,7 @@ pub enum Status {
 
 impl Status {
     pub fn waits(self) -> bool {
-        matches!(self, Self::Permission | Self::Question)
+        matches!(self, Self::Permission | Self::Question | Self::Plan)
     }
 }
 
@@ -38,7 +40,9 @@ pub enum Grouping {
 #[serde(rename_all = "snake_case")]
 pub enum Below {
     Nothing,
+    /// The computer it works on.
     #[default]
+    Machine,
     Branch,
     Step,
 }
@@ -46,7 +50,8 @@ pub enum Below {
 /// What the list is limited to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Only {
-    pub project: Option<ProjectId>,
+    /// All of them if it names none.
+    pub projects: Vec<ProjectId>,
     pub account: Option<String>,
 }
 
@@ -55,9 +60,12 @@ impl Only {
         *self != Self::default()
     }
 
+    pub fn has_project(&self, project: Option<ProjectId>) -> bool {
+        self.projects.is_empty() || project.is_some_and(|it| self.projects.contains(&it))
+    }
+
     pub fn has(&self, thread: &Thread) -> bool {
-        self.project.is_none_or(|it| thread.project == Some(it))
-            && self.account.as_ref().is_none_or(|it| thread.account == *it)
+        self.has_project(thread.project) && self.account.as_ref().is_none_or(|it| thread.account == *it)
     }
 }
 
@@ -73,6 +81,7 @@ pub enum Shelf {
 pub fn asked(request: &Request) -> Status {
     match request.kind {
         RequestKind::Question { .. } => Status::Question,
+        RequestKind::Plan { .. } => Status::Plan,
         _ => Status::Permission,
     }
 }
@@ -105,25 +114,62 @@ pub fn shelf(app: &App, thread: &Thread) -> Shelf {
 }
 
 /// Pinned ones first, as the user put them, then by their last work. What waits for the user is there whichever
-/// agent the list is limited to, but not from another project: the rail says that.
+/// agent the list is limited to, but not from a project it leaves out.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let only = &app.list.only;
-    let here = |it: &&Thread| only.project.is_none_or(|project| it.project == Some(project));
-    let wanted = |it: &&Thread| here(it) && (only.has(it) || status(app, it).waits());
+    let wanted = |it: &&Thread| only.has_project(it.project) && (only.has(it) || status(app, it).waits());
     let all = app.state.threads.values().filter(wanted);
     sorted(app, all.filter(|it| shelf(app, it) == shelf_).collect())
 }
 
+/// Those that stand above all projects.
+pub fn pinned_active(app: &App) -> Vec<&Thread> {
+    let mut threads = threads(app, Shelf::Active);
+    threads.retain(|it| it.pinned);
+    threads
+}
+
+/// Those in the folder of a project. The pinned ones stand above all of them.
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
     let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| it.project == Some(project));
+    threads.retain(|it| it.project == Some(project) && !it.pinned);
     threads
+}
+
+/// How many threads of a project are listed before the rest is asked for.
+const PREVIEW: usize = 6;
+
+/// What the folder of a project shows, and what it holds back.
+pub struct Folder<'a> {
+    pub shown: Vec<&'a Thread>,
+    pub hidden: Vec<&'a Thread>,
+    /// Whether it holds more than it shows at first.
+    pub long: bool,
+}
+
+/// The open thread is always there, so that one sees where one is.
+pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
+    let threads = of_project(app, project);
+    let long = threads.len() > PREVIEW;
+    let first = if app.list.closed.contains(&project) {
+        0
+    } else if app.list.whole_folders.contains(&project) {
+        threads.len()
+    } else {
+        PREVIEW
+    };
+    let mut folder = Folder { shown: Vec::new(), hidden: Vec::new(), long };
+    for (at, thread) in threads.into_iter().enumerate() {
+        let shows = at < first || app.open == Some(thread.id);
+        if shows { &mut folder.shown } else { &mut folder.hidden }.push(thread);
+    }
+    folder
 }
 
 /// Also those whose project is not in the list any more.
 pub fn without_project(app: &App) -> Vec<&Thread> {
     let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| project(app, it).is_none());
+    threads.retain(|it| project(app, it).is_none() && !it.pinned);
     threads
 }
 
@@ -138,7 +184,7 @@ pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
     let mut groups = [Vec::new(), Vec::new(), Vec::new()];
     for thread in threads(app, Shelf::Active) {
         let group = match status(app, thread) {
-            Status::Permission | Status::Question | Status::Failed => 0,
+            Status::Permission | Status::Question | Status::Plan | Status::Failed => 0,
             Status::Working(_) => 1,
             Status::Idle(_) => 2,
         };
@@ -163,11 +209,6 @@ pub fn project<'a>(app: &'a App, thread: &Thread) -> Option<&'a Project> {
     app.state.projects.get(&thread.project?)
 }
 
-/// Everything that waits for an answer, with the thread that asks.
-pub fn waiting(app: &App) -> impl Iterator<Item = (&Request, &Thread)> {
-    app.state.requests.values().filter_map(|it| Some((it, app.state.threads.get(&it.thread)?)))
-}
-
 pub fn working(app: &App) -> impl Iterator<Item = ThreadId> {
     app.state.threads.keys().copied().filter(|it| app.state.active_turn(*it).is_some())
 }
@@ -188,11 +229,16 @@ pub fn projects(app: &App) -> Vec<&Project> {
     projects
 }
 
-/// Those the list is limited to, and any others where something waits for the user.
+/// Those that have something to list. One without threads is there while the list is limited to it, or while a
+/// thread is written for it.
 pub fn shown_projects(app: &App) -> Vec<&Project> {
-    let only = &app.list.only;
+    let chosen = &app.list.only.projects;
+    let written = app.open.is_none().then(|| app.project()).flatten();
     let mut projects = projects(app);
-    projects.retain(|it| !only.any() || only.project == Some(it.id) || !of_project(app, it.id).is_empty());
+    projects.retain(|it| {
+        let named = chosen.contains(&it.id) || (chosen.is_empty() && written == Some(it.id));
+        named || !of_project(app, it.id).is_empty()
+    });
     projects
 }
 
@@ -217,8 +263,8 @@ pub fn listed(app: &App) -> Vec<&Thread> {
     let mut list = match app.list.grouping {
         Grouping::Status => by_status(app).concat(),
         Grouping::Project => {
-            let open = shown_projects(app).into_iter().filter(|it| !app.list.closed.contains(&it.id));
-            open.flat_map(|it| of_project(app, it.id)).chain(without_project(app)).collect()
+            let folders = shown_projects(app).into_iter().flat_map(|it| folder(app, it.id).shown);
+            pinned_active(app).into_iter().chain(folders).chain(without_project(app)).collect()
         }
     };
     for (shelf, open) in [
@@ -231,6 +277,27 @@ pub fn listed(app: &App) -> Vec<&Thread> {
         }
     }
     list
+}
+
+/// The same as [`span`], as short as a narrow place needs it.
+pub fn short(since: Time, now: Time) -> Option<String> {
+    let seconds = now.saturating_sub(since) / 1000;
+    Some(match seconds {
+        0..60 => return None,
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86_400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86_400),
+    })
+}
+
+/// How long something runs already.
+pub fn lasting(since: Time, now: Time) -> String {
+    let seconds = now.saturating_sub(since) / 1000;
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        _ => format!("{}h {}m", seconds / 3600, seconds / 60 % 60),
+    }
 }
 
 /// A span of time in its largest unit, or nothing while it is too short to matter.

@@ -601,7 +601,7 @@ Stand: Der eigene Weg des Advisors ist da. In der Seitenspalte eines Threads sch
 ### 7.1 Projekte und Threads
 
 - Projekt hinzufügen über Ordner, Klonen oder Neuanlage. Neue Arbeitsordner starten eingeschränkt (Abschnitt 10). Auch Threads ohne Projekt sind möglich.
-- Eine schmale Leiste mit den Projekten, daneben die Threads des gewählten. Projekte und Threads per Ziehen sortierbar. Ein Projekt ohne eigenes Icon bekommt eine Kachel mit zwei Zeichen seines Namens.
+- Eine Liste mit den Projekten als Ordnern und ihren Threads darin, die angehefteten darüber. Projekte und Threads per Ziehen sortierbar. Ein Projekt ohne eigenes Icon bekommt eine Kachel mit zwei Zeichen seines Namens.
 - Zustände auf einen Blick: arbeitet, wartet auf dich, fertig und ungelesen, Fehler.
 - Anheften, zurückstellen bis Zeitpunkt, erledigen, archivieren, alles rückgängig machbar.
 - **Erledigen** setzt den Thread auf inaktiv und führt zum nächsten der Liste. Danach lässt es sich mit einem Klick zurücknehmen. Er bleibt lesbar und durchsuchbar. Leere Terminals können geschlossen werden. Eine neue Nachricht aktiviert den Thread wieder. Das Wiederöffnen stellt bereits bereinigte Build-Daten nicht wieder her.
@@ -822,7 +822,7 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 ## 8. Oberfläche
 
-Aufbau mit einer schmalen Leiste für die Projekte, daneben die Threads des gewählten Projekts, die Unterhaltung in der Mitte und die Arbeitsfläche rechts. Die Leiste ist immer schmal, die Liste der Threads lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
+Aufbau mit einer Seitenleiste links, in der die Projekte als Ordner mit ihren Threads stehen, der Unterhaltung in der Mitte und der Arbeitsfläche rechts. Die Seitenleiste lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
 
 Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md), die Einstellungen in [0007](entscheidungen/0007-einstellungen.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
@@ -1179,9 +1179,9 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 
 **Entschieden am 20.12.2026**
 
-- **Leiste:** Die Projekte stehen in einer schmalen Leiste ganz links, die sich nicht aufklappen lässt. Oben das Zeichen, unten Nutzung, Umgebungen und Einstellungen. Die Wahl eines Projekts zeigt daneben seine Threads. Siehe [0005](entscheidungen/0005-projekt-leiste.md).
-- **Wo man ist:** Liste und Leiste folgen dem, was geöffnet wird. Geht man mit der Tastatur zu einem Projekt oder von woanders zu einem Thread, rollen sie dorthin, und was die Zeile verbirgt, klappt auf. Beim Start bleibt zugeklappt, was der Nutzer zugeklappt hat.
-- **Tastatur:** Leiste, Liste der Threads und Seiten der Einstellungen sind für Tab je ein einziger Halt; darin gehen die Pfeiltasten weiter, und die Menütaste oder Umschalt+F10 öffnet das Menü dessen, worauf man steht. Aus dem Text einer Datei führt Esc, dann Tab. So kostet der Weg durch das Fenster gleich viele Drucke, wie viele Projekte und Threads es auch sind. Wo die Tastatur steht, ist immer zu sehen: Eine Kachel der Leiste bekommt den Ring des Systems um sich selbst, eine Zeile einer Liste innen an ihrem Rand, auch die gewählte.
+- **Seitenleiste:** Die Projekte sind Ordner in der Liste, seit dem 21. Dezember 2026 ohne die Leiste ganz links aus [0005](entscheidungen/0005-projekt-leiste.md). Oben das Zeichen mit Zurück und Vor, darunter Suche, Auswahl der Projekte und neuer Thread, unten Einstellungen, Pull Requests, Issues und Nutzung. Posteingang und Umgebungen stehen dort, sobald es etwas gibt, sonst in der Befehlspalette. Siehe [portierung.md](portierung.md).
+- **Wo man ist:** Die Liste folgt dem, was geöffnet wird. Geht man mit der Tastatur zu einem Projekt oder von woanders zu einem Thread, rollt sie dorthin, und was die Zeile verbirgt, klappt auf. Beim Start bleibt zugeklappt, was der Nutzer zugeklappt hat.
+- **Tastatur:** Liste der Threads und Seiten der Einstellungen sind für Tab je ein einziger Halt; darin gehen die Pfeiltasten weiter, und die Menütaste oder Umschalt+F10 öffnet das Menü dessen, worauf man steht. Aus dem Text einer Datei führt Esc, dann Tab. So kostet der Weg durch das Fenster gleich viele Drucke, wie viele Projekte und Threads es auch sind. Wo die Tastatur steht, ist immer zu sehen: Eine Zeile einer Liste bekommt den Ring innen an ihrem Rand, auch die gewählte.
 - **Lesbarkeit:** Text hält 4,5:1, auch Nebentext in Feldern und Menüs und die blasseste Schrift des Kits. Verlangt das System mehr Kontrast, werden Nebentext, Linien und die blasseste Schrift stärker, die Farben des Themes bleiben. Bringt das System ein Kontrast-Theme mit eigenen Farben mit (Windows), zeichnet Crucible mit diesen.
 - **Treffbar:** Was sich drücken lässt, misst mindestens 24 × 24 Punkt. Ausgenommen ist, was in einer Codezeile steht.
 - **Kleines Fenster:** Dialoge, Popups und Menüs bleiben auch im kleinsten Fenster (720 × 480) unter der Kopfzeile, weil die Knöpfe des Fensters unter Windows und Linux über allem liegen. Was nicht hineinpasst, rollt in seinem Kasten, und die Knöpfe eines Dialogs bleiben stehen.

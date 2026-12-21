@@ -357,7 +357,7 @@ fn thread(app: &App, thread: &Thread, look: &Look) -> El {
         .children(
             overview::span(thread.updated, app.now).map(|it| text(it).font(font::SMALL).color(theme.muted)),
         )
-        .child(row().w(size::ICON).justify_end().children(symbol(status, thread.unread, false, look)))
+        .child(row().w(size::ICON).justify_end().children(symbol(status, thread.unread, look)))
         .on_press(move |app: &mut App| app.go_to(id))
 }
 

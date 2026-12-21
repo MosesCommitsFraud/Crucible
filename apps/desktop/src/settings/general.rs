@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::notices;
 use crate::overview::{Below, Grouping};
 
-const BELOW: [Below; 3] = [Below::Nothing, Below::Branch, Below::Step];
+const BELOW: [Below; 4] = [Below::Nothing, Below::Machine, Below::Branch, Below::Step];
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
@@ -30,7 +30,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         "below",
         (texts.second_line, None),
         (
-            &[texts.nothing_below, texts.branch_below, texts.last_step],
+            &[texts.nothing_below, texts.machine_below, texts.branch_below, texts.last_step],
             place(now.below),
             place(usual.below).unwrap_or_default(),
         ),

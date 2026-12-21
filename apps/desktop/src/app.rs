@@ -53,6 +53,7 @@ use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Shortcuts, Waiting};
+use crate::sidebar::Scope;
 use crate::slash::Slash;
 use crate::sorting::{Place, Row};
 use crate::start::Start;
@@ -122,14 +123,15 @@ pub struct Sidebar {
     pub pointed: Option<ThreadId>,
     pub hits: Hits,
     pub grouping: Grouping,
-    pub filter: MenuState,
-    /// Which part of that menu is unfolded.
-    pub unfolded: Option<&'static str>,
+    /// The menu that limits it to projects.
+    pub scope: Option<Scope>,
     pub only: Only,
     /// The shelf that shows all it holds, however much that is.
     pub whole: Option<Shelf>,
     /// Projects that show only how many threads they have.
     pub closed: HashSet<ProjectId>,
+    /// Those that show all of them, however many there are.
+    pub whole_folders: HashSet<ProjectId>,
     /// In the order the user wants. Others come after them.
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
@@ -147,13 +149,15 @@ pub struct Sidebar {
     pub project_menu: Option<(ProjectId, PointerPress)>,
     pub renaming: Option<(ThreadId, TextEdit)>,
     pub marks: Marks,
-    /// Whether the menu with the ways to a project is open.
-    pub adding: MenuState,
+    /// Where the menu with the ways to a project is open.
+    pub adding: Option<PointerPress>,
     pub notice: Option<Notice>,
     /// The threads a number opens, as they are listed while the key for that is held.
     pub numbered: Vec<ThreadId>,
     /// What each agent did last, as far as this window saw it.
     pub steps: HashMap<ThreadId, String>,
+    /// The pull requests of threads, as they were last seen.
+    pub pulls: HashMap<ThreadId, Pull>,
     /// The thread that was last open in each project.
     pub last: HashMap<ProjectId, ThreadId>,
 }
@@ -170,7 +174,10 @@ pub struct App {
     /// When the window was last brought up to date.
     pub now: Time,
     pub clock: fn() -> Time,
+    /// The name of this computer.
+    pub here: String,
     pub list: Sidebar,
+    pub way: crate::way::Way,
     pub link: Option<Link>,
     memory: Option<Memory>,
     /// Those of last time, until there is a link.
@@ -376,7 +383,9 @@ impl App {
             teams: HashMap::new(),
             templated: HashMap::new(),
             clock,
+            here: crate::handing::here(),
             list: Sidebar::default(),
+            way: crate::way::Way::default(),
             link: None,
             memory: None,
             machines: Vec::new(),
@@ -522,7 +531,7 @@ impl App {
         self.list.closed = kept.closed.into_iter().collect();
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
-        self.list.only.project = kept.place;
+        self.list.only.projects = kept.scope;
         self.sidebar = !kept.narrow;
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
@@ -556,7 +565,7 @@ impl App {
             closed: self.list.closed.iter().copied().collect(),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
-            place: self.list.only.project,
+            scope: self.scoped().collect(),
             narrow: !self.sidebar,
             started: !self.start.wanted,
             reviewing: self.reviewing,
@@ -1091,50 +1100,52 @@ impl App {
         }
     }
 
-    /// Whether the sidebar has its full width. The settings need it for their navigation.
-    pub fn spread(&self) -> bool {
-        self.sidebar || self.page.is_some()
-    }
-
     pub fn thread(&self) -> Option<&Thread> {
         self.open.and_then(|it| self.state.threads.get(&it))
     }
 
-    /// The project whose threads the list shows, or `None` for those of all.
+    /// The only project whose threads the list shows, or `None` if it shows those of several.
     pub fn place(&self) -> Option<ProjectId> {
-        self.list.only.project.filter(|it| self.state.projects.contains_key(it))
+        let mut scoped = self.scoped();
+        scoped.next().filter(|_| scoped.next().is_none())
     }
 
-    /// Goes down or up the rail by one. All projects stand above the first, and after the last it starts again.
+    /// The project of the open thread, or the one a new thread is written for.
+    pub fn in_front(&self) -> Option<ProjectId> {
+        self.thread().map_or_else(|| self.project(), |it| it.project)
+    }
+
     /// Tells the window how small it may get at the size of text that is set.
     pub fn fit_window(&self, tx: &mut Tx) {
         tx.set_window_size_limits(Some(self.settings.smallest()), None);
     }
 
+    /// Goes to the next project of the list or to the one before. After the last it starts again.
     pub fn step_project(&mut self, down: bool, tx: &mut Tx) {
-        let all = std::iter::once(None).chain(overview::projects(self).into_iter().map(|it| Some(it.id)));
-        let all: Vec<_> = all.collect();
-        let at = all.iter().position(|it| *it == self.place()).unwrap_or(0);
-        let step = if down { 1 } else { all.len() - 1 };
-        match all[(at + step) % all.len()] {
-            Some(project) => self.go_to_project(project, tx),
-            None => self.show_project(None),
+        let all: Vec<_> = overview::projects(self).into_iter().map(|it| it.id).collect();
+        if all.is_empty() {
+            return;
         }
+        let here = self.in_front();
+        let step = if down { 1 } else { all.len() - 1 };
+        let at = all.iter().position(|it| Some(*it) == here).unwrap_or(if down { all.len() - 1 } else { 0 });
+        self.go_to_project(all[(at + step) % all.len()], tx);
     }
 
-    /// Shows a project from somewhere else than its own tile. With more projects than the rail is high, that
-    /// tile may lie out of sight, so the rail goes to it.
+    /// Shows a project from somewhere else than its folder, which may lie out of sight.
     pub fn go_to_project(&mut self, project: ProjectId, tx: &mut Tx) {
-        self.show_project(Some(project));
-        tx.scroll_into_view_in("rail", project.to_string());
+        self.show_project(project);
+        tx.scroll_into_view_in("column", project.to_string());
     }
 
-    /// Shows the threads of one project beside the rail, or those of all. Whatever is open stays if it belongs
-    /// there. Otherwise the thread that was last open in the project comes back, or its page.
-    pub fn show_project(&mut self, project: Option<ProjectId>) {
+    /// Unfolds a project in the list. Whatever is open stays if it belongs there. Otherwise the thread that was
+    /// last open in the project comes back, or its page.
+    pub fn show_project(&mut self, project: ProjectId) {
         (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
-        self.limit(Only { project, ..self.list.only.clone() });
-        let Some(project) = project else { return };
+        self.list.closed.remove(&project);
+        if !self.list.only.has_project(Some(project)) {
+            self.limit_to(vec![project]);
+        }
         if self.thread().is_some_and(|it| it.project == Some(project)) {
             return;
         }
@@ -1158,10 +1169,7 @@ impl App {
         if let Some(project) = project {
             self.list.last.insert(project, thread);
         }
-        // The list goes along to where the thread is.
-        if self.list.only.project.is_some() && self.list.only.project != project {
-            self.limit(Only { project, ..self.list.only.clone() });
-        }
+        self.widen(project);
         self.info = false;
         self.review.set_comments(self.comments.remove(&thread).unwrap_or_default());
         self.review.set_viewed(self.viewed.remove(&thread).unwrap_or_default());
@@ -1178,17 +1186,21 @@ impl App {
         self.read();
     }
 
-    /// A thread opened from the palette, a notification or the usage may lie out of sight in the list, and its
-    /// project in the rail. Both go to it, just as far as it takes.
+    /// A list that is limited to projects shows all of them again rather than hide where the user is.
+    fn widen(&mut self, project: Option<ProjectId>) {
+        if !self.list.only.has_project(project) {
+            self.limit_to(Vec::new());
+        }
+    }
+
+    /// A thread opened from the palette, a notification or the usage may lie out of sight in the list. The list
+    /// goes to it, just as far as it takes.
     fn reveal(&mut self, tx: &mut Tx) {
         if !std::mem::take(&mut self.list.reveal) {
             return;
         }
         let Some(thread) = self.thread() else { return };
         tx.scroll_into_view_in("column", thread.id.to_string());
-        if let Some(project) = thread.project {
-            tx.scroll_into_view_in("rail", project.to_string());
-        }
     }
 
     pub fn look_at_programs(&self) {
@@ -1205,6 +1217,7 @@ impl App {
 
     /// Puts away what belongs to the open thread.
     fn leave(&mut self) {
+        self.note_stop();
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
             self.viewed.insert(thread, self.review.viewed().to_vec());
@@ -1231,8 +1244,9 @@ impl App {
         // Without a wish it is the one that was worked in last.
         let last = self.thread().and_then(|it| it.project);
         let wanted = project.or(self.place()).or(last).or(self.project);
-        self.project = wanted.filter(|it| self.state.projects.contains_key(it));
+        // Before the project changes, as that is where one was.
         self.leave();
+        self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         self.open = None;
         self.origin = None;
         self.take_usual();
@@ -1252,10 +1266,7 @@ impl App {
         }
         self.free = project.is_none();
         self.project = project;
-        // The list of one project goes along to the other.
-        if self.list.only.project.is_some() && project.is_some() {
-            self.limit(Only { project, ..self.list.only.clone() });
-        }
+        self.widen(project);
         self.take_usual();
         self.look_at_project();
     }

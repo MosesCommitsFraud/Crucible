@@ -13,7 +13,7 @@ use crucible_files::Edit;
 use crucible_kit::Look;
 use crucible_proto::message::Status;
 use crucible_proto::*;
-use crucible_theme::{Named, icons, size};
+use crucible_theme::{Named, icons};
 use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 
 use crate::agents::Signing;
@@ -74,7 +74,7 @@ pub fn caption(width: f32, look: &Look) -> El {
         .absolute(0.0, 0.0)
         .w_full()
         .justify_end()
-        .children(signs.map(|it| row().size(width / 3.0, size::HEADER).center().child(it)))
+        .children(signs.map(|it| row().size(width / 3.0, look.bar).center().child(it)))
 }
 
 /// What the buttons of a window take at the left on macOS, in a title bar of this height.
@@ -87,8 +87,8 @@ pub fn lights(look: &Look) -> El {
     row()
         .key("lights")
         .absolute(0.0, 0.0)
-        .h(size::HEADER)
-        .pl(20.0)
+        .h(look.bar)
+        .pl(16.0)
         .gap(8.0)
         .center_y()
         .children((0..3).map(light))
@@ -125,7 +125,6 @@ const OWN: &[Scene] = &[
     ("windows-project", |app| {
         conversation(app, TurnState::Finished);
         spent(app);
-        app.show_project(app.project());
         app.buttons = Some(BUTTONS);
     }),
     ("mac", |app| {
@@ -135,7 +134,6 @@ const OWN: &[Scene] = &[
     ("mac-project", |app| {
         conversation(app, TurnState::Finished);
         spent(app);
-        app.show_project(app.project());
         app.lights = Some(LIGHTS);
     }),
     ("mac-collapsed", |app| {
@@ -152,7 +150,8 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Waiting);
         approval(app);
         let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
-        app.show_project(website);
+        app.limit_to(website.into_iter().collect());
+        app.new_thread(website);
     }),
     ("settled", |app| {
         conversation(app, TurnState::Finished);
@@ -396,8 +395,8 @@ const OWN: &[Scene] = &[
     ("limited", |app| {
         overview(app);
         let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
-        app.show_project(website);
-        app.limit(Only { project: website, account: Some("claude".into()) });
+        let projects = website.into_iter().collect();
+        app.limit(Only { projects, account: Some("claude".into()) });
     }),
     ("picker", |app| {
         overview(app);
@@ -430,11 +429,10 @@ const OWN: &[Scene] = &[
     }),
     ("pinning", |app| {
         conversation(app, TurnState::Finished);
-        app.show_project(app.project());
         let Some(project) = app.project() else { return };
         let last = overview::of_project(app, project).last().map(|it| it.id);
         app.list.dragged = last.map(Row::Thread);
-        app.list.over = Some((Row::Top(project), false));
+        app.list.over = Some((Row::Pins, false));
     }),
     ("clone", |app| {
         overview(app);
@@ -452,7 +450,7 @@ const OWN: &[Scene] = &[
             folder: "/Projekte/werkzeug".into(),
             percent: 45,
         }];
-        app.list.adding.open();
+        app.list.adding = Some(PointerPress { x: 20.0, y: 160.0 });
     }),
     ("palette", |app| {
         overview(app);
@@ -1212,33 +1210,17 @@ const OWN: &[Scene] = &[
         app.page = Some(Page::Usage);
     }),
     ("limits", |app| {
-        conversation(app, TurnState::Finished);
+        overview(app);
         spent(app);
         codex_limits(app);
-        app.buttons = Some(BUTTONS);
-    }),
-    ("limits-folded", |app| {
-        conversation(app, TurnState::Finished);
-        spent(app);
-        codex_limits(app);
-        app.sidebar = false;
-        app.spending.limits_open = true;
-        app.buttons = Some(BUTTONS);
-    }),
-    ("limits-open", |app| {
-        conversation(app, TurnState::Finished);
-        spent(app);
-        codex_limits(app);
-        app.spending.limits_open = true;
-        app.buttons = Some(BUTTONS);
+        app.page = Some(Page::Usage);
     }),
     ("limits-left", |app| {
-        conversation(app, TurnState::Finished);
+        overview(app);
         spent(app);
         codex_limits(app);
         app.settings.limits_left = true;
-        app.spending.limits_open = true;
-        app.buttons = Some(BUTTONS);
+        app.page = Some(Page::Usage);
     }),
     ("used-up", |app| {
         conversation(app, TurnState::Finished);
@@ -2497,6 +2479,7 @@ fn approval(app: &mut App) {
 fn overview(app: &mut App) {
     app.clock = || NOW;
     app.now = NOW;
+    app.here = "Werkbank".into();
     app.connection = Connection::Connected;
     let project = |name: &str| Project {
         id: ProjectId::new(),

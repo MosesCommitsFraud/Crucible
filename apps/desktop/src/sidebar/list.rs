@@ -1,0 +1,277 @@
+//! The list of the sidebar: what is pinned, the projects with their threads, and at the bottom what was put away.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::rc::Rc;
+
+use crucible_kit::Look;
+use crucible_proto::{Thread, ThreadId};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
+
+use super::{RING, folder, row as thread, small};
+use crate::app::{App, Connection};
+use crate::making;
+use crate::overview::{self, Grouping, Shelf};
+use crate::said;
+use crate::sorting::{Row, sortable, takes};
+
+/// How many threads that were put away are shown at first.
+const SHELF: usize = 10;
+
+pub fn list(app: &App, look: &Look) -> El {
+    let search = app.list.search.text.trim();
+    let list = if search.is_empty() { overview(app, look) } else { results(app, search, look) };
+    col()
+        .key("threads")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .px(size::INSET)
+        .pb(size::INSET)
+        .gap(9.0)
+        .scroll(ScrollSpec::default())
+        .role("tree")
+        .label(look.texts.threads)
+        // One stop for Tab, at the thread that is open. The arrows go on from there.
+        .focus_group()
+        .focus_group_active(app.thread().map(|it| it.id.to_string()).unwrap_or_default())
+        .children(list)
+        .children(making::clones(app, look).filter(|_| search.is_empty()))
+}
+
+fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
+    let (found, said) = (overview::matching(app, search), said::hits(app, look));
+    if found.is_empty() && said.is_empty() {
+        return vec![nothing(look, look.texts.no_threads_found).key("nothing")];
+    }
+    let mut lists = Vec::new();
+    if !found.is_empty() {
+        lists.push(group("found", None, on_demand(found, size::THREAD_LOW, look, thread::slim)));
+    }
+    if !said.is_empty() {
+        let heading = heading(look.texts.in_threads, said.len(), look);
+        let rows = col()
+            .key("rows")
+            .w_full()
+            .gap(1.0)
+            .growth(GrowthSpec::default())
+            .virtualize(size::THREAD)
+            .children(said);
+        lists.push(group("said", Some(heading), Some(rows)));
+    }
+    lists
+}
+
+fn overview(app: &App, look: &Look) -> Vec<El> {
+    let texts = look.texts;
+    if app.state.projects.is_empty() && app.state.threads.is_empty() {
+        // Before the daemon answered nobody knows whether there are any.
+        let known = app.connection == Connection::Connected;
+        return known.then(|| no_projects(look)).into_iter().collect();
+    }
+    let mut list = Vec::new();
+    match app.list.grouping {
+        Grouping::Status => {
+            let [waiting, working, resting] = overview::by_status(app);
+            for (key, name, threads) in [
+                ("needs-you", texts.needs_you, waiting),
+                ("works", texts.works, working),
+                ("rests", texts.rests, resting),
+            ] {
+                if !threads.is_empty() {
+                    let heading = heading(name, threads.len(), look);
+                    list.push(group(key, Some(heading), cards(threads, look)));
+                }
+            }
+        }
+        Grouping::Project => {
+            let pinned = overview::pinned_active(app);
+            if !pinned.is_empty() {
+                list.push(group("pinned", None, cards(pinned, look)));
+            } else if app.drags_to(Row::Pins) {
+                list.push(pin_here(app, look));
+            }
+            list.extend(overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look)));
+            let free = overview::without_project(app);
+            if !free.is_empty() {
+                let heading = heading(texts.without_project, free.len(), look);
+                list.push(group("free", Some(heading), cards(free, look)));
+            }
+        }
+    }
+    if list.is_empty() {
+        list.push(nobody(app, look));
+    }
+    // They rest at the bottom, as long as there is room above them.
+    list.push(spacer().key("rest"));
+    list.extend(
+        [Shelf::Snoozed, Shelf::Settled, Shelf::Archived]
+            .map(|it| shelf(app, it, look))
+            .into_iter()
+            .flatten(),
+    );
+    list
+}
+
+/// Takes the first thread that is pinned by dragging it.
+fn pin_here(app: &App, look: &Look) -> El {
+    let muted = look.theme.t.sidebar_muted;
+    let line = row()
+        .key("pin-here")
+        .w_full()
+        .h(size::FOLDER)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::SMALL_ROW_RADIUS)
+        .border(1.0, look.theme.t.sidebar_border)
+        .child(icon(&icons::PIN, 12.0).color(muted).a11y_hidden())
+        .child(text(look.texts.pin_here).font(font::SMALL_MEDIUM).color(muted));
+    takes(app, Row::Pins, line, look)
+}
+
+fn no_projects(look: &Look) -> El {
+    let add = small(look, Some(&icons::PLUS), look.texts.add_project);
+    nothing(look, look.texts.no_projects)
+        .key("empty")
+        .child(add.key("add-project").on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx)))
+}
+
+/// No thread is active, in all projects or in those the list is limited to.
+fn nobody(app: &App, look: &Look) -> El {
+    if app.scoped().next().is_none() {
+        return nothing(look, look.texts.no_threads).key("empty");
+    }
+    let all = small(look, None, look.texts.show_all_projects).key("all-projects");
+    nothing(look, look.texts.no_threads)
+        .key("empty")
+        .child(all.on_press(|app: &mut App| app.limit_to(Vec::new())))
+}
+
+/// A sentence in the place of the list.
+fn nothing(look: &Look, said: &str) -> El {
+    let said = text(said.to_owned()).key("words").font(font::SMALL).wrap();
+    let color = look.theme.t.muted_foreground;
+    col().w_full().px(8.0).py(24.0).gap(8.0).items_center().child(said.color(color.alpha(0.6)))
+}
+
+/// What was put away, with a heading that shows and hides it.
+fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
+    let (list, texts) = (&app.list, look.texts);
+    let (key, name, open) = match shelf {
+        Shelf::Active => return None,
+        Shelf::Snoozed => ("snoozed", texts.snoozed, list.snoozed),
+        Shelf::Settled => ("settled", texts.settled, list.settled),
+        Shelf::Archived => ("archived", texts.archived, list.archived),
+    };
+    let threads = overview::threads(app, shelf);
+    if threads.is_empty() {
+        return None;
+    }
+    let turned = if open { 0.0 } else { -FRAC_PI_2 };
+    let muted = look.theme.t.sidebar_muted;
+    let heading = heading(name, threads.len(), look)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(name)
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(muted).rotate(turned).a11y_hidden())
+        .on_press(move |app: &mut App| match shelf {
+            Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
+            Shelf::Archived => app.list.archived = !app.list.archived,
+            _ => app.list.settled = !app.list.settled,
+        });
+    if !open {
+        return Some(group(key, Some(heading), None));
+    }
+    // A long one shows its newest, the rest on demand.
+    let hidden = threads.len().saturating_sub(SHELF);
+    let cut = hidden > 0 && app.list.whole != Some(shelf);
+    let shown = if cut { SHELF } else { threads.len() };
+    let more = cut.then(|| {
+        step(&icons::CHEVRON_DOWN, false, &(texts.show_more)(hidden), look)
+            .key("more")
+            .on_press(move |app: &mut App| app.list.whole = Some(shelf))
+    });
+    let rows = threads.into_iter().take(shown).collect();
+    Some(group(key, Some(heading), on_demand(rows, size::THREAD_LOW, look, thread::slim)).children(more))
+}
+
+fn group(key: &str, heading: Option<El>, rows: Option<El>) -> El {
+    col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(rows)
+}
+
+pub fn heading(name: &str, count: usize, look: &Look) -> El {
+    let muted = look.theme.t.sidebar_muted;
+    row()
+        .key("heading")
+        .w_full()
+        .h(size::FOLDER)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::SMALL_ROW_RADIUS)
+        .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(muted).truncate().grow(1.0).shrink())
+        .child(text(count.to_string()).key("count").font(font::SMALL).color(muted))
+}
+
+/// A line that shows more of a list, or less of it.
+pub fn step(glyph: &'static Icon, turned: bool, said: &str, look: &Look) -> El {
+    let t = &look.theme.t;
+    let glyph = icon(glyph, size::ICON).color(t.sidebar_muted).group_color(t.sidebar_foreground);
+    let said = said.to_owned();
+    row()
+        .w_full()
+        .h(size::THREAD_LOW)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(size::SMALL_ROW_RADIUS)
+        .hover(t.row_hover)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said.clone())
+        .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
+        .child(glyph.rotate(if turned { PI } else { 0.0 }).a11y_hidden())
+        .child(text(said).font(font::UI).color(t.sidebar_muted).group_color(t.sidebar_foreground))
+}
+
+/// Threads that say themselves which project they belong to.
+fn cards(threads: Vec<&Thread>, look: &Look) -> Option<El> {
+    on_demand(threads, size::THREAD_CARD + 4.0, look, |app, it, look| {
+        // What takes the press is what it is dragged by.
+        col().w_full().py(2.0).child(movable(app, it, thread::card(app, it, look), look))
+    })
+}
+
+/// A thread that can be dragged to another place, unless it is being renamed.
+pub fn movable(app: &App, thread: &Thread, row: El, look: &Look) -> El {
+    if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == thread.id) {
+        return row;
+    }
+    sortable(app, Row::Thread(thread.id), row, look)
+}
+
+/// The rows of threads. Only those in sight are built at all, so a long list costs no more than a short one.
+/// A folded group has none: rows that leave it go at once, as they do elsewhere, instead of fading in its place.
+pub fn on_demand(
+    threads: Vec<&Thread>,
+    high: f32,
+    look: &Look,
+    row: impl Fn(&App, &Thread, &Look) -> El + 'static,
+) -> Option<El> {
+    (!threads.is_empty()).then(|| {
+        let ids: Rc<[ThreadId]> = threads.iter().map(|it| it.id).collect();
+        let (keys, look) = (ids.clone(), look.clone());
+        col().key("rows").w_full().gap(1.0).growth(GrowthSpec::default()).virtual_rows(
+            ids.len(),
+            high,
+            move |_: &App, i| keys[i].to_string().into(),
+            move |app: &App, i| app.state.threads.get(&ids[i]).map_or_else(el, |it| row(app, it, &look)),
+        )
+    })
+}

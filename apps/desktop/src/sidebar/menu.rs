@@ -1,4 +1,4 @@
-//! What can be done with a thread, and how the threads are grouped.
+//! What can be done with a thread and with a project.
 
 use std::time::Duration;
 
@@ -6,67 +6,19 @@ use crucible_kit::Look;
 use crucible_proto::{ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextEdit, Tx, el, row, spacer, text};
-use rune_kit::{Menu, MenuEntry, MenuItem, context_menu};
+use rune_kit::{MenuItem, context_menu};
 
 use super::button;
 use crate::app::App;
 use crate::others::Thing;
-use crate::overview::{Grouping, Only, Shelf, shelf};
+use crate::overview::{Only, Shelf, shelf};
 
 /// The field a thread is renamed in.
 pub const RENAME: &str = "rename-field";
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
 
-pub fn filter(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
-    let choice = |name: &str, key: &str, grouping| {
-        MenuItem::new(name)
-            .key(key)
-            .radio(app.list.grouping == grouping)
-            .on_select(move |app: &mut App| app.list.grouping = grouping)
-    };
-    let part = |name: &str, key: &'static str, entries: Vec<MenuItem>| {
-        MenuItem::new(name)
-            .key(key)
-            .submenu(entries.into_iter().map(MenuEntry::item).collect(), app.list.unfolded == Some(key))
-            .on_submenu(move |app: &mut App, open| {
-                if open {
-                    app.list.unfolded = Some(key);
-                } else if app.list.unfolded == Some(key) {
-                    app.list.unfolded = None;
-                }
-            })
-    };
-    let only = &app.list.only;
-    let of_account = |name: &str, key: String, account: Option<String>| {
-        MenuItem::new(name).key(key).radio(only.account == account).on_select(move |app: &mut App| {
-            app.limit(Only { account: account.clone(), ..app.list.only.clone() });
-        })
-    };
-    let accounts = app.accounts.iter();
-    let accounts = accounts.map(|it| of_account(&it.name, format!("only-{}", it.id), Some(it.id.clone())));
-    let accounts = std::iter::once(of_account(texts.all_agents, "all-agents".into(), None)).chain(accounts);
-    Menu::new("filter")
-        .label(texts.group_and_filter)
-        // It lies in the list and is no row of it.
-        .trigger(button(&icons::FILTER, texts.group_and_filter, look, 24.0, 15.0).focus_group_item(false))
-        .open_state(&app.list.filter, |app: &mut App| &mut app.list.filter)
-        .item(choice(texts.by_project, "by-project", Grouping::Project))
-        .item(choice(texts.by_status, "by-status", Grouping::Status))
-        .separator()
-        .item(part(texts.agent, "of-agent", accounts.collect()))
-        .build(&look.theme.kit, layer)
-}
-
-impl App {
-    pub fn limit(&mut self, only: Only) {
-        self.list.only = only;
-        self.search_said();
-    }
-}
-
-/// The agent the list is limited to, and the way back to all of them. The rail says which project it is.
+/// The agent the list is limited to, and the way back to all of them.
 pub fn limits(app: &App, look: &Look) -> Option<El> {
     let (only, texts) = (&app.list.only, look.texts);
     let account = app.accounts.iter().find(|it| Some(&it.id) == only.account.as_ref())?;
@@ -77,10 +29,10 @@ pub fn limits(app: &App, look: &Look) -> Option<El> {
             .key("limits")
             .w_full()
             .h(size::ROW)
-            .pl(10.0)
-            .pr(3.0)
+            .pl(18.0)
+            .pr(12.0)
             .center_y()
-            .child(text(said).font(font::SMALL).color(look.theme.frame_text).truncate().shrink())
+            .child(text(said).font(font::SMALL).color(look.theme.t.sidebar_foreground).truncate().shrink())
             .child(spacer())
             .child(button(&icons::X, texts.show_all, look, 24.0, 14.0).key("show-all").on_press(all)),
     )
@@ -238,6 +190,13 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
         .item(MenuItem::new(texts.new_thread).key("new").on_select(move |app: &mut App| {
             app.list.project_menu = None;
             app.new_thread(Some(id));
+        }))
+        .item(MenuItem::new(texts.copy_path).key("copy-path").on_select_tx({
+            let root = root.clone();
+            move |app: &mut App, tx| {
+                app.list.project_menu = None;
+                tx.copy(root.clone());
+            }
         }));
     let folder = app.machine_of(Thing::Project(id)).is_none().then(|| {
         MenuItem::new(texts.open_folder).key("folder").on_select_tx(move |app: &mut App, tx| {

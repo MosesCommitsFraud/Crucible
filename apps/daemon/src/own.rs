@@ -16,6 +16,18 @@ pub const TASK_START: &str = "task_start";
 pub const TASK_STATUS: &str = "task_status";
 pub const TASK_CANCEL: &str = "task_cancel";
 pub const TASK_REPORT: &str = "task_report";
+pub const ACCOUNTS: &str = "list_accounts";
+
+/// What an agent asks for with `task_start`.
+#[derive(Debug)]
+pub struct TaskWish {
+    pub title: String,
+    pub task: String,
+    pub worktree: bool,
+    /// Another account than the parent's, by its id.
+    pub account: Option<String>,
+}
+
 pub const MACHINE: &str = "machine_status";
 pub const MODELS: &str = "local_models";
 
@@ -93,11 +105,17 @@ pub fn tools() -> Vec<OwnTool> {
             }),
         },
         OwnTool {
+            name: ACCOUNTS.into(),
+            description: "List the accounts that a subagent can run with: their id, name and agent.".into(),
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        OwnTool {
             name: TASK_START.into(),
             description: "Give a task to a subagent: a new thread of this project with the same agent and folder. \
                           It works on its own and reports back with a message; you do not need to ask. Tasks go \
                           two deep and six at once. With worktree it works in a folder of its own on a new branch \
-                          that starts at yours, so that it changes none of your files."
+                          that starts at yours, so that it changes none of your files. With account it runs with \
+                          another account, even another agent, from list_accounts, with that account's usual model."
                 .into(),
             schema: json!({
                 "type": "object",
@@ -105,6 +123,7 @@ pub fn tools() -> Vec<OwnTool> {
                     "title": { "type": "string", "description": "A few words that name the task" },
                     "task": { "type": "string", "description": "What to do, with all it needs to know" },
                     "worktree": { "type": "boolean", "description": "A folder and a branch of its own" },
+                    "account": { "type": "string", "description": "The id of an account, from list_accounts" },
                 },
                 "required": ["title", "task"],
             }),
@@ -286,6 +305,24 @@ pub fn task_branch(title: &str, child: ThreadId) -> String {
     if name.is_empty() { format!("task/{short}") } else { format!("task/{name}-{short}") }
 }
 
+/// Whether a subagent can run with the account now.
+pub fn usable(account: &crucible_proto::Account) -> bool {
+    !account.missing && account.problem.is_none() && account.same_as.is_none()
+}
+
+/// What `list_accounts` says.
+pub fn accounts(found: impl Iterator<Item = crucible_proto::Account>) -> String {
+    let lines: Vec<String> = found
+        .filter(usable)
+        .map(|it| {
+            let agent =
+                if it.provider.is_empty() { String::new() } else { format!(", agent {}", it.provider) };
+            format!("- {}: {}{agent}", it.id, it.name)
+        })
+        .collect();
+    if lines.is_empty() { "No account can be used now.".into() } else { lines.join("\n") }
+}
+
 /// What `local_models` says.
 pub fn local(found: &crucible_proto::Local) -> String {
     let mut said = Vec::new();
@@ -324,6 +361,20 @@ pub fn local(found: &crucible_proto::Local) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_usable_accounts_are_listed() {
+        let account = |id: &str, problem: Option<&str>| crucible_proto::Account {
+            id: id.into(),
+            name: id.to_uppercase(),
+            provider: "codex".into(),
+            problem: problem.map(Into::into),
+            ..Default::default()
+        };
+        let said = accounts([account("a", None), account("b", Some("signed out"))].into_iter());
+        assert_eq!(said, "- a: A, agent codex");
+        assert_eq!(accounts(std::iter::empty()), "No account can be used now.");
+    }
 
     #[test]
     fn a_task_branch_is_named_after_its_title() {

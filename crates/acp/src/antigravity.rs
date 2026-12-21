@@ -29,7 +29,7 @@ pub static KIND: Kind = Kind {
     id: "antigravity",
     name: "Antigravity",
     program: "agy",
-    arguments: &["acp"],
+    arguments: |_| &["acp"],
     // An update would replace the program under running sessions.
     variables: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
     modes: &[Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
@@ -167,7 +167,7 @@ impl Agent for Antigravity {
         true
     }
 
-    fn wakes(&self) -> bool {
+    fn wakes(&self, _: &Value) -> bool {
         true
     }
 

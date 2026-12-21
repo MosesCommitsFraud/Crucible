@@ -25,6 +25,7 @@ pub fn all() -> Vec<Found> {
         ("codex", "Codex"),
         ("opencode", "OpenCode"),
         ("fx", "fx"),
+        ("grok", "Grok Build"),
         ("kiro-cli", "Kiro"),
         ("agy", "Antigravity"),
         ("muse", "Muse Code"),

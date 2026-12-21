@@ -60,6 +60,7 @@ pub enum News {
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
     Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
+    Blame(ProjectId, String, Result<(Vec<crucible_proto::Blamed>, bool), Failure>),
     WentBack(ProjectId, Result<(), Failure>),
     CommitDiff(ProjectId, String, Option<String>, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
@@ -191,6 +192,7 @@ enum Wish {
     PullDiff(ProjectId, u64),
     History(ProjectId, Option<String>),
     Steps(ProjectId),
+    Blame(ProjectId, String),
     GoBack(ProjectId, String),
     CommitDiff(ProjectId, String, Option<String>),
     Names(ProjectId),
@@ -577,6 +579,11 @@ impl Link {
     /// Answered with [`News::WentBack`].
     pub fn go_back(&self, project: ProjectId, to: String) {
         self.wish(Wish::GoBack(project, to));
+    }
+
+    /// Answered with [`News::Blame`].
+    pub fn blame(&self, project: ProjectId, file: String) {
+        self.wish(Wish::Blame(project, file));
     }
 
     /// Answered with [`News::CommitDiff`].
@@ -996,6 +1003,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Reviewed(project, number, done));
+                    });
+                }
+                Some(Wish::Blame(project, file)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Blame { project, file: file.clone() }).await {
+                            Ok(Reply::Blame { chunks, cut }) => Ok((chunks, cut)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Blame(project, file, found));
                     });
                 }
                 Some(Wish::Steps(project)) => {

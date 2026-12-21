@@ -723,6 +723,40 @@ fn the_steps_of_the_branch_can_be_undone_from_the_history() {
 }
 
 #[test]
+fn the_lines_of_a_file_say_which_commit_wrote_them() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-file"));
+    window.settle();
+    window.click_text(texts.who_wrote_what);
+    window.settle();
+    assert!(window.rt.state.history.blaming && window.shows(texts.commits));
+    let project = window.rt.state.history_project().unwrap();
+    let chunk = crucible_proto::Blamed {
+        commit: demo::HISTORY[2].0.into(),
+        title: demo::HISTORY[2].1.into(),
+        author: "Moritz".into(),
+        at: 0,
+        first: 1,
+        lines: vec!["fn log() {}".into()],
+    };
+    // An answer for another file is not taken.
+    window.rt.update(|app, _| app.blame_known(project, "src/other.rs", Ok((vec![chunk.clone()], false))));
+    assert!(!window.shows("fn log() {}"));
+    window.rt.update(|app, _| app.blame_known(project, "tests/log.rs", Ok((vec![chunk], true))));
+    window.settle();
+    assert!(window.shows("fn log() {}") && window.shows(texts.blame_cut));
+    // The commit beside the lines opens on its page.
+    window.click_text(demo::HISTORY[2].1);
+    window.settle();
+    assert_eq!(window.rt.state.history.viewing.as_deref(), Some(demo::HISTORY[2].0));
+    window.rt.update(|app, _| app.history.viewing = None);
+    window.settle();
+    window.click_text(texts.commits);
+    window.settle();
+    assert!(!window.rt.state.history.blaming && window.shows(demo::HISTORY[0].1));
+}
+
+#[test]
 fn the_history_is_limited_to_one_file_and_back() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("history-commit"));

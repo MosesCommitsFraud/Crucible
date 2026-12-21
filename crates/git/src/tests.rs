@@ -583,6 +583,29 @@ async fn a_step_of_the_branch_is_undone_and_the_undoing_too() {
 }
 
 #[tokio::test]
+async fn blame_names_the_commit_of_each_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+    say(root, &["add", "."]).await;
+    say(root, &["commit", "--quiet", "--message", "First"]).await;
+    std::fs::write(root.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "Second"]).await;
+    let (found, cut) = crate::blame(root, "a.txt", 100).await.unwrap();
+    assert!(!cut);
+    let seen: Vec<_> = found.iter().map(|it| (it.title.as_str(), it.first, it.lines.clone())).collect();
+    assert_eq!(
+        seen,
+        [("First", 1, vec!["one".to_owned()]), ("Second", 2, vec!["TWO".to_owned(), "three".to_owned()])]
+    );
+    assert_eq!(found[0].author, "Test");
+    assert!(crate::blame(root, "missing.txt", 100).await.is_err());
+}
+
+#[tokio::test]
 async fn the_history_of_a_file_follows_it_when_it_is_moved() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

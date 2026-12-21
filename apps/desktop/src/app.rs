@@ -653,6 +653,7 @@ impl App {
             News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::Steps(project, found) => self.steps_known(project, found),
+            News::Blame(project, file, found) => self.blame_known(project, &file, found),
             News::WentBack(project, done) => self.went_back(project, done),
             News::CommitDiff(project, id, since, found) => {
                 self.commit_diff_known(project, &id, since.as_deref(), found);

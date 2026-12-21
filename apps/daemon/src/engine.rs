@@ -690,6 +690,24 @@ impl Engine {
         Ok(Reply::Steps { steps })
     }
 
+    pub async fn blame(&self, project: ProjectId, file: &str) -> Answered {
+        const MOST: usize = 5000;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (found, cut) = crucible_git::blame(&root, file, MOST).await.map_err(refused)?;
+        let chunks = found
+            .into_iter()
+            .map(|it| crucible_proto::Blamed {
+                commit: it.commit,
+                title: it.title,
+                author: it.author,
+                at: it.at * 1000,
+                first: it.first,
+                lines: it.lines,
+            })
+            .collect();
+        Ok(Reply::Blame { chunks, cut })
+    }
+
     pub async fn go_back(&self, project: ProjectId, to: &str) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crucible_git::go_back(&root, to).await.map_err(refused)?;

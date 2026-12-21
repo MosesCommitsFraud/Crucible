@@ -6,11 +6,11 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Overview, Program,
-    Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span,
-    Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
+    Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
+    KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
+    Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section,
+    Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -222,6 +222,11 @@ pub enum Call {
         /// Only those that changed this file, under any of its names.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+    },
+    /// Which commit last changed each line of a file in the project's folder. Answered with [`Reply::Blame`].
+    Blame {
+        project: ProjectId,
+        file: String,
     },
     /// The newest steps of the branch in the project's folder. Answered with [`Reply::Steps`].
     Steps {
@@ -647,6 +652,11 @@ pub enum Reply {
         #[serde(default)]
         steps: Vec<Step>,
     },
+    /// `cut` if the file goes on after the last line.
+    Blame {
+        chunks: Vec<Blamed>,
+        cut: bool,
+    },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
     CheckLog {
@@ -933,6 +943,7 @@ mod tests {
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new(), file: None },
             Call::Steps { project: ProjectId::new() },
+            Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },
             Call::GoBack { project: ProjectId::new(), to: "1f".into() },
             Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: None },

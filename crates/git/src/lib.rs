@@ -1,6 +1,7 @@
 //! Working copies of a repository. Everything goes through the installed Git, so the user's hooks, settings
 //! and sign-ins apply as they do in a terminal.
 
+mod blame;
 mod clone;
 mod history;
 mod outgoing;
@@ -19,6 +20,7 @@ use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 use tokio::process::Command;
 
+pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
 pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, origin, outgoing, push};

@@ -215,14 +215,10 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
     let tab = |name: &str, key: &str, listed: Listed| {
         let shown = app.listed == listed;
         let color = if shown { look.theme.text } else { look.theme.muted };
-        row()
-            .key(key.to_owned())
-            .h(size::ROW)
-            .px(10.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover_fill(look.theme.raised)
-            .cursor(Cursor::Pointer)
+        let face = row().key(key.to_owned()).h(size::ROW).px(10.0).center_y().radius(size::CONTROL_RADIUS);
+        // The chosen one stands out like a button.
+        let face = if shown { crucible_kit::raised(look, face) } else { face.hover_fill(look.theme.raised) };
+        face.cursor(Cursor::Pointer)
             .role("tab")
             .label(name.to_owned())
             .a11y_selected(shown)

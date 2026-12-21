@@ -458,6 +458,7 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
             .a11y_selected(here)
             .child(sign)
             .children(here.then_some(mark));
+        let tile = if here { crucible_kit::raised(look, tile) } else { tile };
         if ready {
             tile.hover_fill(theme.pointed)
                 .cursor(Cursor::Pointer)

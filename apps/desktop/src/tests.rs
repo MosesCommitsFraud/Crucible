@@ -571,6 +571,44 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
+    let mut window = Window::sized((1100.0, 900.0), |app| *app = scene("older"));
+    window.settle();
+    let mine: Vec<_> = window
+        .rt
+        .state
+        .chat
+        .items()
+        .iter()
+        .filter(|it| matches!(it.kind, ItemKind::User { .. }))
+        .map(|it| it.id)
+        .collect();
+    assert!(mine.len() >= 2, "{mine:?}");
+    let step = |window: &mut Window, key: Key| {
+        window.rt.key(KeyEvent { key, mods: Mods { alt: true, ..Mods::default() } });
+        window.settle();
+        window.rt.state.chat.sought()
+    };
+    let shown =
+        |window: &Window| mine.iter().filter(|it| window.rt.state.chat.sought() == Some(**it)).count();
+    // From the end upwards, and no further than the first.
+    let last = *mine.last().unwrap();
+    assert_eq!(step(&mut window, Key::Up), Some(last));
+    let mut at = mine.len() - 1;
+    while at > 0 {
+        at -= 1;
+        assert_eq!(step(&mut window, Key::Up), Some(mine[at]));
+    }
+    assert_eq!(step(&mut window, Key::Up), Some(mine[0]));
+    assert_eq!(step(&mut window, Key::Down), Some(mine[1]));
+    assert_eq!(shown(&window), 1);
+    let texts = texts();
+    window.rt.update(|app, _| app.show_page(Page::Shortcuts));
+    window.settle();
+    assert!(window.shows(texts.next_message) && window.shows(texts.previous_message));
+}
+
+#[test]
 fn the_rail_is_walked_with_the_keyboard() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.settle();
@@ -762,6 +800,35 @@ fn the_rail_is_one_stop_for_tab_and_arrows_walk_it() {
     window.rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
     window.frame();
     assert_eq!(window.rt.state.list.project_menu.as_ref().map(|it| it.0.to_string()), on);
+}
+
+#[test]
+fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
+    let mut window = Window::new(|app| *app = scene("windows-project"));
+    window.settle();
+    let focused = |window: &Window| {
+        window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone()).unwrap_or_default()
+    };
+    window.click("/composer/box/write");
+    window.frame();
+    let field = focused(&window);
+    assert!(field.contains("/composer/"), "{field}");
+    window.click("/write/actions/attach");
+    window.frame();
+    assert_eq!(focused(&window), field);
+    // The keyboard still reaches the button.
+    window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+    window.frame();
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        seen.push(focused(&window));
+        if seen.last().is_some_and(|it| it.ends_with("/attach")) {
+            break;
+        }
+        window.rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        window.frame();
+    }
+    assert!(seen.iter().any(|it| it.ends_with("/attach")), "{seen:?}");
 }
 
 #[test]
@@ -3923,8 +3990,11 @@ fn new_worktrees_are_set_up_only_as_agreed() {
         let mut window = Window::in_project(profile, root);
         window.until(|app| !app.setups.is_empty() && app.repository().is_some());
         assert!(window.rt.state.undecided().is_none(), "nothing is set up in the project's own folder");
-        window.rt.state.apart = true;
-        *window.rt.state.draft_mut() = TextEdit::new("say done");
+        // Through the window, so that it is drawn at once and does not wait for the next thing the user does.
+        window.rt.update(|app, _| {
+            app.apart = true;
+            *app.draft_mut() = TextEdit::new("say done");
+        });
         window.press(Key::Escape);
         assert!(!window.rt.state.can_send());
         // The question pushes the field for the message down, and a press while that moves lands on the field.
@@ -5117,6 +5187,20 @@ fn what_an_account_said_last_about_its_limits_counts() {
     app.spending.known = None;
     app.accounts.iter_mut().for_each(|it| it.limits.clear());
     assert!(app.reported().is_empty());
+}
+
+#[test]
+fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
+    let mut window = Window::new(|app| *app = scene("thread-menu"));
+    window.settle();
+    let thread = window.rt.state.list.menu.expect("the menu is open").0;
+    assert!(!window.rt.state.watches(thread));
+    window.click_text(texts().watch_pull);
+    window.settle();
+    assert!(window.rt.state.watches(thread) && window.rt.state.list.menu.is_none());
+    // It goes off the same way.
+    window.rt.update(|app, _| app.toggle_watch(thread));
+    assert!(!window.rt.state.watches(thread));
 }
 
 #[test]

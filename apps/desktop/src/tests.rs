@@ -603,6 +603,21 @@ fn earlier_messages_come_back_with_the_arrows() {
 }
 
 #[test]
+fn the_list_of_files_says_what_happened_to_each() {
+    let mut window = Window::new(|app| *app = scene("changes-files"));
+    window.settle();
+    let letters: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/file-") && it.path.contains("/status"))
+        .filter_map(|it| it.text)
+        .collect();
+    // writer.rs and main.rs were changed, log.rs is new.
+    assert_eq!(letters, ["M", "M", "A"]);
+}
+
+#[test]
 fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("theme-own"));

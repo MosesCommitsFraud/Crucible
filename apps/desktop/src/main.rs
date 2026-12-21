@@ -19,6 +19,8 @@ mod daemon;
 mod demo;
 mod emblem;
 mod files;
+#[cfg(debug_assertions)]
+mod gallery;
 mod hints;
 mod history;
 mod inbox;

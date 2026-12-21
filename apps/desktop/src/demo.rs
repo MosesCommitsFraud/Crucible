@@ -710,6 +710,10 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("terminal-ended", |app| terminal(app, true)),
+    ("gallery", |app| {
+        overview(app);
+        app.gallery = true;
+    }),
     ("fonts", |app| {
         overview(app);
         app.show_page(crate::settings::Page::Appearance);

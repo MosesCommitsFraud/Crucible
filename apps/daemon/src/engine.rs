@@ -592,10 +592,10 @@ impl Engine {
         Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
     }
 
-    pub async fn history(&self, project: ProjectId) -> Answered {
+    pub async fn history(&self, project: ProjectId, file: Option<&str>) -> Answered {
         const MOST: usize = 200;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let found = crucible_git::history(&root, MOST).await.map_err(refused)?;
+        let found = crucible_git::history(&root, MOST, file).await.map_err(refused)?;
         let commits = found
             .into_iter()
             .map(|it| Logged {

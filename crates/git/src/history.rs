@@ -19,13 +19,21 @@ pub struct Logged {
     pub refs: Vec<String>,
 }
 
-/// At most `most` commits of what is checked out, the newest first. A repository without commits has none.
-pub async fn history(folder: &Path, most: usize) -> Result<Vec<Logged>> {
+/// At most `most` commits of what is checked out, the newest first, or of those that changed one file, under
+/// all of its names. A repository without commits has none.
+pub async fn history(folder: &Path, most: usize, file: Option<&str>) -> Result<Vec<Logged>> {
     let none = run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).await?;
     if !none.status.success() {
         return Ok(Vec::new());
     }
-    let log = run(folder, ["log", FORMAT, &format!("--max-count={most}"), "HEAD", "--"]).await?;
+    let most = format!("--max-count={most}");
+    let mut arguments = vec!["log", FORMAT, &most];
+    if file.is_some() {
+        arguments.push("--follow");
+    }
+    arguments.extend(["HEAD", "--"]);
+    arguments.extend(file);
+    let log = run(folder, arguments).await?;
     let found = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(logged).collect();
     done(log)?;
     Ok(found)

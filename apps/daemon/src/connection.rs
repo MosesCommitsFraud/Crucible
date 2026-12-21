@@ -415,9 +415,9 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::History { project } => {
+            Call::History { project, file } => {
                 let engine = engine.clone();
-                let look = async move { engine.history(project).await };
+                let look = async move { engine.history(project, file.as_deref()).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }

@@ -176,6 +176,9 @@ pub enum Call {
     /// The newest commits of what is checked out in the project's folder. Answered with [`Reply::History`].
     History {
         project: ProjectId,
+        /// Only those that changed this file, under any of its names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
     },
     /// What one commit in the project's folder changed. Answered with [`Reply::Changes`].
     CommitDiff {
@@ -802,7 +805,8 @@ mod tests {
             Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
-            Call::History { project: ProjectId::new() },
+            Call::History { project: ProjectId::new(), file: None },
+            Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into() },
             Call::ReviewPull {
                 project: ProjectId::new(),

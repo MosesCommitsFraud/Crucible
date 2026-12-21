@@ -27,6 +27,8 @@ pub struct History {
     pub failed: Option<Failure>,
     /// Words that the title, the author, the id or a branch must contain.
     pub search: TextEdit,
+    /// Only the commits that changed this file.
+    pub file: Option<String>,
 }
 
 /// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
@@ -47,6 +49,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: |_, _, _, _| {},
     send: |_, _| {},
     thread: false,
+    file_history: Some(|app, path| app.history_of_file(Some(path.to_owned()))),
 };
 
 impl App {
@@ -64,15 +67,32 @@ impl App {
             && !self.history.asking
         {
             self.history.asking = true;
-            link.history(project);
+            link.history(project, self.history.file.clone());
         }
     }
 
-    pub fn history_known(&mut self, project: ProjectId, found: Result<Vec<Logged>, Failure>) {
-        if self.history.of == Some(project) {
+    pub fn history_known(
+        &mut self,
+        project: ProjectId,
+        file: Option<&str>,
+        found: Result<Vec<Logged>, Failure>,
+    ) {
+        // An answer for another file, or for all of them, came late.
+        if self.history.of == Some(project) && self.history.file.as_deref() == file {
             self.history.asking = false;
             self.history.known = Some(found);
         }
+    }
+
+    /// The commits that changed one file, or all of them again, in the list.
+    pub fn history_of_file(&mut self, file: Option<String>) {
+        if self.history.file == file {
+            self.history.viewing = None;
+            return;
+        }
+        (self.history.file, self.history.known, self.history.viewing) = (file, None, None);
+        self.history.asking = false;
+        self.look_at_history();
     }
 
     pub fn view_commit(&mut self, id: String) {
@@ -133,6 +153,22 @@ pub fn list(app: &App, look: &Look) -> El {
         .child(search)
         .children(app.history.asking.then(|| working(look, look.theme.muted)))
         .child(again);
+    // The file the list is limited to, with the way back to all commits.
+    let file = app.history.file.as_ref().map(|path| {
+        let whole = button(look, texts.whole_history, false, true, |app: &mut App| app.history_of_file(None))
+            .key("whole");
+        row()
+            .key("file")
+            .w_full()
+            .px(10.0)
+            .py(4.0)
+            .gap(8.0)
+            .center_y()
+            .child(icon(&icons::HISTORY, 14.0).color(look.theme.muted).a11y_hidden())
+            .child(text(path.clone()).key("path").font(font::CODE).color(look.theme.text).truncate().shrink())
+            .child(spacer())
+            .child(whole)
+    });
     let rows = match &app.history.known {
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
@@ -144,7 +180,7 @@ pub fn list(app: &App, look: &Look) -> El {
             if found.is_empty() { vec![hint(texts.nothing_found, look)] } else { found }
         }
     };
-    col().key("history").w_full().gap(1.0).child(controls).children(rows)
+    col().key("history").w_full().gap(1.0).child(controls).children(file).children(rows)
 }
 
 fn short(id: &str) -> &str {

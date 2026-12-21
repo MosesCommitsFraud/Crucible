@@ -531,18 +531,41 @@ async fn the_history_lists_the_newest_commit_first_with_its_branches_and_tags() 
     say(root, &["init", "--quiet", "--initial-branch=main"]).await;
     say(root, &["config", "user.name", "Test"]).await;
     say(root, &["config", "user.email", "test@example.invalid"]).await;
-    assert_eq!(crate::history(root, 10).await.unwrap(), []);
+    assert_eq!(crate::history(root, 10, None).await.unwrap(), []);
     for title in ["First", "Second", "Third"] {
         say(root, &["commit", "--quiet", "--allow-empty", "--message", title]).await;
     }
     say(root, &["tag", "v1"]).await;
-    let all = crate::history(root, 10).await.unwrap();
+    let all = crate::history(root, 10, None).await.unwrap();
     let titles: Vec<_> = all.iter().map(|it| it.title.as_str()).collect();
     assert_eq!(titles, ["Third", "Second", "First"]);
     assert_eq!(all[0].refs, ["main", "v1"]);
     assert_eq!((all[1].refs.len(), all[0].author.as_str(), all[0].id.len()), (0, "Test", 40));
     assert!(all[0].at >= all[2].at && all[0].at > 1_600_000_000);
-    assert_eq!(crate::history(root, 2).await.unwrap().len(), 2);
+    assert_eq!(crate::history(root, 2, None).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn the_history_of_a_file_follows_it_when_it_is_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    std::fs::write(root.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(root.join("other.txt"), "else\n").unwrap();
+    say(root, &["add", "."]).await;
+    say(root, &["commit", "--quiet", "--message", "Write notes"]).await;
+    std::fs::write(root.join("other.txt"), "more\n").unwrap();
+    say(root, &["commit", "--quiet", "--all", "--message", "Change the other"]).await;
+    say(root, &["mv", "notes.txt", "kept.txt"]).await;
+    say(root, &["commit", "--quiet", "--message", "Move notes"]).await;
+    let of = |file| async move {
+        let found = crate::history(root, 10, Some(file)).await.unwrap();
+        found.into_iter().map(|it| it.title).collect::<Vec<_>>()
+    };
+    assert_eq!(of("kept.txt").await, ["Move notes", "Write notes"]);
+    assert_eq!(of("other.txt").await, ["Change the other", "Write notes"]);
 }
 
 #[test]

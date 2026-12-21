@@ -4128,7 +4128,8 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
         git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
         git(&root, &["remote", "add", "origin", &server.to_string_lossy()]);
         let mut window = Window::in_project(profile, &root);
-        window.until(|app| app.sync.tracking.is_some());
+        // The button stands beside the branch, which is known by itself.
+        window.until(|app| app.sync.tracking.is_some() && app.repository().is_some());
         window.settle();
         // Not on the server yet.
         assert!(window.shows("Veröffentlichen"));

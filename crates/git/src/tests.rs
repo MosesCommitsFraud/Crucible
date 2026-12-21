@@ -364,7 +364,8 @@ async fn a_single_commit_has_its_own_changes() {
 async fn the_files_of_any_branch_tag_or_commit_can_be_read() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    say(root, &["init", "--quiet", "--initial-branch", "main"]).await;
+    repository_in(root).await;
+    say(root, &["rm", "--quiet", "file"]).await;
     std::fs::create_dir(root.join("docs")).unwrap();
     std::fs::write(root.join("docs/read me.md"), "# old\n").unwrap();
     say(root, &["add", "--all"]).await;

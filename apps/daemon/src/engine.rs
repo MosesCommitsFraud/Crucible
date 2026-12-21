@@ -13,10 +13,10 @@ use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, Outgoing, ProjectAction, ProjectId,
-    Reason, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied,
-    Time, Turn, TurnId, Verdict, WorktreeSetup,
+    Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Event, Failure,
+    FailureKind, Files, ItemId, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind,
+    Named, Outgoing, ProjectAction, ProjectId, Reason, Reply, Repository, Section, Server, Skill, Span,
+    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -40,6 +40,10 @@ const STOP_TIME: Duration = Duration::from_secs(10);
 const COLLECT: Duration = Duration::from_millis(30);
 /// The most of a patch that is sent. Nobody reads more, and drawing it would take long.
 const LONGEST_PATCH: usize = 2 * 1024 * 1024;
+/// How many files of a stand are listed at most.
+const MOST_FILES: usize = 50_000;
+/// Larger files of a stand are not sent.
+const LONGEST_FILE: u64 = 2 * 1024 * 1024;
 /// How long a session may rest before its process is ended. The next message continues it.
 const REST: Duration = Duration::from_secs(30 * 60);
 /// How often resting sessions are looked for.
@@ -463,6 +467,68 @@ impl Engine {
     pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+    }
+
+    pub async fn names(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::names(&root)
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        let names = found
+            .into_iter()
+            .map(|it| Named {
+                name: it.name,
+                kind: match it.kind {
+                    crucible_git::Kind::Branch => NameKind::Branch,
+                    crucible_git::Kind::Remote => NameKind::Remote,
+                    crucible_git::Kind::Tag => NameKind::Tag,
+                },
+            })
+            .collect();
+        Ok(Reply::Names { names })
+    }
+
+    /// The files as a branch, tag or commit has them, and which commit that is.
+    pub async fn files_at(&self, project: ProjectId, at: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        let Some(commit) = crucible_git::resolve(&root, &at).await.map_err(internal)? else {
+            return Ok(Reply::FilesAt { commit: None, files: Files::default() });
+        };
+        let (paths, cut) = crucible_git::files_at(&root, &commit, MOST_FILES).await.map_err(internal)?;
+        Ok(Reply::FilesAt { commit: Some(commit), files: Files { paths, cut } })
+    }
+
+    pub async fn file_at(&self, project: ProjectId, commit: String, path: String) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
+        // Only what a commit is, not a name that may have moved since.
+        let Some(id) =
+            crucible_git::resolve(&root, &commit).await.map_err(internal)?.filter(|it| *it == commit)
+        else {
+            return Ok(Reply::FileAt { content: None, data: None });
+        };
+        let Some(bytes) = crucible_git::file_at(&root, &id, &path).await.map_err(internal)? else {
+            return Ok(Reply::FileAt { content: None, data: None });
+        };
+        let size = bytes.len() as u64;
+        let version = id;
+        Ok(match String::from_utf8(bytes) {
+            _ if size > LONGEST_FILE => {
+                Reply::FileAt { content: Some(Content::Large { bytes: size, version }), data: None }
+            }
+            Ok(text) if !text.contains('\0') => {
+                Reply::FileAt { content: Some(Content::Text { text, version }), data: None }
+            }
+            Ok(text) => Reply::FileAt {
+                content: Some(Content::Binary { bytes: size, version }),
+                data: Some(Blob(text.into_bytes())),
+            },
+            Err(error) => Reply::FileAt {
+                content: Some(Content::Binary { bytes: size, version }),
+                data: Some(Blob(error.into_bytes())),
+            },
+        })
     }
 
     pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {

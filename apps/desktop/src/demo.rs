@@ -2561,6 +2561,7 @@ fn overview(app: &mut App) {
         provider: id.into(),
         own: false,
         signs_in: id != "opencode",
+        only: false,
         missing: false,
         unchecked: None,
         who: None,

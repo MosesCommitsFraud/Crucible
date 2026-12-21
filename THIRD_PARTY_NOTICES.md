@@ -82,6 +82,8 @@ The colours of the themes Grove, Ocean, Ember and Iris in `ui/theme/src/palette.
 
 `crates/opencode` follows how `packages/provider-opencode` at the same commit drives the server of OpenCode 2. The code is new.
 
+`crates/acp` follows how `packages/provider-acp`, `packages/provider-fx` and `packages/provider-kiro` at the same commit drive agents over the Agent Client Protocol. The code is new. The recorded sessions in `crates/acp/fixtures` are shortened from those in `apps/server/testkit/fixtures`.
+
 The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`.
 
 ```text
@@ -188,4 +190,4 @@ Rune brings another as a fallback, under the same license:
 
 ## Logos of the agents
 
-The logos of Claude, OpenAI and OpenCode in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode.
+The logos of Claude, OpenAI, OpenCode, fx and Kiro in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode. Those of fx and Kiro come from T3 Code, scaled to the size of the others.

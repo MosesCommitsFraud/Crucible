@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use crucible_proto::{Account, Answer, Model};
@@ -90,6 +91,13 @@ pub trait Dialect: Send + 'static {
     /// Whether something goes on in the background, see [`Session::busy`].
     fn busy(&self) -> bool {
         false
+    }
+    /// When to [`wake`](Self::wake) it, unless something changes before.
+    fn due(&self) -> Option<Instant> {
+        None
+    }
+    fn wake(&mut self) -> Step {
+        Step::default()
     }
 }
 
@@ -268,6 +276,8 @@ async fn run(
     let mut killed = false;
     let mut reason = None;
     loop {
+        let due = dialect.due();
+        let mut step = Step::default();
         tokio::select! {
             call = inbox.recv(), if !killed => {
                 match call {
@@ -284,23 +294,27 @@ async fn run(
             }
             line = output.recv() => {
                 let Some(line) = line else { break };
-                let Step { events: news, replies, models, fatal } = dialect.read(&line);
-                busy.store(dialect.busy(), Ordering::Relaxed);
-                if let Some(models) = models {
-                    account.lock().models = models;
-                }
-                write(replies);
-                for event in news {
-                    if events.send(event).await.is_err() && !killed {
-                        killed = true;
-                        end(&mut child, pid);
-                    }
-                }
-                if fatal.is_some() && !killed {
-                    reason = fatal;
-                    break;
-                }
+                step = dialect.read(&line);
             }
+            () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now).into()), if due.is_some() => {
+                step = dialect.wake();
+            }
+        }
+        let Step { events: news, replies, models, fatal } = step;
+        busy.store(dialect.busy(), Ordering::Relaxed);
+        if let Some(models) = models {
+            account.lock().models = models;
+        }
+        write(replies);
+        for event in news {
+            if events.send(event).await.is_err() && !killed {
+                killed = true;
+                end(&mut child, pid);
+            }
+        }
+        if fatal.is_some() && !killed {
+            reason = fatal;
+            break;
         }
     }
     if reason.is_some() {

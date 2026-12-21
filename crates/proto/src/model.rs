@@ -1493,6 +1493,9 @@ pub struct Account {
     /// Can be signed in from here, and there can be more of its kind.
     #[serde(default)]
     pub signs_in: bool,
+    /// Its program keeps one login only, so there can be no other of its kind after all.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only: bool,
     /// Set if Crucible was not checked with the installed version.
     #[serde(default)]
     pub unchecked: Option<Unchecked>,
@@ -1519,6 +1522,18 @@ pub struct Account {
     /// When [`Account::limits`] were said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits_at: Option<Time>,
+}
+
+impl Account {
+    /// One of the agents that are named even where they are not installed.
+    pub fn common(&self) -> bool {
+        ["claude", "codex", "opencode"].contains(&self.provider.as_str())
+    }
+
+    /// Whether it belongs where agents are chosen. The settings show all of them.
+    pub fn expected(&self) -> bool {
+        self.common() || !self.missing
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use crucible_kit::Look;
 use crucible_proto::Project;
 use crucible_theme::{icons, size};
-use rune::{Color, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
+use rune::{Color, El, Icon, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
 
 use crate::app::App;
 use crate::others::Thing;
@@ -54,6 +54,7 @@ const KEPT: f32 = 64.0;
 
 /// Readable on dark and on light.
 const CLAUDE: u32 = 0xd97757;
+const KIRO: u32 = 0x9046ff;
 
 /// How much of a project's colour lies behind its letters.
 pub const TINT: f32 = 0.17;
@@ -217,14 +218,21 @@ pub fn monogram(name: &str, color: Color, side: f32) -> El {
     text(letters(name)).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
 }
 
-/// The logo of an agent.
+/// The logo of an agent, and its colour if it has one.
+fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
+    match provider {
+        "claude" => (&icons::CLAUDE, Some(Color::srgb(CLAUDE))),
+        "codex" => (&icons::OPENAI, None),
+        "fx" => (&icons::FX, None),
+        "kiro" => (&icons::KIRO, Some(Color::srgb(KIRO))),
+        "opencode" => (&icons::OPENCODE, None),
+        _ => (&icons::TERMINAL_2, None),
+    }
+}
+
 pub fn agent(provider: &str, look: &Look, side: f32) -> El {
-    let (glyph, color) = match provider {
-        "claude" => (&icons::CLAUDE, Color::srgb(CLAUDE)),
-        "codex" => (&icons::OPENAI, look.theme.text),
-        "opencode" => (&icons::OPENCODE, look.theme.text),
-        _ => (&icons::TERMINAL_2, look.theme.text),
-    };
+    let (glyph, color) = logo(provider);
+    let color = color.unwrap_or(look.theme.text);
     icon(glyph, side).key("agent").color(color).a11y_hidden()
 }
 
@@ -235,12 +243,8 @@ const SLATE: u32 = 0x3a3d45;
 /// surface like a key: lighter at the top, a rim that catches the light and a short shadow.
 pub fn agent_tile(provider: &str, look: &Look, side: f32) -> El {
     let relief = &look.theme.relief;
-    let (glyph, ground) = match provider {
-        "claude" => (&icons::CLAUDE, Color::srgb(CLAUDE)),
-        "codex" => (&icons::OPENAI, Color::srgb(SLATE)),
-        "opencode" => (&icons::OPENCODE, Color::srgb(SLATE)),
-        _ => (&icons::TERMINAL_2, Color::srgb(SLATE)),
-    };
+    let (glyph, ground) = logo(provider);
+    let ground = ground.unwrap_or(Color::srgb(SLATE));
     row()
         .key("agent")
         .size(side, side)

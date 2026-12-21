@@ -55,6 +55,7 @@ impl Provider for Scripted {
             provider: "scripted".into(),
             own: false,
             signs_in: true,
+            only: false,
             missing: false,
             unchecked: None,
             who: None,

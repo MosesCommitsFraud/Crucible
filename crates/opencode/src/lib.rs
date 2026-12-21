@@ -1,6 +1,7 @@
 //! OpenCode as a provider. Version 2 is driven over the HTTP server that `opencode serve` starts, one for each
 //! session. Version 1 speaks the Agent Client Protocol. It keeps its own logins and settings.
 
+mod first;
 mod http;
 mod local;
 mod parts;
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use crucible_acp::{Agent, Translator};
+use crucible_acp::Translator;
 use crucible_agent::process::{self, MARK, Program, SharedAccount, ask, start};
 use crucible_agent::{Events, Provider, Session, SessionSpec};
 use crucible_proto::{Account, Capabilities, Mode, Model};
@@ -70,8 +71,8 @@ impl Provider for OpenCode {
         }
         let mut command = Command::new(program);
         command.arg("acp").current_dir(&spec.workdir).envs(environment);
-        let agent = Agent { name: "OpenCode", read_only: rights::READ_ONLY };
-        start(command, agent.name, Translator::new(agent, spec.clone()), events, self.account.clone())
+        let translator = Translator::new(Box::new(first::First), spec.clone());
+        start(command, "OpenCode", translator, events, self.account.clone())
     }
 }
 
@@ -164,6 +165,7 @@ fn undetected(installed: bool) -> Account {
         provider: "opencode".into(),
         own: false,
         signs_in: false,
+        only: false,
         missing: !installed,
         unchecked: None,
         who: None,

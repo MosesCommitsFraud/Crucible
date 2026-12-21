@@ -699,6 +699,30 @@ fn a_commit_is_compared_to_any_other() {
 }
 
 #[test]
+fn the_steps_of_the_branch_can_be_undone_from_the_history() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history"));
+    window.settle();
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows("commit: Logger beim Beenden leeren") && window.shows("pull: Fast-forward"));
+    window.click_text("pull: Fast-forward");
+    window.settle();
+    assert!(!window.shows("pull: Fast-forward"), "the list closes");
+    // Afterwards the history and the steps are asked for anew, and a refusal is shown.
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        app.went_back(project, Err(Failure::new(FailureKind::Conflict, "local changes would be lost")));
+    });
+    assert!(window.rt.state.problem.is_some());
+    let project = window.rt.state.project().unwrap();
+    window.rt.update(|app, _| app.steps_known(project, Ok(Vec::new())));
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows(texts.no_steps));
+}
+
+#[test]
 fn the_history_is_limited_to_one_file_and_back() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("history-commit"));

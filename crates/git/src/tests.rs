@@ -555,6 +555,33 @@ async fn the_history_lists_the_newest_commit_first_with_its_branches_and_tags() 
 }
 
 #[tokio::test]
+async fn a_step_of_the_branch_is_undone_and_the_undoing_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch=main"]).await;
+    say(root, &["config", "user.name", "Test"]).await;
+    say(root, &["config", "user.email", "test@example.invalid"]).await;
+    assert_eq!(crate::steps(root, 10).await.unwrap(), []);
+    for title in ["First", "Second", "Third"] {
+        say(root, &["commit", "--quiet", "--allow-empty", "--message", title]).await;
+    }
+    let titles = |all: Vec<crate::Logged>| all.into_iter().map(|it| it.title).collect::<Vec<_>>();
+    let steps = crate::steps(root, 10).await.unwrap();
+    let said: Vec<_> = steps.iter().map(|it| it.what.as_str()).collect();
+    // The first commit has nothing before it.
+    assert_eq!(said, ["commit: Third", "commit: Second"]);
+    std::fs::write(root.join("note.txt"), "kept").unwrap();
+    crate::go_back(root, &steps[1].before).await.unwrap();
+    assert_eq!(titles(crate::history(root, 10, None).await.unwrap()), ["First"]);
+    assert_eq!(std::fs::read_to_string(root.join("note.txt")).unwrap(), "kept");
+    let again = crate::steps(root, 10).await.unwrap();
+    assert!(again[0].what.starts_with("reset: moving to"), "{:?}", again[0]);
+    crate::go_back(root, &again[0].before).await.unwrap();
+    assert_eq!(titles(crate::history(root, 10, None).await.unwrap()), ["Third", "Second", "First"]);
+    assert!(crate::go_back(root, "HEAD~1").await.is_err());
+}
+
+#[tokio::test]
 async fn the_history_of_a_file_follows_it_when_it_is_moved() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

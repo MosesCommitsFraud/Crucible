@@ -9,8 +9,8 @@ use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
     LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Overview, Program, Pull, PullDetail,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
-    TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step,
+    Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -208,6 +208,15 @@ pub enum Call {
         /// Only those that changed this file, under any of its names.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+    },
+    /// The newest steps of the branch in the project's folder. Answered with [`Reply::Steps`].
+    Steps {
+        project: ProjectId,
+    },
+    /// Moves that branch back to a commit it was at, keeping what is not committed.
+    GoBack {
+        project: ProjectId,
+        to: String,
     },
     /// What one commit in the project's folder changed. Answered with [`Reply::Changes`].
     CommitDiff {
@@ -616,6 +625,10 @@ pub enum Reply {
         #[serde(default)]
         commits: Vec<Logged>,
     },
+    Steps {
+        #[serde(default)]
+        steps: Vec<Step>,
+    },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
     CheckLog {
@@ -899,6 +912,8 @@ mod tests {
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new(), file: None },
+            Call::Steps { project: ProjectId::new() },
+            Call::GoBack { project: ProjectId::new(), to: "1f".into() },
             Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: None },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: Some("2e".into()) },

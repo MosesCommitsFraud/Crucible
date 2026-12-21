@@ -1103,6 +1103,11 @@ pub const SCENES: &[Scene] = &[
             );
         }
     }),
+    ("history-undo", |app| {
+        overview(app);
+        history(app);
+        app.history.undoing.open();
+    }),
     ("history-file", |app| {
         overview(app);
         history(app);
@@ -1491,6 +1496,16 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, None, Ok(commits));
+    let steps = [("commit: Logger beim Beenden leeren", 1, 25), ("pull: Fast-forward", 3, 180)];
+    let steps = steps
+        .iter()
+        .map(|(what, before, minutes)| crucible_proto::Step {
+            before: HISTORY[*before].0.into(),
+            what: (*what).into(),
+            at: NOW - minutes * MINUTE,
+        })
+        .collect();
+    app.steps_known(project, Ok(steps));
 }
 
 fn issues(app: &mut App, open: bool) {

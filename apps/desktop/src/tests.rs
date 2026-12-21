@@ -3618,21 +3618,27 @@ fn viewed_files_stay_so_while_another_thread_is_open() {
 
 #[test]
 fn older_turns_open_to_show_what_was_done() {
-    let mut window = Window::new(|app| *app = scene("older"));
-    let turn = window.rt.state.chat.items()[0].turn;
-    assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
-    window.click(&format!("/worked-{turn}/#0"));
-    window.settle();
-    // First what was done in a sentence, then each step, then all of it.
-    let texts = texts();
-    let sentence = (texts.commands)(2);
-    assert!(window.shows(&sentence) && !window.shows("cargo clippy"));
-    window.click_text(&sentence);
-    window.settle();
-    assert!(window.shows("cargo clippy") && !window.shows("error: unused import"));
-    window.click_text("cargo clippy");
-    window.settle();
-    assert!(window.shows("error: unused import"));
+    for (language, sentence) in [
+        (Language::German, "1 Datei geändert und 2 Befehle ausgeführt"),
+        (Language::English, "Changed 1 file and ran 2 commands"),
+    ] {
+        let mut window = Window::new(|app| {
+            *app = scene("older");
+            app.settings.language = language;
+        });
+        let turn = window.rt.state.chat.items()[0].turn;
+        assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
+        window.click(&format!("/worked-{turn}/#0"));
+        window.settle();
+        // First what was done in a sentence, then each step, then all of it.
+        assert!(window.shows(sentence) && !window.shows("cargo clippy"));
+        window.click_text(sentence);
+        window.settle();
+        assert!(window.shows("cargo clippy") && !window.shows("error: unused import"));
+        window.click_text("cargo clippy");
+        window.settle();
+        assert!(window.shows("error: unused import"));
+    }
 
     // What is looked for may be among it.
     let mut window = Window::new(|app| *app = scene("older"));

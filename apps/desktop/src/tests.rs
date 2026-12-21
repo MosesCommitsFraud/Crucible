@@ -591,6 +591,21 @@ fn a_skill_is_switched_off_for_a_claude_account() {
 }
 
 #[test]
+fn an_mcp_server_that_wants_a_sign_in_offers_one() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    // Only linear waits for a sign-in.
+    let buttons = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/sign-in")).count();
+    assert_eq!(buttons, 1);
+    window.click("/sign-in");
+    window.settle();
+    let signing = window.rt.state.agents.signing.as_ref().expect("a terminal for signing in");
+    assert_eq!((signing.server.as_deref(), signing.claude), (Some("linear"), true));
+    assert!(window.shows(texts.server_sign_in_claude));
+}
+
+#[test]
 fn a_plugin_of_claude_code_is_switched_off_and_on() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));

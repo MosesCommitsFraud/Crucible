@@ -122,6 +122,11 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// How the user signs in at one of its MCP servers, in a terminal.
+    fn server_sign_in(&self, _server: &str) -> Option<SignIn> {
+        None
+    }
+
     /// The folders it has worked in, as it notes them itself.
     fn projects(&self) -> Vec<PathBuf> {
         Vec::new()

@@ -86,6 +86,11 @@ impl Provider for Claude {
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
+    /// Claude Code signs in at a server only in its own window, after `/mcp`.
+    fn server_sign_in(&self, _server: &str) -> Option<SignIn> {
+        Some(SignIn { program: self.program.path()?, arguments: Vec::new(), environment: self.environment() })
+    }
+
     fn projects(&self) -> Vec<PathBuf> {
         let folder = self.login.as_ref().map(|it| it.folder.clone());
         let folder =

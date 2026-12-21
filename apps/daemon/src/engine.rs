@@ -409,6 +409,13 @@ impl Engine {
         Ok(Starts::SignIn(provider.account().name, how))
     }
 
+    pub async fn server_sign_in(&self, account: String, server: &str) -> Result<Starts, Failure> {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.get(&account).ok_or(Reason::NoAccount)?;
+        let how = provider.server_sign_in(server).ok_or(Reason::NoProgram)?;
+        Ok(Starts::SignIn(provider.account().name, how))
+    }
+
     /// What the user keeps under this name for the project that a terminal belongs to.
     pub async fn action(&self, place: TerminalPlace, name: String) -> Result<ProjectAction, Failure> {
         self.ask(|reply| Message::Action { place, name, reply }).await

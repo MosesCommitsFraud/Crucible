@@ -410,6 +410,9 @@ pub enum Call {
         /// The account that the provider's own program signs in there.
         #[serde(default)]
         login: Option<String>,
+        /// With `login`: signs that account in at one of its MCP servers instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -1000,6 +1003,7 @@ mod tests {
                 program: Some("zsh".into()),
                 action: Some("Test".into()),
                 login: Some("codex".into()),
+                server: Some("docs".into()),
             },
             Call::Programs,
             Call::Folder { path: "~/code".into() },

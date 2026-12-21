@@ -248,6 +248,9 @@ texts! {
     skill_use: "Skill benutzen", "Use the skill";
     skill_switched_off: "Aus", "Off";
     skills_only_claude: "Einzelne Skills abschalten kann bisher nur Claude Code.", "Only Claude Code can switch single skills off so far.";
+    server_sign_in_now: "Anmelden", "Sign in";
+    server_sign_in_claude: "Tippe /mcp, wähle den Server und melde dich an. Danach beendet /exit das Programm.", "Type /mcp, choose the server and sign in. Then /exit ends the program.";
+    server_sign_in_detail: "Das Programm des Agenten meldet dich bei dem Server an. Crucible sieht dabei nichts davon.", "The agent's program signs you in at the server. Crucible sees none of it.";
     server_use: "Server benutzen", "Use server";
     server_switched_off: "In Crucible aus, gilt ab der nächsten Sitzung", "Off in Crucible, from the next session on";
     make_legible: "Lesbar machen", "Make readable";

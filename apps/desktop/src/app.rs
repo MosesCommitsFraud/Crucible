@@ -1244,6 +1244,7 @@ impl App {
         let thread = match self.open {
             Some(thread) => thread,
             None => {
+                self.switch_if_used_up();
                 // Without words, the thread is named after what came with it.
                 let name = if text.is_empty() { &self.attached()[0].name } else { &text };
                 let Some(account) = self.account() else { return };

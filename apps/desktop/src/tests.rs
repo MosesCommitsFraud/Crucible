@@ -5106,6 +5106,20 @@ fn an_agent_that_used_up_its_limit_offers_the_others() {
 }
 
 #[test]
+fn a_new_thread_takes_another_agent_at_a_limit_only_where_that_is_wanted() {
+    for wanted in [false, true] {
+        let mut app = scene("used-up");
+        let project = app.thread().and_then(|it| it.project);
+        app.new_thread(project);
+        app.account = Some("claude".into());
+        app.settings.switch_on_limit = wanted;
+        app.switch_if_used_up();
+        let now = app.account().map(|it| it.id.clone());
+        assert_eq!(now.as_deref(), Some(if wanted { "codex" } else { "claude" }));
+    }
+}
+
+#[test]
 fn the_choice_of_agents_says_how_close_each_is_to_its_limit() {
     let mut window = Window::new(|app| *app = scene("picker-limits"));
     window.settle();

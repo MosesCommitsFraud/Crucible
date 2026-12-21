@@ -56,6 +56,8 @@ pub struct Settings {
     pub suggests: bool,
     /// The limits of the subscriptions say what is left of them rather than what is used.
     pub limits_left: bool,
+    /// A new thread whose agent has used up its limit starts with another one that can work.
+    pub switch_on_limit: bool,
     /// The editor that folders were opened in last.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<crate::files::EditorKind>,
@@ -77,6 +79,7 @@ impl Default for Settings {
             notices: Wanted::default(),
             suggests: true,
             limits_left: false,
+            switch_on_limit: false,
             editor: None,
         }
     }
@@ -612,6 +615,15 @@ fn appearance(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El>
                     &[texts.off, texts.on],
                     (Some(now.suggests.into()), Some(usual.suggests.into())),
                     |app, choice, _| app.settings.suggests = choice == 1,
+                ),
+                setting(
+                    look,
+                    "switch-on-limit",
+                    texts.switch_on_limit,
+                    Some(texts.switch_on_limit_detail),
+                    &[texts.off, texts.on],
+                    (Some(now.switch_on_limit.into()), Some(usual.switch_on_limit.into())),
+                    |app, choice, _| app.settings.switch_on_limit = choice == 1,
                 ),
             ],
         ),

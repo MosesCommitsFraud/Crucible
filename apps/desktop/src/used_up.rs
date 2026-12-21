@@ -10,6 +10,32 @@ use crate::usage::from_now;
 /// How many other agents are offered at most.
 const OFFERED: usize = 2;
 
+impl App {
+    /// The other agents that can work while the one at hand cannot, the first one first.
+    pub fn instead(&self) -> Vec<&crucible_proto::Account> {
+        let Some(account) = self.account() else { return Vec::new() };
+        let others = self.accounts_here().iter().filter(|it| {
+            it.id != account.id
+                && it.problem.is_none()
+                && it.same_as.is_none()
+                && !it.missing
+                && !self.used_up(&it.id)
+        });
+        others.collect()
+    }
+
+    /// Where the person wants it, a new thread whose agent has used up its limit starts with another one.
+    pub fn switch_if_used_up(&mut self) {
+        let used_up = self.account().is_some_and(|it| self.used_up(&it.id));
+        if self.open.is_some() || !self.settings.switch_on_limit || !used_up {
+            return;
+        }
+        if let Some(other) = self.instead().first().map(|it| it.id.clone()) {
+            self.continue_with(&other);
+        }
+    }
+}
+
 /// Above the field of the message, while the agent at hand cannot work.
 pub fn bar(app: &App, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
@@ -26,14 +52,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         }
         None => texts.limit_reached.replace("{}", &account.name),
     };
-    let others = app.accounts_here().iter().filter(|it| {
-        it.id != account.id
-            && it.problem.is_none()
-            && it.same_as.is_none()
-            && !it.missing
-            && !app.used_up(&it.id)
-    });
-    let offers = others.take(OFFERED).map(|it| {
+    let offers = app.instead().into_iter().take(OFFERED).map(|it| {
         let id = it.id.clone();
         word(look, &texts.continue_with.replace("{}", &it.name))
             .key(format!("with-{}", it.id))

@@ -696,6 +696,8 @@ texts! {
     limit_reached: "Das Limit von {} ist erreicht", "{} has reached its limit";
     limit_reached_until: "Das Limit von {} ist erreicht und beginnt {} neu", "{} has reached its limit, which starts over {}";
     continue_with: "Mit {} weiter", "Go on with {}";
+    switch_on_limit: "Bei erreichtem Limit anderen Agenten nehmen", "Take another agent when a limit is reached";
+    switch_on_limit_detail: "Ein neuer Thread startet dann mit einem anderen Konto, das noch arbeiten kann. Laufende Threads bleiben bei ihrem.", "A new thread then starts with another account that can still work. Running threads keep theirs.";
     limits_as_of: "Stand {}", "As of {}";
     limits_used: "Verbraucht", "Used";
     limits_left: "Übrig", "Left";

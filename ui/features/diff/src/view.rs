@@ -249,13 +249,26 @@ fn go_to<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mu
         .open_state(&review.files, move |state: &mut S| &mut (access.write)(state).files);
     let menu = files.iter().enumerate().fold(menu, |menu, (file, it)| {
         let (folder, name) = split_path(it.path());
+        let said = match it.status {
+            FileStatus::Added => Some(texts.file_added),
+            FileStatus::Deleted => Some(texts.file_deleted),
+            FileStatus::Renamed => Some(texts.file_renamed),
+            _ => None,
+        };
         let item = MenuItem::new(name)
             .key(format!("file-{file}"))
+            .lead(status(it.status, look))
             .badge(said_counts(it.additions(), it.deletions()))
             .selected(file == review.diff.visible_file())
             .on_select_tx(move |state: &mut S, tx: &mut Tx| {
                 (access.write)(state).diff.scroll_to_file(file, tx);
             });
+        // The letter is not read out, so a new, deleted or moved file says so in words.
+        let item = match said {
+            Some(said) if folder.is_empty() => item.a11y_description(said),
+            Some(said) => item.a11y_description(format!("{said}, {folder}")),
+            None => item,
+        };
         menu.item(if folder.is_empty() { item } else { item.description(folder) })
     });
     menu.build(&theme.kit, layer)

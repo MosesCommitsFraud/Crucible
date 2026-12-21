@@ -603,6 +603,21 @@ fn earlier_messages_come_back_with_the_arrows() {
 }
 
 #[test]
+fn the_list_of_files_says_what_happened_to_each() {
+    let mut window = Window::new(|app| *app = scene("changes-files"));
+    window.settle();
+    let letters: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/file-") && it.path.contains("/status"))
+        .filter_map(|it| it.text)
+        .collect();
+    // writer.rs and main.rs were changed, log.rs is new.
+    assert_eq!(letters, ["M", "M", "A"]);
+}
+
+#[test]
 fn a_project_shows_its_history_and_what_a_commit_changed() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));

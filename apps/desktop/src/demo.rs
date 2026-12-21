@@ -1391,6 +1391,7 @@ fn pulls(app: &mut App, open: Option<u64>) {
         at: hours(hours_ago),
         body: body.into(),
         review,
+        on: None,
     };
     let detail = PullDetail {
         body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),
@@ -1401,6 +1402,7 @@ fn pulls(app: &mut App, open: Option<u64>) {
         ],
         remarks: vec![
             remark("bob", "Does this also hold if the disk is full?", 5, None),
+            Remark { on: Some(("src/log.rs".into(), 42)), ..remark("bob", "Flush before the lock goes.", 4, None) },
             remark("cleo", "", 2, Some(Reviewed::Approved)),
         ],
     };

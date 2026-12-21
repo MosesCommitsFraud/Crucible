@@ -86,7 +86,8 @@ impl Watch {
             let lines = remarks.iter().map(|it| {
                 let body =
                     if it.body.trim().is_empty() { texts.watch_changes_wanted } else { it.body.trim() };
-                format!("**{}:**\n\n{body}", it.author)
+                let place = it.on.as_ref().map(|(path, line)| format!(" (`{path}`:{line})"));
+                format!("**{}**{}:\n\n{body}", it.author, place.unwrap_or_default())
             });
             let lead = texts.watch_remarks.replacen("{}", &number.to_string(), 1);
             said.push(format!("{lead}\n\n{}", lines.collect::<Vec<_>>().join("\n\n---\n\n")));
@@ -223,7 +224,7 @@ mod tests {
     }
 
     fn remark(at: Time, body: &str, review: Option<Reviewed>) -> Remark {
-        Remark { author: "ana".into(), at, body: body.into(), review }
+        Remark { author: "ana".into(), at, body: body.into(), review, on: None }
     }
 
     #[test]

@@ -1369,6 +1369,9 @@ pub struct Remark {
     pub body: String,
     #[serde(default)]
     pub review: Option<Reviewed>,
+    /// The file and line it is about, for a remark on lines of the changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<(String, u32)>,
 }
 
 /// What a review says of a pull request as a whole.

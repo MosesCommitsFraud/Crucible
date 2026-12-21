@@ -62,7 +62,30 @@ pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
 
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     let fields = "body,statusCheckRollup,comments,reviews";
-    Ok(read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?))
+    let mut detail = read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?);
+    // Remarks on lines come from elsewhere. Without them the rest still says something.
+    let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments?per_page=100");
+    if let Ok(said) = ask(folder, &["api", &path]).await {
+        detail.remarks.extend(on_lines(&said));
+        detail.remarks.sort_by_key(|it| it.at);
+    }
+    Ok(detail)
+}
+
+/// Remarks on lines of the changes, as the API of GitHub lists them.
+fn on_lines(said: &Value) -> Vec<Remark> {
+    let list = said.as_array().map_or(&[][..], Vec::as_slice);
+    let remark = |it: &Value| {
+        let line = ["line", "original_line"].into_iter().find_map(|name| it[name].as_u64())?;
+        Some(Remark {
+            author: it["user"]["login"].as_str().unwrap_or_default().to_owned(),
+            at: it["created_at"].as_str().and_then(instant).unwrap_or_default(),
+            body: it["body"].as_str().unwrap_or_default().chars().take(LONGEST).collect(),
+            review: None,
+            on: Some((it["path"].as_str()?.to_owned(), u32::try_from(line).ok()?)),
+        })
+    };
+    list.iter().filter_map(remark).filter(|it| !it.body.trim().is_empty()).collect()
 }
 
 async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
@@ -368,6 +391,7 @@ fn read_detail(said: &Value) -> PullDetail {
         at: it[at].as_str().and_then(instant).unwrap_or_default(),
         body: cut(&it["body"]),
         review: it["state"].as_str().and_then(reviewed),
+        on: None,
     });
     // A review that only holds comments on lines says nothing here.
     let mut remarks: Vec<_> =
@@ -488,6 +512,21 @@ mod tests {
         assert_eq!(checks, [("Tests", None), ("deploy", None), ("Rules", Some("https://a.example/1"))]);
         let remarks: Vec<_> = detail.remarks.iter().map(|it| (it.author.as_str(), it.review)).collect();
         assert_eq!(remarks, [("bob", Some(Reviewed::Approved)), ("ada", None)]);
+    }
+
+    #[test]
+    fn remarks_on_lines_say_where_they_belong() {
+        let said = json!([
+            { "user": { "login": "ana" }, "body": "Rename it", "path": "src/a.rs", "line": 12, "created_at": "1970-01-01T00:00:07Z" },
+            { "user": { "login": "ana" }, "body": "Gone since", "path": "src/b.rs", "line": null, "original_line": 3, "created_at": "1970-01-01T00:00:08Z" },
+            { "user": { "login": "bob" }, "body": " ", "path": "src/c.rs", "line": 1 },
+            { "user": { "login": "bob" }, "body": "No place" },
+        ]);
+        let remarks = on_lines(&said);
+        let found: Vec<_> = remarks.iter().map(|it| (it.body.as_str(), it.on.clone(), it.at)).collect();
+        let a = ("Rename it", Some(("src/a.rs".to_owned(), 12)), 7_000);
+        let b = ("Gone since", Some(("src/b.rs".to_owned(), 3)), 8_000);
+        assert_eq!(found, [a, b]);
     }
 
     #[test]

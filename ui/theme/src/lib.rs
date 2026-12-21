@@ -226,6 +226,8 @@ pub struct Relief {
     /// The long shadow of what opens above everything else, and the light on its upper edge.
     pub deep: Color,
     pub lit: Color,
+    /// How much lighter the top of a surface with a strong colour is, as a share of white.
+    pub sheen: f32,
 }
 
 impl Relief {
@@ -242,6 +244,7 @@ impl Relief {
                 soft: Color::BLACK.alpha(0.18),
                 deep: Color::BLACK.alpha(0.50),
                 lit: Color::WHITE.alpha(0.11),
+                sheen: 0.10,
             }
         } else {
             Self {
@@ -255,6 +258,7 @@ impl Relief {
                 soft: Color::BLACK.alpha(0.05),
                 deep: Color::BLACK.alpha(0.16),
                 lit: Color::WHITE.alpha(0.80),
+                sheen: 0.10,
             }
         }
     }
@@ -336,6 +340,8 @@ impl Theme {
             soft: clear,
             deep: clear,
             lit: clear,
+            // The system's colours stay as they are.
+            sheen: 0.0,
         };
         // What opens keeps its edge and loses its shadow.
         let line = theme.line;

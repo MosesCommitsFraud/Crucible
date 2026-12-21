@@ -25,6 +25,10 @@ Oben stehen die Suche, ein Knopf für ein weiteres Projekt und einer für einen 
 
 Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr Inhalt. Oben steht, wo gearbeitet wird: Ordner, Editor und Projektaktionen. Darunter folgen Branch, Pull Request, der nächste Schritt zum Server und die Änderungen. Erst dann kommen Agent, Aufgaben, Subagenten und Dateien. In einem schmalen Fenster ist dieselbe Liste ein Menü.
 
+## Knöpfe
+
+Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Projektleiste: oben etwas heller als unten, eine Kante, die oben Licht fängt, und einen kurzen Schatten. Der Hauptknopf behält seine Farbe, ist oben etwas heller und hat eine Kante, die oben hell und unten dunkel ist. Das ersetzt für Knöpfe „keine Farbverläufe, keine hellen Kanten“ aus [0004](0004-tiefe-und-farbe.md). Eingabefelder bleiben ohne Schatten. In einem Kontrastthema von Windows fallen Verlauf und Schatten weg, die Kante bleibt.
+
 ## Regeln dafür
 
 - Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.

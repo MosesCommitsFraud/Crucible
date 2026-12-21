@@ -65,6 +65,16 @@ pub fn raised(look: &Look, surface: El) -> El {
         .shadow(1.0, 3.0, relief.shade)
 }
 
+/// A surface of a strong colour of its own, lit from above like a raised one: a little lighter at the top, a rim
+/// that is light above and dark below, and a short shadow.
+pub fn lit(look: &Look, surface: El, color: Color) -> El {
+    let relief = &look.theme.relief;
+    surface
+        .gradient(color.mix(Color::WHITE, relief.sheen), color)
+        .border_gradient(1.0, relief.glint, relief.edge)
+        .shadow(1.0, 3.0, relief.shade)
+}
+
 /// A surface that is only told apart by its colour and an edge, such as a button or the chosen tab. It keeps its own
 /// shape and what is on it.
 pub fn flat(look: &Look, surface: El) -> El {
@@ -109,7 +119,7 @@ pub fn button<M>(
         .role("button")
         .label(label)
         .child(text(label.to_owned()).font(crucible_theme::font::UI_MEDIUM).color(ink));
-    let button = if main { button.fill(theme.primary) } else { flat(look, button) };
+    let button = if main { lit(look, button, theme.primary) } else { raised(look, button) };
     if !enabled {
         return button.opacity(0.4).disabled(true);
     }

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, find_bar, gutter, request, transcript};
+use crucible_chat::{Access, After, find_bar, gutter, request, transcript};
 use crucible_diff::review;
 use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
@@ -13,7 +13,6 @@ use crate::attach;
 use crate::context;
 use crate::emblem::emblem;
 use crate::others;
-use crate::reason::said;
 use crate::shortcuts::Shortcut;
 use crate::{
     actions, agents, broken, commit, composer, info, making, moving, palette, preparing, project, restore,
@@ -115,7 +114,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
         } else {
             body
-        });
+        })
+        .children(crate::trouble::banner(app, &look, width));
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         if app.breakage.is_some() {
             broken::page(app, &look)
@@ -281,15 +281,16 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         .gap(8.0)
         .children(app.untrusted().map(|it| trust(it, look)))
         .children(app.undecided().map(|(project, setup)| preparing::card(project, setup, look)))
-        .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, width, asks, layer));
     if open {
+        let after: Option<After<App>> =
+            if crate::queue::queue(app, look).is_empty() { None } else { Some(crate::queue::queue) };
         let dock =
-            row().key("dock-place").w_full().px(gutter(width)).pb(8.0).justify_center().child(dock.shrink());
+            row().key("dock-place").w_full().px(gutter(width)).pb(20.0).justify_center().child(dock.shrink());
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
-            .child(transcript(&app.chat, look, app.now, width, CHAT, composer::queue(app, look)))
+            .child(transcript(&app.chat, look, app.now, width, CHAT, after))
             .child(dock);
     }
     if let Some(page) = crate::inbox::page(app, look) {
@@ -350,24 +351,4 @@ fn trust(project: &Project, look: &Look) -> El {
         .child(row().key("actions").w_full().justify_end().child(
             button(look, texts.trust_yes, true, true, move |app: &mut App| app.trust(id)).key("trust-yes"),
         ))
-}
-
-fn problem(problem: &str, look: &Look) -> El {
-    let theme = &look.theme;
-    row()
-        .key("problem")
-        .w_full()
-        .gap(8.0)
-        .px(4.0)
-        .role("alert")
-        .child(row().h(20.0).center_y().child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error)))
-        .child(
-            text(problem.to_owned())
-                .font(font::UI)
-                .color(theme.error)
-                .wrap()
-                .wrap_anywhere()
-                .shrink()
-                .selectable(true),
-        )
 }

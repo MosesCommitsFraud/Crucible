@@ -490,8 +490,7 @@ texts! {
     own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
     undo: "Rückgängig", "Undo";
-    start: "Aufgabe beschreiben, @ für Dateien, / für Befehle", "Describe the task, @ for files, / for commands";
-    start_free: "Aufgabe beschreiben, / für Befehle", "Describe the task, / for commands";
+    message_hint_free: "Frag einfach. / Befehle", "Ask anything. / commands";
     files_to_name: "Dateien zum Erwähnen", "Files to mention";
     question: "Woran arbeiten wir?", "What are we working on?";
 
@@ -588,19 +587,27 @@ texts! {
     whole_date: "{d}.{m}.{y}", "{m}/{d}/{y}";
 
     message: "Nachricht an den Agenten", "Message to the agent";
-    message_hint: "Frag etwas, @ für Dateien, / für Befehle", "Ask something, @ for files, / for commands";
-    send: "Senden", "Send";
+    dismiss_error: "Fehler schließen", "Dismiss error";
+    message_hint: "Frag einfach. @ Dateien, / Befehle", "Ask anything. @ files, / commands";
+    send: "Nachricht senden", "Submit message";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
-    queue: "Einreihen", "Queue";
-    stop: "Stoppen", "Stop";
-    queued: "Wartet", "Queued";
+    queue: "Nachricht einreihen", "Queue message";
+    steer: "Nachricht zum Umlenken senden", "Steer message";
+    stop: "Generierung stoppen", "Stop generation";
+    queued: "Eingereihte Nachricht", "Queued message";
     send_now: "Jetzt senden", "Send now";
+    into_the_turn: "In die aktuelle Runde senden", "Send into the current turn";
+    edit_queued: "Eingereihte Nachricht bearbeiten", "Edit queued message";
+    edit_in_the_field: "Im Eingabefeld bearbeiten", "Edit in the composer";
+    remove_queued: "Eingereihte Nachricht entfernen", "Remove queued message";
+    remove_from_queue: "Aus der Warteschlange entfernen", "Remove from queue";
+    show_fewer: "Weniger anzeigen", "Show fewer";
     edit: "Bearbeiten", "Edit";
     remove: "Entfernen", "Remove";
 
-    instead: "Oder sag, was stattdessen passieren soll", "Or say what should happen instead";
-    own_answer: "Oder antworte mit eigenen Worten", "Or answer in your own words";
+    instead: "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken", "Send a message to decline and redirect the agent";
+    own_answer: "Gib deine eigene Antwort ein oder lass das Feld leer, um die ausgewählte Option zu verwenden", "Type your own answer, or leave this blank to use the selected option";
     awaits_permission: "Wartet auf deine Freigabe", "Waits for your approval";
     awaits_answer: "Wartet auf deine Antwort", "Waits for your answer";
     one_of: "{} von {}", "{} of {}";
@@ -924,7 +931,7 @@ texts! {
     from_branch: "ab", "from";
     search_branch: "Branch suchen", "Search branches";
     no_branch: "ab dem aktuellen Commit", "from the current commit";
-    mode: "Rechte", "Permissions";
+    mode: "Berechtigungen", "Permissions";
     model: "Modell", "Model";
     also_this_model: "Auch an dieses Modell geben", "Give it to this model too";
     not_this_model: "Nicht an dieses Modell geben", "Do not give it to this model";
@@ -943,15 +950,15 @@ texts! {
     effort_xhigh: "Sehr hoch", "Very high";
     effort_max: "Maximal", "Maximum";
     read_only: "Nur lesen", "Read only";
-    read_only_detail: "Sieht sich um und ändert nichts", "Looks around and changes nothing";
-    supervised: "Überwacht", "Supervised";
-    supervised_detail: "Fragt vor Befehlen und Änderungen", "Asks before commands and changes";
-    accept_edits: "Änderungen erlaubt", "Edits allowed";
-    accept_edits_detail: "Ändert Dateien, fragt vor Befehlen", "Changes files, asks before commands";
-    automatic: "Automatisch", "Automatic";
-    automatic_detail: "Der Agent fragt nur, was er für riskant hält", "The agent only asks what it finds risky";
-    full_access: "Voller Zugriff", "Full access";
-    full_access_detail: "Fragt nie, auch nicht vor Befehlen", "Never asks, not even before commands";
+    read_only_detail: "Sieht sich um und ändert nichts.", "Looks around and changes nothing.";
+    supervised: "Beaufsichtigt", "Supervised";
+    supervised_detail: "Vor Befehlen und Dateiänderungen nachfragen.", "Ask before commands and file changes.";
+    accept_edits: "Änderungen automatisch annehmen", "Auto-accept edits";
+    accept_edits_detail: "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.", "Auto-approve edits, ask before other actions.";
+    automatic: "Automatisch", "Auto";
+    automatic_detail: "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.", "Supported providers approve routine actions; others still ask.";
+    full_access: "Vollzugriff", "Full access";
+    full_access_detail: "Befehle und Änderungen ohne Nachfrage erlauben.", "Allow commands and edits without prompts.";
     not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
     slash: "Befehle", "Commands";
     next_step: "Nächsten Schritt vorschlagen", "Suggest the next step";
@@ -1231,6 +1238,7 @@ texts! {
     #counts
     tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
+    show_all_queued: ("1 eingereihte Nachricht anzeigen", "Alle {n} eingereihten Nachrichten anzeigen"), ("Show 1 queued message", "Show all {n} queued");
     more_models: ("1 weiteres anzeigen", "{n} weitere anzeigen"), ("Show 1 more", "Show {n} more");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     without_pull: ("1 Commit ohne Pull Request", "{n} Commits ohne Pull Request"), ("1 commit without a pull request", "{n} commits without a pull request");
@@ -1293,9 +1301,9 @@ mod tests {
 
     #[test]
     fn the_language_decides_and_counts_agree() {
-        assert_eq!(Texts::of(Some("de-AT")).send, "Senden");
-        assert_eq!(Texts::of(Some("den")).send, "Send");
-        assert_eq!(Texts::of(None).send, "Send");
+        assert_eq!(Texts::of(Some("de-AT")).send, "Nachricht senden");
+        assert_eq!(Texts::of(Some("den")).send, "Submit message");
+        assert_eq!(Texts::of(None).send, "Submit message");
         assert_eq!((GERMAN.files_read)(1), "1 Datei gelesen");
         assert_eq!((GERMAN.files_read)(3), "3 Dateien gelesen");
     }

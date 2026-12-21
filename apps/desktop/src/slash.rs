@@ -210,7 +210,7 @@ impl App {
         match (offer, self.open) {
             (Offer::Model, _) => self.pick(tx),
             (Offer::Effort, _) => self.pick_effort(tx),
-            (Offer::Mode, _) => self.modes.open(),
+            (Offer::Mode, _) => self.open_modes(tx),
             (Offer::Worktree, Some(thread)) => self.ask_to_move(thread),
             (Offer::Compact, Some(thread)) => {
                 let (text, attachments) = (COMPACT.to_owned(), Vec::new());

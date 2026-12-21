@@ -537,7 +537,7 @@ const OWN: &[Scene] = &[
     }),
     ("modes", |app| {
         overview(app);
-        app.modes.open();
+        app.modes = Some(app.setup().mode);
     }),
     ("queued", |app| {
         conversation(app, TurnState::Running);

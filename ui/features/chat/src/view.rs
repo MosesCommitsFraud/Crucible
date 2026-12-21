@@ -20,25 +20,26 @@ pub fn gutter(room: f32) -> f32 {
     if room >= 640.0 { 48.0 } else { 12.0 }
 }
 
+/// What comes below the last line.
+pub type After<S> = fn(&S, &Look) -> Vec<El>;
+
 /// The whole conversation in `room` points, following its end while the user is there.
-/// What still runs is timed up to `now`. `after` comes below the last line and moves along with it.
+/// What still runs is timed up to `now`. `after` comes below the last line and moves along with it, if there
+/// is anything.
 pub fn transcript<S: 'static>(
     chat: &Chat,
     look: &Look,
     now: Time,
     room: f32,
     access: Access<S>,
-    after: Vec<El>,
+    after: Option<After<S>>,
 ) -> El {
     let at_end = scroll_to_end(chat, look);
     let look = look.clone();
     let (read, write) = (access.read, access.write);
     let side = gutter(room);
     let wide = (room - 2.0 * side).min(look.chat);
-    let after = (!after.is_empty()).then(|| {
-        let after = col().w_full().max_w(look.chat).shrink().gap(6.0).children(after);
-        row().key("after").w_full().px(side).pb(END).justify_center().child(after)
-    });
+    let rows = chat.rows.len() + usize::from(after.is_some());
     let talk = col()
         .key(TRANSCRIPT)
         .w_full()
@@ -48,12 +49,18 @@ pub fn transcript<S: 'static>(
         .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).far = far)
         // The text does not break off hard above where the user writes.
         .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            chat.rows.len(),
+            rows,
             60.0,
-            move |state: &S, index| read(state).rows.get(index).map(Row::key).unwrap_or_default().into(),
+            move |state: &S, index| {
+                read(state).rows.get(index).map_or_else(|| "after".into(), Row::key).into()
+            },
             move |state: &S, index| {
                 let chat = read(state);
-                let Some(shown) = chat.rows.get(index) else { return col() };
+                let Some(shown) = chat.rows.get(index) else {
+                    let after = after.map(|it| it(state, &look)).unwrap_or_default();
+                    let after = col().w_full().max_w(look.chat).shrink().gap(6.0).children(after);
+                    return row().w_full().px(side).pb(END).justify_center().child(after);
+                };
                 let next = chat.rows.get(index + 1);
                 let closes = match next {
                     Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
@@ -77,8 +84,7 @@ pub fn transcript<S: 'static>(
                     .justify_center()
                     .child(content.w_full().max_w(look.chat).shrink())
             },
-        ))
-        .children(after);
+        ));
     col().key("talk").w_full().grow(1.0).min_h(0.0).child(talk).children(at_end)
 }
 

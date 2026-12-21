@@ -952,6 +952,43 @@ pub const SCENES: &[Scene] = &[
         })));
         app.page = Some(Page::Environments);
     }),
+    ("vms", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+    }),
+    ("vm-screen", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+        // A desktop in two colours with a window in it.
+        let (width, height) = (640u32, 400u32);
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let window = (120..520).contains(&x) && (80..320).contains(&y);
+                let bar = window && y < 104;
+                let pixel = if bar {
+                    [60, 64, 72, 255]
+                } else if window {
+                    [236, 238, 241, 255]
+                } else {
+                    [(30 + y / 8) as u8, (70 + x / 16) as u8, 120, 255]
+                };
+                rgba.extend_from_slice(&pixel);
+            }
+        }
+        let pixels = rune::Pixels::from_rgba(width, height, rgba);
+        app.screen =
+            Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
+    }),
+    ("vm-revert", |app| {
+        machines(app);
+        app.page = Some(Page::Environments);
+        vms(app);
+        let revert = crucible_proto::VmAct::Revert { snapshot: "clean".into() };
+        app.vms.asking = Some((Some("anna@server".into()), "builder".into(), revert));
+    }),
     ("machine-power", |app| {
         machines(app);
         app.page = Some(Page::Environments);
@@ -1355,6 +1392,31 @@ fn resting(app: &App) -> Option<ThreadId> {
     let threads = app.state.threads.values().filter(here);
     let resting = threads.filter(|it| it.project.is_some() && app.state.active_turn(it.id).is_none());
     resting.min_by_key(|it| it.title.clone()).map(|it| it.id)
+}
+
+/// Three machines on the server: one that runs with two snapshots, one that is off, one paused.
+fn vms(app: &mut App) {
+    use crucible_proto::{Vm, VmState, Vms};
+    let gb = 1024 * 1024 * 1024;
+    let listed = vec![
+        Vm {
+            name: "builder".into(),
+            state: VmState::Running,
+            cpus: 8,
+            memory: 16 * gb,
+            snapshots: vec!["clean".into(), "crucible-1".into()],
+        },
+        Vm { name: "windows-11".into(), state: VmState::Off, cpus: 4, memory: 8 * gb, snapshots: Vec::new() },
+        Vm {
+            name: "database".into(),
+            state: VmState::Paused,
+            cpus: 2,
+            memory: 4 * gb,
+            snapshots: Vec::new(),
+        },
+    ];
+    app.hear(News::Vms(Some("anna@server".into()), Ok(Vms { libvirt: Some(Ok(listed)) }), false));
+    app.hear(News::Vms(None, Ok(Vms { libvirt: None }), false));
 }
 
 /// Two other computers: a server with a project of its own, and one that sleeps.

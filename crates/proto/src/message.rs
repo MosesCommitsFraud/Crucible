@@ -11,7 +11,7 @@ use crate::model::{
     KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
     NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
     ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
-    TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -408,6 +408,13 @@ pub enum Call {
         thread: ThreadId,
         handover: HandoverId,
     },
+    /// The virtual machines of this computer. Answered with [`Reply::Vms`].
+    Vms,
+    /// Starts, stops or keeps a virtual machine. Answered with [`Reply::Vms`] as they are then.
+    VmAct {
+        vm: String,
+        act: VmAct,
+    },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
     Power {
         restart: bool,
@@ -500,6 +507,16 @@ pub enum Call {
         channel: u32,
     },
     UnwatchTerminal {
+        channel: u32,
+    },
+    /// Passes the screen of a virtual machine through `channel`, byte for byte as VNC sends it, and what is sent
+    /// there back to it. An empty frame there says the screen went away. Answered with [`Reply::Done`] once it is
+    /// connected.
+    WatchScreen {
+        vm: String,
+        channel: u32,
+    },
+    UnwatchScreen {
         channel: u32,
     },
     /// Keeps an image, so that a message can have it.
@@ -782,6 +799,7 @@ pub enum Reply {
     TakenOver {
         thread: ThreadId,
     },
+    Vms(Vms),
     Tasks {
         tasks: Vec<TaskLink>,
         /// The threads whose agent may ask an advisor.
@@ -1031,6 +1049,8 @@ mod tests {
             Call::Load,
             Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Vms,
+            Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
@@ -1147,6 +1167,8 @@ mod tests {
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },
+            Call::WatchScreen { vm: "builder".into(), channel: 4 },
+            Call::UnwatchScreen { channel: 4 },
             Call::RestoreDatabase { backup: Some(3) },
             Call::Status,
             Call::Logs { lines: 5 },

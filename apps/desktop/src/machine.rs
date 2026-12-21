@@ -52,6 +52,7 @@ impl App {
             link.tool_groups(None);
         }
         self.ask_loads();
+        self.ask_vms();
     }
 
     pub fn tasks_at_once(&mut self, most: u32) {
@@ -237,6 +238,7 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     all.extend(own_tools(app, look));
     all.extend(local(app, look));
     all.push(others::settings(app, look));
+    all.extend(crate::vms::groups(app, look, layer));
     all
 }
 

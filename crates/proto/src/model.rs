@@ -2405,3 +2405,19 @@ pub enum Team {
 impl Team {
     pub const ALL: [Self; 3] = [Self::Frugal, Self::Balanced, Self::Thorough];
 }
+
+/// A template of the user's own, made from one of the [`Team`]s with other classes of model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamTemplate {
+    pub name: String,
+    /// `None` for every project.
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// How the thread leads its team.
+    pub base: Team,
+    /// The class the workers get first for search, light, normal and hard tasks.
+    pub workers: [ModelClass; 4],
+    /// The advisor comes from another provider first.
+    #[serde(default)]
+    pub advisor_elsewhere: bool,
+}

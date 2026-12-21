@@ -148,6 +148,7 @@ fn tasks(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     // Known with the advisors.
     let team = app.advised.as_ref().map(|_| {
         let now = app.teams.get(&open).copied();
+        let own = app.templated.get(&open);
         let name = |team: Option<crucible_proto::Team>| match team {
             None => texts.team_alone,
             Some(crucible_proto::Team::Frugal) => texts.team_frugal,
@@ -157,19 +158,32 @@ fn tasks(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         let trigger = pressed(line(&icons::GIT_FORK, texts.team, look), texts.team.into(), look)
             .help(texts.team_detail)
             .child(spacer())
-            .child(text(name(now)).key("now").font(font::UI).color(theme.muted))
+            .child(
+                text(own.cloned().unwrap_or_else(|| name(now).to_owned()))
+                    .key("now")
+                    .font(font::UI)
+                    .color(theme.muted),
+            )
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.muted).a11y_hidden());
         let menu = Menu::new("team")
             .label(texts.team)
             .trigger(trigger)
             .open_state(&app.team_menu, |app: &mut App| &mut app.team_menu);
         let all = std::iter::once(None).chain(crucible_proto::Team::ALL.map(Some));
-        all.fold(menu, |menu, team| {
+        let menu = all.fold(menu, |menu, team| {
             let key = team.map_or("alone".to_owned(), |it| format!("{it:?}").to_lowercase());
-            let item = MenuItem::new(name(team)).key(key).checked(team == now);
-            menu.item(item.on_select(move |app: &mut App| app.lead(open, team)))
-        })
-        .build(&theme.kit, layer)
+            let item = MenuItem::new(name(team)).key(key).checked(own.is_none() && team == now);
+            menu.item(item.on_select(move |app: &mut App| app.lead(open, team, None)))
+        });
+        crate::templates::usable(app, open)
+            .into_iter()
+            .fold(menu, |menu, template| {
+                let (name, base) = (template.name.clone(), template.base);
+                let item =
+                    MenuItem::new(&template.name).key(format!("own-{name}")).checked(own == Some(&name));
+                menu.item(item.on_select(move |app: &mut App| app.lead(open, Some(base), Some(name.clone()))))
+            })
+            .build(&theme.kit, layer)
     });
     let lines: Vec<El> = advisor.into_iter().chain(team).chain(from).chain(given).collect();
     let count = if count > 0 { count.to_string() } else { String::new() };

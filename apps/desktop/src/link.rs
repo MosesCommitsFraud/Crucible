@@ -53,7 +53,15 @@ pub enum News {
     Hand(Result<Reply, Failure>),
     /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
     Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
-    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>, Vec<(ThreadId, crucible_proto::Team)>),
+    /// Tasks, the threads with an advisor, those that lead a team, and those with a template of the user's own.
+    Tasks(
+        Vec<crucible_proto::TaskLink>,
+        Vec<ThreadId>,
+        Vec<(ThreadId, crucible_proto::Team)>,
+        Vec<(ThreadId, String)>,
+    ),
+    /// The user's own team templates, or why a change of them failed.
+    Templates(Result<Vec<crucible_proto::TeamTemplate>, Failure>),
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
@@ -207,7 +215,8 @@ enum Wish {
     PauseAgents(bool),
     TasksAtOnce(u32),
     Advised(ThreadId, bool),
-    Team(ThreadId, Option<crucible_proto::Team>),
+    Team(ThreadId, Option<crucible_proto::Team>, Option<String>),
+    Templates(Call),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     Mcp(Call),
@@ -642,8 +651,13 @@ impl Link {
     }
 
     /// Answered with [`News::Tasks`].
-    pub fn team(&self, thread: ThreadId, team: Option<crucible_proto::Team>) {
-        self.wish(Wish::Team(thread, team));
+    pub fn team(&self, thread: ThreadId, team: Option<crucible_proto::Team>, template: Option<String>) {
+        self.wish(Wish::Team(thread, team, template));
+    }
+
+    /// One of the calls about the user's own team templates, answered with [`News::Templates`].
+    pub fn templates(&self, call: Call) {
+        self.wish(Wish::Templates(call));
     }
 
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
@@ -1886,20 +1900,36 @@ async fn serve(
                 }
                 Some(Wish::Advised(thread, on)) => {
                     ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
                     });
                 }
-                Some(Wish::Team(thread, team)) => {
-                    ask(&client, Call::Team { thread, team }, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                Some(Wish::Team(thread, team, template)) => {
+                    ask(&client, Call::Team { thread, team, template }, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
                     });
                 }
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                        Reply::Tasks { tasks, advised, teams, templated } => {
+                            Some(News::Tasks(tasks, advised, teams, templated))
+                        }
                         _ => None,
+                    });
+                }
+                Some(Wish::Templates(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(call).await {
+                            Ok(Reply::TeamTemplates { templates }) => News::Templates(Ok(templates)),
+                            Ok(_) => News::Templates(Err(Reason::Unknown.into())),
+                            Err(error) => News::Templates(Err(error.into())),
+                        });
                     });
                 }
                 Some(Wish::Mcp(call)) => {

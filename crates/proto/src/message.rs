@@ -10,8 +10,9 @@ use crate::model::{
     Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
     ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill,
-    Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
+    Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct,
+    Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -270,6 +271,16 @@ pub enum Call {
         body: String,
         #[serde(default)]
         remarks: Vec<LineRemark>,
+    },
+    /// Who and what a pull request of the project's repository can be given.
+    PullOptions {
+        project: ProjectId,
+    },
+    /// Answered with [`Reply::Done`].
+    EditPull {
+        project: ProjectId,
+        number: u64,
+        edit: PullEdit,
     },
     /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
     Discuss {
@@ -796,6 +807,7 @@ pub enum Reply {
         cut: bool,
     },
     PullDetail(PullDetail),
+    PullOptions(PullOptions),
     /// The end of it, where the failure is.
     CheckLog {
         log: String,
@@ -1147,6 +1159,12 @@ mod tests {
             Call::FilesAt { project: ProjectId::new(), at: "v1".into() },
             Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
+            Call::PullOptions { project: ProjectId::new() },
+            Call::EditPull {
+                project: ProjectId::new(),
+                number: 7,
+                edit: PullEdit { facet: crate::PullFacet::Labels, name: "bug".into(), on: true },
+            },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new(), file: None },
             Call::Steps { project: ProjectId::new() },

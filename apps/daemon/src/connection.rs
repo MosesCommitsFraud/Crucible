@@ -516,6 +516,21 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::PullOptions { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.pull_options(project).await },
+                ));
+                continue;
+            }
+            Call::EditPull { project, number, edit } => {
+                let engine = engine.clone();
+                let send = async move { engine.edit_pull(project, number, edit).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::Discuss { project, discussion, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.discuss(project, discussion, act).await };

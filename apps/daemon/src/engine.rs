@@ -855,6 +855,22 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn pull_options(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullOptions(crate::forge::options(&root).await?))
+    }
+
+    pub async fn edit_pull(
+        &self,
+        project: ProjectId,
+        number: u64,
+        edit: crucible_proto::PullEdit,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::edit(&root, number, &edit).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn discuss(&self, project: ProjectId, discussion: String, act: Discussing) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         crate::forge::discuss(&root, &discussion, &act).await?;

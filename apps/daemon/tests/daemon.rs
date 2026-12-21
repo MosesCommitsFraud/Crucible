@@ -1808,6 +1808,15 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     let Reply::Status(status) = soon(app.client.call(Call::Status)).await.unwrap() else { panic!() };
     assert_eq!(status.tasks_at_once, 1);
     assert_eq!(soon(app.client.call(Call::TasksAtOnce { most: 6 })).await.unwrap(), Reply::Done);
+    // An account of its own limit has no room either.
+    let limit = Call::AccountTasksAtOnce { account: "scripted".into(), most: Some(1) };
+    let limits = [("scripted".to_owned(), 1)].into();
+    assert_eq!(soon(app.client.call(limit)).await.unwrap(), Reply::AccountTasks { limits });
+    let lift = Call::AccountTasksAtOnce { account: "scripted".into(), most: None };
+    assert_eq!(
+        soon(app.client.call(lift)).await.unwrap(),
+        Reply::AccountTasks { limits: Default::default() }
+    );
     let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
     let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");

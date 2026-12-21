@@ -550,6 +550,8 @@ async fn read(
                 continue;
             }
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
+            Call::AccountTasks => engine.account_tasks(None).await,
+            Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {
                     match crate::power::now(restart).await {

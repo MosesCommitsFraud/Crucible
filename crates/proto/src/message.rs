@@ -347,6 +347,14 @@ pub enum Call {
     },
     /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
     Tasks,
+    /// The accounts whose subagents are limited. Answered with [`Reply::AccountTasks`].
+    AccountTasks,
+    /// How many subagents of the account may work at once, or `None` for as many as the computer allows.
+    AccountTasksAtOnce {
+        account: String,
+        #[serde(default)]
+        most: Option<u32>,
+    },
     /// How many subagents may work at once on this computer, one of a few choices.
     TasksAtOnce {
         most: u32,
@@ -775,6 +783,10 @@ pub enum Reply {
     ToolGroups {
         off: Vec<String>,
     },
+    /// How many subagents of each limited account may work at once.
+    AccountTasks {
+        limits: std::collections::BTreeMap<String, u32>,
+    },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -1001,6 +1013,8 @@ mod tests {
             Call::PauseAgents { paused: true },
             Call::Tasks,
             Call::TasksAtOnce { most: 4 },
+            Call::AccountTasks,
+            Call::AccountTasksAtOnce { account: "codex-1".into(), most: Some(2) },
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,

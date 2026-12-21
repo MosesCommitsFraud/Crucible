@@ -78,9 +78,20 @@ struct Ask {
 
 enum Order {
     Ask(Box<Ask>),
-    Watch { channel: u32, id: TerminalId, sink: Sink },
-    Send { channel: u32, data: TerminalData },
-    Unwatch { channel: u32 },
+    Watch {
+        channel: u32,
+        id: TerminalId,
+        sink: Sink,
+    },
+    Send {
+        channel: u32,
+        data: TerminalData,
+    },
+    Unwatch {
+        channel: u32,
+    },
+    /// Tries again at once, not only after the pause.
+    Retry,
 }
 
 /// A terminal that is shown, until this is dropped.
@@ -140,6 +151,11 @@ impl Client {
         let (reply, answer) = oneshot::channel();
         self.orders.send(Order::Ask(Box::new(Ask { call, reply }))).map_err(|_| ClientError::Disconnected)?;
         answer.await.map_err(|_| ClientError::Disconnected)?
+    }
+
+    /// Connects again at once, if the connection is lost: the daemon may be back sooner than it would be tried again.
+    pub fn retry(&self) {
+        let _ = self.orders.send(Order::Retry);
     }
 
     /// Shows a terminal, also again after the connection was lost. `sink` first gets
@@ -217,6 +233,10 @@ impl Task {
                         }
                         // Dropping the ask reports the lost connection.
                         Some(Order::Ask(_)) => {}
+                        Some(Order::Retry) => {
+                            pause = FIRST_PAUSE;
+                            break;
+                        }
                         Some(order) => {
                             self.note(order);
                         }
@@ -294,7 +314,7 @@ impl Task {
     /// Remembers what is shown, so that it can be shown again by the next connection.
     fn note(&mut self, order: Order) -> Noted {
         match order {
-            Order::Ask(_) => Noted::Nothing,
+            Order::Ask(_) | Order::Retry => Noted::Nothing,
             Order::Watch { channel, id, sink } => {
                 self.shown.insert(channel, Shown { id, sink, size: None, colors: None });
                 Noted::Show(channel)

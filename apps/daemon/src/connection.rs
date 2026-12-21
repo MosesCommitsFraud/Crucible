@@ -531,6 +531,13 @@ async fn read(
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
+            Call::Load => {
+                let data = profile.data().to_owned();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    Ok(Reply::Load(crate::load::now(&data).await))
+                }));
+                continue;
+            }
             Call::ToolGroups => engine.tool_groups(None).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::Local => {

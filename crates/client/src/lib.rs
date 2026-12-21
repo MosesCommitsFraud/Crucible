@@ -9,6 +9,7 @@ mod profile;
 mod route;
 pub mod ssh;
 pub mod transport;
+pub mod wake;
 
 pub use client::{Client, ClientError, Sink, Update, Watching};
 pub use launch::{built, launch, ours};

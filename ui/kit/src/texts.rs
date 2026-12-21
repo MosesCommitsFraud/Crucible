@@ -893,6 +893,11 @@ texts! {
     daemon: "Daemon", "Daemon";
     version: "Version", "Version";
     running_for: "läuft seit {}", "running for {}";
+    load: "Auslastung", "Load";
+    load_cpu: "Prozessor {} %", "Processor {} %";
+    load_memory: "Speicher {}", "Memory {}";
+    load_disk: "{} von {} frei", "{} of {} free";
+    used_of: "{} von {}", "{} of {}";
     just_started: "gerade gestartet", "just started";
     right_now: "Gerade", "Right now";
     other_machines: "Weitere Rechner", "Other computers";
@@ -935,6 +940,10 @@ texts! {
     add_machine_detail: "Agenten arbeiten dort weiter, auch wenn dieses Fenster zu ist.", "Agents go on working there, also while this window is closed.";
     machine_connecting: "Wird verbunden", "Connecting";
     machine_lost: "Nicht erreichbar", "Not reachable";
+    wake_machine: "Aufwecken", "Wake";
+    wake_machine_detail: "Sendet ein Wake-on-LAN-Paket in dieses Netz", "Sends a Wake-on-LAN packet into this network";
+    wake_and_send: "Aufwecken und senden", "Wake and send";
+    woken_by: "Weckbar über {}", "Woken by {}";
     machine_address: "Name oder Adresse, etwa anna@server", "Name or address, such as anna@server";
     machine_address_wrong: "Das ist keine Adresse. Möglich sind server, anna@server und server:2222.", "This is not an address. It can be server, anna@server or server:2222.";
     machine_how: "Crucible verbindet sich über SSH, mit deinen Schlüsseln und Einstellungen.", "Crucible connects over SSH, with your keys and settings.";

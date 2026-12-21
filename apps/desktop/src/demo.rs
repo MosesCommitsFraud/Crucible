@@ -937,6 +937,16 @@ pub const SCENES: &[Scene] = &[
         ];
         app.shell = Some("pwsh".into());
         machines(app);
+        app.hear(News::Load(Ok(crucible_proto::Load {
+            system: "Windows 11 Pro".into(),
+            cpu: 12,
+            memory_used: 9_800_000_000,
+            memory_total: 64_000_000_000,
+            disk_free: 410_000_000_000,
+            disk_total: 1_000_000_000_000,
+            up: 3 * 86_400 + 4_000,
+            wake: vec!["a8:a1:59:12:34:56".into()],
+        })));
         app.page = Some(Page::Environments);
     }),
     ("elsewhere", |app| {
@@ -1300,7 +1310,24 @@ fn machines(app: &mut App) {
     let server: Arc<str> = "anna@server".into();
     app.hear(News::Other(server.clone(), Box::new(Update::Met { version: "0.4.0".into(), built: None })));
     app.hear(News::Other(server.clone(), Box::new(Update::Snapshot { seq: 1, overview })));
-    app.hear(News::OtherAccounts(server, accounts));
+    app.hear(News::OtherAccounts(server.clone(), accounts));
+    let load = crucible_proto::Load {
+        system: "Linux (Debian 13)".into(),
+        cpu: 64,
+        memory_used: 21_000_000_000,
+        memory_total: 32_000_000_000,
+        disk_free: 120_000_000_000,
+        disk_total: 500_000_000_000,
+        up: 41 * 86_400,
+        wake: vec!["a8:a1:59:12:34:56".into()],
+    };
+    app.hear(News::OtherLoad(server, Ok(load.clone())));
+    // The laptop said once how it is woken, before it went to sleep.
+    let wake = vec!["3c:7c:3f:ab:cd:ef".into()];
+    app.hear(News::OtherLoad(
+        "laptop".into(),
+        Ok(crucible_proto::Load { system: "Windows 11".into(), wake, ..load }),
+    ));
     let reason = "ssh: connect to host laptop port 22: Connection timed out".into();
     app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
 }

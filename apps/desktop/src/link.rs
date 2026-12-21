@@ -33,6 +33,7 @@ pub enum News {
     /// From the daemon of another computer, by its address.
     Other(Arc<str>, Box<Update>),
     OtherAccounts(Arc<str>, Vec<Account>),
+    OtherLoad(Arc<str>, Result<crucible_proto::Load, Failure>),
     Looked(Host, Result<Brought, Trouble>),
     Keys(Host, Result<Keys, Trouble>),
     /// For the path that was asked for.
@@ -44,6 +45,7 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
+    Load(Result<crucible_proto::Load, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     ToolGroups(Vec<String>),
     Listening(ThreadId, Vec<Listening>),
@@ -182,6 +184,9 @@ enum Wish {
     Tasks,
     ToolGroups(Option<(String, bool)>),
     Local,
+    Load,
+    /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
+    Wake(Vec<String>),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -388,6 +393,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
         report(match news {
             News::Update(update) => News::Other(address.clone(), update),
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
+            News::Load(load) => News::OtherLoad(address.clone(), load),
             news => news,
         });
     })
@@ -457,6 +463,16 @@ impl Link {
 
     pub fn accounts_of(&self, address: &str) {
         self.wish_of(address, Wish::Accounts(Call::Accounts));
+    }
+
+    /// Answered with [`News::OtherLoad`].
+    pub fn load_of(&self, address: &str) {
+        self.wish_of(address, Wish::Load);
+    }
+
+    /// Wakes another computer by the addresses of its network cards.
+    pub fn wake(&self, address: &str, cards: Vec<String>) {
+        self.wish_of(address, Wish::Wake(cards));
     }
 
     fn wish_of(&self, address: &str, wish: Wish) {
@@ -537,6 +553,11 @@ impl Link {
     /// Answered with [`News::Local`].
     pub fn local(&self) {
         self.wish(Wish::Local);
+    }
+
+    /// Answered with [`News::Load`].
+    pub fn load(&self) {
+        self.wish(Wish::Load);
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1613,6 +1634,30 @@ async fn serve(
                         }
                     });
                 }
+                Some(Wish::Wake(cards)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let sent = tokio::task::spawn_blocking(move || crucible_client::wake::wake(&cards)).await;
+                        if let Err(error) = sent.map_err(|it| crate::reason::own(&it)).and_then(|it| it.map_err(|it| crate::reason::own(&it))) {
+                            return report(News::Problem(error));
+                        }
+                        // A computer takes a while to start. Without this it would only be tried every half minute.
+                        for _ in 0..WAKING / RETRY {
+                            tokio::time::sleep(std::time::Duration::from_secs(RETRY)).await;
+                            client.retry();
+                        }
+                    });
+                }
+                Some(Wish::Load) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Load(match client.call(Call::Load).await {
+                            Ok(Reply::Load(load)) => Ok(load),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
                 Some(Wish::Local) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -1697,6 +1742,10 @@ async fn serve(
         }
     }
 }
+
+/// How long a computer that was woken is tried often, and how often, in seconds.
+const WAKING: u64 = 180;
+const RETRY: u64 = 5;
 
 /// In a box, because the one for this computer contains it.
 fn serve_other(

@@ -8,7 +8,7 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
+    KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
     Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository,
     Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict,
     WorktreeSetup,
@@ -357,6 +357,8 @@ pub enum Call {
     },
     /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
     Local,
+    /// How busy this computer is. Answered with [`Reply::Load`].
+    Load,
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
     SwitchPlugin {
         account: String,
@@ -722,6 +724,7 @@ pub enum Reply {
         tools: Vec<OwnTool>,
     },
     Local(Local),
+    Load(Load),
     Tasks {
         tasks: Vec<TaskLink>,
     },
@@ -950,6 +953,7 @@ mod tests {
             Call::ToolGroups,
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
+            Call::Load,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {

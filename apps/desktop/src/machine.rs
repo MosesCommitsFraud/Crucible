@@ -2,7 +2,7 @@
 
 use crucible_kit::{Look, Texts, button, working};
 use crucible_proto::message::Status;
-use crucible_proto::{Failure, Installed, Local, Time};
+use crucible_proto::{Failure, Installed, Load, Local, Time};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
 use rune_kit::{Select, SelectOption, SelectState, Switch};
@@ -12,6 +12,7 @@ use crate::others;
 use crate::overview;
 use crate::reason;
 use crate::settings::{group, led, line};
+use crate::storage::bytes;
 
 /// What the daemon said last about itself and the programs around it.
 #[derive(Default)]
@@ -25,6 +26,8 @@ pub struct Machine {
     failed: Option<Failure>,
     /// The local models and graphics cards, as the daemon said last.
     pub local: Option<Result<Local, Failure>>,
+    /// How busy this computer is, as the daemon said last.
+    pub load: Option<Load>,
     /// The groups of Crucible's own tools that are off, once the daemon said it.
     pub groups_off: Option<Vec<String>>,
 }
@@ -39,8 +42,10 @@ impl App {
             link.machine();
             link.programs();
             link.local();
+            link.load();
             link.tool_groups(None);
         }
+        self.ask_loads();
     }
 
     pub fn tasks_at_once(&mut self, most: u32) {
@@ -188,6 +193,7 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             (texts.terminals_open)(status.terminals as usize),
         ];
         let work = led(below(), line(look, texts.right_now, Some(&doing.join(" · ")))).key("work");
+        rows.extend(app.machine.load.as_ref().map(|load| led(below(), busy(load, look)).key("load")));
         rows.extend([daemon, work, led(below(), talk(status, look)).key("talk")]);
         if status.tasks_at_once > 0 {
             rows.push(led(below(), at_once(app, status, look, layer)).key("at-once"));
@@ -376,6 +382,27 @@ fn shell(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 }
 
 /// Since when the daemon runs, in words.
+/// How busy the computer is, in one line: processors, memory, the drive, and since when it runs.
+pub fn busy(load: &Load, look: &Look) -> El {
+    let texts = look.texts;
+    let of = |used: u64, total: u64| {
+        texts.used_of.replacen("{}", &bytes(used, texts), 1).replacen("{}", &bytes(total, texts), 1)
+    };
+    let parts = [
+        texts.load_cpu.replacen("{}", &load.cpu.to_string(), 1),
+        texts.load_memory.replacen("{}", &of(load.memory_used, load.memory_total), 1),
+        texts.load_disk.replacen("{}", &bytes(load.disk_free, texts), 1).replacen(
+            "{}",
+            &bytes(load.disk_total, texts),
+            1,
+        ),
+        overview::span(0, load.up * 1000)
+            .map_or(texts.just_started.to_owned(), |it| texts.running_for.replacen("{}", &it, 1)),
+    ];
+    let name = if load.system.is_empty() { texts.load } else { load.system.as_str() };
+    line(look, name, Some(&parts.join(" · ")))
+}
+
 fn running(started: Time, now: Time, texts: &Texts) -> String {
     match overview::span(started, now) {
         Some(span) => texts.running_for.replacen("{}", &span, 1),

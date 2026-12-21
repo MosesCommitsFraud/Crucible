@@ -20,6 +20,7 @@ mod demo;
 mod emblem;
 mod files;
 mod info;
+mod limits;
 mod link;
 mod machine;
 mod making;

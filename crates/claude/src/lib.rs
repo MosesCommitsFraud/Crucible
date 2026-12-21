@@ -147,5 +147,7 @@ fn undetected(installed: bool) -> Account {
             Model::new("sonnet", "Sonnet"),
             Model::new("haiku", "Haiku"),
         ],
+        limits: Vec::new(),
+        limits_at: None,
     }
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, Answer, Mode, Point};
+use crucible_proto::{Account, Answer, Mode, Point, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -125,6 +125,12 @@ pub fn clip(text: &str) -> String {
     }
     let end = text.floor_char_boundary(OUTPUT);
     format!("{}\n… {} more bytes", &text[..end], text.len() - end)
+}
+
+/// Milliseconds since 1970, as the protocol counts time.
+pub fn now() -> Time {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |it| it.as_millis() as Time)
 }
 
 /// How a path is shown: from the folder the agent works in, if it is below it.

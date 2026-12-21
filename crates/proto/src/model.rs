@@ -1038,6 +1038,13 @@ pub struct Account {
     pub capabilities: Capabilities,
     #[serde(default)]
     pub models: Vec<Model>,
+    /// The limits of the subscription as the agent's program said them outside a turn, such as when it was looked
+    /// at. Empty where it was not asked or has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<Limit>,
+    /// When [`Account::limits`] were said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits_at: Option<Time>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

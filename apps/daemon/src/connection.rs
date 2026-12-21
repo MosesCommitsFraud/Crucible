@@ -535,10 +535,14 @@ async fn read(
             Call::UseTool { token, name, arguments } => engine.use_tool(token, name, arguments).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
-            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login } => {
+            Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login, server } => {
                 match engine.folder(place).await {
                     Ok(folder) => {
                         let starts = match (action, program) {
+                            _ if login.is_some() && server.is_some() => {
+                                let server = server.unwrap_or_default();
+                                engine.server_sign_in(login.unwrap_or_default(), &server).await
+                            }
                             _ if login.is_some() => engine.sign_in(login.unwrap_or_default()).await,
                             (Some(name), _) => engine.action(place, name).await.map(Starts::Action),
                             (None, Some(program)) => programs::named(&program).map(Starts::Program),

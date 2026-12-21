@@ -63,6 +63,10 @@ pub struct Signing {
     /// Whether the account was only added for this.
     pub fresh: bool,
     pub terminal: TerminalId,
+    /// The MCP server it signs in at, instead of the account.
+    pub server: Option<String>,
+    /// Whether the agent is Claude Code, which signs in at servers only after `/mcp`.
+    pub claude: bool,
     /// `None` until the terminal is there.
     pub pane: Option<(TerminalId, Pane)>,
 }
@@ -132,8 +136,33 @@ impl App {
         let Some(link) = &self.link else { return };
         let terminal = TerminalId::new();
         link.open_terminal(terminal, TerminalPlace::Machine, ROOM, None, None, Some(account.to_owned()));
-        self.agents.signing =
-            Some(Signing { account: account.to_owned(), name, fresh, terminal, pane: None });
+        self.agents.signing = Some(Signing {
+            account: account.to_owned(),
+            name,
+            fresh,
+            terminal,
+            server: None,
+            claude: false,
+            pane: None,
+        });
+    }
+
+    fn sign_in_server(&mut self, account: &str, server: &str) {
+        let Some(found) = self.accounts.iter().find(|it| it.id == account) else { return };
+        let claude = found.provider == "claude";
+        let terminal = TerminalId::new();
+        if let Some(link) = &self.link {
+            link.sign_in_server(terminal, ROOM, account.to_owned(), server.to_owned());
+        }
+        self.agents.signing = Some(Signing {
+            account: account.to_owned(),
+            name: server.to_owned(),
+            fresh: false,
+            terminal,
+            server: Some(server.to_owned()),
+            claude,
+            pane: None,
+        });
     }
 
     /// Once the program is done, the terminal goes away by itself.
@@ -449,9 +478,17 @@ fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
             .build(&look.theme.kit)
             .min_h(size::TARGET)
             .center_y();
+        let sign_in = (server.state == ServerState::SignIn && !server.switched_off).then(|| {
+            let (id, name) = (account.id.clone(), server.name.clone());
+            button(look, texts.server_sign_in_now, false, true, move |app: &mut App| {
+                app.sign_in_server(&id, &name)
+            })
+            .key("sign-in")
+        });
         line(look, &server.name, (!detail.is_empty()).then_some(detail.as_str()))
             .key(format!("server-{at}"))
             .child(state)
+            .children(sign_in)
             .child(switch)
     });
     rows.collect()
@@ -685,9 +722,14 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
         .w_full()
         .min_h(0.0)
         .shrink()
-        .child(
-            text(texts.sign_in_detail).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0),
-        )
+        .child({
+            let why = match (&signing.server, signing.claude) {
+                (Some(_), true) => texts.server_sign_in_claude,
+                (Some(_), false) => texts.server_sign_in_detail,
+                (None, _) => texts.sign_in_detail,
+            };
+            text(why).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0)
+        })
         .child(
             col()
                 .key("screen-place")

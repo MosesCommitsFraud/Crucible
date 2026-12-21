@@ -1416,6 +1416,7 @@ async fn a_terminal_goes_on_without_a_window() {
         program: None,
         action: None,
         login: None,
+        server: None,
     };
     for _ in 0..2 {
         assert_eq!(soon(app.client.call(open.clone())).await.unwrap(), Reply::Done);
@@ -1464,6 +1465,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         program: Some(program.into()),
         action: None,
         login: None,
+        server: None,
     };
     let failure = soon(app.client.call(other("/bin/ls"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoProgram));
@@ -1487,6 +1489,7 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         program: None,
         action: None,
         login: None,
+        server: None,
     };
     let id = TerminalId::new();
     soon(app.client.call(open(id, place))).await.unwrap();
@@ -1549,6 +1552,7 @@ async fn a_slow_window_starts_again_from_the_screen() {
         program: None,
         action: None,
         login: None,
+        server: None,
     }))
     .await
     .unwrap();
@@ -1809,6 +1813,7 @@ async fn a_projects_action_is_typed_into_a_shell() {
         program: None,
         action: Some(action.into()),
         login: None,
+        server: None,
     };
     let failure = soon(app.client.call(open("Other"))).await.unwrap_err();
     assert_eq!(crucible_proto::Failure::from(failure).reason, Some(Reason::NoAction));
@@ -1846,6 +1851,7 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
         program: None,
         action: None,
         login: Some(account.clone()),
+        server: None,
     };
     soon(app.client.call(call)).await.unwrap();
     let (shown, _watching) = Shown::watch(&app.client, terminal);

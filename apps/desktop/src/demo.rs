@@ -823,6 +823,8 @@ pub const SCENES: &[Scene] = &[
             name: "Arbeit".into(),
             fresh: false,
             terminal,
+            server: None,
+            claude: false,
             pane: Some((terminal, pane)),
         });
     }),

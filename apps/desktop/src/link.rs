@@ -227,7 +227,7 @@ enum Wish {
     LastStorage,
     CleanStorage(String),
     /// With a program, one of the project's actions or an account that signs in.
-    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 3]),
+    OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 4]),
     Programs,
     Clones,
     StopClone(ProjectId),
@@ -781,7 +781,17 @@ impl Link {
         action: Option<String>,
         login: Option<String>,
     ) {
-        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login]));
+        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login, None]));
+    }
+
+    /// The account's program, for signing in at one of its MCP servers.
+    pub fn sign_in_server(&self, id: TerminalId, room: (u16, u16), account: String, server: String) {
+        self.wish(Wish::OpenTerminal(
+            id,
+            TerminalPlace::Machine,
+            room,
+            [None, None, Some(account), Some(server)],
+        ));
     }
 
     pub fn close_terminal(&self, id: TerminalId) {
@@ -1380,8 +1390,9 @@ async fn serve(
                     Reply::Programs { programs } => Some(News::Programs(programs)),
                     _ => None,
                 }),
-                Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login])) => {
-                    let call = Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login };
+                Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login, server])) => {
+                    let call =
+                        Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login, server };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

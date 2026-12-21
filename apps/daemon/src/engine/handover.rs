@@ -149,6 +149,7 @@ impl Engine {
             pinned: false,
             watching: None,
             snoozed_until: None,
+            stays: false,
             revived: None,
             settled: None,
             restored: false,

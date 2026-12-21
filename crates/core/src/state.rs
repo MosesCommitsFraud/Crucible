@@ -72,10 +72,11 @@ impl State {
             .collect()
     }
 
-    /// Nothing works or waits there, and the user did not pin it.
+    /// Nothing works or waits there, and the user neither pinned it nor keeps it from settling.
     fn rests(&self, it: &Thread) -> bool {
         it.state == ThreadState::Active
             && !it.pinned
+            && !it.stays
             && it.queue.is_empty()
             && self.active_turn(it.id).is_none()
             && self.requests_of(it.id).next().is_none()
@@ -122,6 +123,12 @@ impl State {
             Event::Terms(terms) => self.terms = *terms,
             Event::Thread(thread) => {
                 self.threads.insert(thread.id, thread.clone());
+            }
+            Event::ThreadRemoved(thread) => {
+                self.threads.remove(thread);
+                self.turns.remove(thread);
+                self.requests.retain(|_, it| it.thread != *thread);
+                self.open_items.retain(|_, it| it.thread != *thread);
             }
             Event::Turn(turn) => {
                 self.turns.insert(turn.thread, turn.clone());

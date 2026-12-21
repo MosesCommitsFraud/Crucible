@@ -178,6 +178,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         pinned: false,
         watching: None,
         snoozed_until: None,
+        stays: false,
         revived: None,
         settled: Some(1),
         restored: false,
@@ -237,6 +238,22 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     };
     tokio::time::timeout(Duration::from_secs(60), ended).await.expect("the turn did not end");
     assert!(tree.join(".gitignore").exists());
+
+    // With a deleted thread goes what was kept of its files, but not its branch.
+    let kept = || git(&root, &["for-each-ref", "refs/crucible"]);
+    let soon = async |done: &dyn Fn() -> bool| {
+        for _ in 0..600 {
+            if done() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    };
+    assert!(soon(&|| kept().contains("/end")).await);
+    engine.run(CommandId::new(), Command::DeleteThread { thread: thread.id }).await.unwrap();
+    assert!(soon(&|| kept().is_empty()).await);
+    assert_eq!(git(&root, &["branch", "--list", "work"]).trim_matches(['+', ' ', '\n']), "work");
     engine.shut_down().await;
     stopped.await.unwrap();
 }

@@ -431,6 +431,7 @@ fn only_threads_that_nobody_needs_are_stale() {
 
     assert!(!stale(&|it| drop(it.send("go on"))));
     assert!(!stale(&|it| drop(it.run(Command::Pin { thread: it.thread, pinned: true }))));
+    assert!(!stale(&|it| drop(it.run(Command::SettleAlone { thread: it.thread, on: false }))));
     let later = Some(SETTLED_AFTER);
     assert!(!stale(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))));
     for state in [ThreadState::Settled, ThreadState::Archived] {
@@ -982,4 +983,18 @@ fn a_thread_that_came_waits_until_it_was_given_up_and_tells_the_agent_once() {
     world.report(ProviderEvent::Working);
     // The agent read it with the message.
     assert_eq!(world.record().came.as_ref().unwrap().story, None);
+}
+
+#[test]
+fn a_thread_is_deleted_with_all_it_has_but_not_while_it_works() {
+    let mut world = World::new();
+    let thread = world.thread;
+    world.send("first");
+    world.ask();
+    assert_eq!(world.refused(Command::DeleteThread { thread }), FailureKind::Conflict);
+    world.report(finished());
+    let decision = world.run(Command::DeleteThread { thread });
+    let folder = "/work".to_owned();
+    assert_eq!(decision.effects, [Effect::Close { thread }, Effect::Forget { thread, folder }]);
+    assert_eq!(world.state, State { terms: world.state.terms, ..State::default() });
 }

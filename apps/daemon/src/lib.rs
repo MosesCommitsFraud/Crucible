@@ -218,7 +218,7 @@ fn bind(profile: &Profile) -> Result<Listener> {
     Listener::bind(&profile.endpoint()).context("could not open the local socket")
 }
 
-/// Nobody can reach the terminals of an archived thread or of a removed project any more.
+/// Nobody can reach the terminals of an archived or deleted thread or of a removed project any more.
 async fn close_left(engine: Engine, terminals: Terminals) {
     loop {
         let Ok((_, mut stream)) = engine.subscribe(None).await else { return };
@@ -226,6 +226,9 @@ async fn close_left(engine: Engine, terminals: Terminals) {
             match stream.live.recv().await {
                 Ok((_, Event::Thread(thread))) if thread.state == ThreadState::Archived => {
                     terminals.close_in(TerminalPlace::Thread { thread: thread.id });
+                }
+                Ok((_, Event::ThreadRemoved(thread))) => {
+                    terminals.close_in(TerminalPlace::Thread { thread });
                 }
                 Ok((_, Event::ProjectRemoved(project))) => {
                     terminals.close_in(TerminalPlace::Project { project });

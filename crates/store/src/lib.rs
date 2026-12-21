@@ -396,6 +396,7 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
         Event::ProjectRemoved(project) => delete(tx, "projects", &project.to_string()),
         Event::Terms(terms) => upsert(tx, "terms", "all", terms),
         Event::Thread(thread) => upsert(tx, "threads", &thread.id.to_string(), thread),
+        Event::ThreadRemoved(thread) => forget(tx, &thread.to_string()),
         Event::Turn(turn) => upsert_in_thread(tx, "turns", &turn.id.to_string(), turn.thread, turn),
         Event::Item(item) => upsert_in_thread(tx, "items", &item.id.to_string(), item.thread, item),
         Event::Append { item, text, .. } => {
@@ -429,6 +430,21 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
         Event::RequestOpened(request) => upsert(tx, "requests", &request.id.to_string(), request),
         Event::RequestClosed { request, .. } => delete(tx, "requests", &request.to_string()),
     }
+}
+
+/// Nothing that was said there stays, also not in what is only kept for a while. What it used stays counted.
+fn forget(tx: &Transaction<'_>, thread: &str) -> Result<()> {
+    for sql in [
+        "DELETE FROM threads WHERE id = ?1",
+        "DELETE FROM items WHERE thread = ?1",
+        "UPDATE turns SET cut = 1 WHERE thread = ?1",
+        "DELETE FROM requests WHERE data ->> 'thread' = ?1",
+        "DELETE FROM events WHERE data ->> '$.data.thread' = ?1 OR data ->> '$.data.id' = ?1",
+        "DELETE FROM receipts WHERE body ->> '$.data.thread' = ?1",
+    ] {
+        tx.prepare_cached(sql)?.execute([thread])?;
+    }
+    Ok(())
 }
 
 fn upsert(tx: &Transaction<'_>, table: &str, id: &str, record: &impl Serialize) -> Result<()> {

@@ -570,6 +570,7 @@ pub const SCENES: &[Scene] = &[
         for child in &others[1..] {
             app.tasks.insert(*child, open);
         }
+        app.advised = Some([open].into());
     }),
     ("info-menu", |app| {
         conversation(app, TurnState::Running);

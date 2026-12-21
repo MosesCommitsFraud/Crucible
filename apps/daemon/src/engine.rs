@@ -198,6 +198,17 @@ enum Message {
     TaskLinks {
         reply: oneshot::Sender<Answered>,
     },
+    /// Lets the agent of the thread ask an advisor, or no longer.
+    Advised {
+        thread: ThreadId,
+        on: bool,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// Whether the agent of the thread may ask an advisor.
+    MayAdvise {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<bool, Failure>>,
+    },
     TasksAtOnce {
         most: u32,
         reply: oneshot::Sender<Answered>,
@@ -1009,10 +1020,12 @@ impl Engine {
     }
 
     pub async fn own_tools(&self, token: String) -> Answered {
-        self.ask(|reply| Message::Holder { token, reply }).await?;
+        let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let off = self.groups_off().await?;
+        let advised = self.may_advise(thread).await;
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
+        tools.retain(|it| advised || it.name != crate::own::ADVISOR);
         Ok(Reply::OwnTools { tools })
     }
 
@@ -1111,6 +1124,9 @@ impl Engine {
                     }
                     None => Err(Failure::new(FailureKind::Invalid, "the result is empty")),
                 }
+            }
+            crate::own::ADVISOR if !self.may_advise(thread).await => {
+                Err(Failure::new(FailureKind::NotAllowed, "the user did not give this thread an advisor"))
             }
             crate::own::ADVISOR => {
                 let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
@@ -1215,6 +1231,14 @@ impl Engine {
 
     pub async fn task_links(&self) -> Answered {
         self.ask(|reply| Message::TaskLinks { reply }).await
+    }
+
+    pub async fn advised(&self, thread: ThreadId, on: bool) -> Answered {
+        self.ask(|reply| Message::Advised { thread, on, reply }).await
+    }
+
+    async fn may_advise(&self, thread: ThreadId) -> bool {
+        self.ask(|reply| Message::MayAdvise { thread, reply }).await.unwrap_or(false)
     }
 
     pub async fn pause_agents(&self, paused: bool) -> Answered {
@@ -1608,9 +1632,13 @@ impl Worker {
                 let _ = reply.send(self.tasks.set_most(most as usize).map(|()| Reply::Done));
             }
             Message::TaskLinks { reply } => {
-                let tasks = self.tasks.links().into_iter();
-                let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
-                let _ = reply.send(Ok(Reply::Tasks { tasks }));
+                let _ = reply.send(Ok(self.task_links()));
+            }
+            Message::Advised { thread, on, reply } => {
+                let _ = reply.send(self.tasks.advise(thread, on).map(|()| self.task_links()));
+            }
+            Message::MayAdvise { thread, reply } => {
+                let _ = reply.send(Ok(self.tasks.advised().contains(&thread)));
             }
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {
@@ -2243,6 +2271,12 @@ impl Worker {
             None => String::new(),
         };
         Ok(format!("The task runs in the thread {child}{place}. Its result comes as a message."))
+    }
+
+    fn task_links(&self) -> Reply {
+        let tasks = self.tasks.links().into_iter();
+        let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
+        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect() }
     }
 
     /// An advisor only reads: it passes nothing on and gives no tasks.

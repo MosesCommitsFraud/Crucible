@@ -1617,7 +1617,6 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "task_status",
             "task_cancel",
             "task_report",
-            "advisor_ask",
             "agent_read"
         ]
     );
@@ -1791,12 +1790,26 @@ async fn an_agent_asks_an_advisor_that_only_reads() {
         name: "advisor_ask".into(),
         arguments: serde_json::json!({ "question": question }),
     };
+    // Only where the user wants one.
+    let Reply::Used { text, failed: true } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
+        panic!()
+    };
+    assert!(text.contains("did not give"), "{text}");
+    let advised = Call::Advised { thread: app.thread, on: true };
+    let Reply::Tasks { advised, .. } = soon(app.client.call(advised)).await.unwrap() else { panic!() };
+    assert_eq!(advised, [app.thread]);
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(tools.iter().any(|it| it.name == "advisor_ask"));
     // The scripted agent says each line back, so the last line of its answer is the question.
     let Reply::Used { text, failed: false } = soon(app.client.call(ask("which way?"))).await.unwrap() else {
         panic!()
     };
     assert!(text.ends_with("Question: which way?"), "{text}");
-    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
     let advisor = tasks.iter().find(|it| it.parent == app.thread).expect("the advisor").child;
     let mode = app
         .until(|update| match update {
@@ -1815,7 +1828,7 @@ async fn an_agent_asks_an_advisor_that_only_reads() {
         panic!()
     };
     assert!(text.contains("decide yourself"), "{text}");
-    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
     assert_eq!(tasks.len(), 1);
     daemon.stop().await;
 }
@@ -1871,7 +1884,7 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     };
     let child: ThreadId =
         text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
-    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
     assert_eq!(tasks, [TaskLink { child, parent: app.thread }]);
     // The scripted subagent says its token as its answer.
     let child_token = loop {

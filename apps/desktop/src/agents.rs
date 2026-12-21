@@ -3,7 +3,7 @@
 use crucible_kit::{Look, button, icon_button, panel, working};
 use std::collections::HashMap;
 
-use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace};
+use crucible_proto::{Account, Call, ProjectId, ServerState, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
@@ -624,6 +624,20 @@ impl App {
             link.skills(account.id.clone(), project);
         }
         link.account_tasks(None);
+    }
+
+    /// Lets the agent of the thread ask an advisor, or no longer. Shown at once.
+    pub fn advise(&mut self, thread: ThreadId, on: bool) {
+        if let Some(advised) = &mut self.advised {
+            if on {
+                advised.insert(thread);
+            } else {
+                advised.remove(&thread);
+            }
+        }
+        if let Some(link) = &self.link {
+            link.advised(thread, on);
+        }
     }
 
     /// For the account on the page. Shown at once.

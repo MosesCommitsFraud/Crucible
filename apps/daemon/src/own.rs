@@ -30,21 +30,43 @@ pub struct TaskWish {
     pub worktree: bool,
     /// Another account than the parent's, by its id.
     pub account: Option<String>,
-    /// The class of model the kind of task calls for.
-    pub class: Option<crucible_proto::ModelClass>,
+    /// One of [`KINDS`].
+    pub kind: Option<String>,
 }
 
-/// The kinds of task `task_start` knows, and the class of model each calls for.
-pub const KINDS: [(&str, crucible_proto::ModelClass); 4] = [
-    ("search", crucible_proto::ModelClass::Cheap),
-    ("light", crucible_proto::ModelClass::Cheap),
-    ("normal", crucible_proto::ModelClass::Cheap),
-    ("hard", crucible_proto::ModelClass::Medium),
-];
+/// The kinds of task `task_start` knows.
+pub const KINDS: [&str; 4] = ["search", "light", "normal", "hard"];
 
-/// The class for a kind of task, `None` for a kind there is not.
-pub fn class_for(kind: &str) -> Option<crucible_proto::ModelClass> {
-    KINDS.iter().find(|(it, _)| *it == kind).map(|(_, class)| *class)
+/// The classes of model a kind of task calls for, the first that has a model that can work. Alone, a thread
+/// gives tasks as the balanced team does.
+pub fn classes_for(kind: &str, team: Option<crucible_proto::Team>) -> &'static [crucible_proto::ModelClass] {
+    use crucible_proto::ModelClass::{Cheap, Local, Medium};
+    use crucible_proto::Team::{Balanced, Frugal, Thorough};
+    match (team.unwrap_or(Balanced), kind) {
+        (Frugal, "search" | "light") => &[Local, Cheap],
+        (Frugal, _) => &[Cheap, Local],
+        (Balanced, "hard") => &[Medium, Cheap],
+        (Balanced, _) => &[Cheap],
+        (Thorough, _) => &[Medium],
+    }
+}
+
+/// What a thread that works as a team is told with `task_start`.
+pub fn team_note(team: crucible_proto::Team) -> String {
+    let workers = match team {
+        crucible_proto::Team::Frugal => "cheap or local models",
+        crucible_proto::Team::Balanced => "cheap models, medium ones for hard parts",
+        crucible_proto::Team::Thorough => "medium models",
+    };
+    format!(
+        " The user wants you to lead a team: workers with {workers} and an advisor with a strong model. Split the \
+         work into parts that each have one goal, the context they need, what they leave alone and a check that \
+         says they are done, and give each with a kind. Parts that touch the same files go one after the other, \
+         parallel ones with worktree. Ask advisor_ask after looking around and before settling on a way, when \
+         the same error comes twice or the approach changes, and before you say you are done. Check each \
+         report yourself, merge the results, and do small things yourself. If a worker fails twice, improve \
+         the task, use a harder kind or ask the advisor; never try the same a third time."
+    )
 }
 
 pub const MACHINE: &str = "machine_status";
@@ -666,6 +688,18 @@ pub fn vms(found: &crucible_proto::Vms) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_of_task_calls_for_the_classes_of_the_team() {
+        use crucible_proto::ModelClass::{Cheap, Local, Medium};
+        use crucible_proto::Team::{Frugal, Thorough};
+        assert_eq!(classes_for("hard", None), [Medium, Cheap]);
+        assert_eq!(classes_for("search", None), [Cheap]);
+        assert_eq!(classes_for("light", Some(Frugal)), [Local, Cheap]);
+        assert_eq!(classes_for("hard", Some(Frugal)), [Cheap, Local]);
+        assert_eq!(classes_for("search", Some(Thorough)), [Medium]);
+        assert!(team_note(Frugal).contains("cheap or local"));
+    }
 
     #[test]
     fn issues_are_told_in_a_line_each() {

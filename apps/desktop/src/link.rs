@@ -53,7 +53,7 @@ pub enum News {
     Hand(Result<Reply, Failure>),
     /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
     Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
-    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>),
+    Tasks(Vec<crucible_proto::TaskLink>, Vec<ThreadId>, Vec<(ThreadId, crucible_proto::Team)>),
     ToolGroups(Vec<String>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
@@ -206,6 +206,7 @@ enum Wish {
     PauseAgents(bool),
     TasksAtOnce(u32),
     Advised(ThreadId, bool),
+    Team(ThreadId, Option<crucible_proto::Team>),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     Mcp(Call),
@@ -637,6 +638,11 @@ impl Link {
     /// Answered with [`News::Tasks`].
     pub fn advised(&self, thread: ThreadId, on: bool) {
         self.wish(Wish::Advised(thread, on));
+    }
+
+    /// Answered with [`News::Tasks`].
+    pub fn team(&self, thread: ThreadId, team: Option<crucible_proto::Team>) {
+        self.wish(Wish::Team(thread, team));
     }
 
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
@@ -1879,13 +1885,19 @@ async fn serve(
                 }
                 Some(Wish::Advised(thread, on)) => {
                     ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::Team(thread, team)) => {
+                    ask(&client, Call::Team { thread, team }, &report, |reply| match reply {
+                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
                         _ => None,
                     });
                 }
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
-                        Reply::Tasks { tasks, advised } => Some(News::Tasks(tasks, advised)),
+                        Reply::Tasks { tasks, advised, teams } => Some(News::Tasks(tasks, advised, teams)),
                         _ => None,
                     });
                 }

@@ -652,6 +652,17 @@ impl App {
         }
     }
 
+    /// Lets the thread work as a team with a template, or alone. Shown at once.
+    pub fn lead(&mut self, thread: ThreadId, team: Option<crucible_proto::Team>) {
+        match team {
+            Some(team) => self.teams.insert(thread, team),
+            None => self.teams.remove(&thread),
+        };
+        if let Some(link) = &self.link {
+            link.team(thread, team);
+        }
+    }
+
     /// Lets the agent of the thread ask an advisor, or no longer. Shown at once.
     pub fn advise(&mut self, thread: ThreadId, on: bool) {
         if let Some(advised) = &mut self.advised {

@@ -266,6 +266,12 @@ texts! {
     own_tools: "Werkzeuge von Crucible", "Crucible's tools";
     tasks_at_once: "Subagenten gleichzeitig", "Subagents at once";
     with_advisor: "Mit Advisor", "With an advisor";
+    team: "Team", "Team";
+    team_detail: "Der Agent verteilt Teile an Arbeiter und fragt einen Advisor mit starkem Modell. Sparsam: Arbeiter günstig oder lokal. Ausgewogen: günstig, schwere Teile mittel. Gründlich: mittel, der Advisor von einem anderen Anbieter. Welche Modelle das sind, legst du unter „Anbieter“ fest.", "The agent gives parts to workers and asks an advisor with a strong model. Frugal: workers cheap or local. Balanced: cheap, hard parts medium. Thorough: medium, the advisor from another provider. Which models those are you set under “Providers”.";
+    team_alone: "Allein", "Alone";
+    team_frugal: "Sparsam", "Frugal";
+    team_balanced: "Ausgewogen", "Balanced";
+    team_thorough: "Gründlich", "Thorough";
     with_advisor_detail: "Der Agent darf an Wendepunkten einen zweiten Agenten um Rat fragen, der nur liest. Höchstens dreimal, bis du wieder schreibst.", "At turning points the agent may ask a second agent for advice, one that only reads. At most three times until you write again.";
     account_tasks: "Subagenten dieses Kontos", "Subagents of this account";
     model_class: "Klasse", "Class";

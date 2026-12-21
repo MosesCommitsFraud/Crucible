@@ -17,6 +17,7 @@ pub const MOST_CHOICES: [usize; 7] = [1, 2, 3, 4, 6, 8, 12];
 const ACCOUNTS_FILE: &str = "tasks-per-account.json";
 /// The threads whose agent may ask an advisor.
 const ADVISED_FILE: &str = "advised.json";
+const TEAMS_FILE: &str = "teams.json";
 /// How deep tasks may go: a subagent may give one task more, and that one none.
 pub const DEPTH: usize = 2;
 /// How many subagents of one thread may be busy at once.
@@ -31,6 +32,7 @@ pub struct Tasks {
     most_path: Option<PathBuf>,
     per_account: BTreeMap<String, usize>,
     advised: BTreeSet<ThreadId>,
+    teams: BTreeMap<ThreadId, crucible_proto::Team>,
 }
 
 impl Default for Tasks {
@@ -42,6 +44,7 @@ impl Default for Tasks {
             most_path: None,
             per_account: BTreeMap::new(),
             advised: BTreeSet::new(),
+            teams: BTreeMap::new(),
         }
     }
 }
@@ -71,12 +74,35 @@ impl Tasks {
             .ok()
             .and_then(|it| serde_json::from_slice(&it).ok())
             .unwrap_or_default();
-        Self { path: Some(path), parent, most, most_path: Some(most_path), per_account, advised }
+        let teams = std::fs::read(profile.data().join(TEAMS_FILE))
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .unwrap_or_default();
+        Self { path: Some(path), parent, most, most_path: Some(most_path), per_account, advised, teams }
     }
 
     /// The threads whose agent may ask an advisor.
     pub fn advised(&self) -> &BTreeSet<ThreadId> {
         &self.advised
+    }
+
+    /// The threads that work as a team, with their template.
+    pub fn teams(&self) -> &BTreeMap<ThreadId, crucible_proto::Team> {
+        &self.teams
+    }
+
+    pub fn set_team(&mut self, thread: ThreadId, team: Option<crucible_proto::Team>) -> Result<(), Failure> {
+        match team {
+            Some(team) => self.teams.insert(thread, team),
+            None => self.teams.remove(&thread),
+        };
+        let Some(path) = self.most_path.as_ref().and_then(|it| it.parent()).map(|it| it.join(TEAMS_FILE))
+        else {
+            return Ok(());
+        };
+        let internal = |error: String| Failure::new(FailureKind::Internal, error);
+        let written = serde_json::to_vec_pretty(&self.teams).map_err(|error| internal(error.to_string()))?;
+        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
     }
 
     pub fn advise(&mut self, thread: ThreadId, on: bool) -> Result<(), Failure> {

@@ -211,10 +211,15 @@ enum Message {
         on: bool,
         reply: oneshot::Sender<Answered>,
     },
-    /// Whether the agent of the thread may ask an advisor.
+    /// Whether the agent of the thread may ask an advisor, and the team it leads.
     MayAdvise {
         thread: ThreadId,
-        reply: oneshot::Sender<Result<bool, Failure>>,
+        reply: oneshot::Sender<Result<(bool, Option<crucible_proto::Team>), Failure>>,
+    },
+    Team {
+        thread: ThreadId,
+        team: Option<crucible_proto::Team>,
+        reply: oneshot::Sender<Answered>,
     },
     TasksAtOnce {
         most: u32,
@@ -1087,6 +1092,11 @@ impl Engine {
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
+        if let Some(team) = self.team(thread).await
+            && let Some(start) = tools.iter_mut().find(|it| it.name == crate::own::TASK_START)
+        {
+            start.description.push_str(&crate::own::team_note(team));
+        }
         Ok(Reply::OwnTools { tools })
     }
 
@@ -1209,9 +1219,8 @@ impl Engine {
             crate::own::TASK_START => {
                 let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
                 let kind = text("kind").filter(|it| !it.is_empty());
-                let class = kind.and_then(crate::own::class_for);
                 match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
-                    _ if kind.is_some() && class.is_none() => Err(Failure::new(
+                    _ if kind.is_some_and(|it| !crate::own::KINDS.contains(&it)) => Err(Failure::new(
                         FailureKind::Invalid,
                         "kind is one of search, light, normal and hard",
                     )),
@@ -1222,7 +1231,7 @@ impl Engine {
                             worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
                                 == Some(true),
                             account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
-                            class,
+                            kind: kind.map(str::to_owned),
                         };
                         self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
                     }
@@ -1411,7 +1420,18 @@ impl Engine {
     }
 
     async fn may_advise(&self, thread: ThreadId) -> bool {
-        self.ask(|reply| Message::MayAdvise { thread, reply }).await.unwrap_or(false)
+        let (advised, team) =
+            self.ask(|reply| Message::MayAdvise { thread, reply }).await.unwrap_or((false, None));
+        advised || team.is_some()
+    }
+
+    /// The team the thread leads, if it leads one.
+    async fn team(&self, thread: ThreadId) -> Option<crucible_proto::Team> {
+        self.ask(|reply| Message::MayAdvise { thread, reply }).await.ok().and_then(|(_, team)| team)
+    }
+
+    pub async fn set_team(&self, thread: ThreadId, team: Option<crucible_proto::Team>) -> Answered {
+        self.ask(|reply| Message::Team { thread, team, reply }).await
     }
 
     pub async fn pause_agents(&self, paused: bool) -> Answered {
@@ -1842,7 +1862,11 @@ impl Worker {
                 let _ = reply.send(self.tasks.advise(thread, on).map(|()| self.task_links()));
             }
             Message::MayAdvise { thread, reply } => {
-                let _ = reply.send(Ok(self.tasks.advised().contains(&thread)));
+                let team = self.tasks.teams().get(&thread).copied();
+                let _ = reply.send(Ok((self.tasks.advised().contains(&thread), team)));
+            }
+            Message::Team { thread, team, reply } => {
+                let _ = reply.send(self.tasks.set_team(thread, team).map(|()| self.task_links()));
             }
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {
@@ -2422,7 +2446,7 @@ impl Worker {
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
     fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
         self.only_reads(from)?;
-        let crate::own::TaskWish { title, task, worktree, account, class } = wish;
+        let crate::own::TaskWish { title, task, worktree, account, kind } = wish;
         let worktree = *worktree;
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
         if worktree && parent.project.is_none() {
@@ -2445,11 +2469,14 @@ impl Worker {
             _ => None,
         };
         // A kind of task without an account takes the first model of its class that may work as the parent may.
-        let classed = match (class, account) {
-            (Some(class), None) => {
+        let classed = match (kind, account) {
+            (Some(kind), None) => {
                 let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
                 let mode = parent.mode;
-                self.classes.pick(&accounts, *class, |it| it.capabilities.modes.contains(&mode))
+                let team = self.tasks.teams().get(&from).copied();
+                crate::own::classes_for(kind, team).iter().find_map(|class| {
+                    self.classes.pick(&accounts, *class, |it| it.capabilities.modes.contains(&mode))
+                })
             }
             _ => None,
         };
@@ -2510,7 +2537,8 @@ impl Worker {
     fn task_links(&self) -> Reply {
         let tasks = self.tasks.links().into_iter();
         let tasks = tasks.map(|(child, parent)| crucible_proto::TaskLink { child, parent }).collect();
-        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect() }
+        let teams = self.tasks.teams().iter().map(|(thread, team)| (*thread, *team)).collect();
+        Reply::Tasks { tasks, advised: self.tasks.advised().iter().copied().collect(), teams }
     }
 
     /// An advisor only reads: it passes nothing on and gives no tasks.
@@ -2546,9 +2574,16 @@ impl Worker {
                 let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
                 let reads = |it: &Account| it.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly);
                 let named = account.filter(|it| !it.is_empty());
+                // A thorough team asks another provider first, for a view of its own.
+                let thorough = self.tasks.teams().get(&from) == Some(&crucible_proto::Team::Thorough);
+                let provider = self.providers.get(&asker.account).map(|it| it.account().provider);
+                let elsewhere = |it: &Account| reads(it) && Some(&it.provider) != provider.as_ref();
                 let strong = match named {
                     Some(_) => None,
-                    None => self.classes.pick(&accounts, crucible_proto::ModelClass::Strong, reads),
+                    None => thorough
+                        .then(|| self.classes.pick(&accounts, crucible_proto::ModelClass::Strong, elsewhere))
+                        .flatten()
+                        .or_else(|| self.classes.pick(&accounts, crucible_proto::ModelClass::Strong, reads)),
                 };
                 let chosen = match &strong {
                     Some((account, _)) => account.clone(),

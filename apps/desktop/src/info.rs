@@ -95,7 +95,7 @@ fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let lines = agents.iter().map(|it| agent(it, look)).collect();
             group(look.texts.subagents, &count, lines, look).key("agents")
         }),
-        tasks(app, look),
+        tasks(app, look, layer),
         files(app, look).map(|it| it.key("changed")),
     ];
     let line = |at: usize| el().key(format!("line-{at}")).w_full().h(1.0).fill(look.theme.line);
@@ -107,7 +107,7 @@ fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 }
 
 /// Who gave this thread its task, and the tasks it gave, each leading to its thread.
-fn tasks(app: &App, look: &Look) -> Option<El> {
+fn tasks(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let open = app.open?;
     let name = |thread: ThreadId| {
@@ -145,7 +145,33 @@ fn tasks(app: &App, look: &Look) -> Option<El> {
             .child(spacer())
             .child(switch)
     });
-    let lines: Vec<El> = advisor.into_iter().chain(from).chain(given).collect();
+    // Known with the advisors.
+    let team = app.advised.as_ref().map(|_| {
+        let now = app.teams.get(&open).copied();
+        let name = |team: Option<crucible_proto::Team>| match team {
+            None => texts.team_alone,
+            Some(crucible_proto::Team::Frugal) => texts.team_frugal,
+            Some(crucible_proto::Team::Balanced) => texts.team_balanced,
+            Some(crucible_proto::Team::Thorough) => texts.team_thorough,
+        };
+        let trigger = pressed(line(&icons::GIT_FORK, texts.team, look), texts.team.into(), look)
+            .help(texts.team_detail)
+            .child(spacer())
+            .child(text(name(now)).key("now").font(font::UI).color(theme.muted))
+            .child(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.muted).a11y_hidden());
+        let menu = Menu::new("team")
+            .label(texts.team)
+            .trigger(trigger)
+            .open_state(&app.team_menu, |app: &mut App| &mut app.team_menu);
+        let all = std::iter::once(None).chain(crucible_proto::Team::ALL.map(Some));
+        all.fold(menu, |menu, team| {
+            let key = team.map_or("alone".to_owned(), |it| format!("{it:?}").to_lowercase());
+            let item = MenuItem::new(name(team)).key(key).checked(team == now);
+            menu.item(item.on_select(move |app: &mut App| app.lead(open, team)))
+        })
+        .build(&theme.kit, layer)
+    });
+    let lines: Vec<El> = advisor.into_iter().chain(team).chain(from).chain(given).collect();
     let count = if count > 0 { count.to_string() } else { String::new() };
     (!lines.is_empty()).then(|| group(texts.tasks, &count, lines, look).key("tasks"))
 }

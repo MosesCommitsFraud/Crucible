@@ -262,7 +262,7 @@ pub fn beside(
         Tab::Changes => changes(layer),
         Tab::Files => crate::files::files(app, look, layer),
         Tab::Context => crate::context::context(app, look),
-        Tab::Browser => crate::browser::browser(app, look),
+        Tab::Browser => crate::browser::browser(app, look, layer),
         Tab::Terminal(_) => terminal(app, look),
     };
     let tabs = tabs(app, look, layer).pr(buttons.max(8.0));

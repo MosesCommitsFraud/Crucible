@@ -6,6 +6,7 @@ mod history;
 mod outgoing;
 mod revision;
 mod search;
+mod sync;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -22,6 +23,7 @@ pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, outgoing, push};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
+pub use sync::{Tracking, fetch, sync, tracking};
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -712,6 +714,8 @@ pub enum Refusal {
     NoPermission,
     #[error("Git could not sign in to the server")]
     NoSignIn,
+    #[error("the branch and its branch on the server went apart")]
+    Diverged,
 }
 
 /// One path from the top of the repository, whatever characters it has.

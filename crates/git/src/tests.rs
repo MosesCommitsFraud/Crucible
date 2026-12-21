@@ -723,6 +723,55 @@ async fn a_worktree_starts_at_the_chosen_branch() {
 }
 
 #[tokio::test]
+async fn a_branch_is_synced_only_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    let at = |tracking: Option<Tracking>| tracking.map(|it| (it.upstream, it.ahead, it.behind));
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((None, 0, 0)));
+
+    // Not on the server yet: it is put there.
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+    say(dir.path(), &["clone", "--quiet", &server.to_string_lossy(), &other.to_string_lossy()]).await;
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(&other, &["config", name, value]).await;
+    }
+    std::fs::write(other.join("file"), "two").unwrap();
+    say(&other, &["commit", "--quiet", "--all", "--message", "two"]).await;
+    say(&other, &["push", "--quiet"]).await;
+
+    // Fetching only tells what is new, and syncing takes it.
+    fetch(&root).await.unwrap();
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 1)));
+    assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "one");
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+    assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "two");
+
+    // What is new here goes there.
+    std::fs::write(root.join("file"), "three").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "three"]).await;
+    assert_eq!(at(sync(&root).await.unwrap()), Some((Some("origin/main".into()), 0, 0)));
+
+    // Apart, nothing moves.
+    say(&other, &["pull", "--quiet"]).await;
+    std::fs::write(other.join("other"), "there").unwrap();
+    say(&other, &["add", "other"]).await;
+    say(&other, &["commit", "--quiet", "--message", "there"]).await;
+    say(&other, &["push", "--quiet"]).await;
+    std::fs::write(root.join("file"), "here").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "here"]).await;
+    let refused = sync(&root).await.unwrap_err();
+    assert!(matches!(refused.downcast_ref(), Some(Refusal::Diverged)), "{refused:#}");
+    assert_eq!(at(tracking(&root).await.unwrap()), Some((Some("origin/main".into()), 1, 1)));
+    assert!(!root.join("other").exists());
+}
+
+#[tokio::test]
 async fn a_worktree_that_was_interrupted_is_made_again() {
     let dir = tempfile::tempdir().unwrap();
     let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));

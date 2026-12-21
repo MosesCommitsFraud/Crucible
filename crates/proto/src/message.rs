@@ -669,6 +669,7 @@ reasons! {
     PrivateEmail NotAllowed "a commit shows an email address that is private on GitHub",
     NoPermission NotAllowed "this account may not push to this repository",
     NoSignIn NotAllowed "Git could not sign in to the server",
+    Diverged Conflict "the branch and its branch on the server went apart",
     NoFile NotFound "this file does not exist",
     Moved Conflict "the file has changed since",
     NoFit Conflict "the changes do not fit the files there",

@@ -8,9 +8,10 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
-    KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said,
-    Section, Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    KnownProject, LineRemark, Listening, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
+    Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository,
+    Said, Section, Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict,
+    WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -337,6 +338,8 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// The local models of this computer and its graphics cards. Answered with [`Reply::Local`].
+    Local,
     /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
     SwitchPlugin {
         account: String,
@@ -698,6 +701,7 @@ pub enum Reply {
     OwnTools {
         tools: Vec<OwnTool>,
     },
+    Local(Local),
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -905,6 +909,7 @@ mod tests {
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
+            Call::Local,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {

@@ -616,6 +616,18 @@ fn a_plugin_of_claude_code_is_switched_off_and_on() {
 }
 
 #[test]
+fn the_machine_shows_its_graphics_cards_and_local_models() {
+    let texts = texts();
+    let window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
+    assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
+    assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
+    // llama-server is not installed.
+    let missing = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/missing"));
+    assert!(missing);
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));

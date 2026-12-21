@@ -52,8 +52,9 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - `browser_console` gibt Warnungen, Fehler, nicht gefangene Ausnahmen und fehlgeschlagene Anfragen seit dem Laden. Chromium hebt sie auf, bis jemand fragt. Einfache Logs von vorher hebt es nicht immer auf.
 - Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
 - „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
+- Selbstständig sind hier Threads, die ein anderer Agent gestartet hat: Subagenten und Arbeiter eines Teams. Sie bekommen einen eigenen Browser mit leerem, temporärem Profil. Es verschwindet, wenn der Browser anhält. Das Fenster zeigt ihnen diesen Browser und sagt, dass deine Anmeldungen fehlen.
+- Der Schalter „Anmeldungen im Browser teilen“ bei den Werkzeugen von Crucible gibt auch ihnen den Browser des Projekts. Er ist aus, bis du ihn einschaltest. Das ist die ausdrückliche Freigabe aus Plan 7.7.
 
 ## Offen
 
-- Temporäre Profile für selbstständige Agenten, Anmeldungen getrennt freigeben.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.

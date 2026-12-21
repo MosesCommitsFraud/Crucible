@@ -91,7 +91,7 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 11] = [
+pub const GROUPS: [&str; 12] = [
     "threads",
     "agents",
     "machine",
@@ -103,9 +103,13 @@ pub const GROUPS: [&str; 11] = [
     "forge",
     "forge-write",
     "browser",
+    LOGINS,
 ];
+/// Not tools, but a permission: threads that another agent started use the project's browser, with the user's
+/// logins there, instead of an empty one of their own.
+pub const LOGINS: &str = "browser-logins";
 /// The groups that change something on the computer or for others to see: off until the user switches them on.
-pub const OPT_IN: [&str; 4] = ["model-control", "vm-control", "forge-write", "browser"];
+pub const OPT_IN: [&str; 5] = ["model-control", "vm-control", "forge-write", "browser", LOGINS];
 
 /// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep
 /// what it reads at the start short.

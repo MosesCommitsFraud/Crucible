@@ -598,6 +598,7 @@ fn own_tools(app: &App, look: &Look) -> Option<El> {
         ("forge", texts.tools_forge, texts.tools_forge_detail),
         ("forge-write", texts.tools_forge_write, texts.tools_forge_write_detail),
         ("browser", texts.browser, texts.tools_browser_detail),
+        ("browser-logins", texts.tools_browser_logins, texts.tools_browser_logins_detail),
     ];
     let about = text(texts.own_tools_detail)
         .key("about")

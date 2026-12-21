@@ -609,6 +609,10 @@ pub enum Call {
     /// The tabs of the browser of `project`, or of the one without a project. Answered with [`Reply::Browser`].
     Browse {
         project: Option<ProjectId>,
+        /// The thread it is shown for. A thread another agent started has a browser of its own, unless the user
+        /// shares the logins with it.
+        #[serde(default)]
+        thread: Option<ThreadId>,
         act: BrowserAct,
     },
     /// Passes the pictures of a tab through `channel`, each a [`BrowserSeen`], and takes what the user does there
@@ -616,6 +620,8 @@ pub enum Call {
     /// Answered with [`Reply::Done`] once it is shown.
     WatchBrowser {
         project: Option<ProjectId>,
+        #[serde(default)]
+        thread: Option<ThreadId>,
         tab: String,
         channel: u32,
         width: u32,
@@ -1382,9 +1388,14 @@ mod tests {
             Call::UnwatchTerminal { channel: 3 },
             Call::WatchScreen { vm: "builder".into(), channel: 4 },
             Call::UnwatchScreen { channel: 4 },
-            Call::Browse { project: None, act: BrowserAct::Open { url: "http://localhost:3000".into() } },
+            Call::Browse {
+                project: None,
+                thread: None,
+                act: BrowserAct::Open { url: "http://localhost:3000".into() },
+            },
             Call::WatchBrowser {
                 project: None,
+                thread: Some(ThreadId::new()),
                 tab: "A1".into(),
                 channel: 5,
                 width: 800,

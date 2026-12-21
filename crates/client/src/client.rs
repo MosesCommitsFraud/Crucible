@@ -9,7 +9,7 @@ use std::time::Duration;
 use crucible_proto::message::Outcome;
 use crucible_proto::{
     Broken, Call, Channel, ClientMessage, Command, CommandId, Event, Failure, FailureKind, Frame, FrameError,
-    Hello, Overview, ProjectId, Reply, ServerMessage, Terminal, TerminalData, TerminalId, Time,
+    Hello, Overview, ProjectId, Reply, ServerMessage, Terminal, TerminalData, TerminalId, ThreadId, Time,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -226,13 +226,13 @@ impl Client {
     /// [`crucible_proto::BrowserInput`]. Begins again with [`ScreenBytes::Start`] after the connection was lost.
     pub fn browser(
         &self,
-        project: Option<ProjectId>,
+        (project, thread): (Option<ProjectId>, Option<ThreadId>),
         tab: &str,
         (width, height, scale): (u32, u32, f32),
         sink: impl FnMut(ScreenBytes) + Send + 'static,
     ) -> Screening {
         let channel = self.channels.fetch_add(1, Ordering::Relaxed);
-        let call = Call::WatchBrowser { project, tab: tab.to_owned(), channel, width, height, scale };
+        let call = Call::WatchBrowser { project, thread, tab: tab.to_owned(), channel, width, height, scale };
         let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
         Screening { channel, orders: self.orders.clone() }
     }

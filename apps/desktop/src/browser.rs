@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crucible_client::{ScreenBytes, Screening};
 use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, PointerButton, ProjectId,
+    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, PointerButton,
 };
 use crucible_theme::{font, icons, size};
 use rune::{
@@ -18,6 +18,7 @@ use rune::{
 use rune_kit::{Menu, MenuItem, MenuState, Placement, TextInput};
 
 use crate::app::App;
+use crate::link::Whose;
 use crate::others::Thing;
 use crate::vms::Home;
 
@@ -80,7 +81,7 @@ pub struct Live {
 pub struct Browsing {
     cache: Option<Arc<ImageCache>>,
     /// The computer and the project whose browser is shown.
-    pub place: Option<(Home, Option<ProjectId>)>,
+    pub place: Option<(Home, Whose)>,
     pub tabs: Vec<BrowserTab>,
     pub shown: Option<String>,
     pub failed: Option<String>,
@@ -135,12 +136,7 @@ impl Default for Browsing {
 
 impl Browsing {
     /// A page that does not change, for the scenes.
-    pub fn still(
-        place: (Home, Option<ProjectId>),
-        tabs: Vec<BrowserTab>,
-        page: BrowserPage,
-        pixels: Pixels,
-    ) -> Self {
+    pub fn still(place: (Home, Whose), tabs: Vec<BrowserTab>, page: BrowserPage, pixels: Pixels) -> Self {
         let address = TextEdit::new(page.url.clone());
         let shown = tabs.last().map(|it| it.id.clone());
         let live = Arc::new(Mutex::new(Live { page, ..Live::default() }));
@@ -212,9 +208,13 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
 
 impl App {
     /// Where the browser of the open thread runs.
-    fn browser_place(&self) -> Option<(Home, Option<ProjectId>)> {
+    fn browser_place(&self) -> Option<(Home, Whose)> {
         let thread = self.thread()?;
-        Some((self.home_of(Thing::Thread(thread.id)), thread.project))
+        // Started by another agent, it has an empty one of its own, unless the user shares the logins.
+        let shared =
+            self.machine.groups_off.as_ref().is_some_and(|off| !off.iter().any(|it| it == "browser-logins"));
+        let own = self.tasks.contains_key(&thread.id) && !shared;
+        Some((self.home_of(Thing::Thread(thread.id)), (thread.project, own.then_some(thread.id))))
     }
 
     /// Shows the browser of the open thread's project, started if it is not yet.
@@ -532,6 +532,16 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(said_button(&live.said, look))
         .child(view_menu(app, look, layer))
         .children(control);
+    // A thread another agent started has a browser of its own, without the user's logins.
+    let own = browsing.place.as_ref().is_some_and(|(_, (_, thread))| thread.is_some()).then(|| {
+        text(texts.browser_own_profile)
+            .key("own")
+            .font(font::SMALL)
+            .color(theme.muted)
+            .px(12.0)
+            .py(4.0)
+            .wrap()
+    });
     let held = browsing.controlled.then(|| {
         text(texts.browser_held).key("held").font(font::SMALL).color(theme.accent).px(12.0).py(4.0).wrap()
     });
@@ -660,6 +670,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(bar)
+        .children(own)
         .children(held)
         .children(tabs)
         .child(shown)

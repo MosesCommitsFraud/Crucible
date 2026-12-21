@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crucible_browser::{Browser, Event, Frame};
 use crucible_proto::{
     BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Failure,
-    FailureKind, PointerButton, ProjectId, Reply,
+    FailureKind, PointerButton, ProjectId, Reply, ThreadId,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -29,34 +29,50 @@ const SHOTS_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 /// So often is looked for both.
 const TIDY: Duration = Duration::from_secs(60);
 
-/// The browsers that run, by project. Each keeps its profile in `folder`, so logins stay.
+/// Whose browser it is: the project's, with the user's logins there, or one thread's own, which starts empty and is
+/// gone once it stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    Project(Option<ProjectId>),
+    Own(ThreadId),
+}
+
+impl Place {
+    /// Whose browser `thread` of `project` uses: its own if another agent gave it its task, unless the user shares
+    /// the logins.
+    pub fn of(project: Option<ProjectId>, thread: ThreadId, given: bool, shared: bool) -> Self {
+        if given && !shared { Self::Own(thread) } else { Self::Project(project) }
+    }
+}
+
+/// The browsers that run, by project or thread. Each keeps its profile in `folder`, so logins stay.
 #[derive(Clone)]
 pub struct Browsers {
     folder: PathBuf,
-    running: Arc<Mutex<HashMap<Option<ProjectId>, Arc<Browser>>>>,
+    running: Arc<Mutex<HashMap<Place, Arc<Browser>>>>,
     /// The tab the agents of a project used last.
-    used: Arc<Mutex<HashMap<Option<ProjectId>, String>>>,
+    used: Arc<Mutex<HashMap<Place, String>>>,
     /// Where pictures for agents go.
     shots: PathBuf,
     /// The browsers the user controls now, which agents wait for.
-    held: Arc<std::sync::Mutex<std::collections::HashSet<Option<ProjectId>>>>,
+    held: Arc<std::sync::Mutex<std::collections::HashSet<Place>>>,
     /// When each browser was last used, and how many tabs of it a window watches now.
     used_at: UsedAt,
 }
 
 /// When each browser was last used, and how many of its tabs windows watch.
-type UsedAt = Arc<std::sync::Mutex<HashMap<Option<ProjectId>, (Instant, usize)>>>;
+type UsedAt = Arc<std::sync::Mutex<HashMap<Place, (Instant, usize)>>>;
 
 /// A tab of `project` that a window watches, until it is dropped.
 struct Watching {
     used_at: UsedAt,
-    project: Option<ProjectId>,
+    place: Place,
 }
 
 impl Drop for Watching {
     fn drop(&mut self) {
         let mut used = self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let it = used.entry(self.project).or_insert((Instant::now(), 0));
+        let it = used.entry(self.place).or_insert((Instant::now(), 0));
         *it = (Instant::now(), it.1.saturating_sub(1));
     }
 }
@@ -77,7 +93,7 @@ impl Browsers {
         }
     }
 
-    fn used_at(&self) -> std::sync::MutexGuard<'_, HashMap<Option<ProjectId>, (Instant, usize)>> {
+    fn used_at(&self) -> std::sync::MutexGuard<'_, HashMap<Place, (Instant, usize)>> {
         self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -97,12 +113,12 @@ impl Browsers {
             .used_at()
             .iter()
             .filter(|(_, (at, watched))| *watched == 0 && now.saturating_duration_since(*at) >= IDLE)
-            .map(|(project, _)| *project)
+            .map(|(place, _)| *place)
             .collect();
-        for project in idle {
-            let stopped = self.running.lock().await.remove(&project);
-            self.used_at().remove(&project);
-            self.used.lock().await.remove(&project);
+        for place in idle {
+            let stopped = self.running.lock().await.remove(&place);
+            self.used_at().remove(&place);
+            self.used.lock().await.remove(&place);
             if let Some(browser) = stopped.and_then(Arc::into_inner) {
                 browser.close().await;
             }
@@ -117,26 +133,32 @@ impl Browsers {
     }
 
     /// The browser of `project`, started if it does not run.
-    async fn of(&self, project: Option<ProjectId>) -> Result<Arc<Browser>, Failure> {
+    async fn of(&self, place: Place) -> Result<Arc<Browser>, Failure> {
         let mut running = self.running.lock().await;
-        self.used_at().entry(project).or_insert((Instant::now(), 0)).0 = Instant::now();
-        if let Some(browser) = running.get(&project).filter(|it| !it.is_gone()) {
+        self.used_at().entry(place).or_insert((Instant::now(), 0)).0 = Instant::now();
+        if let Some(browser) = running.get(&place).filter(|it| !it.is_gone()) {
             return Ok(browser.clone());
         }
         let program = crucible_browser::find().ok_or_else(|| {
             Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed on this computer")
         })?;
-        let name = project.map_or_else(|| "none".to_owned(), |it| it.to_string());
-        let folder = self.folder.join(name);
-        let browser = Arc::new(Browser::launch_in(&program, DRAWN, Some(&folder)).await.map_err(failed)?);
+        // A thread's own browser gets a profile of its own that goes with it.
+        let folder = match place {
+            Place::Project(project) => {
+                Some(self.folder.join(project.map_or_else(|| "none".to_owned(), |it| it.to_string())))
+            }
+            Place::Own(_) => None,
+        };
+        let browser = Browser::launch_in(&program, DRAWN, folder.as_deref()).await.map_err(failed)?;
+        let browser = Arc::new(browser);
         // So that a new title or address is told, also when only a script changed it.
         browser.call(None, "Target.setDiscoverTargets", json!({ "discover": true })).await.map_err(failed)?;
-        running.insert(project, browser.clone());
+        running.insert(place, browser.clone());
         Ok(browser)
     }
 
-    pub async fn act(&self, project: Option<ProjectId>, act: BrowserAct) -> Result<Reply, Failure> {
-        let browser = self.of(project).await?;
+    pub async fn act(&self, place: Place, act: BrowserAct) -> Result<Reply, Failure> {
+        let browser = self.of(place).await?;
         let mut opened = None;
         match act {
             BrowserAct::List => {}
@@ -150,9 +172,9 @@ impl Browsers {
             BrowserAct::Hold { held } => {
                 let mut holding = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if held {
-                    holding.insert(project);
+                    holding.insert(place);
                 } else {
-                    holding.remove(&project);
+                    holding.remove(&place);
                 }
             }
             BrowserAct::Close { tab } => {
@@ -174,12 +196,12 @@ impl Browsers {
     /// Shows the tab through `channel` until `taken` ends or the tab does. Returns once it is shown.
     pub async fn watch(
         &self,
-        project: Option<ProjectId>,
+        place: Place,
         watched: Watched,
         taken: mpsc::UnboundedReceiver<Vec<u8>>,
         outgoing: mpsc::WeakSender<Out>,
     ) -> Result<(), Failure> {
-        let browser = self.of(project).await?;
+        let browser = self.of(place).await?;
         let attached = json!({ "targetId": watched.tab, "flatten": true });
         let attached = browser
             .call(None, "Target.attachToTarget", attached)
@@ -189,8 +211,8 @@ impl Browsers {
             attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
         let events = browser.listen(&session);
         let all = browser.listen_to_all();
-        self.used_at().entry(project).or_insert((Instant::now(), 0)).1 += 1;
-        let watching = Watching { used_at: self.used_at.clone(), project };
+        self.used_at().entry(place).or_insert((Instant::now(), 0)).1 += 1;
+        let watching = Watching { used_at: self.used_at.clone(), place };
         let page = Page {
             browser,
             session,
@@ -562,7 +584,7 @@ mod tests {
         let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("shots"));
         let page = "data:text/html,<title>First</title><body style='background:red'>";
         let Reply::Browser { tabs, opened } =
-            browsers.act(None, BrowserAct::Open { url: page.into() }).await.unwrap()
+            browsers.act(Place::Project(None), BrowserAct::Open { url: page.into() }).await.unwrap()
         else {
             panic!("no tabs")
         };
@@ -571,7 +593,7 @@ mod tests {
         let (outgoing, mut sent) = mpsc::channel(64);
         let (input, taken) = mpsc::unbounded_channel();
         let watched = Watched { tab: tab.clone(), channel: 9, width: 400, height: 300, scale: 1.0 };
-        browsers.watch(None, watched, taken, outgoing.downgrade()).await.unwrap();
+        browsers.watch(Place::Project(None), watched, taken, outgoing.downgrade()).await.unwrap();
         let mut seen = async |wanted: &dyn Fn(&BrowserSeen) -> bool| loop {
             let Some(Out::Frame(frame)) =
                 tokio::time::timeout(Duration::from_secs(20), sent.recv()).await.unwrap()
@@ -617,14 +639,24 @@ mod tests {
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Said(said) if said.text.contains("broken"))).await;
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
-        browsers.act(None, BrowserAct::Open { url: other.into() }).await.unwrap();
+        browsers.act(Place::Project(None), BrowserAct::Open { url: other.into() }).await.unwrap();
         let wanted = |it: &BrowserSeen| matches!(it, BrowserSeen::Tabs(tabs) if tabs.iter().any(|it| it.title == "Other"));
         seen(&wanted).await;
         let closed = tab.clone();
-        let Reply::Browser { tabs, .. } = browsers.act(None, BrowserAct::Close { tab }).await.unwrap() else {
+        let Reply::Browser { tabs, .. } =
+            browsers.act(Place::Project(None), BrowserAct::Close { tab }).await.unwrap()
+        else {
             panic!()
         };
         assert!(tabs.iter().all(|it| it.id != closed) && tabs.iter().any(|it| it.title == "Other"));
+    }
+
+    #[test]
+    fn a_thread_another_agent_started_has_a_browser_of_its_own_unless_logins_are_shared() {
+        let (project, thread) = (Some(ProjectId::new()), ThreadId::new());
+        assert_eq!(Place::of(project, thread, false, false), Place::Project(project));
+        assert_eq!(Place::of(project, thread, true, false), Place::Own(thread));
+        assert_eq!(Place::of(project, thread, true, true), Place::Project(project));
     }
 
     #[tokio::test]
@@ -634,7 +666,7 @@ mod tests {
         std::fs::create_dir_all(&shots).unwrap();
         std::fs::write(shots.join("tab-1.png"), b"png").unwrap();
         let browsers = Browsers::new(folder.path().join("browser"), shots.clone());
-        let (watched, idle) = (Some(ProjectId::new()), Some(ProjectId::new()));
+        let (watched, idle) = (Place::Project(Some(ProjectId::new())), Place::Own(ThreadId::new()));
         let start = Instant::now();
         browsers.used_at().insert(watched, (start, 1));
         browsers.used_at().insert(idle, (start, 0));
@@ -647,7 +679,7 @@ mod tests {
         assert_eq!(browsers.used_at().keys().copied().collect::<Vec<_>>(), vec![watched]);
         assert!(!shots.join("tab-1.png").exists());
         // Once the window lets go of it, it is idle from then on.
-        drop(Watching { used_at: browsers.used_at.clone(), project: watched });
+        drop(Watching { used_at: browsers.used_at.clone(), place: watched });
         assert_eq!(browsers.used_at()[&watched].1, 0);
     }
 

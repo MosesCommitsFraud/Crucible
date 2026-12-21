@@ -683,7 +683,7 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
 
 #[test]
 fn a_model_is_downloaded_by_its_name() {
-    let mut window = Window::sized((1100.0, 1900.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
     window.settle();
     let pull =
         |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
@@ -3861,6 +3861,32 @@ fn the_warnings_and_errors_of_a_page_open_below_it() {
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/browser-bar/console")));
     assert!(window.shows(texts().browser_console_empty));
+}
+
+#[test]
+fn a_thread_another_agent_started_has_a_browser_of_its_own() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info-tasks"));
+    window.settle();
+    // The open thread gave its task to others; one of those that got theirs from it is shown.
+    let child =
+        *window.rt.state.tasks.iter().find(|(_, parent)| Some(**parent) == window.rt.state.open).unwrap().0;
+    window.rt.update(move |app, tx| {
+        app.open = Some(child);
+        app.machine.groups_off = Some(vec!["browser-logins".into()]);
+        app.show_tab(crate::tabs::Tab::Browser, tx);
+    });
+    window.settle();
+    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread))| *thread), Some(Some(child)));
+    assert!(window.shows(texts().browser_own_profile));
+    // Once the user shares the logins, it uses the project's.
+    window.rt.update(|app, tx| {
+        app.machine.groups_off = Some(Vec::new());
+        app.show_tab(crate::tabs::Tab::Browser, tx);
+        app.open_browser();
+    });
+    window.settle();
+    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread))| *thread), Some(None));
+    assert!(!window.shows(texts().browser_own_profile));
 }
 
 #[test]
@@ -7105,7 +7131,7 @@ fn the_gallery_shows_every_part_of_the_kit() {
 
 #[test]
 fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
-    let mut window = Window::sized((1000.0, 2300.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("environments"));
     window.settle();
     let texts = texts();
     // Only one that answers can be shut down.
@@ -7168,7 +7194,7 @@ fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
 
 #[test]
 fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
-    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1000.0, 2500.0), |app| *app = scene("environments"));
     window.settle();
     let laptop = |window: &Window| {
         window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap().reach.clone()

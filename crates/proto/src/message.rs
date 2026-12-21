@@ -7,10 +7,10 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Said, Section, Server, Skill, Span, Spent, Terminal, TerminalPlace, Tracking, Verdict,
-    WorktreeSetup,
+    Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Overview, Program, Pull, PullDetail,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
+    TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,6 +125,35 @@ pub enum Call {
     /// [`Reply::Tracking`].
     Sync {
         project: ProjectId,
+    },
+    /// Issues of the project on its forge, the ones updated last first. `search` is in the forge's own words.
+    Issues {
+        project: ProjectId,
+        #[serde(default)]
+        closed: bool,
+        #[serde(default)]
+        search: String,
+    },
+    IssueDetail {
+        project: ProjectId,
+        number: u64,
+    },
+    /// Read from the project's folder.
+    IssueTemplates {
+        project: ProjectId,
+    },
+    /// Answered with [`Reply::Issue`].
+    CreateIssue {
+        project: ProjectId,
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnIssue {
+        project: ProjectId,
+        number: u64,
+        act: IssueAct,
     },
     /// The releases of the project on its forge, the newest first.
     Releases {
@@ -527,6 +556,19 @@ pub enum Reply {
         #[serde(default)]
         releases: Vec<Release>,
     },
+    Issues {
+        #[serde(default)]
+        issues: Vec<Issue>,
+    },
+    IssueDetail(IssueDetail),
+    IssueTemplates {
+        #[serde(default)]
+        templates: Vec<IssueTemplate>,
+    },
+    /// The number of an issue that was made.
+    Issue {
+        number: u64,
+    },
     /// `None` without a branch.
     Tracking {
         tracking: Option<Tracking>,
@@ -794,6 +836,20 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
+            Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
+            Call::IssueDetail { project: ProjectId::new(), number: 4 },
+            Call::IssueTemplates { project: ProjectId::new() },
+            Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },
+            Call::ActOnIssue {
+                project: ProjectId::new(),
+                number: 4,
+                act: IssueAct::Close { not_planned: true },
+            },
+            Call::ActOnIssue {
+                project: ProjectId::new(),
+                number: 4,
+                act: IssueAct::Rename { title: "C".into() },
+            },
             Call::Tracking { project: ProjectId::new(), fetch: true },
             Call::Sync { project: ProjectId::new() },
             Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },

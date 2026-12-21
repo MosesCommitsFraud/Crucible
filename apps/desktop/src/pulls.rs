@@ -198,6 +198,7 @@ impl App {
         self.look_at_history();
         self.look_at_names();
         self.look_at_releases();
+        self.look_at_issues();
     }
 
     /// Those that wait in the project in sight, once they are known.
@@ -803,7 +804,7 @@ fn part(key: &str, name: &str, rows: Vec<El>, look: &Look) -> El {
     col().key(key.to_owned()).w_full().gap(4.0).child(name).children(rows)
 }
 
-fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
+pub(crate) fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let review = remark.review.map(|it| match it {
         Reviewed::Approved => (texts.review_approved, theme.added),
@@ -828,7 +829,7 @@ fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
 }
 
 /// What somebody wrote there. Others may have written it, so only pages of the web open from it.
-fn written(key: &str, said: &str, look: &Look) -> El {
+pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
     Markdown::new(said)
         .key(format!("md-{key}"))

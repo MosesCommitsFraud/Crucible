@@ -354,6 +354,36 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.sync(project).await }));
                 continue;
             }
+            Call::Issues { project, closed, search } => {
+                let engine = engine.clone();
+                let look = async move { engine.issues(project, closed, search).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::IssueDetail { project, number } => {
+                let engine = engine.clone();
+                let look = async move { engine.issue_detail(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::IssueTemplates { project } => {
+                let engine = engine.clone();
+                let look = async move { engine.issue_templates(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::CreateIssue { project, title, body } => {
+                let engine = engine.clone();
+                let look = async move { engine.create_issue(project, title, body).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnIssue { project, number, act } => {
+                let engine = engine.clone();
+                let look = async move { engine.act_on_issue(project, number, act).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Releases { project } => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));

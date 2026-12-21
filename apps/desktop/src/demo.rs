@@ -1043,6 +1043,14 @@ pub const SCENES: &[Scene] = &[
             Tracking { branch: "main".into(), upstream: Some("origin/main".into()), ahead: 2, behind: 3 };
         app.tracking_known(project, Ok(Some(tracking)), false);
     }),
+    ("issues", |app| {
+        overview(app);
+        issues(app, false);
+    }),
+    ("issue", |app| {
+        overview(app);
+        issues(app, true);
+    }),
     ("releases", |app| {
         overview(app);
         releases(app, 0);
@@ -1483,6 +1491,53 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, None, Ok(commits));
+}
+
+fn issues(app: &mut App, open: bool) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
+    app.new_thread(Some(project));
+    app.listed = Listed::Issues;
+    app.look_at_issues();
+    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
+    let issue = |number, title: &str, labels: &[&str], comments, at| Issue {
+        number,
+        title: title.into(),
+        labels: labels.iter().map(|it| (*it).to_owned()).collect(),
+        comments,
+        updated: at,
+        author: "anna".into(),
+        url: format!("https://github.com/anna/crucible/issues/{number}"),
+        pinned: number == 41,
+        ..Issue::default()
+    };
+    let all = vec![
+        issue(52, "The sidebar cannot be moved on Linux", &["bug"], 3, hours(1)),
+        issue(49, "Show the files of any tag", &["enhancement"], 0, hours(20)),
+        issue(41, "Keep what was typed when the window closes", &[], 5, hours(70)),
+    ];
+    app.issues_known(project, false, "", Ok(all));
+    if !open {
+        return;
+    }
+    app.view_issue(52);
+    let remark = |author: &str, body: &str, minutes| Remark {
+        author: author.into(),
+        at: NOW - minutes * MINUTE,
+        body: body.into(),
+        review: None,
+        on: None,
+    };
+    let detail = IssueDetail {
+        body: "Dragging the edge of the sidebar does nothing on **Wayland**.\n\n1. Open a project\n2. Drag the edge".into(),
+        remarks: vec![remark("jonas", "Same here on GNOME 47.", 90), remark("anna", "It works on X11.", 50)],
+        kind: Some("Bug".into()),
+        parts: vec![
+            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into() },
+            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into() },
+        ],
+        ..IssueDetail::default()
+    };
+    app.issue_detail_known(project, 52, Ok(detail));
 }
 
 /// The list, with `step` 1 one release, and with 2 the form for it.

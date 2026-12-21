@@ -1339,6 +1339,97 @@ pub struct Tracking {
     pub behind: usize,
 }
 
+/// An issue of a project, as its forge lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub closed: bool,
+    /// Closed without being done.
+    #[serde(default)]
+    pub not_planned: bool,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub comments: u32,
+    #[serde(default)]
+    pub updated: Option<Time>,
+    #[serde(default)]
+    pub url: String,
+    /// Pinned to the top of the repository's issues.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// What an issue says, and what was said about it, the oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub remarks: Vec<Remark>,
+    /// Its type, where the repository has types for issues, such as `Bug`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The issue it is a part of.
+    #[serde(default)]
+    pub parent: Option<IssueLink>,
+    /// The issues it is made of.
+    #[serde(default)]
+    pub parts: Vec<IssueLink>,
+    /// What must be done before it.
+    #[serde(default)]
+    pub blocked_by: Vec<IssueLink>,
+    /// What waits for it.
+    #[serde(default)]
+    pub blocking: Vec<IssueLink>,
+}
+
+/// Another issue one is linked with, maybe in another repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueLink {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub closed: bool,
+    /// Such as `owner/name`.
+    #[serde(default)]
+    pub repository: String,
+}
+
+/// A template for new issues, from the repository's `.github/ISSUE_TEMPLATE`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueTemplate {
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// Something to do with an issue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "snake_case")]
+pub enum IssueAct {
+    Comment {
+        body: String,
+    },
+    /// Done, or with `not_planned` not to be done.
+    Close {
+        #[serde(default)]
+        not_planned: bool,
+    },
+    Reopen,
+    Rename {
+        title: String,
+    },
+}
+
 /// A release of a project, as its forge lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {

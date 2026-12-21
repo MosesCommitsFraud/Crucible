@@ -512,6 +512,7 @@ pub const SCENES: &[Scene] = &[
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![
             skill("release-notes", "Writes the notes of a release from its commits\nand more"),
@@ -784,6 +785,7 @@ pub const SCENES: &[Scene] = &[
             name: name.into(),
             detail: detail.into(),
             text: format!("/{name}"),
+            switched_off: false,
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
         app.hear(News::Skills((account, None), skills, servers));
@@ -1107,10 +1109,46 @@ pub const SCENES: &[Scene] = &[
             );
         }
     }),
+    ("history-undo", |app| {
+        overview(app);
+        history(app);
+        app.history.undoing.open();
+    }),
     ("history-file", |app| {
         overview(app);
         history(app);
         app.history.file = Some("tests/log.rs".into());
+    }),
+    ("history-blame", |app| {
+        overview(app);
+        history(app);
+        app.history.file = Some("src/log.rs".into());
+        app.history.blaming = true;
+        let project = app.history_project().expect("it is there");
+        let chunk = |commit: usize, first, lines: &[&str]| crucible_proto::Blamed {
+            commit: HISTORY[commit].0.into(),
+            title: HISTORY[commit].1.into(),
+            author: HISTORY[commit].2.into(),
+            at: NOW - HISTORY[commit].3 * MINUTE,
+            first,
+            lines: lines.iter().map(|it| (*it).to_owned()).collect(),
+        };
+        let chunks = vec![
+            chunk(4, 1, &["use std::io::Write;", "", "pub struct Logger {", "    out: Vec<u8>,", "}"]),
+            chunk(
+                0,
+                6,
+                &[
+                    "",
+                    "impl Drop for Logger {",
+                    "    fn drop(&mut self) {",
+                    "        let _ = std::io::stderr().write_all(&self.out);",
+                    "    }",
+                    "}",
+                ],
+            ),
+        ];
+        app.blame_known(project, "src/log.rs", Ok((chunks, false)));
     }),
     ("pull-files", |app| {
         overview(app);
@@ -1499,6 +1537,16 @@ fn history(app: &mut App) {
         })
         .collect();
     app.history_known(project, None, Ok(commits));
+    let steps = [("commit: Logger beim Beenden leeren", 1, 25), ("pull: Fast-forward", 3, 180)];
+    let steps = steps
+        .iter()
+        .map(|(what, before, minutes)| crucible_proto::Step {
+            before: HISTORY[*before].0.into(),
+            what: (*what).into(),
+            at: NOW - minutes * MINUTE,
+        })
+        .collect();
+    app.steps_known(project, Ok(steps));
 }
 
 fn inbox(app: &mut App) {

@@ -32,7 +32,7 @@ pub enum Listed {
 }
 
 /// `dock` is where the first message is written.
-pub fn page(app: &App, look: &Look, dock: El) -> El {
+pub fn page(app: &App, look: &Look, dock: El, layer: &mut Vec<El>) -> El {
     let project = app.project().and_then(|it| app.state.projects.get(&it));
     let question =
         text(look.texts.question).key("question").font(font::QUESTION).color(look.theme.text).wrap();
@@ -54,7 +54,7 @@ pub fn page(app: &App, look: &Look, dock: El) -> El {
         .gap(6.0)
         .child(head)
         .child(dock)
-        .children((project.is_some() || app.free).then(|| lists(app, project, look)));
+        .children((project.is_some() || app.free).then(|| lists(app, project, look, layer)));
     col()
         .key("main")
         .w_full()
@@ -224,7 +224,7 @@ fn base(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     Some(row().key("base-place").min_w(0.0).shrink().child(choice))
 }
 
-fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
+fn lists(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     // A number behind a tab, grey, where one says something.
     let tab = |name: &str, key: &str, listed: Listed, count: Option<usize>| {
@@ -269,7 +269,7 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
     let list = match (project, app.listed) {
         (Some(project), Listed::Actions) => actions(project, look),
         (Some(_), Listed::Pulls) => pulls::list(app, look),
-        (Some(_), Listed::History) => crate::history::list(app, look),
+        (Some(_), Listed::History) => crate::history::list(app, look, layer),
         (Some(_), Listed::Names) => crate::stand::list(app, look),
         (Some(_), Listed::Releases) => crate::releases::list(app, look),
         (Some(_), Listed::Issues) => crate::issues::list(app, look),

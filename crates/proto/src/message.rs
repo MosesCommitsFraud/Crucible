@@ -6,11 +6,11 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing, Overview, Program,
-    Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span,
-    Spent, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
+    Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
+    KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
+    Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section,
+    Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -223,6 +223,20 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
     },
+    /// Which commit last changed each line of a file in the project's folder. Answered with [`Reply::Blame`].
+    Blame {
+        project: ProjectId,
+        file: String,
+    },
+    /// The newest steps of the branch in the project's folder. Answered with [`Reply::Steps`].
+    Steps {
+        project: ProjectId,
+    },
+    /// Moves that branch back to a commit it was at, keeping what is not committed.
+    GoBack {
+        project: ProjectId,
+        to: String,
+    },
     /// What one commit in the project's folder changed. Answered with [`Reply::Changes`].
     CommitDiff {
         project: ProjectId,
@@ -319,6 +333,12 @@ pub enum Call {
     /// Switches an MCP server of an account on or off for the sessions that start from now on. Answered with
     /// [`Reply::Done`].
     SwitchServer {
+        account: String,
+        name: String,
+        on: bool,
+    },
+    /// Leaves a skill out of the account's sessions from now on, or lets them use it again.
+    SwitchSkill {
         account: String,
         name: String,
         on: bool,
@@ -634,6 +654,15 @@ pub enum Reply {
         #[serde(default)]
         commits: Vec<Logged>,
     },
+    Steps {
+        #[serde(default)]
+        steps: Vec<Step>,
+    },
+    /// `cut` if the file goes on after the last line.
+    Blame {
+        chunks: Vec<Blamed>,
+        cut: bool,
+    },
     PullDetail(PullDetail),
     /// The end of it, where the failure is.
     CheckLog {
@@ -866,6 +895,7 @@ mod tests {
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
+            Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {
                 token: "t".into(),
@@ -919,6 +949,9 @@ mod tests {
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullDiff { project: ProjectId::new(), number: 7 },
             Call::History { project: ProjectId::new(), file: None },
+            Call::Steps { project: ProjectId::new() },
+            Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },
+            Call::GoBack { project: ProjectId::new(), to: "1f".into() },
             Call::History { project: ProjectId::new(), file: Some("src/main.rs".into()) },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: None },
             Call::CommitDiff { project: ProjectId::new(), commit: "1f".into(), since: Some("2e".into()) },

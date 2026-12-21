@@ -212,7 +212,7 @@ pub fn rejected(said: &str) -> Option<Refusal> {
     })
 }
 
-async fn branch(folder: &Path) -> Result<Option<String>> {
+pub(crate) async fn branch(folder: &Path) -> Result<Option<String>> {
     let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     Ok(head.status.success().then(|| text(&head.stdout)))
 }

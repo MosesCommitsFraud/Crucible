@@ -291,7 +291,7 @@ fn main(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     if let Some(page) = crate::history::page(app, look, layer) {
         return page;
     }
-    project::page(app, look, dock)
+    project::page(app, look, dock, layer)
 }
 
 /// Asked once for each project before the first agent starts in it.

@@ -571,6 +571,26 @@ fn a_project_is_chosen_in_the_rail() {
 }
 
 #[test]
+fn a_skill_is_switched_off_for_a_claude_account() {
+    let texts = texts();
+    // Tall enough that the skills are in sight.
+    let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("agents"));
+    window.settle();
+    assert_eq!(window.rt.state.accounts[0].provider, "claude");
+    let review = |window: &Window| {
+        window.rt.state.skills.values().flatten().find(|it| it.name == "review").map(|it| it.switched_off)
+    };
+    assert_eq!(review(&window), Some(false));
+    let label = format!("{}: review", texts.skill_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the skill").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(review(&window), Some(true));
+    assert!(window.shows(texts.skill_switched_off) && !window.shows(texts.skills_only_claude));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));
@@ -696,6 +716,64 @@ fn a_commit_is_compared_to_any_other() {
         app.commit_diff_known(project, &id, None, Ok(Changes { patch: "x".into(), ..Changes::default() }));
     });
     assert!(window.rt.state.history.files.totals().is_none());
+}
+
+#[test]
+fn the_steps_of_the_branch_can_be_undone_from_the_history() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history"));
+    window.settle();
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows("commit: Logger beim Beenden leeren") && window.shows("pull: Fast-forward"));
+    window.click_text("pull: Fast-forward");
+    window.settle();
+    assert!(!window.shows("pull: Fast-forward"), "the list closes");
+    // Afterwards the history and the steps are asked for anew, and a refusal is shown.
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        app.went_back(project, Err(Failure::new(FailureKind::Conflict, "local changes would be lost")));
+    });
+    assert!(window.rt.state.problem.is_some());
+    let project = window.rt.state.project().unwrap();
+    window.rt.update(|app, _| app.steps_known(project, Ok(Vec::new())));
+    window.click_text(texts.undo_steps);
+    window.settle();
+    assert!(window.shows(texts.no_steps));
+}
+
+#[test]
+fn the_lines_of_a_file_say_which_commit_wrote_them() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("history-file"));
+    window.settle();
+    window.click_text(texts.who_wrote_what);
+    window.settle();
+    assert!(window.rt.state.history.blaming && window.shows(texts.commits));
+    let project = window.rt.state.history_project().unwrap();
+    let chunk = crucible_proto::Blamed {
+        commit: demo::HISTORY[2].0.into(),
+        title: demo::HISTORY[2].1.into(),
+        author: "Moritz".into(),
+        at: 0,
+        first: 1,
+        lines: vec!["fn log() {}".into()],
+    };
+    // An answer for another file is not taken.
+    window.rt.update(|app, _| app.blame_known(project, "src/other.rs", Ok((vec![chunk.clone()], false))));
+    assert!(!window.shows("fn log() {}"));
+    window.rt.update(|app, _| app.blame_known(project, "tests/log.rs", Ok((vec![chunk], true))));
+    window.settle();
+    assert!(window.shows("fn log() {}") && window.shows(texts.blame_cut));
+    // The commit beside the lines opens on its page.
+    window.click_text(demo::HISTORY[2].1);
+    window.settle();
+    assert_eq!(window.rt.state.history.viewing.as_deref(), Some(demo::HISTORY[2].0));
+    window.rt.update(|app, _| app.history.viewing = None);
+    window.settle();
+    window.click_text(texts.commits);
+    window.settle();
+    assert!(!window.rt.state.history.blaming && window.shows(demo::HISTORY[0].1));
 }
 
 #[test]

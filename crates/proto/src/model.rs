@@ -88,6 +88,9 @@ pub struct Skill {
     pub detail: String,
     /// What a message begins with to use it.
     pub text: String,
+    /// The user switched it off in Crucible, for the agent's sessions from then on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_off: bool,
 }
 
 /// An MCP server of an agent, as the agent last said.
@@ -1300,6 +1303,29 @@ pub struct Logged {
     /// The commits it follows on, the first one first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parents: Vec<String>,
+}
+
+/// Lines in a row of a file that one commit last changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blamed {
+    pub commit: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    pub at: Time,
+    /// The number of its first line, from 1.
+    pub first: usize,
+    pub lines: Vec<String>,
+}
+
+/// A step of a project's branch that can be undone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// The commit the branch goes back to when it is undone.
+    pub before: String,
+    /// What Git says it was, such as `commit: Fix the logger`.
+    pub what: String,
+    pub at: Time,
 }
 
 /// A file that GitHub warns about from 50 MiB on and refuses from 100 MiB on.

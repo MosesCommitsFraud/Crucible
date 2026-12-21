@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use crucible_agent::SKILL;
 use crucible_client::Profile;
-use crucible_proto::{Failure, FailureKind, Server, ServerState};
+use crucible_proto::{Failure, FailureKind, Server, ServerState, Skill};
 
 const FILE: &str = "servers-off.json";
 
@@ -46,9 +47,18 @@ impl Off {
             })
     }
 
+    /// Marks the skills that are off.
+    pub fn mark_skills(&self, account: &str, mut skills: Vec<Skill>) -> Vec<Skill> {
+        let off = self.of(account);
+        for skill in &mut skills {
+            skill.switched_off = off.iter().any(|it| it.strip_prefix(SKILL) == Some(&skill.name));
+        }
+        skills
+    }
+
     /// Marks what is off, and adds those that the agent no longer names because they are off.
     pub fn mark(&self, account: &str, mut servers: Vec<Server>) -> Vec<Server> {
-        let off = self.of(account);
+        let off: Vec<String> = self.of(account).into_iter().filter(|it| !it.starts_with(SKILL)).collect();
         for server in &mut servers {
             server.switched_off = off.contains(&server.name);
         }
@@ -87,5 +97,22 @@ mod tests {
         let marked = again.mark("codex-1", vec![ready]);
         let said: Vec<_> = marked.iter().map(|it| (it.name.as_str(), it.switched_off)).collect();
         assert_eq!(said, [("tracker", false), ("docs", true)]);
+    }
+
+    #[test]
+    fn a_skill_that_is_off_is_marked_and_no_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut off = Off::open(&Profile::new(dir.path()));
+        off.switch("claude-1", "skill:deploy", false).unwrap();
+        let skill = |name: &str| Skill {
+            name: name.into(),
+            detail: String::new(),
+            text: format!("/{name}"),
+            switched_off: false,
+        };
+        let marked = off.mark_skills("claude-1", vec![skill("deploy"), skill("notes")]);
+        assert_eq!(marked.iter().map(|it| it.switched_off).collect::<Vec<_>>(), [true, false]);
+        assert!(off.mark("claude-1", Vec::new()).is_empty(), "a skill is no server");
+        assert_eq!(off.of("claude-1"), ["skill:deploy"]);
     }
 }

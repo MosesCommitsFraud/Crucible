@@ -327,7 +327,12 @@ fn skills_are_reported_unless_they_are_switched_off() {
     pdf["interface"] = json!({ "shortDescription": "Short" });
     let data = json!([{ "cwd": "/work", "errors": [], "skills": [pdf, skill("off", false)] }]);
     let step = read(&mut codex, json!({ "id": SKILLS, "result": { "data": data } }));
-    let skill = Skill { name: "pdf:pdf".into(), detail: "Short".into(), text: "$pdf:pdf".into() };
+    let skill = Skill {
+        name: "pdf:pdf".into(),
+        detail: "Short".into(),
+        text: "$pdf:pdf".into(),
+        switched_off: false,
+    };
     assert_eq!(step.events, [ProviderEvent::Skills(vec![skill])]);
     assert!(read(&mut codex, json!({ "id": SKILLS, "error": { "message": "?" } })).events.is_empty());
 }

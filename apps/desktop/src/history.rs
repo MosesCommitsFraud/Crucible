@@ -2,7 +2,7 @@
 
 use crucible_diff::Review;
 use crucible_kit::{Look, button, icon_button, working};
-use crucible_proto::{Changes, Failure, Logged, ProjectId};
+use crucible_proto::{Blamed, Changes, Failure, Logged, ProjectId, Step};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, TextInput};
@@ -104,6 +104,12 @@ pub struct History {
     pub since: Option<String>,
     /// The list to choose it from.
     pub choosing: rune_kit::MenuState,
+    /// Which commit last changed each line of `file`, shown instead of the commits, and whether it goes on.
+    pub blaming: bool,
+    pub blame: Option<Result<(Vec<Blamed>, bool), Failure>>,
+    /// The steps of the branch that can be undone, and the list of them.
+    pub steps: Option<Result<Vec<Step>, Failure>>,
+    pub undoing: rune_kit::MenuState,
 }
 
 /// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
@@ -143,7 +149,62 @@ impl App {
         {
             self.history.asking = true;
             link.history(project, self.history.file.clone());
+            link.steps(project);
         }
+    }
+
+    pub fn history_project(&self) -> Option<ProjectId> {
+        self.history.of
+    }
+
+    /// The lines of the file with their commits, or the commits again.
+    fn blame_file(&mut self, on: bool) {
+        self.history.blaming = on;
+        let (Some(project), Some(file), Some(link)) =
+            (self.history.of, self.history.file.clone(), &self.link)
+        else {
+            return;
+        };
+        if on && self.history.blame.is_none() {
+            link.blame(project, file);
+        }
+    }
+
+    pub fn blame_known(
+        &mut self,
+        project: ProjectId,
+        file: &str,
+        found: Result<(Vec<Blamed>, bool), Failure>,
+    ) {
+        if self.history.of == Some(project) && self.history.file.as_deref() == Some(file) {
+            self.history.blame = Some(found);
+        }
+    }
+
+    pub fn steps_known(&mut self, project: ProjectId, found: Result<Vec<Step>, Failure>) {
+        if self.history.of == Some(project) {
+            self.history.steps = Some(found);
+        }
+    }
+
+    /// Undoes the steps from the newest to this one.
+    fn undo_steps(&mut self, to: String) {
+        self.history.undoing = rune_kit::MenuState::default();
+        if let (Some(project), Some(link)) = (self.history.of, &self.link) {
+            link.go_back(project, to);
+        }
+    }
+
+    /// Everything that is shown of the branch is different now.
+    pub fn went_back(&mut self, project: ProjectId, done: Result<(), Failure>) {
+        if let Err(failure) = done {
+            self.problem = Some(failure);
+        }
+        if self.history.of == Some(project) {
+            (self.history.asking, self.history.viewing) = (false, None);
+            self.look_at_history();
+        }
+        self.look_at_sync();
     }
 
     pub fn history_known(
@@ -166,6 +227,7 @@ impl App {
             return;
         }
         (self.history.file, self.history.known, self.history.viewing) = (file, None, None);
+        (self.history.blaming, self.history.blame) = (false, None);
         self.history.asking = false;
         self.look_at_history();
     }
@@ -214,7 +276,7 @@ impl App {
     }
 }
 
-pub fn list(app: &App, look: &Look) -> El {
+pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(|app: &mut App| {
@@ -246,11 +308,16 @@ pub fn list(app: &App, look: &Look) -> El {
         .center_y()
         .child(search)
         .children(app.history.asking.then(|| working(look, look.theme.muted)))
+        .child(undo(app, look, layer))
         .child(again);
     // The file the list is limited to, with the way back to all commits.
     let file = app.history.file.as_ref().map(|path| {
         let whole = button(look, texts.whole_history, false, true, |app: &mut App| app.history_of_file(None))
             .key("whole");
+        let blaming = app.history.blaming;
+        let switch = if blaming { texts.commits } else { texts.who_wrote_what };
+        let switch =
+            button(look, switch, false, true, move |app: &mut App| app.blame_file(!blaming)).key("blame");
         row()
             .key("file")
             .w_full()
@@ -261,8 +328,25 @@ pub fn list(app: &App, look: &Look) -> El {
             .child(icon(&icons::HISTORY, 14.0).color(look.theme.muted).a11y_hidden())
             .child(text(path.clone()).key("path").font(font::CODE).color(look.theme.text).truncate().shrink())
             .child(spacer())
+            .child(switch)
             .child(whole)
     });
+    if app.history.blaming && app.history.file.is_some() {
+        let rows = match &app.history.blame {
+            None => vec![working(look, look.theme.muted)],
+            Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
+            Some(Ok((chunks, cut))) => {
+                let each = chunks.iter().map(|it| chunk(app, it, look));
+                each.chain(cut.then(|| hint(texts.blame_cut, look))).collect()
+            }
+        };
+        return col()
+            .key("history")
+            .w_full()
+            .child(controls)
+            .children(file)
+            .child(col().key("blame").w_full().children(rows));
+    }
     let rows = match &app.history.known {
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
@@ -284,6 +368,90 @@ pub fn list(app: &App, look: &Look) -> El {
         }
     };
     col().key("history").w_full().child(controls).children(file).children(rows)
+}
+
+/// Lines that one commit last changed, beside the commit, which opens on its page.
+fn chunk(app: &App, chunk: &Blamed, look: &Look) -> El {
+    let theme = &look.theme;
+    let id = chunk.commit.clone();
+    let when = overview::span(chunk.at, app.now).unwrap_or_default();
+    let about = col()
+        .key("commit")
+        .w(220.0)
+        .px(10.0)
+        .py(4.0)
+        .gap(2.0)
+        .radius(size::CONTROL_RADIUS)
+        .hover(theme.raised)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(chunk.title.clone())
+        .focusable(true)
+        .on_press(move |app: &mut App| app.view_commit(id.clone()))
+        .child(text(chunk.title.clone()).key("title").font(font::SMALL).color(theme.text).truncate())
+        .child(
+            text(format!("{} · {} · {when}", short(&chunk.commit), chunk.author))
+                .key("about")
+                .font(font::SMALL)
+                .color(theme.muted)
+                .truncate(),
+        );
+    let lines = chunk.lines.iter().enumerate().map(|(at, line)| {
+        row()
+            .gap(10.0)
+            .child(
+                text((chunk.first + at).to_string())
+                    .font(font::CODE)
+                    .color(theme.muted)
+                    .w(40.0)
+                    .a11y_hidden(),
+            )
+            .child(text(line.clone()).font(font::CODE).color(theme.text).truncate().shrink())
+    });
+    row()
+        .key(format!("chunk-{}", chunk.first))
+        .w_full()
+        .py(2.0)
+        .gap(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
+        .child(about)
+        .child(col().grow(1.0).min_w(0.0).py(4.0).children(lines))
+}
+
+/// The steps of the branch, the newest first. Choosing one undoes it and all newer ones.
+fn undo(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let steps = app.history.steps.as_ref().and_then(|it| it.as_ref().ok()).map_or(&[][..], Vec::as_slice);
+    let trigger = row()
+        .h(size::ROW)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(theme.raised)
+        .cursor(Cursor::Pointer)
+        .child(icon(&icons::ARROW_BACK_UP, 14.0).color(theme.muted).a11y_hidden())
+        .child(text(texts.undo_steps).font(font::UI).color(theme.text))
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+    let menu = Menu::new("undo")
+        .label(texts.undo_steps)
+        .trigger(trigger)
+        .open_state(&app.history.undoing, |app: &mut App| &mut app.history.undoing);
+    if steps.is_empty() {
+        return menu
+            .item(MenuItem::new(texts.no_steps).key("none").aria_disabled(true))
+            .build(&theme.kit, layer);
+    }
+    let each = steps.iter().enumerate().map(|(at, it)| {
+        let before = it.before.clone();
+        let when = overview::span(it.at, app.now).unwrap_or_default();
+        MenuItem::new(it.what.clone())
+            .key(format!("step-{at}"))
+            .description(when)
+            .a11y_description(texts.undo_hint)
+            .on_select(move |app: &mut App| app.undo_steps(before.clone()))
+    });
+    each.fold(menu, Menu::item).build(&theme.kit, layer)
 }
 
 /// What the commit is compared to, with a list of the others to choose from.

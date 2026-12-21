@@ -457,6 +457,23 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::Blame { project, file } => {
+                let engine = engine.clone();
+                let look = async move { engine.blame(project, &file).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::Steps { project } => {
+                let engine = engine.clone();
+                let look = async move { engine.steps(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::GoBack { project, to } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.go_back(project, &to).await });
+                continue;
+            }
             Call::History { project, file } => {
                 let engine = engine.clone();
                 let look = async move { engine.history(project, file.as_deref()).await };
@@ -511,6 +528,9 @@ async fn read(
             Call::KnownProjects => engine.known_projects().await,
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
+            Call::SwitchSkill { account, name, on } => {
+                engine.switch_server(account, format!("{}{name}", crucible_agent::SKILL), on).await
+            }
             Call::OwnTools { token } => engine.own_tools(token).await,
             Call::UseTool { token, name, arguments } => engine.use_tool(token, name, arguments).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,

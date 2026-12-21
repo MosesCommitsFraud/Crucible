@@ -651,7 +651,7 @@ fn commands(response: &Value) -> HashMap<String, Skill> {
     let commands = commands.filter_map(|it| {
         let name = it["name"].as_str()?.to_owned();
         let (detail, text) = (text(&it["description"]).to_owned(), format!("/{name}"));
-        Some((name.clone(), Skill { name, detail, text }))
+        Some((name.clone(), Skill { name, detail, text, switched_off: false }))
     });
     commands.collect()
 }

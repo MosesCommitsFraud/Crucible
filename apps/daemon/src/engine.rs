@@ -693,6 +693,41 @@ impl Engine {
         Ok(Reply::History { commits })
     }
 
+    pub async fn steps(&self, project: ProjectId) -> Answered {
+        const MOST: usize = 30;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let found = crucible_git::steps(&root, MOST).await.map_err(refused)?;
+        let steps = found
+            .into_iter()
+            .map(|it| crucible_proto::Step { before: it.before, what: it.what, at: it.at * 1000 })
+            .collect();
+        Ok(Reply::Steps { steps })
+    }
+
+    pub async fn blame(&self, project: ProjectId, file: &str) -> Answered {
+        const MOST: usize = 5000;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (found, cut) = crucible_git::blame(&root, file, MOST).await.map_err(refused)?;
+        let chunks = found
+            .into_iter()
+            .map(|it| crucible_proto::Blamed {
+                commit: it.commit,
+                title: it.title,
+                author: it.author,
+                at: it.at * 1000,
+                first: it.first,
+                lines: it.lines,
+            })
+            .collect();
+        Ok(Reply::Blame { chunks, cut })
+    }
+
+    pub async fn go_back(&self, project: ProjectId, to: &str) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crucible_git::go_back(&root, to).await.map_err(refused)?;
+        Ok(Reply::Done)
+    }
+
     pub async fn commit_diff(&self, project: ProjectId, id: &str, since: Option<&str>) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let found =
@@ -1328,7 +1363,7 @@ impl Worker {
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::Skills { of, reply } => {
-                let skills = self.skills.get(&of).cloned().unwrap_or_default();
+                let skills = self.off.mark_skills(&of.0, self.skills.get(&of).cloned().unwrap_or_default());
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
                 let servers = self.off.mark(&of.0, servers);
                 let _ = reply.send(Ok(Reply::Skills { skills, servers }));

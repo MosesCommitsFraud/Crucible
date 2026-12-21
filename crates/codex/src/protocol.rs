@@ -51,7 +51,7 @@ pub fn skills(result: &Value) -> Vec<Skill> {
         let name = it["name"].as_str()?;
         let detail = it["interface"]["shortDescription"].as_str().or(it["description"].as_str());
         let detail = detail.unwrap_or_default().to_owned();
-        Some(Skill { name: name.into(), detail, text: format!("${name}") })
+        Some(Skill { name: name.into(), detail, text: format!("${name}"), switched_off: false })
     });
     skills.collect()
 }
@@ -125,7 +125,12 @@ pub fn thread(spec: &SessionSpec) -> String {
     }
     // The same as `-c mcp_servers.NAME.enabled=false` and so on, for this thread alone.
     let mut config: serde_json::Map<String, Value> =
-        spec.off.iter().map(|it| (format!("mcp_servers.{it}.enabled"), false.into())).collect();
+        // Codex cannot leave out one skill: Crucible offers that only for Claude Code.
+        spec.off
+            .iter()
+            .filter(|it| !it.starts_with(crucible_agent::SKILL))
+            .map(|it| (format!("mcp_servers.{it}.enabled"), false.into()))
+            .collect();
     if let Some(crucible) = &spec.crucible {
         config.insert(format!("mcp_servers.{}", crucible_agent::Crucible::NAME), crucible.server());
     }

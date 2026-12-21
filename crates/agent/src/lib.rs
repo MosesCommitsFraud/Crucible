@@ -32,11 +32,15 @@ pub struct SessionSpec {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Mode,
-    /// MCP servers that the user switched off for this account. The agent does not get their tools.
+    /// MCP servers that the user switched off for this account. The agent does not get their tools. Skills
+    /// that are off come as [`SKILL`] and their name.
     pub off: Vec<String>,
     /// Crucible's own tools, for this thread alone.
     pub crucible: Option<Crucible>,
 }
+
+/// What a skill that is switched off begins with in [`SessionSpec::off`].
+pub const SKILL: &str = "skill:";
 
 /// Crucible's own MCP server: the program that serves it, and the token that ties it to one thread.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -61,8 +61,15 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
         arguments.push("--fork-session".into());
     }
     if !spec.off.is_empty() {
-        // A rule with only the server's name stands for all of its tools.
-        let tools: Vec<_> = spec.off.iter().map(|it| format!("mcp__{it}")).collect();
+        // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
+        let tools: Vec<_> = spec
+            .off
+            .iter()
+            .map(|it| match it.strip_prefix(crucible_agent::SKILL) {
+                Some(skill) => format!("Skill(skill:{skill})"),
+                None => format!("mcp__{it}"),
+            })
+            .collect();
         add_more(&mut arguments, "--disallowedTools", &tools.join(","));
     }
     if let Some(crucible) = &spec.crucible {
@@ -162,6 +169,8 @@ mod tests {
         assert_eq!(server["env"]["CRUCIBLE_TOKEN"], "t0k");
         let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
+        let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });
+        assert!(has(&skill, &["--disallowedTools", "mcp__docs,Skill(skill:deploy)"]));
         assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));

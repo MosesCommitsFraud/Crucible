@@ -655,6 +655,7 @@ impl App {
             }
             News::IssueDetail(project, number, found) => self.issue_detail_known(project, number, found),
             News::IssueCreated(project, found) => self.issue_created(project, found),
+            News::IssueTemplates(project, found) => self.issue_templates_known(project, found),
             News::IssueChanged(project, number, done) => self.issue_changed(project, number, done),
             News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),
             News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),

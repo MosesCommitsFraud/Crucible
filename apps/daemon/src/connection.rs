@@ -366,6 +366,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::IssueTemplates { project } => {
+                let engine = engine.clone();
+                let look = async move { engine.issue_templates(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::CreateIssue { project, title, body } => {
                 let engine = engine.clone();
                 let look = async move { engine.create_issue(project, title, body).await };

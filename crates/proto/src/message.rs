@@ -7,9 +7,9 @@ use crate::blob::Blob;
 use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
-    Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, Kept, KnownProject, LineRemark,
-    Listening, Logged, Measured, Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Release,
-    ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
+    Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Overview, Program, Pull, PullDetail,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Terminal,
     TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
@@ -137,6 +137,10 @@ pub enum Call {
     IssueDetail {
         project: ProjectId,
         number: u64,
+    },
+    /// Read from the project's folder.
+    IssueTemplates {
+        project: ProjectId,
     },
     /// Answered with [`Reply::Issue`].
     CreateIssue {
@@ -551,6 +555,10 @@ pub enum Reply {
         issues: Vec<Issue>,
     },
     IssueDetail(IssueDetail),
+    IssueTemplates {
+        #[serde(default)]
+        templates: Vec<IssueTemplate>,
+    },
     /// The number of an issue that was made.
     Issue {
         number: u64,
@@ -824,6 +832,7 @@ mod tests {
             Call::Releases { project: ProjectId::new() },
             Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
             Call::IssueDetail { project: ProjectId::new(), number: 4 },
+            Call::IssueTemplates { project: ProjectId::new() },
             Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },
             Call::ActOnIssue {
                 project: ProjectId::new(),

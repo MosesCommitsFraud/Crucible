@@ -11,10 +11,10 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, Kept, KnownProject, LineRemark, Listening,
-    Logged, Measured, Merging, Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Release,
-    ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server, Skill, Span, Spent, TerminalData,
-    TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, Merging, Named, Outgoing, Program, ProjectId, Pull, PullDetail,
+    Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server, Skill, Span,
+    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -66,6 +66,7 @@ pub enum News {
     Issues(ProjectId, bool, String, Result<Vec<Issue>, Failure>),
     IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
     IssueCreated(ProjectId, Result<u64, Failure>),
+    IssueTemplates(ProjectId, Vec<IssueTemplate>),
     IssueChanged(ProjectId, u64, Result<(), Failure>),
     /// With `true` after a sync that was asked for.
     Tracking(ProjectId, Result<Option<crucible_proto::Tracking>, Failure>, bool),
@@ -190,6 +191,7 @@ enum Wish {
     Issues(ProjectId, bool, String),
     IssueDetail(ProjectId, u64),
     CreateIssue(ProjectId, String, String),
+    IssueTemplates(ProjectId),
     ActOnIssue(ProjectId, u64, IssueAct),
     Tracking(ProjectId, bool),
     Sync(ProjectId),
@@ -298,6 +300,7 @@ impl Wish {
             | Self::Issues(it, ..)
             | Self::IssueDetail(it, _)
             | Self::CreateIssue(it, ..)
+            | Self::IssueTemplates(it)
             | Self::ActOnIssue(it, ..)
             | Self::Tracking(it, _)
             | Self::Sync(it)
@@ -585,6 +588,11 @@ impl Link {
     /// Answered with [`News::IssueDetail`].
     pub fn issue_detail(&self, project: ProjectId, number: u64) {
         self.wish(Wish::IssueDetail(project, number));
+    }
+
+    /// Answered with [`News::IssueTemplates`].
+    pub fn issue_templates(&self, project: ProjectId) {
+        self.wish(Wish::IssueTemplates(project));
     }
 
     /// Answered with [`News::IssueCreated`].
@@ -1037,6 +1045,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::IssueDetail(project, number, found));
+                    });
+                }
+                Some(Wish::IssueTemplates(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without them a new issue is written from nothing, which is no failure.
+                        let found = match client.call(Call::IssueTemplates { project }).await {
+                            Ok(Reply::IssueTemplates { templates }) => templates,
+                            _ => Vec::new(),
+                        };
+                        report(News::IssueTemplates(project, found));
                     });
                 }
                 Some(Wish::CreateIssue(project, title, body)) => {

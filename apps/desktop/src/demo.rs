@@ -1496,6 +1496,8 @@ fn issues(app: &mut App, open: bool) {
         comments,
         updated: at,
         author: "anna".into(),
+        url: format!("https://github.com/anna/crucible/issues/{number}"),
+        pinned: number == 41,
         ..Issue::default()
     };
     let all = vec![
@@ -1518,6 +1520,12 @@ fn issues(app: &mut App, open: bool) {
     let detail = IssueDetail {
         body: "Dragging the edge of the sidebar does nothing on **Wayland**.\n\n1. Open a project\n2. Drag the edge".into(),
         remarks: vec![remark("jonas", "Same here on GNOME 47.", 90), remark("anna", "It works on X11.", 50)],
+        kind: Some("Bug".into()),
+        parts: vec![
+            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into() },
+            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into() },
+        ],
+        ..IssueDetail::default()
     };
     app.issue_detail_known(project, 52, Ok(detail));
 }

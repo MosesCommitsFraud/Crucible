@@ -440,6 +440,12 @@ texts! {
     issue_close_not_planned: "Als nicht geplant schließen", "Close as not planned";
     issue_reopen: "Wieder öffnen", "Reopen";
     issue_work: "Daran arbeiten", "Work on it";
+    issue_kind: "Typ", "Type";
+    issue_parent: "Teil von", "Part of";
+    issue_parts: "Unter-Issues", "Sub-issues";
+    issue_blocked_by: "Wartet auf", "Blocked by";
+    issue_blocking: "Blockiert", "Blocking";
+    issue_templates: "Vorlage", "Template";
     sync: "Abgleichen", "Sync";
     sync_publish: "Veröffentlichen", "Publish";
     releases_loading: "Releases werden gelesen", "Reading the releases";

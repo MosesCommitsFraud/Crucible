@@ -2,7 +2,7 @@
 //! and a form for a new one. Work on one starts as a thread with a worktree of its own.
 
 use crucible_kit::{KeepsFocus, Look, button, icon_button, placeholder, working};
-use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, ProjectId};
+use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssueLink, IssueTemplate, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{SegmentedControl, TextArea, TextInput};
@@ -30,6 +30,8 @@ pub struct Issues {
     pub writing: Option<(TextEdit, TextEdit)>,
     pub busy: bool,
     pub failed: Option<Failure>,
+    /// Those of the project, once asked for.
+    pub templates: Vec<IssueTemplate>,
 }
 
 impl App {
@@ -188,6 +190,24 @@ impl App {
     fn write_issue(&mut self) {
         self.issues.writing = Some((TextEdit::default(), TextEdit::default()));
         (self.issues.viewing, self.issues.failed) = (None, None);
+        if let (Some(project), Some(link)) = (self.issues.of, &self.link) {
+            link.issue_templates(project);
+        }
+    }
+
+    pub fn issue_templates_known(&mut self, project: ProjectId, templates: Vec<IssueTemplate>) {
+        if self.issues.of == Some(project) {
+            self.issues.templates = templates;
+        }
+    }
+
+    /// What was written so far gives way to the template.
+    fn use_template(&mut self, at: usize) {
+        let Some(template) = self.issues.templates.get(at) else { return };
+        let (title, body) = (TextEdit::new(template.title.clone()), TextEdit::new(template.body.clone()));
+        if let Some(writing) = &mut self.issues.writing {
+            *writing = (title, body);
+        }
     }
 
     fn create_issue(&mut self) {
@@ -322,6 +342,9 @@ fn entry(app: &App, issue: &Issue, look: &Look) -> El {
         .label(format!("#{number} {}", issue.title))
         .focusable(true)
         .child(sign(issue, look))
+        .children(
+            issue.pinned.then(|| icon(&icons::PIN, 14.0).key("pinned").color(theme.muted).a11y_hidden()),
+        )
         .child(text(issue.title.clone()).key("title").font(font::UI).color(theme.text).shrink().truncate())
         .child(text(format!("#{number}")).key("number").font(font::SMALL).color(theme.muted))
         .children(labels(issue, look))
@@ -484,7 +507,7 @@ fn shown_issue(app: &App, look: &Look) -> Option<El> {
                 .then(|| crate::pulls::written("issue-body", &detail.body, look));
             let remarks =
                 detail.remarks.iter().enumerate().map(|(at, it)| crate::pulls::remark(app, at, it, look));
-            body.into_iter().chain(remarks).collect()
+            linked(app, detail, look).into_iter().chain(body).chain(remarks).collect()
         }
     };
     let comment = field(&issues.comment, texts.issue_comment)
@@ -534,6 +557,90 @@ fn shown_issue(app: &App, look: &Look) -> Option<El> {
     )
 }
 
+/// Its type, and the issues it is linked with. One in the same repository opens here, others on the web.
+fn linked(app: &App, detail: &IssueDetail, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let own = app.issues.known.as_ref().and_then(|it| it.as_ref().ok()).and_then(|it| it.first());
+    let own = own.map(|it| it.url.rsplitn(3, '/').nth(2).unwrap_or_default().to_owned()).unwrap_or_default();
+    let link = |key: String, it: &IssueLink| {
+        let number = it.number;
+        let here = own.ends_with(&format!("/{}", it.repository)) || it.repository.is_empty();
+        let url = format!("https://github.com/{}/issues/{number}", it.repository);
+        let glyph = if it.closed { &icons::CHECK } else { &icons::CIRCLE_DOT };
+        let color = if it.closed { theme.accent } else { theme.added };
+        let named = if here {
+            format!("#{number} {}", it.title)
+        } else {
+            format!("{}#{number} {}", it.repository, it.title)
+        };
+        row()
+            .key(key)
+            .h(size::ROW)
+            .px(6.0)
+            .gap(6.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(theme.raised)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(named.clone())
+            .focusable(true)
+            .child(icon(glyph, 14.0).color(color).a11y_hidden())
+            .child(text(named).font(font::SMALL).color(theme.text).truncate())
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                if here {
+                    app.view_issue(number);
+                } else {
+                    drop(tx.open_url(&url));
+                }
+            })
+    };
+    let group = |key: &str, name: &str, all: &[IssueLink]| {
+        (!all.is_empty()).then(|| {
+            let links = all.iter().map(|it| link(format!("{key}-{}", it.number), it));
+            col()
+                .key(key.to_owned())
+                .w_full()
+                .gap(2.0)
+                .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(theme.muted))
+                .children(links)
+        })
+    };
+    let kind = detail.kind.as_ref().map(|it| {
+        row()
+            .key("kind")
+            .gap(6.0)
+            .center_y()
+            .child(text(texts.issue_kind).font(font::SMALL_MEDIUM).color(theme.muted))
+            .child(text(it.clone()).font(font::SMALL).color(theme.text))
+    });
+    let parent = detail.parent.as_slice();
+    let groups: Vec<El> = [
+        group("parent", texts.issue_parent, parent),
+        group("parts", texts.issue_parts, &detail.parts),
+        group("blocked-by", texts.issue_blocked_by, &detail.blocked_by),
+        group("blocking", texts.issue_blocking, &detail.blocking),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if kind.is_none() && groups.is_empty() {
+        return None;
+    }
+    Some(
+        col()
+            .key("linked")
+            .w_full()
+            .px(12.0)
+            .py(12.0)
+            .gap(10.0)
+            .radius(size::CONTROL_RADIUS)
+            .border(1.0, theme.line)
+            .children(kind)
+            .children(groups),
+    )
+}
+
 fn form(app: &App, (title, body): &(TextEdit, TextEdit), look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let title = field(title, texts.issue_title)
@@ -552,11 +659,27 @@ fn form(app: &App, (title, body): &(TextEdit, TextEdit), look: &Look) -> El {
         .child(spacer())
         .child(button(look, texts.cancel, false, true, App::leave_issue).key("cancel"))
         .child(button(look, texts.create, true, ready, App::create_issue).key("create"));
+    let templates = app.issues.templates.iter().enumerate().map(|(at, it)| {
+        let chip = button(look, &it.name, false, true, move |app: &mut App| app.use_template(at))
+            .key(format!("template-{at}"));
+        if it.about.is_empty() { chip } else { chip.help(it.about.clone()) }
+    });
+    let templates = (!app.issues.templates.is_empty()).then(|| {
+        row()
+            .key("templates")
+            .w_full()
+            .gap(6.0)
+            .center_y()
+            .flex_wrap()
+            .child(text(texts.issue_templates).font(font::SMALL).color(theme.muted))
+            .children(templates)
+    });
     col()
         .key("form")
         .w_full()
         .gap(10.0)
         .child(text(texts.issue_new).key("heading").font(font::QUESTION).color(theme.text))
+        .children(templates)
         .child(framed("title-frame", title, look))
         .child(framed("body-frame", body, look))
         .child(actions)

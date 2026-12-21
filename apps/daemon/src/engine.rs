@@ -503,6 +503,12 @@ impl Engine {
         Ok(Reply::IssueDetail(crate::issues::detail(&root, number).await?))
     }
 
+    pub async fn issue_templates(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&root));
+        Ok(Reply::IssueTemplates { templates: read.await.unwrap_or_default() })
+    }
+
     pub async fn create_issue(&self, project: ProjectId, title: String, body: String) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::Issue { number: crate::issues::create(&root, &title, &body).await? })

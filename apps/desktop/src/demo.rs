@@ -910,6 +910,27 @@ pub const SCENES: &[Scene] = &[
         spent(app);
         app.page = Some(Page::Usage);
     }),
+    ("limits", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        codex_limits(app);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("limits-open", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        codex_limits(app);
+        app.spending.limits_open = true;
+        app.buttons = Some(BUTTONS);
+    }),
+    ("limits-left", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        codex_limits(app);
+        app.settings.limits_left = true;
+        app.spending.limits_open = true;
+        app.buttons = Some(BUTTONS);
+    }),
     ("usage-ask", |app| {
         overview(app);
         spent(app);
@@ -1160,6 +1181,24 @@ fn spent(app: &mut App) {
         ];
     }
     app.hear(News::Spent(Ok(Spent { turns })));
+}
+
+/// What Codex said about its subscription when it was looked at, twenty minutes ago.
+fn codex_limits(app: &mut App) {
+    let codex = app.accounts.iter_mut().find(|it| it.id == "codex").expect("it is there");
+    let window = |window: &str, minutes: Time, used: f64, resets: Time| Limit {
+        window: window.into(),
+        lasts: Some(minutes * MINUTE),
+        used: Some(used),
+        resets: Some(resets),
+        warned: false,
+        reached: false,
+    };
+    codex.limits = vec![
+        window("five_hour", 300, 0.12, NOW + 4 * 60 * MINUTE),
+        window("seven_day", 10_080, 0.46, NOW + 5 * 24 * 60 * MINUTE),
+    ];
+    codex.limits_at = Some(NOW - 20 * MINUTE);
 }
 
 /// What two agents did without Crucible, if their records may be read.
@@ -1698,6 +1737,8 @@ fn overview(app: &mut App) {
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
         },
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
+        limits: Vec::new(),
+        limits_at: None,
     };
     let all = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
     let efforts = ["low", "medium", "high", "xhigh", "max"];

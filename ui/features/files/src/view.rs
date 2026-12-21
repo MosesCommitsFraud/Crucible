@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crucible_kit::{Look, button, file_name, icon_button, split_path};
+use crucible_kit::{Look, button, file_name, icon_button, placeholder, split_path};
 use crucible_theme::{font, icons, size};
 use rune::{
     El, Image, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, spacer, text,
@@ -79,11 +79,11 @@ pub fn browser<S: 'static>(
         .child(match (page, &browser.other) {
             (Some(page), _) => code(path, page, browser.marks(look), browser.leaving, look, access),
             (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
-                .unwrap_or_else(|| note(look, look.texts.file_binary)),
+                .unwrap_or_else(|| placeholder(look, look.texts.file_binary)),
             (None, Some(Other::Large(version))) => picture(state, look, access, path, version)
-                .unwrap_or_else(|| note(look, look.texts.file_large)),
-            (None, Some(Other::Failed(failure))) => note(look, &(access.said)(failure, look.texts)),
-            (None, None) => note(look, look.texts.file_loading),
+                .unwrap_or_else(|| placeholder(look, look.texts.file_large)),
+            (None, Some(Other::Failed(failure))) => placeholder(look, &(access.said)(failure, look.texts)),
+            (None, None) => placeholder(look, look.texts.file_loading),
         });
     body.children(tree).child(pane)
 }
@@ -117,8 +117,8 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         .child(contents::switch(inside, look, access));
     let body = match &browser.files {
         _ if inside => contents::found(browser, look, access),
-        None => note(look, texts.files_loading),
-        Some(_) if browser.tree.is_empty() => note(look, texts.nothing_found),
+        None => placeholder(look, texts.files_loading),
+        Some(_) if browser.tree.is_empty() => placeholder(look, texts.nothing_found),
         Some(files) => {
             let changed: HashSet<String> =
                 browser.texts.iter().filter(|it| it.1.changed()).map(|it| it.0.clone()).collect();
@@ -342,14 +342,4 @@ pub(crate) fn more(look: &Look, words: &str) -> El {
         .px(12.0)
         .py(8.0)
         .child(text(words.to_owned()).font(font::SMALL).color(look.theme.muted).wrap())
-}
-
-pub(crate) fn note(look: &Look, words: &str) -> El {
-    col()
-        .key("note")
-        .w_full()
-        .grow(1.0)
-        .center()
-        .padding(24.0)
-        .child(text(words.to_owned()).font(font::UI).color(look.theme.muted).wrap())
 }

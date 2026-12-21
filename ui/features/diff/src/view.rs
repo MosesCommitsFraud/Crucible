@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use crucible_kit::{Look, Texts, counts, file_name, icon_button, meter, said_counts, split_path};
+use crucible_kit::{
+    Look, Texts, counts, file_name, icon_button, meter, placeholder, said_counts, split_path,
+};
 use crucible_proto::Section;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
@@ -75,15 +77,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
                 .a11y_selected(split)
                 .on_press(move |state: &mut S| (access.write)(state).set_split(!split)),
         );
-    let note = |words: &'static str| {
-        col()
-            .key("note")
-            .w_full()
-            .grow(1.0)
-            .center()
-            .padding(24.0)
-            .child(text(words).font(font::UI).color(theme.muted).wrap())
-    };
+    let note = |words: &str| placeholder(look, words);
     let comments = review.comments().len();
     let comments = (comments > 0 && access.thread).then(|| comments::bar(comments, look, send));
     let pane = col().w_full().h_full().min_w(0.0).child(bar);

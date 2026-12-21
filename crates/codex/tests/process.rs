@@ -120,6 +120,10 @@ async fn the_installation_is_looked_at_once() {
     assert!(account.problem.unwrap().contains("signed in"));
     assert_eq!(account.models.iter().map(|it| it.name.as_str()).collect::<Vec<_>>(), ["Best"]);
     assert_eq!(account.capabilities.efforts, ["huge"]);
+    // The limits come along, so that they are known before any thread ran.
+    let limit = account.limits.first().expect("it asked for the limits");
+    assert_eq!((limit.window.as_str(), limit.used), ("five_hour", Some(0.25)));
+    assert!(account.limits_at.is_some());
     assert!(Codex::detect(None).open(&spec(), channel(1).0).is_err());
 }
 

@@ -132,14 +132,7 @@ impl Translator {
                 step.events.push(ProviderEvent::Servers(self.servers.clone()));
             }
             // Older versions, and accounts with an API key, have none.
-            LIMITS => {
-                // Every bucket where it lists them all, else the one it has always named.
-                let result = &line["result"];
-                match result["rateLimitsByLimitId"].as_object().filter(|it| !it.is_empty()) {
-                    Some(buckets) => buckets.values().for_each(|it| limits(it, &mut self.limits)),
-                    None => limits(&result["rateLimits"], &mut self.limits),
-                }
-            }
+            LIMITS => read_limits(&line["result"], &mut self.limits),
             THREAD => match (error, line["result"]["thread"]["id"].as_str()) {
                 (None, Some(native)) => {
                     self.native = Some(native.into());
@@ -513,6 +506,15 @@ fn failure(error: &Value) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Takes in the answer to [`protocol::read_limits`]: every bucket where it lists them all, else the one it has always
+/// named.
+pub(crate) fn read_limits(result: &Value, into: &mut Vec<Limit>) {
+    match result["rateLimitsByLimitId"].as_object().filter(|it| !it.is_empty()) {
+        Some(buckets) => buckets.values().for_each(|it| limits(it, into)),
+        None => limits(&result["rateLimits"], into),
+    }
+}
 
 /// Takes in what Codex says about the windows of the subscription: a first and a second one, each with how much is
 /// used, how long it lasts and when it starts over. A report leaves out what did not change, so a window keeps it.

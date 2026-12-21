@@ -9,7 +9,7 @@ use crucible_proto::{
     Account, Elsewhere, Failure, Limit, ProjectId, Records, Spent, SpentTurn, ThreadId, Time, Use,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{SegmentedControl, Switch};
 
 use crate::app::App;
@@ -19,6 +19,8 @@ use crate::reason;
 use crate::settings::{group, led, line};
 
 const HOUR: Time = 3_600_000;
+/// From this part on a window is close to used up, also where the agent does not warn.
+pub const WARN: f64 = 0.8;
 const DAY: Time = 24 * HOUR;
 /// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question.
 const KNOWN: Time = 90 * DAY;
@@ -112,6 +114,8 @@ pub struct Spending {
     /// When the window last asked on its own, so that it does not ask all the time.
     pub recalled: Option<Time>,
     failed: Option<Failure>,
+    /// The limits are shown over the sidebar.
+    pub limits_open: bool,
 }
 
 impl App {
@@ -429,11 +433,11 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
     if let Some(failure) = &spending.failed {
         return vec![controls, group(look, "failed", None, vec![note("why", reason::said(failure, texts))])];
     }
-    let Some((now, all)) = &spending.known else {
+    let Some((now, _)) = &spending.known else {
         return vec![controls, group(look, "waiting", None, vec![note("why", texts.usage_asking.into())])];
     };
     // The limits are about now, whatever time the page looks at.
-    let limits = group(look, "limits", Some(texts.limits), limits(app, all, *now, look));
+    let limits = group(look, "limits", Some(texts.limits), limits(app, *now, look));
     // A question comes first. Once it is answered, the choice stands at the end.
     let undecided = |it: &Elsewhere| it.records.iter().any(|it| it.allowed.is_none());
     let (question, choice) = match elsewhere(app, look) {
@@ -511,28 +515,19 @@ fn record(records: &Records, account: &Account, reading: bool, look: &Look) -> E
 }
 
 /// What each subscription reported last about its limits. Where none did, the page says so and guesses nothing.
-fn limits(app: &App, turns: &[SpentTurn], now: Time, look: &Look) -> Vec<El> {
+fn limits(app: &App, now: Time, look: &Look) -> Vec<El> {
     let texts = look.texts;
-    let mut last: Vec<(&str, &SpentTurn)> = Vec::new();
-    for turn in turns.iter().filter(|it| !it.limits.is_empty()) {
-        let Some(account) = app.state.threads.get(&turn.thread).map(|it| it.account.as_str()) else {
-            continue;
-        };
-        match last.iter_mut().find(|it| it.0 == account) {
-            Some(it) if it.1.at <= turn.at => it.1 = turn,
-            Some(_) => {}
-            None => last.push((account, turn)),
-        }
-    }
-    if last.is_empty() {
+    let reported = app.reported();
+    if reported.is_empty() {
         return vec![line(look, texts.limits_unknown, Some(texts.limits_detail))];
     }
+    let left = app.settings.limits_left;
     let mut rows = Vec::new();
-    for (account, turn) in last {
-        let name = app.accounts.iter().find(|it| it.id == account).map_or(account, |it| it.name.as_str());
-        rows.push(line(look, name, None).key(format!("account-{account}")));
+    for it in reported {
+        rows.push(line(look, it.name, None).key(format!("account-{}", it.account)));
+        let windows = it.limits.iter().map(|limit| window(limit, now, left, look));
         rows.extend(
-            turn.limits.iter().map(|it| window(it, now, look).key(format!("{account}-{}", it.window))),
+            windows.zip(it.limits).map(|(row, limit)| row.key(format!("{}-{}", it.account, limit.window))),
         );
     }
     rows
@@ -550,7 +545,7 @@ fn length(limit: &Limit) -> Option<Time> {
 }
 
 /// A window as the page names it: by how long it lasts, then what it is for alone, such as "Week, Opus".
-fn named(limit: &Limit, texts: &Texts) -> String {
+pub fn named(limit: &Limit, texts: &Texts) -> String {
     let window = limit.window.as_str();
     let (base, rest) = if let Some(rest) = window.strip_prefix("five_hour") {
         (texts.limit_five_hours.to_owned(), rest)
@@ -573,7 +568,7 @@ fn named(limit: &Limit, texts: &Texts) -> String {
 }
 
 /// Whether what was used so far, kept up, uses the window up before it starts over.
-fn too_fast(limit: &Limit, now: Time) -> bool {
+pub fn too_fast(limit: &Limit, now: Time) -> bool {
     let (Some(used), Some(resets), Some(length)) = (limit.used, limit.resets, length(limit)) else {
         return false;
     };
@@ -582,7 +577,7 @@ fn too_fast(limit: &Limit, now: Time) -> bool {
     gone > length / 10 && used * length as f64 / gone as f64 > 1.0
 }
 
-fn from_now(time: Time, texts: &Texts) -> String {
+pub fn from_now(time: Time, texts: &Texts) -> String {
     let minutes = time.div_ceil(60_000).max(1) as usize;
     if minutes < 60 {
         (texts.in_minutes)(minutes)
@@ -593,8 +588,35 @@ fn from_now(time: Time, texts: &Texts) -> String {
     }
 }
 
-/// One window of a subscription: how much of it is used, and when it starts over.
-fn window(limit: &Limit, now: Time, look: &Look) -> El {
+/// The colour of a window: used up, close to it or on the way there, or neither.
+pub fn color(limit: &Limit, now: Time, look: &Look) -> Color {
+    let theme = &look.theme;
+    let over = limit.resets.is_some_and(|it| it <= now);
+    if over {
+        theme.muted
+    } else if limit.reached {
+        theme.error
+    } else if limit.warned || limit.used.is_some_and(|it| it >= WARN) || too_fast(limit, now) {
+        theme.attention
+    } else {
+        theme.accent
+    }
+}
+
+/// What a window says of itself: what is used of it, or with `left` what is left.
+pub fn percent(used: f64, left: bool) -> String {
+    let used = (used * 100.0).round().clamp(0.0, 100.0);
+    format!("{} %", if left { 100.0 - used } else { used })
+}
+
+/// How full the meter of a window is.
+pub fn fill(used: f64, left: bool) -> f32 {
+    let used = (used as f32).clamp(0.0, 1.0);
+    if left { 1.0 - used } else { used }
+}
+
+/// One window of a subscription: how much of it is used, and when it starts over. With `left`, what is left.
+fn window(limit: &Limit, now: Time, left: bool, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let name = named(limit, texts);
     // What was reported before it started over says nothing about now.
@@ -612,22 +634,16 @@ fn window(limit: &Limit, now: Time, look: &Look) -> El {
             first.into_iter().chain(again).chain(fast.then(|| texts.limit_pace.to_owned())).collect();
         (!said.is_empty()).then(|| said.join(". "))
     };
-    let color = if limit.reached {
-        theme.error
-    } else if limit.warned || fast {
-        theme.attention
-    } else {
-        theme.accent
-    };
+    let color = color(limit, now, look);
     let used = limit.used.filter(|_| !over);
     let value = used.map(|used| {
-        let percent = format!("{} %", (used * 100.0).round());
+        let percent = percent(used, left);
         col()
             .key("value")
             .gap(4.0)
             .items_end()
             .child(text(percent).key("percent").font(font::UI_MEDIUM).color(theme.text))
-            .child(el().key("share").w(96.0).child(meter(look, (used as f32).clamp(0.0, 1.0), color)))
+            .child(el().key("share").w(96.0).child(meter(look, fill(used, left), color)))
     });
     line(look, &name, detail.as_deref()).children(value)
 }

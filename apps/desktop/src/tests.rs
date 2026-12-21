@@ -5009,6 +5009,65 @@ fn a_comment_says_when_its_lines_have_changed_since() {
 }
 
 #[test]
+fn the_sidebar_shows_the_tightest_window_of_every_subscription() {
+    let mut window = Window::new(|app| *app = scene("limits"));
+    window.settle();
+    let texts = texts();
+    // Claude's five hours and Codex's week, the one closest to its limit first.
+    let line = window.rect("limits line", |it| it.path.ends_with("/limits-line"));
+    let marks: Vec<_> = ["mark-claude", "mark-codex"]
+        .map(|key| window.rect(key, |it| it.path.ends_with(&format!("/{key}")))[0])
+        .into();
+    assert!(marks[0] < marks[1] && line[0] <= marks[0], "{marks:?}");
+    assert!(window.shows("84 %") && window.shows("46 %"));
+    // Every window, and how old what is shown is.
+    window.click("/limits-line");
+    window.settle();
+    assert!(window.shows(&format!("{}, Opus", texts.limit_week)));
+    assert!(window.shows(&texts.limits_as_of.replace("{}", &(texts.minutes_ago)(20))));
+    // What is left instead of what is used, also in the line.
+    window.click_text(texts.limits_left);
+    window.settle();
+    assert!(window.rt.state.settings.limits_left);
+    assert!(window.shows("16 %") && window.shows("54 %") && !window.shows("84 %"));
+    // The whole page is one press away.
+    window.click_text(texts.open_usage);
+    window.settle();
+    assert!(window.rt.state.page == Some(Page::Usage) && !window.rt.state.spending.limits_open);
+}
+
+#[test]
+fn what_an_account_said_last_about_its_limits_counts() {
+    let mut app = scene("limits");
+    let codex =
+        |app: &App| app.reported().into_iter().find(|it| it.account == "codex").map(|it| it.limits[0].used);
+    assert_eq!(codex(&app), Some(Some(0.12)));
+    // A turn after it was looked at said something newer.
+    let thread = app.state.threads.values().find(|it| it.account == "codex").map(|it| it.id);
+    let thread = thread.unwrap_or_else(|| {
+        let first = app.state.threads.values_mut().next().unwrap();
+        first.account = "codex".into();
+        first.id
+    });
+    let at = app.accounts.iter().find(|it| it.id == "codex").unwrap().limits_at.unwrap() + 1;
+    let limit = Limit {
+        window: "five_hour".into(),
+        lasts: None,
+        used: Some(0.5),
+        resets: None,
+        warned: false,
+        reached: false,
+    };
+    let turns = &mut app.spending.known.as_mut().unwrap().1;
+    turns.push(SpentTurn { thread, at, limits: vec![limit], ..turns[0].clone() });
+    assert_eq!(codex(&app), Some(Some(0.5)));
+    // Without anything said, nothing is shown, and the line keeps what a day cost.
+    app.spending.known = None;
+    app.accounts.iter_mut().for_each(|it| it.limits.clear());
+    assert!(app.reported().is_empty());
+}
+
+#[test]
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).

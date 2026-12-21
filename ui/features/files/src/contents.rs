@@ -1,13 +1,13 @@
 //! Looks for words in all files. The daemon reads them, so the hits arrive a little later.
 
-use crucible_kit::{Look, file_name, icon_button};
+use crucible_kit::{Look, file_name, icon_button, placeholder};
 use crucible_proto::{Found, FoundLine};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, row, text};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
 
 use crate::Browser;
-use crate::view::{Access, BOTH_FROM, NAMES, more, note};
+use crate::view::{Access, BOTH_FROM, NAMES, more};
 
 #[derive(Default)]
 pub(crate) struct Contents {
@@ -88,7 +88,7 @@ pub(crate) fn switch<S: 'static>(on: bool, look: &Look, access: Access<S>) -> El
 pub(crate) fn found<S: 'static>(browser: &Browser, look: &Look, access: Access<S>) -> El {
     let Some((words, found)) = &browser.contents.found else { return col().key("hits").w_full().grow(1.0) };
     if found.lines.is_empty() {
-        return note(look, look.texts.nothing_found);
+        return placeholder(look, look.texts.nothing_found);
     }
     let words = FoldSearcher::new(Fold::default(), words);
     let files = found.lines.chunk_by(|a, b| a.path == b.path).map(|lines| {

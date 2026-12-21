@@ -1,4 +1,4 @@
-//! Finding Codex and asking it for its version, login and models. Nothing here opens a project.
+//! Finding Codex and asking it for its version, login, models and limits. Nothing here opens a project.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use crucible_agent::Environment;
 use crucible_agent::process::{self, ask};
-use crucible_proto::Model;
+use crucible_proto::{Limit, Model};
 use serde_json::{Value, json};
 
-use crate::protocol::{self, ACCOUNT, MODELS};
+use crate::protocol::{self, ACCOUNT, LIMITS, MODELS};
+use crate::translate::read_limits;
 
 /// The list of models may come from the network.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -36,6 +37,8 @@ pub struct Found {
     pub who: Option<u64>,
     pub models: Vec<Model>,
     pub efforts: Vec<String>,
+    /// How much of the subscription is used. Empty for older versions and accounts with an API key.
+    pub limits: Vec<Limit>,
 }
 
 pub fn inspect(program: &Path, environment: &Environment) -> Found {
@@ -48,16 +51,20 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     // The answer also names the account, which is nobody's business here: only whether it is the same as another.
     let login = answers.get(&ACCOUNT).unwrap_or(&none);
     let signed_out = login["requiresOpenaiAuth"] == true && login["account"].is_null();
+    let mut limits = Vec::new();
+    read_limits(answers.get(&LIMITS).unwrap_or(&none), &mut limits);
     Found {
         version: version.split_whitespace().last().map(str::to_owned),
         problem: signed_out.then(|| "Codex is not signed in".into()),
         who: process::who(login["account"]["email"].as_str(), login["account"]["planType"].as_str()),
         models: protocol::models(models),
         efforts: protocol::efforts(models),
+        limits,
     }
 }
 
-/// Asks a short-lived server for the login and the models.
+/// Asks a short-lived server for the login, the models and the limits. It answers every request, if only with an
+/// error.
 fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMap<u64, Value>> {
     let mut command = Command::new(program);
     command.arg("app-server").current_dir(std::env::temp_dir()).envs(environment.clone());
@@ -74,9 +81,10 @@ fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMa
     if let Some(mut stdin) = stdin {
         let mut asked = protocol::greeting();
         asked.push(protocol::request(ACCOUNT, "account/read", &json!({})));
+        asked.push(protocol::read_limits());
         // If it does not listen, it does not answer either.
         let _ = stdin.write_all(asked.concat().as_bytes()).and_then(|()| stdin.flush());
-        while !(answers.contains_key(&MODELS) && answers.contains_key(&ACCOUNT)) {
+        while ![MODELS, ACCOUNT, LIMITS].iter().all(|it| answers.contains_key(it)) {
             let Ok(line) = lines.recv_timeout(PATIENCE) else { break };
             let Ok(mut line) = serde_json::from_str::<Value>(&line) else { continue };
             if let (Some(id), true) = (line["id"].as_u64(), line["method"].is_null()) {

@@ -24,7 +24,7 @@ use crate::overview::{self, Below, Grouping, Shelf, Status};
 use crate::picker::effort_name;
 use crate::reason::own;
 use crate::said;
-use crate::settings::{self, Page};
+use crate::settings::Page;
 use crate::sorting::{self, Row, sortable};
 
 mod menu;
@@ -37,17 +37,21 @@ const SHELF: usize = 10;
 
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let column = app.spread().then(|| {
-        let (key, body) = match app.page {
-            Some(page) => ("settings", settings::navigation(app, page, look)),
-            None => ("full", full(app, look, layer)),
-        };
         col()
             .key("column")
             .w(size::SIDEBAR)
             .h_full()
             .clip_rounded(0.0)
             .child(top(app, look, lights, layer))
-            .child(body.key(key).w_full().grow(1.0).min_h(0.0).px(size::INSET).pb(size::INSET))
+            .child(
+                full(app, look, layer)
+                    .key("full")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .px(size::INSET)
+                    .pb(size::INSET),
+            )
     });
     layer.extend(menu::project_menu(app, look));
     card(app, look, layer);
@@ -66,9 +70,6 @@ fn top(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let start = (lights - size::RAIL).max(0.0) + size::INSET;
     let bar = row().key("top").w_full().h(size::HEADER).pl(start).pr(size::INSET).gap(2.0).center_y();
     let bar = bar.window_drag();
-    if app.page.is_some() {
-        return bar;
-    }
     let place = app.place().and_then(|it| app.state.projects.get(&it));
     let name = place.map_or(look.texts.all_projects, |it| it.name.as_str());
     let name = text(name.to_owned()).key("name").font(font::TITLE_SMALL).color(theme.frame_text).truncate();
@@ -463,7 +464,7 @@ fn fold(name: &str, count: usize, open: bool, look: &Look) -> El {
 fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     // None of them is chosen while the settings are open.
-    let place = app.page.is_none().then(|| app.place());
+    let place = Some(app.place());
     // The mark stands for itself, without a tile around it.
     let all = place == Some(None);
     let sign = icon(&icons::CRUCIBLE, 26.0).color(theme.frame_text).a11y_hidden();
@@ -517,7 +518,7 @@ fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
             .child(crucible_kit::working(look, theme.frame_accent))
             .child(text(working.to_string()).font(font::SMALL).color(theme.frame_muted))
     });
-    let reading = app.inbox.shown && app.page.is_none();
+    let reading = app.inbox.shown;
     let unread = app.unread_notices();
     let inbox = quiet(&icons::INBOX, texts.inbox, "inbox").on_press(App::toggle_inbox);
     let inbox = if reading { inbox.fill(theme.frame_selected) } else { inbox };

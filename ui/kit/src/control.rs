@@ -1,6 +1,6 @@
 //! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see THIRD_PARTY_NOTICES.md.
 
-use crucible_theme::{Tokens, font, size};
+use crucible_theme::{Tokens, font, icons, size};
 use rune::{Color, Cursor, El, Icon, IntoPressHandler, Shadow, TextStyle, icon, row, text};
 
 use crate::{KeepsFocus, Look};
@@ -486,4 +486,34 @@ pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
         .fill(fill)
         .border(1.0, edge)
         .child(text(words.to_owned()).key("words").font(style).color(ink))
+}
+
+/// The closed face of a list of choices: what is chosen, and an arrow.
+pub fn field(look: &Look, words: &str, wide: f32, open: bool) -> El {
+    let (theme, t) = (&look.theme, &look.theme.t);
+    let fill = if theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background };
+    let arrow = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
+    let face = row()
+        .w(wide)
+        .h(28.0)
+        .px(9.0)
+        .gap(6.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .fill(fill)
+        .border(1.0, t.input)
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+        .cursor(Cursor::Pointer)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(
+            text(words.to_owned())
+                .key("value")
+                .font(font::UI)
+                .color(t.foreground)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(arrow).a11y_hidden());
+    if open { face } else { face.hover(t.accent) }
 }

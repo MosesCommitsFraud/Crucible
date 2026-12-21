@@ -188,7 +188,7 @@ const OWN: &[Scene] = &[
     }),
     ("settings-notices", |app| {
         overview(app);
-        app.page = Some(Page::Notices);
+        app.page = Some(Page::General);
     }),
     ("attached", |app| {
         conversation(app, TurnState::Running);

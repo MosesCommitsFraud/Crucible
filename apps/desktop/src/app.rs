@@ -270,6 +270,14 @@ pub struct App {
     pub contrast: Option<rune::SystemContrast>,
     /// What is looked for in the settings.
     pub page_search: TextEdit,
+    /// Which of the settings that were found is chosen.
+    pub page_hit: usize,
+    /// Whether the search covers the page in a narrow window.
+    pub page_searching: bool,
+    /// Whether to ask before the settings go back to what they were at first.
+    pub restoring_settings: bool,
+    /// Which lists of choices in the settings are open.
+    pub picks: std::collections::HashMap<&'static str, rune_kit::headless::SelectState>,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
@@ -431,6 +439,10 @@ impl App {
             lights: None,
             contrast: None,
             page_search: TextEdit::new(""),
+            page_hit: 0,
+            page_searching: false,
+            restoring_settings: false,
+            picks: Default::default(),
             hidden: BTreeSet::new(),
             usual: BTreeMap::new(),
             limits_asked: None,

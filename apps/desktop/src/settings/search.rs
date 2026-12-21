@@ -1,0 +1,144 @@
+//! Finds anything that can be set by its name.
+
+use crucible_kit::Texts;
+use rune::{Key, KeyEvent, TextEdit, Tx};
+
+use super::Page;
+use crate::app::App;
+use crate::{overview, shortcuts};
+
+/// The field that looks through all pages.
+pub(super) const SEARCH: &str = "settings-search";
+
+/// Something that can be set, with the page it is on and the key of its line there, if it has one.
+pub(super) struct Place {
+    pub page: Page,
+    pub name: String,
+    pub line: Option<String>,
+}
+
+/// Everything the search knows.
+fn places(app: &App, texts: &Texts) -> Vec<Place> {
+    let fixed = [
+        (Page::General, "wanted/rows/done", texts.notice_done),
+        (Page::General, "wanted/rows/asks", texts.notices_ask),
+        (Page::General, "wanted/rows/failed", texts.notices_failed),
+        (Page::General, "wanted/rows/forge", texts.notices_forge),
+        (Page::General, "list/rows/grouping", texts.group_threads),
+        (Page::General, "list/rows/below", texts.second_line),
+        (Page::General, "speech/rows/language", texts.any_language),
+        (Page::General, "speech/rows/language", texts.german),
+        (Page::General, "speech/rows/language", texts.english),
+        (Page::Appearance, "looks/rows/brightness", texts.brightness),
+        (Page::Appearance, "looks/rows/theme", texts.theme),
+        (Page::Appearance, "display/rows/size", texts.size),
+        (Page::Appearance, "display/rows/chat-width", texts.chat_width),
+        (Page::Appearance, "display/rows/motion", texts.motion),
+        (Page::Appearance, "text/rows/font", texts.font_interface),
+        (Page::Appearance, "text/rows/code-font", texts.font_code),
+        (Page::Appearance, "text/rows/ligatures", texts.ligatures),
+        (Page::Threads, "behaviour/rows/switch-on-limit", texts.switch_on_limit),
+        (Page::Threads, "behaviour/rows/suggests", texts.next_step),
+        (Page::Storage, "warnings/rows/least-free", texts.warn_free),
+        (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
+        (Page::Storage, "tidying", texts.tidying),
+        (Page::Storage, "own", texts.own_data),
+        (Page::SourceControl, "programs/rows/git", "Git"),
+        (Page::SourceControl, "programs/rows/gh", "GitHub CLI"),
+        (Page::SourceControl, "hosting", texts.issues_and_pulls),
+        (Page::Environments, "here", texts.this_machine),
+        (Page::Environments, "others", texts.other_machines),
+        (Page::Mcp, "add", texts.mcp_set_new),
+        (Page::Teams, "add", texts.team_template_new),
+        (Page::About, "head/which/version", texts.version),
+        (Page::About, "about/rows/license", texts.license),
+        (Page::About, "notices", texts.work_of_others),
+    ];
+    let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
+    let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
+    let fixed = fixed.map(|(page, line, name)| at(page, name, Some(line.to_owned())));
+    let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));
+    let projects = overview::projects(app).into_iter();
+    let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
+    let keys =
+        shortcuts::names(texts).map(|(key, name)| at(Page::Shortcuts, name, Some(format!("rows/{key}"))));
+    pages.into_iter().chain(fixed).chain(accounts).chain(projects).chain(keys).collect()
+}
+
+/// Where the search leads to.
+#[cfg(test)]
+pub fn leads(app: &App, texts: &Texts) -> Vec<(Page, String)> {
+    places(app, texts).into_iter().filter_map(|it| Some((it.page, it.line?))).collect()
+}
+
+/// What fits the words, or nothing while there are none.
+pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
+    let search = app.page_search.text.to_lowercase();
+    let words: Vec<_> = search.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut places = places(app, texts);
+    places.retain(|it| {
+        let name = it.name.to_lowercase();
+        words.iter().all(|word| name.contains(word))
+    });
+    places
+}
+
+impl App {
+    pub(super) fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
+        self.stop_searching_settings();
+        self.show_page(page);
+        if let Some(line) = line {
+            tx.scroll_into_view(line);
+        }
+    }
+
+    pub(super) fn search_settings(&mut self, tx: &mut Tx) {
+        self.page_searching = true;
+        tx.focus(SEARCH, false);
+    }
+
+    /// While the field of the search has the keyboard.
+    pub(super) fn settings_search_key(&mut self, key: &KeyEvent, texts: &Texts, tx: &mut Tx) -> bool {
+        if key.key == Key::Escape {
+            // Without words it closes the window, as anywhere else in it.
+            let had_words = !self.page_search.text.is_empty();
+            (self.page_search, self.page_hit) = (TextEdit::new(""), 0);
+            return had_words;
+        }
+        let found = found(self, texts);
+        let (count, at) = (found.len(), self.page_hit.min(found.len().saturating_sub(1)));
+        if count == 0 {
+            return false;
+        }
+        match key.key {
+            Key::Down => self.page_hit = (at + 1) % count,
+            Key::Up => self.page_hit = (at + count - 1) % count,
+            Key::Enter => {
+                if let Some(it) = found.into_iter().nth(at) {
+                    self.go_to_setting(it.page, it.line, tx);
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        tx.scroll_into_view(format!("hit-{}", self.page_hit));
+        true
+    }
+
+    /// Anywhere in the settings but where text is written.
+    pub(super) fn settings_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.waiting_shortcut.is_some() || self.page == Some(Page::Usage) {
+            return false;
+        }
+        let typed = |it: &str| matches!(&key.key, Key::Text(text) if text.eq_ignore_ascii_case(it));
+        let slash = typed("/") && !key.mods.cmd && !key.mods.alt;
+        let find = typed("f") && key.mods.cmd && !key.mods.shift && !key.mods.alt;
+        if slash || find {
+            self.search_settings(tx);
+        }
+        slash || find
+    }
+}

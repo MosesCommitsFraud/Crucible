@@ -141,14 +141,42 @@ impl Window {
     }
 
     fn click(&mut self, path: &str) {
-        let [x, y, width, height] = self.rect(path, |it| it.path.ends_with(path));
-        self.press_at(x + width / 2.0, y + height / 2.0);
+        self.press_on(path, |it| it.path.ends_with(path));
+    }
+
+    /// Presses the middle of something. A page of the settings may be longer than their window, so it is scrolled
+    /// there first.
+    fn press_on(&mut self, what: &str, found: impl Fn(&ElementInfo) -> bool) {
+        let place = |window: &Self| {
+            let elements = window.rt.elements();
+            let it = elements.into_iter().find(|it| !it.exiting && found(it));
+            let it = it.unwrap_or_else(|| panic!("no {what}"));
+            let [x, y, width, height] = it.rect;
+            (it.path, x + width / 2.0, y + height / 2.0)
+        };
+        let (path, mut x, mut y) = place(self);
+        let page = self.rt.elements().into_iter().find(|it| {
+            !it.exiting && it.path.ends_with("/page") && path.starts_with(&format!("{}/place/", it.path))
+        });
+        if page.is_some_and(|it| !(it.rect[1]..it.rect[1] + it.rect[3]).contains(&y)) {
+            self.rt.update(move |_, tx| tx.scroll_into_view(path));
+            self.settle();
+            (_, x, y) = place(self);
+        }
+        self.press_at(x, y);
+    }
+
+    /// Opens a list of choices of the settings and takes the one at the given place.
+    fn choose(&mut self, setting: &str, at: usize) {
+        self.click(&format!("/{setting}-choice-trigger"));
+        self.settle();
+        self.click(&format!("/{setting}-choice-option-{at}"));
+        self.settle();
     }
 
     fn click_text(&mut self, text: &str) {
         let found = |it: &ElementInfo| it.text.as_deref().is_some_and(|it| it.contains(text));
-        let [x, y, width, height] = self.rect(text, found);
-        self.press_at(x + width / 2.0, y + height / 2.0);
+        self.press_on(text, found);
     }
 
     /// Takes the middle of one to the given part of the other one's height.
@@ -584,9 +612,7 @@ fn a_skill_is_switched_off_for_a_claude_account() {
     };
     assert_eq!(review(&window), Some(false));
     let label = format!("{}: review", texts.skill_use);
-    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
-    let [x, y, width, height] = found.expect("the switch of the skill").rect;
-    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.press_on("the switch of the skill", |it| it.label.as_deref() == Some(label.as_str()));
     window.settle();
     assert_eq!(review(&window), Some(true));
     assert!(window.shows(texts.skill_switched_off) && !window.shows(texts.skills_only_claude));
@@ -625,9 +651,7 @@ fn a_plugin_of_claude_code_is_switched_off_and_on() {
     assert_eq!(helper(&window), Some(false));
     assert!(window.shows("frontend-design@claude-plugins"));
     let label = format!("{}: commit-helper", texts.plugin_use);
-    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
-    let [x, y, width, height] = found.expect("the switch of the plugin").rect;
-    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.press_on("the switch of the plugin", |it| it.label.as_deref() == Some(label.as_str()));
     window.settle();
     assert_eq!(helper(&window), Some(true));
 }
@@ -675,9 +699,9 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     window.settle();
     assert!(window.rt.state.machine.llama_keep_ollama);
 
-    let [x, y, w, h] = window
-        .rect("none", |it| it.path.contains("/llama-gpu/") && it.text.as_deref() == Some(texts.no_layers));
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.press_on("none", |it| {
+        it.path.contains("/llama-gpu/") && it.text.as_deref() == Some(texts.no_layers)
+    });
     window.settle();
     assert_eq!(window.rt.state.machine.llama_layers, 4);
     assert!(!freeing(&window));
@@ -687,8 +711,6 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
 fn a_model_is_downloaded_by_its_name() {
     let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
     window.settle();
-    let pull =
-        |window: &Window| window.rect("the button", |it| it.path.ends_with("/rows/pull/controls/pull"));
     // While one is downloaded, it shows how far it is, and no other starts.
     assert!(window.shows("phi4:14b · pulling 6a0746a1ec1a · 43 %"));
     window.rt.update(|app, _| {
@@ -699,8 +721,7 @@ fn a_model_is_downloaded_by_its_name() {
     window.settle();
     window.rt.update(|app, _| app.machine.pull = rune::TextEdit::new("phi4:14b"));
     window.settle();
-    let [x, y, w, h] = pull(&window);
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.click("/rows/pull/controls/pull");
     window.settle();
     assert_eq!(window.rt.state.machine.pull.text, "");
 }
@@ -759,14 +780,11 @@ fn an_account_limits_how_many_of_its_subagents_work_at_once() {
     let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
     assert_eq!(limit(&window), Some(2));
     assert!(window.shows(texts.account_tasks));
-    let [x, y, w, h] = window
-        .rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some(texts.as_many));
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window
+        .press_on("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some(texts.as_many));
     window.settle();
     assert_eq!(limit(&window), None);
-    let [x, y, w, h] =
-        window.rect("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some("4"));
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.press_on("a choice", |it| it.path.contains("/tasks/") && it.text.as_deref() == Some("4"));
     window.settle();
     assert_eq!(limit(&window), Some(4));
 }
@@ -843,15 +861,11 @@ fn a_model_is_put_into_a_class() {
     };
     assert_eq!(class_of(&window, &first), Some(crucible_proto::ModelClass::Strong));
     let row = format!("/model-{}-{}/", account.id, second);
-    let [x, y, w, h] =
-        window.rect("a class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_cheap));
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.press_on("a class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_cheap));
     window.settle();
     assert_eq!(class_of(&window, &second), Some(crucible_proto::ModelClass::Cheap));
     let row = format!("/model-{}-{}/", account.id, first);
-    let [x, y, w, h] =
-        window.rect("no class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_none));
-    window.press_at(x + w / 2.0, y + h / 2.0);
+    window.press_on("no class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_none));
     window.settle();
     assert_eq!(class_of(&window, &first), None);
 }
@@ -867,9 +881,7 @@ fn an_mcp_server_is_switched_off_for_an_account() {
     };
     assert_eq!(docs(&window), Some(false));
     let label = format!("{}: docs", texts.server_use);
-    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
-    let [x, y, width, height] = found.expect("the switch of docs").rect;
-    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.press_on("the switch of docs", |it| it.label.as_deref() == Some(label.as_str()));
     assert_eq!(docs(&window), Some(true));
 }
 
@@ -1526,7 +1538,7 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     let mut stops = Vec::new();
     for _ in 0..40 {
         let at = press(&mut window, Key::Tab);
-        if at.contains("/column/settings/pages/") {
+        if at.contains("/scrolled/pages/") {
             stops.push(at);
         } else if !stops.is_empty() {
             break;
@@ -1534,7 +1546,7 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     }
     // The path begins differently where the window draws its own frame.
     assert_eq!(stops.len(), 1, "{stops:?}");
-    assert!(stops[0].ends_with(&format!("/column/settings/pages/{shown:?}")), "{stops:?}");
+    assert!(stops[0].ends_with(&format!("/pages/group-General/{shown:?}")), "{stops:?}");
 
     // Back in it, the arrows go from page to page, and only Enter shows the one they are on.
     window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
@@ -1914,14 +1926,14 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
     for _ in 0..40 {
         window.press(Key::Tab);
-        if focused(&window).is_some_and(|it| it.path.contains("/column/settings/pages/")) {
+        if focused(&window).is_some_and(|it| it.path.contains("/scrolled/pages/")) {
             break;
         }
     }
     // A list rings none of its rows by itself. Both the page that is shown and the one below it have one.
     for _ in 0..2 {
         let on = focused(&window).expect("a page has the keyboard");
-        assert!(on.path.contains("/column/settings/pages/"), "{}", on.path);
+        assert!(on.path.contains("/scrolled/pages/"), "{}", on.path);
         assert_eq!(rings(&window), [on.path]);
         window.press(Key::Down);
         window.settle();
@@ -3394,16 +3406,17 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
 
 #[test]
 fn the_interface_speaks_the_language_that_is_chosen() {
-    let mut window = Window::sized((1440.0, 1500.0), |app| *app = scene("windows-settings"));
+    let mut window = Window::sized((1440.0, 1500.0), |app| *app = scene("settings-notices"));
     window.settle();
     let (german, english) = (&crucible_kit::GERMAN, &crucible_kit::ENGLISH);
-    for (choice, texts, other) in [(1.0, german, english), (2.0, english, german), (1.0, german, english)] {
-        let [x, y, width, height] = window.rect("language", |it| it.path.ends_with("/language/choice"));
-        window.press_at(x + width / 3.0 * (choice + 0.5), y + height / 2.0);
+    for (choice, texts, other) in [(1, german, english), (2, english, german), (1, german, english)] {
+        window.click("/language-choice-trigger");
         window.settle();
-        assert!(window.shows(texts.brightness) && !window.shows(other.brightness));
         // Each language is offered in its own words, whichever is spoken.
         assert!(window.shows("Deutsch") && window.shows("English"));
+        window.click(&format!("/language-choice-option-{choice}"));
+        window.settle();
+        assert!(window.shows(texts.group_threads) && !window.shows(other.group_threads));
     }
     // It is a setting like the others: kept, and found by the search.
     let kept = serde_json::to_string(&window.rt.state.settings).unwrap();
@@ -3423,14 +3436,14 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(dock(&window), 736.0);
     window.command(',');
     assert!(window.shows("System"));
-    for (setting, choice) in
-        [("brightness", 1), ("chat-width", 1), ("motion", 1), ("ligatures", 1), ("grouping", 1)]
-    {
-        let [x, y, width, height] =
-            window.rect(setting, |it| it.path.ends_with(&format!("/{setting}/choice")));
-        let segments = if setting == "brightness" { 3.0 } else { 2.0 };
-        window.press_at(x + width / segments * (choice as f32 + 0.5), y + height / 2.0);
-    }
+    window.choose("grouping", 1);
+    window.click("/group-General/Appearance");
+    window.settle();
+    // The middle of three.
+    window.click("/brightness/choice");
+    window.choose("chat-width", 1);
+    window.choose("motion", 1);
+    window.click("/ligatures/choice");
     window.click("/tiles/row-0/Ocean");
     let settings = window.rt.state.settings;
     assert_eq!(
@@ -3666,7 +3679,7 @@ fn threads_have_a_second_line_and_open_with_their_number() {
 
     window.command(',');
     window.settle();
-    window.click("/below/choice");
+    window.choose("below", 1);
     assert_eq!(window.rt.state.settings.below, Below::Branch);
     window.press(Key::Escape);
     window.settle();
@@ -3747,7 +3760,7 @@ fn shortcuts_are_changed_and_do_one_thing_each() {
     // The usual keys come back from the one that has them now.
     next.command(',');
     next.settle();
-    next.click("/pages/Shortcuts");
+    next.click("/group-General/Shortcuts");
     next.settle();
     next.click("/Sidebar/keys/reset");
     assert!(of(&next, Shortcut::Sidebar).is_some());
@@ -5715,23 +5728,35 @@ fn an_account_shows_its_details_beside_the_list() {
 fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("settings-changed"));
     window.settle();
-    // Every page stands below the word for its kind, the first kind needs none.
-    let top =
-        |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(&format!("/pages/{key}")))[1];
-    let order = ["Appearance", "kind-Agents", "Agents", "Usage", "kind-Code", "Projects", "SourceControl"];
+    // Every page stands below the word for its kind, the first and the last kind need none.
+    let top = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(&format!("/{key}")))[1];
+    let order = [
+        "group-General/Appearance",
+        "group-Agents/heading",
+        "group-Agents/Agents",
+        "group-Code/heading",
+        "group-Code/Projects",
+        "group-Code/SourceControl",
+        "group-Connections/heading",
+        "group-Connections/Environments",
+        "group-Program/About",
+    ];
     let places: Vec<_> = order.iter().map(|it| top(&window, it)).collect();
     assert!(places.windows(2).all(|it| it[0] < it[1]), "{places:?}");
-    assert!(top(&window, "kind-Connections") < top(&window, "Environments"));
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/pages/kind-General")));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/group-General/heading")));
 
     // Only what differs from the usual offers to be put back.
     let offered = |window: &Window, line: &str| {
-        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/{line}/reset")))
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| !it.exiting && it.path.ends_with(&format!("/{line}/about/named/reset")))
     };
     assert!(offered(&window, "size") && offered(&window, "chat-width") && offered(&window, "motion"));
     assert!(!offered(&window, "brightness") && !offered(&window, "ligatures"));
-    window.click("/size/reset");
-    window.click("/motion/reset");
+    window.click("/size/about/named/reset");
+    window.click("/motion/about/named/reset");
     window.settle();
     let settings = window.rt.state.settings;
     assert_eq!((settings.size, settings.lively, settings.wide), (100, false, true));
@@ -5750,8 +5775,8 @@ fn the_computer_says_what_it_brings_along() {
         // The tests themselves need Git.
         let git = tools.iter().find(|it| it.id == "git").and_then(|it| it.version.clone()).unwrap();
         assert!(window.shows("Git") && window.shows(&git));
-        window.rt.state.page = None;
-        window.frame();
+        window.rt.update(|app, _| app.page = None);
+        window.settle();
         window.click("/rail/environments");
         window.settle();
         assert_eq!(window.rt.state.page, Some(Page::Environments));
@@ -5887,36 +5912,40 @@ fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
 }
 
 #[test]
-fn the_choice_of_a_cause_goes_below_its_name_in_a_narrow_window() {
-    for (width, below) in [(1280.0, false), (820.0, true)] {
+fn the_choice_of_a_cause_never_covers_its_name() {
+    for width in [1280.0, 820.0, 720.0] {
         let mut window = Window::sized((width, 2400.0), |app| *app = scene("usage"));
         window.settle();
-        let name = window.rect("name", |it| it.path.contains("/by/") && it.path.ends_with("/about/name"));
+        let name =
+            window.rect("name", |it| it.path.contains("/by/") && it.path.ends_with("/about/named/name"));
         let choice = window.rect("choice", |it| it.path.ends_with("/by/cause"));
-        assert_eq!(choice[1] >= name[1] + name[3], below, "{width}: {name:?} {choice:?}");
-        // Beside each other, neither covers the other.
+        let below = choice[1] >= name[1] + name[3];
         assert!(below || choice[0] >= name[0] + name[2], "{width}: {name:?} {choice:?}");
+        assert!(choice[0] + choice[2] <= width, "{width}: {choice:?}");
     }
 }
 
 #[test]
 fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
-    // What is spent: both choices stay in sight, one below the other.
+    // What is spent: both choices stay in sight, and neither covers the other.
     let mut window = Window::sized((720.0, 2400.0), |app| *app = scene("usage"));
     window.settle();
     let width = 720.0;
     let period = window.rect("period", |it| it.path.ends_with("/controls/period"));
-    let measure = window.rect("measure", |it| it.path.ends_with("/controls/below/measure"));
+    let measure = window.rect("measure", |it| it.path.ends_with("/measure"));
     assert!(inside(width, period) && inside(width, measure), "{period:?} {measure:?}");
-    assert!(measure[1] >= period[1] + period[3], "{period:?} {measure:?}");
-    assert!(window.shows(texts().last_day_short) && !window.shows(texts().last_day));
+    let apart = measure[1] >= period[1] + period[3] || measure[0] >= period[0] + period[2];
+    assert!(apart, "{period:?} {measure:?}");
     let sum = window.rect("sum", |it| it.path.ends_with("/summary/sum"));
     let beside = window.rect("beside", |it| it.path.ends_with("/summary/beside"));
-    assert!(inside(width, beside) && beside[1] >= sum[1] + sum[3], "{sum:?} {beside:?}");
+    assert!(
+        inside(width, beside) && (beside[1] >= sum[1] + sum[3] || beside[0] >= sum[0] + sum[2]),
+        "{sum:?} {beside:?}"
+    );
 
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(720.0, 3), (1280.0, 6)] {
+    for (width, in_a_row) in [(720.0, 5), (1280.0, 6)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/tiles/row-0/{name}")));
@@ -5929,12 +5958,15 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
         assert!(row.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]), "{width}: {row:?}");
         assert!(row.iter().all(|it| inside(width, *it)), "{width}: {row:?}");
 
-        // The colours of one's own theme: one column where two would cut their names short.
+        // The colours of one's own theme: neither column covers the other.
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("theme-own"));
         window.settle();
         let left = window.rect("left", |it| it.path.ends_with("/editor/colors/left"));
         let right = window.rect("right", |it| it.path.ends_with("/editor/colors/right"));
-        assert_eq!(right[1] >= left[1] + left[3], in_a_row < 6, "{width}: {left:?} {right:?}");
+        assert!(
+            right[1] >= left[1] + left[3] || right[0] >= left[0] + left[2],
+            "{width}: {left:?} {right:?}"
+        );
         assert!(inside(width, left) && inside(width, right), "{width}: {left:?} {right:?}");
     }
 }
@@ -5988,8 +6020,14 @@ fn settings_are_found_by_their_name() {
     assert_eq!(window.rt.state.page, Some(Page::Storage));
     let [_, y, _, height] = window.rect("the line", |it| it.path.ends_with("/warnings/rows/most-builds"));
     assert!(y >= 0.0 && y + height <= 500.0, "it is at {y}");
+    assert!(window.rt.state.page_search.text.is_empty());
+    window.press(Key::Text("/".into()));
+    window.press(Key::Text("x".into()));
+    assert_eq!(window.rt.state.page_search.text, "x");
     window.press(Key::Escape);
     assert!(window.rt.state.page.is_some() && window.rt.state.page_search.text.is_empty());
+    window.press(Key::Escape);
+    assert_eq!(window.rt.state.page, None);
 }
 
 #[test]
@@ -6000,7 +6038,7 @@ fn every_line_the_search_of_the_settings_leads_to_exists() {
             app.show_page(page);
         });
         let elements = window.rt.elements();
-        for (_, line) in crate::settings::lines(&window.rt.state, texts()).iter().filter(|it| it.0 == page) {
+        for (_, line) in crate::settings::leads(&window.rt.state, texts()).iter().filter(|it| it.0 == page) {
             let there = elements.iter().any(|it| it.path.ends_with(&format!("/{line}")));
             assert!(there, "{page:?} has no {line}");
         }
@@ -6182,7 +6220,10 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
     // Long after, the windows have started over, and what was reported then is not shown as now.
     window.rt.update(|app, _| app.spending.known.as_mut().unwrap().0 += 4 * 24 * 60 * 60 * 1000);
     window.settle();
-    assert!(window.shows(texts.limit_old) && !window.shows("84 %"));
+    let old = window.rt.elements().into_iter().any(|it| {
+        it.path.contains("/settings/inside/main/") && it.text.is_some_and(|it| it.contains("84 %"))
+    });
+    assert!(window.shows(texts.limit_old) && !old);
     // Where no agent reported any, the page says so.
     window
         .rt
@@ -6391,9 +6432,9 @@ fn limits_that_are_told_only_when_asked_are_asked_again_now_and_then() {
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
-    // A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
+    // The one that puts a setting back has as much room around it. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
     // from the kit at a fixed height.
-    let spared = ["plus", "discard-section", "hue"];
+    let spared = ["plus", "discard-section", "hue", "reset"];
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

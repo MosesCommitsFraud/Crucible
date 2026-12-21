@@ -263,6 +263,8 @@ pub struct App {
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
     pub starred: BTreeSet<(String, String)>,
+    /// See [`memory::Kept::usual`].
+    pub usual: BTreeMap<ProjectId, (String, String)>,
     /// Threads whose pull request is watched for their agent.
     pub watched: BTreeMap<ThreadId, Watch>,
     /// When the watched ones were asked about last.
@@ -389,6 +391,7 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
+            usual: BTreeMap::new(),
             watched: BTreeMap::new(),
             watching_asked: None,
             starred: BTreeSet::new(),
@@ -459,6 +462,7 @@ impl App {
         self.shell = kept.shell;
         self.hidden = kept.hidden;
         self.starred = kept.starred;
+        self.usual = kept.usual;
         self.watched = kept.watched;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
@@ -495,6 +499,7 @@ impl App {
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
+            usual: self.usual.clone(),
             watched: self.watched.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
@@ -1086,6 +1091,7 @@ impl App {
         self.leave();
         self.open = None;
         self.origin = None;
+        self.take_usual();
         self.look_at_project();
     }
 
@@ -1106,6 +1112,7 @@ impl App {
         if self.list.only.project.is_some() && project.is_some() {
             self.limit(Only { project, ..self.list.only.clone() });
         }
+        self.take_usual();
         self.look_at_project();
     }
 
@@ -1237,6 +1244,7 @@ impl App {
         let thread = match self.open {
             Some(thread) => thread,
             None => {
+                self.switch_if_used_up();
                 // Without words, the thread is named after what came with it.
                 let name = if text.is_empty() { &self.attached()[0].name } else { &text };
                 let Some(account) = self.account() else { return };

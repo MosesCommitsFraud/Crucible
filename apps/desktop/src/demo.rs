@@ -931,6 +931,19 @@ pub const SCENES: &[Scene] = &[
         app.spending.limits_open = true;
         app.buttons = Some(BUTTONS);
     }),
+    ("used-up", |app| {
+        conversation(app, TurnState::Finished);
+        spent(app);
+        codex_limits(app);
+        used_up(app);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("picker-limits", |app| {
+        overview(app);
+        spent(app);
+        codex_limits(app);
+        app.pick(&mut Tx::default());
+    }),
     ("usage-ask", |app| {
         overview(app);
         spent(app);
@@ -1206,6 +1219,15 @@ fn codex_limits(app: &mut App) {
         window("seven_day", 10_080, 0.46, NOW + 5 * 24 * 60 * MINUTE),
     ];
     codex.limits_at = Some(NOW - 20 * MINUTE);
+}
+
+/// Claude Code has used up its five hours: its last turn said so.
+fn used_up(app: &mut App) {
+    let turns = &mut app.spending.known.as_mut().expect("spent first").1;
+    let claude = turns.iter_mut().rev().find(|it| !it.limits.is_empty()).expect("a turn said its limits");
+    let five = claude.limits.iter_mut().find(|it| it.window == "five_hour").expect("it has five hours");
+    five.used = Some(1.0);
+    five.reached = true;
 }
 
 /// What two agents did without Crucible, if their records may be read.

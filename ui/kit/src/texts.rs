@@ -695,6 +695,11 @@ texts! {
     limits_unknown: "Noch kein Agent hat Limits gemeldet", "No agent has reported its limits yet";
     limits_detail: "Claude Code meldet sie für ein Abo, während es arbeitet, Codex auch beim Start. Crucible schätzt sie nicht.", "Claude Code reports them for a subscription while it works, Codex also when it starts. Crucible does not guess them.";
     limits_of_subscriptions: "Limits der Abos", "Subscription limits";
+    limit_reached: "Das Limit von {} ist erreicht", "{} has reached its limit";
+    limit_reached_until: "Das Limit von {} ist erreicht und beginnt {} neu", "{} has reached its limit, which starts over {}";
+    continue_with: "Mit {} weiter", "Go on with {}";
+    switch_on_limit: "Bei erreichtem Limit anderen Agenten nehmen", "Take another agent when a limit is reached";
+    switch_on_limit_detail: "Ein neuer Thread startet dann mit einem anderen Konto, das noch arbeiten kann. Laufende Threads bleiben bei ihrem.", "A new thread then starts with another account that can still work. Running threads keep theirs.";
     limits_as_of: "Stand {}", "As of {}";
     limits_used: "Verbraucht", "Used";
     limits_left: "Übrig", "Left";

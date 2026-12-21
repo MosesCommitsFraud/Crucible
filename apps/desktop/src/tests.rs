@@ -5079,6 +5079,72 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
 }
 
 #[test]
+fn a_new_thread_of_a_project_starts_with_the_agent_chosen_there_last() {
+    let mut app = scene("picker");
+    let first = app.project().expect("a project is at hand");
+    let codex = app.accounts.iter().find(|it| it.id == "codex").unwrap();
+    let model = codex.models[0].id.clone();
+    app.continue_with("codex");
+    assert_eq!(app.account().map(|it| it.id.as_str()), Some("codex"));
+    assert_eq!(app.setup().model.as_deref(), Some(model.as_str()));
+    // Another project has its own, and coming back brings this one back.
+    let other = app.state.projects.keys().copied().find(|it| *it != first).unwrap();
+    app.choose_project(Some(other));
+    app.continue_with("claude");
+    app.new_thread(Some(first));
+    assert_eq!(app.account().map(|it| it.id.as_str()), Some("codex"));
+    app.new_thread(Some(other));
+    assert_eq!(app.account().map(|it| it.id.as_str()), Some("claude"));
+}
+
+#[test]
+fn an_agent_that_used_up_its_limit_offers_the_others() {
+    let mut window = Window::new(|app| *app = scene("used-up"));
+    window.settle();
+    let texts = texts();
+    // What stands between the name and the time.
+    let between = texts.limit_reached_until.split("{}").nth(1).unwrap();
+    assert!(window.shows(&format!("Claude Code{between}")));
+    let with = window.rt.elements().into_iter().filter(|it| it.path.contains("/used-up/with-")).count();
+    assert!(with >= 1, "another agent is offered");
+    let project = window.rt.state.thread().and_then(|it| it.project);
+    window.click("/used-up/with-codex");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.open.is_none() && app.project() == project);
+    assert_eq!(app.account().map(|it| it.id.as_str()), Some("codex"));
+    // Codex has not used up its own, so nothing is offered there.
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/used-up")));
+}
+
+#[test]
+fn a_new_thread_takes_another_agent_at_a_limit_only_where_that_is_wanted() {
+    for wanted in [false, true] {
+        let mut app = scene("used-up");
+        let project = app.thread().and_then(|it| it.project);
+        app.new_thread(project);
+        app.account = Some("claude".into());
+        app.settings.switch_on_limit = wanted;
+        app.switch_if_used_up();
+        let now = app.account().map(|it| it.id.clone());
+        assert_eq!(now.as_deref(), Some(if wanted { "codex" } else { "claude" }));
+    }
+}
+
+#[test]
+fn the_choice_of_agents_says_how_close_each_is_to_its_limit() {
+    let mut window = Window::new(|app| *app = scene("picker-limits"));
+    window.settle();
+    let texts = texts();
+    let label = |key: &str| {
+        let found = window.rt.elements().into_iter().find(|it| it.path.ends_with(&format!("/{key}")));
+        found.and_then(|it| it.label).unwrap_or_default()
+    };
+    assert!(label("at-claude").contains(&format!("{}: 84 %", texts.limits_used)), "{}", label("at-claude"));
+    assert!(label("at-codex").contains("46 %"), "{}", label("at-codex"));
+}
+
+#[test]
 fn a_comment_says_when_its_lines_have_changed_since() {
     let texts = texts();
     for (scene_name, changed) in [("comments", false), ("comments-changed", true)] {

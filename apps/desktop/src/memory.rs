@@ -52,6 +52,8 @@ pub struct Kept {
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     pub starred: BTreeSet<(String, String)>,
+    /// The agent and model new threads of a project start with: those chosen there last.
+    pub usual: BTreeMap<ProjectId, (String, String)>,
     /// Threads whose pull request is watched for their agent.
     pub watched: BTreeMap<ThreadId, crate::watch::Watch>,
     /// The user's own.

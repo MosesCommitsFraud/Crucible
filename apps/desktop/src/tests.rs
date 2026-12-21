@@ -2278,6 +2278,29 @@ fn an_unreadable_memory_is_set_aside() {
 }
 
 #[test]
+fn the_palette_finds_the_pull_requests_of_the_project() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("pulls"));
+    window.settle();
+    let waiting: Vec<(u64, String)> =
+        window.rt.state.waiting_pulls().iter().map(|it| (it.number, it.title.clone())).collect();
+    assert!(!waiting.is_empty());
+    let (number, title) = waiting[0].clone();
+    window.rt.update(|app, tx| app.toggle_palette(tx));
+    window.settle();
+    window
+        .rt
+        .update(|app, _| app.palette.as_mut().unwrap().search = rune::TextEdit::new(format!("#{number}")));
+    window.settle();
+    assert!(window.shows(&title));
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.palette.is_none());
+    assert!(window.shows(texts.pull_requests) || window.shows(&title));
+    assert_eq!(window.rt.state.pulls.viewing, Some(number));
+}
+
+#[test]
 fn the_palette_opens_threads_and_runs_actions() {
     let mut window = Window::new(|app| *app = scene("new"));
     let wanted = titled(&window.rt.state, "Kontaktformular").id;

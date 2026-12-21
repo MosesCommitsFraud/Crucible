@@ -68,7 +68,7 @@ texts! {
     toggle_sidebar: "Liste der Threads ein- oder ausblenden", "Show or hide the list of threads";
     no_threads: "Noch keine Threads", "No threads yet";
     search: "Suchen", "Search";
-    palette: "Threads, Projekte und Aktionen suchen", "Search threads, projects and actions";
+    palette: "Threads, Projekte, Pull Requests und Aktionen suchen", "Search threads, projects, pull requests and actions";
     hint_palette: "Suchen", "Search";
     everything: "Alle", "All";
     change_effort: "Aufwand wechseln", "Change the effort";

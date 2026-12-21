@@ -190,6 +190,27 @@ impl App {
         self.look_at_names();
     }
 
+    /// Those that wait in the project in sight, once they are known.
+    pub fn waiting_pulls(&self) -> &[Pull] {
+        let known = self.pulls.known.as_ref().and_then(|it| it.as_ref().ok());
+        let here = self.pulls.of.is_some() && self.pulls.of == self.project() && !self.pulls.ended;
+        known.filter(|_| here).map_or(&[], Vec::as_slice)
+    }
+
+    /// For the palette: asks for those that wait in the project in sight, unless they are known or asked for.
+    pub fn look_at_waiting_pulls(&mut self) {
+        let Some(project) = self.project() else { return };
+        let known = self.pulls.of == Some(project) && !self.pulls.ended && self.pulls.known.is_some();
+        if known || self.pulls.asking {
+            return;
+        }
+        if let Some(link) = &self.link {
+            self.pulls = Pulls { of: Some(project), ..Pulls::default() };
+            self.pulls.asking = true;
+            link.pulls(project, false);
+        }
+    }
+
     /// Asks for the list if it is in sight. What is known of another project is gone then.
     pub fn look_at_pulls(&mut self) {
         let project = self.project();

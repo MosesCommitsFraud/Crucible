@@ -32,6 +32,8 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
+- Hat 15 Minuten lang weder ein Fenster einen Tab gezeigt noch ein Agent den Browser benutzt, hält er an. Beim nächsten Mal startet er wieder, mit dem Profil und also den Anmeldungen.
+- Bildschirmfotos der Agenten bleiben einen Tag.
 
 ## Agenten
 
@@ -49,7 +51,5 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 ## Offen
 
 - Temporäre Profile für selbstständige Agenten, Anmeldungen getrennt freigeben.
-- Bildschirmfotos nach einer Weile löschen.
 - Zoom, Gerätegrößen, hell und dunkel, Konsole und Netzwerkfehler.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.
-- Den Browser nach einer Weile ohne Tab beenden.

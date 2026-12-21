@@ -1610,6 +1610,7 @@ pub fn start(
         profile.data().join("browser"),
         profile.data().join("browser-pictures"),
     );
+    browsers.keep_tidy();
     let mut worker = Worker {
         browsers: browsers.clone(),
         store,

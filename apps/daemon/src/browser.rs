@@ -4,8 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(test)]
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, Frame};
 use crucible_proto::{
@@ -23,6 +22,12 @@ pub use agents::{ALL as TOOLS, tools as agent_tools};
 /// Pictures are drawn at this many pixels a point and made smaller for a window that needs fewer. Chromium only
 /// draws sharp at the scale it was started with.
 const DRAWN: f64 = 2.0;
+/// A browser that nobody watched or used this long stops. It starts again, with its logins, when it is needed.
+const IDLE: Duration = Duration::from_secs(15 * 60);
+/// Pictures for agents are kept this long.
+const SHOTS_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
+/// So often is looked for both.
+const TIDY: Duration = Duration::from_secs(60);
 
 /// The browsers that run, by project. Each keeps its profile in `folder`, so logins stay.
 #[derive(Clone)]
@@ -35,6 +40,25 @@ pub struct Browsers {
     shots: PathBuf,
     /// The browsers the user controls now, which agents wait for.
     held: Arc<std::sync::Mutex<std::collections::HashSet<Option<ProjectId>>>>,
+    /// When each browser was last used, and how many tabs of it a window watches now.
+    used_at: UsedAt,
+}
+
+/// When each browser was last used, and how many of its tabs windows watch.
+type UsedAt = Arc<std::sync::Mutex<HashMap<Option<ProjectId>, (Instant, usize)>>>;
+
+/// A tab of `project` that a window watches, until it is dropped.
+struct Watching {
+    used_at: UsedAt,
+    project: Option<ProjectId>,
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        let mut used = self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let it = used.entry(self.project).or_insert((Instant::now(), 0));
+        *it = (Instant::now(), it.1.saturating_sub(1));
+    }
 }
 
 fn failed(error: impl std::fmt::Display) -> Failure {
@@ -43,12 +67,59 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 
 impl Browsers {
     pub fn new(folder: PathBuf, shots: PathBuf) -> Self {
-        Self { folder, running: Arc::default(), used: Arc::default(), shots, held: Arc::default() }
+        Self {
+            folder,
+            running: Arc::default(),
+            used: Arc::default(),
+            shots,
+            held: Arc::default(),
+            used_at: Arc::default(),
+        }
+    }
+
+    fn used_at(&self) -> std::sync::MutexGuard<'_, HashMap<Option<ProjectId>, (Instant, usize)>> {
+        self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Stops browsers nobody uses and deletes old pictures, from now on.
+    pub fn keep_tidy(&self) {
+        let browsers = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(TIDY).await;
+                browsers.tidy(Instant::now(), SystemTime::now()).await;
+            }
+        });
+    }
+
+    async fn tidy(&self, now: Instant, today: SystemTime) {
+        let idle: Vec<_> = self
+            .used_at()
+            .iter()
+            .filter(|(_, (at, watched))| *watched == 0 && now.saturating_duration_since(*at) >= IDLE)
+            .map(|(project, _)| *project)
+            .collect();
+        for project in idle {
+            let stopped = self.running.lock().await.remove(&project);
+            self.used_at().remove(&project);
+            self.used.lock().await.remove(&project);
+            if let Some(browser) = stopped.and_then(Arc::into_inner) {
+                browser.close().await;
+            }
+        }
+        let Ok(shots) = std::fs::read_dir(&self.shots) else { return };
+        for shot in shots.flatten() {
+            let made = shot.metadata().and_then(|it| it.modified());
+            if made.is_ok_and(|made| today.duration_since(made).is_ok_and(|age| age >= SHOTS_KEPT)) {
+                let _ = std::fs::remove_file(shot.path());
+            }
+        }
     }
 
     /// The browser of `project`, started if it does not run.
     async fn of(&self, project: Option<ProjectId>) -> Result<Arc<Browser>, Failure> {
         let mut running = self.running.lock().await;
+        self.used_at().entry(project).or_insert((Instant::now(), 0)).0 = Instant::now();
         if let Some(browser) = running.get(&project).filter(|it| !it.is_gone()) {
             return Ok(browser.clone());
         }
@@ -118,8 +189,15 @@ impl Browsers {
             attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
         let events = browser.listen(&session);
         let all = browser.listen_to_all();
-        let page =
-            Page { browser, session, tab: watched.tab, size: (watched.width, watched.height, watched.scale) };
+        self.used_at().entry(project).or_insert((Instant::now(), 0)).1 += 1;
+        let watching = Watching { used_at: self.used_at.clone(), project };
+        let page = Page {
+            browser,
+            session,
+            tab: watched.tab,
+            size: (watched.width, watched.height, watched.scale),
+            _watching: watching,
+        };
         page.call("Page.enable", json!({})).await?;
         // A title a script sets is not always told by Chromium, so the page tells it.
         page.call("Runtime.enable", json!({})).await?;
@@ -190,6 +268,7 @@ struct Page {
     tab: String,
     /// Points wide and high, and pixels a point of the window.
     size: (u32, u32, f32),
+    _watching: Watching,
 }
 
 impl Page {
@@ -471,6 +550,30 @@ mod tests {
             panic!()
         };
         assert!(tabs.iter().all(|it| it.id != closed) && tabs.iter().any(|it| it.title == "Other"));
+    }
+
+    #[tokio::test]
+    async fn a_browser_nobody_uses_stops_and_old_pictures_go() {
+        let folder = tempfile::tempdir().unwrap();
+        let shots = folder.path().join("shots");
+        std::fs::create_dir_all(&shots).unwrap();
+        std::fs::write(shots.join("tab-1.png"), b"png").unwrap();
+        let browsers = Browsers::new(folder.path().join("browser"), shots.clone());
+        let (watched, idle) = (Some(ProjectId::new()), Some(ProjectId::new()));
+        let start = Instant::now();
+        browsers.used_at().insert(watched, (start, 1));
+        browsers.used_at().insert(idle, (start, 0));
+        // Not yet: neither was left long enough, and the picture is new.
+        browsers.tidy(start + IDLE / 2, SystemTime::now()).await;
+        assert_eq!(browsers.used_at().len(), 2);
+        assert!(shots.join("tab-1.png").exists());
+        browsers.tidy(start + IDLE, SystemTime::now() + SHOTS_KEPT).await;
+        // What a window watches stays, however long.
+        assert_eq!(browsers.used_at().keys().copied().collect::<Vec<_>>(), vec![watched]);
+        assert!(!shots.join("tab-1.png").exists());
+        // Once the window lets go of it, it is idle from then on.
+        drop(Watching { used_at: browsers.used_at.clone(), project: watched });
+        assert_eq!(browsers.used_at()[&watched].1, 0);
     }
 
     #[test]

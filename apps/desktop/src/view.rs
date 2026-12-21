@@ -293,6 +293,10 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if let Some(page) = crate::history::page(app, look, layer) {
         return page;
     }
+    #[cfg(debug_assertions)]
+    if let Some(page) = crate::gallery::page(app, look) {
+        return page;
+    }
     project::page(app, look, dock, high < project::LOW, layer)
 }
 

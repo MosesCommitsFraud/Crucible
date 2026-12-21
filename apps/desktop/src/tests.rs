@@ -6616,6 +6616,20 @@ fn filters_are_chips_and_the_chosen_one_counts_what_it_shows() {
 }
 
 #[test]
+fn the_gallery_shows_every_part_of_the_kit() {
+    let mut window = Window::sized((1100.0, 1200.0), |app| *app = scene("gallery"));
+    window.settle();
+    let parts = ["buttons", "chips", "surfaces", "progress", "files", "steps", "blocks"];
+    for part in parts {
+        assert!(
+            window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/gallery/parts/{part}"))),
+            "{part}"
+        );
+    }
+    assert!(window.shows("Thinking") && window.shows("placeholder"));
+}
+
+#[test]
 fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));

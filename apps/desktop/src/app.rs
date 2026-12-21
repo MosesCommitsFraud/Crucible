@@ -288,6 +288,9 @@ pub struct App {
     pub inbox: crate::inbox::Inbox,
     pub herald: Option<crate::inbox::Herald>,
     pub typefaces: crate::typefaces::Choosing,
+    /// The page with every part of the kit, for pictures of it.
+    #[cfg(debug_assertions)]
+    pub gallery: bool,
     pub picker: Option<Picker>,
     pub slash: Slash,
     pub mentions: Mentions,
@@ -426,6 +429,8 @@ impl App {
             inbox: crate::inbox::Inbox::default(),
             herald: None,
             typefaces: crate::typefaces::Choosing::default(),
+            #[cfg(debug_assertions)]
+            gallery: false,
             picker: None,
             slash: Slash::default(),
             mentions: Mentions::default(),

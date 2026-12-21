@@ -78,6 +78,8 @@ pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
 pub const CHECK_LOG: &str = "read_check_log";
 pub const VM_CONTROL: &str = "vm_control";
+pub const STORAGE: &str = "storage_status";
+pub const CLEAN_BUILD: &str = "clean_build_folder";
 pub const ISSUE_CREATE: &str = "create_issue";
 pub const COMMENT: &str = "comment";
 pub const ISSUE_CLOSE: &str = "close_issue";
@@ -88,10 +90,11 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 10] = [
+pub const GROUPS: [&str; 11] = [
     "threads",
     "agents",
     "machine",
+    "storage",
     "models",
     "model-control",
     "vms",
@@ -111,6 +114,7 @@ pub fn group(tool: &str) -> &'static str {
         MODELS => "models",
         VMS => "vms",
         VM_CONTROL => "vm-control",
+        STORAGE | CLEAN_BUILD => "storage",
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
         ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
@@ -241,6 +245,24 @@ pub fn tools() -> Vec<OwnTool> {
                 "type": "object",
                 "properties": { "number": { "type": "integer" } },
                 "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: STORAGE.into(),
+            description: "Measure how much room is free where the projects are, and the build folders of this \
+                          thread's folder with their size. Measuring takes a moment. Reads only."
+                .into(),
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        OwnTool {
+            name: CLEAN_BUILD.into(),
+            description: "Delete a build folder that storage_status listed, such as target or node_modules, \
+                          in a folder only this thread works in. The next build makes it again."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"],
             }),
         },
         OwnTool {
@@ -916,5 +938,66 @@ mod vm_tests {
         );
         assert_eq!(vm_act("snapshot", Some("")), None);
         assert_eq!(vm_act("delete", None), None);
+    }
+}
+
+/// Bytes as people read them.
+pub fn bytes(bytes: u64) -> String {
+    match bytes {
+        it if it >= 1_000_000_000 => format!("{:.1} GB", it as f64 / 1e9),
+        it if it >= 1_000_000 => format!("{} MB", it / 1_000_000),
+        it => format!("{} kB", it / 1_000),
+    }
+}
+
+/// What `storage_status` tells, with the build folders of `thread` only.
+pub fn storage(measured: &crucible_proto::Measured, thread: crucible_proto::ThreadId) -> String {
+    let mut said = vec![match measured.free {
+        Some(free) => format!("Free where the projects are: {}.", bytes(free)),
+        None => "How much is free is not known.".to_owned(),
+    }];
+    let own: Vec<_> = measured.folders.iter().filter(|it| it.threads.contains(&thread)).collect();
+    if own.is_empty() {
+        said.push("This thread's folder has no build folder.".into());
+    }
+    for it in own {
+        let shared = if it.threads.len() > 1 { ", shared with other threads, so it stays" } else { "" };
+        said.push(format!("- {}: {}{shared}", it.path, bytes(it.bytes)));
+    }
+    said.join("\n")
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn a_thread_sees_its_own_build_folders() {
+        let (me, other) = (crucible_proto::ThreadId::new(), crucible_proto::ThreadId::new());
+        let folder =
+            |path: &str, threads: Vec<crucible_proto::ThreadId>, bytes| crucible_proto::BuildFolder {
+                path: path.into(),
+                owner: "/srv/work".into(),
+                project: None,
+                threads,
+                bytes,
+                used: None,
+                changed: false,
+                kept: None,
+            };
+        let measured = crucible_proto::Measured {
+            free: Some(42_000_000_000),
+            folders: vec![
+                folder("/srv/work/target", vec![me], 3_200_000_000),
+                folder("/srv/main/target", vec![me, other], 900_000_000),
+                folder("/srv/else/target", vec![other], 1),
+            ],
+            ..crucible_proto::Measured::default()
+        };
+        let said = storage(&measured, me);
+        assert!(said.starts_with("Free where the projects are: 42.0 GB."), "{said}");
+        assert!(said.contains("- /srv/work/target: 3.2 GB\n"), "{said}");
+        assert!(said.contains("/srv/main/target: 900 MB, shared"), "{said}");
+        assert!(!said.contains("/srv/else"), "{said}");
     }
 }

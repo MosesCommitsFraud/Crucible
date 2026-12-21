@@ -16,8 +16,12 @@ pub const TYPE: &str = "browser_type";
 pub const WAIT: &str = "browser_wait";
 pub const SCRIPT: &str = "browser_script";
 pub const SHOT: &str = "browser_screenshot";
+pub const CONSOLE: &str = "browser_console";
 
-pub const ALL: [&str; 8] = [OPEN, TABS, READ, CLICK, TYPE, WAIT, SCRIPT, SHOT];
+pub const ALL: [&str; 9] = [OPEN, TABS, READ, CLICK, TYPE, WAIT, SCRIPT, SHOT, CONSOLE];
+
+/// At most so many lines of a console are told, the newest.
+const MOST_SAID: usize = 100;
 
 /// The tools, as the agent sees them.
 pub fn tools() -> Vec<OwnTool> {
@@ -74,6 +78,16 @@ pub fn tools() -> Vec<OwnTool> {
             json!({ "tab": tab }),
             &[],
         ),
+        tool(
+            CONSOLE,
+            "What a tab's page wrote to its console since it loaded: warnings, errors, uncaught exceptions \
+             and requests that failed. Plain logs only where the browser kept them.",
+            json!({
+                "errors": { "type": "boolean", "description": "Only warnings and errors" },
+                "tab": tab,
+            }),
+            &[],
+        ),
     ]
 }
 
@@ -116,6 +130,15 @@ fn invalid(said: &str) -> Failure {
 }
 
 /// A tab an agent works in, attached for one call.
+fn text_of(value: &Value) -> Option<String> {
+    value.as_str().filter(|it| !it.is_empty()).map(str::to_owned)
+}
+
+/// A warning or an error, in the words of the console and of Chromium's log.
+fn is_bad(level: &str) -> bool {
+    matches!(level, "warning" | "warn" | "error" | "assert")
+}
+
 struct Tab {
     browser: std::sync::Arc<crucible_browser::Browser>,
     id: String,
@@ -188,9 +211,55 @@ impl Tab {
         self.press(x, y).await
     }
 
+    /// What the page wrote to its console so far, with its level. Chromium tells what it kept once asked.
+    async fn console(&self) -> Result<Vec<(String, String)>, Failure> {
+        let mut heard = self.browser.listen(&self.session);
+        self.call("Runtime.enable", json!({})).await?;
+        self.call("Log.enable", json!({})).await?;
+        let mut said = Vec::new();
+        // What was kept comes at once; then it is quiet.
+        while let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await {
+            let params = &event.params;
+            match event.method.as_str() {
+                "Runtime.consoleAPICalled" => {
+                    let parts: Vec<_> = params["args"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|it| match &it["value"] {
+                            Value::String(text) => text.clone(),
+                            Value::Null => text_of(&it["description"])
+                                .unwrap_or_else(|| text_of(&it["type"]).unwrap_or_default()),
+                            other => other.to_string(),
+                        })
+                        .collect();
+                    said.push((text_of(&params["type"]).unwrap_or_default(), parts.join(" ")));
+                }
+                "Runtime.exceptionThrown" => {
+                    let thrown = &params["exceptionDetails"];
+                    let text =
+                        text_of(&thrown["exception"]["description"]).or_else(|| text_of(&thrown["text"]));
+                    said.push(("error".to_owned(), text.unwrap_or_default()));
+                }
+                "Log.entryAdded" => {
+                    let entry = &params["entry"];
+                    let mut text = text_of(&entry["text"]).unwrap_or_default();
+                    if let Some(url) = text_of(&entry["url"]) {
+                        text = format!("{text} ({url})");
+                    }
+                    said.push((text_of(&entry["level"]).unwrap_or_default(), text));
+                }
+                _ => {}
+            }
+        }
+        let _ = self.call("Log.disable", json!({})).await;
+        Ok(said)
+    }
+
     async fn end(self) {
         let detach = json!({ "sessionId": self.session });
         let _ = self.browser.call(None, "Target.detachFromTarget", detach).await;
+        self.browser.forget(&self.session);
     }
 }
 
@@ -321,6 +390,19 @@ impl Browsers {
                 let value = tab.run(script).await?;
                 Ok(serde_json::to_string_pretty(&value).unwrap_or_default())
             }
+            CONSOLE => {
+                let errors = arguments["errors"].as_bool().unwrap_or(false);
+                let said = tab.console().await?;
+                let said: Vec<_> = said.into_iter().filter(|(level, _)| !errors || is_bad(level)).collect();
+                let lines: Vec<_> = said
+                    .iter()
+                    .skip(said.len().saturating_sub(MOST_SAID))
+                    .map(|(level, text)| format!("[{level}] {text}"))
+                    .collect();
+                let lines =
+                    if lines.is_empty() { "Nothing was written.".to_owned() } else { lines.join("\n") };
+                Ok(format!("{}\n{lines}", tab.state().await))
+            }
             SHOT => {
                 let png = tab.browser.picture(&tab.session).await.map_err(failed)?;
                 std::fs::create_dir_all(&self.shots).map_err(failed)?;
@@ -375,6 +457,20 @@ mod tests {
         assert!(use_(CLICK, json!({ "element": 9 })).await.is_err());
         let tabs = use_(TABS, json!({})).await.unwrap();
         assert!(tabs.contains("\"Sent Ada\""), "{tabs}");
+        // What the page wrote before anyone asked, and only the bad part when asked for that.
+        let noisy = "data:text/html,<title>Noisy</title><script>console.log('starting', 3); \
+                     console.warn('slow'); setTimeout(() => { throw new Error('broken') })</script>";
+        use_(OPEN, json!({ "url": noisy })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let said = use_(CONSOLE, json!({})).await.unwrap();
+        // Chromium keeps warnings and errors from before, but not always plain logs.
+        assert!(said.contains("[warning] slow"), "{said}");
+        assert!(said.contains("[error] Error: broken"), "{said}");
+        let bad = use_(CONSOLE, json!({ "errors": true })).await.unwrap();
+        assert!(bad.contains("slow") && bad.contains("broken"), "{bad}");
+        use_(SCRIPT, json!({ "script": "console.info('now')" })).await.unwrap();
+        let bad = use_(CONSOLE, json!({ "errors": true })).await.unwrap();
+        assert!(!bad.contains("now"), "{bad}");
         // While the user holds the browser, the agent waits.
         browsers.act(None, crucible_proto::BrowserAct::Hold { held: true }).await.unwrap();
         let giving = browsers.clone();

@@ -77,6 +77,8 @@ cargo xtask deps verify
 cargo xtask beitraege
 ```
 
+Wer etwas am Aussehen ändert, sieht mit `cargo xtask bilder` jede Szene des Fensters hell und dunkel auf einer Seite, `bilder/index.html` im Zielordner von Cargo. Mit einem Wort dahinter, etwa `cargo xtask bilder settings`, nur die passenden.
+
 Die Tests verbrauchen kein Kontingent. Prüfungen mit einem echten Modell sind mit `ignored` markiert und starten nur von Hand.
 
 ## Lizenzen

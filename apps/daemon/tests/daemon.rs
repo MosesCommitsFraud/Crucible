@@ -1741,6 +1741,8 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     };
     let child: ThreadId =
         text.split_whitespace().find_map(|it| it.trim_end_matches('.').parse().ok()).expect("its thread");
+    let Reply::Tasks { tasks } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    assert_eq!(tasks, [TaskLink { child, parent: app.thread }]);
     // The scripted subagent says its token as its answer.
     let child_token = loop {
         let Reply::Conversation(conversation) =

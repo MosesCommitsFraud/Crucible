@@ -3585,6 +3585,21 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 }
 
 #[test]
+fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
+    let texts = texts();
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info-tasks"));
+    let open = window.rt.state.open.unwrap();
+    let parent = window.rt.state.tasks[&open];
+    let title = window.rt.state.state.threads[&parent].title.clone();
+    assert!(window.shows(&texts.task_from.replacen("{}", &title, 1)));
+    let given = window.rt.elements().into_iter().filter(|it| it.path.contains("/tasks/lines/task-")).count();
+    assert!(given >= 2, "{given}");
+    window.click("/tasks/lines/from");
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(parent));
+}
+
+#[test]
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));

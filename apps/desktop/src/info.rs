@@ -3,7 +3,7 @@
 
 use crucible_chat::{Agent, Mark, Todo, duration};
 use crucible_kit::{KeepsFocus, Look, Texts, change_bars, counts, file_name, icon_button, meter, working};
-use crucible_proto::{Background, Context, PullState, Time, ToolState};
+use crucible_proto::{Background, Context, PullState, ThreadId, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Popover};
@@ -95,6 +95,7 @@ fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let lines = agents.iter().map(|it| agent(it, look)).collect();
             group(look.texts.subagents, &count, lines, look).key("agents")
         }),
+        tasks(app, look),
         files(app, look).map(|it| it.key("changed")),
     ];
     let line = |at: usize| el().key(format!("line-{at}")).w_full().h(1.0).fill(look.theme.line);
@@ -103,6 +104,33 @@ fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         (at > 0).then(|| line(at)).into_iter().chain([part])
     });
     col().key("sections").w_full().children(parts)
+}
+
+/// Who gave this thread its task, and the tasks it gave, each leading to its thread.
+fn tasks(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let open = app.open?;
+    let name = |thread: ThreadId| {
+        let title = app.state.threads.get(&thread).map(|it| it.title.as_str()).unwrap_or_default();
+        if title.is_empty() { texts.new_thread.to_owned() } else { title.to_owned() }
+    };
+    let to = |thread: ThreadId, glyph: &'static Icon, said: String, key: String| {
+        let label = texts.open_task.replacen("{}", &name(thread), 1);
+        let busy = app.state.turns.values().any(|it| it.thread == thread && it.state.is_active());
+        let line = line(glyph, &said, look).children(busy.then(|| working(look, theme.muted).key("busy")));
+        pressed(line, label, look).key(key).on_press(move |app: &mut App, _: &mut Tx| app.open(thread))
+    };
+    let from = app.tasks.get(&open).map(|parent| {
+        let said = texts.task_from.replacen("{}", &name(*parent), 1);
+        to(*parent, &icons::ARROW_UP, said, "from".into()).help(texts.task_given)
+    });
+    let mut given: Vec<ThreadId> = app.tasks.iter().filter(|it| *it.1 == open).map(|it| *it.0).collect();
+    given.sort();
+    let count = given.len();
+    let given = given.into_iter().map(|child| to(child, &icons::ROBOT, name(child), format!("task-{child}")));
+    let lines: Vec<El> = from.into_iter().chain(given).collect();
+    let count = if count > 0 { count.to_string() } else { String::new() };
+    (!lines.is_empty()).then(|| group(texts.tasks, &count, lines, look).key("tasks"))
 }
 
 /// Lines below what they are about.

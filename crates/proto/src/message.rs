@@ -10,7 +10,7 @@ use crate::model::{
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Local, Logged, Measured, Merging, Named, Notice, NoticeAct,
     Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository,
-    Said, Section, Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict,
+    Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict,
     WorktreeSetup,
 };
 
@@ -338,6 +338,8 @@ pub enum Call {
         name: String,
         on: bool,
     },
+    /// Which thread gave a task to which. Answered with [`Reply::Tasks`].
+    Tasks,
     /// Holds every message between agents from now on, or lets them go on, with those that waited.
     PauseAgents {
         paused: bool,
@@ -709,6 +711,9 @@ pub enum Reply {
         tools: Vec<OwnTool>,
     },
     Local(Local),
+    Tasks {
+        tasks: Vec<TaskLink>,
+    },
     /// What the tool says to the agent. `failed` if it could not do what was asked.
     Used {
         text: String,
@@ -923,6 +928,7 @@ mod tests {
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },
+            Call::Tasks,
             Call::Local,
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

@@ -20,6 +20,11 @@ pub struct Tasks {
 }
 
 impl Tasks {
+    /// Every task, by the thread it runs in and the one that gave it.
+    pub fn links(&self) -> Vec<(ThreadId, ThreadId)> {
+        self.parent.iter().map(|(child, parent)| (*child, *parent)).collect()
+    }
+
     /// What was kept. A file that cannot be read counts as no tasks.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);

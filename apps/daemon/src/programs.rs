@@ -27,6 +27,7 @@ pub fn all() -> Vec<Found> {
         ("fx", "fx"),
         ("kiro-cli", "Kiro"),
         ("agy", "Antigravity"),
+        ("muse", "Muse Code"),
         ("pi", "Pi"),
     ];
     let agents = agents.into_iter().filter_map(|(id, name)| Some(found((id, name, &[]), find(id)?, true)));

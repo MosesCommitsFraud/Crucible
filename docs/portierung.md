@@ -126,7 +126,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] `crates/acp` für beliebige Agenten über ACP, darauf fx und Kiro. Beide sind nur mit aufgezeichneten Sitzungen geprüft, nicht mit dem echten Programm.
 - [x] Antigravity über `agy acp`, nur gegen nachgestellte Nachrichten geprüft. Meldet es einen Fehler des Servers, steht er wie bei ihm selbst als Antwort im Chat: Die Ursache liegt nur in seiner eigenen Datenbank.
 - [x] Pi über seinen RPC-Modus. Rückfragen vor Werkzeugen und die Werkzeuge von Crucible bringt eine kleine Erweiterung mit, die Crucible beim Start mitgibt. Geprüft mit aufgezeichneten Sitzungen und die Erweiterung in Node, nicht mit dem echten Programm.
-- [ ] Muse Code
+- [x] Muse Code über `muse serve`, geprüft mit vier aufgezeichneten Sitzungen, nicht mit dem echten Programm. Abzweigen kann es nicht.
 - [ ] Grok Build (früher Cursor). T3 Code nutzt dafür ein SDK für Node. Vorher klären, ob es ohne geht.
 - [ ] CLIs aus der App installieren, anmelden und aktualisieren
 - [ ] Weitere Hoster nach GitHub (GitLab, Forgejo, Bitbucket, Azure DevOps), Linear, Jira und 1Password

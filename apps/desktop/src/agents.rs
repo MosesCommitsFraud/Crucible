@@ -39,6 +39,7 @@ fn guide(provider: &str) -> Option<&'static str> {
         "codex" => Some("https://developers.openai.com/codex/cli"),
         "fx" => Some("https://fx.sh"),
         "kiro" => Some("https://kiro.dev/docs/cli/"),
+        "muse" => Some("https://dev.meta.ai/docs/muse-code"),
         "opencode" => Some("https://opencode.ai/docs/"),
         "pi" => Some("https://pi.dev"),
         _ => None,

@@ -56,6 +56,7 @@ const KEPT: f32 = 64.0;
 const CLAUDE: u32 = 0xd97757;
 const ANTIGRAVITY: u32 = 0x3186ff;
 const KIRO: u32 = 0x9046ff;
+const META: u32 = 0x0081fb;
 
 /// How much of a project's colour lies behind its letters.
 pub const TINT: f32 = 0.17;
@@ -222,6 +223,7 @@ fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
         "codex" => (&icons::OPENAI, None),
         "fx" => (&icons::FX, None),
         "kiro" => (&icons::KIRO, Some(Color::srgb(KIRO))),
+        "muse" => (&icons::META, Some(Color::srgb(META))),
         "pi" => (&icons::PI, None),
         "opencode" => (&icons::OPENCODE, None),
         _ => (&icons::TERMINAL_2, None),

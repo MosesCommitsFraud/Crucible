@@ -1321,6 +1321,54 @@ pub struct Commit {
     pub credits_agent: bool,
 }
 
+/// A release of a project, as its forge lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    pub tag: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
+    /// The one the forge shows as the newest.
+    #[serde(default)]
+    pub latest: bool,
+    /// When it was published, or made while it is a draft.
+    #[serde(default)]
+    pub at: Option<Time>,
+}
+
+/// What a release says, beyond what a list shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseDetail {
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub author: String,
+    /// The branch or commit its tag is made from, if the tag does not exist yet.
+    #[serde(default)]
+    pub target: String,
+}
+
+/// A release as it should be. A tag that does not exist yet is made from `target`, or from the usual branch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseDraft {
+    pub tag: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub target: String,
+}
+
 /// The pull request of a branch, as its forge tells it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pull {

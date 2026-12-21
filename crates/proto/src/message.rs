@@ -8,8 +8,8 @@ use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event, Files,
     Folder, Found, FoundSetup, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Repository, Said, Section, Server, Skill,
-    Span, Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
+    Merging, Named, Outgoing, Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
+    Repository, Said, Section, Server, Skill, Span, Spent, Terminal, TerminalPlace, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +113,33 @@ pub enum Call {
     PullDetail {
         project: ProjectId,
         number: u64,
+    },
+    /// The releases of the project on its forge, the newest first.
+    Releases {
+        project: ProjectId,
+    },
+    ReleaseDetail {
+        project: ProjectId,
+        tag: String,
+    },
+    /// Makes a release, or with `was` changes the one of that tag. Answered with [`Reply::Done`].
+    SaveRelease {
+        project: ProjectId,
+        #[serde(default)]
+        was: Option<String>,
+        release: ReleaseDraft,
+    },
+    /// Deletes the release, and keeps its tag. Answered with [`Reply::Done`].
+    DeleteRelease {
+        project: ProjectId,
+        tag: String,
+    },
+    /// What the forge would write about a release of `tag`: the pull requests since the one before.
+    ReleaseNotes {
+        project: ProjectId,
+        tag: String,
+        #[serde(default)]
+        target: String,
     },
     /// The branches and tags of the project.
     Names {
@@ -471,6 +498,17 @@ pub enum Reply {
         #[serde(default)]
         names: Vec<Named>,
     },
+    Releases {
+        #[serde(default)]
+        releases: Vec<Release>,
+    },
+    ReleaseDetail(ReleaseDetail),
+    ReleaseNotes {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        body: String,
+    },
     /// `commit` is what was asked for, `None` if it does not name one.
     FilesAt {
         commit: Option<String>,
@@ -724,6 +762,15 @@ mod tests {
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
+            Call::Releases { project: ProjectId::new() },
+            Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },
+            Call::SaveRelease {
+                project: ProjectId::new(),
+                was: Some("v1".into()),
+                release: ReleaseDraft { tag: "v1".into(), draft: true, ..ReleaseDraft::default() },
+            },
+            Call::DeleteRelease { project: ProjectId::new(), tag: "v1".into() },
+            Call::ReleaseNotes { project: ProjectId::new(), tag: "v2".into(), target: "main".into() },
             Call::FilesAt { project: ProjectId::new(), at: "v1".into() },
             Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
             Call::PullDetail { project: ProjectId::new(), number: 7 },

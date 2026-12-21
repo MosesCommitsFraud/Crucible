@@ -340,6 +340,35 @@ async fn read(
                 ));
                 continue;
             }
+            Call::Releases { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));
+                continue;
+            }
+            Call::ReleaseDetail { project, tag } => {
+                let engine = engine.clone();
+                let look = async move { engine.release_detail(project, tag).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::SaveRelease { project, was, release } => {
+                let engine = engine.clone();
+                let look = async move { engine.save_release(project, was, release).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::DeleteRelease { project, tag } => {
+                let engine = engine.clone();
+                let look = async move { engine.delete_release(project, tag).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ReleaseNotes { project, tag, target } => {
+                let engine = engine.clone();
+                let look = async move { engine.release_notes(project, tag, target).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Names { project } => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.names(project).await }));

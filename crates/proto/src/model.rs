@@ -2472,6 +2472,9 @@ pub struct McpSetup {
     /// Where it answers over HTTP, instead of a program.
     #[serde(default)]
     pub url: Option<String>,
+    /// How one over HTTP knows who asks: sent as `Authorization: Bearer` with every request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 /// How a thread works as a team: it gives parts to workers and asks an advisor. Each template has its own

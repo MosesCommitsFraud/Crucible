@@ -197,7 +197,9 @@ mod tests {
             url: Some("https://example.com/mcp".into()),
             ..Default::default()
         };
-        let set_up = arguments(&SessionSpec { servers: vec![docs, web], ..spec(None) });
+        let signed =
+            crucible_proto::McpSetup { name: "signed".into(), token: Some("t0".into()), ..web.clone() };
+        let set_up = arguments(&SessionSpec { servers: vec![docs, web, signed], ..spec(None) });
         let at = set_up.iter().position(|it| it == "--mcp-config").expect("the servers set up");
         let config: serde_json::Value = serde_json::from_str(&set_up[at + 1]).unwrap();
         assert_eq!(
@@ -208,6 +210,7 @@ mod tests {
             config["mcpServers"]["web"],
             serde_json::json!({ "type": "http", "url": "https://example.com/mcp" })
         );
+        assert_eq!(config["mcpServers"]["signed"]["headers"]["Authorization"], "Bearer t0");
         let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
         let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });

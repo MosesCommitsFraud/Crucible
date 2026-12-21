@@ -5268,6 +5268,23 @@ fn the_menu_of_a_thread_watches_its_pull_request_for_the_agent() {
 }
 
 #[test]
+fn limits_that_are_told_only_when_asked_are_asked_again_now_and_then() {
+    let mut app = scene("limits");
+    let start = 1_000_000;
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, Some(start), "the start asks anyway");
+    app.recall_limits(start + crate::limits::AGAIN - 1);
+    assert_eq!(app.limits_asked, Some(start));
+    app.recall_limits(start + crate::limits::AGAIN);
+    assert_eq!(app.limits_asked, Some(start + crate::limits::AGAIN));
+    // Without such an account there is nothing to ask.
+    let mut app = scene("limits");
+    app.accounts.iter_mut().for_each(|it| it.limits_at = None);
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, None);
+}
+
+#[test]
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).

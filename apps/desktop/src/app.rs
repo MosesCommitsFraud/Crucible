@@ -269,6 +269,8 @@ pub struct App {
     pub watched: BTreeMap<ThreadId, Watch>,
     /// When the watched ones were asked about last.
     pub watching_asked: Option<Time>,
+    /// When the limits were asked about last.
+    pub limits_asked: Option<Time>,
     pub modes: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
@@ -394,6 +396,7 @@ impl App {
             usual: BTreeMap::new(),
             watched: BTreeMap::new(),
             watching_asked: None,
+            limits_asked: None,
             starred: BTreeSet::new(),
             modes: MenuState::new(),
             places: ComboboxState::default(),
@@ -560,6 +563,7 @@ impl App {
             self.now = now;
             self.recall_storage();
             self.recall_spent();
+            self.recall_limits(now);
             self.recall_watched(now);
             self.watch_clones();
         }

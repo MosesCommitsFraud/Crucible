@@ -361,6 +361,43 @@ async fn a_single_commit_has_its_own_changes() {
 }
 
 #[tokio::test]
+async fn the_files_of_any_branch_tag_or_commit_can_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    say(root, &["init", "--quiet", "--initial-branch", "main"]).await;
+    std::fs::create_dir(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/read me.md"), "# old\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "first"]).await;
+    say(root, &["tag", "v1"]).await;
+    std::fs::write(root.join("docs/read me.md"), "# new\n").unwrap();
+    std::fs::write(root.join("later"), "later\n").unwrap();
+    say(root, &["add", "--all"]).await;
+    say(root, &["commit", "--quiet", "--message", "second"]).await;
+    say(root, &["branch", "side", "v1"]).await;
+
+    let names = crate::names(root).await.unwrap();
+    let named =
+        |kind| names.iter().filter(|it| it.kind == kind).map(|it| it.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(named(crate::Kind::Tag), ["v1"]);
+    assert!(named(crate::Kind::Branch).contains(&"side") && named(crate::Kind::Branch).contains(&"main"));
+
+    let old = crate::resolve(root, "v1").await.unwrap().unwrap();
+    assert_eq!(crate::resolve(root, "side").await.unwrap(), Some(old.clone()));
+    let new = crate::resolve(root, "main").await.unwrap().unwrap();
+    assert_eq!(crate::files_at(root, &old, 10).await.unwrap(), (vec!["docs/read me.md".to_owned()], false));
+    assert_eq!(crate::files_at(root, &new, 1).await.unwrap().1, true);
+    assert_eq!(crate::file_at(root, &old, "docs/read me.md").await.unwrap().unwrap(), b"# old\n");
+    assert_eq!(crate::file_at(root, &new, "docs/read me.md").await.unwrap().unwrap(), b"# new\n");
+    assert_eq!(crate::file_at(root, &old, "later").await.unwrap(), None);
+    assert_eq!(crate::file_at(root, &old, "docs").await.unwrap(), None);
+    // Nothing that Git would take as an option, and nothing that is not there.
+    for name in ["--output=x", "", "nowhere"] {
+        assert_eq!(crate::resolve(root, name).await.unwrap(), None, "{name}");
+    }
+}
+
+#[tokio::test]
 async fn one_section_goes_back_and_the_others_stay() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

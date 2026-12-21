@@ -162,11 +162,13 @@ pub struct Wishes {
     pub contrast: u16,
     /// How much of what opens covers the window behind it, in percent.
     pub glass: u16,
+    /// What is new in changes is blue and what is gone orange, instead of green and red.
+    pub blue_orange: bool,
 }
 
 impl Default for Wishes {
     fn default() -> Self {
-        Self { ligatures: None, contrast: 100, glass: 80 }
+        Self { ligatures: None, contrast: 100, glass: 80, blue_orange: false }
     }
 }
 
@@ -221,6 +223,8 @@ pub struct Theme {
     pub frame_attention: Color,
     pub added: Color,
     pub removed: Color,
+    /// Those of what is new and what is gone as spots.
+    pub diff_dots: (Color, Color),
     pub hues: Hues,
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
@@ -357,6 +361,8 @@ impl Theme {
     fn held(t: Tokens, dark: bool, wishes: Wishes, floor: f32) -> Self {
         let code_font = wishes.ligatures.map_or(font::CODE, font::code_ligatures);
         let code = if dark { &CODE.dark } else { &CODE.light };
+        let told_apart = code.told_apart(dark);
+        let code = if wishes.blue_orange { &told_apart } else { code };
         let (window, text) = (Rgb::of(t.background), Rgb::of(t.foreground));
         let over = |veil: Color| Tone::of(veil).on(window);
         let relief = Relief::new(&t, dark);
@@ -418,8 +424,9 @@ impl Theme {
             attention,
             frame_error: error,
             frame_attention: attention,
-            added: readable(t.success_foreground),
-            removed: error,
+            added: if wishes.blue_orange { readable(code.dots().0) } else { readable(t.success_foreground) },
+            removed: if wishes.blue_orange { readable(code.dots().1) } else { error },
+            diff_dots: if wishes.blue_orange { code.dots() } else { (t.success, t.destructive) },
             hues: code.hues(),
             syntax,
             diff,

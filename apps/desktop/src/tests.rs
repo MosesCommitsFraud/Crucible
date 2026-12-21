@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod chat;
 mod rows;
 mod speed;
 mod themes;
@@ -3165,11 +3166,17 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
 
         let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.ignore_space(false);
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/changes");
         assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
-        assert!(window.shows("notes") && window.shows("three"));
+        // Files begin closed until the user wants it otherwise.
+        assert!(window.shows("notes") && !window.shows("three"));
+        window.rt.state.review.fold_new(false);
+        window.rt.update(|app, tx| app.review.go_to(0, tx));
+        window.settle();
+        assert!(window.shows("three"));
 
         // Words are looked for while they are typed.
         window.command('f');

@@ -108,7 +108,7 @@ impl App {
         self.pulls.viewing = Some(number);
         self.pulls.tab = PullTab::Talk;
         (self.pulls.files, self.pulls.files_asked, self.pulls.files_failed) =
-            (Review::default(), false, None);
+            (self.new_review(), false, None);
         (self.pulls.verdict, self.pulls.summary, self.pulls.sent) =
             (Verdict::Comment, TextEdit::new(""), None);
         (self.pulls.answering, self.pulls.discussing, self.pulls.discussed) = (None, None, None);

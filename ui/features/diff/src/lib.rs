@@ -97,6 +97,8 @@ pub struct Review {
     commits: Vec<Commit>,
     /// Lines that differ only in spaces are not shown.
     ignore_space: bool,
+    /// Files begin closed.
+    folded: bool,
     sources: MenuState,
     /// The menu with all files.
     files: MenuState,
@@ -142,7 +144,7 @@ impl Review {
             let viewed = self.is_viewed(place);
             let close = match before.get(self.diff.files()[place].path()) {
                 Some((closed, seen)) => *closed && (viewed || !seen),
-                None => viewed,
+                None => viewed || self.folded,
             };
             if close {
                 self.diff.set_collapsed(place, true);
@@ -188,8 +190,13 @@ impl Review {
     /// For another thread, without the comments on this one. How the user likes to look at changes stays.
     pub fn clear(&mut self) {
         let split = self.is_split();
-        *self = Self { ignore_space: self.ignore_space, ..Self::default() };
+        *self = Self { ignore_space: self.ignore_space, folded: self.folded, ..Self::default() };
         self.set_split(split);
+    }
+
+    /// Whether files that come from now on begin closed.
+    pub fn fold_new(&mut self, folded: bool) {
+        self.folded = folded;
     }
 
     /// Lines added and removed, once they are known.
@@ -207,6 +214,7 @@ impl Review {
 
     /// Scrolls to one of them.
     pub fn go_to(&mut self, file: usize, tx: &mut Tx) {
+        self.diff.set_collapsed(file, false);
         self.diff.scroll_to_file(file, tx);
     }
 
@@ -362,5 +370,21 @@ mod tests {
         review.show(None);
         assert_eq!(review.totals(), None);
         assert!(review.is_split());
+    }
+
+    #[test]
+    fn files_begin_closed_if_the_user_wants_that() {
+        let mut review = Review::default();
+        review.fold_new(true);
+        review.show(changes(&PATCH[PATCH.rfind("diff --git").unwrap_or_default()..]));
+        assert!(review.diff.collapsed(0));
+        // One that was opened stays open when more files come.
+        review.diff.set_collapsed(0, false);
+        review.show(changes(PATCH));
+        assert!(review.diff.collapsed(0) && !review.diff.collapsed(1));
+        // For the next thread it is the same.
+        review.clear();
+        review.show(changes(PATCH));
+        assert!(review.diff.collapsed(0) && review.diff.collapsed(1));
     }
 }

@@ -240,7 +240,7 @@ impl App {
     /// What the commit changed since `history.since`, or since the one before it.
     fn compare_commit(&mut self, id: String) {
         let Some(project) = self.history.of else { return };
-        self.history.files = Review::default();
+        self.history.files = self.new_review();
         (self.history.failed, self.history.choosing) = (None, rune_kit::MenuState::default());
         if let Some(link) = &self.link {
             link.commit_diff(project, id.clone(), self.history.since.clone());

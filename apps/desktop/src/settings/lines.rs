@@ -1,7 +1,7 @@
 //! What the pages of the settings are put together from: titled groups of rows, each with a name, what it means and
 //! something to set it with. Their measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, field};
+use crucible_kit::{Button, Kind, Look, Size, field_after};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, Shadow, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, SegmentedControl, Select, SelectOption, Switch, headless};
@@ -103,32 +103,59 @@ pub fn pick(
     (choices, chosen, usual): (&[&str], Option<usize>, usize),
     choose: Choose,
 ) -> El {
-    let reset =
-        chosen.filter(|it| *it != usual).map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
-    let options: Vec<_> =
-        choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
-    let current = chosen.map(|it| it.to_string());
-    let state = app.picks.get(key).copied().unwrap_or_default();
-    let shown = chosen.and_then(|it| choices.get(it)).copied().unwrap_or_default();
-    // The kit's own field is smaller than ours, the list below it is not.
-    let field = headless::Select::new(format!("{key}-choice"))
-        .options(options.clone())
-        .label(name)
-        .current(current.as_deref())
-        .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
-        .trigger(field(look, shown, FIELD, state.is_open()))
-        .build_trigger();
-    Select::options(format!("{key}-choice"), options)
-        .label(name)
-        .current(current.as_deref())
-        .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
-        .on_choose(move |app: &mut App, id, tx| {
-            if let Ok(at) = id.parse() {
-                choose(app, at, tx);
-            }
-        })
-        .build_overlay(&look.theme.kit, layer);
-    line_with(look, name, detail, reset).key(key).child(field)
+    Pick { key, name, detail, choices, chosen, usual, wide: FIELD, picture: None }
+        .build(app, look, layer, choose)
+}
+
+/// What [`pick`] shows, for one that looks a little different.
+pub struct Pick<'a> {
+    pub key: &'static str,
+    pub name: &'a str,
+    pub detail: Option<&'a str>,
+    pub choices: &'a [&'a str],
+    pub chosen: Option<usize>,
+    pub usual: usize,
+    /// How wide the field is at least.
+    pub wide: f32,
+    /// Shows what is chosen, in front of its name.
+    pub picture: Option<El>,
+}
+
+impl Pick<'_> {
+    pub fn build(self, app: &App, look: &Look, layer: &mut Vec<El>, choose: Choose) -> El {
+        /// What is in a field besides the words, and how wide it gets at most.
+        const BESIDE: f32 = 40.0;
+        const WIDEST: f32 = 320.0;
+        let Self { key, name, detail, choices, chosen, usual, wide, picture } = self;
+        let reset =
+            chosen.filter(|it| *it != usual).map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
+        let options: Vec<_> =
+            choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
+        let current = chosen.map(|it| it.to_string());
+        let state = app.picks.get(key).copied().unwrap_or_default();
+        let shown = chosen.and_then(|it| choices.get(it)).copied().unwrap_or_default();
+        let words = rune::text::measure(shown, &[], font::UI, None).0.ceil();
+        let wide = if picture.is_some() { wide } else { wide.max((words + BESIDE).min(WIDEST)) };
+        // The kit's own field is smaller than ours, the list below it is not.
+        let field = headless::Select::new(format!("{key}-choice"))
+            .options(options.clone())
+            .label(name)
+            .current(current.as_deref())
+            .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+            .trigger(field_after(look, picture, shown, wide, state.is_open()))
+            .build_trigger();
+        Select::options(format!("{key}-choice"), options)
+            .label(name)
+            .current(current.as_deref())
+            .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+            .on_choose(move |app: &mut App, id, tx| {
+                if let Ok(at) = id.parse() {
+                    choose(app, at, tx);
+                }
+            })
+            .build_overlay(&look.theme.kit, layer);
+        line_with(look, name, detail, reset).key(key).child(field)
+    }
 }
 
 /// The same behind a picture.
@@ -144,6 +171,8 @@ pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
 pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
     /// The lines of what something means stand a little closer than elsewhere.
     const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
+    /// What the control beside the words keeps away from them more than from words above it.
+    const APART: f32 = 20.0;
     let t = &look.theme.t;
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(DETAIL).color(t.muted_foreground).wrap().wrap_anywhere()
@@ -155,8 +184,9 @@ pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Op
     let about = col()
         .key("about")
         .grow(1.0)
-        .min_w(words.min(MIN_WORDS))
-        .max_w(MAX_WORDS)
+        .min_w(words.min(MIN_WORDS) + APART)
+        .max_w(MAX_WORDS + APART)
+        .pr(APART)
         .gap(4.0)
         .child(named.children(reset))
         .children(detail);

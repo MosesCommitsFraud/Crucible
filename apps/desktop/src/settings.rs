@@ -7,10 +7,14 @@ use crucible_theme::{Both, Wishes, size};
 use rune::{ColorScheme, Spring};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::aloud::Aloud;
 use crate::notices::Wanted;
 use crate::overview::Below;
+use crate::sending::{Follows, Sends};
 use crate::themes::Choice;
 
+mod chat;
+mod diffs;
 mod general;
 mod lines;
 mod looks;
@@ -70,6 +74,22 @@ pub struct Settings {
     pub notices: Wanted,
     /// The empty field says what could come next.
     pub suggests: bool,
+    /// Which keys send a message.
+    pub sends: Sends,
+    /// What happens to a message for an agent that works.
+    pub follows: Follows,
+    /// Which of the agent's steps the chat shows.
+    pub calls: crucible_chat::Calls,
+    /// What a screen reader hears from the open thread.
+    pub aloud: Aloud,
+    /// The title of the window begins with where the thread stands.
+    pub title_says: bool,
+    /// Changes begin without lines that differ only in spaces.
+    pub hides_space: bool,
+    /// The files of changes begin closed.
+    pub folds_files: bool,
+    /// Changes are blue and orange instead of green and red.
+    pub blue_orange: bool,
     /// The limits of the subscriptions say what is left of them rather than what is used.
     pub limits_left: bool,
     /// A new thread whose agent has used up its limit starts with another one that can work.
@@ -126,6 +146,14 @@ impl Default for Settings {
             most_builds: 50,
             notices: Wanted::default(),
             suggests: true,
+            sends: Sends::default(),
+            follows: Follows::default(),
+            calls: crucible_chat::Calls::default(),
+            aloud: Aloud::default(),
+            title_says: false,
+            hides_space: true,
+            folds_files: true,
+            blue_orange: false,
             limits_left: false,
             switch_on_limit: false,
             editor: None,
@@ -204,6 +232,7 @@ impl Settings {
             ligatures: self.ligatures.then_some(code),
             contrast: self.contrast.clamp(CONTRAST.0, CONTRAST.1),
             glass: self.glass.clamp(GLASS.0, GLASS.1),
+            blue_orange: self.blue_orange,
         }
     }
 

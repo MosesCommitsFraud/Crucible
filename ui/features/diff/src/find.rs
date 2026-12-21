@@ -86,6 +86,7 @@ impl Review {
 
     fn show_hit(&mut self, tx: &mut Tx) {
         if let Some(hit) = self.finding.as_ref().and_then(|it| it.hits.get(it.current)) {
+            self.diff.set_collapsed(hit.file, false);
             self.diff.scroll_to_line(hit.file, hit.line, tx);
         }
     }

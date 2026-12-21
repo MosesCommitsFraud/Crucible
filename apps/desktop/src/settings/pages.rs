@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{general, looks};
+use super::{chat, diffs, general, looks};
 use crate::app::App;
 use crate::{about, agents, machine, preparing, shortcuts, storage, usage};
 
@@ -13,6 +13,8 @@ pub enum Page {
     #[default]
     General,
     Appearance,
+    Chat,
+    Diffs,
     Shortcuts,
     Agents,
     Mcp,
@@ -54,9 +56,11 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::General,
         Self::Appearance,
+        Self::Chat,
+        Self::Diffs,
         Self::Shortcuts,
         Self::Agents,
         Self::Mcp,
@@ -71,7 +75,7 @@ impl Page {
 
     pub(super) fn group(self) -> Group {
         match self {
-            Self::General | Self::Appearance | Self::Shortcuts => Group::General,
+            Self::General | Self::Appearance | Self::Chat | Self::Diffs | Self::Shortcuts => Group::General,
             Self::Agents | Self::Mcp | Self::Threads | Self::Teams | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
             Self::Environments => Group::Connections,
@@ -83,6 +87,8 @@ impl Page {
         match self {
             Self::General => texts.general,
             Self::Appearance => texts.appearance,
+            Self::Chat => texts.chat_page,
+            Self::Diffs => texts.diffs_page,
             Self::Shortcuts => texts.shortcuts,
             Self::Agents => texts.providers,
             Self::Mcp => texts.part_tools,
@@ -101,6 +107,8 @@ impl Page {
         match self {
             Self::General => &icons::SETTINGS_2,
             Self::Appearance => &icons::PALETTE,
+            Self::Chat => &icons::MESSAGE_SQUARE_TEXT,
+            Self::Diffs => &icons::FILE_DIFF,
             Self::Shortcuts => &icons::KEYBOARD,
             Self::Agents => &icons::ROBOT,
             Self::Mcp => &icons::PLUG,
@@ -120,6 +128,8 @@ impl Page {
         match self {
             Self::General => general::page(app, look, layer),
             Self::Appearance => looks::page(app, look, room, layer),
+            Self::Chat => chat::page(app, look, layer),
+            Self::Diffs => diffs::page(app, look, layer),
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => agents::page(app, look, room),
             Self::Mcp => crate::mcp::page(app, look),

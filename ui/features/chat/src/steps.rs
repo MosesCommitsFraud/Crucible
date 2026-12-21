@@ -7,6 +7,7 @@ use crucible_proto::{Item, ItemId, ItemKind, Tool, ToolClass, ToolState};
 use crucible_theme::icons;
 use rune::{El, Icon, ScrollSpec, Spring, col, row};
 
+use crate::Chat;
 use crate::view::Rows;
 
 /// How far the parts of a step are indented.
@@ -93,62 +94,12 @@ impl<S: 'static> Rows<'_, S> {
 
     /// What a step that is over was.
     pub(crate) fn label(&self, id: ItemId) -> String {
-        let texts = self.look.texts;
-        let Some(tool) = self.tool_of(id) else {
-            let thought = match self.chat.item(id).map(|it| &it.kind) {
-                Some(ItemKind::Thinking { text, .. }) => one_line(&text.replace("**", "")),
-                _ => String::new(),
-            };
-            return if thought.is_empty() { texts.thought.into() } else { thought };
-        };
-        let named = |form: &str| form.replace("{}", &one_line(&tool.title));
-        let failed = tool.state == ToolState::Failed;
-        match tool.class {
-            ToolClass::Todo => self.todo_label(tool),
-            _ if tool.title.trim().is_empty() => tool.name.clone(),
-            ToolClass::Read => named(texts.read_it),
-            ToolClass::Search => named(texts.searched_it),
-            ToolClass::Edit if failed && is_new(tool) => named(texts.not_created),
-            ToolClass::Edit if failed => named(texts.not_edited),
-            ToolClass::Edit if is_new(tool) => named(texts.created_it),
-            ToolClass::Edit => named(texts.edited_it),
-            ToolClass::Other if tool.title != tool.name => {
-                format!("{}: {}", tool.name, one_line(&tool.title))
-            }
-            _ => one_line(&tool.title),
-        }
+        label(self.chat, self.look.texts, id)
     }
 
     /// What a step does right now.
     fn live_label(&self, id: ItemId) -> String {
-        let texts = self.look.texts;
-        let Some(tool) = self.tool_of(id) else { return texts.thinking.into() };
-        match tool.class {
-            ToolClass::Command => match program(&tool.title) {
-                Some(program) => texts.running_it.replace("{}", program),
-                None => texts.running_command.into(),
-            },
-            ToolClass::Edit if !tool.title.is_empty() => {
-                let form = if is_new(tool) { texts.creating_it } else { texts.editing_it };
-                form.replace("{}", &tool.title)
-            }
-            _ => self.label(id),
-        }
-    }
-
-    /// How far the agent is with its list, and what it is at.
-    fn todo_label(&self, tool: &Tool) -> String {
-        let todos: Vec<_> = tool.output.lines().filter_map(crate::progress::todo).collect();
-        let texts = self.look.texts;
-        if todos.is_empty() {
-            return texts.todo.into();
-        }
-        let done = todos.iter().filter(|it| it.mark == crate::Mark::Done).count();
-        let said = texts.tasks_done.replace("{}", &format!("{done}/{}", todos.len()));
-        match todos.iter().find(|it| it.mark == crate::Mark::Current) {
-            Some(now) => format!("{said} · {}", now.text),
-            None => said,
-        }
+        live_label(self.chat, self.look.texts, id)
     }
 
     fn sign_of(&self, id: ItemId) -> &'static Icon {
@@ -175,10 +126,64 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     pub(crate) fn tool_of(&self, id: ItemId) -> Option<&Tool> {
-        match &self.chat.item(id)?.kind {
-            ItemKind::Tool(tool) => Some(tool),
-            _ => None,
+        self.chat.tool(id)
+    }
+}
+
+/// What a step that is over was.
+fn label(chat: &Chat, texts: &Texts, id: ItemId) -> String {
+    let Some(tool) = chat.tool(id) else {
+        let thought = match chat.item(id).map(|it| &it.kind) {
+            Some(ItemKind::Thinking { text, .. }) => one_line(&text.replace("**", "")),
+            _ => String::new(),
+        };
+        return if thought.is_empty() { texts.thought.into() } else { thought };
+    };
+    let named = |form: &str| form.replace("{}", &one_line(&tool.title));
+    let failed = tool.state == ToolState::Failed;
+    match tool.class {
+        ToolClass::Todo => todo_label(texts, tool),
+        _ if tool.title.trim().is_empty() => tool.name.clone(),
+        ToolClass::Read => named(texts.read_it),
+        ToolClass::Search => named(texts.searched_it),
+        ToolClass::Edit if failed && is_new(tool) => named(texts.not_created),
+        ToolClass::Edit if failed => named(texts.not_edited),
+        ToolClass::Edit if is_new(tool) => named(texts.created_it),
+        ToolClass::Edit => named(texts.edited_it),
+        ToolClass::Other if tool.title != tool.name => {
+            format!("{}: {}", tool.name, one_line(&tool.title))
         }
+        _ => one_line(&tool.title),
+    }
+}
+
+/// What a step does right now.
+pub(crate) fn live_label(chat: &Chat, texts: &Texts, id: ItemId) -> String {
+    let Some(tool) = chat.tool(id) else { return texts.thinking.into() };
+    match tool.class {
+        ToolClass::Command => match program(&tool.title) {
+            Some(program) => texts.running_it.replace("{}", program),
+            None => texts.running_command.into(),
+        },
+        ToolClass::Edit if !tool.title.is_empty() => {
+            let form = if is_new(tool) { texts.creating_it } else { texts.editing_it };
+            form.replace("{}", &tool.title)
+        }
+        _ => label(chat, texts, id),
+    }
+}
+
+/// How far the agent is with its list, and what it is at.
+fn todo_label(texts: &Texts, tool: &Tool) -> String {
+    let todos: Vec<_> = tool.output.lines().filter_map(crate::progress::todo).collect();
+    if todos.is_empty() {
+        return texts.todo.into();
+    }
+    let done = todos.iter().filter(|it| it.mark == crate::Mark::Done).count();
+    let said = texts.tasks_done.replace("{}", &format!("{done}/{}", todos.len()));
+    match todos.iter().find(|it| it.mark == crate::Mark::Current) {
+        Some(now) => format!("{said} · {}", now.text),
+        None => said,
     }
 }
 

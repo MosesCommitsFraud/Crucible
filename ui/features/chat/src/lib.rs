@@ -15,8 +15,10 @@ mod view;
 
 use std::collections::HashMap;
 
-use crucible_kit::Link;
-use crucible_proto::{Attachment, Conversation, Event, Item, ItemId, ItemKind, ThreadId, TurnId};
+use crucible_kit::{Link, Texts};
+use crucible_proto::{
+    Attachment, Conversation, Event, Item, ItemId, ItemKind, ThreadId, Tool, ToolState, TurnId,
+};
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
@@ -24,6 +26,7 @@ pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use progress::{Agent, Mark, Todo};
 pub use prose::prose;
+pub use rows::Calls;
 use rows::Row;
 use view::TRANSCRIPT;
 pub use view::{After, gutter, transcript};
@@ -47,6 +50,7 @@ pub struct Chat {
     finding: Option<find::Finding>,
     /// The end of the conversation is out of sight.
     far: bool,
+    calls: Calls,
 }
 
 impl Chat {
@@ -62,7 +66,46 @@ impl Chat {
     }
 
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self { calls: self.calls, ..Self::default() };
+    }
+
+    /// Which steps are shown. Returns whether that is new.
+    pub fn show_calls(&mut self, calls: Calls) -> bool {
+        let new = self.calls != calls;
+        if new {
+            self.calls = calls;
+            self.arrange();
+            self.search();
+        }
+        new
+    }
+
+    /// What the agent said on the way in the newest turn and is done with, since it went on with something else.
+    pub fn remarks(&self) -> impl Iterator<Item = (ItemId, &str)> {
+        let turn = self.last_turn().map(|it| it.id);
+        let items = self.conversation.iter().flat_map(|it| &it.1.items);
+        let mut items = items.skip_while(move |it| Some(it.turn) != turn).peekable();
+        std::iter::from_fn(move || {
+            loop {
+                let item = items.next()?;
+                items.peek()?;
+                if let ItemKind::Text { text } = &item.kind {
+                    return Some((item.id, text.as_str()));
+                }
+            }
+        })
+    }
+
+    /// What it does right now, unless it writes.
+    pub fn doing(&self, texts: &Texts) -> Option<(ItemId, String)> {
+        let item = self.conversation.as_ref()?.1.items.last().filter(|_| self.working())?;
+        match &item.kind {
+            ItemKind::Thinking { .. } => Some((item.id, texts.thinking.into())),
+            ItemKind::Tool(it) if matches!(it.state, ToolState::Running | ToolState::Done) => {
+                Some((item.id, steps::live_label(self, texts, item.id)))
+            }
+            _ => None,
+        }
     }
 
     /// Goes to a message or an answer as soon as its conversation is there, and marks it.
@@ -124,6 +167,13 @@ impl Chat {
         };
         self.sought = Some((thread, mine[next], false));
         self.arrive(tx);
+    }
+
+    pub(crate) fn tool(&self, id: ItemId) -> Option<&Tool> {
+        match &self.item(id)?.kind {
+            ItemKind::Tool(tool) => Some(tool),
+            _ => None,
+        }
     }
 
     /// The message gone to last with [`Self::step_message`] or [`Self::seek`].
@@ -196,7 +246,12 @@ impl Chat {
         let conversation = left.as_ref().unwrap_or(whole);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
         let opened = |key: &str| self.is_open(key, false);
-        self.rows = rows::fold(rows::rows(conversation), &conversation.turns, of, opened);
+        let rows = rows::rows(conversation, self.calls);
+        // Where only the answers are shown, there is nothing left to fold up.
+        self.rows = match self.calls {
+            Calls::Zen => rows,
+            _ => rows::fold(rows, &conversation.turns, of, opened),
+        };
     }
 
     /// Hides everything from this turn on, or nothing.

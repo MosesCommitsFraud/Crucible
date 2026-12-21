@@ -40,8 +40,15 @@ pub const ISSUE: &str = "read_issue";
 pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
 
+pub const MODEL_LOAD: &str = "model_load";
+pub const MODEL_UNLOAD: &str = "model_unload";
+pub const LLAMA_START: &str = "llama_server_start";
+pub const LLAMA_STOP: &str = "llama_server_stop";
+
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 6] = ["threads", "agents", "machine", "models", "vms", "forge"];
+pub const GROUPS: [&str; 7] = ["threads", "agents", "machine", "models", "model-control", "vms", "forge"];
+/// The groups that change something on the computer: off until the user switches them on.
+pub const OPT_IN: [&str; 1] = ["model-control"];
 
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
@@ -50,6 +57,7 @@ pub fn group(tool: &str) -> &'static str {
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",
+        MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         ISSUES | ISSUE | PULLS | PULL => "forge",
         _ => "agents",
     }
@@ -96,6 +104,47 @@ pub fn tools() -> Vec<OwnTool> {
                           the local models of Ollama and llama-server, and what llama-server runs and \
                           on which port."
                 .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MODEL_LOAD.into(),
+            description: "Load a model of Ollama on this computer into memory, so that it answers at once. \
+                          The name as local_models lists it."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "model": { "type": "string" } },
+                "required": ["model"],
+            }),
+        },
+        OwnTool {
+            name: MODEL_UNLOAD.into(),
+            description: "Unload a model of Ollama on this computer, so that its memory is free.".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "model": { "type": "string" } },
+                "required": ["model"],
+            }),
+        },
+        OwnTool {
+            name: LLAMA_START.into(),
+            description: "Start llama-server on this computer with a GGUF file. It listens on 127.0.0.1, on the \
+                          first free port from 8080 on, which local_models then tells. Ollama's models leave the \
+                          graphics card first."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "model": { "type": "string", "description": "The path of the GGUF file" },
+                    "context": { "type": "integer", "description": "Tokens of context, 8192 if left out" },
+                    "gpu_layers": { "type": "integer", "description": "Layers on the graphics card, all if left out" },
+                },
+                "required": ["model"],
+            }),
+        },
+        OwnTool {
+            name: LLAMA_STOP.into(),
+            description: "Stop the llama-server that Crucible started on this computer.".into(),
             schema: none.clone(),
         },
         OwnTool {

@@ -1057,6 +1057,53 @@ impl Engine {
             },
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
+            crate::own::MODEL_LOAD | crate::own::MODEL_UNLOAD => {
+                let model = arguments.get("model").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let act = if name == crate::own::MODEL_LOAD {
+                    crucible_proto::ModelAct::Load
+                } else {
+                    crucible_proto::ModelAct::Unload
+                };
+                crate::local::act(model, act)
+                    .await
+                    .map(|()| {
+                        format!(
+                            "Done: {model} is {}.",
+                            if name == crate::own::MODEL_LOAD { "loaded" } else { "unloaded" }
+                        )
+                    })
+                    .map_err(|it| Failure::new(FailureKind::Conflict, it))
+            }
+            crate::own::LLAMA_START => {
+                let number = |key: &str| arguments.get(key).and_then(serde_json::Value::as_u64);
+                let start = crucible_proto::LlamaStart {
+                    model: arguments
+                        .get("model")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    context: number("context").map_or(8192, |it| it.min(u64::from(u32::MAX)) as u32),
+                    gpu_layers: number("gpu_layers").map_or(999, |it| it.min(999) as u32),
+                    port: 0,
+                    free_gpu: true,
+                    idle_minutes: Some(30),
+                };
+                let freed = crate::local::unload_all().await;
+                match freed.and_then(|()| crate::llama::start(start)) {
+                    Ok(()) => {
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                        let port = crate::llama::running().map(|it| it.start.port).unwrap_or_default();
+                        Ok(format!(
+                            "llama-server starts on http://127.0.0.1:{port}. It stops after 30 minutes without a request."
+                        ))
+                    }
+                    Err(said) => Err(Failure::new(FailureKind::Conflict, said)),
+                }
+            }
+            crate::own::LLAMA_STOP => crate::llama::stop()
+                .await
+                .map(|()| "llama-server stopped.".to_owned())
+                .map_err(|it| Failure::new(FailureKind::Conflict, it)),
             crate::own::ISSUES | crate::own::ISSUE | crate::own::PULLS | crate::own::PULL => {
                 self.forge_tool(thread, &name, &arguments).await
             }

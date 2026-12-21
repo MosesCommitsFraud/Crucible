@@ -3202,9 +3202,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         // Going back shows what it undoes, and can itself be undone.
         let tree = Path::new(&thread.workdir);
         std::fs::write(tree.join("idea"), "one").unwrap();
-        window.click("/keep");
+        let turn = window.rt.state.chat.asked()[0];
+        window.rt.state.keep_files(turn);
         window.until(|app| app.thread().is_some_and(|it| it.kept.len() == 1));
-        window.click("/keep");
+        window.rt.state.keep_files(turn);
         window.until(|app| app.thread().is_some_and(|it| it.kept.is_empty()));
         window.click("/rewind");
         window.until(|app| app.rewound().is_some());
@@ -3428,7 +3429,7 @@ fn the_interface_speaks_the_language_that_is_chosen() {
 #[test]
 fn settings_take_effect_at_once_and_are_kept() {
     let dir = tempfile::tempdir().unwrap();
-    let mut window = Window::sized((1440.0, 1500.0), |app| {
+    let mut window = Window::sized((1600.0, 1500.0), |app| {
         *app = scene("conversation");
         app.remember(dir.path()).unwrap();
     });
@@ -3624,7 +3625,7 @@ fn older_turns_open_to_show_what_was_done() {
     window.settle();
     // First what was done in a sentence, then each step, then all of it.
     let texts = texts();
-    let sentence = format!("{}, {}", (texts.commands)(2), (texts.failed_steps)(1));
+    let sentence = (texts.commands)(2);
     assert!(window.shows(&sentence) && !window.shows("cargo clippy"));
     window.click_text(&sentence);
     window.settle();
@@ -3978,13 +3979,14 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     // The changes take its place, and it moves into the menu.
     wide.click("/git/changes");
     wide.settle();
-    assert!(wide.rt.state.reviewing && !wide.shows("2/4"));
+    let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/todos"));
+    assert!(wide.rt.state.reviewing && !lists(&wide));
 
     let mut narrow = open((1180.0, 820.0));
-    assert!(!narrow.shows("2/4"));
+    assert!(!lists(&narrow));
     narrow.click("/info-menu-trigger");
     narrow.settle();
-    assert!(narrow.rt.state.info && narrow.shows("2/4"));
+    assert!(narrow.rt.state.info && lists(&narrow));
     narrow.press(Key::Escape);
     assert!(!narrow.rt.state.info);
 }
@@ -4470,9 +4472,12 @@ fn the_last_answer_can_be_copied() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.rt.use_clipboard(&clipboard);
     window.settle();
-    window.click("/#0/copy");
+    let said = window.rt.state.chat.items();
+    let asked = said.iter().find(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().id;
+    let answered = said.iter().rfind(|it| matches!(it.kind, ItemKind::Text { .. })).unwrap().id;
+    window.click(&format!("/{asked}/#0/about/tools/copy"));
     assert!(clipboard.text().unwrap().starts_with("Der Logger verliert"));
-    window.click("/#1/copy");
+    window.click(&format!("/{answered}/#0/about/tools/copy"));
     assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
 }
 
@@ -4670,8 +4675,13 @@ fn the_keyboard_gets_out_of_the_text_of_a_file() {
 
 #[test]
 fn the_chat_and_the_changes_lead_to_a_file() {
-    // Everything fits, so nothing is scrolled away.
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("steps"));
+    // Everything fits, so nothing is scrolled away. Without a repository a change stands in the chat itself.
+    let mut window = Window::sized((1280.0, 1400.0), |app| {
+        *app = scene("steps");
+        app.repositories.clear();
+        let open = app.open.unwrap();
+        app.state.threads.get_mut(&open).unwrap().branch = None;
+    });
     window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
@@ -5419,7 +5429,8 @@ fn paths_in_an_answer_lead_to_the_file() {
     window.settle();
     let [x, y, _, height] =
         window.rect("the path", |it| it.text.as_deref().is_some_and(|it| it.contains("src/main.rs:4")));
-    window.press_at(x + 12.0, y + height / 2.0);
+    // Behind the sign of the file.
+    window.press_at(x + 40.0, y + height / 2.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
 }
 
@@ -5555,7 +5566,7 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         // Nothing is brought back here.
         window.until(App::can_branch_off);
         assert!(!window.rt.state.can_restore());
-        window.click("/branch-off");
+        window.click("/tools/rewind");
         window.until(|app| app.origin.is_some());
         assert_eq!((window.rt.state.open, window.rt.state.draft().text.as_str()), (None, "say done"));
         window.settle();
@@ -5567,7 +5578,7 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         window.until(App::can_branch_off);
         *window.rt.state.draft_mut() = TextEdit::new("");
         window.settle();
-        window.click("/branch-off");
+        window.click("/tools/rewind");
         window.until(|app| app.origin.is_some());
         window.rt.state.send();
         window.until(|app| app.open.is_some_and(|it| it != first) && app.thread().is_some());
@@ -6551,25 +6562,17 @@ fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
 }
 
 #[test]
-fn a_finished_turn_lists_what_it_changed_and_leads_there() {
-    let texts = texts();
-    let mut window = Window::new(|app| *app = scene("changed-files"));
+fn a_changed_file_leads_to_its_change_beside_the_chat() {
+    let mut window = Window::new(|app| {
+        *app = scene("changed-files");
+        app.chat.open_all();
+    });
     window.settle();
-    assert!(window.shows(&(texts.files_changed)(6)));
-    assert!(window.shows("plan.md") && !window.shows("speed.rs"));
-    window.click("/lines/more");
-    window.settle();
-    assert!(window.shows("speed.rs"));
-    window.click("header/view");
-    let app = &mut window.rt.state;
+    window.click("/open-diff");
+    let app = &window.rt.state;
     assert!(app.reviewing && app.tab == Tab::Changes);
-    assert_eq!(app.review.source(), &Source::LastTurn);
     // One file is shown among all that the thread changed.
-    app.toggle_review();
-    window.settle();
-    window.click("/lines/file-0");
-    assert!(window.rt.state.reviewing);
-    assert_eq!(window.rt.state.review.source(), &Source::Thread);
+    assert_eq!(app.review.source(), &Source::Thread);
 }
 
 #[test]
@@ -6664,7 +6667,7 @@ fn a_conversation_goes_back_to_a_message_and_forks_there() {
         let first = window.rt.state.open.unwrap();
         let said = window.rt.state.chat.items();
         let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
-        let icon = |key: &str| format!("/{}/#0/{key}", last.id);
+        let icon = |key: &str| format!("/{}/#0/about/tools/{key}", last.id);
 
         // What is taken back leaves the chat, and its words are there to be changed.
         window.click(&icon("rewind"));
@@ -6688,12 +6691,12 @@ fn a_conversation_goes_back_to_a_message_and_forks_there() {
         window.settle();
         assert!(window.rt.state.rewound().is_none() && !reads(&window, "second answer"));
 
-        // Another thread goes on from the same place, and this one stays as it is.
+        // Another thread goes on from the first answer, and this one stays as it is.
         let said = window.rt.state.chat.items();
-        let last = said.iter().rfind(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().clone();
-        window.click(&format!("/{}/#0/fork", last.id));
+        let answered = said.iter().find(|it| matches!(it.kind, ItemKind::Text { .. })).unwrap().id;
+        window.click(&format!("/{answered}/#0/about/tools/fork"));
         window.until(|app| app.open != Some(first) && app.chat.answer().as_deref() == Some("first answer"));
-        assert_eq!(window.rt.state.draft().text, "from");
+        assert_eq!(window.rt.state.draft().text, "");
         assert_eq!(window.rt.state.thread().unwrap().title, "say first answer (2)");
         assert!(window.rt.state.state.threads.contains_key(&first) && window.rt.state.problem.is_none());
     });

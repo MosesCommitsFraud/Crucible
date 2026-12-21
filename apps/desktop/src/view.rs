@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, find_bar, request, transcript};
+use crucible_chat::{Access, find_bar, gutter, request, transcript};
 use crucible_diff::review;
 use crucible_kit::{KeepsFocus, Look, button, counts};
 use crucible_proto::Project;
@@ -29,10 +29,10 @@ const CHAT: Access<App> = Access {
     branch_off: App::go_back,
     can_rewind: App::can_rewind,
     rewind: App::rewind,
-    fork: |app, turn| app.fork(Some(turn)),
+    can_fork: App::can_fork_after,
+    fork: App::fork_after,
+    shows_changes: App::shows_changes,
     show_changes: App::show_changes_of,
-    is_kept: App::is_kept,
-    keep: App::keep_files,
     picture: |app, path| app.pictures.get(path),
     enlarge: |app, image| app.enlarged = Some(image),
     follow: App::follow_link,
@@ -267,11 +267,12 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         .children(app.problem.as_ref().map(|it| problem(&said(it, look.texts), look)))
         .child(composer::composer(app, look, width, asks, layer));
     if open {
-        let dock = row().key("dock-place").w_full().px(24.0).pb(8.0).justify_center().child(dock.shrink());
+        let dock =
+            row().key("dock-place").w_full().px(gutter(width)).pb(8.0).justify_center().child(dock.shrink());
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
-            .child(transcript(&app.chat, look, app.now, CHAT, composer::queue(app, look)))
+            .child(transcript(&app.chat, look, app.now, width, CHAT, composer::queue(app, look)))
             .child(dock);
     }
     if let Some(page) = crate::inbox::page(app, look) {

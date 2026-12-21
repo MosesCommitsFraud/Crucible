@@ -36,13 +36,13 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
     let file = row().key("file").gap(8.0).center_y().children(file_name(look, "src/log/writer.rs"));
     let step = |key: &str, running: bool, failed: bool| {
         let step = Step {
-            glyph: Some(&icons::TERMINAL_2),
-            title: "Ran",
-            detail: "cargo test log",
-            code: true,
+            glyph: &icons::TERMINAL,
+            words: "Ran 2 commands",
             running,
             failed,
-            time: Some("2 s".into()),
+            when: Some("10:04 PM".into()),
+            bright: false,
+            inner: false,
             open: Some(false),
         };
         row().key(key.to_owned()).w_full().px(12.0).child(step.build(look, nothing))

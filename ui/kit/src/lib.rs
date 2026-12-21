@@ -7,6 +7,7 @@ mod link;
 mod mark;
 mod step;
 mod texts;
+mod time;
 
 use std::rc::Rc;
 
@@ -20,6 +21,7 @@ pub use link::{Link, Place, is_web, link_at};
 pub use mark::{alert, alert_button, empty, keycaps, separator, skeleton, spinner};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
+pub use time::{clock, duration};
 
 /// What every part of the interface is drawn with.
 #[derive(Clone)]

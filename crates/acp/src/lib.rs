@@ -1,7 +1,21 @@
 //! Agents that speak the [Agent Client Protocol](https://agentclientprotocol.com) over their own input and
-//! output. What differs between them is in [`Agent`]; the adapter of each starts the program.
+//! output. What differs between them is an [`Agent`].
 
+mod agent;
+mod form;
+mod fx;
+mod kiro;
+mod options;
+mod provider;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod replay;
+mod rights;
 pub mod tools;
 mod translate;
 
-pub use translate::{Agent, Translator, checklist};
+pub use agent::{Agent, Lacking, News, Steering, Whose, Wish};
+pub use fx::KIND as FX;
+pub use kiro::KIND as KIRO;
+pub use provider::{Kind, Speaker};
+pub use translate::{Translator, checklist};

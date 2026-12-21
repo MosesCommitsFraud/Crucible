@@ -472,7 +472,7 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         }
     };
     let star = icon(&icons::STAR_FILLED, 18.0).color(theme.text).a11y_hidden();
-    let accounts = app.accounts_here().iter().map(|it| {
+    let accounts = app.accounts_here().iter().filter(|it| it.expected()).map(|it| {
         let ready = can_work(app, it);
         let label = match (&it.problem, app.thread()) {
             (Some(problem), _) => format!("{}: {problem}", it.name),

@@ -36,6 +36,8 @@ fn guide(provider: &str) -> Option<&'static str> {
     match provider {
         "claude" => Some("https://code.claude.com/docs/en/setup"),
         "codex" => Some("https://developers.openai.com/codex/cli"),
+        "fx" => Some("https://fx.sh"),
+        "kiro" => Some("https://kiro.dev/docs/cli/"),
         "opencode" => Some("https://opencode.ai/docs/"),
         _ => None,
     }
@@ -391,7 +393,7 @@ fn detail(app: &App, account: &Account, look: &Look, room: f32) -> Vec<El> {
             line(look, texts.account_name, Some(&account.name)).key("name").child(rename.key("rename")),
         );
     }
-    if account.signs_in && !account.own {
+    if account.signs_in && !account.own && !account.only {
         let provider = account.provider.clone();
         let more = button(look, texts.add, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
             app.add_account(&provider, tx);
@@ -816,7 +818,7 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
             .key("install")
             .help(guide)
     });
-    let more = (account.signs_in && !account.own).then(|| {
+    let more = (account.signs_in && !account.own && !account.only).then(|| {
         let provider = account.provider.clone();
         icon_button(look, &icons::PLUS, texts.add_account)
             .key("more")

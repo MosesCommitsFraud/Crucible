@@ -1,64 +1,105 @@
 //! Messages of the Agent Client Protocol as provider events. Does no input or output, so recorded sessions
 //! can be replayed.
 
-use std::collections::{HashMap, HashSet};
+mod asks;
+mod session;
 
-use crucible_agent::process::{Dialect, Step};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
+
+use crucible_agent::process::{self, Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use crucible_proto::{
-    Answer, COMPACT, Context, ItemId, ItemKind, Mode, Model, RequestId, RequestKind, Skill, Tool, ToolClass,
-    ToolState, Usage,
+    Answer, COMPACT, COMPACTED, Context, ItemId, ItemKind, Skill, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Child;
+use tokio::sync::mpsc;
 
+use crate::agent::{Agent, News, Steering, Whose, Wish};
+use crate::options::Options;
+use crate::rights::Touched;
 use crate::tools::{self, text};
 
-const INITIALIZE: u64 = 0;
-const SESSION: u64 = 1;
+/// What an agent answers to a message for a turn that is over.
+const TOO_LATE: i64 = -32600;
+
+/// How long the agent gets for what it does not have to do.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// A part of the answer that is still being written.
 struct Writing {
     id: ItemId,
+    /// The agent's name for the message it belongs to.
+    message: Option<String>,
     /// The thought so far, or nothing if it is the answer itself.
     thought: Option<String>,
 }
 
-struct Ask {
-    /// The JSON its answer has to name.
-    request: Value,
-    options: Value,
+struct Call {
+    id: ItemId,
+    tool: Tool,
+    touched: Touched,
 }
 
-/// What there is to know about an agent before it says anything.
-#[derive(Clone, Copy, Debug)]
-pub struct Agent {
-    /// For messages.
-    pub name: &'static str,
-    /// The mode in which it can only look, by its own name for it.
-    pub read_only: &'static str,
+/// A message that was added to the running turn and may not have been read yet.
+struct Unread {
+    message: Prompt,
+    /// The request it went out with, until that is answered.
+    request: Option<u64>,
+    /// The agent's name for it.
+    name: Option<String>,
 }
 
 pub struct Translator {
-    agent: Agent,
+    agent: Box<dyn Agent>,
     spec: SessionSpec,
     next: u64,
     native: Option<String>,
-    /// Settings the agent has not confirmed yet. Messages wait for them.
-    settings: HashSet<u64>,
+    /// What the agent said about itself.
+    hello: Value,
+    steering: Option<Steering>,
+    options: Options,
+    /// The settings that are still to be made. Messages wait for them.
+    wishes: VecDeque<Wish>,
+    /// The one the agent has not confirmed yet, with its value.
+    setting: Option<(u64, Wish, String)>,
+    /// The model it was told to take.
+    model: Option<String>,
+    /// How long a late setting is waited for.
+    patience: Option<Instant>,
     ready: bool,
     early: Vec<Prompt>,
     /// It takes no images.
     blind: bool,
-    /// The prompt that is being answered.
-    prompt: Option<u64>,
+    /// The prompts that are being answered. More than one if messages were added to the turn.
+    prompts: Vec<u64>,
+    /// Those of them that were added.
+    added: HashMap<u64, Prompt>,
+    unread: Vec<Unread>,
+    /// What was read before the agent told its name.
+    read: HashSet<String>,
+    compacting: Option<u64>,
     /// Whether the user waits for the end of a turn.
     open: bool,
+    /// A turn that nobody asked for, with its prompt.
+    own: Option<(TurnId, u64)>,
     working: bool,
+    /// Whether the agent did anything about the prompt yet.
+    began: bool,
     interrupted: bool,
+    /// A stop that waits for the agent to begin, and until when.
+    held: Option<Instant>,
+    /// Where the session can be branched off once the turn is over.
+    point: Option<String>,
     writing: Option<Writing>,
-    calls: HashMap<String, (ItemId, Tool)>,
+    calls: HashMap<String, Call>,
+    /// The calls that started subagents, by the names of those.
+    children: HashMap<String, String>,
     plan: Option<ItemId>,
-    asks: HashMap<String, Ask>,
+    asks: HashMap<String, asks::Ask>,
+    used: Usage,
     /// What the session has cost, now and before this turn.
     cost: (f64, f64),
     context: Option<Context>,
@@ -70,25 +111,85 @@ fn line(message: &Value) -> String {
     format!("{message}\n")
 }
 
+/// What a client says first.
+fn greeting(agent: &dyn Agent) -> String {
+    let mut abilities = json!({
+        "fs": { "readTextFile": false, "writeTextFile": false },
+        "terminal": false,
+        "elicitation": { "form": {} },
+    });
+    let more = agent.client();
+    if !more.is_null() {
+        abilities["_meta"] = more;
+    }
+    let params = json!({
+        "protocolVersion": 1,
+        "clientCapabilities": abilities,
+        "clientInfo": { "name": "crucible", "title": "Crucible", "version": env!("CARGO_PKG_VERSION") },
+    });
+    line(&json!({ "id": session::INITIALIZE, "method": "initialize", "params": params }))
+}
+
+/// Greets an agent only to hear what it can.
+pub async fn hello(child: &mut Child, agent: &dyn Agent, name: &str) -> Option<Value> {
+    let (mut input, output) = (child.stdin.take()?, child.stdout.take()?);
+    // Nobody reads it, but the agent must not wait for that.
+    tokio::spawn(process::tail(child.stderr.take()?));
+    input.write_all(greeting(agent).as_bytes()).await.ok()?;
+    input.flush().await.ok()?;
+    let (lines, mut said) = mpsc::channel(16);
+    let read = process::read_lines(output, lines, name);
+    let answer = async {
+        while let Some(line) = said.recv().await {
+            let message: Value = serde_json::from_str(&line).unwrap_or_default();
+            if message["id"] == session::INITIALIZE && message["method"].is_null() {
+                return message.get("result").cloned();
+            }
+        }
+        None
+    };
+    tokio::select! {
+        answer = answer => answer,
+        () = async { read.await; std::future::pending().await } => None,
+    }
+}
+
 impl Translator {
-    pub fn new(agent: Agent, spec: SessionSpec) -> Self {
+    pub fn new(agent: Box<dyn Agent>, spec: SessionSpec) -> Self {
+        let wishes = agent.wishes(&spec).into();
         Self {
             agent,
             spec,
-            next: SESSION,
+            next: session::LOGIN,
             native: None,
-            settings: HashSet::new(),
+            hello: Value::Null,
+            steering: None,
+            options: Options::default(),
+            wishes,
+            setting: None,
+            model: None,
+            patience: None,
             ready: false,
             early: Vec::new(),
             blind: false,
-            prompt: None,
+            prompts: Vec::new(),
+            added: HashMap::new(),
+            unread: Vec::new(),
+            read: HashSet::new(),
+            compacting: None,
             open: false,
+            own: None,
             working: false,
+            began: false,
             interrupted: false,
+            held: None,
+            point: None,
             writing: None,
             calls: HashMap::new(),
+            children: HashMap::new(),
             plan: None,
             asks: HashMap::new(),
+            used: Usage::default(),
             cost: (0.0, 0.0),
             context: None,
         }
@@ -99,166 +200,158 @@ impl Translator {
         (self.next, line(&json!({ "id": self.next, "method": method, "params": params })))
     }
 
-    fn prompt(&mut self, message: &Prompt) -> String {
+    fn prompt(&mut self, message: &Prompt, meta: &Value) -> (u64, String) {
         let words = (!message.text.is_empty()).then(|| json!({ "type": "text", "text": message.text }));
         let images = message.images.iter();
         let images = images.map(|it| json!({ "type": "image", "mimeType": it.media, "data": it.data }));
         let content: Value = words.into_iter().chain(images).collect();
-        let params = json!({ "sessionId": self.native, "prompt": content });
+        let mut params = json!({ "sessionId": self.native, "prompt": content });
+        if !meta.is_null() {
+            params["_meta"] = meta.clone();
+        }
         let (id, line) = self.request("session/prompt", &params);
-        self.prompt = Some(id);
-        line
+        self.prompts.push(id);
+        (id, line)
     }
 
-    /// Opens or continues the session, in the way this version offers.
-    fn session(&self, abilities: &Value) -> Result<String, String> {
-        let http = abilities["mcpCapabilities"]["http"] == true;
-        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec, http) });
-        let method = match &self.spec.native {
-            None => "session/new",
-            Some(native) => {
-                params["sessionId"] = native.as_str().into();
-                if !abilities["sessionCapabilities"]["resume"].is_null() {
-                    "session/resume"
-                } else if abilities["loadSession"] == true {
-                    // Repeats the conversation first, which nobody needs.
-                    "session/load"
-                } else {
-                    return Err(format!("This version of {} cannot continue a session", self.agent.name));
-                }
-            }
-        };
-        Ok(line(&json!({ "id": SESSION, "method": method, "params": params })))
+    /// Begins a turn with this message.
+    fn begin(&mut self, message: &Prompt) -> String {
+        self.began = false;
+        if message.text.trim() == COMPACT
+            && message.images.is_empty()
+            && let Some(method) = self.agent.compacts(&self.hello)
+        {
+            let (id, line) = self.request(method, &json!({ "sessionId": self.native }));
+            self.compacting = Some(id);
+            return line;
+        }
+        self.prompt(message, &Value::Null).1
     }
 
     fn response(&mut self, id: u64, message: &Value, step: &mut Step) {
-        let error = message.get("error").map(|it| failure(it, self.agent.name));
+        let error = message.get("error").map(|it| failure(it, self.agent.name()));
         let result = &message["result"];
-        match id {
-            INITIALIZE => {
-                let abilities = &result["agentCapabilities"];
-                self.blind = abilities["promptCapabilities"]["image"] != true;
-                match error.map_or_else(|| self.session(abilities), Err) {
-                    Ok(line) => step.replies.push(line),
-                    Err(error) => step.fatal = Some(error),
-                }
-            }
-            SESSION => {
-                if error.is_some() {
-                    step.fatal = error;
-                    return;
-                }
-                self.native = result["sessionId"].as_str().map(str::to_owned).or(self.spec.native.take());
-                step.models = models(result);
-                for model in step.models.iter_mut().flatten() {
-                    model.blind = self.blind;
-                }
-                self.configure(result, step);
-                self.begin(step);
-            }
-            _ if self.settings.remove(&id) => {
-                step.fatal = error;
-                self.begin(step);
-            }
-            _ if self.prompt == Some(id) => {
-                self.prompt = None;
-                let how = match (error, text(&result["stopReason"])) {
-                    (_, "cancelled") => Ended::Stopped,
-                    (Some(_), _) if self.interrupted => Ended::Stopped,
-                    (Some(error), _) => Ended::Failed(error),
-                    (None, "max_tokens") => Ended::Failed("The answer reached the model's limit".into()),
-                    (None, "max_turn_requests") => Ended::Failed("The turn took too many steps".into()),
-                    (None, "refusal") => Ended::Failed("The model refused to go on".into()),
-                    (None, _) => Ended::Finished,
-                };
-                self.finish(how, &result["usage"], step);
-            }
-            _ => {}
-        }
-    }
-
-    fn configure(&mut self, session: &Value, step: &mut Step) {
-        let agent = (self.spec.mode == Mode::ReadOnly).then(|| self.agent.read_only.to_owned());
-        let wanted = [
-            ("model", self.spec.model.clone()),
-            ("mode", agent),
-            ("thought_level", self.spec.effort.clone()),
-        ];
-        for (category, wanted) in wanted {
-            let Some(wanted) = wanted else { continue };
-            let option = options(session).find(|it| it["category"] == category);
-            match option {
-                Some(option) if option["currentValue"] == wanted => {}
-                Some(option) => {
-                    let params =
-                        json!({ "sessionId": self.native, "configId": option["id"], "value": wanted });
-                    let (id, line) = self.request("session/set_config_option", &params);
-                    self.settings.insert(id);
-                    step.replies.push(line);
-                }
-                // Going on would give it more rights than the user chose.
-                None if category == "mode" => {
-                    let name = self.agent.name;
-                    step.fatal = Some(format!("This version of {name} cannot be kept from changing things"));
-                }
-                None => {}
-            }
-        }
-    }
-
-    /// Goes to work once all settings are confirmed.
-    fn begin(&mut self, step: &mut Step) {
-        let Some(native) = self.native.clone().filter(|_| self.settings.is_empty() && step.fatal.is_none())
-        else {
+        if self.opened(id, result, error.as_ref(), step) {
             return;
+        }
+        if self.compacting == Some(id) {
+            self.compacting = None;
+            let how = match error {
+                _ if self.interrupted => Ended::Stopped,
+                Some(error) => Ended::Failed(error),
+                None if result["success"] == false => {
+                    Ended::Failed(format!("{} could not compact the conversation", self.agent.name()))
+                }
+                None => {
+                    let kind = ItemKind::Notice { text: COMPACTED.into() };
+                    step.events.push(ProviderEvent::Item { id: ItemId::new(), kind });
+                    Ended::Finished
+                }
+            };
+            return self.finish(how, step);
+        }
+        if let Some(at) = self.unread.iter().position(|it| it.request == Some(id)) {
+            // Without a name it was not taken, and goes out once the turn is over.
+            let name = result["messageId"].as_str().filter(|_| error.is_none());
+            if name.is_some_and(|it| self.read.remove(it)) {
+                self.unread.remove(at);
+            } else {
+                self.unread[at].name = name.map(str::to_owned);
+                self.unread[at].request = None;
+            }
+            return;
+        }
+        let Some(at) = self.prompts.iter().position(|it| *it == id) else { return };
+        self.prompts.remove(at);
+        let added = self.added.remove(&id);
+        if message["error"]["code"] == TOO_LATE
+            && !self.interrupted
+            && let Some(added) = added
+        {
+            // The turn ended before it got there, so it begins the next one.
+            let (_, line) = self.prompt(&added, &Value::Null);
+            return step.replies.push(line);
+        }
+        self.count(&result["usage"]);
+        let how = match (error, text(&result["stopReason"])) {
+            (_, "cancelled") => Ended::Stopped,
+            (Some(_), _) if self.interrupted => Ended::Stopped,
+            (Some(error), _) => Ended::Failed(error),
+            (None, "max_tokens") => Ended::Failed("The answer reached the model's limit".into()),
+            (None, "max_turn_requests") => Ended::Failed("The turn took too many steps".into()),
+            (None, "refusal") => Ended::Failed("The model refused to go on".into()),
+            (None, _) => Ended::Finished,
         };
-        if std::mem::replace(&mut self.ready, true) {
+        if let Some((turn, _)) = self.own.take_if(|it| it.1 == id && self.open) {
+            // The user began one meanwhile, which goes on.
+            if std::mem::take(&mut self.working) {
+                step.events.push(ProviderEvent::OwnTurnEnded { turn, how, usage: None });
+            }
             return;
         }
-        step.events.push(ProviderEvent::Session { native });
-        let early = std::mem::take(&mut self.early);
-        if self.interrupted && self.open {
-            self.finish(Ended::Stopped, &Value::Null, step);
-        } else if !early.is_empty() {
-            step.replies.push(self.prompt(&Prompt::join(early)));
+        if how == Ended::Finished {
+            if !self.prompts.is_empty() {
+                return;
+            }
+            let unread: Vec<Prompt> = self.unread.drain(..).map(|it| it.message).collect();
+            if !unread.is_empty() && !self.interrupted {
+                let (_, line) = self.prompt(&Prompt::join(unread), &Value::Null);
+                return step.replies.push(line);
+            }
         }
+        self.finish(how, step);
     }
 
-    fn finish(&mut self, how: Ended, usage: &Value, step: &mut Step) {
+    fn count(&mut self, usage: &Value) {
+        let used = |names: &[&str]| names.iter().find_map(|it| usage[*it].as_u64()).unwrap_or(0);
+        self.used.input += used(&["inputTokens"]);
+        self.used.output += used(&["outputTokens"]) + used(&["thoughtTokens"]);
+        self.used.cache_read += used(&["cachedReadTokens", "cacheReadTokens"]);
+        self.used.cache_write += used(&["cachedWriteTokens", "cacheWriteTokens"]);
+    }
+
+    fn finish(&mut self, how: Ended, step: &mut Step) {
         self.close(step);
+        if self.own.is_some() {
+            self.work(step);
+        }
         self.open = false;
         self.working = false;
+        self.held = None;
+        self.prompts.clear();
+        self.added.clear();
+        self.unread.clear();
+        self.read.clear();
         self.calls.clear();
+        self.children.clear();
         self.plan = None;
         self.asks.clear();
-        let used = |key: &str| usage[key].as_u64().unwrap_or(0);
         let cost = (self.cost.0 - self.cost.1).max(0.0);
         self.cost.1 = self.cost.0;
-        let usage = Usage {
-            input: used("inputTokens"),
-            output: used("outputTokens") + used("thoughtTokens"),
-            cache_read: used("cachedReadTokens"),
-            cache_write: used("cachedWriteTokens"),
-            cost: (cost > 0.0).then_some(cost),
-            context: self.context,
-            limits: Vec::new(),
-            setup: Vec::new(),
-        };
-        step.events.push(ProviderEvent::TurnEnded { how, usage: Some(usage) });
+        let used = std::mem::take(&mut self.used);
+        let usage = Some(Usage { cost: (cost > 0.0).then_some(cost), context: self.context, ..used });
+        step.events.extend(self.point.take().map(|at| ProviderEvent::Reached { at }));
+        step.events.push(match self.own.take() {
+            Some((turn, _)) => ProviderEvent::OwnTurnEnded { turn, how, usage },
+            None => ProviderEvent::TurnEnded { how, usage },
+        });
     }
 
     /// Ends the part that is being written.
     fn close(&mut self, step: &mut Step) {
-        if let Some(Writing { id, thought: Some(text) }) = self.writing.take() {
+        if let Some(Writing { id, thought: Some(text), .. }) = self.writing.take() {
             step.events.push(ProviderEvent::Item { id, kind: ItemKind::Thinking { text, done: true } });
         }
     }
 
-    fn write(&mut self, more: &str, thinking: bool, step: &mut Step) {
+    fn write(&mut self, update: &Value, thinking: bool, step: &mut Step) {
+        let more = text(&update["content"]["text"]);
         if more.is_empty() {
             return;
         }
-        if let Some(writing) = self.writing.as_mut().filter(|it| it.thought.is_some() == thinking) {
+        let message = update["messageId"].as_str();
+        let same = |it: &&mut Writing| it.thought.is_some() == thinking && it.message.as_deref() == message;
+        if let Some(writing) = self.writing.as_mut().filter(same) {
             if let Some(thought) = &mut writing.thought {
                 thought.push_str(more);
             }
@@ -272,49 +365,50 @@ impl Translator {
         } else {
             ItemKind::Text { text: more.into() }
         };
-        self.writing = Some(Writing { id, thought: thinking.then(|| more.to_owned()) });
+        let thought = thinking.then(|| more.to_owned());
+        self.writing = Some(Writing { id, message: message.map(str::to_owned), thought });
         step.events.push(ProviderEvent::Item { id, kind });
     }
 
-    fn update(&mut self, update: &Value, step: &mut Step) {
-        if update["sessionUpdate"] == "usage_update" {
-            if let Some(used) = update["used"].as_u64() {
-                let context = Context { used, size: update["size"].as_u64().filter(|it| *it > 0) };
-                self.context = Some(context);
-                step.events.push(ProviderEvent::Context(context));
-            }
-            if let Some(cost) =
-                update["cost"]["amount"].as_f64().filter(|_| update["cost"]["currency"] == "USD")
+    fn update(&mut self, mut update: Value, step: &mut Step) {
+        let (whose, news) = self.agent.see(&mut update);
+        match news {
+            Some(News::Started) => self.began = true,
+            Some(News::Prompt(name)) => self.point = Some(name),
+            Some(News::Read(name)) => match self.unread.iter().position(|it| it.name.as_ref() == Some(&name))
             {
-                // What an earlier process spent on this session is not this turn's.
-                if !self.open {
-                    self.cost.1 = cost;
-                }
-                self.cost.0 = cost;
-            }
-            return;
-        }
-        if update["sessionUpdate"] == "available_commands_update" {
-            step.events.push(ProviderEvent::Skills(skills(update)));
-            return;
-        }
-        // Also what `session/load` repeats.
-        if self.prompt.is_none() {
-            return;
+                Some(at) => drop(self.unread.remove(at)),
+                None => drop(self.read.insert(name)),
+            },
+            None => {}
         }
         match text(&update["sessionUpdate"]) {
-            "agent_message_chunk" => {
-                self.work(step);
-                self.write(text(&update["content"]["text"]), false, step);
+            _ if whose == Whose::Nobody => return,
+            "usage_update" => return self.spent(&update, step),
+            "available_commands_update" => {
+                step.events.push(ProviderEvent::Skills(skills(&update)));
+                return;
             }
-            "agent_thought_chunk" => {
-                self.work(step);
-                self.write(text(&update["content"]["text"]), true, step);
-            }
-            "tool_call" | "tool_call_update" => {
-                self.work(step);
-                self.call(update, step);
-            }
+            "config_option_update" | "current_mode_update" => return self.changed(&update, step),
+            _ => {}
+        }
+        // Also what `session/load` repeats.
+        if self.prompts.is_empty() {
+            return;
+        }
+        let kind = text(&update["sessionUpdate"]).to_owned();
+        if matches!(
+            kind.as_str(),
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "plan"
+        ) {
+            self.work(step);
+        }
+        match kind.as_str() {
+            "tool_call" | "tool_call_update" => self.call(&update, &whose, step),
+            // What a subagent says is for the agent, which gets its last word with the call.
+            _ if whose != Whose::Own => {}
+            "agent_message_chunk" => self.write(&update, false, step),
+            "agent_thought_chunk" => self.write(&update, true, step),
             "plan" => {
                 self.close(step);
                 let id = *self.plan.get_or_insert_with(ItemId::new);
@@ -324,29 +418,53 @@ impl Translator {
         }
     }
 
+    fn spent(&mut self, update: &Value, step: &mut Step) {
+        if let Some(used) = update["used"].as_u64() {
+            let context = Context { used, size: update["size"].as_u64().filter(|it| *it > 0) };
+            self.context = Some(context);
+            step.events.push(ProviderEvent::Context(context));
+        }
+        if let Some(cost) = update["cost"]["amount"].as_f64().filter(|_| update["cost"]["currency"] == "USD")
+        {
+            // What an earlier process spent on this session is not this turn's.
+            if !self.open {
+                self.cost.1 = cost;
+            }
+            self.cost.0 = cost;
+        }
+    }
+
     /// There is no word that the message arrived, so the first sign of work has to do.
     fn work(&mut self, step: &mut Step) {
+        self.began = true;
         if !std::mem::replace(&mut self.working, true) {
+            step.events.extend(self.own.map(|(turn, _)| ProviderEvent::OwnTurn { turn }));
             step.events.push(ProviderEvent::Working);
         }
     }
 
-    fn call(&mut self, update: &Value, step: &mut Step) {
+    fn call(&mut self, update: &Value, whose: &Whose, step: &mut Step) {
+        let name = text(&update["toolCallId"]);
         // The plan says the same.
         if update["rawInput"]["todos"].is_array() {
-            if let Some((id, mut tool)) = self.calls.remove(text(&update["toolCallId"])) {
+            if let Some(Call { id, mut tool, .. }) = self.calls.remove(name) {
                 tool.class = ToolClass::Todo;
                 tool.state = ToolState::Done;
                 step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool) });
             }
             return;
         }
+        let parent = match whose {
+            Whose::Child(child) => self.children.get(child).cloned(),
+            _ => None,
+        };
         // What follows belongs below the call.
-        self.close(step);
-        let call = text(&update["toolCallId"]);
-        let (id, tool) = self.calls.entry(call.into()).or_insert_with(|| {
+        if !matches!(whose, Whose::Child(_)) {
+            self.close(step);
+        }
+        let call = self.calls.entry(name.into()).or_insert_with(|| {
             let tool = Tool {
-                call: call.into(),
+                call: name.into(),
                 name: String::new(),
                 class: ToolClass::Other,
                 title: String::new(),
@@ -354,47 +472,35 @@ impl Translator {
                 output: String::new(),
                 diff: None,
                 state: ToolState::Running,
-                parent: None,
+                parent,
             };
-            (ItemId::new(), tool)
+            Call { id: ItemId::new(), tool, touched: Touched::default() }
         });
-        let before = tool.clone();
-        tools::update(tool, update, &self.spec.workdir);
-        if *tool != before {
-            step.events.push(ProviderEvent::Item { id: *id, kind: ItemKind::Tool(tool.clone()) });
+        let before = call.tool.clone();
+        call.touched.add(update);
+        tools::update(&mut call.tool, update, &self.spec.workdir);
+        if let Whose::Starts(child) = whose {
+            self.children.insert(child.clone(), name.into());
+            call.tool.class = ToolClass::Task;
+        }
+        self.agent.call(&mut call.tool, update);
+        if self.interrupted && call.tool.state == ToolState::Failed {
+            call.tool.state = ToolState::Cancelled;
+        }
+        if call.tool != before {
+            step.events.push(ProviderEvent::Item { id: call.id, kind: ItemKind::Tool(call.tool.clone()) });
         }
     }
 
-    fn ask(&mut self, request: &Value, params: &Value, step: &mut Step) {
-        self.work(step);
-        self.call(&params["toolCall"], step);
-        let known = self.calls.get(text(&params["toolCall"]["toolCallId"])).map(|(_, tool)| tool.clone());
-        let Some(tool) = known else {
-            step.replies.push(line(&json!({ "id": request, "result": outcome(&params["options"], false) })));
-            return;
-        };
-        let id = RequestId::new();
-        let native = request.to_string();
-        let kind = RequestKind::Permission {
-            tool: tool.name,
-            class: tool.class,
-            title: tool.title,
-            input: tool.input,
-        };
-        let options = params["options"].clone();
-        self.asks.insert(native.clone(), Ask { request: request.clone(), options });
-        step.events.push(ProviderEvent::RequestOpened { id, native, kind });
+    fn cancel(&mut self) -> String {
+        self.held = None;
+        line(&json!({ "method": "session/cancel", "params": { "sessionId": self.native } }))
     }
 }
 
 impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
-        let params = json!({
-            "protocolVersion": 1,
-            "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-            "clientInfo": { "name": "crucible", "title": "Crucible", "version": env!("CARGO_PKG_VERSION") },
-        });
-        vec![line(&json!({ "id": INITIALIZE, "method": "initialize", "params": params }))]
+        vec![greeting(&*self.agent)]
     }
 
     fn send(&mut self, message: Prompt) -> Vec<String> {
@@ -404,54 +510,103 @@ impl Dialect for Translator {
             self.early.push(message);
             return Vec::new();
         }
-        vec![self.prompt(&message)]
+        vec![self.begin(&message)]
     }
 
-    /// The account says that it cannot, so nobody asks.
-    fn steer(&mut self, _: Prompt) -> Vec<String> {
-        Vec::new()
+    fn steer(&mut self, message: Prompt) -> Vec<String> {
+        if !self.ready {
+            self.early.push(message);
+            return Vec::new();
+        }
+        if self.prompts.is_empty() && self.compacting.is_none() {
+            // The turn is over by now. The daemon hears of the new one with the first sign of work.
+            let (id, line) = self.prompt(&message, &Value::Null);
+            self.own = Some((TurnId::new(), id));
+            return vec![line];
+        }
+        let request = match self.steering.clone() {
+            Some(Steering::Prompt(meta)) if self.compacting.is_none() => {
+                let (id, line) = self.prompt(&message, &meta);
+                self.added.insert(id, message);
+                return vec![line];
+            }
+            Some(Steering::Request(method)) if message.images.is_empty() => {
+                let params = json!({ "sessionId": self.native, "message": message.text });
+                Some(self.request(method, &params))
+            }
+            _ => None,
+        };
+        self.unread.push(Unread { message, request: request.as_ref().map(|it| it.0), name: None });
+        request.into_iter().map(|it| it.1).collect()
     }
 
     fn answer(&mut self, native: &str, answer: &Answer) -> Vec<String> {
-        let Some(ask) = self.asks.remove(native) else { return Vec::new() };
-        // There is no place for a reason in the answer.
-        let result = outcome(&ask.options, *answer == Answer::Allow);
-        vec![line(&json!({ "id": ask.request, "result": result }))]
+        self.asks.remove(native).map(|it| it.answer(answer)).into_iter().collect()
     }
 
     fn interrupt(&mut self) -> Vec<String> {
         self.interrupted = true;
-        if self.prompt.is_none() {
+        if self.prompts.is_empty() && self.compacting.is_none() {
             return Vec::new();
         }
-        let params = json!({ "sessionId": self.native });
-        let mut lines = vec![line(&json!({ "method": "session/cancel", "params": params }))];
-        let cancelled = json!({ "outcome": { "outcome": "cancelled" } });
-        let open = self.asks.drain().map(|(_, ask)| line(&json!({ "id": ask.request, "result": cancelled })));
-        lines.extend(open);
+        let mut lines = Vec::new();
+        if self.agent.stops_late() && !self.began && self.compacting.is_none() {
+            self.held.get_or_insert_with(|| Instant::now() + PATIENCE);
+        } else {
+            lines.push(self.cancel());
+        }
+        lines.extend(self.asks.drain().map(|(_, ask)| ask.cancel()));
         lines
     }
 
     fn read(&mut self, message: &str) -> Step {
         let mut step = Step::default();
-        let Ok(message @ Value::Object(_)) = serde_json::from_str::<Value>(message) else { return step };
+        let Ok(message @ Value::Object(_)) = serde_json::from_str::<Value>(message) else {
+            step.fatal = self.agent.refused(message);
+            return step;
+        };
         let params = &message["params"];
         // Agents that this one starts have sessions of their own.
         let ours = || params["sessionId"].as_str() == self.native.as_deref();
         match (message["method"].as_str(), message.get("id")) {
             (Some("session/request_permission"), Some(id)) => self.ask(id, params, &mut step),
+            (Some("elicitation/create" | "session/elicitation" | "_session/elicitation"), Some(id)) => {
+                self.form(id, params, &mut step);
+            }
             (Some(method), Some(id)) => {
                 let text = format!("Crucible does not handle {method}");
                 let error = json!({ "code": -32601, "message": text });
                 step.replies.push(line(&json!({ "id": id, "error": error })));
             }
-            (Some("session/update"), None) if ours() => self.update(&params["update"], &mut step),
+            (Some("session/update"), None) if ours() => self.update(params["update"].clone(), &mut step),
             (None, Some(id)) => {
                 if let Some(id) = id.as_u64() {
                     self.response(id, &message, &mut step);
                 }
             }
             _ => {}
+        }
+        if self.held.is_some() && self.began {
+            step.replies.push(self.cancel());
+        }
+        step
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.held.or(self.patience)
+    }
+
+    fn wake(&mut self) -> Step {
+        let mut step = Step::default();
+        let now = Instant::now();
+        if self.held.is_some_and(|it| it <= now) {
+            step.replies.push(self.cancel());
+        }
+        if self.patience.is_some_and(|it| it <= now) {
+            log::warn!("{} does not say what its model can", self.agent.name());
+            self.wishes.pop_front();
+            self.patience = None;
+            self.settle(&mut step);
         }
         step
     }
@@ -470,34 +625,6 @@ fn skills(update: &Value) -> Vec<Skill> {
     });
     // The user finds that one under its own name.
     commands.filter(|it| it.text != COMPACT).collect()
-}
-
-/// The option that counts for this one call.
-fn outcome(options: &Value, allow: bool) -> Value {
-    let kind = if allow { "allow_once" } else { "reject_once" };
-    let option = options.as_array().into_iter().flatten().find(|it| it["kind"] == kind);
-    match option {
-        Some(option) => json!({ "outcome": { "outcome": "selected", "optionId": option["optionId"] } }),
-        None => json!({ "outcome": { "outcome": "cancelled" } }),
-    }
-}
-
-fn options(session: &Value) -> impl Iterator<Item = &Value> {
-    session["configOptions"].as_array().into_iter().flatten()
-}
-
-fn models(session: &Value) -> Option<Vec<Model>> {
-    let offered = options(session).find(|it| it["category"] == "model")?["options"].as_array()?;
-    let model = |it: &Value| {
-        let id = it["value"].as_str()?;
-        Some(Model::new(id, it["name"].as_str().unwrap_or(id)))
-    };
-    // Options may come in groups.
-    let flat = offered
-        .iter()
-        .flat_map(|it| it["options"].as_array().map_or(std::slice::from_ref(it), Vec::as_slice));
-    let models: Vec<Model> = flat.filter_map(model).collect();
-    (!models.is_empty()).then_some(models)
 }
 
 /// The steps the agent plans to take, as one entry that changes.
@@ -534,29 +661,3 @@ fn failure(error: &Value, name: &str) -> String {
 
 #[cfg(test)]
 mod tests;
-
-/// Crucible's own server and those set up in Crucible, in the form ACP gives them. One over HTTP only goes
-/// where the agent said it can reach it.
-fn servers(spec: &SessionSpec, http: bool) -> Value {
-    let program = |name: &str, command: Value, args: Value, env: &[(String, String)]| {
-        let env: Vec<Value> =
-            env.iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
-        json!({ "name": name, "command": command, "args": args, "env": env })
-    };
-    let set_up = spec.servers.iter().filter_map(|it| match &it.url {
-        Some(url) => http.then(|| {
-            let headers: Vec<Value> = it
-                .token
-                .iter()
-                .map(|it| json!({ "name": "Authorization", "value": format!("Bearer {it}") }))
-                .collect();
-            json!({ "type": "http", "name": it.name, "url": url, "headers": headers })
-        }),
-        None => Some(program(&it.name, it.command.as_str().into(), json!(it.args), &it.env)),
-    });
-    let own = spec.crucible.as_ref().map(|crucible| {
-        let env: Vec<(String, String)> = crucible.environment();
-        program(crucible_agent::Crucible::NAME, json!(crucible.program), json!(crucible.arguments()), &env)
-    });
-    set_up.chain(own).collect()
-}

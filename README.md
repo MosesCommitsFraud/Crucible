@@ -1,6 +1,6 @@
 # Crucible
 
-Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex und OpenCode. Anmeldung, Einstellungen und Limits bleiben dort.
+Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex, OpenCode, fx und Kiro. Anmeldung, Einstellungen und Limits bleiben dort.
 
 **Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch keine veröffentlichte Version. Ein Paket für dein System kannst du selbst bauen. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
 
@@ -52,7 +52,7 @@ Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordn
 | Ordner | Inhalt |
 |---|---|
 | `apps/` | das Fenster, der Daemon und die Kommandozeile |
-| `crates/` | Protokoll, Regeln, Speicher, Verbindung und je ein Adapter für Claude Code, Codex und OpenCode |
+| `crates/` | Protokoll, Regeln, Speicher, Verbindung und je ein Adapter für Claude Code, Codex, OpenCode und Agenten über ACP |
 | `ui/` | Theme, gemeinsame Bausteine und die Ansichten, gebaut mit [Rune](https://github.com/anomalyco/rune) |
 | `xtask/` | Prüfungen für das Repository |
 

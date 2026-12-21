@@ -6,6 +6,8 @@ use crucible_agent::{clip, inside};
 use crucible_proto::{Tool, ToolClass, ToolState};
 use serde_json::Value;
 
+use crate::rights::local;
+
 pub fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
@@ -23,7 +25,7 @@ pub fn update(tool: &mut Tool, call: &Value, workdir: &Path) {
     }
     let named = text(&call["title"]);
     if tool.name.is_empty() {
-        tool.name = named.into();
+        tool.name = call["name"].as_str().unwrap_or(named).into();
     }
     let title = title(&tool.input, workdir);
     tool.title = if title.is_empty() { named.to_owned() } else { title };
@@ -50,7 +52,7 @@ pub fn update(tool: &mut Tool, call: &Value, workdir: &Path) {
         // It only says that the edit worked, and the input repeats the change.
         tool.output.clear();
         if let Some(input) = tool.input.as_object_mut() {
-            ["content", "oldString", "newString", "patchText"].iter().for_each(|key| {
+            ["content", "text", "oldString", "newString", "patchText"].iter().for_each(|key| {
                 input.remove(*key);
             });
         }
@@ -84,7 +86,7 @@ pub fn title(input: &Value, workdir: &Path) -> String {
 
 /// A unified diff of an old and a new text, as one hunk between the lines both share at either end.
 fn diff(change: &Value, workdir: &Path) -> String {
-    let path = inside(text(&change["path"]), workdir);
+    let path = inside(local(text(&change["path"])), workdir);
     let (old, new) = (change["oldText"].as_str(), text(&change["newText"]));
     let before: Vec<&str> = old.unwrap_or_default().lines().collect();
     let after: Vec<&str> = new.lines().collect();

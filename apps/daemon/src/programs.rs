@@ -20,7 +20,13 @@ pub fn all() -> Vec<Found> {
         arguments,
     };
     let shells = SHELLS.iter().filter_map(|it| Some(found(*it, shell(it.0)?, false)));
-    let agents = [("claude", "Claude Code"), ("codex", "Codex"), ("opencode", "OpenCode")];
+    let agents = [
+        ("claude", "Claude Code"),
+        ("codex", "Codex"),
+        ("opencode", "OpenCode"),
+        ("fx", "fx"),
+        ("kiro-cli", "Kiro"),
+    ];
     let agents = agents.into_iter().filter_map(|(id, name)| Some(found((id, name, &[]), find(id)?, true)));
     shells.chain(agents).collect()
 }

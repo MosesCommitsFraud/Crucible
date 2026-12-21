@@ -2167,6 +2167,8 @@ impl Worker {
             Account { unchecked: catalog::unchecked(&account), ..account }
         };
         let mut accounts: Vec<_> = self.providers.values().map(account).collect();
+        // The first one is what a new window begins with.
+        accounts.sort_by_key(|it| !it.common());
         same_logins(&mut accounts);
         Reply::Accounts { accounts }
     }
@@ -3103,7 +3105,7 @@ impl Worker {
 }
 
 /// Agents that listen themselves, for their own windows.
-const AGENTS: [&str; 3] = ["claude", "codex", "opencode"];
+const AGENTS: [&str; 5] = ["claude", "codex", "fx", "kiro-cli", "opencode"];
 
 pub async fn listening(thread: ThreadId) -> Answered {
     let look = move || crucible_running::listening((MARK, &thread.to_string()), &AGENTS);

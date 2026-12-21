@@ -211,9 +211,13 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 name = "crucible-acp"
 version = "0.0.1"
 dependencies = [
+ "anyhow",
  "crucible-agent",
  "crucible-proto",
+ "log",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -492,6 +496,7 @@ name = "crucibled"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "crucible-acp",
  "crucible-agent",
  "crucible-browser",
  "crucible-claude",

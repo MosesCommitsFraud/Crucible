@@ -151,6 +151,7 @@ fn undetected(installed: bool) -> Account {
         provider: "codex".into(),
         own: false,
         signs_in: installed,
+        only: false,
         missing: !installed,
         unchecked: None,
         who: None,

@@ -93,7 +93,7 @@ pub fn page(app: &App, look: &Look) -> El {
             look,
             "accounts",
             None,
-            app.accounts.iter().map(|it| agents::agent(app, it, look)).collect(),
+            app.accounts.iter().filter(|it| it.expected()).map(|it| agents::agent(app, it, look)).collect(),
         ))
         .child(check);
     let body = col()

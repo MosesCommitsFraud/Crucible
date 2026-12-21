@@ -49,13 +49,16 @@ pub fn tools() -> Vec<OwnTool> {
             name: SEND.into(),
             description:
                 "Send a message to the agent of another thread of this project. It does not wait for an \
-                          answer: the other agent answers with a message of its own. The user sees both."
+                          answer: the other agent answers with a message of its own. The user sees both. \
+                          Mark it urgent only if the other agent must change what it does right now: then it \
+                          reaches its running turn, where the agent allows that."
                     .into(),
             schema: json!({
                 "type": "object",
                 "properties": {
                     "thread": { "type": "string", "description": "The id of the thread, from list_threads" },
                     "text": { "type": "string" },
+                    "urgent": { "type": "boolean", "description": "Into the other agent's running turn" },
                 },
                 "required": ["thread", "text"],
             }),

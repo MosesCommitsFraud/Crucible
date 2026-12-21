@@ -1686,6 +1686,22 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         panic!()
     };
     assert!(text.contains("wait for me"), "{text}");
+    // An urgent one reaches a thread that rests like any other.
+    let urgent = serde_json::json!({ "thread": other.to_string(), "text": "stop that", "urgent": true });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("agent_send", urgent))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.starts_with("Sent"), "{text}");
+    let Reply::Used { text, .. } =
+        soon(app.client.call(using("agent_read", serde_json::json!({ "thread": other.to_string() }))))
+            .await
+            .unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("stop that"), "{text}");
     let nobody = serde_json::json!({ "thread": "nobody", "text": "me" });
     assert!(matches!(
         soon(app.client.call(using("agent_send", nobody))).await.unwrap(),

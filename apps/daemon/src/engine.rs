@@ -195,6 +195,7 @@ enum Message {
         from: ThreadId,
         to: ThreadId,
         text: String,
+        urgent: bool,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
     /// A task for a new thread, from the agent of `from`. Answered with what it can tell the agent.
@@ -990,7 +991,9 @@ impl Engine {
                     }
                     Ok(to) => {
                         let text = text.to_owned();
-                        self.ask(|reply| Message::Relay { from: thread, to, text, reply }).await
+                        let urgent =
+                            arguments.get("urgent").and_then(serde_json::Value::as_bool) == Some(true);
+                        self.ask(|reply| Message::Relay { from: thread, to, text, urgent, reply }).await
                     }
                     Err(failure) => Err(failure),
                 }
@@ -1403,8 +1406,8 @@ impl Worker {
                 let refused = || Failure::new(FailureKind::NotAllowed, "this token belongs to no thread");
                 let _ = reply.send(holder.ok_or_else(refused));
             }
-            Message::Relay { from, to, text, reply } => {
-                let _ = reply.send(self.relay(from, to, &text));
+            Message::Relay { from, to, text, urgent, reply } => {
+                let _ = reply.send(self.relay(from, to, &text, urgent));
             }
             Message::StartTask { from, title, task, reply } => {
                 let _ = reply.send(self.start_task(from, &title, &task));
@@ -1412,7 +1415,9 @@ impl Worker {
             Message::PauseAgents { paused, reply } => {
                 let answer = self.quiet.pause(paused).map(|free| {
                     for held in free {
-                        if let Err(failure) = self.pass_on(held.to, held.text) {
+                        if let Err(failure) =
+                            self.pass_on(held.to, held.text, crucible_proto::Delivery::Queue)
+                        {
                             log::warn!(
                                 "thread {}: a message from thread {} was lost: {failure}",
                                 held.to,
@@ -1428,7 +1433,7 @@ impl Worker {
                 let answer = match (report, cancel) {
                     (Some(result), _) => match self.tasks.parent_of(from) {
                         Some(parent) => {
-                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"))
+                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"), false)
                         }
                         None => Err(Failure::new(FailureKind::NotAllowed, "this thread was given no task")),
                     },
@@ -1994,7 +1999,8 @@ impl Worker {
         }
     }
 
-    fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str) -> Result<String, Failure> {
+    /// An urgent message goes into the running turn, where the provider allows that.
+    fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str, urgent: bool) -> Result<String, Failure> {
         let title = crate::own::peer(&self.state, from, to)?;
         let hops = crate::own::hop(&mut self.hops, from, to)?;
         let text = crate::own::from_agent(&title, from, text);
@@ -2005,17 +2011,18 @@ impl Worker {
                     .to_owned(),
             );
         }
-        self.pass_on(to, text)?;
+        let delivery = if urgent { crucible_proto::Delivery::Steer } else { crucible_proto::Delivery::Queue };
+        self.pass_on(to, text, delivery)?;
         Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
     }
 
-    fn pass_on(&mut self, to: ThreadId, text: String) -> Result<(), Failure> {
-        let send = Command::Send {
-            thread: to,
-            text,
-            attachments: Vec::new(),
-            delivery: crucible_proto::Delivery::Queue,
-        };
+    fn pass_on(
+        &mut self,
+        to: ThreadId,
+        text: String,
+        delivery: crucible_proto::Delivery,
+    ) -> Result<(), Failure> {
+        let send = Command::Send { thread: to, text, attachments: Vec::new(), delivery };
         self.run(CommandId::new(), send).map(|_| ())
     }
 

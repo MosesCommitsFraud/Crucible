@@ -228,6 +228,9 @@ pub struct LlamaStart {
     /// Whether the models Ollama holds on the graphics card are unloaded first.
     #[serde(default)]
     pub free_gpu: bool,
+    /// Stops it after so many minutes without a request; never with `None`.
+    #[serde(default)]
+    pub idle_minutes: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

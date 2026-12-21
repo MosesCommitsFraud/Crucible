@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crucible_proto::{LlamaRunning, LlamaStart};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
@@ -17,6 +18,9 @@ struct Run {
     child: Child,
     log: Arc<Mutex<VecDeque<String>>>,
 }
+
+/// How often it is looked at whether it rests too long.
+const LOOK: Duration = Duration::from_secs(30);
 
 static RUNNING: Mutex<Option<Run>> = Mutex::new(None);
 
@@ -80,14 +84,61 @@ pub fn start(mut start: LlamaStart) -> Result<(), String> {
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let mut child = command.spawn().map_err(|error| format!("llama-server did not start: {error}"))?;
     let log = Arc::new(Mutex::new(VecDeque::new()));
+    let used = Arc::new(Mutex::new(Instant::now()));
     if let Some(out) = child.stdout.take() {
-        tokio::spawn(keep(out, log.clone()));
+        tokio::spawn(keep(out, log.clone(), used.clone()));
     }
     if let Some(out) = child.stderr.take() {
-        tokio::spawn(keep(out, log.clone()));
+        tokio::spawn(keep(out, log.clone(), used.clone()));
+    }
+    if let Some(minutes) = start.idle_minutes.filter(|it| *it > 0) {
+        tokio::spawn(watch(child.id(), used.clone(), Duration::from_secs(u64::from(minutes) * 60)));
     }
     *running = Some(Run { start, child, log });
     Ok(())
+}
+
+/// Stops the run of `pid` once it rested for `rest`, unless another run took its place.
+async fn watch(pid: Option<u32>, used: Arc<Mutex<Instant>>, rest: Duration) {
+    loop {
+        tokio::time::sleep(LOOK).await;
+        let rested = used.lock().map(|it| it.elapsed()).unwrap_or_default();
+        let run = {
+            let Ok(mut running) = RUNNING.lock() else { return };
+            match running.as_ref() {
+                Some(run) if run.child.id() == pid && run.child.id().is_some() => {}
+                _ => return,
+            }
+            if !resting_too_long(rested, rest) {
+                continue;
+            }
+            running.take()
+        };
+        if let Some(mut run) = run {
+            log::info!("llama-server rested for {} minutes and stops", rest.as_secs() / 60);
+            let _ = run.child.kill().await;
+            if let Ok(mut log) = run.log.lock() {
+                remember(
+                    &mut log,
+                    format!("Crucible stopped it after {} minutes without a request.", rest.as_secs() / 60),
+                );
+            }
+            // What it wrote stays to be seen, as for one that ended by itself.
+            if let Ok(mut running) = RUNNING.lock() {
+                running.get_or_insert(run);
+            }
+        }
+        return;
+    }
+}
+
+fn resting_too_long(rested: Duration, rest: Duration) -> bool {
+    rested >= rest
+}
+
+/// A line of llama-server's log that says it was asked something.
+fn asked(line: &str) -> bool {
+    line.contains("request:") || line.contains("slot launch")
 }
 
 pub async fn stop() -> Result<(), String> {
@@ -112,9 +163,14 @@ pub fn running() -> Option<LlamaRunning> {
     Some(LlamaRunning { start: run.start.clone(), pid: run.child.id(), ended, log })
 }
 
-async fn keep(out: impl AsyncRead + Unpin, log: Arc<Mutex<VecDeque<String>>>) {
+async fn keep(out: impl AsyncRead + Unpin, log: Arc<Mutex<VecDeque<String>>>, used: Arc<Mutex<Instant>>) {
     let mut lines = BufReader::new(out).lines();
     while let Ok(Some(line)) = lines.next_line().await {
+        if asked(&line)
+            && let Ok(mut used) = used.lock()
+        {
+            *used = Instant::now();
+        }
         if let Ok(mut log) = log.lock() {
             remember(&mut log, line);
         }
@@ -133,7 +189,14 @@ mod tests {
     use super::*;
 
     fn wish(model: &str) -> LlamaStart {
-        LlamaStart { model: model.into(), context: 8192, gpu_layers: 999, port: 8080, free_gpu: false }
+        LlamaStart {
+            model: model.into(),
+            context: 8192,
+            gpu_layers: 999,
+            port: 8080,
+            free_gpu: false,
+            idle_minutes: None,
+        }
     }
 
     #[test]
@@ -160,6 +223,15 @@ mod tests {
     fn it_listens_on_this_computer_only() {
         let said = arguments(&wish("m.gguf")).join(" ");
         assert_eq!(said, "-m m.gguf -c 8192 -ngl 999 --host 127.0.0.1 --port 8080");
+    }
+
+    #[test]
+    fn a_request_in_its_log_counts_as_use() {
+        assert!(asked("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200"));
+        assert!(asked("slot launch_slot_: id  0 | task 12 | processing task"));
+        assert!(!asked("main: server is listening on http://127.0.0.1:8080"));
+        assert!(resting_too_long(Duration::from_secs(1800), Duration::from_secs(1800)));
+        assert!(!resting_too_long(Duration::from_secs(60), Duration::from_secs(1800)));
     }
 
     #[test]

@@ -371,7 +371,11 @@ pub struct Engine {
     profile: Profile,
     elsewhere: elsewhere::Shared,
     browsers: crate::browser::Browsers,
+    found: Found,
 }
+
+/// The seldom tools each thread found with `find_tools`, until the daemon stops.
+type Found = Arc<std::sync::Mutex<HashMap<ThreadId, std::collections::BTreeSet<String>>>>;
 
 impl Engine {
     async fn ask<T>(
@@ -1104,6 +1108,11 @@ impl Engine {
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
+        let found =
+            self.found.lock().map(|it| it.get(&thread).cloned().unwrap_or_default()).unwrap_or_default();
+        tools.retain(|it| {
+            !crate::own::RARE.contains(&crate::own::group(&it.name)) || found.contains(&it.name)
+        });
         if let Some(team) = self.team(thread).await
             && let Some(start) = tools.iter_mut().find(|it| it.name == crate::own::TASK_START)
         {
@@ -1126,6 +1135,28 @@ impl Engine {
             return Ok(Reply::Used { text, failed: true });
         }
         let said = match name.as_str() {
+            crate::own::FIND => {
+                let query = arguments.get("query").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let off = self.groups_off().await?;
+                let all = crate::own::tools();
+                let seldom = all.iter().filter(|it| {
+                    let group = crate::own::group(&it.name);
+                    crate::own::RARE.contains(&group) && !off.iter().any(|it| it == group)
+                });
+                let seldom: Vec<_> = seldom.cloned().collect();
+                let hits = crate::own::find(&seldom, query);
+                if hits.is_empty() {
+                    let none = "No tool fits. Some groups may be off; the user switches them on in Crucible.";
+                    Ok(none.to_owned())
+                } else {
+                    if let Ok(mut found) = self.found.lock() {
+                        found.entry(thread).or_default().extend(hits.iter().map(|it| it.name.clone()));
+                    }
+                    let lines: Vec<String> =
+                        hits.iter().map(|it| format!("- {}: {}", it.name, it.description)).collect();
+                    Ok(format!("These are listed now:\n{}", lines.join("\n")))
+                }
+            }
             crate::own::MACHINE => match self.status().await? {
                 Reply::Status(status) => Ok(format!(
                     "Crucible {} runs since {} (seconds since 1970). It knows {} threads, {} agents work now. \
@@ -1593,6 +1624,7 @@ struct Worker {
     classes: crate::classes::Classes,
     setups: crate::setups::Setups,
     templates: crate::templates::Templates,
+    found: Found,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1658,7 +1690,9 @@ pub fn start(
         profile.data().join("browser-pictures"),
     );
     browsers.keep_tidy();
+    let found = Found::default();
     let mut worker = Worker {
+        found: found.clone(),
         browsers: browsers.clone(),
         store,
         state,
@@ -1727,7 +1761,7 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers }, stopped))
+    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, found }, stopped))
 }
 
 impl Worker {
@@ -2974,6 +3008,7 @@ impl Worker {
             profile: self.profile.clone(),
             elsewhere: self.elsewhere.clone(),
             browsers,
+            found: self.found.clone(),
         }
     }
 

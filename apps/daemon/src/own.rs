@@ -79,6 +79,7 @@ pub const PULL: &str = "read_pull_request";
 pub const CHECK_LOG: &str = "read_check_log";
 pub const VM_CONTROL: &str = "vm_control";
 pub const STORAGE: &str = "storage_status";
+pub const FIND: &str = "find_tools";
 pub const CLEAN_BUILD: &str = "clean_build_folder";
 pub const ISSUE_CREATE: &str = "create_issue";
 pub const COMMENT: &str = "comment";
@@ -106,10 +107,14 @@ pub const GROUPS: [&str; 11] = [
 /// The groups that change something on the computer or for others to see: off until the user switches them on.
 pub const OPT_IN: [&str; 4] = ["model-control", "vm-control", "forge-write", "browser"];
 
+/// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep
+/// what it reads at the start short.
+pub const RARE: [&str; 6] = ["storage", "vms", "vm-control", "model-control", "forge-write", "browser"];
+
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
     match tool {
-        RENAME | ABOUT | SIBLINGS => "threads",
+        RENAME | ABOUT | SIBLINGS | FIND => "threads",
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",
@@ -132,6 +137,19 @@ const NEWEST: usize = 10;
 pub fn tools() -> Vec<OwnTool> {
     let none = json!({ "type": "object", "properties": {} });
     vec![
+        OwnTool {
+            name: FIND.into(),
+            description: "Load tools that are not listed yet, by words of what they do. There are tools for \
+                          storage and build folders, virtual machines and their control, the control of local \
+                          models, changing issues and pull requests, and a browser. What is found is listed from \
+                          then on."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "query": { "type": "string", "description": "For example: browser, vm, storage" } },
+                "required": ["query"],
+            }),
+        },
         OwnTool {
             name: RENAME.into(),
             description: "Give this thread a short title that says what it is about.".into(),
@@ -999,5 +1017,36 @@ mod storage_tests {
         assert!(said.contains("- /srv/work/target: 3.2 GB\n"), "{said}");
         assert!(said.contains("/srv/main/target: 900 MB, shared"), "{said}");
         assert!(!said.contains("/srv/else"), "{said}");
+    }
+}
+
+/// The tools that every word of `query` fits, by name, group or description, without regard to case.
+pub fn find<'a>(tools: &'a [OwnTool], query: &str) -> Vec<&'a OwnTool> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    tools
+        .iter()
+        .filter(|tool| {
+            let said = format!("{} {} {}", tool.name, group(&tool.name), tool.description).to_lowercase();
+            words.iter().all(|word| said.contains(word.as_str()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn seldom_tools_are_found_by_words() {
+        let all = tools();
+        let names = |query: &str| find(&all, query).iter().map(|it| it.name.as_str()).collect::<Vec<_>>();
+        assert!(names("VM").contains(&VM_CONTROL));
+        assert!(names("vm snapshot").contains(&VM_CONTROL));
+        assert!(!names("shut down").contains(&VMS));
+        assert_eq!(names("build folder"), [FIND, STORAGE, CLEAN_BUILD]);
+        assert!(names("").is_empty());
     }
 }

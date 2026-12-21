@@ -640,6 +640,7 @@ impl App {
     pub fn hear(&mut self, news: News) {
         self.learn(news);
         self.replace_daemon();
+        self.tell_of_others();
     }
 
     fn learn(&mut self, news: News) {
@@ -817,6 +818,8 @@ impl App {
             Update::Snapshot { overview, .. } => {
                 self.connection = Connection::Connected;
                 self.breakage = None;
+                // A daemon that started again knows nothing of the other computers.
+                self.others.forget_told();
                 self.take_over(None, overview);
                 self.look_up();
                 self.look_at_start();

@@ -222,6 +222,7 @@ enum Wish {
     Advised(ThreadId, bool),
     Team(ThreadId, Option<crucible_proto::Team>, Option<String>),
     Templates(Call),
+    OtherMachines(Vec<crucible_proto::OtherMachine>),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     Mcp(Call),
@@ -666,6 +667,11 @@ impl Link {
     /// One of the calls about the user's own team templates, answered with [`News::Templates`].
     pub fn templates(&self, call: Call) {
         self.wish(Wish::Templates(call));
+    }
+
+    /// Tells this computer's daemon which other computers there are, for its agents. Nothing comes back.
+    pub fn other_machines(&self, machines: Vec<crucible_proto::OtherMachine>) {
+        self.wish(Wish::OtherMachines(machines));
     }
 
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
@@ -1944,6 +1950,13 @@ async fn serve(
                             Some(News::Tasks(tasks, advised, teams, templated))
                         }
                         _ => None,
+                    });
+                }
+                Some(Wish::OtherMachines(machines)) => {
+                    let client = client.clone();
+                    tokio::spawn(async move {
+                        // An older daemon does not know the call; its agents just do not learn of them.
+                        let _ = client.call(Call::OtherMachines { machines }).await;
                     });
                 }
                 Some(Wish::Templates(call)) => {

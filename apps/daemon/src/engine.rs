@@ -377,10 +377,13 @@ pub struct Engine {
     elsewhere: elsewhere::Shared,
     browsers: crate::browser::Browsers,
     found: Found,
+    others: Others,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
 type Found = Arc<std::sync::Mutex<HashMap<ThreadId, std::collections::BTreeSet<String>>>>;
+/// The other computers, as the app said last, until the daemon stops.
+type Others = Arc<std::sync::Mutex<Option<Vec<crucible_proto::OtherMachine>>>>;
 
 impl Engine {
     async fn ask<T>(
@@ -1186,6 +1189,10 @@ impl Engine {
                 )),
                 _ => Err(Failure::new(FailureKind::Internal, "no status")),
             },
+            crate::own::MACHINES => {
+                let known = self.others.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                Ok(crate::own::machines(known.as_deref()))
+            }
             crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::VMS => Ok(crate::own::vms(&crate::vm::all().await)),
             crate::own::STORAGE => match self.storage().await? {
@@ -1544,6 +1551,12 @@ impl Engine {
         self.ask(|reply| Message::McpSetups { change, reply }).await
     }
 
+    /// What the app knows of other computers now.
+    pub fn other_machines(&self, machines: Vec<crucible_proto::OtherMachine>) -> Answered {
+        *self.others.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(machines);
+        Ok(Reply::Done)
+    }
+
     pub async fn team_templates(&self, change: Option<TemplateChange>) -> Answered {
         self.ask(|reply| Message::TeamTemplates { change, reply }).await
     }
@@ -1656,6 +1669,7 @@ struct Worker {
     setups: crate::setups::Setups,
     templates: crate::templates::Templates,
     found: Found,
+    others: Others,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1722,8 +1736,10 @@ pub fn start(
     );
     browsers.keep_tidy();
     let found = Found::default();
+    let others = Others::default();
     let mut worker = Worker {
         found: found.clone(),
+        others: others.clone(),
         browsers: browsers.clone(),
         store,
         state,
@@ -1792,7 +1808,10 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, found }, stopped))
+    Ok((
+        Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, found, others },
+        stopped,
+    ))
 }
 
 impl Worker {
@@ -3043,6 +3062,7 @@ impl Worker {
             elsewhere: self.elsewhere.clone(),
             browsers,
             found: self.found.clone(),
+            others: self.others.clone(),
         }
     }
 

@@ -616,6 +616,7 @@ async fn read(
             Call::Advised { thread, on } => engine.advised(thread, on).await,
             Call::Team { thread, team, template } => engine.set_team(thread, team, template).await,
             Call::TeamTemplates => engine.team_templates(None).await,
+            Call::OtherMachines { machines } => engine.other_machines(machines),
             Call::SaveTeamTemplate { template } => {
                 engine.team_templates(Some(crate::engine::TemplateChange::Set(Box::new(template)))).await
             }

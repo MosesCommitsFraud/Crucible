@@ -9,10 +9,10 @@ use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup, Measured,
-    MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin,
-    Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run,
-    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
-    Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, OtherMachine, Outgoing, Overview,
+    Parcel, Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft,
+    Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team,
+    TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 
@@ -406,6 +406,11 @@ pub enum Call {
         name: String,
         #[serde(default)]
         project: Option<ProjectId>,
+    },
+    /// The other computers the app has added, as it sees them now, for the agents of this daemon to know. Answered
+    /// with [`Reply::Done`].
+    OtherMachines {
+        machines: Vec<OtherMachine>,
     },
     /// The user's own team templates. Answered with [`Reply::TeamTemplates`], as all calls about them.
     TeamTemplates,
@@ -1204,6 +1209,15 @@ mod tests {
             Call::McpSetups,
             Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },
             Call::TeamTemplates,
+            Call::OtherMachines {
+                machines: vec![OtherMachine {
+                    address: "anna@server".into(),
+                    connected: true,
+                    system: Some("Linux".into()),
+                    version: Some("0.4.0".into()),
+                    trouble: None,
+                }],
+            },
             Call::SaveTeamTemplate {
                 template: TeamTemplate {
                     name: "careful".into(),

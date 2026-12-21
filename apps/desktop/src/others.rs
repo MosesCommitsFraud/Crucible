@@ -86,6 +86,14 @@ pub struct Others {
     removing: Option<Arc<str>>,
     /// The computer to shut down, and whether it starts again.
     pub powering: Option<(Arc<str>, bool)>,
+    /// What this computer's daemon was told of them last.
+    told: Option<Vec<crucible_proto::OtherMachine>>,
+}
+
+impl Others {
+    pub fn forget_told(&mut self) {
+        self.told = None;
+    }
 }
 
 /// A computer that is being added.
@@ -147,6 +155,30 @@ impl App {
     }
 
     /// Connects to the computers of last time.
+    /// Tells this computer's daemon about the other computers when that changed, so that its agents know them.
+    pub fn tell_of_others(&mut self) {
+        let Some(link) = &self.link else { return };
+        let now: Vec<crucible_proto::OtherMachine> = self
+            .others
+            .all
+            .iter()
+            .map(|it| crucible_proto::OtherMachine {
+                address: it.address.to_string(),
+                connected: it.reach == Reach::Connected,
+                system: it.load.as_ref().map(|it| it.system.clone()),
+                version: it.version.clone(),
+                trouble: match &it.reach {
+                    Reach::Lost(said) => Some(said.clone()),
+                    _ => None,
+                },
+            })
+            .collect();
+        if self.others.told.as_ref() != Some(&now) {
+            link.other_machines(now.clone());
+            self.others.told = Some(now);
+        }
+    }
+
     pub fn join(&mut self, addresses: Vec<String>) {
         for host in addresses.iter().filter_map(|it| Host::parse(it)) {
             let known = self.link.as_ref().map(|it| it.known_hosts().to_owned());

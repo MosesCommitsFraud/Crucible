@@ -2456,6 +2456,23 @@ pub struct ClassModel {
     pub class: ModelClass,
 }
 
+/// Another computer that the app has added, as the app saw it last: where else work can go.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherMachine {
+    /// How the app reaches it over SSH, such as `anna@server`.
+    pub address: String,
+    pub connected: bool,
+    /// Its system, such as „Linux (Debian 13)“, once it said so.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// The version of Crucible there.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Why it cannot be reached, where it cannot.
+    #[serde(default)]
+    pub trouble: Option<String>,
+}
+
 /// An MCP server set up in Crucible, for the sessions of one project or, without one, of all.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpSetup {

@@ -70,6 +70,7 @@ pub fn team_note(team: crucible_proto::Team) -> String {
 }
 
 pub const MACHINE: &str = "machine_status";
+pub const MACHINES: &str = "list_machines";
 pub const MODELS: &str = "local_models";
 pub const VMS: &str = "list_vms";
 pub const ISSUES: &str = "list_issues";
@@ -119,7 +120,7 @@ pub const RARE: [&str; 6] = ["storage", "vms", "vm-control", "model-control", "f
 pub fn group(tool: &str) -> &'static str {
     match tool {
         RENAME | ABOUT | SIBLINGS | FIND => "threads",
-        MACHINE => "machine",
+        MACHINE | MACHINES => "machine",
         MODELS => "models",
         VMS => "vms",
         VM_CONTROL => "vm-control",
@@ -177,6 +178,13 @@ pub fn tools() -> Vec<OwnTool> {
             name: MACHINE.into(),
             description: "Say how Crucible's daemon on this computer is doing: its version, since when it runs, \
                           how many threads it knows and how many agents work right now."
+                .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MACHINES.into(),
+            description: "List the other computers the user added in Crucible, such as servers reached over SSH: \
+                          whether they can be reached now, their system and Crucible's version there."
                 .into(),
             schema: none.clone(),
         },
@@ -781,6 +789,33 @@ pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
 }
 
 /// The virtual machines, for an agent.
+/// The other computers as the app said last, or that it has not said anything yet.
+pub fn machines(known: Option<&[crucible_proto::OtherMachine]>) -> String {
+    let Some(known) = known else {
+        return "Crucible's window has not said which other computers there are. It is probably not open."
+            .into();
+    };
+    if known.is_empty() {
+        return "The user has added no other computer.".into();
+    }
+    let lines = known.iter().map(|it| {
+        let state = match (&it.trouble, it.connected) {
+            (Some(trouble), _) => format!("cannot be reached: {trouble}"),
+            (None, true) => "connected".to_owned(),
+            (None, false) => "connecting".to_owned(),
+        };
+        let mut line = format!("- {}: {state}", it.address);
+        if let Some(system) = &it.system {
+            line.push_str(&format!(", {system}"));
+        }
+        if let Some(version) = &it.version {
+            line.push_str(&format!(", Crucible {version}"));
+        }
+        line
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 pub fn vms(found: &crucible_proto::Vms) -> String {
     let vms = match &found.libvirt {
         None => return "libvirt is not installed.".into(),
@@ -1042,6 +1077,28 @@ pub fn find<'a>(tools: &'a [OwnTool], query: &str) -> Vec<&'a OwnTool> {
 #[cfg(test)]
 mod find_tests {
     use super::*;
+
+    #[test]
+    fn other_computers_are_told_in_lines() {
+        assert!(machines(None).contains("not said"));
+        assert_eq!(machines(Some(&[])), "The user has added no other computer.");
+        let server = crucible_proto::OtherMachine {
+            address: "anna@server".into(),
+            connected: true,
+            system: Some("Linux (Debian 13)".into()),
+            version: Some("0.4.0".into()),
+            trouble: None,
+        };
+        let laptop = crucible_proto::OtherMachine {
+            address: "laptop".into(),
+            trouble: Some("timed out".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            machines(Some(&[server, laptop])),
+            "- anna@server: connected, Linux (Debian 13), Crucible 0.4.0\n- laptop: cannot be reached: timed out"
+        );
+    }
 
     #[test]
     fn seldom_tools_are_found_by_words() {

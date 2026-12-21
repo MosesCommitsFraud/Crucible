@@ -306,10 +306,10 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         let edit_actions = move |app: &mut App, tx: &mut Tx| app.edit_actions(id, tx);
         let edit_setup = move |app: &mut App, tx: &mut Tx| app.edit_setup(id, tx);
         let about = settings::line(look, &project.name, Some(&project.root));
-        settings::led(emblem(app, project, look, 22.0), about)
-            .key(id.to_string())
-            .child(button(look, texts.actions, false, true, edit_actions).key("edit-actions"))
-            .child(button(look, texts.worktree_setup, false, project.trusted, edit_setup).key("edit-setup"))
+        let actions = button(look, texts.actions, false, true, edit_actions).key("edit-actions");
+        let setup = button(look, texts.worktree_setup, false, project.trusted, edit_setup).key("edit-setup");
+        let buttons = row().key("buttons").pr(16.0).gap(8.0).child(actions).child(setup);
+        settings::led(emblem(app, project, look, 22.0), about).key(id.to_string()).child(buttons)
     });
     vec![settings::group(look, "all", None, rows.collect())]
 }

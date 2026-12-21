@@ -130,7 +130,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
-        app.page = None;
+        app.close_settings();
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {

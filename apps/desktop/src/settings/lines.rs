@@ -1,0 +1,201 @@
+//! What the pages of the settings are put together from: titled groups of rows, each with a name, what it means and
+//! something to set it with. Their measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+
+use crucible_kit::{Button, Kind, Look, Size, field};
+use crucible_theme::{font, icons, size};
+use rune::{Color, El, Shadow, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::{ControlSize, SegmentedControl, Select, SelectOption, Switch, headless};
+
+use crate::app::App;
+
+/// The room the words of a line keep at most beside what is on it: short ones keep all of theirs, longer ones go on
+/// in new lines.
+const MIN_WORDS: f32 = 160.0;
+/// Longer lines are hard to read.
+const MAX_WORDS: f32 = 672.0;
+/// How wide a field is that opens a list of choices.
+const FIELD: f32 = 176.0;
+
+/// What choosing something does: the place of what was chosen among all there is.
+type Choose = fn(&mut App, usize, &mut Tx);
+
+/// Rows that belong together, below what they are about.
+pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
+    let t = &look.theme.t;
+    let mut parts = Vec::with_capacity(rows.len() * 2);
+    for it in rows {
+        if !parts.is_empty() {
+            let line = el().key(format!("line-{}", parts.len())).w_full().h(1.0);
+            parts.push(line.fill(t.border.alpha(t.border.a * 0.5)).a11y_hidden());
+        }
+        parts.push(it);
+    }
+    let title = title.map(|it| {
+        let words = text(it.to_owned()).key("title").font(font::SECTION).color(t.foreground).wrap();
+        row().key("head").w_full().min_h(28.0).px(16.0).center_y().child(words)
+    });
+    let rows = col()
+        .key("rows")
+        .w_full()
+        .radius(size::CARD_RADIUS)
+        .clip_rounded(size::CARD_RADIUS)
+        .fill(t.card.alpha(t.card.a * 0.4))
+        .border(1.0, t.border.alpha(t.border.a * 0.6))
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+        .children(parts);
+    col().key(key.to_owned()).w_full().pb(32.0).gap(10.0).children(title).child(rows)
+}
+
+/// A button that puts back what was changed. It stands behind the name of what it is about.
+fn put_back(look: &Look, usual: usize, choose: Choose) -> El {
+    Button::sign(&icons::ARROW_BACK_UP, look.texts.reset)
+        .kind(Kind::GhostMuted)
+        .size(Size::Micro)
+        .build(look, move |app: &mut App, tx: &mut Tx| choose(app, usual, tx))
+        .key("reset")
+}
+
+/// Something with a few choices: a switch where they are off and on, else all of them in one row.
+pub fn setting(
+    look: &Look,
+    key: &str,
+    name: &str,
+    detail: Option<&str>,
+    choices: &[&str],
+    (chosen, usual): (Option<usize>, Option<usize>),
+    choose: Choose,
+) -> El {
+    let reset = usual
+        .filter(|it| chosen.is_some_and(|chosen| chosen != *it))
+        .map(|usual| put_back(look, usual, choose));
+    // Nobody reads two words to see whether something is on.
+    if *choices == [look.texts.off, look.texts.on] {
+        let on = chosen == Some(1);
+        let switch = Switch::new(on)
+            .key("choice")
+            .label(name)
+            .hide_label()
+            .control_size(ControlSize::Regular)
+            .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
+        return line_with(look, name, detail, reset).key(key.to_owned()).child(switch);
+    }
+    let control = SegmentedControl::new(choices, chosen)
+        .key("choice")
+        .label(name)
+        .fit()
+        .look(look.theme.segmented())
+        .on_pick(choose)
+        .build(&look.theme.kit);
+    line_with(look, name, detail, reset).key(key.to_owned()).child(control)
+}
+
+/// Something with choices that open as a list below a field. `key` has to be the only one of its kind in the window.
+pub fn pick(
+    app: &App,
+    look: &Look,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    (name, detail): (&str, Option<&str>),
+    (choices, chosen, usual): (&[&str], Option<usize>, usize),
+    choose: Choose,
+) -> El {
+    let reset = chosen.filter(|it| *it != usual).map(|_| put_back(look, usual, choose));
+    let options: Vec<_> =
+        choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
+    let current = chosen.map(|it| it.to_string());
+    let state = app.picks.get(key).copied().unwrap_or_default();
+    let shown = chosen.and_then(|it| choices.get(it)).copied().unwrap_or_default();
+    // The kit's own field is smaller than ours, the list below it is not.
+    let field = headless::Select::new(format!("{key}-choice"))
+        .options(options.clone())
+        .label(name)
+        .current(current.as_deref())
+        .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+        .trigger(field(look, shown, FIELD, state.is_open()))
+        .build_trigger();
+    Select::options(format!("{key}-choice"), options)
+        .label(name)
+        .current(current.as_deref())
+        .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+        .on_choose(move |app: &mut App, id, tx| {
+            if let Ok(at) = id.parse() {
+                choose(app, at, tx);
+            }
+        })
+        .build_overlay(&look.theme.kit, layer);
+    line_with(look, name, detail, reset).key(key).child(field)
+}
+
+/// The same behind a picture.
+pub fn led(picture: El, line: El) -> El {
+    row().w_full().center_y().pl(16.0).child(picture).child(line.key("line").w(0.0).grow(1.0))
+}
+
+/// A name with something about it below, and room for a control at the end.
+pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
+    line_with(look, name, detail, None)
+}
+
+fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
+    /// The lines of what something means stand a little closer than elsewhere.
+    const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
+    let t = &look.theme.t;
+    let detail = detail.map(|it| {
+        text(it.to_owned()).key("detail").font(DETAIL).color(t.muted_foreground).wrap().wrap_anywhere()
+    });
+    // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.
+    let words = rune::text::measure(name, &[], font::UI_MEDIUM, None).0.ceil();
+    let named = text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).wrap();
+    let named = row().key("named").w_full().min_h(20.0).gap(6.0).center_y().child(named.shrink());
+    let about = col()
+        .key("about")
+        .grow(1.0)
+        .min_w(words.min(MIN_WORDS))
+        .max_w(MAX_WORDS)
+        .gap(4.0)
+        .child(named.children(reset))
+        .children(detail);
+    row().w_full().px(16.0).py(12.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
+}
+
+/// A choice between a few things: in one row where they fit in `room`, else as chips that wrap onto more rows, so
+/// that no name is cut off.
+pub fn choice(
+    look: &Look,
+    key: &str,
+    label: &str,
+    names: &[&str],
+    at: usize,
+    room: f32,
+    pick: impl Fn(&mut App, usize) + Clone + 'static,
+) -> El {
+    let theme = &look.theme;
+    let need: f32 = names
+        .iter()
+        .map(|it| rune::text::measure(it, &[], font::UI_MEDIUM, None).0.ceil() + 26.0)
+        .sum::<f32>()
+        + 4.0;
+    if need <= room {
+        return SegmentedControl::new(names, Some(at))
+            .key(key.to_owned())
+            .label(label)
+            .fit()
+            .look(theme.segmented())
+            .on_pick(move |app: &mut App, at, _| pick(app, at))
+            .build(&theme.kit);
+    }
+    let options: Vec<(&str, Option<usize>)> = names.iter().map(|it| (*it, None)).collect();
+    crucible_kit::chips(look, label, &options, at, move |at| {
+        let pick = pick.clone();
+        move |app: &mut App| pick(app, at)
+    })
+    .key(key.to_owned())
+}
+
+/// A small picture beside words, as the navigation has them.
+pub(super) fn sign(glyph: &'static rune::Icon, ink: Color) -> El {
+    icon(glyph, size::ICON).color(ink).a11y_hidden()
+}

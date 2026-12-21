@@ -1,0 +1,171 @@
+//! The pages of the settings, in the order and the groups of DevBench.
+
+use crucible_kit::{Look, Texts};
+use crucible_theme::icons;
+use rune::{El, Icon, TextEdit};
+
+use super::{general, looks};
+use crate::app::App;
+use crate::{about, agents, machine, preparing, shortcuts, storage, usage};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Page {
+    #[default]
+    General,
+    Appearance,
+    Shortcuts,
+    Agents,
+    Mcp,
+    Threads,
+    Teams,
+    Projects,
+    SourceControl,
+    Storage,
+    Environments,
+    About,
+    /// Has the window to itself, without the list of the others.
+    Usage,
+}
+
+/// What the pages are sorted by in the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Group {
+    General,
+    Agents,
+    Code,
+    Connections,
+    Program,
+}
+
+impl Group {
+    pub(super) const ALL: [Self; 5] =
+        [Self::General, Self::Agents, Self::Code, Self::Connections, Self::Program];
+
+    /// The first and the last have none: what is in them says it.
+    pub(super) fn name(self, texts: &Texts) -> Option<&'static str> {
+        match self {
+            Self::General | Self::Program => None,
+            Self::Agents => Some(texts.agents),
+            Self::Code => Some(texts.code),
+            Self::Connections => Some(texts.connections),
+        }
+    }
+}
+
+impl Page {
+    /// In the order of the list.
+    pub const ALL: [Self; 12] = [
+        Self::General,
+        Self::Appearance,
+        Self::Shortcuts,
+        Self::Agents,
+        Self::Mcp,
+        Self::Threads,
+        Self::Teams,
+        Self::Projects,
+        Self::SourceControl,
+        Self::Storage,
+        Self::Environments,
+        Self::About,
+    ];
+
+    pub(super) fn group(self) -> Group {
+        match self {
+            Self::General | Self::Appearance | Self::Shortcuts => Group::General,
+            Self::Agents | Self::Mcp | Self::Threads | Self::Teams | Self::Usage => Group::Agents,
+            Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
+            Self::Environments => Group::Connections,
+            Self::About => Group::Program,
+        }
+    }
+
+    pub(super) fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::General => texts.general,
+            Self::Appearance => texts.appearance,
+            Self::Shortcuts => texts.shortcuts,
+            Self::Agents => texts.providers,
+            Self::Mcp => texts.part_tools,
+            Self::Threads => texts.threads,
+            Self::Teams => texts.team_templates,
+            Self::Projects => texts.projects,
+            Self::SourceControl => texts.source_control,
+            Self::Storage => texts.worktrees,
+            Self::Environments => texts.environments,
+            Self::About => texts.about_page,
+            Self::Usage => texts.usage,
+        }
+    }
+
+    pub(super) fn sign(self) -> &'static Icon {
+        match self {
+            Self::General => &icons::SETTINGS_2,
+            Self::Appearance => &icons::PALETTE,
+            Self::Shortcuts => &icons::KEYBOARD,
+            Self::Agents => &icons::ROBOT,
+            Self::Mcp => &icons::PLUG,
+            Self::Threads => &icons::MESSAGES_SQUARE,
+            Self::Teams => &icons::GIT_FORK,
+            Self::Projects => &icons::PANELS_TOP_LEFT,
+            Self::SourceControl => &icons::GIT_BRANCH,
+            Self::Storage => &icons::FOLDER_TREE,
+            Self::Environments => &icons::SERVER,
+            Self::About => &icons::INFO_CIRCLE,
+            Self::Usage => &icons::CHART_BAR,
+        }
+    }
+
+    /// `room` is how wide its rows are.
+    pub(super) fn rows(self, app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
+        match self {
+            Self::General => general::page(app, look, layer),
+            Self::Appearance => looks::page(app, look, room, layer),
+            Self::Shortcuts => shortcuts::page(app, look),
+            Self::Agents => agents::page(app, look, room),
+            Self::Mcp => crate::mcp::page(app, look),
+            Self::Threads => general::threads(app, look),
+            Self::Teams => crate::templates::page(app, look),
+            Self::Projects => preparing::page(app, look),
+            Self::SourceControl => machine::source_control(app, look),
+            Self::Storage => storage::page(app, look, room, layer),
+            Self::Environments => machine::environments(app, look, layer),
+            Self::About => about::page(app, look),
+            Self::Usage => usage::page(app, look, room),
+        }
+    }
+}
+
+impl App {
+    pub fn toggle_settings(&mut self) {
+        if self.page.is_some() {
+            self.close_settings();
+        } else {
+            self.show_page(Page::default());
+        }
+    }
+
+    pub fn close_settings(&mut self) {
+        (self.page, self.waiting_shortcut) = (None, None);
+        self.stop_searching_settings();
+        self.picks.clear();
+    }
+
+    pub(super) fn stop_searching_settings(&mut self) {
+        (self.page_search, self.page_hit, self.page_searching) = (TextEdit::new(""), 0, false);
+    }
+
+    pub fn show_page(&mut self, page: Page) {
+        self.page = Some(page);
+        self.waiting_shortcut = None;
+        self.picks.clear();
+        match page {
+            Page::Storage => self.measure_storage(),
+            Page::Agents => self.look_at_extensions(),
+            Page::Usage => self.ask_spent(),
+            Page::SourceControl | Page::Environments => self.ask_machine(),
+            Page::Mcp => self.look_at_mcp(),
+            Page::Teams => self.look_at_templates(),
+            _ => {}
+        }
+    }
+}

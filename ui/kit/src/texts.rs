@@ -1011,6 +1011,15 @@ texts! {
     own_login_detail: "Dieser Agent verwaltet seine Anmeldung selbst, in seinem eigenen Programm.", "This agent keeps its login itself, in its own program.";
     remove_account_detail: "Löscht die Anmeldung und die Einstellungen dieses Kontos.", "Deletes the login and the settings of this account.";
     general: "Allgemein", "General";
+    about_page: "Über", "About";
+    display: "Anzeige", "Display";
+    fonts: "Schriften", "Fonts";
+    system_default: "Wie das System", "System default";
+    language_detail: "Wie das System nimmt die Sprache deines Betriebssystems.", "System default follows the language of your system.";
+    restore_settings: "Auf Anfang zurücksetzen", "Restore device defaults";
+    restore_settings_why: "Stellt alles auf diesem Gerät wieder ein wie am Anfang: Aussehen, Schriften, Mitteilungen und Verhalten. Threads, Projekte und Konten bleiben.", "Sets everything on this device back to how it was at first: looks, fonts, notifications and behaviour. Threads, projects and accounts stay.";
+    clear_search: "Suche leeren", "Clear search";
+    no_settings: "Keine Einstellungen gefunden", "No settings found";
     code: "Code", "Code";
     connections: "Verbindungen", "Connections";
     providers: "Anbieter", "Providers";

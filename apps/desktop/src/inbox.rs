@@ -264,7 +264,7 @@ fn kind(kind: NoticeKind) -> &'static rune::Icon {
 }
 
 pub fn page(app: &App, look: &Look) -> Option<El> {
-    if !app.inbox.shown || app.page.is_some() {
+    if !app.inbox.shown {
         return None;
     }
     let (theme, texts) = (&look.theme, look.texts);

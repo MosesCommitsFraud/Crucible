@@ -533,6 +533,7 @@ fn own_tools(app: &App, look: &Look) -> Option<El> {
         ("machine", texts.tools_machine, texts.tools_machine_detail),
         ("models", texts.local_models, texts.tools_models_detail),
         ("vms", texts.vms, texts.tools_vms_detail),
+        ("forge", texts.tools_forge, texts.tools_forge_detail),
     ];
     let about = text(texts.own_tools_detail)
         .key("about")

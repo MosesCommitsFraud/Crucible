@@ -11,10 +11,10 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Elsewhere, Failure,
-    Files, Folder, Found, Installed, Kept, KnownProject, LineRemark, Listening, Logged, Measured, Merging,
-    Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Release, ReleaseDetail, ReleaseDraft,
-    Reply, Repository, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, Verdict, WorktreeSetup,
+    Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, Kept, KnownProject, LineRemark, Listening,
+    Logged, Measured, Merging, Named, Outgoing, Program, ProjectId, Pull, PullDetail, Reason, Release,
+    ReleaseDetail, ReleaseDraft, Reply, Repository, Said, Section, Server, Skill, Span, Spent, TerminalData,
+    TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
 };
 use tokio::sync::mpsc;
 
@@ -62,6 +62,11 @@ pub enum News {
     CommitDiff(ProjectId, String, Result<Changes, Failure>),
     Names(ProjectId, Result<Vec<Named>, Failure>),
     Releases(ProjectId, Result<Vec<Release>, Failure>),
+    /// For whether closed ones were asked for, and what was searched.
+    Issues(ProjectId, bool, String, Result<Vec<Issue>, Failure>),
+    IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
+    IssueCreated(ProjectId, Result<u64, Failure>),
+    IssueChanged(ProjectId, u64, Result<(), Failure>),
     /// With `true` after a sync that was asked for.
     Tracking(ProjectId, Result<Option<crucible_proto::Tracking>, Failure>, bool),
     ReleaseDetail(ProjectId, String, Result<ReleaseDetail, Failure>),
@@ -182,6 +187,10 @@ enum Wish {
     CommitDiff(ProjectId, String),
     Names(ProjectId),
     Releases(ProjectId),
+    Issues(ProjectId, bool, String),
+    IssueDetail(ProjectId, u64),
+    CreateIssue(ProjectId, String, String),
+    ActOnIssue(ProjectId, u64, IssueAct),
     Tracking(ProjectId, bool),
     Sync(ProjectId),
     ReleaseDetail(ProjectId, String),
@@ -286,6 +295,10 @@ impl Wish {
             | Self::CommitDiff(it, _)
             | Self::Names(it)
             | Self::Releases(it)
+            | Self::Issues(it, ..)
+            | Self::IssueDetail(it, _)
+            | Self::CreateIssue(it, ..)
+            | Self::ActOnIssue(it, ..)
             | Self::Tracking(it, _)
             | Self::Sync(it)
             | Self::ReleaseDetail(it, _)
@@ -562,6 +575,26 @@ impl Link {
     /// Answered with [`News::Tracking`].
     pub fn sync(&self, project: ProjectId) {
         self.wish(Wish::Sync(project));
+    }
+
+    /// Answered with [`News::Issues`].
+    pub fn issues(&self, project: ProjectId, closed: bool, search: String) {
+        self.wish(Wish::Issues(project, closed, search));
+    }
+
+    /// Answered with [`News::IssueDetail`].
+    pub fn issue_detail(&self, project: ProjectId, number: u64) {
+        self.wish(Wish::IssueDetail(project, number));
+    }
+
+    /// Answered with [`News::IssueCreated`].
+    pub fn create_issue(&self, project: ProjectId, title: String, body: String) {
+        self.wish(Wish::CreateIssue(project, title, body));
+    }
+
+    /// Answered with [`News::IssueChanged`].
+    pub fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) {
+        self.wish(Wish::ActOnIssue(project, number, act));
     }
 
     /// Answered with [`News::Releases`].
@@ -981,6 +1014,50 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Tracking(project, found, true));
+                    });
+                }
+                Some(Wish::Issues(project, closed, search)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Issues { project, closed, search: search.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Issues { issues }) => Ok(issues),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Issues(project, closed, search, found));
+                    });
+                }
+                Some(Wish::IssueDetail(project, number)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::IssueDetail { project, number }).await {
+                            Ok(Reply::IssueDetail(detail)) => Ok(detail),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueDetail(project, number, found));
+                    });
+                }
+                Some(Wish::CreateIssue(project, title, body)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::CreateIssue { project, title, body }).await {
+                            Ok(Reply::Issue { number }) => Ok(number),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueCreated(project, found));
+                    });
+                }
+                Some(Wish::ActOnIssue(project, number, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = match client.call(Call::ActOnIssue { project, number, act }).await {
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::IssueChanged(project, number, done));
                     });
                 }
                 Some(Wish::Releases(project)) => {

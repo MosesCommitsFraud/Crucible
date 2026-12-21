@@ -28,6 +28,7 @@ pub enum Listed {
     History,
     Names,
     Releases,
+    Issues,
 }
 
 /// `dock` is where the first message is written.
@@ -258,6 +259,7 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
         .children(
             project.map(|it| tab(texts.actions, "actions-tab", Listed::Actions, Some(it.actions.len()))),
         )
+        .children(project.map(|_| tab(texts.issues, "issues-tab", Listed::Issues, None)))
         .children(
             project.map(|it| tab(texts.pull_requests, "pulls-tab", Listed::Pulls, app.pulls.waiting(it.id))),
         )
@@ -270,6 +272,7 @@ fn lists(app: &App, project: Option<&Project>, look: &Look) -> El {
         (Some(_), Listed::History) => crate::history::list(app, look),
         (Some(_), Listed::Names) => crate::stand::list(app, look),
         (Some(_), Listed::Releases) => crate::releases::list(app, look),
+        (Some(_), Listed::Issues) => crate::issues::list(app, look),
         _ => threads(app, project.map(|it| it.id), look),
     };
     col().key("below").w_full().pt(12.0).gap(4.0).child(tabs).child(list)

@@ -4214,6 +4214,56 @@ fn the_branch_of_a_project_is_synced_with_one_click() {
 }
 
 #[test]
+fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let mut window = Window::in_project(profile, root);
+        window.until(|app| app.repository().is_some());
+        // The forge is not asked here: what it would say comes in directly.
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            app.issues_of(project);
+            let issue = Issue {
+                number: 7,
+                title: "Crash on start".into(),
+                labels: vec!["bug".into()],
+                ..Issue::default()
+            };
+            app.issues_known(project, false, "", Ok(vec![issue]));
+        });
+        window.settle();
+        assert!(window.shows("Crash on start") && window.shows("bug"));
+        window.click("/issues/issue-7");
+        window.rt.update(|app, _| {
+            let project = app.project().unwrap();
+            let remark =
+                Remark { author: "anna".into(), at: 0, body: "Also **here**".into(), review: None, on: None };
+            let detail = IssueDetail { body: "It stops.".into(), remarks: vec![remark] };
+            app.issue_detail_known(project, 7, Ok(detail));
+        });
+        window.settle();
+        assert!(window.shows("It stops.") && window.shows("anna") && window.shows("here"));
+        // Renaming asks for the new title first.
+        window.click("/issue/meta/rename-button");
+        window.settle();
+        assert_eq!(
+            window.rt.state.issues.renaming.as_ref().map(|it| it.text.as_str()),
+            Some("Crash on start")
+        );
+        window.click("/issue/title/cancel");
+        window.settle();
+        window.click("/issue/meta/work");
+        window.settle();
+        let app = &window.rt.state;
+        assert!(app.apart && app.issues.viewing.is_none() && app.open.is_none());
+        assert_eq!(app.draft().text, "#7: Crash on start\n\nIt stops.");
+    });
+}
+
+#[test]
 fn a_release_is_read_and_its_form_is_filled_from_it() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

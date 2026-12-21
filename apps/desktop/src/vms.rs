@@ -175,6 +175,10 @@ fn machine(app: &App, home: &Home, vm: &Vm, at: usize, look: &Look) -> Vec<El> {
                 controls.push(button(look, texts.vm_start, false, true, order(VmAct::Start)).key("start"))
             }
             VmState::Running | VmState::Paused => controls.extend([
+                icon_button(look, &icons::EYE, texts.vm_screen).key("screen").on_press({
+                    let (home, name) = (home.clone(), vm.name.clone());
+                    move |app: &mut App| app.open_screen(home.clone(), name.clone())
+                }),
                 icon_button(look, &icons::REFRESH, texts.vm_reboot)
                     .key("reboot")
                     .on_press(order(VmAct::Reboot)),

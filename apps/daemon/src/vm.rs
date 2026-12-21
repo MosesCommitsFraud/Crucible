@@ -81,6 +81,33 @@ pub async fn act(vm: &str, act: &VmAct) -> Result<(), String> {
     }
 }
 
+/// Where the screen of the machine listens on this computer.
+pub async fn screen(vm: &str) -> Result<std::net::SocketAddr, String> {
+    if !named(vm) {
+        return Err(format!("{vm:?} is no name libvirt takes"));
+    }
+    match virsh(&["vncdisplay", vm], PATIENCE).await {
+        Some(Ok(said)) => display(&said).ok_or_else(|| format!("{vm} has no screen over VNC")),
+        Some(Err(said)) => Err(said),
+        None => Err("libvirt is not installed".into()),
+    }
+}
+
+/// From `virsh vncdisplay`: `127.0.0.1:0` or `:1`, the display above 5900. A screen that listens everywhere is
+/// reached here too.
+fn display(said: &str) -> Option<std::net::SocketAddr> {
+    let said = said.lines().map(str::trim).find(|it| !it.is_empty())?;
+    let (host, number) = said.rsplit_once(':')?;
+    let port = 5900u16.checked_add(number.parse().ok()?)?;
+    let host = host.trim_matches(['[', ']']);
+    let ip = match host {
+        "" | "0.0.0.0" | "localhost" => std::net::IpAddr::from([127, 0, 0, 1]),
+        "::" => std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST),
+        host => host.parse().ok()?,
+    };
+    Some(std::net::SocketAddr::new(ip, port))
+}
+
 fn snapshot_of(act: &VmAct) -> Option<&str> {
     match act {
         VmAct::Snapshot { name } => Some(name),
@@ -169,6 +196,16 @@ mod tests {
         assert_eq!(size("Name: x\n"), (0, 0));
         let listed = " Name     Creation Time               State\n---------------------------------------------------\n updated  2024-03-01 10:00:00 +0100   running\n clean    2024-01-01 10:00:00 +0100   shutoff\n";
         assert_eq!(snapshots(listed), ["clean", "updated"]);
+    }
+
+    #[test]
+    fn the_screen_is_found_where_libvirt_says() {
+        assert_eq!(display("127.0.0.1:0\n\n"), Some("127.0.0.1:5900".parse().unwrap()));
+        assert_eq!(display(":3"), Some("127.0.0.1:5903".parse().unwrap()));
+        assert_eq!(display("[::]:1"), Some("[::1]:5901".parse().unwrap()));
+        assert_eq!(display("192.168.122.1:2"), Some("192.168.122.1:5902".parse().unwrap()));
+        assert_eq!(display(""), None);
+        assert_eq!(display("no screen"), None);
     }
 
     #[test]

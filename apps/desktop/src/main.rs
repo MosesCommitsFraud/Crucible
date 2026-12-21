@@ -51,6 +51,7 @@ mod releases;
 mod restore;
 mod rewind;
 mod said;
+mod screen;
 mod settings;
 mod shortcuts;
 mod sidebar;
@@ -97,6 +98,7 @@ fn window() -> Window<App> {
         poll: Some(App::tick),
         setup: Some(|app: &mut App, waker| {
             app.pictures.start(waker.clone());
+            app.screens.start(waker.clone());
             app.emblems.start(waker);
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {

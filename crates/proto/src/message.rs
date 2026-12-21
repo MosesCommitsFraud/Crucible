@@ -504,6 +504,16 @@ pub enum Call {
     UnwatchTerminal {
         channel: u32,
     },
+    /// Passes the screen of a virtual machine through `channel`, byte for byte as VNC sends it, and what is sent
+    /// there back to it. An empty frame there says the screen went away. Answered with [`Reply::Done`] once it is
+    /// connected.
+    WatchScreen {
+        vm: String,
+        channel: u32,
+    },
+    UnwatchScreen {
+        channel: u32,
+    },
     /// Keeps an image, so that a message can have it.
     Attach {
         name: String,
@@ -1148,6 +1158,8 @@ mod tests {
             Call::CloseTerminal { terminal: TerminalId::new() },
             Call::WatchTerminal { terminal: TerminalId::new(), channel: 3 },
             Call::UnwatchTerminal { channel: 3 },
+            Call::WatchScreen { vm: "builder".into(), channel: 4 },
+            Call::UnwatchScreen { channel: 4 },
             Call::RestoreDatabase { backup: Some(3) },
             Call::Status,
             Call::Logs { lines: 5 },

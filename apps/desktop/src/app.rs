@@ -318,6 +318,9 @@ pub struct App {
     pub handing: Option<crate::handing::Handing>,
     /// The virtual machines of each computer.
     pub vms: crate::vms::Machines,
+    /// The screen of a virtual machine that is open.
+    pub screen: Option<crate::screen::Screen>,
+    pub screens: crate::screen::Screens,
     pub clones: Vec<Cloning>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
@@ -452,6 +455,8 @@ impl App {
             moving: None,
             handing: None,
             vms: Default::default(),
+            screen: None,
+            screens: Default::default(),
             clones: Vec::new(),
             unsaved: None,
             going_back: None,
@@ -736,6 +741,7 @@ impl App {
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
             News::Drawn => {}
+            News::Screening(vm, screening) => self.screening(&vm, screening),
             News::Problem(problem) => {
                 self.agents.checking = false;
                 self.coming = None;

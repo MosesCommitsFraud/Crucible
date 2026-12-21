@@ -54,6 +54,18 @@ pub enum Update {
 /// Gets what a terminal shows, in order. The connection waits until it returns, so that nothing piles up.
 pub type Sink = Box<dyn FnMut(TerminalData) + Send>;
 
+/// What comes from the screen of a virtual machine.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ScreenBytes {
+    /// A new session begins, also after the connection was lost: what came before no longer counts.
+    Start,
+    Bytes(Vec<u8>),
+    /// The screen went away, or could not be reached, in the daemon's words if it said some.
+    End(Option<String>),
+}
+
+pub type ScreenSink = Box<dyn FnMut(ScreenBytes) + Send>;
+
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ClientError {
     #[error(transparent)]
@@ -90,6 +102,18 @@ enum Order {
     Unwatch {
         channel: u32,
     },
+    Screen {
+        channel: u32,
+        vm: String,
+        sink: ScreenSink,
+    },
+    SendScreen {
+        channel: u32,
+        bytes: Vec<u8>,
+    },
+    Unscreen {
+        channel: u32,
+    },
     /// Tries again at once, not only after the pause.
     Retry,
 }
@@ -113,6 +137,27 @@ impl Drop for Watching {
     }
 }
 
+/// The screen of a virtual machine that is shown, until this is dropped.
+pub struct Screening {
+    channel: u32,
+    orders: mpsc::UnboundedSender<Order>,
+}
+
+impl Screening {
+    /// Lost without a connection, like typing into a terminal.
+    pub fn send(&self, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            let _ = self.orders.send(Order::SendScreen { channel: self.channel, bytes });
+        }
+    }
+}
+
+impl Drop for Screening {
+    fn drop(&mut self) {
+        let _ = self.orders.send(Order::Unscreen { channel: self.channel });
+    }
+}
+
 /// Cheap to clone. The connection ends when the last clone is dropped.
 #[derive(Clone)]
 pub struct Client {
@@ -132,6 +177,7 @@ impl Client {
             updates,
             waiting: BTreeMap::new(),
             shown: BTreeMap::new(),
+            screens: BTreeMap::new(),
             next: 0,
             seq: None,
         };
@@ -165,6 +211,14 @@ impl Client {
         let _ = self.orders.send(Order::Watch { channel, id, sink: Box::new(sink) });
         Watching { channel, orders: self.orders.clone() }
     }
+
+    /// Shows the screen of a virtual machine, byte for byte as VNC sends it. Begins again with
+    /// [`ScreenBytes::Start`] after the connection was lost.
+    pub fn screen(&self, vm: &str, sink: impl FnMut(ScreenBytes) + Send + 'static) -> Screening {
+        let channel = self.channels.fetch_add(1, Ordering::Relaxed);
+        let _ = self.orders.send(Order::Screen { channel, vm: vm.to_owned(), sink: Box::new(sink) });
+        Screening { channel, orders: self.orders.clone() }
+    }
 }
 
 fn unexpected() -> ClientError {
@@ -176,6 +230,8 @@ enum Sent {
     Subscription,
     /// Its answer changes nothing: a terminal that is gone just has no output.
     Own,
+    /// Its failure ends that screen.
+    Screen(u32),
 }
 
 struct Shown {
@@ -194,6 +250,8 @@ struct Task {
     waiting: BTreeMap<u64, Sent>,
     /// The terminals that are shown, by channel, and the last size and colors they were given.
     shown: BTreeMap<u32, Shown>,
+    /// The screens that are shown, by channel.
+    screens: BTreeMap<u32, (String, ScreenSink)>,
     next: u64,
     /// The last event seen.
     seq: Option<u64>,
@@ -204,6 +262,8 @@ enum Noted {
     Show(u32),
     Send(Frame),
     Hide(u32),
+    ShowScreen(u32),
+    HideScreen(u32),
 }
 
 impl Task {
@@ -277,6 +337,9 @@ impl Task {
         for channel in self.shown.keys().copied().collect::<Vec<_>>() {
             self.show(channel, &mut writer).await?;
         }
+        for channel in self.screens.keys().copied().collect::<Vec<_>>() {
+            self.show_screen(channel, &mut writer).await?;
+        }
         loop {
             tokio::select! {
                 frame = receive(&mut reader) => {
@@ -286,6 +349,12 @@ impl Task {
                             Ok(message) => self.receive(message, &mut writer).await?,
                             Err(error) => self.skip(&frame, error)?,
                         }
+                    } else if let Some((_, sink)) = self.screens.get_mut(&frame.channel.0) {
+                        sink(if frame.payload.is_empty() {
+                            ScreenBytes::End(None)
+                        } else {
+                            ScreenBytes::Bytes(frame.payload)
+                        });
                     } else if let Some(shown) = self.shown.get_mut(&frame.channel.0)
                         && let Some(data) = TerminalData::decode(&frame.payload)
                     {
@@ -303,6 +372,8 @@ impl Task {
                         Noted::Show(channel) => self.show(channel, &mut writer).await?,
                         Noted::Send(frame) => writer.send(&frame).await?,
                         Noted::Hide(channel) => self.own(Call::UnwatchTerminal { channel }, &mut writer).await?,
+                        Noted::ShowScreen(channel) => self.show_screen(channel, &mut writer).await?,
+                        Noted::HideScreen(channel) => self.own(Call::UnwatchScreen { channel }, &mut writer).await?,
                         Noted::Nothing => {}
                     },
                     None => return Ok(()),
@@ -332,6 +403,17 @@ impl Task {
             Order::Unwatch { channel } => {
                 self.shown.remove(&channel).map_or(Noted::Nothing, |_| Noted::Hide(channel))
             }
+            Order::Screen { channel, vm, sink } => {
+                self.screens.insert(channel, (vm, sink));
+                Noted::ShowScreen(channel)
+            }
+            Order::SendScreen { channel, bytes } if self.screens.contains_key(&channel) => {
+                Noted::Send(Frame { channel: Channel(channel), payload: bytes })
+            }
+            Order::SendScreen { .. } => Noted::Nothing,
+            Order::Unscreen { channel } => {
+                self.screens.remove(&channel).map_or(Noted::Nothing, |_| Noted::HideScreen(channel))
+            }
         }
     }
 
@@ -348,6 +430,19 @@ impl Task {
             writer.send(frame).await?;
         }
         Ok(())
+    }
+
+    async fn show_screen<S: tokio::io::AsyncWrite>(
+        &mut self,
+        channel: u32,
+        writer: &mut Writer<S>,
+    ) -> Result<(), ConnectionError> {
+        let Some((vm, sink)) = self.screens.get_mut(&channel) else { return Ok(()) };
+        sink(ScreenBytes::Start);
+        let call = Call::WatchScreen { vm: vm.clone(), channel };
+        self.next += 1;
+        self.waiting.insert(self.next, Sent::Screen(channel));
+        writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await
     }
 
     async fn own<S: tokio::io::AsyncWrite>(
@@ -385,7 +480,9 @@ impl Task {
                 let failure = Failure::new(FailureKind::Invalid, format!("not understood: {error}"));
                 let _ = ask.reply.send(Err(failure.into()));
             }
-            Some(Sent::Own) | None => log::warn!("the daemon said something unknown: {error}"),
+            Some(Sent::Own | Sent::Screen(_)) | None => {
+                log::warn!("the daemon said something unknown: {error}")
+            }
         }
         self.seq = self.seq.max(seq.filter(|_| id.is_none()));
         Ok(())
@@ -419,6 +516,13 @@ impl Task {
                     Outcome::Ok(_) => Update::Resumed,
                     Outcome::Err(failure) => return Err(std::io::Error::other(failure).into()),
                 },
+                Some(Sent::Screen(channel)) => {
+                    if let (Outcome::Err(failure), Some((_, sink))) = (result, self.screens.get_mut(&channel))
+                    {
+                        sink(ScreenBytes::End(Some(failure.message)));
+                    }
+                    return Ok(());
+                }
                 Some(Sent::Own) | None => return Ok(()),
             },
             ServerMessage::Event { seq, event } => {

@@ -14,9 +14,9 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, COMPACT, Changes, Command, CommandId, Commit, Event, Failure, FailureKind, ItemId,
-    Kept, LineRemark, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason, Reply,
-    Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn,
-    TurnId, Verdict, WorktreeSetup,
+    Kept, LargeFile, LineRemark, Listening, Measured, Merging, Outgoing, ProjectAction, ProjectId, Reason,
+    Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
+    Turn, TurnId, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -1733,6 +1733,7 @@ impl Place {
             remote: found.remote,
             onto,
             beyond: beyond.into_iter().map(commit).collect(),
+            large: found.large.into_iter().map(|(path, bytes)| LargeFile { path, bytes }).collect(),
         }))
     }
 

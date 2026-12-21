@@ -512,6 +512,20 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     assert_eq!(say(&tree, &["log", "-1", "--format=%an"]).await, "Test");
     push(&tree).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().commits, []);
+    // Large files are named before they are committed, the largest first, and small ones are not.
+    let sized =
+        |name: &str, bytes: u64| std::fs::File::create(tree.join(name)).unwrap().set_len(bytes).unwrap();
+    sized("small", 1_000);
+    sized("warned", crate::outgoing::LARGE);
+    std::fs::create_dir(tree.join("inner")).unwrap();
+    sized("inner/refused", 2 * crate::outgoing::LARGE + 1);
+    let large = outgoing(&tree).await.unwrap().large;
+    let names: Vec<_> = large.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(names, ["inner/refused", "warned"]);
+    for name in ["small", "warned", "inner/refused"] {
+        std::fs::remove_file(tree.join(name)).unwrap();
+    }
+    assert_eq!(outgoing(&tree).await.unwrap().large, []);
     // It is on the server now, but not in the branch it is meant for.
     let titles = |found: Option<(String, Vec<Commit>)>| {
         found.map(|(onto, all)| (onto, all.into_iter().map(|it| it.title).collect::<Vec<_>>()))

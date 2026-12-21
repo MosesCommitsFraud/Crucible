@@ -495,6 +495,7 @@ texts! {
     connecting: "Verbindung zum Daemon wird hergestellt", "Connecting to the daemon";
     disconnected: "Verbindung getrennt, neuer Versuch läuft", "Connection lost, trying again";
 
+    loading: "Lädt", "Loading";
     thinking: "Denkt nach", "Thinking";
     thought: "Nachgedacht", "Thought";
     thought_for: "{} nachgedacht", "Thought for {}";

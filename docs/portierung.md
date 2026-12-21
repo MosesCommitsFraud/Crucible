@@ -13,11 +13,9 @@ Der Stand davor liegt im Branch `zwischenstand`. Auf `main` geht es weiter.
 | Vorlage | Fester Stand | Wofür |
 |---|---|---|
 | T3 Code | `21ade2d3701` | Aussehen und Funktionen |
-| DevBench | `598c9edb` | alles, was DevBench hinzugefügt oder bewusst geändert hat |
+| DevBench | `1699841f` und der Branch `feat/background-work-rows` (`6f4a2aab`) | alles, was DevBench hinzugefügt oder bewusst geändert hat |
 | kladde-gpui | `1e32051`, Chat im Branch `devbench/chat-panel-rebuild` | Rust-Code für Eingabefeld, OpenCode und Updates der CLIs |
 | RuneBench | `54df993` | Rust-Code für Claude, Codex, Maschinen und GitHub |
-
-In DevBench liegen dazu Änderungen vom 4.12., die nicht committet sind, am Kopf der Seitenleiste und an der Hintergrundarbeit im Chat. Sie gehören zur Vorlage. Vor Schritt 1 dort committen, damit der Stand wirklich fest ist.
 
 Der Stand ist fest, weil sich T3 Code täglich ändert. Neueres kommt erst nach der Portierung dazu.
 

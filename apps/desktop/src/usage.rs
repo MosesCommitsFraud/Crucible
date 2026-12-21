@@ -427,8 +427,8 @@ pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
         all.child(period).child(spacer()).child(measure).child(again)
     };
     let note = |key: &str, said: String| {
-        let said = text(said).font(font::UI).color(theme.muted).wrap();
-        row().key(key.to_owned()).w_full().px(14.0).py(24.0).child(said)
+        let said = text(said).font(font::UI).color(theme.muted).wrap().w_full();
+        col().key(key.to_owned()).w_full().px(14.0).py(24.0).child(said)
     };
     if let Some(failure) = &spending.failed {
         return vec![controls, group(look, "failed", None, vec![note("why", reason::said(failure, texts))])];

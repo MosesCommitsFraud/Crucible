@@ -1929,6 +1929,67 @@ pub enum Reviewed {
     Needed,
 }
 
+/// A run of a workflow of GitHub Actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    pub id: u64,
+    /// The name of the workflow.
+    pub workflow: String,
+    /// What GitHub shows for it, mostly the title of the commit or pull request.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub branch: String,
+    /// What started it, such as `push` or `pull_request`.
+    #[serde(default)]
+    pub event: String,
+    pub state: RunState,
+    #[serde(default)]
+    pub at: Option<Time>,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// How a run, a job or a step of one stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RunState {
+    Failed,
+    Running,
+    /// Queued, or waiting for somebody to let it go on.
+    Waiting,
+    Passed,
+    Cancelled,
+    /// Not run, because it was not needed.
+    Skipped,
+}
+
+/// The jobs of a run, in the order of the workflow.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunDetail {
+    #[serde(default)]
+    pub jobs: Vec<Job>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    pub name: String,
+    pub state: RunState,
+    /// Its address, which leads to its log.
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub steps: Vec<(String, RunState)>,
+}
+
+/// What the user does with a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunAct {
+    /// Starts again the jobs that failed, and those that need them.
+    RerunFailed,
+    Rerun,
+    Cancel,
+}
+
 /// What a pull request says beyond its line in a list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullDetail {

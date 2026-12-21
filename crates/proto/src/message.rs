@@ -10,8 +10,8 @@ use crate::model::{
     Elsewhere, Event, Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging,
     ModelAct, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step,
-    TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill,
+    Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -173,6 +173,20 @@ pub enum Call {
     /// The releases of the project on its forge, the newest first.
     Releases {
         project: ProjectId,
+    },
+    /// The last runs of the workflows of the project's repository, the newest first.
+    Runs {
+        project: ProjectId,
+    },
+    RunDetail {
+        project: ProjectId,
+        run: u64,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnRun {
+        project: ProjectId,
+        run: u64,
+        act: RunAct,
     },
     ReleaseDetail {
         project: ProjectId,
@@ -723,6 +737,11 @@ pub enum Reply {
         #[serde(default)]
         releases: Vec<Release>,
     },
+    Runs {
+        #[serde(default)]
+        runs: Vec<Run>,
+    },
+    RunDetail(RunDetail),
     Issues {
         #[serde(default)]
         issues: Vec<Issue>,
@@ -1096,6 +1115,9 @@ mod tests {
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
+            Call::Runs { project: ProjectId::new() },
+            Call::RunDetail { project: ProjectId::new(), run: 7 },
+            Call::ActOnRun { project: ProjectId::new(), run: 7, act: RunAct::RerunFailed },
             Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
             Call::Inbox { all: true, participating: false },
             Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },

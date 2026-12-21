@@ -83,10 +83,15 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if !plugins.is_empty() {
         add_more(&mut arguments, "--settings", &serde_json::json!({ "enabledPlugins": plugins }).to_string());
     }
+    let mut servers: serde_json::Map<String, serde_json::Value> =
+        spec.servers.iter().map(crucible_agent::set_up).collect();
     if let Some(crucible) = &spec.crucible {
         let mut server = crucible.server();
         server["type"] = "stdio".into();
-        let config = serde_json::json!({ "mcpServers": { Crucible::NAME: server } });
+        servers.insert(Crucible::NAME.to_owned(), server);
+    }
+    if !servers.is_empty() {
+        let config = serde_json::json!({ "mcpServers": servers });
         add_more(&mut arguments, "--mcp-config", &config.to_string());
     }
     arguments
@@ -164,6 +169,7 @@ mod tests {
             mode: Mode::Supervised,
             off: Vec::new(),
             crucible: None,
+            servers: Vec::new(),
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
@@ -178,6 +184,30 @@ mod tests {
             (Some("/bin/crucible"), Some("mcp"))
         );
         assert_eq!(server["env"]["CRUCIBLE_TOKEN"], "t0k");
+        // Servers set up in Crucible come in the same file.
+        let docs = crucible_proto::McpSetup {
+            name: "docs".into(),
+            command: "docs-mcp".into(),
+            args: vec!["--fast".into()],
+            env: vec![("KEY".into(), "v".into())],
+            ..Default::default()
+        };
+        let web = crucible_proto::McpSetup {
+            name: "web".into(),
+            url: Some("https://example.com/mcp".into()),
+            ..Default::default()
+        };
+        let set_up = arguments(&SessionSpec { servers: vec![docs, web], ..spec(None) });
+        let at = set_up.iter().position(|it| it == "--mcp-config").expect("the servers set up");
+        let config: serde_json::Value = serde_json::from_str(&set_up[at + 1]).unwrap();
+        assert_eq!(
+            config["mcpServers"]["docs"],
+            serde_json::json!({ "type": "stdio", "command": "docs-mcp", "args": ["--fast"], "env": { "KEY": "v" } })
+        );
+        assert_eq!(
+            config["mcpServers"]["web"],
+            serde_json::json!({ "type": "http", "url": "https://example.com/mcp" })
+        );
         let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
         let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });

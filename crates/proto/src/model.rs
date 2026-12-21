@@ -2356,3 +2356,21 @@ pub struct ClassModel {
     pub model: String,
     pub class: ModelClass,
 }
+
+/// An MCP server set up in Crucible, for the sessions of one project or, without one, of all.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSetup {
+    pub name: String,
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// The program that serves it, empty for one over HTTP.
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
+    /// Where it answers over HTTP, instead of a program.
+    #[serde(default)]
+    pub url: Option<String>,
+}

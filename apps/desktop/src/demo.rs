@@ -788,6 +788,29 @@ pub const SCENES: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Shortcuts);
     }),
+    ("mcp", |app| {
+        overview(app);
+        app.page = Some(Page::Mcp);
+        let project = app.project();
+        let server = |name: &str, command: &str, args: &[&str], project| crucible_proto::McpSetup {
+            name: name.into(),
+            project,
+            command: command.into(),
+            args: args.iter().map(|it| (*it).into()).collect(),
+            ..Default::default()
+        };
+        let web = crucible_proto::McpSetup {
+            name: "tracker".into(),
+            url: Some("https://mcp.example.com/tracker".into()),
+            ..Default::default()
+        };
+        let servers = vec![
+            server("docs", "npx", &["-y", "docs-mcp"], None),
+            web,
+            server("db", "db-mcp", &["--read-only"], project),
+        ];
+        app.hear(News::Mcp(Ok(servers)));
+    }),
     ("agents", |app| {
         overview(app);
         app.page = Some(Page::Agents);

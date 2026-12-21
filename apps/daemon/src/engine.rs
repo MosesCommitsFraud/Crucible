@@ -220,6 +220,11 @@ enum Message {
         most: u32,
         reply: oneshot::Sender<Answered>,
     },
+    /// With `change`, adds, replaces or removes a server first.
+    McpSetups {
+        change: Option<McpChange>,
+        reply: oneshot::Sender<Answered>,
+    },
     /// With `set`, puts a model into a class first, or out of all.
     ModelClasses {
         set: Option<(String, String, Option<crucible_proto::ModelClass>)>,
@@ -1378,6 +1383,10 @@ impl Engine {
         self.ask(|reply| Message::ModelClasses { set, reply }).await
     }
 
+    pub async fn mcp_setups(&self, change: Option<McpChange>) -> Answered {
+        self.ask(|reply| Message::McpSetups { change, reply }).await
+    }
+
     pub async fn account_tasks(&self, set: Option<(String, Option<u32>)>) -> Answered {
         self.ask(|reply| Message::AccountTasks { set, reply }).await
     }
@@ -1467,6 +1476,7 @@ struct Worker {
     groups: crate::groups::Groups,
     tasks: crate::tasks::Tasks,
     classes: crate::classes::Classes,
+    setups: crate::setups::Setups,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -1564,6 +1574,7 @@ pub fn start(
         groups: crate::groups::Groups::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
+        setups: crate::setups::Setups::open(profile),
         tidied: None,
         pulls: HashMap::new(),
         watched: HashMap::new(),
@@ -1786,6 +1797,15 @@ impl Worker {
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
                 let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+            }
+            Message::McpSetups { change, reply } => {
+                let done = match change {
+                    Some(McpChange::Set(server)) => self.setups.set(*server),
+                    Some(McpChange::Remove(name, project)) => self.setups.remove(&name, project),
+                    None => Ok(()),
+                };
+                let servers = self.setups.all().to_vec();
+                let _ = reply.send(done.map(|()| Reply::McpSetups { servers }));
             }
             Message::ModelClasses { set, reply } => {
                 let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
@@ -2803,6 +2823,7 @@ impl Worker {
             mode: thread.mode,
             off: self.off.of(&thread.account),
             crucible,
+            servers: self.setups.of(thread.project),
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
@@ -3156,3 +3177,9 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 mod handover;
 #[cfg(test)]
 mod tests;
+
+/// What is changed of the MCP servers set up in Crucible.
+pub enum McpChange {
+    Set(Box<crucible_proto::McpSetup>),
+    Remove(String, Option<ProjectId>),
+}

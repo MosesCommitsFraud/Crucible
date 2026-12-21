@@ -44,7 +44,13 @@ pub struct SessionSpec {
 /// A server set up in Crucible as an agent that reads MCP servers as JSON starts it, with its name.
 pub fn set_up(server: &crucible_proto::McpSetup) -> (String, serde_json::Value) {
     let value = match &server.url {
-        Some(url) => serde_json::json!({ "type": "http", "url": url }),
+        Some(url) => {
+            let mut value = serde_json::json!({ "type": "http", "url": url });
+            if let Some(token) = &server.token {
+                value["headers"] = serde_json::json!({ "Authorization": format!("Bearer {token}") });
+            }
+            value
+        }
         None => {
             let env: serde_json::Map<String, serde_json::Value> =
                 server.env.iter().map(|(name, value)| (name.clone(), value.as_str().into())).collect();

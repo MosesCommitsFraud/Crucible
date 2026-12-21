@@ -296,6 +296,9 @@ texts! {
     mcp_set_command: "Programm oder Adresse", "Program or address";
     mcp_set_command_detail: "Ein Befehl mit seinen Argumenten, oder eine Adresse mit https:// für einen Server über HTTP.", "A command with its arguments, or an address with https:// for a server over HTTP.";
     mcp_set_env: "Variablen", "Variables";
+    mcp_set_token: "Token", "Token";
+    mcp_set_token_detail: "Für einen Server über HTTP, der eine Anmeldung braucht. Er geht als „Authorization: Bearer“ mit und liegt ohne Verschlüsselung im Datenordner von Crucible.", "For a server over HTTP that needs a sign-in. It is sent as “Authorization: Bearer” and kept unencrypted in Crucible's data folder.";
+    mcp_set_signed: "mit Token", "with token";
     mcp_set_env_detail: "NAME=Wert, durch Leerzeichen getrennt. Sie liegen ohne Verschlüsselung im Datenordner von Crucible.", "NAME=value, apart by spaces. They are kept unencrypted in Crucible's data folder.";
     mcp_set_where: "Gilt für", "For";
     mcp_set_everywhere: "Alle Projekte", "All projects";

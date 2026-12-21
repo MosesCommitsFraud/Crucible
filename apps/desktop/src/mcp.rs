@@ -19,6 +19,8 @@ pub struct Mcp {
     pub command: TextEdit,
     /// Variables for the program, as `NAME=value` apart by spaces.
     pub env: TextEdit,
+    /// What a server over HTTP gets to know who asks.
+    pub token: TextEdit,
     /// Whether the new one is for the project in front only.
     pub here: bool,
     pub failed: Option<Failure>,
@@ -43,6 +45,7 @@ impl App {
         self.set_up.name = TextEdit::default();
         self.set_up.command = TextEdit::default();
         self.set_up.env = TextEdit::default();
+        self.set_up.token = TextEdit::default();
         self.set_up.failed = None;
         if let Some(link) = &self.link {
             link.mcp(Call::SetUpMcp { server });
@@ -68,12 +71,24 @@ fn typed(mcp: &Mcp, project: Option<ProjectId>) -> Option<McpSetup> {
     }
     let env = mcp.env.text.split_whitespace().filter_map(|it| it.split_once('='));
     let env = env.map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
-    if said.starts_with("http://") || said.starts_with("https://") {
-        return Some(McpSetup { name, project, url: Some(said.to_owned()), env, ..McpSetup::default() });
+    if over_http(said) {
+        let token = Some(mcp.token.text.trim()).filter(|it| !it.is_empty()).map(str::to_owned);
+        return Some(McpSetup {
+            name,
+            project,
+            url: Some(said.to_owned()),
+            env,
+            token,
+            ..McpSetup::default()
+        });
     }
     let mut words = words(said).into_iter();
     let command = words.next()?;
-    Some(McpSetup { name, project, command, args: words.collect(), env, url: None })
+    Some(McpSetup { name, project, command, args: words.collect(), env, ..McpSetup::default() })
+}
+
+fn over_http(said: &str) -> bool {
+    said.starts_with("http://") || said.starts_with("https://")
 }
 
 /// Apart by spaces, but for what stands in quotes.
@@ -118,7 +133,9 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
                         .collect::<Vec<_>>()
                         .join(" "),
                 };
-                let detail = format!("{what} · {}", place(server.project));
+                let signed =
+                    server.token.as_ref().map_or(String::new(), |_| format!(" · {}", texts.mcp_set_signed));
+                let detail = format!("{what}{signed} · {}", place(server.project));
                 let (name, project) = (server.name.clone(), server.project);
                 let remove = icon_button(look, &icons::TRASH, texts.remove)
                     .key("remove")
@@ -155,6 +172,18 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
             field(&app.set_up.env, texts.mcp_set_env, "API_KEY=…", |app| &mut app.set_up.env).key("field"),
         ),
     ];
+    // A program gets what it needs in its variables, a server over HTTP a token.
+    if over_http(app.set_up.command.text.trim()) {
+        let token = TextInput::new(&app.set_up.token)
+            .label(texts.mcp_set_token)
+            .placeholder("…")
+            .secure()
+            .width(Some(320.0))
+            .on_edit(|app: &mut App| &mut app.set_up.token)
+            .on_submit(|app: &mut App, _| app.set_up_mcp())
+            .build(&theme.kit);
+        add.push(line(look, texts.mcp_set_token, Some(texts.mcp_set_token_detail)).key("token").child(token));
+    }
     if let Some(project) = app.project() {
         let names = [texts.mcp_set_everywhere.to_owned(), place(Some(project))];
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -205,7 +234,10 @@ mod tests {
         );
         assert_eq!(server.env, [("KEY".into(), "v".into()), ("OTHER".into(), "a=b".into())]);
         let web = Mcp { command: TextEdit::new("https://example.com/mcp"), ..mcp };
-        assert_eq!(typed(&web, None).unwrap().url.as_deref(), Some("https://example.com/mcp"));
+        let server = typed(&web, None).unwrap();
+        assert_eq!((server.url.as_deref(), server.token), (Some("https://example.com/mcp"), None));
+        let signed = Mcp { token: TextEdit::new(" t0 "), ..web };
+        assert_eq!(typed(&signed, None).unwrap().token.as_deref(), Some("t0"));
         assert!(typed(&Mcp::default(), None).is_none());
     }
 }

@@ -133,9 +133,12 @@ pub fn thread(spec: &SessionSpec) -> String {
             .collect();
     for server in &spec.servers {
         let (name, mut value) = crucible_agent::set_up(server);
-        // Codex knows a server over HTTP by its address alone.
+        // Codex knows a server over HTTP by its address alone, and calls what it sends along `http_headers`.
         if let Some(it) = value.as_object_mut() {
             it.remove("type");
+            if let Some(headers) = it.remove("headers") {
+                it.insert("http_headers".into(), headers);
+            }
         }
         config.insert(format!("mcp_servers.{name}"), value);
     }
@@ -235,6 +238,7 @@ mod tests {
         let web = crucible_proto::McpSetup {
             name: "web".into(),
             url: Some("https://example.com/mcp".into()),
+            token: Some("t0".into()),
             ..Default::default()
         };
         let docs = crucible_proto::McpSetup {
@@ -244,7 +248,10 @@ mod tests {
         };
         let set_up = SessionSpec { off: Vec::new(), servers: vec![web, docs], ..spec };
         let sent: Value = serde_json::from_str(&thread(&set_up)).unwrap();
-        assert_eq!(sent["params"]["config"]["mcp_servers.web"], json!({ "url": "https://example.com/mcp" }));
+        assert_eq!(
+            sent["params"]["config"]["mcp_servers.web"],
+            json!({ "url": "https://example.com/mcp", "http_headers": { "Authorization": "Bearer t0" } })
+        );
         assert_eq!(sent["params"]["config"]["mcp_servers.docs"]["command"], "docs-mcp");
     }
 

@@ -802,6 +802,7 @@ pub const SCENES: &[Scene] = &[
         let web = crucible_proto::McpSetup {
             name: "tracker".into(),
             url: Some("https://mcp.example.com/tracker".into()),
+            token: Some("demo".into()),
             ..Default::default()
         };
         let servers = vec![

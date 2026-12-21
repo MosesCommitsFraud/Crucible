@@ -1030,9 +1030,9 @@ async fn serve(
                     });
                 }
                 Some(Wish::Keys(host)) => {
-                    let report = report.clone();
+                    let (report, known) = (report.clone(), known_hosts.clone());
                     tokio::spawn(async move {
-                        let keys = host.keys().await;
+                        let keys = host.keys(&known).await;
                         report(News::Keys(host, keys));
                     });
                 }

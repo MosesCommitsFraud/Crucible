@@ -1404,14 +1404,23 @@ fn vms(app: &mut App) {
             cpus: 8,
             memory: 16 * gb,
             snapshots: vec!["clean".into(), "crucible-1".into()],
+            addresses: vec!["192.168.122.5".into()],
         },
-        Vm { name: "windows-11".into(), state: VmState::Off, cpus: 4, memory: 8 * gb, snapshots: Vec::new() },
+        Vm {
+            name: "windows-11".into(),
+            state: VmState::Off,
+            cpus: 4,
+            memory: 8 * gb,
+            snapshots: Vec::new(),
+            addresses: Vec::new(),
+        },
         Vm {
             name: "database".into(),
             state: VmState::Paused,
             cpus: 2,
             memory: 4 * gb,
             snapshots: Vec::new(),
+            addresses: Vec::new(),
         },
     ];
     app.hear(News::Vms(Some("anna@server".into()), Ok(Vms { libvirt: Some(Ok(listed)) }), false));

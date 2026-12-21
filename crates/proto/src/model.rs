@@ -180,6 +180,9 @@ pub struct Vm {
     /// Oldest first.
     #[serde(default)]
     pub snapshots: Vec<String>,
+    /// Where it answers in its network, while it runs: IPv4 first.
+    #[serde(default)]
+    pub addresses: Vec<String>,
 }
 
 /// The virtual machines of a computer.

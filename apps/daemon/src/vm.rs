@@ -53,7 +53,11 @@ pub async fn all() -> Vms {
             Some(Ok(listed)) => snapshots(&listed),
             _ => Vec::new(),
         };
-        vms.push(Vm { name, state, cpus, memory, snapshots });
+        let addresses = match virsh(&["domifaddr", &name], PATIENCE).await {
+            Some(Ok(listed)) if state == VmState::Running => addresses(&listed),
+            _ => Vec::new(),
+        };
+        vms.push(Vm { name, state, cpus, memory, snapshots, addresses });
     }
     Vms { libvirt: Some(Ok(vms)) }
 }
@@ -161,6 +165,22 @@ fn size(info: &str) -> (u32, u64) {
     (cpus, memory)
 }
 
+/// From `virsh domifaddr`: ` vnet0  52:54:00:aa:bb:cc  ipv4  192.168.122.5/24`, without the length of the prefix.
+fn addresses(table: &str) -> Vec<String> {
+    let mut found: Vec<(bool, String)> = rows(table)
+        .filter_map(|row| {
+            let words: Vec<&str> = row.split_whitespace().collect();
+            let (protocol, address) = (words.get(words.len().checked_sub(2)?)?, words.last()?);
+            let address = address.split('/').next()?;
+            address.parse::<std::net::IpAddr>().ok()?;
+            Some((*protocol != "ipv4", address.to_owned()))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found.into_iter().map(|(_, it)| it).collect()
+}
+
 /// From `virsh snapshot-list`, oldest first: ` clean   2024-01-01 10:00:00 +0100   shutoff`.
 fn snapshots(table: &str) -> Vec<String> {
     let mut all: Vec<(String, String)> = rows(table)
@@ -196,6 +216,9 @@ mod tests {
         assert_eq!(size("Name: x\n"), (0, 0));
         let listed = " Name     Creation Time               State\n---------------------------------------------------\n updated  2024-03-01 10:00:00 +0100   running\n clean    2024-01-01 10:00:00 +0100   shutoff\n";
         assert_eq!(snapshots(listed), ["clean", "updated"]);
+        let listed = " Name       MAC address          Protocol     Address\n-------------------------------------------------------\n vnet0      52:54:00:aa:bb:cc    ipv6         fe80::1/64\n vnet0      52:54:00:aa:bb:cc    ipv4         192.168.122.5/24\n";
+        assert_eq!(addresses(listed), ["192.168.122.5", "fe80::1"]);
+        assert!(addresses(" Name MAC address Protocol Address\n----\n\n").is_empty());
     }
 
     #[test]

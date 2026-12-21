@@ -6919,3 +6919,22 @@ fn virtual_machines_are_listed_per_computer_and_only_reverted_after_a_yes() {
     assert!(window.rt.state.vms.acting.is_none() && window.shows("builder"));
     assert!(window.rt.state.vms.failed.is_some());
 }
+
+#[test]
+fn a_running_machine_is_added_as_a_computer_through_the_one_it_runs_on() {
+    let mut window = Window::sized((1100.0, 2400.0), |app| *app = scene("vms"));
+    window.settle();
+    let elements = window.rt.elements();
+    let work = elements
+        .iter()
+        .filter(|it| it.path.ends_with("/work-on"))
+        .map(|it| it.path.clone())
+        .collect::<Vec<_>>();
+    // Only the one that runs and has an address.
+    assert_eq!(work.len(), 1);
+    window.click(&work[0]);
+    window.settle();
+    let said = window.rt.state.others.joining.as_ref().expect("asked for the address").said.text.clone();
+    assert_eq!(said, "anna@server,192.168.122.5");
+    assert!(crucible_client::ssh::Host::parse(&said).is_some());
+}

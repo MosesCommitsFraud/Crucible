@@ -19,12 +19,17 @@ const UPLOAD: Duration = Duration::from_secs(10 * 60);
 /// Where [`Host::install`] puts the daemon, below the user's home folder.
 const FOLDER: &str = ".local/share/Crucible/bin";
 
-/// `name`, `user@name` or either with `:port`. The name may be one from the user's SSH settings.
+/// `name`, `user@name` or either with `:port`. The name may be one from the user's SSH settings. Computers to go
+/// through on the way stand before it, each with a comma, as `ssh -J` takes them: `server,user@192.168.122.5`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Host {
     name: String,
     port: Option<u16>,
+    jumps: Vec<String>,
 }
+
+/// More would be a way that nobody keeps in their head.
+const MOST_JUMPS: usize = 3;
 
 /// Why another computer is not usable.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -69,6 +74,9 @@ pub struct Found {
 
 impl std::fmt::Display for Host {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for jump in &self.jumps {
+            write!(f, "{jump},")?;
+        }
         f.write_str(&self.name)?;
         self.port.map_or(Ok(()), |it| write!(f, ":{it}"))
     }
@@ -77,6 +85,17 @@ impl std::fmt::Display for Host {
 impl Host {
     /// Nothing that `ssh` or a shell would read as something else.
     pub fn parse(said: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = said.trim().split(',').map(str::trim).collect();
+        let last = parts.pop()?;
+        if parts.len() > MOST_JUMPS {
+            return None;
+        }
+        let jumps =
+            parts.into_iter().map(|it| Self::one(it).map(|it| it.to_string())).collect::<Option<_>>()?;
+        Some(Self { jumps, ..Self::one(last)? })
+    }
+
+    fn one(said: &str) -> Option<Self> {
         let said = said.trim().trim_start_matches("ssh://").trim_end_matches('/');
         let (name, port) = match said.rsplit_once(':') {
             Some((name, port)) => (name, Some(port.parse().ok().filter(|it| *it != 0)?)),
@@ -86,7 +105,7 @@ impl Host {
         let good = name.chars().all(allowed)
             && name.matches('@').count() <= 1
             && name.split('@').all(|it| !it.is_empty() && !it.starts_with('-'));
-        good.then(|| Self { name: name.to_owned(), port })
+        good.then(|| Self { name: name.to_owned(), port, jumps: Vec::new() })
     }
 
     /// The call of `ssh` that runs `line` there. Keys that were confirmed in Crucible are in `known`.
@@ -113,6 +132,9 @@ impl Host {
     }
 
     fn named(&self, call: &mut Vec<OsString>) {
+        if !self.jumps.is_empty() {
+            call.extend(["-J".into(), self.jumps.join(",").into()]);
+        }
         if let Some(port) = self.port {
             call.extend(["-p".into(), port.to_string().into()]);
         }
@@ -137,7 +159,19 @@ impl Host {
     }
 
     /// Asks the computer for its keys. Who answers is not certain, so the user has to compare them.
-    pub async fn keys(&self) -> Result<Keys, Trouble> {
+    pub async fn keys(&self, known: &Path) -> Result<Keys, Trouble> {
+        if let Some(through) = self.through() {
+            // The last computer on the way sees this one, and asks it in its place.
+            let (name, port) = (self.name.rsplit('@').next().unwrap_or(&self.name), self.port.unwrap_or(22));
+            let scan = format!("ssh-keyscan -T 10 -p {port} -- {name}");
+            let lines = run(&through.ssh(known, &in_shell(&scan)), None, PATIENCE).await?;
+            let lines: String = lines
+                .lines()
+                .filter(|it| !it.starts_with('#'))
+                .map(|it| format!("{}\n", it.trim()))
+                .collect();
+            return prints(lines, name).await;
+        }
         let mut call: Vec<OsString> = vec!["ssh".into(), "-G".into()];
         self.named(&mut call);
         let target = target(&run(&call, None, PATIENCE).await?);
@@ -148,12 +182,15 @@ impl Host {
         let call = ["ssh-keyscan", "-T", "10", "-p", &target.port, "--", &target.name].map(Into::into);
         let lines = run(&call, None, PATIENCE).await?;
         let lines: String = lines.lines().filter_map(|it| target.known(it)).collect();
-        if lines.is_empty() {
-            return Err(Trouble::Other(format!("{} shows no key", target.name)));
-        }
-        let call = ["ssh-keygen", "-l", "-f", "-"].map(Into::into);
-        let said = run(&call, Some(lines.clone().into_bytes()), PATIENCE).await?;
-        Ok(Keys { lines, prints: said.lines().filter_map(print).collect() })
+        prints(lines, &target.name).await
+    }
+
+    /// The last computer on the way, reached through those before it.
+    fn through(&self) -> Option<Self> {
+        let (last, before) = self.jumps.split_last()?;
+        let mut through = Self::one(last)?;
+        through.jumps = before.to_vec();
+        Some(through)
     }
 }
 
@@ -261,6 +298,16 @@ fn target(said: &str) -> Target {
     }
 }
 
+/// What the user compares for the keys of `name`.
+async fn prints(lines: String, name: &str) -> Result<Keys, Trouble> {
+    if lines.is_empty() {
+        return Err(Trouble::Other(format!("{name} shows no key")));
+    }
+    let call = ["ssh-keygen", "-l", "-f", "-"].map(Into::into);
+    let said = run(&call, Some(lines.clone().into_bytes()), PATIENCE).await?;
+    Ok(Keys { lines, prints: said.lines().filter_map(print).collect() })
+}
+
 /// `256 SHA256:abc host (ED25519)` without what does not have to be compared.
 fn print(line: &str) -> Option<String> {
     let mut words = line.split_whitespace();
@@ -325,6 +372,31 @@ mod tests {
         assert!(Host::parse("build-1").is_some() && Host::parse("ssh://server/").is_some());
         for bad in ["", "-oProxyCommand=x", "a@-b", "a b", "a;b", "a@b@c", "a:0", "a:x", "@a", "a'b", "$(a)"]
         {
+            assert!(Host::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_computer_may_be_reached_through_others() {
+        let host = Host::parse("anna@server:2222, dev@192.168.122.5").unwrap();
+        assert_eq!(
+            (host.name.as_str(), host.jumps.as_slice()),
+            ("dev@192.168.122.5", &["anna@server:2222".to_owned()][..])
+        );
+        assert_eq!(host.to_string(), "anna@server:2222,dev@192.168.122.5");
+        assert_eq!(Host::parse(&host.to_string()), Some(host.clone()));
+        let Route::Through(call) = host.route(Path::new("known")) else { panic!("not over ssh") };
+        let call: Vec<_> = call.iter().map(|it| it.to_str().unwrap()).collect();
+        let jump = call.iter().position(|it| *it == "-J").unwrap();
+        assert_eq!(call[jump + 1], "anna@server:2222");
+        assert!(jump < call.iter().position(|it| *it == "--").unwrap());
+        // The last one on the way, reached through those before it.
+        let far = Host::parse("a,b:2200,c").unwrap().through().unwrap();
+        assert_eq!(
+            (far.name.as_str(), far.port, far.jumps.as_slice()),
+            ("b", Some(2200), &["a".to_owned()][..])
+        );
+        for bad in [",a", "a,,b", "a,-J,b", "a,b c,d", "a,b,c,d,e"] {
             assert!(Host::parse(bad).is_none(), "{bad}");
         }
     }

@@ -262,6 +262,8 @@ pub struct App {
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
     pub starred: BTreeSet<(String, String)>,
+    /// See [`memory::Kept::usual`].
+    pub usual: BTreeMap<ProjectId, (String, String)>,
     pub modes: MenuState,
     pub places: ComboboxState,
     /// What the page of a project lists.
@@ -384,6 +386,7 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             hidden: BTreeSet::new(),
+            usual: BTreeMap::new(),
             starred: BTreeSet::new(),
             modes: MenuState::new(),
             places: ComboboxState::default(),
@@ -452,6 +455,7 @@ impl App {
         self.shell = kept.shell;
         self.hidden = kept.hidden;
         self.starred = kept.starred;
+        self.usual = kept.usual;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
@@ -487,6 +491,7 @@ impl App {
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
+            usual: self.usual.clone(),
             themes: self.themes.own.iter().map(Own::written).collect(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
@@ -1067,6 +1072,7 @@ impl App {
         self.leave();
         self.open = None;
         self.origin = None;
+        self.take_usual();
         self.look_at_project();
     }
 
@@ -1087,6 +1093,7 @@ impl App {
         if self.list.only.project.is_some() && project.is_some() {
             self.limit(Only { project, ..self.list.only.clone() });
         }
+        self.take_usual();
         self.look_at_project();
     }
 

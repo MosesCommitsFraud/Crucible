@@ -1,6 +1,6 @@
 //! Which model works on the next message, and how hard it thinks: the agents, their models and the efforts beside each other.
 
-use crucible_kit::{Look, Texts, keycaps};
+use crucible_kit::{Look, Texts, keycaps, meter};
 use crucible_proto::{Account, Model};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
@@ -8,7 +8,9 @@ use rune_kit::{Placement, Popover, TextInput};
 
 use crate::app::{App, Setup};
 use crate::emblem::agent;
+use crate::limits::used;
 use crate::shortcuts::caps;
+use crate::usage;
 
 /// Of the agents and their models, and of the efforts beside them.
 const WIDTH: f32 = 372.0;
@@ -126,9 +128,42 @@ impl App {
         }
     }
 
+    /// A new thread with another agent, in the same project, since the one at hand cannot work for now. Its model is
+    /// the one chosen with it there last, else its first.
+    pub fn continue_with(&mut self, account: &str) {
+        let project = self.thread().and_then(|it| it.project).or(self.project);
+        if self.open.is_some() {
+            self.new_thread(project);
+        }
+        let usual =
+            project.and_then(|it| self.usual.get(&it)).filter(|it| it.0 == account).map(|it| it.1.clone());
+        let found = self.accounts_here().iter().find(|it| it.id == account);
+        let model = usual.or_else(|| found?.models.first().map(|it| it.id.clone()));
+        match model {
+            Some(model) => self.choose_model(account, &model),
+            None => self.account = Some(account.to_owned()),
+        }
+    }
+
+    /// A new thread of a project starts with the agent and model chosen there last, if that agent can work.
+    pub fn take_usual(&mut self) {
+        if self.open.is_some() {
+            return;
+        }
+        let Some((account, model)) = self.project.and_then(|it| self.usual.get(&it)).cloned() else { return };
+        let works =
+            self.accounts_here().iter().find(|it| it.id == account).is_some_and(|it| can_work(self, it));
+        if works {
+            self.choose_model(&account, &model);
+        }
+    }
+
     fn choose_model(&mut self, account: &str, model: &str) {
         if self.open.is_none() {
             self.account = Some(account.to_owned());
+            if let Some(project) = self.project {
+                self.usual.insert(project, (account.to_owned(), model.to_owned()));
+            }
         }
         self.also.retain(|it| it.0 != account || it.1 != model);
         if let Some(account) = self.account() {
@@ -445,6 +480,22 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
             }
             _ => it.name.clone(),
         };
+        // How close it is to its limit, as far as it said.
+        let now = (app.clock)();
+        let left = app.settings.limits_left;
+        let limit = app.tightest(&it.id);
+        let label = match &limit {
+            Some(limit) => {
+                let said = if left { texts.limits_left } else { texts.limits_used };
+                let percent = usage::percent(used(limit), left);
+                format!("{label}\n{said}: {percent} ({})", usage::named(limit, texts))
+            }
+            None => label,
+        };
+        let share = limit.as_ref().map(|limit| {
+            let bar = meter(look, usage::fill(used(limit), left), usage::color(limit, now, look));
+            el().key("limit").absolute(7.0, 31.0).w(22.0).child(bar).a11y_hidden()
+        });
         // Several accounts of one agent have the same logo.
         let twin =
             app.accounts_here().iter().filter(|other| other.provider == it.provider).count() > 1 && it.own;
@@ -460,7 +511,9 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
                 .a11y_hidden()
         });
         let place = Place::Account(it.id.clone());
-        tile(format!("at-{}", it.id), place, label, agent(&it.provider, look, 20.0), ready).children(initial)
+        tile(format!("at-{}", it.id), place, label, agent(&it.provider, look, 20.0), ready)
+            .children(initial)
+            .children(share)
     });
     col()
         .key("rail")

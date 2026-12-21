@@ -67,8 +67,22 @@ impl App {
     }
 }
 
+impl App {
+    /// The window of an account that is closest to its limit, as last said, if any has not started over since.
+    pub fn tightest(&self, account: &str) -> Option<Limit> {
+        let reported = self.reported();
+        let found = reported.iter().find(|it| it.account == account)?;
+        tightest(found.limits, (self.clock)()).cloned()
+    }
+
+    /// Whether an account cannot work until a window of it starts over.
+    pub fn used_up(&self, account: &str) -> bool {
+        self.tightest(account).is_some_and(|it| it.reached || it.used.is_some_and(|it| it >= 1.0))
+    }
+}
+
 /// How much of a window is used, with one used up counting as all of it.
-fn used(limit: &Limit) -> f64 {
+pub fn used(limit: &Limit) -> f64 {
     if limit.reached { 1.0 } else { limit.used.unwrap_or(0.0) }
 }
 

@@ -1054,3 +1054,75 @@ async fn a_look_does_not_write_the_index() {
     assert!(!outgoing(dir.path()).await.unwrap().uncommitted);
     assert!(before == index(), "the index was written");
 }
+
+/// A server, and two computers that cloned from it.
+async fn two_clones(dir: &Path) -> (PathBuf, PathBuf) {
+    let first = dir.join("first");
+    std::fs::create_dir_all(&first).unwrap();
+    repository_in(&first).await;
+    let server = dir.join("server.git");
+    say(dir, &["clone", "--quiet", "--bare", first.to_str().unwrap(), server.to_str().unwrap()]).await;
+    let (here, there) = (dir.join("here"), dir.join("there"));
+    for folder in [&here, &there] {
+        say(dir, &["clone", "--quiet", server.to_str().unwrap(), folder.to_str().unwrap()]).await;
+        for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+            say(folder, &["config", name, value]).await;
+        }
+        say(folder, &["config", "commit.gpgsign", "false"]).await;
+    }
+    (here, there)
+}
+
+#[tokio::test]
+async fn work_moves_to_another_computer_with_its_commits_and_what_is_not_committed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = two_clones(dir.path()).await;
+    let tree = dir.path().join("tree-here");
+    add_worktree(&here, &tree, "feature", None).await.unwrap();
+    std::fs::write(tree.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(tree.join("file"), "two").unwrap();
+    say(&tree, &["commit", "--quiet", "--all", "--message", "second"]).await;
+    say(&tree, &["add", ".gitignore"]).await;
+    say(&tree, &["commit", "--quiet", "--message", "ignore"]).await;
+    std::fs::write(tree.join("file"), "three").unwrap();
+    std::fs::write(tree.join("new"), [0u8, 1, 2, 255]).unwrap();
+    std::fs::write(tree.join(".env"), "SECRET=1").unwrap();
+    let before = say(&tree, &["status", "--porcelain"]).await;
+    let packed = pack(&tree, Some("main")).await.unwrap();
+    // Packing changes nothing where the work was.
+    assert_eq!(say(&tree, &["status", "--porcelain"]).await, before);
+    assert_eq!(packed.commits, 2);
+    assert_eq!(packed.base, say(&here, &["rev-parse", "origin/main"]).await);
+    assert_eq!(packed.files, [".gitignore", "file", "new"]);
+    let sum = packed.sum().await.unwrap();
+    assert_eq!(sum, packed.clone().sum().await.unwrap());
+    let changed = Packed { patch: b"other".to_vec(), ..packed.clone() };
+    assert_ne!(sum, changed.sum().await.unwrap());
+
+    let moved = dir.path().join("tree-there");
+    unpack(&there, &moved, "feature", &packed).await.unwrap();
+    assert_eq!(say(&moved, &["rev-parse", "HEAD"]).await, packed.head);
+    assert_eq!(std::fs::read_to_string(moved.join("file")).unwrap(), "three");
+    assert_eq!(std::fs::read(moved.join("new")).unwrap(), [0u8, 1, 2, 255]);
+    // What Git ignores, such as secrets, stays behind.
+    assert!(!moved.join(".env").exists());
+    // A branch of that name is not taken over.
+    let again = unpack(&there, &dir.path().join("tree-again"), "feature", &packed).await.unwrap_err();
+    assert_eq!(again.downcast_ref::<Refusal>(), Some(&Refusal::Taken));
+}
+
+#[tokio::test]
+async fn work_without_commits_of_its_own_moves_too_and_a_start_nobody_knows_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = two_clones(dir.path()).await;
+    std::fs::write(here.join("file"), "changed").unwrap();
+    let packed = pack(&here, None).await.unwrap();
+    assert_eq!((packed.commits, packed.bundle.is_empty()), (0, true));
+    let moved = dir.path().join("tree-there");
+    unpack(&there, &moved, "go-on", &packed).await.unwrap();
+    assert_eq!(std::fs::read_to_string(moved.join("file")).unwrap(), "changed");
+
+    let unknown = Packed { base: "0123456789abcdef0123456789abcdef01234567".into(), ..packed };
+    let refused = unpack(&there, &dir.path().join("tree-unknown"), "other", &unknown).await.unwrap_err();
+    assert_eq!(refused.downcast_ref::<Refusal>(), Some(&Refusal::NoStart));
+}

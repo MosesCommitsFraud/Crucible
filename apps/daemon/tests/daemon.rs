@@ -2237,3 +2237,148 @@ async fn a_conversation_goes_back_and_goes_on_in_another_thread() {
     assert_eq!(turns.len(), 4, "copies are not counted");
     daemon.stop().await;
 }
+
+/// What `call` was refused for.
+async fn refused_for(client: &Client, call: Call) -> Option<Reason> {
+    match soon(client.call(call)).await {
+        Err(ClientError::Refused(failure)) => failure.reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_thread_moves_to_another_computer_with_its_work_and_is_only_read_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    std::fs::create_dir(&first).unwrap();
+    git(&first, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(first.join("notes.md"), "one\n").unwrap();
+    git(&first, &["add", "--all"]);
+    git(&first, &["commit", "--quiet", "--message", "first"]);
+    let server = dir.path().join("server.git");
+    git(dir.path(), &["clone", "--quiet", "--bare", &first.to_string_lossy(), &server.to_string_lossy()]);
+    let (here, there) = (dir.path().join("here"), dir.path().join("there"));
+    for folder in [&here, &there] {
+        git(dir.path(), &["clone", "--quiet", &server.to_string_lossy(), &folder.to_string_lossy()]);
+    }
+    let (profile_here, profile_there) =
+        (Profile::new(dir.path().join("a")), Profile::new(dir.path().join("b")));
+    let (daemon_here, daemon_there) = (Daemon::start(&profile_here), Daemon::start(&profile_there));
+    let mut app = App::open(&profile_here).await;
+    let tree = on_a_branch(&mut app, &here).await;
+    app.send("say ready").await;
+    app.turn(TurnState::Finished).await;
+    std::fs::write(tree.join("notes.md"), "two\n").unwrap();
+    git(&tree, &["commit", "--quiet", "--all", "--message", "second"]);
+    std::fs::write(tree.join("notes.md"), "three\n").unwrap();
+    std::fs::write(tree.join(".env"), "SECRET=1\n").unwrap();
+    std::fs::write(tree.join(".gitignore"), ".env\n").unwrap();
+
+    let (thread, id) = (app.thread, HandoverId::new());
+    let parcel = match soon(app.client.call(Call::HandOut { thread, handover: id })).await.unwrap() {
+        Reply::Parcel(parcel) => parcel,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((parcel.commits, parcel.branch.as_deref()), (1, Some("crucible/work")));
+    assert_eq!(parcel.files, [".gitignore", "notes.md"]);
+    assert!(
+        parcel.story.contains("User: say ready") && parcel.story.contains("Agent: ready"),
+        "{}",
+        parcel.story
+    );
+    // Locked here from now on.
+    let send =
+        Command::Send { thread, text: "more".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    let call = Call::Run { command: CommandId::new(), body: send };
+    assert_eq!(refused_for(&app.client, call).await, Some(Reason::HandedOver));
+
+    let (other, mut updates) = Client::start(&profile_there, "test");
+    let project = ProjectId::new();
+    let root = there.to_string_lossy().into_owned();
+    for command in [
+        Command::AddProject { id: project, name: "p".into(), root },
+        Command::TrustProject { project, trusted: true },
+    ] {
+        soon(other.run(command)).await.unwrap();
+    }
+    let take = |parcel: Parcel| Call::TakeOver {
+        parcel: Box::new(parcel),
+        project,
+        account: "scripted".into(),
+        from: "here".into(),
+        story: "say we wrote the notes".into(),
+    };
+    let damaged = Parcel { patch: Blob(b"other".to_vec()), ..(*parcel).clone() };
+    assert_eq!(refused_for(&other, take(damaged)).await, Some(Reason::Damaged));
+    let took = |reply| match reply {
+        Reply::TakenOver { thread } => thread,
+        other => panic!("{other:?}"),
+    };
+    let moved = took(soon(other.call(take((*parcel).clone()))).await.unwrap());
+    // Asked again after an answer that got lost, it is the same thread.
+    assert_eq!(took(soon(other.call(take((*parcel).clone()))).await.unwrap()), moved);
+    let go_on = |thread| Call::Run {
+        command: CommandId::new(),
+        body: Command::Send {
+            thread,
+            text: "go on".into(),
+            attachments: Vec::new(),
+            delivery: Delivery::Queue,
+        },
+    };
+    // Nothing happens there until it was given up here.
+    assert_eq!(refused_for(&other, go_on(moved)).await, Some(Reason::OtherHandover));
+    soon(app.client.call(Call::HandedOver { thread, handover: id, to: "there".into() })).await.unwrap();
+    assert_eq!(
+        refused_for(&app.client, Call::HandBack { thread, handover: id }).await,
+        Some(Reason::HandedOver)
+    );
+    soon(other.call(Call::Arrived { thread: moved, handover: id })).await.unwrap();
+
+    let arrived = soon(async {
+        loop {
+            match updates.recv().await.unwrap() {
+                Update::Event { event: Event::Thread(it), .. }
+                    if it.id == moved && it.came.as_ref().is_some_and(|it| it.open) =>
+                {
+                    return it;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await;
+    let folder = std::path::PathBuf::from(&arrived.workdir);
+    // Git may write the lines of this system.
+    assert_eq!(std::fs::read_to_string(folder.join("notes.md")).unwrap().replace("\r\n", "\n"), "three\n");
+    assert!(!folder.join(".env").exists(), "what Git ignores stays behind");
+    assert_eq!(git(&folder, &["log", "-1", "--format=%s"]), "second");
+    assert_eq!(arrived.branch.as_deref(), Some("crucible/work"));
+    // The agent there is told what happened here, once.
+    soon(other.run(Command::Send {
+        thread: moved,
+        text: "go on".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    }))
+    .await
+    .unwrap();
+    let said = async || match soon(other.call(Call::Conversation { thread: moved })).await.unwrap() {
+        Reply::Conversation(conversation) => conversation.items,
+        reply => panic!("{reply:?}"),
+    };
+    let story = async || {
+        said()
+            .await
+            .iter()
+            .any(|it| matches!(&it.kind, ItemKind::Text { text } if text == "we wrote the notes"))
+    };
+    soon(async {
+        while !story().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    daemon_here.stop().await;
+    daemon_there.stop().await;
+}

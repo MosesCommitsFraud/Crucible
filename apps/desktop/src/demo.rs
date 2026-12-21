@@ -2152,6 +2152,8 @@ fn overview(app: &mut App) {
         from: None,
         rewound: None,
         ahead: false,
+        gone: None,
+        came: None,
         native: None,
         generation: 1,
         created: 0,

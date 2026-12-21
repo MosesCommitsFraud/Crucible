@@ -45,4 +45,6 @@ ids! {
     TerminalId
     /// A permission or question waiting for the user.
     RequestId
+    /// One move of a thread to another computer. Both sides keep it, so they can be matched up afterwards.
+    HandoverId
 }

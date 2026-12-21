@@ -530,6 +530,25 @@ async fn read(
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,
+            // Git takes a while to pack and unpack. Meanwhile the connection goes on.
+            Call::HandOut { thread, handover: id } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.hand_out(thread, id).await },
+                ));
+                continue;
+            }
+            Call::HandBack { thread, handover: id } => engine.hand_back(thread, id).await,
+            Call::HandedOver { thread, handover: id, to } => engine.handed_over(thread, id, to).await,
+            Call::Arrived { thread, handover: id } => engine.arrived(thread, id).await,
+            Call::TakeOver { parcel, project, account, from, story } => {
+                let engine = engine.clone();
+                let work = async move { engine.take_over(*parcel, project, account, from, story).await };
+                looking.spawn(answer(message.id, &outgoing, work));
+                continue;
+            }
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::Power { restart } => {
                 looking.spawn(answer(message.id, &outgoing, async move {

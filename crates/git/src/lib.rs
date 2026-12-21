@@ -3,6 +3,7 @@
 
 mod blame;
 mod clone;
+mod handover;
 mod history;
 mod outgoing;
 mod revision;
@@ -22,6 +23,7 @@ use tokio::process::Command;
 
 pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
+pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, origin, outgoing, push};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
@@ -80,6 +82,15 @@ async fn tip(repository: &Path, branch: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// `name` itself, if it is the whole name of a commit that is there.
+async fn commit(repository: &Path, name: &str) -> Result<Option<String>> {
+    if !matches!(name.len(), 40 | 64) || !name.bytes().all(|it| it.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    let found = run(repository, ["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)))
+}
+
 /// What Git itself locks a worktree with while it makes one.
 const UNFINISHED: &str = "initializing";
 
@@ -101,7 +112,7 @@ pub fn own_folder(folder: &Path) -> Option<PathBuf> {
 }
 
 /// Checks `branch` out in a new folder, or in one where that was interrupted. A branch that does not exist yet
-/// starts at the branch `base`, or without one at what `repository` is on.
+/// starts at the branch or the whole commit `base`, or without one at what `repository` is on.
 pub async fn add_worktree(repository: &Path, folder: &Path, branch: &str, base: Option<&str>) -> Result<()> {
     make_worktree(repository, folder, branch, base, None).await
 }
@@ -151,7 +162,10 @@ async fn make_worktree(
             }
         }
         (Some(base), None) if !known => {
-            let tip = tip(repository, base).await?;
+            let tip = match tip(repository, base).await? {
+                Some(it) => Some(it),
+                None => commit(repository, base).await?,
+            };
             (tip.with_context(|| format!("there is no branch \"{base}\""))?, None)
         }
         _ => ("HEAD".into(), None),
@@ -384,7 +398,23 @@ pub async fn carry(from: &Path, to: &Path) -> Result<()> {
         anyhow::Ok(top)
     };
     let (from, to) = (top(from).await?, top(to).await?);
-    let scratch = Scratch::new(&from).await?.without_a_trace().await?;
+    let patch = uncommitted(&from).await?;
+    if patch.is_empty() {
+        return Ok(());
+    }
+    let mut file = tempfile::NamedTempFile::new().context("could not make a temporary file")?;
+    file.write_all(&patch)?;
+    file.flush()?;
+    let apply = ["apply", "--whitespace=nowarn", "--"].map(OsStr::new);
+    let applied = run(&to, apply.into_iter().chain([file.path().as_os_str()])).await?;
+    ensure!(applied.status.success(), Refusal::NoFit);
+    Ok(())
+}
+
+/// What is not committed in the worktree `folder`, also new files, as a binary patch against its last commit. What
+/// is ignored is left out.
+async fn uncommitted(folder: &Path) -> Result<Vec<u8>> {
+    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
     scratch.add().await?;
     let patch = scratch
         .run(&[
@@ -402,17 +432,9 @@ pub async fn carry(from: &Path, to: &Path) -> Result<()> {
             "HEAD",
         ])
         .await?;
-    if patch.status.success() && patch.stdout.is_empty() {
-        return Ok(());
-    }
-    let mut file = tempfile::NamedTempFile::new().context("could not make a temporary file")?;
-    file.write_all(&patch.stdout)?;
-    file.flush()?;
+    let bytes = patch.stdout.clone();
     done(patch)?;
-    let apply = ["apply", "--whitespace=nowarn", "--"].map(OsStr::new);
-    let applied = run(&to, apply.into_iter().chain([file.path().as_os_str()])).await?;
-    ensure!(applied.status.success(), Refusal::NoFit);
-    Ok(())
+    Ok(bytes)
 }
 
 /// Folders within this one that have a repository of their own. No checkpoint has what is in them.
@@ -708,6 +730,8 @@ pub enum Refusal {
     NoFit,
     #[error("there is already something in this place")]
     Taken,
+    #[error("the commit the work started from is not in this repository, nor on its server")]
+    NoStart,
     #[error("the folder it should be in does not exist")]
     NoFolder,
     #[error("it was stopped")]

@@ -4,14 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::Time;
 use crate::blob::Blob;
-use crate::ids::{CommandId, ProjectId, TerminalId, ThreadId};
+use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Load, Local, Logged, Measured, Merging, ModelAct, Named, Notice,
-    NoticeAct, Outgoing, Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal, TerminalPlace, Tracking,
-    Verdict, WorktreeSetup,
+    NoticeAct, Outgoing, Overview, Parcel, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail,
+    ReleaseDraft, Repository, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Terminal,
+    TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -364,6 +364,37 @@ pub enum Call {
     },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
+    /// Locks a thread at rest and packs it up for another computer. Answered with [`Reply::Parcel`].
+    HandOut {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
+    /// Unlocks a thread whose handover did not happen.
+    HandBack {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
+    /// The other computer has the thread now. It stays here only to be read.
+    HandedOver {
+        thread: ThreadId,
+        handover: HandoverId,
+        to: String,
+    },
+    /// Unpacks a thread from another computer into a project here. It stays locked until [`Call::Arrived`].
+    /// Answered with [`Reply::TakenOver`].
+    TakeOver {
+        parcel: Box<Parcel>,
+        project: ProjectId,
+        account: String,
+        from: String,
+        /// What the agent is told about what happened there.
+        story: String,
+    },
+    /// The computer it came from gave the thread up. From now on it is worked on here.
+    Arrived {
+        thread: ThreadId,
+        handover: HandoverId,
+    },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
     Power {
         restart: bool,
@@ -734,6 +765,10 @@ pub enum Reply {
     },
     Local(Local),
     Load(Load),
+    Parcel(Box<Parcel>),
+    TakenOver {
+        thread: ThreadId,
+    },
     Tasks {
         tasks: Vec<TaskLink>,
     },
@@ -898,6 +933,13 @@ reasons! {
     FolderTaken Conflict "there is already something in this place",
     NoParent NotFound "the folder it should be in does not exist",
     Stopped Conflict "it was stopped",
+    NoStart Conflict "the commit the work started from is not in this repository, nor on its server",
+    HandedOver Conflict "this thread is handed over to another computer",
+    Asking Conflict "answer the open requests first",
+    OtherHandover Conflict "another handover of this thread is in progress",
+    Damaged Conflict "the work did not arrive as it left",
+    OtherRepository Conflict "the project there is another repository",
+    NoRepository Conflict "only a thread in a Git repository can be handed over",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -964,6 +1006,8 @@ mod tests {
             Call::Local,
             Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },
             Call::Load,
+            Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
+            Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
@@ -1112,5 +1156,38 @@ mod tests {
         let thread: crate::Thread = serde_json::from_value(thread).unwrap();
         assert_eq!(thread.mode, Mode::Supervised);
         assert!(thread.queue.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod parcel_wire {
+    use super::*;
+    use crate::{Blob, Parcel};
+
+    #[test]
+    fn a_parcel_survives_the_wire() {
+        let parcel = Parcel {
+            handover: HandoverId::new(),
+            thread: ThreadId::new(),
+            title: "t".into(),
+            remote: None,
+            branch: Some("b".into()),
+            from: None,
+            base: "a".into(),
+            head: "b".into(),
+            bundle: Blob(vec![1, 2]),
+            patch: Blob(Vec::new()),
+            commits: 1,
+            files: vec!["f".into()],
+            sum: "s".into(),
+            story: "x".into(),
+            model: None,
+            effort: None,
+        };
+        let message = ServerMessage::Response { id: 1, result: Outcome::Ok(Reply::Parcel(Box::new(parcel))) };
+        let text = serde_json::to_string(&message).unwrap();
+        let back: ServerMessage =
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"));
+        assert_eq!(back, message);
     }
 }

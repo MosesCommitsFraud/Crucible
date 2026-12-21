@@ -33,6 +33,7 @@ pub enum News {
     /// From the daemon of another computer, by its address.
     Other(Arc<str>, Box<Update>),
     OtherAccounts(Arc<str>, Vec<Account>),
+    OtherLoad(Arc<str>, Result<crucible_proto::Load, Failure>),
     Looked(Host, Result<Brought, Trouble>),
     Keys(Host, Result<Keys, Trouble>),
     /// For the path that was asked for.
@@ -44,6 +45,7 @@ pub enum News {
     Setup(ProjectId, Known),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
+    Load(Result<crucible_proto::Load, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
@@ -179,6 +181,7 @@ enum Wish {
     PauseAgents(bool),
     Tasks,
     Local,
+    Load,
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -385,6 +388,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
         report(match news {
             News::Update(update) => News::Other(address.clone(), update),
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
+            News::Load(load) => News::OtherLoad(address.clone(), load),
             news => news,
         });
     })
@@ -456,6 +460,11 @@ impl Link {
         self.wish_of(address, Wish::Accounts(Call::Accounts));
     }
 
+    /// Answered with [`News::OtherLoad`].
+    pub fn load_of(&self, address: &str) {
+        self.wish_of(address, Wish::Load);
+    }
+
     fn wish_of(&self, address: &str, wish: Wish) {
         // It may have been removed since.
         if let Some(wishes) = self.others().get(address) {
@@ -525,6 +534,11 @@ impl Link {
     /// Answered with [`News::Local`].
     pub fn local(&self) {
         self.wish(Wish::Local);
+    }
+
+    /// Answered with [`News::Load`].
+    pub fn load(&self) {
+        self.wish(Wish::Load);
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1581,6 +1595,16 @@ async fn serve(
                         if let Err(error) = client.call(Call::PauseAgents { paused }).await {
                             report(News::Problem(error.into()));
                         }
+                    });
+                }
+                Some(Wish::Load) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Load(match client.call(Call::Load).await {
+                            Ok(Reply::Load(load)) => Ok(load),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::Local) => {

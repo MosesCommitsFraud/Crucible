@@ -100,6 +100,25 @@ pub struct TaskLink {
     pub parent: ThreadId,
 }
 
+/// How busy a computer is, and how it can be woken.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Load {
+    /// The system and its version, such as `Ubuntu 24.04`.
+    pub system: String,
+    /// All processors together, from 0 to 100.
+    pub cpu: u8,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    /// The drive that holds the data of Crucible.
+    pub disk_free: u64,
+    pub disk_total: u64,
+    /// Seconds since the computer started.
+    pub up: u64,
+    /// The hardware addresses of its network cards, such as `a8:a1:59:12:34:56`, for Wake-on-LAN.
+    #[serde(default)]
+    pub wake: Vec<String>,
+}
+
 /// Local models on a computer, and the graphics cards they run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Local {

@@ -14,6 +14,7 @@ mod forge;
 mod inbox;
 mod issues;
 mod known;
+mod load;
 mod local;
 pub mod logfile;
 mod logins;

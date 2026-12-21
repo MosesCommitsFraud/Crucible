@@ -6630,6 +6630,26 @@ fn the_gallery_shows_every_part_of_the_kit() {
 }
 
 #[test]
+fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
+    let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
+    window.settle();
+    let texts = texts();
+    assert!(window.shows(&texts.load_cpu.replacen("{}", "12", 1)) && window.shows("Windows 11 Pro"));
+    assert!(window.shows(&texts.load_cpu.replacen("{}", "64", 1)) && window.shows("Linux (Debian 13)"));
+    // The server goes away. What it said last stays, with the address that wakes it.
+    let server: std::sync::Arc<str> = "anna@server".into();
+    let reason = "gone".to_owned();
+    window
+        .rt
+        .update(|app, _| app.hear(News::Other(server.clone(), Box::new(Update::Disconnected { reason }))));
+    window.rt.update(|app, _| app.hear(News::OtherLoad(server.clone(), Err(Reason::Unknown.into()))));
+    window.settle();
+    assert!(window.shows("Linux (Debian 13)"));
+    let other = window.rt.state.others.all.iter().find(|it| it.address == server).unwrap();
+    assert_eq!(other.load.as_ref().unwrap().wake, ["a8:a1:59:12:34:56"]);
+}
+
+#[test]
 fn the_pull_requests_of_a_project_are_listed_on_its_page() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));

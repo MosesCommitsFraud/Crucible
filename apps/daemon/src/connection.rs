@@ -530,6 +530,13 @@ async fn read(
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,
+            Call::Load => {
+                let data = profile.data().to_owned();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    Ok(Reply::Load(crate::load::now(&data).await))
+                }));
+                continue;
+            }
             Call::Local => {
                 looking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))

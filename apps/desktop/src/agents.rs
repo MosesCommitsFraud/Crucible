@@ -432,15 +432,27 @@ fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
             (None, Some(tools)) => format!("{tools}: {}", server.tools.join(", ")),
             (None, None) => String::new(),
         };
+        let (said, color) =
+            if server.switched_off { (texts.server_switched_off, theme.muted) } else { (said, color) };
         let state = row()
             .key("state")
             .gap(6.0)
             .center_y()
             .child(el().key("light").size(7.0, 7.0).radius(4.0).fill(color).a11y_hidden())
             .child(text(said).font(font::SMALL).color(theme.muted));
+        let (id, name, on) = (account.id.clone(), server.name.clone(), !server.switched_off);
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(format!("{}: {}", texts.server_use, server.name))
+            .hide_label()
+            .on_toggle(move |app: &mut App| app.switch_server(&id, &name, !on))
+            .build(&look.theme.kit)
+            .min_h(size::TARGET)
+            .center_y();
         line(look, &server.name, (!detail.is_empty()).then_some(detail.as_str()))
             .key(format!("server-{at}"))
             .child(state)
+            .child(switch)
     });
     rows.collect()
 }
@@ -460,6 +472,18 @@ fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
 }
 
 impl App {
+    /// Switches it at once here, and for the sessions that start from now on in the daemon.
+    fn switch_server(&mut self, account: &str, name: &str, on: bool) {
+        for (_, servers) in self.mcp.iter_mut().filter(|it| it.0.0 == account) {
+            for server in servers.iter_mut().filter(|it| it.name == name) {
+                server.switched_off = !on;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.switch_server(account.to_owned(), name.to_owned(), on);
+        }
+    }
+
     /// What the daemon knows of the agent's servers and skills, everywhere it ran.
     pub fn look_at_extensions(&self) {
         let (Some(link), Some(account)) = (&self.link, chosen(self)) else { return };

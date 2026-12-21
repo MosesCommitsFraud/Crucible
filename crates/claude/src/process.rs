@@ -60,7 +60,16 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if branches {
         arguments.push("--fork-session".into());
     }
+    if !spec.off.is_empty() {
+        // A rule with only the server's name stands for all of its tools.
+        let tools: Vec<_> = spec.off.iter().map(|it| format!("mcp__{it}")).collect();
+        add_more(&mut arguments, "--disallowedTools", &tools.join(","));
+    }
     arguments
+}
+
+fn add_more(arguments: &mut Vec<String>, flag: &str, value: &str) {
+    arguments.extend([flag.to_owned(), value.to_owned()]);
 }
 
 pub fn command(program: &Path, spec: &SessionSpec) -> Command {
@@ -129,9 +138,13 @@ mod tests {
             model: None,
             effort: None,
             mode: Mode::Supervised,
+            off: Vec::new(),
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
+        let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
+        assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
+        assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));
         assert!(has(&branches, &["--fork-session"]));

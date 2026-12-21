@@ -157,6 +157,7 @@ enum Wish {
     Repository(ProjectId),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
+    SwitchServer(String, String, bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -461,6 +462,11 @@ impl Link {
     /// Answered with [`News::Skills`].
     pub fn skills(&self, account: String, project: Option<ProjectId>) {
         self.wish(Wish::Skills(account, project));
+    }
+
+    /// For the sessions that start from now on. Answered with what is known of the servers again.
+    pub fn switch_server(&self, account: String, name: String, on: bool) {
+        self.wish(Wish::SwitchServer(account, name, on));
     }
 
     pub fn save_setup(&self, project: ProjectId, setup: WorktreeSetup) {
@@ -1301,6 +1307,14 @@ async fn serve(
                             report(News::Problem(error.into()));
                         }
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
+                Some(Wish::SwitchServer(account, name, on)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::SwitchServer { account, name, on }).await {
+                            report(News::Problem(error.into()));
+                        }
                     });
                 }
                 Some(Wish::Skills(account, project)) => {

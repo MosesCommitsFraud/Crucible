@@ -17,6 +17,7 @@ mod logins;
 mod programs;
 mod releases;
 mod said;
+mod servers;
 mod setup;
 mod storage;
 mod terminals;

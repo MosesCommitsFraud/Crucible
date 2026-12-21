@@ -32,6 +32,8 @@ pub struct SessionSpec {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Mode,
+    /// MCP servers that the user switched off for this account. The agent does not get their tools.
+    pub off: Vec<String>,
 }
 
 impl SessionSpec {

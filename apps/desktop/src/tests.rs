@@ -715,6 +715,15 @@ fn the_list_of_files_says_what_happened_to_each() {
         .collect();
     // writer.rs and main.rs were changed, log.rs is new.
     assert_eq!(letters, ["M", "M", "A"]);
+    // Each under its folder, with what changed in all of the folder.
+    let heads: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/folder-") && it.text.is_some())
+        .filter_map(|it| it.text)
+        .collect();
+    assert_eq!(heads, ["src/log", "+1", "−1", "src", "+3", "−2", "tests", "+7"]);
 }
 
 #[test]

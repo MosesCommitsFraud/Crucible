@@ -14,8 +14,8 @@ use crate::context;
 use crate::emblem::emblem;
 use crate::others;
 use crate::{
-    actions, agents, broken, commit, composer, deleting, info, making, moving, palette, preparing, project,
-    restore, settings, sidebar, snooze, start, storage, tabs, themes, worktree,
+    actions, agents, broken, commit, composer, deleting, hero, info, making, moving, palette, preparing,
+    project, restore, settings, sidebar, snooze, start, storage, tabs, themes, worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -322,7 +322,10 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if let Some(page) = crate::gallery::page(app, look) {
         return page;
     }
-    project::page(app, look, dock, high < project::LOW, layer)
+    if let Some(page) = project::page(app, look, layer) {
+        return page;
+    }
+    hero::page(app, look, dock, width, high, layer)
 }
 
 /// Asked once for each project before the first agent starts in it.

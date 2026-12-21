@@ -19,6 +19,7 @@ use rune::{ClipboardImage, El, PointerPress, TextEdit, Tx, el, icon, row};
 use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
+use crate::choice::Of;
 use crate::commit::{Leaving, Writing};
 use crate::files::{Editor, EditorKind};
 use crate::link::News;
@@ -275,7 +276,7 @@ const OWN: &[Scene] = &[
     ("new", overview),
     ("project-actions", |app| {
         overview(app);
-        app.listed = Listed::Actions;
+        app.listed = Some(Listed::Actions);
     }),
     ("move", |app| {
         conversation(app, TurnState::Finished);
@@ -438,7 +439,7 @@ const OWN: &[Scene] = &[
     ("base-branch", |app| {
         overview(app);
         app.apart = true;
-        app.bases.step(rune_kit::headless::ComboboxEvent::Toggle { current: None });
+        app.offer(Of::Branches, &mut Tx::default());
     }),
     ("actions", |app| {
         conversation(app, TurnState::Finished);
@@ -2015,7 +2016,7 @@ fn inbox(app: &mut App) {
 fn issues(app: &mut App, open: bool) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
-    app.listed = Listed::Issues;
+    app.listed = Some(Listed::Issues);
     app.look_at_issues();
     let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
     let issue = |number, title: &str, labels: &[&str], comments, at| Issue {
@@ -2063,7 +2064,7 @@ fn issues(app: &mut App, open: bool) {
 fn runs(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
-    app.listed = Listed::Runs;
+    app.listed = Some(Listed::Runs);
     app.look_at_runs();
     let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
     let run = |id, title: &str, workflow: &str, branch: &str, event: &str, state, at| Run {
@@ -2131,7 +2132,7 @@ fn runs(app: &mut App) {
 fn releases(app: &mut App, step: u8) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
-    app.listed = Listed::Releases;
+    app.listed = Some(Listed::Releases);
     app.look_at_releases();
     let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
     let release =
@@ -2158,7 +2159,7 @@ fn releases(app: &mut App, step: u8) {
 fn stand(app: &mut App, open: bool) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
-    app.listed = Listed::Names;
+    app.listed = Some(Listed::Names);
     app.look_at_names();
     let named = |name: &str, kind| crucible_proto::Named { name: name.into(), kind };
     let names = vec![
@@ -2188,7 +2189,7 @@ fn stand(app: &mut App, open: bool) {
 fn pulls(app: &mut App, open: Option<u64>) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
-    app.listed = Listed::Pulls;
+    app.listed = Some(Listed::Pulls);
     app.look_at_pulls();
     let like = |number, title: &str, branch: &str| Pull {
         number,
@@ -2569,6 +2570,7 @@ fn overview(app: &mut App) {
             branches: ["main", "fix/logger-flush", "ui/sidebar", "origin/main", "origin/next"]
                 .map(str::to_owned)
                 .to_vec(),
+            servers: vec!["origin".into()],
         }),
     );
     app.hear(News::from(Update::Snapshot {

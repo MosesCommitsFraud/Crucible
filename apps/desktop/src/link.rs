@@ -212,6 +212,7 @@ enum Wish {
     Open(ThreadId),
     Accounts(Call),
     Repository(ProjectId),
+    Switch(ProjectId, String, bool),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
     SwitchServer(String, String, bool),
@@ -372,6 +373,7 @@ impl Wish {
             | Self::SaveFile(it, _)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::Repository(it)
+            | Self::Switch(it, ..)
             | Self::Setup(it)
             | Self::Skills(_, Some(it))
             | Self::SaveSetup(it, _)
@@ -611,6 +613,10 @@ impl Link {
 
     pub fn repository(&self, project: ProjectId) {
         self.wish(Wish::Repository(project));
+    }
+
+    pub fn switch(&self, project: ProjectId, branch: String, create: bool) {
+        self.wish(Wish::Switch(project, branch, create));
     }
 
     /// Answered with [`News::Setup`].
@@ -1894,6 +1900,12 @@ async fn serve(
                         if let Ok(Reply::Repository { repository }) = client.call(Call::Repository { project }).await {
                             report(News::Repository(project, repository));
                         }
+                    });
+                }
+                Some(Wish::Switch(project, branch, create)) => {
+                    ask(&client, Call::Switch { project, branch, create }, &report, move |reply| match reply {
+                        Reply::Repository { repository } => Some(News::Repository(project, repository)),
+                        _ => None,
                     });
                 }
                 Some(Wish::Setup(project)) => {

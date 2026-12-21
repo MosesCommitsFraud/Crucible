@@ -420,8 +420,18 @@ impl Engine {
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Repository {
-            repository: found.map(|it| Repository { branch: it.branch, branches: it.branches }),
+            repository: found.map(|it| Repository {
+                branch: it.branch,
+                branches: it.branches,
+                servers: it.servers,
+            }),
         })
+    }
+
+    pub async fn switch(&self, project: ProjectId, branch: &str, create: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crucible_git::switch(&root, branch, create).await.map_err(refused)?;
+        self.repository(project).await
     }
 
     /// Where a thread works.

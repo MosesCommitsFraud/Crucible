@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_proto::{Thread, Time};
-use crucible_theme::{font, icons, size};
+use crucible_theme::{font, icons};
 use rune::{Color, El, Icon, icon, row, text};
 
 use crate::app::App;
@@ -21,12 +21,6 @@ fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'s
         Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
         Status::Idle(_) => return None,
     })
-}
-
-/// As a picture alone. The row says it in words.
-pub fn symbol(status: Status, unread: bool, look: &Look) -> Option<El> {
-    let (glyph, _, color) = sign(status, unread, look)?;
-    Some(icon(glyph, size::ICON).key("glyph").color(color).a11y_hidden())
 }
 
 /// Its state, or when something happened last. `lasts` says how long it works already.

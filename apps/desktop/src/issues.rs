@@ -41,7 +41,7 @@ impl App {
     /// Asks for the list if it is in sight. What is known of another project is gone then.
     pub fn look_at_issues(&mut self) {
         let project = self.project();
-        if self.listed != Listed::Issues || self.open.is_some() {
+        if self.listed != Some(Listed::Issues) || self.open.is_some() {
             return;
         }
         if self.issues.of != project {
@@ -62,7 +62,7 @@ impl App {
     /// Shows the list of the project without asking the forge, which a test cannot reach.
     #[cfg(test)]
     pub fn issues_of(&mut self, project: ProjectId) {
-        self.listed = Listed::Issues;
+        self.listed = Some(Listed::Issues);
         self.issues = Issues { of: Some(project), held: true, ..Issues::default() };
     }
 
@@ -253,7 +253,7 @@ impl App {
             said.push_str(&format!("\n\n{body}"));
         }
         self.leave_issue();
-        self.listed = Listed::Threads;
+        self.listed = None;
         self.new_thread(self.issues.of);
         self.apart = true;
         *self.draft_mut() = TextEdit::new(said);
@@ -387,7 +387,7 @@ fn entry(app: &App, issue: &Issue, look: &Look) -> El {
 /// A `low` window gets a smaller title.
 pub fn page(app: &App, look: &Look, low: bool) -> Option<El> {
     let issues = &app.issues;
-    let shown = app.open.is_none() && app.listed == Listed::Issues;
+    let shown = app.open.is_none() && app.listed == Some(Listed::Issues);
     if !shown || (issues.viewing.is_none() && issues.writing.is_none()) {
         return None;
     }

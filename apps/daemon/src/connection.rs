@@ -314,6 +314,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.repository(project).await }));
                 continue;
             }
+            Call::Switch { project, branch, create } => {
+                let engine = engine.clone();
+                let switch = async move { engine.switch(project, &branch, create).await };
+                looking.spawn(answer(message.id, &outgoing, switch));
+                continue;
+            }
             Call::Changes { thread, span, ignore_space } => {
                 let engine = engine.clone();
                 let look = async move { engine.changes(thread, span, ignore_space).await };

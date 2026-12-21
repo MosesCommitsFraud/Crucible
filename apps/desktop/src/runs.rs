@@ -37,7 +37,7 @@ pub struct Acted {
 impl App {
     pub fn look_at_runs(&mut self) {
         let project = self.project();
-        if self.listed != Listed::Runs || self.open.is_some() {
+        if self.listed != Some(Listed::Runs) || self.open.is_some() {
             return;
         }
         if self.runs.of != project {

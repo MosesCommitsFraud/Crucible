@@ -63,7 +63,7 @@ impl App {
     /// Asks for the list if it is in sight. What is known of another project is gone then.
     pub fn look_at_releases(&mut self) {
         let project = self.project();
-        if self.listed != Listed::Releases || self.open.is_some() {
+        if self.listed != Some(Listed::Releases) || self.open.is_some() {
             return;
         }
         if self.releases.of != project {
@@ -81,7 +81,7 @@ impl App {
     /// Shows the list of the project without asking the forge, which a test cannot reach.
     #[cfg(test)]
     pub fn releases_of(&mut self, project: ProjectId) {
-        self.listed = Listed::Releases;
+        self.listed = Some(Listed::Releases);
         self.releases = Releases { of: Some(project), held: true, ..Releases::default() };
     }
 
@@ -324,7 +324,7 @@ fn entry(app: &App, release: &Release, look: &Look) -> El {
 /// A release, or the form, instead of the project's page.
 pub fn page(app: &App, look: &Look) -> Option<El> {
     let releases = &app.releases;
-    let shown = app.open.is_none() && app.listed == Listed::Releases;
+    let shown = app.open.is_none() && app.listed == Some(Listed::Releases);
     if !shown || (releases.viewing.is_none() && !releases.form.open) {
         return None;
     }

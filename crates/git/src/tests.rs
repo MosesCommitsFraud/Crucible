@@ -31,7 +31,7 @@ async fn folders_know_their_branch() {
     say(dir.path(), &["checkout", "--quiet", "--detach"]).await;
     assert_eq!(
         repository(dir.path()).await.unwrap(),
-        Some(Repository { branch: None, branches: vec!["main".into()] })
+        Some(Repository { branch: None, branches: vec!["main".into()], servers: Vec::new() })
     );
 }
 
@@ -876,6 +876,50 @@ async fn a_branch_is_synced_only_forward() {
     assert!(matches!(refused.downcast_ref(), Some(Refusal::Diverged)), "{refused:#}");
     assert_eq!(at(tracking(&root).await.unwrap()), Some((Some("origin/main".into()), 1, 1)));
     assert!(!root.join("other").exists());
+}
+
+#[tokio::test]
+async fn another_branch_is_checked_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server] = ["project", "server"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    let on = async || repository(&root).await.unwrap().unwrap().branch;
+
+    // A new one starts where one is, and what is not committed comes along.
+    std::fs::write(root.join("file"), "changed").unwrap();
+    switch(&root, "feat/new", true).await.unwrap();
+    assert_eq!(on().await.as_deref(), Some("feat/new"));
+    assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "changed");
+    assert!(switch(&root, "feat/new", true).await.is_err(), "it is there already");
+    say(&root, &["commit", "--quiet", "--all", "--message", "changed"]).await;
+    say(&root, &["push", "--quiet", "origin", "feat/new"]).await;
+    switch(&root, "main", false).await.unwrap();
+    assert_eq!(on().await.as_deref(), Some("main"));
+
+    // One of a server is followed from a branch of the same name, which may be there already.
+    switch(&root, "origin/feat/new", false).await.unwrap();
+    assert_eq!(on().await.as_deref(), Some("feat/new"));
+    switch(&root, "main", false).await.unwrap();
+    say(&root, &["branch", "--quiet", "-D", "feat/new"]).await;
+    switch(&root, "origin/feat/new", false).await.unwrap();
+    let followed = tracking(&root).await.unwrap().unwrap();
+    assert_eq!(
+        (followed.branch.as_str(), followed.upstream.as_deref()),
+        ("feat/new", Some("origin/feat/new"))
+    );
+
+    // Nothing that was changed here is lost.
+    std::fs::write(root.join("file"), "not saved").unwrap();
+    for branch in ["main", "gone", "--discard-changes", "HEAD"] {
+        assert!(switch(&root, branch, false).await.is_err(), "{branch}");
+        assert_eq!(std::fs::read_to_string(root.join("file")).unwrap(), "not saved");
+    }
+    assert_eq!(on().await.as_deref(), Some("feat/new"));
 }
 
 #[tokio::test]

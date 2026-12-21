@@ -137,7 +137,7 @@ impl App {
     /// Asks for the history if it is in sight. What is known of another project is gone then.
     pub fn look_at_history(&mut self) {
         let project = self.project();
-        if self.listed != Listed::History || self.open.is_some() {
+        if self.listed != Some(Listed::History) || self.open.is_some() {
             return;
         }
         if self.history.of != project {
@@ -556,8 +556,11 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
 
 /// The page of a commit, with what it changed.
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let id =
-        app.history.viewing.as_deref().filter(|_| app.open.is_none() && app.listed == Listed::History)?;
+    let id = app
+        .history
+        .viewing
+        .as_deref()
+        .filter(|_| app.open.is_none() && app.listed == Some(Listed::History))?;
     let commit = app.history.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.id == id)?;
     let (theme, texts) = (&look.theme, look.texts);
     let back = row()

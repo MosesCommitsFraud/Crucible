@@ -401,7 +401,7 @@ pub fn browser(app: &App, look: &Look) -> El {
             let (id, closing) = (tab.id.clone(), tab.id.clone());
             let close = row()
                 .key("close")
-                .size(20.0, 20.0)
+                .size(size::TARGET, size::TARGET)
                 .center()
                 .radius(4.0)
                 .hover_fill(theme.line)
@@ -415,7 +415,7 @@ pub fn browser(app: &App, look: &Look) -> El {
                 .key(format!("browser-tab-{at}"))
                 .h(size::ROW)
                 .pl(10.0)
-                .pr(4.0)
+                .pr(2.0)
                 .gap(6.0)
                 .center_y()
                 .radius(size::CONTROL_RADIUS)

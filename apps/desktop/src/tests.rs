@@ -770,6 +770,36 @@ fn an_account_limits_how_many_of_its_subagents_work_at_once() {
 }
 
 #[test]
+fn an_mcp_server_is_set_up_and_removed() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1400.0), |app| *app = scene("mcp"));
+    window.settle();
+    assert!(window.shows(texts.mcp_set_servers) && window.shows("npx -y docs-mcp"));
+    let names = |window: &Window| {
+        window.rt.state.set_up.list.as_ref().unwrap().iter().map(|it| it.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&window), ["docs", "tracker", "db"]);
+    window.rt.update(|app, _| {
+        app.set_up.name = rune::TextEdit::new("search");
+        app.set_up.command = rune::TextEdit::new(r#"search-mcp --index "C:/my index""#);
+        app.set_up.env = rune::TextEdit::new("KEY=v");
+    });
+    window.settle();
+    window.click("/add/rows/go/add");
+    window.settle();
+    let added = window.rt.state.set_up.list.as_ref().unwrap().last().unwrap().clone();
+    assert_eq!((added.name.as_str(), added.command.as_str()), ("search", "search-mcp"));
+    assert_eq!(added.args, ["--index", "C:/my index"]);
+    assert_eq!((added.env.len(), added.project), (1, None));
+    assert!(window.rt.state.set_up.name.text.is_empty());
+    let docs =
+        window.rect("remove", |it| it.path.contains("/servers/rows/docs-/") && it.path.ends_with("/remove"));
+    window.press_at(docs[0] + docs[2] / 2.0, docs[1] + docs[3] / 2.0);
+    window.settle();
+    assert_eq!(names(&window), ["tracker", "db", "search"]);
+}
+
+#[test]
 fn a_model_is_put_into_a_class() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));

@@ -27,6 +27,7 @@ fn spec() -> SessionSpec {
         mode: Mode::Supervised,
         off: Vec::new(),
         crucible: None,
+        servers: Vec::new(),
     }
 }
 

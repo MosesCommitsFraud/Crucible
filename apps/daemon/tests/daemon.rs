@@ -2479,3 +2479,30 @@ async fn a_thread_moves_to_another_computer_with_its_work_and_is_only_read_where
     daemon_here.stop().await;
     daemon_there.stop().await;
 }
+
+#[tokio::test]
+async fn an_mcp_server_set_up_in_crucible_stays() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let docs = McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() };
+    let Reply::McpSetups { servers } =
+        soon(app.client.call(Call::SetUpMcp { server: docs.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(servers, std::slice::from_ref(&docs));
+    // What an agent could not start is refused, and nothing changes.
+    let broken = McpSetup { name: "my docs".into(), ..docs.clone() };
+    assert!(soon(app.client.call(Call::SetUpMcp { server: broken })).await.is_err());
+    drop(app);
+    daemon.stop().await;
+    let _daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    assert_eq!(
+        soon(app.client.call(Call::McpSetups)).await.unwrap(),
+        Reply::McpSetups { servers: vec![docs] }
+    );
+    let removed = Call::RemoveMcp { name: "docs".into(), project: None };
+    assert_eq!(soon(app.client.call(removed)).await.unwrap(), Reply::McpSetups { servers: Vec::new() });
+}

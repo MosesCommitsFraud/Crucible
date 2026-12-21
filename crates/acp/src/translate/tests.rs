@@ -16,6 +16,7 @@ fn spec() -> SessionSpec {
         mode: Mode::Supervised,
         off: Vec::new(),
         crucible: None,
+        servers: Vec::new(),
     }
 }
 
@@ -330,4 +331,35 @@ fn crucibles_own_server_comes_with_the_session() {
     // Without it, the list is empty.
     let mut plain = Translator::new(spec());
     assert_eq!(parsed(&hello(&mut plain).replies[0])["params"]["mcpServers"], json!([]));
+}
+
+#[test]
+fn servers_set_up_in_crucible_come_with_the_session() {
+    let docs = crucible_proto::McpSetup {
+        name: "docs".into(),
+        command: "docs-mcp".into(),
+        env: vec![("KEY".into(), "v".into())],
+        ..Default::default()
+    };
+    let web = crucible_proto::McpSetup {
+        name: "web".into(),
+        url: Some("https://example.com/mcp".into()),
+        ..Default::default()
+    };
+    let with = SessionSpec { servers: vec![docs, web], ..spec() };
+    let mut agent = Translator::new(with.clone());
+    let servers = parsed(&hello(&mut agent).replies[0])["params"]["mcpServers"].clone();
+    // This agent did not say it reaches servers over HTTP.
+    assert_eq!(
+        servers,
+        json!([{ "name": "docs", "command": "docs-mcp", "args": [], "env": [{ "name": "KEY", "value": "v" }] }])
+    );
+    let mut agent = Translator::new(with);
+    let abilities = json!({ "loadSession": true, "mcpCapabilities": { "http": true } });
+    let step = read(&mut agent, json!({ "id": INITIALIZE, "result": { "agentCapabilities": abilities } }));
+    let servers = parsed(&step.replies[0])["params"]["mcpServers"].clone();
+    assert_eq!(
+        servers[1],
+        json!({ "type": "http", "name": "web", "url": "https://example.com/mcp", "headers": [] })
+    );
 }

@@ -20,6 +20,8 @@ pub struct Machine {
     pub known: Option<(Status, Vec<Installed>)>,
     /// The choice of the shell.
     pub shells: SelectState,
+    /// The choice of how many subagents may work at once.
+    pub at_once: SelectState,
     asking: bool,
     failed: Option<Failure>,
     /// The local models and graphics cards, as the daemon said last.
@@ -50,6 +52,15 @@ impl App {
             link.tool_groups(None);
         }
         self.ask_loads();
+    }
+
+    pub fn tasks_at_once(&mut self, most: u32) {
+        if let Some((status, _)) = &mut self.machine.known {
+            status.tasks_at_once = most;
+        }
+        if let Some(link) = &self.link {
+            link.tasks_at_once(most);
+        }
     }
 
     /// Shown at once, and as the daemon says it then.
@@ -203,6 +214,9 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         let work = led(below(), line(look, texts.right_now, Some(&doing.join(" · ")))).key("work");
         rows.extend(app.machine.load.as_ref().map(|load| led(below(), busy(load, look)).key("load")));
         rows.extend([daemon, work, led(below(), talk(status, look)).key("talk")]);
+        if status.tasks_at_once > 0 {
+            rows.push(led(below(), at_once(app, status, look, layer)).key("at-once"));
+        }
         rows.push(led(below(), shell(app, look, layer)).key("shell"));
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
@@ -363,6 +377,24 @@ fn own_tools(app: &App, look: &Look) -> Option<El> {
         line(look, name, Some(detail)).child(switch).key(id)
     });
     Some(group(look, "own-tools", Some(texts.own_tools), std::iter::once(about).chain(rows).collect()))
+}
+
+/// How many subagents may work at once.
+fn at_once(app: &App, status: &Status, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    const CHOICES: [u32; 7] = [1, 2, 3, 4, 6, 8, 12];
+    let options = CHOICES.map(|it| SelectOption::new(it.to_string(), it.to_string())).to_vec();
+    let choice = Select::options("choice", options)
+        .label(texts.tasks_at_once)
+        .current(Some(&status.tasks_at_once.to_string()))
+        .open_state(&app.machine.at_once, |app: &mut App| &mut app.machine.at_once)
+        .on_choose(|app: &mut App, id, _| {
+            if let Ok(most) = id.parse() {
+                app.tasks_at_once(most);
+            }
+        })
+        .build(&look.theme.kit, layer);
+    line(look, texts.tasks_at_once, Some(texts.tasks_at_once_detail)).child(choice)
 }
 
 /// The switch that holds every message between agents.

@@ -245,6 +245,8 @@ texts! {
     plugins: "Plugins", "Plugins";
     agents_talk: "Nachrichten zwischen Agenten", "Messages between agents";
     own_tools: "Werkzeuge von Crucible", "Crucible's tools";
+    tasks_at_once: "Subagenten gleichzeitig", "Subagents at once";
+    tasks_at_once_detail: "So viele Subagenten dürfen auf diesem Rechner zugleich arbeiten, über alle Threads.", "So many subagents may work at once on this computer, over all threads.";
     own_tools_detail: "Was Agenten über Crucible tun dürfen. Ein Agent sieht eine Gruppe ab seiner nächsten Sitzung nicht mehr, und Crucible lehnt sie sofort ab.", "What agents may do through Crucible. An agent no longer sees a group from its next session, and Crucible refuses it at once.";
     tools_threads: "Threads und Projekte", "Threads and projects";
     tools_threads_detail: "Den eigenen Thread umbenennen und über ihn und die anderen Threads des Projekts Auskunft geben.", "Rename their own thread and tell about it and the other threads of the project.";

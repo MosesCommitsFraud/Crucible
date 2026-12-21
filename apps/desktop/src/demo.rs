@@ -874,6 +874,7 @@ pub const SCENES: &[Scene] = &[
             open_requests: 0,
             terminals: 2,
             agents_paused: false,
+            tasks_at_once: 6,
             held: 0,
         };
         let tools = vec![
@@ -900,6 +901,7 @@ pub const SCENES: &[Scene] = &[
             open_requests: 0,
             terminals: 2,
             agents_paused: false,
+            tasks_at_once: 6,
             held: 0,
         };
         app.hear(News::Machine(Ok((status, Vec::new()))));

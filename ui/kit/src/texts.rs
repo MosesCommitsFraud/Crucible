@@ -243,6 +243,16 @@ texts! {
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
     plugins: "Plugins", "Plugins";
+    local_models: "Lokale Modelle", "Local models";
+    graphics_cards: "Grafikkarten", "Graphics cards";
+    no_graphics_card: "Keine Grafikkarte von NVIDIA gefunden", "No graphics card by NVIDIA found";
+    gpu_memory: "{} von {} GB belegt", "{} of {} GB in use";
+    gpu_busy: "{} % ausgelastet", "{} % busy";
+    gpu_consumer_detail: "Prozess {}", "Process {}";
+    ollama_detail: "Lädt Modelle bei Bedarf und gibt sie nach einer Weile wieder frei.", "Loads models when needed and lets them go after a while.";
+    llama_server_detail: "Ein einzelnes Modell als Server, aus llama.cpp.", "A single model as a server, from llama.cpp.";
+    model_loaded: "Geladen", "Loaded";
+    no_models: "Noch keine Modelle", "No models yet";
     plugin_use: "Plugin benutzen", "Use the plugin";
     plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";
     skill_use: "Skill benutzen", "Use the skill";

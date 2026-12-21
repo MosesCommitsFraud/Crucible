@@ -1,63 +1,22 @@
 //! How the window looks: light or dark, its theme, its type and how it moves.
 
-use crucible_kit::{Button, Kind, Look, Size};
-use crucible_theme::icons;
-use rune::{El, Tx};
+use crucible_kit::Look;
+use crucible_theme::{font, size};
+use rune::{El, col, row, text};
 
-use super::{Brightness, SIZES, Settings, group, line, pick, setting};
+use super::{Settings, group, setting};
 use crate::app::App;
 use crate::themes;
 use crate::typefaces::{self, Slot, Typeface};
 
-const BRIGHTNESS: [Brightness; 3] = [Brightness::System, Brightness::Light, Brightness::Dark];
+mod amount;
+mod interface;
+mod library;
+mod preview;
+mod schemes;
 
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
-    let sizes = SIZES.map(|it| format!("{it} %"));
-    let sizes = sizes.each_ref().map(String::as_str);
-    let place = |it: u16| SIZES.iter().position(|size| *size == it);
-    let brightness = setting(
-        look,
-        "brightness",
-        texts.brightness,
-        None,
-        &[texts.like_system, texts.light, texts.dark],
-        (Some(now.brightness as usize), Some(0)),
-        |app, at, tx| {
-            app.settings.brightness = BRIGHTNESS[at.min(BRIGHTNESS.len() - 1)];
-            tx.set_color_scheme(app.settings.scheme());
-        },
-    );
-    let size = pick(
-        app,
-        look,
-        layer,
-        "size",
-        (texts.size, None),
-        (&sizes, place(now.size), place(usual.size).unwrap_or_default()),
-        |app, at, tx| {
-            app.settings.size = SIZES[at.min(SIZES.len() - 1)];
-            app.fit_window(tx);
-        },
-    );
-    let width = pick(
-        app,
-        look,
-        layer,
-        "chat-width",
-        (texts.chat_width, None),
-        (&[texts.normal, texts.wide], Some(now.wide.into()), usual.wide.into()),
-        |app, at, _| app.settings.wide = at == 1,
-    );
-    let motion = pick(
-        app,
-        look,
-        layer,
-        "motion",
-        (texts.motion, Some(texts.motion_detail)),
-        (&[texts.calm, texts.lively], Some(now.lively.into()), usual.lively.into()),
-        |app, at, _| app.settings.lively = at == 1,
-    );
     let ligatures = setting(
         look,
         "ligatures",
@@ -69,36 +28,53 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     );
     let fonts = [Slot::Interface, Slot::Code].map(|it| font_line(app, it, look, layer));
     vec![
-        group(
-            look,
-            "looks",
-            Some(texts.theme),
-            vec![brightness, themes::section(app, look, room - 32.0, layer)],
-        ),
-        group(look, "display", Some(texts.display), vec![size, width, motion]),
-        group(look, "text", Some(texts.fonts), fonts.into_iter().chain([ligatures]).collect()),
+        colors(app, look, room, layer),
+        group(look, "interface", Some(texts.interface), interface::rows(app, look, layer)),
+        group(look, "type", Some(texts.typography), fonts.into_iter().chain([ligatures]).collect()),
     ]
+}
+
+/// Light and dark, and all themes.
+fn colors(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
+    let title = text(look.texts.color_scheme).key("title").font(font::SECTION).color(look.theme.t.foreground);
+    let fault = app.themes.fault(look.texts).map(|it| {
+        let words = text(it).key("fault").font(font::SMALL).color(look.theme.error).wrap();
+        row().w_full().px(16.0).child(words)
+    });
+    let editor = themes::editor(app, look, room, layer).map(|it| {
+        let t = &look.theme.t;
+        it.radius(size::CARD_RADIUS).fill(t.card.alpha(t.card.a * 0.4)).border(1.0, t.border)
+    });
+    col()
+        .key("looks")
+        .w_full()
+        .pb(32.0)
+        .gap(12.0)
+        .child(row().key("scheme-head").w_full().h(28.0).px(16.0).center_y().child(title))
+        .child(schemes::tiles(app, look, room))
+        .child(library::head(look))
+        .children(fault)
+        .child(library::cards(app, look, room))
+        .children(editor)
 }
 
 /// The font in itself, and a way back to the one that comes with Crucible.
 fn font_line(app: &App, slot: Slot, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let (key, name, chosen) = match slot {
-        Slot::Interface => ("font", texts.font_interface, app.settings.font),
-        Slot::Code => ("code-font", texts.font_code, app.settings.code_font),
+    let (key, name, detail, chosen) = match slot {
+        Slot::Interface => ("font", texts.font_interface, texts.font_interface_detail, app.settings.font),
+        Slot::Code => ("code-font", texts.font_code, texts.font_code_detail, app.settings.code_font),
     };
     let reset = chosen.0.map(|_| {
-        Button::sign(&icons::ARROW_BACK_UP, texts.reset)
-            .kind(Kind::GhostMuted)
-            .size(Size::Xs)
-            .build(look, move |app: &mut App, tx: &mut Tx| {
-                match slot {
-                    Slot::Interface => app.settings.font = Typeface::default(),
-                    Slot::Code => app.settings.code_font = Typeface::default(),
-                }
-                app.apply_typefaces(tx);
-            })
-            .key("reset")
+        super::lines::put_back(look, move |app, tx| {
+            match slot {
+                Slot::Interface => app.settings.font = Typeface::default(),
+                Slot::Code => app.settings.code_font = Typeface::default(),
+            }
+            app.apply_typefaces(tx);
+        })
     });
-    line(look, name, None).key(key).children(reset).child(typefaces::choice(app, slot, look, layer))
+    super::lines::line_with(look, name, Some(detail), reset)
+        .key(key)
+        .child(typefaces::choice(app, slot, look, layer))
 }

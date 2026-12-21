@@ -1,9 +1,9 @@
 //! Choosing themes and making one's own.
 
-use crucible_theme::{Named, Role, Tone};
+use crucible_theme::{Named, Role, Theme, Tone};
 use rune::{Key, KeyEvent};
 
-use super::{Window, scene};
+use super::{Window, scene, texts};
 use crate::app::App;
 
 use crate::memory::Kept;
@@ -19,7 +19,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
         app.settings.theme = both(Named::Grove);
         app.page = Some(Page::Appearance);
     });
-    window.click("/theme/buttons/new");
+    window.click("/buttons/create");
     window.settle();
     assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Own(1));
     assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
@@ -28,7 +28,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     window.frame();
     assert!(window.shows("Moos"));
     let file = folder.path().join("moos.json");
-    window.rt.state.export_theme(1, &file);
+    window.rt.state.export_theme(1, &file, texts());
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(written.contains("\"sidebar\": \"#21362b\"") && !written.contains("\"number\""), "{written}");
 
@@ -61,11 +61,60 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     assert_eq!(next.themes.own.len(), 2);
     assert_eq!(next.themes.own[1].theme.name, "Moos");
 
-    window.click("/theme/buttons/delete");
+    window.click("/2/foot/acts/remove");
     window.settle();
     window.click("/buttons/act");
     assert_eq!(window.rt.state.settings.theme, both(Named::Crucible));
     assert_eq!(window.rt.state.themes.own.len(), 1);
+}
+
+#[test]
+fn light_and_dark_have_themes_of_their_own() {
+    let mut window = Window::sized((1200.0, 1200.0), |app| *app = scene("settings"));
+    window.click("/Ocean/balls/light");
+    window.click("/Iris/balls/dark");
+    let theme = window.rt.state.settings.theme;
+    assert_eq!((theme.light, theme.dark), (Choice::Named(Named::Ocean), Choice::Named(Named::Iris)));
+    // A sign on the ball says so.
+    window.settle();
+    let signs: Vec<_> = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/badge")).collect();
+    let on = |ball: &str| signs.iter().any(|it| it.path.ends_with(&format!("{ball}/badge")));
+    assert!(signs.len() == 2 && on("/Ocean/balls/light") && on("/Iris/balls/dark"));
+    // The card itself is for both.
+    window.click("/Ember/foot");
+    assert_eq!(window.rt.state.settings.theme, both(Named::Ember));
+
+    // A copy says whose it is, and is in use and open to be changed at once.
+    window.click("/Ember/foot/acts/copy");
+    window.settle();
+    assert_eq!(window.rt.state.settings.theme.dark, Choice::Own(1));
+    assert_eq!(window.rt.state.themes.own[0].name.text, texts().copy_of.replace("{}", "Ember"));
+    assert_eq!(window.rt.state.colors(false), *Named::Ember.colors(false));
+    window.rect("editor", |it| it.path.ends_with("/looks/editor"));
+}
+
+#[test]
+fn contrast_and_glass_change_the_window_at_once() {
+    let mut window = Window::sized((1200.0, 2000.0), |app| *app = scene("settings"));
+    let colors = |window: &Window| {
+        let app = &window.rt.state;
+        let theme = Theme::new(&app.tokens(true), true, app.settings.wishes("Some Mono"));
+        (theme.t.muted_foreground, theme.kit.metrics.popup_backdrop)
+    };
+    let before = colors(&window);
+    let slide = |window: &mut Window, line: &str| {
+        let [x, y, wide, high] =
+            window.rect(line, |it| it.path.ends_with(&format!("/{line}/control/slider")));
+        window.press_at(x + wide - 1.0, y + high / 2.0);
+    };
+    slide(&mut window, "contrast");
+    slide(&mut window, "glass");
+    let settings = window.rt.state.settings;
+    assert_eq!((settings.contrast, settings.glass), (200, 100));
+    let after = colors(&window);
+    assert!(before.0 != after.0 && before.1 != after.1, "{before:?} {after:?}");
+    window.click("/contrast/about/named/reset");
+    assert_eq!(window.rt.state.settings.contrast, 100);
 }
 
 /// What an earlier version has kept: one theme for both, a theme that is gone since, and themes of eight colours.

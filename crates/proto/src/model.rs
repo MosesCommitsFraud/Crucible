@@ -1467,6 +1467,22 @@ pub struct Cloning {
     pub percent: u8,
 }
 
+/// A branch or tag of a project, which its files can be looked at as of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    pub name: String,
+    pub kind: NameKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameKind {
+    Branch,
+    /// A branch as a server has it.
+    Remote,
+    Tag,
+}
+
 /// The Git repository a project is in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {

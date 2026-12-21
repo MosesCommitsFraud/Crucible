@@ -4,6 +4,7 @@
 mod clone;
 mod history;
 mod outgoing;
+mod revision;
 mod search;
 
 use std::collections::{BTreeSet, HashSet};
@@ -19,6 +20,7 @@ use tokio::process::Command;
 pub use clone::{clone, create};
 pub use history::{Logged, history};
 pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, outgoing, push};
+pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 
 /// The branch a folder is on, if it belongs to a repository.
@@ -638,6 +640,11 @@ impl<'a> Entry<'a> {
         let about: Vec<&str> = about.split(' ').collect();
         let [mode, _, object] = about[..] else { bail!("could not read {path} as it was") };
         Ok(Some(Self { mode: mode.into(), object: object.into(), path }))
+    }
+
+    /// A file or a link, and not a folder or a submodule.
+    fn is_file(&self) -> bool {
+        self.mode.starts_with("100") || self.mode == "120000"
     }
 
     async fn content(&self, folder: &Path) -> Result<Vec<u8>> {

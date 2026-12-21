@@ -409,6 +409,16 @@ texts! {
     changes_uncommitted: "Nicht committet", "Not committed";
     commits: "Commits", "Commits";
     commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
+    file_rendered: "Als Vorschau zeigen", "Show as preview";
+    names: "Branches & Tags", "Branches & tags";
+    names_loading: "Branches und Tags werden gelesen", "Reading the branches and tags";
+    names_none: "Noch kein Branch", "No branch yet";
+    name_branch: "Branch", "Branch";
+    name_remote: "Auf dem Server", "On the server";
+    name_tag: "Tag", "Tag";
+    stand_at: "bei", "at";
+    stand_gone: "Diesen Stand gibt es nicht mehr.", "This no longer exists.";
+    stand_files: "Dateien ansehen", "Browse files";
     hide_space: "Leerraum ausblenden", "Hide whitespace";
     go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";

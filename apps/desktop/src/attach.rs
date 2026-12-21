@@ -44,6 +44,8 @@ pub struct Pictures {
     large: RefCell<Option<(PathBuf, String, Image)>>,
     /// The one in full size.
     enlarged: RefCell<Option<(String, Image)>>,
+    /// One that is not a file here, by what it is known as.
+    held: RefCell<Option<(String, Image)>>,
     /// How many of them had arrived when the window was last told.
     arrived: usize,
 }
@@ -69,6 +71,15 @@ impl Pictures {
         Some(large.get_or_insert_with(load).2.clone())
     }
 
+    /// An image from its bytes, kept while `key` stays the same.
+    pub fn held(&self, key: &str, bytes: &std::sync::Arc<[u8]>) -> Option<Image> {
+        let cache = self.cache.as_ref()?;
+        let mut held = self.held.borrow_mut();
+        held.take_if(|it| it.0 != key);
+        let load = || (key.to_owned(), cache.load_scaled(bytes.clone(), LARGE.0, LARGE.1));
+        Some(held.get_or_insert_with(load).1.clone())
+    }
+
     pub fn enlarged(&self, path: &str) -> Option<Image> {
         let cache = self.cache.as_ref()?;
         let mut enlarged = self.enlarged.borrow_mut();
@@ -82,7 +93,8 @@ impl Pictures {
         let shown = self.shown.get_mut().values();
         let large = self.large.get_mut().iter().map(|it| &it.2);
         let enlarged = self.enlarged.get_mut().iter().map(|it| &it.1);
-        let arrived = shown.chain(large).chain(enlarged).filter(|it| it.is_ready()).count();
+        let held = self.held.get_mut().iter().map(|it| &it.1);
+        let arrived = shown.chain(large).chain(enlarged).chain(held).filter(|it| it.is_ready()).count();
         std::mem::replace(&mut self.arrived, arrived) != arrived
     }
 

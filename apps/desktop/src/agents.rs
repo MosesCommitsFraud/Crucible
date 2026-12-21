@@ -40,6 +40,7 @@ fn guide(provider: &str) -> Option<&'static str> {
         "fx" => Some("https://fx.sh"),
         "kiro" => Some("https://kiro.dev/docs/cli/"),
         "opencode" => Some("https://opencode.ai/docs/"),
+        "pi" => Some("https://pi.dev"),
         _ => None,
     }
 }

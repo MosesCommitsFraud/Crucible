@@ -27,6 +27,7 @@ crucible-disk = { path = "crates/disk" }
 crucible-git = { path = "crates/git" }
 crucible-kit = { path = "ui/kit" }
 crucible-opencode = { path = "crates/opencode" }
+crucible-pi = { path = "crates/pi" }
 crucible-proto = { path = "crates/proto" }
 crucibled = { path = "apps/daemon" }
 crucible-pty = { path = "crates/pty" }

@@ -11,7 +11,7 @@ mod provider;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod replay;
-mod rights;
+pub mod rights;
 pub mod tools;
 mod translate;
 

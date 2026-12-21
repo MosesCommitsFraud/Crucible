@@ -422,6 +422,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-pi"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "crucible-acp",
+ "crucible-agent",
+ "crucible-proto",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-proto"
 version = "0.0.1"
 dependencies = [
@@ -506,6 +519,7 @@ dependencies = [
  "crucible-disk",
  "crucible-git",
  "crucible-opencode",
+ "crucible-pi",
  "crucible-proto",
  "crucible-pty",
  "crucible-running",

@@ -13,6 +13,7 @@ use crucible_claude::Claude;
 use crucible_client::Profile;
 use crucible_codex::Codex;
 use crucible_opencode::OpenCode;
+use crucible_pi::Pi;
 use crucibled::{Home, Providers, logfile, serve};
 
 fn main() -> ExitCode {
@@ -56,6 +57,7 @@ fn providers() -> Providers {
         Arc::new(Speaker::detect(&crucible_acp::ANTIGRAVITY)),
         Arc::new(Speaker::detect(&crucible_acp::FX)),
         Arc::new(Speaker::detect(&crucible_acp::KIRO)),
+        Arc::new(Pi::detect(crucible_pi::find())),
     ];
     if std::env::var_os("CRUCIBLE_SCRIPTED").is_some() {
         providers.push(Arc::new(Scripted));

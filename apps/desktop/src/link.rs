@@ -45,6 +45,7 @@ pub enum News {
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
     Tasks(Vec<crucible_proto::TaskLink>),
+    ToolGroups(Vec<String>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -178,6 +179,7 @@ enum Wish {
     SwitchPlugin(String, String, bool),
     PauseAgents(bool),
     Tasks,
+    ToolGroups(Option<(String, bool)>),
     Local,
     Listening(ThreadId),
     KnownProjects,
@@ -511,6 +513,11 @@ impl Link {
 
     pub fn switch_skill(&self, account: String, name: String, on: bool) {
         self.wish(Wish::SwitchSkill(account, name, on));
+    }
+
+    /// Answered with [`News::ToolGroups`], after switching one if it is named.
+    pub fn tool_groups(&self, switch: Option<(String, bool)>) {
+        self.wish(Wish::ToolGroups(switch));
     }
 
     /// Answered with [`News::Tasks`].
@@ -1567,6 +1574,16 @@ async fn serve(
                             report(News::Problem(error.into()));
                         }
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
+                Some(Wish::ToolGroups(switch)) => {
+                    let call = match switch {
+                        Some((group, on)) => Call::SwitchToolGroup { group, on },
+                        None => Call::ToolGroups,
+                    };
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::ToolGroups { off } => Some(News::ToolGroups(off)),
+                        _ => None,
                     });
                 }
                 Some(Wish::Tasks) => {

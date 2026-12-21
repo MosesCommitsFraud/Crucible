@@ -1609,6 +1609,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "rename_thread",
             "about_thread",
             "list_threads",
+            "machine_status",
+            "local_models",
             "agent_send",
             "list_accounts",
             "task_start",
@@ -1637,6 +1639,27 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     let empty =
         soon(app.client.call(using("rename_thread", serde_json::json!({ "title": " " })))).await.unwrap();
     assert!(matches!(empty, Reply::Used { failed: true, .. }));
+    // A group that is off is neither offered nor done.
+    let off = Call::SwitchToolGroup { group: "threads".into(), on: false };
+    assert_eq!(soon(app.client.call(off)).await.unwrap(), Reply::ToolGroups { off: vec!["threads".into()] });
+    let Reply::OwnTools { tools } =
+        soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        !tools.iter().any(|it| it.name == "about_thread") && tools.iter().any(|it| it.name == "agent_send")
+    );
+    let refused = soon(app.client.call(using("about_thread", serde_json::Value::Null))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }));
+    let on = Call::SwitchToolGroup { group: "threads".into(), on: true };
+    assert_eq!(soon(app.client.call(on)).await.unwrap(), Reply::ToolGroups { off: Vec::new() });
+    let Reply::Used { text, failed: false } =
+        soon(app.client.call(using("machine_status", serde_json::Value::Null))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("agents work now"), "{text}");
     let unknown = soon(app.client.call(using("delete_everything", serde_json::Value::Null))).await.unwrap();
     assert!(matches!(unknown, Reply::Used { failed: true, .. }));
     // A message to another thread of the project starts a turn there, marked as from an agent.

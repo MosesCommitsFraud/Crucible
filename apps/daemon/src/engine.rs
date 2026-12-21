@@ -173,6 +173,11 @@ enum Message {
     TaskLinks {
         reply: oneshot::Sender<Answered>,
     },
+    /// With `switch`, switches a group first.
+    ToolGroups {
+        switch: Option<(String, bool)>,
+        reply: oneshot::Sender<Answered>,
+    },
     Provider {
         thread: ThreadId,
         instance: u64,
@@ -964,13 +969,34 @@ impl Engine {
 
     pub async fn own_tools(&self, token: String) -> Answered {
         self.ask(|reply| Message::Holder { token, reply }).await?;
-        Ok(Reply::OwnTools { tools: crate::own::tools() })
+        let off = self.groups_off().await?;
+        let mut tools = crate::own::tools();
+        tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
+        Ok(Reply::OwnTools { tools })
     }
 
     /// One of Crucible's own tools, for the thread of the token and no other.
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
+        let group = crate::own::group(&name);
+        if self.groups_off().await?.iter().any(|it| it == group) {
+            let text = format!("The user switched off the tools of the group \"{group}\".");
+            return Ok(Reply::Used { text, failed: true });
+        }
         let said = match name.as_str() {
+            crate::own::MACHINE => match self.status().await? {
+                Reply::Status(status) => Ok(format!(
+                    "Crucible {} runs since {} (seconds since 1970). It knows {} threads, {} agents work now. \
+                     Messages between agents are {}.",
+                    status.version,
+                    status.started / 1000,
+                    status.threads,
+                    status.active_turns,
+                    if status.agents_paused { "paused" } else { "on" },
+                )),
+                _ => Err(Failure::new(FailureKind::Internal, "no status")),
+            },
+            crate::own::MODELS => Ok(crate::own::local(&crate::local::all().await)),
             crate::own::RENAME => {
                 let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
                 let Some(title) = title.filter(|it| !it.is_empty()) else {
@@ -1097,6 +1123,18 @@ impl Engine {
         self.ask(|reply| Message::Status { reply }).await
     }
 
+    pub async fn tool_groups(&self, switch: Option<(String, bool)>) -> Answered {
+        self.ask(|reply| Message::ToolGroups { switch, reply }).await
+    }
+
+    /// The groups that are off.
+    async fn groups_off(&self) -> Result<Vec<String>, Failure> {
+        match self.tool_groups(None).await? {
+            Reply::ToolGroups { off } => Ok(off),
+            _ => Ok(Vec::new()),
+        }
+    }
+
     pub async fn task_links(&self) -> Answered {
         self.ask(|reply| Message::TaskLinks { reply }).await
     }
@@ -1161,6 +1199,8 @@ struct Worker {
     hops: HashMap<ThreadId, u8>,
     /// Whether messages between agents wait.
     quiet: crate::quiet::Quiet,
+    /// The groups of own tools that are off.
+    groups: crate::groups::Groups,
     tasks: crate::tasks::Tasks,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
@@ -1247,6 +1287,7 @@ pub fn start(
         tokens: HashMap::new(),
         hops: HashMap::new(),
         quiet: crate::quiet::Quiet::open(profile),
+        groups: crate::groups::Groups::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
         tidied: None,
         pulls: HashMap::new(),
@@ -1427,6 +1468,10 @@ impl Worker {
             }
             Message::StartTask { from, wish, reply } => {
                 let _ = reply.send(self.start_task(from, &wish));
+            }
+            Message::ToolGroups { switch, reply } => {
+                let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
+                let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
             }
             Message::TaskLinks { reply } => {
                 let tasks = self.tasks.links().into_iter();

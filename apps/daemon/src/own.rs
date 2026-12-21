@@ -28,6 +28,22 @@ pub struct TaskWish {
     pub account: Option<String>,
 }
 
+pub const MACHINE: &str = "machine_status";
+pub const MODELS: &str = "local_models";
+
+/// The groups of tools, which the user can switch off each.
+pub const GROUPS: [&str; 4] = ["threads", "agents", "machine", "models"];
+
+/// The group a tool belongs to.
+pub fn group(tool: &str) -> &'static str {
+    match tool {
+        RENAME | ABOUT | SIBLINGS => "threads",
+        MACHINE => "machine",
+        MODELS => "models",
+        _ => "agents",
+    }
+}
+
 /// How often a message may be passed on from agent to agent before the user has to write again.
 pub const MOST_HOPS: u8 = 8;
 /// How many of the newest messages `agent_read` gives.
@@ -54,6 +70,20 @@ pub fn tools() -> Vec<OwnTool> {
         OwnTool {
             name: SIBLINGS.into(),
             description: "List the other threads of this project with their id, state and branch.".into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MACHINE.into(),
+            description: "Say how Crucible's daemon on this computer is doing: its version, since when it runs, \
+                          how many threads it knows and how many agents work right now."
+                .into(),
+            schema: none.clone(),
+        },
+        OwnTool {
+            name: MODELS.into(),
+            description: "List the graphics cards of this computer with their memory and who uses them, and \
+                          the local models of Ollama and whether llama-server is installed."
+                .into(),
             schema: none,
         },
         OwnTool {
@@ -293,6 +323,41 @@ pub fn accounts(found: impl Iterator<Item = crucible_proto::Account>) -> String 
     if lines.is_empty() { "No account can be used now.".into() } else { lines.join("\n") }
 }
 
+/// What `local_models` says.
+pub fn local(found: &crucible_proto::Local) -> String {
+    let mut said = Vec::new();
+    for gpu in &found.gpus {
+        let busy = gpu.busy.map(|it| format!(", {it}% busy")).unwrap_or_default();
+        said.push(format!("GPU {}: {} of {} MiB in use{busy}", gpu.name, gpu.used, gpu.total));
+    }
+    if found.gpus.is_empty() {
+        said.push("No graphics card by NVIDIA found.".into());
+    }
+    for it in &found.consumers {
+        let used = it.used.map(|it| format!(", {it} MiB")).unwrap_or_default();
+        said.push(format!("Uses the GPU: {} (process {}{used})", it.name, it.pid));
+    }
+    match &found.ollama {
+        None => said.push("Ollama is not installed.".into()),
+        Some(ollama) => {
+            said.push(format!("Ollama {}", ollama.version.as_deref().unwrap_or("(version unknown)")));
+            match &ollama.models {
+                Ok(models) if models.is_empty() => said.push("No models yet.".into()),
+                Ok(models) => said.extend(models.iter().map(|it| {
+                    let loaded = it.loaded.as_ref().map(|it| format!(", loaded on {it}")).unwrap_or_default();
+                    format!("- {} ({}{loaded})", it.name, it.size)
+                })),
+                Err(error) => said.push(format!("Its models could not be listed: {error}")),
+            }
+        }
+    }
+    said.push(match &found.llama_server {
+        Some(version) => format!("llama-server {version} is installed."),
+        None => "llama-server is not installed.".into(),
+    });
+    said.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +388,34 @@ mod tests {
         assert_eq!(task_branch("…", child), format!("task/{short}"));
         let long = task_branch(&"word ".repeat(20), child);
         assert!(long.len() <= "task/".len() + 40 + 7 && !long.contains("--"), "{long}");
+    }
+
+    #[test]
+    fn every_tool_is_in_a_group() {
+        for tool in tools() {
+            assert!(GROUPS.contains(&group(&tool.name)), "{}", tool.name);
+        }
+        assert_eq!(group(SEND), "agents");
+        assert_eq!(group(MODELS), "models");
+    }
+
+    #[test]
+    fn local_models_are_told_in_lines() {
+        let found = crucible_proto::Local {
+            gpus: vec![crucible_proto::Gpu { name: "RTX".into(), used: 10, total: 20, busy: Some(3) }],
+            ollama: Some(crucible_proto::Ollama {
+                version: Some("0.13.0".into()),
+                models: Ok(vec![crucible_proto::LocalModel {
+                    name: "qwen".into(),
+                    size: "4.7 GB".into(),
+                    loaded: Some("100% GPU".into()),
+                }]),
+            }),
+            ..Default::default()
+        };
+        let said = local(&found);
+        assert!(said.contains("GPU RTX: 10 of 20 MiB in use, 3% busy"), "{said}");
+        assert!(said.contains("- qwen (4.7 GB, loaded on 100% GPU)") && said.contains("llama-server is not"));
     }
 
     #[test]

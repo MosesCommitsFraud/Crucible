@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod speed;
+mod themes;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,6 @@ use crate::settings::{Brightness, Language, Page, Settings};
 use crate::shortcuts::Shortcut;
 use crate::sorting::Row;
 use crate::tabs::Tab;
-use crate::themes::Choice;
 use crate::usage::{Cause, Measure, Period};
 use crate::{demo, window};
 use crucible_theme::{Named, size};
@@ -1030,53 +1030,6 @@ fn the_list_of_files_says_what_happened_to_each() {
 }
 
 #[test]
-fn a_colour_of_an_own_theme_is_made_readable_with_one_click() {
-    let texts = texts();
-    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
-    window.settle();
-    assert!(window.shows(texts.make_legible));
-    // The picker of the colour is open, and the first click would only close it.
-    window.press(Key::Escape);
-    window.settle();
-    window.click_text(texts.make_legible);
-    window.settle();
-    // Only the version in sight changes, and the other one still says so when it is shown.
-    let read = |dark| window.rt.state.colors(dark).contrast(crucible_theme::Role::Muted).unwrap();
-    assert!(read(true) >= crucible_theme::LEGIBLE || read(false) >= crucible_theme::LEGIBLE);
-    assert!(!window.shows(texts.make_legible));
-}
-
-#[test]
-fn one_press_gives_the_main_action_a_tone_in_light_and_dark() {
-    use crucible_theme::{LEGIBLE, Role};
-    let mut window = Window::sized((1000.0, 1500.0), |app| *app = scene("theme-own"));
-    window.settle();
-    window.press(Key::Escape);
-    window.settle();
-    let before = [true, false].map(|dark| window.rt.state.colors(dark).primary);
-    let tone = window
-        .rt
-        .elements()
-        .iter()
-        .find(|it| it.path.ends_with("/accents/tones/tone-5"))
-        .unwrap()
-        .path
-        .clone();
-    window.click(&tone);
-    window.settle();
-    for (dark, before) in [true, false].into_iter().zip(before) {
-        let colors = window.rt.state.colors(dark);
-        assert_ne!(colors.primary, before, "dark {dark}");
-        assert!(colors.contrast(Role::OnPrimary).unwrap() >= LEGIBLE, "dark {dark}");
-        // A blue, the tone of the sixth.
-        let hue = colors.primary.lch()[2];
-        assert!((245.0..275.0).contains(&hue), "{hue}");
-    }
-    // The muted text was left as unreadable as it was.
-    assert!(window.rt.state.colors(true).contrast(Role::Muted).unwrap() < LEGIBLE);
-}
-
-#[test]
 fn a_commit_is_compared_to_any_other() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("history-commit"));
@@ -1641,8 +1594,8 @@ fn a_row_of_the_usage_that_leads_somewhere_says_what_it_caused() {
 fn the_window_follows_a_system_that_asks_for_more_contrast() {
     let mut window = Window::new(|app| *app = scene("windows-project"));
     window.settle();
-    let colors = window.rt.state.colors(true);
-    let (plain, clear) = (colors.muted.color(), colors.clearer().muted.color());
+    let tokens = window.rt.state.tokens(true);
+    let (plain, clear) = (tokens.muted_foreground, tokens.clearer().muted_foreground);
     let written = |window: &Window, color: rune::Color| {
         window.rt.elements().iter().filter(|it| it.text.is_some() && it.text_color == Some(color)).count()
     };
@@ -1660,13 +1613,13 @@ fn the_window_follows_a_system_that_asks_for_more_contrast() {
 fn the_window_takes_the_colours_of_a_contrast_theme_of_the_system() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.settle();
-    let own = window.rt.state.colors(true);
+    let own = window.rt.state.tokens(true);
     // "Night sky" of Windows 11.
     let asks = demo::contrast(0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0xffee32);
     let written = |window: &Window, color: rune::Color| {
         window.rt.elements().iter().filter(|it| it.text.is_some() && it.text_color == Some(color)).count()
     };
-    let own_text = |window: &Window| written(window, own.text.color()) + written(window, own.muted.color());
+    let own_text = |window: &Window| written(window, own.foreground) + written(window, own.muted_foreground);
     assert!(own_text(&window) > 10 && written(&window, asks.text) == 0);
     window.rt.set_system_contrast(Some(asks));
     window.settle();
@@ -3365,7 +3318,7 @@ fn settings_take_effect_at_once_and_are_kept() {
         settings,
         Settings {
             brightness: Brightness::Light,
-            theme: Choice::Named(Named::Ocean),
+            theme: crate::themes::both(Named::Ocean),
             wide: true,
             lively: true,
             ligatures: true,
@@ -3740,64 +3693,6 @@ fn the_condition_of_a_shortcut_is_put_together() {
     assert_eq!(when(&window), None);
     window.click("/Sidebar/keys/save");
     assert_eq!(when(&window).as_deref(), Some("!terminalFocus"));
-}
-
-#[test]
-fn a_theme_of_ones_own_is_made_shared_and_kept() {
-    let folder = tempfile::tempdir().unwrap();
-    let mut window = Window::sized((1200.0, 1200.0), |app| {
-        *app = scene("settings");
-        app.remember(folder.path()).unwrap();
-        app.settings.theme = Choice::Named(Named::Grove);
-        app.page = Some(Page::Appearance);
-    });
-    window.click("/theme/buttons/new");
-    window.settle();
-    assert_eq!(window.rt.state.settings.theme, Choice::Own(1));
-    assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
-    window.click("/editor/name");
-    window.rt.key(KeyEvent::from(Key::Text("Moos".into())));
-    window.frame();
-    assert!(window.shows("Moos"));
-    let file = folder.path().join("moos.json");
-    window.rt.state.export_theme(&file);
-    let written = std::fs::read_to_string(&file).unwrap();
-    assert!(written.contains("\"frame\": \"#21362b\"") && !written.contains("\"id\""), "{written}");
-
-    // Another hue changes only what is seen, and only this theme.
-    window.click("/mix-Frame-trigger/color");
-    window.settle();
-    window.click("/hue-pad/hue");
-    let dark = window.rt.state.colors(true).frame != Named::Grove.colors(true).frame;
-    let light = window.rt.state.colors(false).frame != Named::Grove.colors(false).frame;
-    assert!(dark != light);
-
-    window.rt.state.import_theme(&file);
-    assert_eq!(window.rt.state.settings.theme, Choice::Own(2));
-    assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
-    for (name, content) in [("a", "{}".into()), ("b", written.replace("#21362b", "green"))] {
-        let path = folder.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        window.rt.state.import_theme(&path);
-    }
-    std::fs::write(&file, written.replace("\"version\": 1", "\"version\": 2")).unwrap();
-    window.rt.state.import_theme(&file);
-    assert_eq!(window.rt.state.settings.theme, Choice::Own(2));
-    window.rt.state.save();
-
-    let mut next = App::new();
-    next.remember(folder.path()).unwrap();
-    assert_eq!(next.colors(true), *Named::Grove.colors(true));
-    assert_eq!(next.themes.own.len(), 2);
-    assert_eq!(next.themes.own[1].name.text, "Moos");
-
-    window.click("/tiles/row-1/1");
-    window.settle();
-    window.click("/theme/buttons/delete");
-    window.settle();
-    window.click("/buttons/act");
-    assert_eq!(window.rt.state.settings.theme, Choice::default());
-    assert_eq!(window.rt.state.themes.own.len(), 1);
 }
 
 #[test]
@@ -5960,7 +5855,7 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/tiles/row-0/{name}")));
-        let row: Vec<[f32; 4]> = ["Crucible", "Monochrome", "Grove", "Ocean", "Ember", "Iris"]
+        let row: Vec<[f32; 4]> = ["Crucible", "Orchid", "Grove", "Ocean", "Ember", "Iris"]
             .into_iter()
             .filter(|name| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/row-0/{name}"))))
             .map(tile)

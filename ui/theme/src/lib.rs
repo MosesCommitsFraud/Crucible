@@ -1,11 +1,17 @@
 //! Every colour, size and icon of the interface, by role. Nothing else names a raw value.
 
+mod builtin;
 mod controls;
+mod css;
+mod eight;
 mod filetypes;
 pub mod fonts;
+mod generate;
 pub mod icons;
 mod lucide;
+mod oklch;
 mod palette;
+mod roles;
 mod tokens;
 
 use rune::{Color, Shadow, TextStyle};
@@ -14,12 +20,14 @@ use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedLook};
 
-use serde::{Deserialize, Serialize};
-
+pub use builtin::Named;
 use controls::shape;
+pub use css::Tone;
+pub use eight::Eight;
 pub use filetypes::{FileIcon, file_icon, language_icon};
-pub use palette::{Both, CLEAR, Colors, LEGIBLE, Rgb, Role};
-use palette::{CODE, CRUCIBLE, EMBER, GROVE, IRIS, MONOCHROME, OCEAN, TERMINAL};
+pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
+use palette::{CODE, TERMINAL};
+pub use roles::{Colors, Role};
 pub use tokens::Tokens;
 
 /// What projects are told apart by, in a dark window and in a light one.
@@ -143,33 +151,20 @@ pub mod font {
     }
 }
 
-/// The themes that come with Crucible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Named {
-    #[default]
-    Crucible,
-    Monochrome,
-    Grove,
-    Ocean,
-    Ember,
-    Iris,
+/// What the user set about the looks besides the theme itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Wishes {
+    /// The font for code that is read, if it may join characters.
+    pub ligatures: Option<&'static str>,
+    /// How strong inks and edges are, in percent.
+    pub contrast: u16,
+    /// How much of what opens covers the window behind it, in percent.
+    pub glass: u16,
 }
 
-impl Named {
-    pub const ALL: [Self; 6] =
-        [Self::Crucible, Self::Monochrome, Self::Grove, Self::Ocean, Self::Ember, Self::Iris];
-
-    pub fn colors(self, dark: bool) -> &'static Colors {
-        let both: &'static Both<Colors> = match self {
-            Self::Crucible => &CRUCIBLE,
-            Self::Monochrome => &MONOCHROME,
-            Self::Grove => &GROVE,
-            Self::Ocean => &OCEAN,
-            Self::Ember => &EMBER,
-            Self::Iris => &IRIS,
-        };
-        both.of(dark)
+impl Default for Wishes {
+    fn default() -> Self {
+        Self { ligatures: None, contrast: 100, glass: 80 }
     }
 }
 
@@ -287,32 +282,33 @@ fn above_all(dark: bool) -> Vec<Shadow> {
     if dark { vec![light, long] } else { vec![long] }
 }
 
-/// What a terminal is drawn with, apart from the colours of text and card.
+/// What a terminal is drawn with, apart from its text and its ground.
 #[derive(Clone)]
 pub struct Terminal {
     pub palette: [Color; 16],
-    /// Text and card, for programs that ask.
+    /// Text and ground, for programs that ask.
     pub text: [u8; 3],
     pub back: [u8; 3],
 }
 
 impl Theme {
-    pub fn new(p: &Colors, dark: bool, ligatures: Option<&'static str>) -> Self {
-        Self::held(p, dark, ligatures, LEGIBLE)
+    pub fn new(t: &Tokens, dark: bool, wishes: Wishes) -> Self {
+        Self::held(t.contrasted(dark, wishes.contrast), dark, wishes, LEGIBLE)
     }
 
     /// The theme for a system that asks for more contrast. It keeps its colours and makes second lines, the
     /// faintest writing and the edges stronger.
-    pub fn clearer(p: &Colors, dark: bool, ligatures: Option<&'static str>) -> Self {
-        Self::held(&p.clearer(), dark, ligatures, CLEAR)
+    pub fn clearer(t: &Tokens, dark: bool, wishes: Wishes) -> Self {
+        Self::held(t.contrasted(dark, wishes.contrast).clearer(), dark, wishes, CLEAR)
     }
 
     /// The theme for a system that brings its own colours: a contrast theme of Windows. Nothing of the chosen
     /// theme remains. What is raised, chosen or pointed at is the window with some of the text in it, edges are
     /// drawn in the colour the system gives to the edge of a button, and there is no shadow.
-    pub fn forced(asks: &rune::SystemContrast, ligatures: Option<&'static str>) -> Self {
+    pub fn forced(asks: &rune::SystemContrast, wishes: Wishes) -> Self {
         let dark = asks.window.luminance() < asks.text.luminance();
-        let mut theme = Self::held(&Colors::forced(asks), dark, ligatures, CLEAR);
+        let t = Tokens::of(&Eight::forced(asks).colors(dark), dark);
+        let mut theme = Self::held(t, dark, wishes, CLEAR);
         let (clear, edge) = (Color::TRANSPARENT, asks.button_text);
         let kit = &mut theme.kit;
         kit.forced = Some(asks.highlight);
@@ -356,33 +352,38 @@ impl Theme {
     }
 
     /// `floor` is the contrast the faintest writing is held to.
-    fn held(p: &Colors, dark: bool, ligatures: Option<&'static str>, floor: f32) -> Self {
-        let code_font = ligatures.map_or(font::CODE, font::code_ligatures);
+    fn held(t: Tokens, dark: bool, wishes: Wishes, floor: f32) -> Self {
+        let code_font = wishes.ligatures.map_or(font::CODE, font::code_ligatures);
         let code = if dark { &CODE.dark } else { &CODE.light };
-        let t = Tokens::of(p, dark);
-        // What is told apart from the window opens above it or lies in it, and both are read on.
-        let grounds = [p.card, Rgb::of(t.popover)];
-        let readable = |ink: Rgb| ink.legible(&grounds, p.text).color();
-        let accent = readable(p.primary);
+        let (window, text) = (Rgb::of(t.background), Rgb::of(t.foreground));
+        let over = |veil: Color| Tone::of(veil).on(window);
+        let relief = Relief::new(&t, dark);
+        // What is told apart from the window opens above it or lies in it. All of them are read on, and so are a
+        // field there and a line that the pointer is on.
+        let below = [window, over(t.popover), over(t.card)];
+        let seen = |it: Rgb| [it, Tone::of(t.accent).on(it), Tone::of(relief.top).on(it)];
+        let grounds: Vec<Rgb> = below.into_iter().flat_map(seen).collect();
+        let readable = |ink: Color| Rgb::of(ink).legible(&grounds, text).color();
         // The kit tints its surfaces like the text or the card, whichever has more colour. It has to be the card.
         let mut kit = Kit::from_palette_focus(
-            PaletteSeed { bg: p.card.color(), fg: p.text.grey().color(), accent: p.primary.color() },
+            PaletteSeed { bg: t.background, fg: text.grey().color(), accent: t.primary },
             PaletteFocus::Ink,
         );
         // The kit makes its own edges stronger and holds the colours of code to more, too.
         if floor > LEGIBLE {
             kit = kit.increased_contrast();
         }
-        shape(&mut kit, &t, dark, floor);
-        let relief = Relief::new(&t, dark);
-        let line = p.line.color();
-        let syntax = code.syntax(&kit, p);
-        let diff = code.diff(&kit, p.card, line, t.code).code_font(code_font);
+        shape(&mut kit, &t, dark, wishes.glass, floor);
+        let syntax = code.syntax(&kit, &[window, over(t.code)], text);
+        let diff = code.diff(&kit, window, t.border, t.code).code_font(code_font);
+        let (accent, error, attention) =
+            (readable(t.primary), readable(t.destructive_foreground), readable(t.warning_foreground));
         Self {
             terminal: Terminal {
-                palette: if dark { TERMINAL.dark } else { TERMINAL.light }.map(Rgb::color),
-                text: p.text.bytes(),
-                back: p.card.bytes(),
+                palette: if dark { TERMINAL.dark } else { TERMINAL.light }
+                    .map(|it| it.legible(&[over(t.terminal)], Rgb::of(t.terminal_foreground)).color()),
+                text: Rgb::of(t.terminal_foreground).bytes(),
+                back: over(t.terminal).bytes(),
             },
             dark,
             frame: t.sidebar,
@@ -402,7 +403,7 @@ impl Theme {
             pointed: t.accent,
             on_pointed: rune_kit::legible_on_all(
                 t.muted_foreground,
-                &[grounds[1].under(Rgb::of(t.accent.alpha(1.0)), t.accent.a).color()],
+                &[Tone::of(t.accent).on(over(t.popover)).color()],
                 floor,
             ),
             panel: t.card,
@@ -411,12 +412,12 @@ impl Theme {
             on_primary: t.primary_foreground,
             accent,
             frame_accent: accent,
-            error: t.destructive_foreground,
-            attention: t.warning_foreground,
-            frame_error: t.destructive_foreground,
-            frame_attention: t.warning_foreground,
-            added: t.success_foreground,
-            removed: t.destructive_foreground,
+            error,
+            attention,
+            frame_error: error,
+            frame_attention: attention,
+            added: readable(t.success_foreground),
+            removed: error,
             hues: code.hues(),
             syntax,
             diff,
@@ -504,14 +505,14 @@ mod tests {
 
     /// A translucent colour as it is seen on `ground`.
     fn on(ground: Color, veil: Color) -> Color {
-        Rgb::of(ground).under(Rgb::of(veil.alpha(1.0)), veil.a).color()
+        Tone::of(veil).on(Rgb::of(ground)).color()
     }
 
     #[test]
     fn the_faintest_writing_of_the_kit_can_be_read() {
         for named in Named::ALL {
             for dark in [true, false] {
-                let theme = Theme::new(named.colors(dark), dark, None);
+                let theme = Theme::new(&named.tokens(dark), dark, Wishes::default());
                 for below in faint_grounds(&theme.kit, theme.code) {
                     let reads = ratio(theme.kit.c.text_faint, below);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
@@ -524,9 +525,9 @@ mod tests {
     fn second_writing_can_be_read_on_the_line_that_is_pointed_at() {
         for named in Named::ALL {
             for dark in [true, false] {
-                let colors = named.colors(dark);
-                let plain = Theme::new(colors, dark, None);
-                let clear = Theme::clearer(colors, dark, None);
+                let tokens = named.tokens(dark);
+                let plain = Theme::new(&tokens, dark, Wishes::default());
+                let clear = Theme::clearer(&tokens, dark, Wishes::default());
                 for (theme, least) in [(plain, LEGIBLE), (clear, CLEAR)] {
                     let pointed = on(theme.t.popover, theme.pointed);
                     let reads = ratio(theme.on_pointed, pointed);
@@ -542,7 +543,7 @@ mod tests {
     fn a_colour_that_says_something_can_be_read_where_it_stands() {
         for named in Named::ALL {
             for dark in [true, false] {
-                let theme = Theme::new(named.colors(dark), dark, None);
+                let theme = Theme::new(&named.tokens(dark), dark, Wishes::default());
                 let stands = [
                     ("accent in a group", theme.accent, theme.panel),
                     ("added in the chosen tab", theme.added, theme.raised),
@@ -580,7 +581,7 @@ mod tests {
                 button_text: edge,
                 link: highlight,
             };
-            let theme = Theme::forced(&asks, None);
+            let theme = Theme::forced(&asks, Wishes::default());
             // One ground and one colour to write with, and the selection for the main action.
             assert_eq!((theme.frame, theme.card), (window, window));
             assert_eq!((theme.text, theme.muted, theme.frame_muted), (text, text, text));
@@ -601,8 +602,9 @@ mod tests {
     fn a_system_that_asks_for_more_contrast_gets_it() {
         for named in Named::ALL {
             for dark in [true, false] {
-                let colors = named.colors(dark);
-                let (plain, clear) = (Theme::new(colors, dark, None), Theme::clearer(colors, dark, None));
+                let tokens = named.tokens(dark);
+                let [plain, clear] =
+                    [Theme::new, Theme::clearer].map(|build| build(&tokens, dark, Wishes::default()));
                 // The colours of the theme stay.
                 assert_eq!((clear.card, clear.text, clear.primary), (plain.card, plain.text, plain.primary));
                 for below in [clear.card, on(clear.card, clear.field)] {

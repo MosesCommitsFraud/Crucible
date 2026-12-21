@@ -59,7 +59,7 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::storage::Storage;
 use crate::tabs::Tab;
-use crate::themes::{Own, Themes};
+use crate::themes::Themes;
 use crate::usage::Spending;
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
@@ -590,7 +590,7 @@ impl App {
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
             usual: self.usual.clone(),
-            themes: self.themes.own.iter().map(Own::written).collect(),
+            themes: self.themes.kept(),
             viewed: {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
                 let others = self.viewed.iter().map(|(thread, it)| (*thread, it.clone()));

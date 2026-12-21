@@ -1,4 +1,4 @@
-//! The raw values from `docs/entscheidungen/0001-design.md` and `0004-tiefe-und-farbe.md`.
+//! Colours as they are written down, and those that no theme changes: code, changes and the 16 of a terminal.
 
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
@@ -10,7 +10,7 @@ use rune_kit::syntax::{Syntax, SyntaxTheme};
 use serde::{Deserialize, Serialize};
 
 /// The dark and the light version of something.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Both<T> {
     pub dark: T,
     pub light: T,
@@ -24,47 +24,6 @@ impl<T> Both<T> {
     pub fn of_mut(&mut self, dark: bool) -> &mut T {
         if dark { &mut self.dark } else { &mut self.light }
     }
-}
-
-/// What makes up a theme. Everything else follows from it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Colors {
-    pub frame: Rgb,
-    pub card: Rgb,
-    pub text: Rgb,
-    pub muted: Rgb,
-    /// The same on the frame.
-    pub frame_muted: Rgb,
-    pub line: Rgb,
-    /// The main action and the writing on it.
-    pub primary: Rgb,
-    pub on_primary: Rgb,
-}
-
-/// One of the colours of a theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Frame,
-    Card,
-    Text,
-    Muted,
-    FrameMuted,
-    Line,
-    Primary,
-    OnPrimary,
-}
-
-impl Role {
-    pub const ALL: [Self; 8] = [
-        Self::Frame,
-        Self::Card,
-        Self::Text,
-        Self::Muted,
-        Self::FrameMuted,
-        Self::Line,
-        Self::Primary,
-        Self::OnPrimary,
-    ];
 }
 
 pub(crate) struct Code {
@@ -116,6 +75,12 @@ impl TryFrom<String> for Rgb {
     }
 }
 
+impl From<[u8; 3]> for Rgb {
+    fn from([r, g, b]: [u8; 3]) -> Self {
+        Self(u32::from_be_bytes([0, r, g, b]))
+    }
+}
+
 impl From<Rgb> for String {
     fn from(color: Rgb) -> Self {
         color.to_string()
@@ -159,12 +124,6 @@ impl Rgb {
         Rgb(mix(16) | mix(8) | mix(0))
     }
 
-    /// Lightness, chroma and hue in OKLCH.
-    pub fn lch(self) -> [f32; 3] {
-        let [l, a, b, _] = self.color().to_oklab();
-        [l, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0)]
-    }
-
     pub(crate) fn grey(self) -> Rgb {
         let sum = (self.0 >> 16) + ((self.0 >> 8) & 0xff) + (self.0 & 0xff);
         Rgb(sum / 3 * 0x010101)
@@ -179,119 +138,6 @@ impl Rgb {
     pub(crate) fn legible(self, grounds: &[Rgb], text: Rgb) -> Rgb {
         let closer = (0..20).map(|step| self.under(text, step as f32 / 20.0));
         closer.into_iter().find(|it| grounds.iter().all(|on| it.contrast(*on) >= LEGIBLE)).unwrap_or(text)
-    }
-}
-
-impl Colors {
-    /// The colours of a contrast theme of the system. It knows one ground and one colour to write with, so frame
-    /// and card are the same and second lines are written like the first.
-    pub fn forced(asks: &rune::SystemContrast) -> Self {
-        let text = Rgb::of(asks.text);
-        Self {
-            frame: Rgb::of(asks.window),
-            card: Rgb::of(asks.window),
-            text,
-            muted: text,
-            frame_muted: text,
-            line: Rgb::of(asks.button_text),
-            primary: Rgb::of(asks.highlight),
-            on_primary: Rgb::of(asks.highlight_text),
-        }
-    }
-
-    pub fn get(&self, role: Role) -> Rgb {
-        let mut colors = *self;
-        *colors.at(role)
-    }
-
-    pub fn set(&mut self, role: Role, color: Rgb) {
-        *self.at(role) = color;
-    }
-
-    fn at(&mut self, role: Role) -> &mut Rgb {
-        match role {
-            Role::Frame => &mut self.frame,
-            Role::Card => &mut self.card,
-            Role::Text => &mut self.text,
-            Role::Muted => &mut self.muted,
-            Role::FrameMuted => &mut self.frame_muted,
-            Role::Line => &mut self.line,
-            Role::Primary => &mut self.primary,
-            Role::OnPrimary => &mut self.on_primary,
-        }
-    }
-
-    /// How well writing in this colour can be read where it is hardest, if there is any.
-    pub fn contrast(&self, role: Role) -> Option<f32> {
-        let field = self.field();
-        let grounds: &[Rgb] = match role {
-            Role::Text => &[self.card, self.frame],
-            // Second lines stand on the card, and in what opens and in fields, which are no brighter than a field.
-            Role::Muted => &[self.card, field],
-            Role::FrameMuted => &[self.frame],
-            Role::OnPrimary => &[self.primary],
-            Role::Frame | Role::Card | Role::Line | Role::Primary => return None,
-        };
-        grounds.iter().map(|it| self.get(role).contrast(*it)).reduce(f32::min)
-    }
-
-    /// The nearest colour to this one that can be read where it stands: the same, a little lighter or a little
-    /// darker, whichever needs the smaller step. `None` if it can be read already or has nothing to stand on.
-    pub fn legible(&self, role: Role) -> Option<Rgb> {
-        const STEPS: u16 = 100;
-        if self.contrast(role)? >= LEGIBLE {
-            return None;
-        }
-        let own = self.get(role);
-        let fits = |color: Rgb| {
-            let mut tried = *self;
-            tried.set(role, color);
-            tried.contrast(role).is_some_and(|it| it >= LEGIBLE)
-        };
-        (1..=STEPS).map(|step| f32::from(step) / f32::from(STEPS)).find_map(|share| {
-            [WHITE, BLACK].into_iter().map(|ink| own.under(ink, share)).find(|it| fits(*it))
-        })
-    }
-
-    /// The same colours for a system that asks for more contrast: second lines halfway to the text, and lines a
-    /// third of the way, so that an edge is seen as one.
-    pub fn clearer(&self) -> Self {
-        Self {
-            muted: self.muted.under(self.text, 0.5),
-            frame_muted: self.frame_muted.under(self.text, 0.5),
-            line: self.line.under(self.text, 1.0 / 3.0),
-            ..*self
-        }
-    }
-
-    /// The main action in the tone `hue` (in degrees of OKLCH), as light and as colourful as the one Crucible comes
-    /// with. What is written on it is white or black, whichever reads better. Where neither reads well enough, as on
-    /// a bright yellow, the action gets only as much darker or lighter as it must.
-    pub fn with_accent(self, hue: f32) -> Self {
-        let designed = CRUCIBLE.of(self.dark()).primary;
-        let [lightness, chroma, _] = designed.lch();
-        let tried = |step: u16| {
-            let shift = f32::from(step) * 0.005;
-            [(WHITE, lightness - shift), (BLACK, lightness + shift)].map(|(ink, l)| {
-                let primary = Rgb::of(rune::oklch_mapped(l.clamp(0.0, 1.0), chroma, hue));
-                (primary.contrast(ink), primary, ink)
-            })
-        };
-        let (_, primary, on_primary) = (0..=100)
-            .flat_map(tried)
-            .find(|(contrast, ..)| *contrast >= LEGIBLE)
-            .unwrap_or((0.0, designed, CRUCIBLE.of(self.dark()).on_primary));
-        Self { primary, on_primary, ..self }
-    }
-
-    /// Whether the card is the dark one of a theme.
-    pub(crate) fn dark(&self) -> bool {
-        self.card.contrast(BLACK) < self.card.contrast(WHITE)
-    }
-
-    /// The brightest ground in the dark that second lines stand on: a field, or what opens above the window.
-    pub(crate) fn field(&self) -> Rgb {
-        if self.dark() { self.card.under(WHITE, 0.0667) } else { self.card }
     }
 }
 
@@ -335,146 +181,6 @@ pub(crate) const TERMINAL: Both<[Rgb; 16]> = Both {
     ],
 };
 
-// The default theme and the ones from Grove on come from T3 Code, see THIRD_PARTY_NOTICES.md.
-
-pub(crate) const CRUCIBLE: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x000000),
-        card: rgb(0x000000),
-        text: rgb(0xf5f5f5),
-        muted: rgb(0xa1a1a1),
-        frame_muted: rgb(0xa3a3a3),
-        line: rgb(0x141414),
-        primary: rgb(0x346bf1),
-        on_primary: rgb(0xffffff),
-    },
-    light: Colors {
-        frame: rgb(0xfafafa),
-        card: rgb(0xfcfcfc),
-        text: rgb(0x18181b),
-        muted: rgb(0x71717b),
-        frame_muted: rgb(0x71717b),
-        line: rgb(0xe4e4e7),
-        primary: rgb(0x1b4ed8),
-        on_primary: rgb(0xffffff),
-    },
-};
-
-pub(crate) const MONOCHROME: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x222222),
-        card: rgb(0x161616),
-        text: rgb(0xebebeb),
-        muted: rgb(0x9c9c9c),
-        frame_muted: rgb(0xb0b0b0),
-        line: rgb(0x2d2d2d),
-        primary: rgb(0xebebeb),
-        on_primary: rgb(0x161616),
-    },
-    light: Colors {
-        frame: rgb(0xececec),
-        card: rgb(0xffffff),
-        text: rgb(0x1f1f1f),
-        muted: rgb(0x6b6b6b),
-        frame_muted: rgb(0x555555),
-        line: rgb(0xe0e0e0),
-        primary: rgb(0x1f1f1f),
-        on_primary: rgb(0xffffff),
-    },
-};
-
-pub(crate) const GROVE: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x21362b),
-        card: rgb(0x1b2821),
-        text: rgb(0xfffaff),
-        muted: rgb(0xa7a9aa),
-        frame_muted: rgb(0xbdbdbf),
-        line: rgb(0x415f4f),
-        primary: rgb(0x69d69a),
-        on_primary: rgb(0x241523),
-    },
-    light: Colors {
-        frame: rgb(0xe2ede7),
-        card: rgb(0xf3f7f4),
-        text: rgb(0x241523),
-        muted: rgb(0x70686f),
-        frame_muted: rgb(0x5c525b),
-        line: rgb(0xcbd5d1),
-        primary: rgb(0x1b7d50),
-        on_primary: rgb(0xfffaff),
-    },
-};
-
-pub(crate) const OCEAN: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x1e2d3b),
-        card: rgb(0x17212b),
-        text: rgb(0xfffaff),
-        muted: rgb(0xa4a4ac),
-        frame_muted: rgb(0xb6b6bc),
-        line: rgb(0x405567),
-        primary: rgb(0x70b9ee),
-        on_primary: rgb(0x241523),
-    },
-    light: Colors {
-        frame: rgb(0xe4ecf2),
-        card: rgb(0xf5f7f8),
-        text: rgb(0x241523),
-        muted: rgb(0x706871),
-        frame_muted: rgb(0x5d535d),
-        line: rgb(0xcdd4dc),
-        primary: rgb(0x2672af),
-        on_primary: rgb(0xfffaff),
-    },
-};
-
-pub(crate) const EMBER: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x39281f),
-        card: rgb(0x291e1a),
-        text: rgb(0xfffaff),
-        muted: rgb(0xaba4a5),
-        frame_muted: rgb(0xbbb4b6),
-        line: rgb(0x664c3f),
-        primary: rgb(0xf09a64),
-        on_primary: rgb(0x241523),
-    },
-    light: Colors {
-        frame: rgb(0xf3eae5),
-        card: rgb(0xf9f7f5),
-        text: rgb(0x241523),
-        muted: rgb(0x726870),
-        frame_muted: rgb(0x5e535d),
-        line: rgb(0xddd2ce),
-        primary: rgb(0xae552a),
-        on_primary: rgb(0xfffaff),
-    },
-};
-
-pub(crate) const IRIS: Both<Colors> = Both {
-    dark: Colors {
-        frame: rgb(0x272139),
-        card: rgb(0x1d1929),
-        text: rgb(0xfffaff),
-        muted: rgb(0xa5a0aa),
-        frame_muted: rgb(0xb0acb5),
-        line: rgb(0x4d4366),
-        primary: rgb(0x9d7df2),
-        on_primary: rgb(0x241523),
-    },
-    light: Colors {
-        frame: rgb(0xedeaf4),
-        card: rgb(0xf8f7f9),
-        text: rgb(0x241523),
-        muted: rgb(0x726872),
-        frame_muted: rgb(0x5e535e),
-        line: rgb(0xd6d1de),
-        primary: rgb(0x7253b9),
-        on_primary: rgb(0xfffaff),
-    },
-};
-
 /// `@pierre/theme` 2.1.0, with the light colours darkened for contrast on white.
 pub(crate) const CODE: Both<Code> = Both {
     dark: Code {
@@ -512,8 +218,9 @@ pub(crate) const CODE: Both<Code> = Both {
 };
 
 impl Code {
-    pub(crate) fn syntax(&self, kit: &Kit, on: &Colors) -> SyntaxTheme {
-        let ink = |of: Rgb| of.legible(&[on.card], on.text).color();
+    /// `text` is what is written on the grounds without a colour.
+    pub(crate) fn syntax(&self, kit: &Kit, grounds: &[Rgb], text: Rgb) -> SyntaxTheme {
+        let ink = |of: Rgb| of.legible(grounds, text).color();
         SyntaxTheme::from_kit(kit)
             .with(Syntax::Keyword, ink(self.keyword))
             .with(Syntax::String, ink(self.string))
@@ -563,49 +270,6 @@ impl Code {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Named;
-
-    #[test]
-    fn a_colour_that_cannot_be_read_gets_the_nearest_one_that_can() {
-        for theme in Named::ALL {
-            for dark in [true, false] {
-                let mut colors = *theme.colors(dark);
-                assert_eq!(colors.legible(Role::Muted), None, "{theme:?}");
-                // Second lines as faint as the lines between rows.
-                colors.muted = colors.line;
-                let better = colors.legible(Role::Muted).expect("it can be made readable");
-                colors.muted = better;
-                assert!(colors.contrast(Role::Muted).unwrap() >= LEGIBLE, "{theme:?} {dark}");
-                assert_eq!(colors.legible(Role::Card), None);
-            }
-        }
-    }
-
-    #[test]
-    fn all_text_can_be_read() {
-        for theme in Named::ALL {
-            for dark in [true, false] {
-                for role in Role::ALL {
-                    let contrast = theme.colors(dark).contrast(role);
-                    assert!(contrast.is_none_or(|it| it >= LEGIBLE), "{theme:?} {role:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn text_in_a_terminal_can_be_read() {
-        for theme in Named::ALL {
-            for dark in [true, false] {
-                let (card, ink) =
-                    (theme.colors(dark).card, if dark { TERMINAL.dark } else { TERMINAL.light });
-                // Black on a dark screen is for what is behind text.
-                for (number, color) in ink.into_iter().enumerate().skip(usize::from(dark)) {
-                    assert!(color.contrast(card) >= LEGIBLE, "{theme:?} dark: {dark}, {number}");
-                }
-            }
-        }
-    }
 
     #[test]
     fn a_colour_is_read_only_the_way_it_is_written() {
@@ -617,36 +281,8 @@ mod tests {
     }
 
     #[test]
-    fn an_accent_of_any_tone_can_be_read_and_keeps_its_tone() {
-        for dark in [true, false] {
-            let colors = *CRUCIBLE.of(dark);
-            for hue in (0..360).step_by(5).map(|it| it as f32) {
-                let accented = colors.with_accent(hue);
-                let contrast = accented.primary.contrast(accented.on_primary);
-                assert!(contrast >= LEGIBLE, "{hue}° dark {dark}: {contrast}");
-                let [_, chroma, got] = accented.primary.lch();
-                let off = (got - hue).abs().min(360.0 - (got - hue).abs());
-                assert!(chroma < 0.02 || off < 10.0, "{hue}° became {got}°");
-                assert_eq!(accented.card, colors.card);
-            }
-        }
-        // The tone of Crucible's own comes out as it was designed.
-        let blue = CRUCIBLE.light.primary.lch()[2];
-        let again = CRUCIBLE.light.with_accent(blue).primary;
-        assert!(
-            again
-                .color()
-                .to_oklab()
-                .iter()
-                .zip(CRUCIBLE.light.primary.color().to_oklab())
-                .all(|(a, b)| (a - b).abs() < 0.01)
-        );
-    }
-
-    #[test]
     fn a_colour_changes_only_as_far_as_it_has_to() {
-        let card = MONOCHROME.dark.card;
-        for (code, on) in [(&CODE.dark, &MONOCHROME.dark), (&CODE.light, &MONOCHROME.light)] {
+        for (code, card, text) in [(&CODE.dark, rgb(0x161616), WHITE), (&CODE.light, WHITE, BLACK)] {
             let code = [
                 code.keyword,
                 code.string,
@@ -658,9 +294,10 @@ mod tests {
                 code.punctuation,
             ];
             for ink in code {
-                assert_eq!(ink.legible(&[on.card], on.text), ink);
+                assert_eq!(ink.legible(&[card], text), ink);
             }
         }
+        let card = rgb(0x161616);
         let weak = rgb(0x444444).legible(&[card], WHITE);
         assert!(weak.contrast(card) >= LEGIBLE && weak.contrast(card) < 5.5);
         assert_eq!(card.legible(&[card], card), card);

@@ -35,7 +35,12 @@ impl Drawn {
         cell: (f32, f32),
         rows: Vec<(Row, Marks)>,
     ) -> Vec<Rc<GridRow>> {
-        let paint = Paint { text: theme.text, back: theme.card, cell, palette: theme.terminal.palette };
+        let paint = Paint {
+            text: theme.t.terminal_foreground,
+            back: theme.t.terminal,
+            cell,
+            palette: theme.terminal.palette,
+        };
         if self.paint != Some(paint) {
             self.paint = Some(paint);
             self.rows.clear();
@@ -177,7 +182,7 @@ fn fits(letter: char) -> bool {
 #[cfg(test)]
 mod tests {
     use crucible_term::Screen;
-    use crucible_theme::{Named, font};
+    use crucible_theme::{Named, Wishes, font};
 
     use super::*;
 
@@ -187,7 +192,7 @@ mod tests {
     fn every_character_keeps_its_column() {
         let mut screen = Screen::new(20, 1);
         screen.feed("a日\x1b[41mb\x1b[0m ✓\x1b[7mc\x1b[0m".as_bytes());
-        let theme = Theme::new(Named::default().colors(true), true, None);
+        let theme = Theme::new(&Named::default().tokens(true), true, Wishes::default());
         let rows = Drawn::default().rows(
             &theme,
             font::CODE,
@@ -203,7 +208,7 @@ mod tests {
     fn frames_are_drawn_but_still_read() {
         let mut screen = Screen::new(6, 1);
         screen.feed("│a┼▄日".as_bytes());
-        let theme = Theme::new(Named::default().colors(true), true, None);
+        let theme = Theme::new(&Named::default().tokens(true), true, Wishes::default());
         let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), Vec::new())]);
         assert_eq!(rows[0].text(), " a    ");
         assert_eq!(rows[0].reading().0, "│a┼▄日");
@@ -211,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_row_that_stays_the_same_is_drawn_once() {
-        let theme = |dark| Theme::new(Named::default().colors(dark), dark, None);
+        let theme = |dark| Theme::new(&Named::default().tokens(dark), dark, Wishes::default());
         let (mut drawn, mut screen) = (Drawn::default(), Screen::new(10, 2));
         screen.feed(b"one\r\ntwo");
         let mut rows = |screen: &Screen, theme: &Theme| {

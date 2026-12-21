@@ -1,0 +1,152 @@
+vivid dark #101418 #3b82f6
+101418 101418 101418 e5efff 1d345b 182843 e5efff 203557
+0b172a 131f32 192539 e5efff 808791 253a5c 2f4770 3b82f6
+3b82f6 241523 0d2957 e5efff 0f213e 7c8aa1 7d8899 808791
+808791 fb414a ff6467 361b20 fe9a00 ffb900 362914 3b82f6
+e5efff 113269 0e3066 e5efff 123774 e5efff b977e6 241523
+cc8afb 121c2b e5efff 1f478a fffaff 3578e6 000000 0c1d39
+e5efff 818ea4 182b4a 0c244c 0d2d61 0d326c 243c64 101418
+e5efff 3b82f6 1c3d75 3d4b61 526178
+vivid dark #000000 #808080
+000000 000000 000000 eeeeee 090909 040202 eeeeee 0e0709
+010000 010000 020101 eeeeee 7d7d7d 0d0d0d 181818 808080
+808080 000000 030303 eeeeee 010101 767676 767676 7d7d7d
+7d7d7d fb414a ff6467 280a0c fe9a00 ffb900 291900 808080
+eeeeee 090909 070707 eeeeee 0d0d0d eeeeee b18871 241523
+c49a83 010000 eeeeee 1b1b1b fffaff 484848 fffaff 010000
+eeeeee 7d7d7d 060203 020202 060606 090909 0f0f0f 000000
+eeeeee 808080 121212 1e191a 312c2e
+vivid dark #2b1d2f #e9b44c
+2b1d2f 2b1d2f 2b1d2f faedd6 554423 443822 faedd6 544428
+2e2516 372e1e 3d3424 faedd6 9c8f8a 594a2e 695736 e9b44c
+e9b44c 241523 4e380a faedd6 3e2f14 a69880 a19682 9c8f8a
+9c8f8a fb414a ff6668 4c2333 fe9a00 ffb900 4d3127 e9b44c
+faedd6 5b420e 583f0a faedd6 62470b faedd6 b1de8a 241523
+c5f29d 322b1e faedd6 785600 fffaff ba8707 241523 392c15
+faedd6 aa9d86 483a20 47330c 553d06 5c4102 5e4c2b 2b1d2f
+faedd6 e9b44c 664d1c 655b4a 7c7260
+vivid light #fcfcfc #1b4ed8
+fcfcfc fcfcfc fcfcfc 0e1626 cadcff e2ecff 0e1626 cfdfff
+f3f7ff e2ecff d6e4ff 0e1626 6d727c c0d5ff adc8fd 1b4ed8
+1b4ed8 fffaff dde9ff 0e1626 e7efff 646c7c 616a7b 6d727c
+6d727c fb2c36 c10007 fcebec fe9a00 bb4d00 fcf4e8 1b4ed8
+0e1626 cfdfff d3e2ff 0e1626 cadcff 0e1626 8026a4 fffaff
+6e0891 e9f1ff 0e1626 8fb3ff 241523 4576e7 000000 e5edff
+0e1626 61697a d8e5ff dde9ff cfdfff cadcff c0d5ff fcfcfc
+0e1626 1b4ed8 c0d5ff b9c8e6 a6b5d2
+vivid light #f3efe6 #0f766e
+f3efe6 f3efe6 f3efe6 0a1918 b6d6d2 cee5e1 0a1918 bdd9d5
+ddefec d2e3e1 cadbd9 0a1918 646c68 b3cfcb a4c3bf 0f766e
+0f766e fffaff bde5e0 0a1918 cde9e5 546866 556564 646c68
+646c68 fb2c36 c10007 f4dfd8 fe9a00 af4800 f4e8d4 0f766e
+0a1918 b0ddd7 b3e0da 0a1918 a9dad4 0a1918 306787 fffaff
+1d5675 d9e7e5 0a1918 63bab1 241523 24827a ffffff cee7e3
+0a1918 536663 c5dfdb c0e4df b0ddd7 a9dad4 b0d0cc f3efe6
+0a1918 0f766e a6d3cd afc0bd 9cadaa
+vivid light #ffffff #ffd400
+ffffff ffffff ffffff 1b1603 eddea8 faefc8 1b1603 efe1b2
+fff9e2 f7efd1 efe6c9 1b1603 777468 e5d8a9 daca95 ffd400
+ffd400 241523 ffeba6 1b1603 fff2c5 756d50 726b54 777468
+777468 fb2c36 c10007 ffeeef fe9a00 bb4d00 fff7eb ffd400
+1b1603 f7e194 fae497 1b1603 f5dd88 1b1603 87e987 241523
+73d574 faf4dc 1b1603 d1b655 241523 987e00 000000 fcf0c7
+1b1603 726b4f f5e8bb fdebae f7e194 f5dd88 e7d7a1 ffffff
+1b1603 ffd400 edd78a d3cbae bfb79b
+vivid dark #f0f0f0 #7c3aed
+f0f0f0 f0f0f0 f0f0f0 171324 d1c6ff e0daff 171324 d4caff
+ebe8ff e0dbfc d8d3f3 171324 6c6974 cac1f3 beb3ec 7c3aed
+7c3aed fffaff ddd6ff 171324 e3deff 656078 635f76 6c6974
+6c6974 fb2c36 c10007 f1e0e1 fe9a00 b04800 f1e9dd 7c3aed
+171324 d4caff d7ceff 171324 d1c6ff 171324 b6048a fffaff
+9b0075 e5e1fb 171324 ac9aee 241523 7a57d1 fffaff e2dcff
+171324 635e76 dad2ff ddd6ff d4caff d1c6ff cac0f9 f0f0f0
+171324 7c3aed cbbeff bdb7d7 aaa5c4
+vivid light #777777 #00ff88
+777777 777777 777777 000000 346744 4f7358 000000 3c6949
+5f7b66 55715c 4e6955 000000 000000 356042 225634 00ff88
+00ff88 241523 39754c 000000 51765b 000000 000000 000000
+000000 fb2c36 000000 827172 fe9a00 1d0500 827a6d 00ff88
+000000 0c703a 217240 000000 006d37 000000 00e9f7 241523
+00d3e0 5e7363 000000 004721 fffaff 001506 fffaff 4e7559
+000000 000000 446e50 3f734f 276d41 196c3b 2e623f 777777
+000000 00ff88 006733 37513e 28412f
+family dark canvas #202428
+canvas=202428 chrome=202428 toolbar=202428
+family dark text #ddeeff
+toolbarForeground=ddeeff toolbarControlForeground=ddeeff text=ddeeff
+family dark mutedForeground #99aabb
+textMuted=99aabb mutedForeground=99aabb placeholder=99aabb secondaryLabel=99aabb iconMuted=99aabb sidebarMutedForeground=99aabb
+family dark border #ffffff14
+toolbarBorder=ffffff14 border=ffffff14 sidebarBorder=ffffff14
+family dark secondary #ffffff0a
+toolbarControl=ffffff0a secondary=ffffff0a secondaryForeground=fffaff muted=ffffff0a
+family dark accentSurface #304050
+toolbarControlHover=304050 accentSurface=304050 accentSurfaceForeground=fffaff
+family dark accent #e11d48
+focus=e11d48 accent=e11d48 accentForeground=fffaff update=e11d48 updateForeground=ff5c6d updateSurface=531727 terminalCursor=e11d48
+family dark messageAction #22c55e
+messageAction=22c55e messageActionHover=3dcc71
+family dark messageAction #1d4ed8cc
+messageAction=1d4ed8cc messageActionForeground=fffaff messageActionHover=1a45becc
+family dark messageSurface #ffffff20
+messageSurface=ffffff20 messageForeground=fffaff
+family dark searchMatchBackground #ffde8b80
+searchMatchBackground=887952 searchMatchForeground=000000
+family dark searchMatchActiveBackground #eea52b
+searchMatchActiveBackground=eea52b searchMatchActiveForeground=241523
+family dark codeBackground #0b0b0b
+codeBackground=0b0b0b codeForeground=fffaff
+family dark sidebar #123456
+sidebar=123456 sidebarForeground=fffaff
+family dark sidebarRowSelected #ffffff24
+sidebarRowHover=1d2d47 sidebarRowActive=27374f sidebarRowSelected=ffffff24
+family dark terminalBackground #001122
+terminalBackground=001122 terminalForeground=fffaff terminalSelection=15396c terminalScrollbar=6b737f terminalScrollbarHover=8c919c
+family dark terminalBackground #fdf6e3
+terminalBackground=fdf6e3 terminalForeground=241523 terminalSelection=dae1e6 terminalScrollbar=cdc4b9 terminalScrollbarHover=b8aea6
+family dark error #ff0044
+error=ff0044 errorForeground=ff304f errorSurface=36111f
+family dark warning #aabb00
+warning=aabb00 warningForeground=aabb00 warningSurface=292f14
+family dark input #445566
+input=445566
+family light canvas #202428
+canvas=202428 chrome=202428 toolbar=202428
+family light text #ddeeff
+toolbarForeground=ddeeff toolbarControlForeground=ddeeff text=ddeeff
+family light mutedForeground #99aabb
+textMuted=99aabb mutedForeground=99aabb placeholder=99aabb secondaryLabel=99aabb iconMuted=99aabb sidebarMutedForeground=99aabb
+family light border #ffffff14
+toolbarBorder=ffffff14 border=ffffff14 sidebarBorder=ffffff14
+family light secondary #ffffff0a
+toolbarControl=ffffff0a secondary=ffffff0a secondaryForeground=241523 muted=ffffff0a
+family light accentSurface #304050
+toolbarControlHover=304050 accentSurface=304050 accentSurfaceForeground=fffaff
+family light accent #e11d48
+focus=e11d48 accent=e11d48 update=e11d48 updateForeground=ba0036 updateSurface=f0cdcd terminalCursor=e11d48
+family light messageAction #22c55e
+messageAction=22c55e messageActionForeground=241523 messageActionHover=3dcc71
+family light messageAction #1d4ed8cc
+messageAction=1d4ed8cc messageActionForeground=ffffff messageActionHover=1a45becc
+family light messageSurface #ffffff20
+messageSurface=ffffff20 messageForeground=241523
+family light searchMatchBackground #ffde8b80
+searchMatchBackground=f9e6b8
+family light searchMatchActiveBackground #eea52b
+searchMatchActiveBackground=eea52b searchMatchActiveForeground=241523
+family light codeBackground #0b0b0b
+codeBackground=0b0b0b codeForeground=fffaff
+family light sidebar #123456
+sidebar=123456 sidebarForeground=fffaff
+family light sidebarRowSelected #ffffff24
+sidebarRowHover=d1e9e5 sidebarRowActive=d4eae6 sidebarRowSelected=ffffff24
+family light terminalBackground #001122
+terminalBackground=001122 terminalForeground=fffaff terminalSelection=05343d terminalScrollbar=6b737f terminalScrollbarHover=8c919c
+family light terminalBackground #fdf6e3
+terminalBackground=fdf6e3 terminalForeground=241523 terminalSelection=d2dfce terminalScrollbar=cdc4b9 terminalScrollbarHover=b8aea6
+family light error #ff0044
+error=ff0044 errorForeground=c70033 errorSurface=f4dcd9
+family light warning #aabb00
+warning=aabb00 warningForeground=646e00 warningSurface=edebd4
+family light input #445566
+input=445566

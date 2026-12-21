@@ -1,5 +1,7 @@
 # 0004: Tiefe und Farbe
 
+> Während der [Portierung](../portierung.md) gilt das Aussehen von T3 Code und DevBench.
+
 Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu blass, zu spärlich, zu eintönig. Wo dieses Dokument [0001](0001-design.md) oder [0002](0002-ansichten.md) widerspricht, gilt dieses.
 
 - **Entschieden** heißt: ausdrücklich gewünscht.

@@ -1,5 +1,7 @@
 # 0007: Einstellungen
 
+> Während der [Portierung](../portierung.md) gilt das Aussehen von T3 Code und DevBench.
+
 Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie ein Nachschlagewerk: nach Art geordnet, jede Zeile erklärt sich, und was noch fehlt, sagt das.
 
 - **Entschieden** heißt: ausdrücklich gewünscht.

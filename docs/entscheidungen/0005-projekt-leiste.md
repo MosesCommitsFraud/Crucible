@@ -1,5 +1,7 @@
 # 0005: Projekt-Leiste und Tiefe
 
+> Während der [Portierung](../portierung.md) gilt das Aussehen von T3 Code und DevBench.
+
 Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwischen denen man wechselt, und die Oberfläche soll nicht länger völlig flach sein. Wo dieses Dokument [0001](0001-design.md), [0002](0002-ansichten.md) oder [0004](0004-tiefe-und-farbe.md) widerspricht, gilt dieses.
 
 - **Entschieden** heißt: ausdrücklich gewünscht.

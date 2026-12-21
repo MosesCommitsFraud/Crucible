@@ -1,0 +1,154 @@
+# Portierung von T3 Code und DevBench
+
+Stand 21.12.2026. Dieser Plan gilt vor [plan.md](plan.md) und den [Entscheidungen](entscheidungen/) 0001 bis 0011, wo sie ihm bei Aussehen, Umfang oder Reihenfolge widersprechen. Architektur, Protokoll, Sicherheit und Qualität aus plan.md gelten weiter.
+
+## Ziel
+
+Crucible kann, was T3 Code und DevBench können, und sieht zuerst auch genauso aus. Es bleibt eine native App in Rust mit Rune. Erst wenn das steht, wird das Aussehen umgebaut. Blood kommt nach der Veröffentlichung des Compilers im Backend dazu, wie in [plan.md, Abschnitt 5](plan.md#5-blood) beschrieben.
+
+Der Stand davor liegt im Branch `zwischenstand`. Auf `main` geht es weiter.
+
+## Vorlagen
+
+| Vorlage | Fester Stand | Wofür |
+|---|---|---|
+| T3 Code | `21ade2d3701` | Aussehen und Funktionen |
+| DevBench | `598c9edb` | alles, was DevBench hinzugefügt oder bewusst geändert hat |
+| kladde-gpui | `1e32051`, Chat im Branch `devbench/chat-panel-rebuild` | Rust-Code für Eingabefeld, OpenCode und Updates der CLIs |
+| RuneBench | `54df993` | Rust-Code für Claude, Codex, Maschinen und GitHub |
+
+In DevBench liegen dazu Änderungen vom 4.12., die nicht committet sind, am Kopf der Seitenleiste und an der Hintergrundarbeit im Chat. Sie gehören zur Vorlage. Vor Schritt 1 dort committen, damit der Stand wirklich fest ist.
+
+Der Stand ist fest, weil sich T3 Code täglich ändert. Neueres kommt erst nach der Portierung dazu.
+
+DevBench ist ein Fork von T3 Code. Die verglichenen Grundwerte für Farben, Radien und Maße sind gleich. Deshalb gibt es eine gemeinsame Vorlage und nur wenige Stellen, an denen sich beide widersprechen.
+
+## Wo sich beide widersprechen
+
+Regel: Was DevBench bewusst geändert hat, gewinnt. Sonst gilt T3 Code, weil es dort neuer ist.
+
+| Stelle | Vorschlag | Anders in der anderen App |
+|---|---|---|
+| Seitenleiste | DevBench: Projektordner, Threads mit zwei Zeilen | T3 Code: flache Liste mit Angeheftet, Aktiv, In Arbeit |
+| Kopf der Seitenleiste | DevBench: Logo in der Mitte, Pfeile rechts | T3 Code: Logo links, Pfeile daneben |
+| Aufteilung der Einstellungen | DevBench, dazu die neue Seite „Tools“ aus T3 Code | T3 Code: eigene Seiten für Labs und Wartung |
+| Schrift für Code | DevBench: OpenMono | T3 Code: Schrift des Systems |
+| Hintergrundarbeit im Chat | DevBench: eine Zeile je Aufgabe | T3 Code: eine Zeile, die sich aufklappt |
+| Git-Aktionen in den Infos zum Thread | DevBench: sichtbar | T3 Code: ausgeblendet |
+| Zustände der Threads, Freigaben, Gruppen von Werkzeugen | T3 Code | DevBench: älterer Stand |
+
+Name, Logo und Icon bleiben die von Crucible. Die Marken von T3 Code werden nicht übernommen.
+
+## Umfang
+
+**Dabei** ist alles, was in einer der beiden Apps am Desktop geht, außer den Punkten hier:
+
+| Bleibt vorerst draußen | Warum |
+|---|---|
+| T3 Connect, Gastlinks, Push aufs Handy, gehostete Web-App | brauchen die Cloud von T3 |
+| Apps für iOS und Android | nicht der Desktop |
+| Spracheingabe, geplante Aufgaben, Bildschirmaufnahme, Vorschlag für die nächste Nachricht, Import von Cookies, Telemetrie | DevBench hat sie bewusst entfernt |
+| Labs von T3 Code: Workflows, Broadcast, Simlock und andere | dort selbst noch Versuche |
+
+**Was Crucible schon mehr kann**, etwa Projektleiste, Teams, Actions, Releases, Posteingang und die Steuerung lokaler Modelle, bleibt im Daemon erhalten. In der neuen Oberfläche bekommt es erst nach der Portierung wieder einen Platz.
+
+## Was bleibt und was neu gebaut wird
+
+| Teil | Vorgehen |
+|---|---|
+| Daemon, Protokoll, Kommandozeile, alle `crates/` | bleiben. Sie kennen die Oberfläche nicht. Fehlende Funktionen kommen dazu. |
+| `ui/theme` | Werte und Namen aus der `index.css` von T3 Code. Acht Grundfarben je Theme reichen dafür nicht. |
+| `ui/kit` | neu und größer: jeder Baustein aus `components/ui` von T3 Code, der gebraucht wird |
+| Ansichten in `ui/features` und `apps/desktop` | neu. Dabei trennt jede Datei Zustand und Darstellung, die heute oft gemischt sind. |
+| Tests | Tests für Verhalten bleiben. Tests für das alte Layout werden mit ihrer Ansicht ersetzt. |
+
+### Code von anderswo
+
+| Herkunft | Übernehmen | Nicht übernehmen |
+|---|---|---|
+| kladde-gpui | `crates/composer` (Markdown im Eingabefeld, Menüs für `/`, `@` und `$`, abgelegte Entwürfe), Updates der CLIs, Modellkatalog, OpenCode über HTTP mit Fragen und Abzweigen | Chat-Laufzeit, Speicher und die Claude-Brücke. Crucible hat dafür den Daemon. |
+| RuneBench | aus `agent-claude` und `agent-codex`: Rückfragen von MCP-Servern und was uns sonst fehlt | Oberfläche, sie gehört zu OpenCode |
+| T3 Code | Verhalten der übrigen Anbieter | |
+
+kladde-gpui kennt Claude, Codex und OpenCode. Diese drei hat Crucible auch schon. Alle weiteren Anbieter gibt es bisher nur in TypeScript.
+
+Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`. T3 Code, DevBench und RuneBench stehen unter MIT. kladde-gpui hat keine eigene Lizenzdatei und nennt T3 Code als Herkunft einzelner Teile. Das ist vor der Übernahme zu klären.
+
+## Schritte
+
+Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gearbeitet wird in kleinen Pull Requests, die gleich gemergt werden.
+
+### 1. Vergleichsbilder
+
+- [ ] T3 Code und DevBench am festen Stand mit eigenem Datenordner starten. Beide verlangen Node 26.
+- [ ] Jede Ansicht in festen Größen aufnehmen, hell und dunkel, mit denselben Beispieldaten wie in `demo.rs`
+- [ ] `cargo xtask bilder` zeigt Vorlage und Crucible nebeneinander und nimmt die Größe als Angabe
+
+### 2. Theme und Bausteine
+
+- [ ] Farben, Schriften, Radien, Schatten und Maße
+- [ ] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
+- [ ] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
+
+### 3. Fenster und Seitenleiste
+
+- [ ] Fensterleiste, Kopf, Vor und Zurück, Seitenleiste in der Breite ziehen und ausblenden
+- [ ] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
+- [ ] Rechte Seite mit Reitern und die Infos zum Thread
+
+### 4. Chat
+
+- [ ] Zuerst ein Versuch: Eingabefeld mit Markdown und Chips in Rune. Davon hängt der Rest des Eingabefelds ab.
+- [ ] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Bilder
+- [ ] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe
+- [ ] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
+- [ ] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
+
+### 5. Code
+
+- [ ] Diffs mit Dateibaum, Kommentaren und Verwerfen
+- [ ] Commit, Push, Pull Request, Repository veröffentlichen, mehrere Repositories je Projekt
+- [ ] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen
+
+### 6. Pull Requests, Issues, Nutzung
+
+- [ ] Pull Requests mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“
+- [ ] Issues mit Anlegen und „Daran arbeiten“, beide Listen auch als Reiter rechts
+- [ ] Nutzung mit Kosten, Tokens und Limits
+
+### 7. Einstellungen und Bedienung
+
+- [ ] Alle Seiten der Einstellungen, auch je Projekt
+- [ ] Befehlspalette, frei belegbare Tastenkürzel, Benachrichtigungen, erster Start
+
+### 8. Anbieter
+
+- [ ] OpenCode über HTTP: Fragen und Abzweigen
+- [ ] `crates/acp` für beliebige Agenten über ACP, danach fx und Kiro, die in T3 Code ACP nutzen
+- [ ] Antigravity, Pi, Muse Code
+- [ ] Grok Build (früher Cursor). T3 Code nutzt dafür ein SDK für Node. Vorher klären, ob es ohne geht.
+- [ ] CLIs aus der App installieren, anmelden und aktualisieren
+- [ ] Weitere Hoster nach GitHub (GitLab, Forgejo, Bitbucket, Azure DevOps), Linear, Jira und 1Password
+
+Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
+
+### 9. Maschinen, Browser, Updates
+
+- [ ] Maschinen, VMs und Bildschirme wie in DevBench, Auswahl „Arbeiten auf“
+- [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
+- [ ] Updates der App. Bisher gibt es keine.
+
+## Wann ein Schritt fertig ist
+
+1. Jede Ansicht liegt neben ihrem Vergleichsbild, hell und dunkel. Maße und Farben stimmen. Text darf leicht abweichen, weil Rune Schrift anders zeichnet als ein Browser.
+2. Die Funktionen sind in der laufenden App ausprobiert.
+3. Für jeden Punkt der Vorlage in diesem Bereich steht fest: da oder bewusst weggelassen. Grundlage sind `rpc.ts` und `settings.ts` in `packages/contracts` und `settingsSearch.ts` in `apps/web` von T3 Code.
+
+## Risiken
+
+| Risiko | Umgang |
+|---|---|
+| Das Eingabefeld von T3 Code blendet Markdown-Zeichen aus. Ob Rune das kann, ist nicht geprüft. | Versuch am Anfang von Schritt 4, sonst sichtbare Zeichen |
+| Vorschau von Office, PDF und EPUB hängt an Web-Bibliotheken | zuletzt in Schritt 5, notfalls im Browser öffnen |
+| Milchglas hinter Flächen | in Schritt 2 prüfen, sonst deckende Farbe |
+| Der Umfang ist sehr groß. Allein die Oberfläche von T3 Code hat rund 1.600 Dateien. | Reihenfolge nach täglichem Nutzen, ab Schritt 4 im Alltag benutzen |

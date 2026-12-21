@@ -60,17 +60,28 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if branches {
         arguments.push("--fork-session".into());
     }
-    if !spec.off.is_empty() {
+    if spec.off.iter().any(|it| !it.starts_with(crucible_agent::PLUGIN)) {
         // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
         let tools: Vec<_> = spec
             .off
             .iter()
+            .filter(|it| !it.starts_with(crucible_agent::PLUGIN))
             .map(|it| match it.strip_prefix(crucible_agent::SKILL) {
                 Some(skill) => format!("Skill(skill:{skill})"),
                 None => format!("mcp__{it}"),
             })
             .collect();
         add_more(&mut arguments, "--disallowedTools", &tools.join(","));
+    }
+    // Settings given here come before the user's own files, for this session alone.
+    let plugins: serde_json::Map<String, serde_json::Value> = spec
+        .off
+        .iter()
+        .filter_map(|it| it.strip_prefix(crucible_agent::PLUGIN))
+        .map(|it| (it.to_owned(), false.into()))
+        .collect();
+    if !plugins.is_empty() {
+        add_more(&mut arguments, "--settings", &serde_json::json!({ "enabledPlugins": plugins }).to_string());
     }
     if let Some(crucible) = &spec.crucible {
         let mut server = crucible.server();
@@ -171,6 +182,9 @@ mod tests {
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
         let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });
         assert!(has(&skill, &["--disallowedTools", "mcp__docs,Skill(skill:deploy)"]));
+        let plugin = arguments(&SessionSpec { off: vec!["plugin:notes@market".into()], ..spec(None) });
+        assert!(has(&plugin, &["--settings", r#"{"enabledPlugins":{"notes@market":false}}"#]));
+        assert!(!has(&plugin, &["--disallowedTools"]));
         assert!(!has(&arguments(&spec(None)), &["--disallowedTools"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));

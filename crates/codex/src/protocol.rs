@@ -128,7 +128,7 @@ pub fn thread(spec: &SessionSpec) -> String {
         // Codex cannot leave out one skill: Crucible offers that only for Claude Code.
         spec.off
             .iter()
-            .filter(|it| !it.starts_with(crucible_agent::SKILL))
+            .filter(|it| crucible_agent::server_off(it))
             .map(|it| (format!("mcp_servers.{it}.enabled"), false.into()))
             .collect();
     if let Some(crucible) = &spec.crucible {

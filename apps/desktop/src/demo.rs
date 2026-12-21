@@ -794,7 +794,13 @@ pub const SCENES: &[Scene] = &[
             switched_off: false,
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
-        app.hear(News::Skills((account, None), skills, servers));
+        let plugin = |name: &str, off| crucible_proto::Plugin {
+            name: name.into(),
+            id: format!("{name}@claude-plugins"),
+            switched_off: off,
+        };
+        let plugins = vec![plugin("commit-helper", false), plugin("frontend-design", true)];
+        app.hear(News::Skills((account, None), skills, servers, plugins));
     }),
     ("same-login", |app| {
         overview(app);

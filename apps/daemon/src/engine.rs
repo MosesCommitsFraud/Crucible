@@ -1068,6 +1068,7 @@ struct Worker {
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     /// The MCP servers the user switched off, by account. Kept in a file of the profile.
     off: crate::servers::Off,
     /// The program for Crucible's own tools, and the token of each thread that got them.
@@ -1154,6 +1155,7 @@ pub fn start(
         keeping: HashMap::new(),
         skills: HashMap::new(),
         servers: HashMap::new(),
+        plugins: HashMap::new(),
         off: crate::servers::Off::open(profile),
         own_tools,
         tokens: HashMap::new(),
@@ -1299,6 +1301,11 @@ impl Worker {
                     self.skills.insert((it.account.clone(), it.project), skills);
                 }
             }
+            Message::Provider { thread, event: ProviderEvent::Plugins(plugins), .. } => {
+                if let Some(it) = self.state.threads.get(&thread) {
+                    self.plugins.insert((it.account.clone(), it.project), plugins);
+                }
+            }
             Message::Provider { thread, event: ProviderEvent::Servers(servers), .. } => {
                 if let Some(it) = self.state.threads.get(&thread) {
                     self.servers.insert((it.account.clone(), it.project), servers);
@@ -1309,7 +1316,9 @@ impl Worker {
                 let skills = self.off.mark_skills(&of.0, self.skills.get(&of).cloned().unwrap_or_default());
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
                 let servers = self.off.mark(&of.0, servers);
-                let _ = reply.send(Ok(Reply::Skills { skills, servers }));
+                let plugins =
+                    self.off.mark_plugins(&of.0, self.plugins.get(&of).cloned().unwrap_or_default());
+                let _ = reply.send(Ok(Reply::Skills { skills, servers, plugins }));
             }
             Message::SwitchServer { account, name, on, reply } => {
                 let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));

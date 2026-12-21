@@ -591,6 +591,31 @@ fn a_skill_is_switched_off_for_a_claude_account() {
 }
 
 #[test]
+fn a_plugin_of_claude_code_is_switched_off_and_on() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("agents"));
+    window.settle();
+    let helper = |window: &Window| {
+        window
+            .rt
+            .state
+            .plugins
+            .values()
+            .flatten()
+            .find(|it| it.name == "commit-helper")
+            .map(|it| it.switched_off)
+    };
+    assert_eq!(helper(&window), Some(false));
+    assert!(window.shows("frontend-design@claude-plugins"));
+    let label = format!("{}: commit-helper", texts.plugin_use);
+    let found = window.rt.elements().into_iter().find(|it| it.label.as_deref() == Some(label.as_str()));
+    let [x, y, width, height] = found.expect("the switch of the plugin").rect;
+    window.press_at(x + width / 2.0, y + height / 2.0);
+    window.settle();
+    assert_eq!(helper(&window), Some(true));
+}
+
+#[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("agents"));

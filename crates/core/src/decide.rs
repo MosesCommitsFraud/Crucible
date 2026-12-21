@@ -704,7 +704,7 @@ impl State {
                 let (state, error) = outcome(turn, how);
                 self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
             }
-            ProviderEvent::Skills(_) | ProviderEvent::Servers(_) => {}
+            ProviderEvent::Skills(_) | ProviderEvent::Servers(_) | ProviderEvent::Plugins(_) => {}
             ProviderEvent::Background(mut background) => {
                 for task in &mut background {
                     let before = thread.background.iter().find(|it| it.id == task.id);

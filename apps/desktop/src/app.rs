@@ -295,6 +295,8 @@ pub struct App {
     pub skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// The MCP servers of each agent, as the daemon last knew them.
     pub mcp: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    /// The same for its plugins.
+    pub plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     pub palette: Option<Palette>,
     pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
@@ -430,6 +432,7 @@ impl App {
             setups: HashMap::new(),
             skills: HashMap::new(),
             mcp: HashMap::new(),
+            plugins: HashMap::new(),
             declined: HashMap::new(),
             preparing: None,
             moving: None,
@@ -623,8 +626,9 @@ impl App {
                     self.servers = programs;
                 }
             }
-            News::Skills(of, skills, servers) => {
+            News::Skills(of, skills, servers, plugins) => {
                 self.mcp.insert(of.clone(), servers);
+                self.plugins.insert(of.clone(), plugins);
                 self.skills.insert(of, skills);
             }
             News::Changes(thread, changes) => self.changed(thread, changes),

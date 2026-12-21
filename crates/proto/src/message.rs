@@ -9,8 +9,8 @@ use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, Cloning, Command, Content, Conversation, Elsewhere, Event,
     Files, Folder, Found, FoundSetup, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Logged, Measured, Merging, Named, Notice, NoticeAct, Outgoing,
-    Overview, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said, Section,
-    Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
+    Overview, Plugin, Program, Pull, PullDetail, Release, ReleaseDetail, ReleaseDraft, Repository, Said,
+    Section, Server, Skill, Span, Spent, Step, Terminal, TerminalPlace, Tracking, Verdict, WorktreeSetup,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -335,6 +335,13 @@ pub enum Call {
     SwitchServer {
         account: String,
         name: String,
+        on: bool,
+    },
+    /// Leaves a plugin out of the account's sessions from now on, or lets them use it again.
+    SwitchPlugin {
+        account: String,
+        /// Its id, such as `name@marketplace`.
+        plugin: String,
         on: bool,
     },
     /// Leaves a skill out of the account's sessions from now on, or lets them use it again.
@@ -685,6 +692,8 @@ pub enum Reply {
         /// Its MCP servers.
         #[serde(default)]
         servers: Vec<Server>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plugins: Vec<Plugin>,
     },
     OwnTools {
         tools: Vec<OwnTool>,
@@ -896,6 +905,7 @@ mod tests {
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
+            Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },
             Call::UseTool {
                 token: "t".into(),

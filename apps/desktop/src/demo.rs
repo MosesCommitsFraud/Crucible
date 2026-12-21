@@ -855,6 +855,8 @@ pub const SCENES: &[Scene] = &[
             active_turns: 1,
             open_requests: 0,
             terminals: 2,
+            agents_paused: false,
+            held: 0,
         };
         let tools = vec![
             Installed { id: "git".into(), version: Some("2.52.0".into()) },
@@ -879,6 +881,8 @@ pub const SCENES: &[Scene] = &[
             active_turns: 1,
             open_requests: 0,
             terminals: 2,
+            agents_paused: false,
+            held: 0,
         };
         app.hear(News::Machine(Ok((status, Vec::new()))));
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };

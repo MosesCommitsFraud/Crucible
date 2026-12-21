@@ -174,6 +174,7 @@ enum Wish {
     SwitchServer(String, String, bool),
     SwitchSkill(String, String, bool),
     SwitchPlugin(String, String, bool),
+    PauseAgents(bool),
     Listening(ThreadId),
     KnownProjects,
     EndProgram(ThreadId, u32, Time),
@@ -506,6 +507,10 @@ impl Link {
 
     pub fn switch_skill(&self, account: String, name: String, on: bool) {
         self.wish(Wish::SwitchSkill(account, name, on));
+    }
+
+    pub fn pause_agents(&self, paused: bool) {
+        self.wish(Wish::PauseAgents(paused));
     }
 
     pub fn switch_plugin(&self, account: String, id: String, on: bool) {
@@ -1548,6 +1553,14 @@ async fn serve(
                             report(News::Problem(error.into()));
                         }
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
+                Some(Wish::PauseAgents(paused)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = client.call(Call::PauseAgents { paused }).await {
+                            report(News::Problem(error.into()));
+                        }
                     });
                 }
                 Some(Wish::SwitchPlugin(account, id, on)) => {

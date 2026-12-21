@@ -199,6 +199,8 @@ mod tests {
             active_turns: 1,
             open_requests: 0,
             terminals: 0,
+            agents_paused: false,
+            held: 0,
         };
         for (minutes, text) in [(3, "for 3 min\n"), (125, "for 2 h 5 min\n"), (3000, "for 2 d 2 h\n")] {
             assert!(describe(&status, minutes * 60_000).contains(text), "{text}");

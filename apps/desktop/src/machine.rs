@@ -5,7 +5,7 @@ use crucible_proto::message::Status;
 use crucible_proto::{Failure, Installed, Time};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
-use rune_kit::{Select, SelectOption, SelectState};
+use rune_kit::{Select, SelectOption, SelectState, Switch};
 
 use crate::app::{App, Connection};
 use crate::others;
@@ -32,6 +32,19 @@ impl App {
             self.machine.asking = true;
             link.machine();
             link.programs();
+        }
+    }
+
+    /// Shown at once. The daemon says how many waited the next time it is asked.
+    pub fn pause_agents(&mut self, paused: bool) {
+        if let Some((status, _)) = &mut self.machine.known {
+            status.agents_paused = paused;
+            if !paused {
+                status.held = 0;
+            }
+        }
+        if let Some(link) = &self.link {
+            link.pause_agents(paused);
         }
     }
 
@@ -145,11 +158,34 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             (texts.terminals_open)(status.terminals as usize),
         ];
         let work = led(below(), line(look, texts.right_now, Some(&doing.join(" · ")))).key("work");
-        rows.extend([daemon, work, led(below(), shell(app, look, layer)).key("shell")]);
+        rows.extend([daemon, work, led(below(), talk(status, look)).key("talk")]);
+        rows.push(led(below(), shell(app, look, layer)).key("shell"));
     } else if let Some(failure) = &app.machine.failed {
         rows.push(line(look, &reason::said(failure, texts), None).key("failed"));
     }
     vec![group(look, "here", Some(texts.this_machine), rows), others::settings(app, look)]
+}
+
+/// The switch that holds every message between agents.
+fn talk(status: &Status, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let paused = status.agents_paused;
+    let detail = if paused { texts.agents_paused_detail } else { texts.agents_talk_detail };
+    let waiting = (status.held > 0).then(|| {
+        text((texts.messages_waiting)(status.held as usize))
+            .key("waiting")
+            .font(font::SMALL)
+            .color(theme.attention)
+    });
+    let switch = Switch::new(!paused)
+        .key("switch")
+        .label(texts.agents_talk)
+        .hide_label()
+        .on_toggle(move |app: &mut App| app.pause_agents(!paused))
+        .build(&theme.kit)
+        .min_h(crucible_theme::size::TARGET)
+        .center_y();
+    line(look, texts.agents_talk, Some(detail)).children(waiting).child(switch)
 }
 
 /// What a new terminal starts here. Only shells: an agent has a terminal of its own.

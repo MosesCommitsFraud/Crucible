@@ -243,6 +243,9 @@ texts! {
     because_no_commit: "Diesen Commit gibt es hier nicht.", "This commit does not exist here.";
     history: "Verlauf", "History";
     plugins: "Plugins", "Plugins";
+    agents_talk: "Nachrichten zwischen Agenten", "Messages between agents";
+    agents_talk_detail: "Agenten schreiben sich über Crucible und geben einander Aufgaben.", "Agents write to each other through Crucible and give each other tasks.";
+    agents_paused_detail: "Angehalten. Was sie sich schreiben, wartet, bis du sie weitermachen lässt.", "Paused. What they write waits until you let them go on.";
     plugin_use: "Plugin benutzen", "Use the plugin";
     plugins_only_claude: "Plugins zeigt und schaltet Crucible bisher nur für Claude Code.", "Crucible shows and switches plugins only for Claude Code so far.";
     skill_use: "Skill benutzen", "Use the skill";
@@ -957,6 +960,7 @@ texts! {
     threads_known: ("1 Thread", "{n} Threads"), ("1 thread", "{n} threads");
     turns_running: ("1 Agent arbeitet", "{n} Agenten arbeiten"), ("1 agent at work", "{n} agents at work");
     terminals_open: ("1 Terminal", "{n} Terminals"), ("1 terminal", "{n} terminals");
+    messages_waiting: ("1 Nachricht wartet", "{n} Nachrichten warten"), ("1 message waits", "{n} messages wait");
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");

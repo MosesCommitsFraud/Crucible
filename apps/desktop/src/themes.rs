@@ -165,6 +165,17 @@ impl App {
         self.themes.deleting = false;
     }
 
+    /// Sets one colour of the own theme in use, in its dark or light version.
+    fn set_own_color(&mut self, role: Role, dark: bool, color: Rgb) {
+        let Choice::Own(id) = self.settings.theme else { return };
+        if let Some(own) = self.themes.find(id) {
+            own.colors.of_mut(dark).set(role, color);
+        }
+        if self.themes.mixing.as_ref().is_some_and(|it| it.role == role && it.dark == dark) {
+            self.mix(role, dark);
+        }
+    }
+
     fn mix(&mut self, role: Role, dark: bool) {
         let code = self.colors(dark).get(role).to_string();
         let hsv = Hsv::from_hex(&code).unwrap_or(Hsv::new(0.0, 0.0, 0.0));
@@ -422,6 +433,7 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
     let (value, name) = (colors.get(role), role_name(role, texts));
     let mixing = app.themes.mixing.as_ref().filter(|it| it.role == role && it.dark == dark);
     let open = mixing.is_some();
+    let better = colors.legible(role);
     let weak = colors.contrast(role).filter(|it| *it < LEGIBLE).map(|it| {
         // Rounded down, so that it never says what would be enough.
         let said = format!("{:.1} : 1", (it * 10.0).floor() / 10.0).replace('.', texts.decimal_point);
@@ -438,6 +450,13 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
                     .truncate()
                     .shrink(),
             )
+    });
+    // Beside the colour, as one button cannot hold another.
+    let fix = better.map(|color| {
+        button(look, texts.make_legible, false, true, move |app: &mut App| {
+            app.set_own_color(role, dark, color)
+        })
+        .key("legible")
     });
     let trigger = row()
         .key("color")
@@ -489,7 +508,9 @@ fn color(app: &App, own: &Own, role: Role, look: &Look, layer: &mut Vec<El>) -> 
                 .build(&theme.kit),
         );
     }
-    row().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full())
+    // Under the warning, in line with the name, so that the warning keeps its room.
+    let fix = fix.map(|it| row().key("fix").w_full().pl(46.0).pb(4.0).child(it));
+    col().key(format!("{role:?}")).w_full().child(popover.build(&theme.kit, layer).w_full()).children(fix)
 }
 
 fn role_name(role: Role, texts: &Texts) -> &'static str {

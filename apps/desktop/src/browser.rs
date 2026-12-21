@@ -29,6 +29,8 @@ pub const PAGE: &str = "browser-page";
 #[derive(Default)]
 pub struct Live {
     pub page: BrowserPage,
+    /// The tabs as the browser told them last, until the window takes them.
+    pub tabs: Option<Vec<BrowserTab>>,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
 }
@@ -40,8 +42,6 @@ pub struct Browsing {
     pub tabs: Vec<BrowserTab>,
     pub shown: Option<String>,
     pub failed: Option<String>,
-    /// A new tab was asked for, and is shown once it is there.
-    opening: bool,
     /// The user controls the browser, and agents wait.
     pub controlled: bool,
     pub address: TextEdit,
@@ -67,7 +67,6 @@ impl Default for Browsing {
             tabs: Vec::new(),
             shown: None,
             failed: None,
-            opening: false,
             controlled: false,
             address: TextEdit::new(""),
             editing: false,
@@ -92,7 +91,7 @@ impl Browsing {
     ) -> Self {
         let address = TextEdit::new(page.url.clone());
         let shown = tabs.last().map(|it| it.id.clone());
-        let live = Arc::new(Mutex::new(Live { page, ended: None }));
+        let live = Arc::new(Mutex::new(Live { page, ..Live::default() }));
         Self { place: Some(place), tabs, shown, address, live, pixels, ..Self::default() }
     }
 
@@ -137,6 +136,10 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             lock(live).page = page;
             true
         }
+        Some(BrowserSeen::Tabs(tabs)) => {
+            lock(live).tabs = Some(tabs);
+            true
+        }
         None => false,
     }
 }
@@ -163,27 +166,29 @@ impl App {
     }
 
     /// The daemon of `home` told the tabs of its browser.
-    pub fn browsed(&mut self, home: Home, tabs: Result<Vec<BrowserTab>, crucible_proto::Failure>) {
+    pub fn browsed(
+        &mut self,
+        home: Home,
+        tabs: Result<(Vec<BrowserTab>, Option<String>), crucible_proto::Failure>,
+    ) {
         let browsing = &mut self.browser;
         let Some((place, _)) = &browsing.place else { return };
         if *place != home {
             return;
         }
-        let tabs = match tabs {
-            Ok(tabs) => tabs,
+        let (tabs, opened) = match tabs {
+            Ok(told) => told,
             Err(failure) => {
                 browsing.failed = Some(failure.message);
                 return;
             }
         };
         browsing.failed = None;
-        let new = tabs.iter().rev().find(|it| !browsing.tabs.iter().any(|known| known.id == it.id));
-        let wanted = match (&browsing.shown, browsing.opening) {
-            _ if browsing.opening && new.is_some() => new.map(|it| it.id.clone()),
-            (Some(shown), _) if tabs.iter().any(|it| it.id == *shown) => None,
-            _ => tabs.last().map(|it| it.id.clone()),
+        let wanted = match (opened, &browsing.shown) {
+            (Some(opened), _) => Some(opened),
+            (None, Some(shown)) if tabs.iter().any(|it| it.id == *shown) => None,
+            (None, _) => tabs.last().map(|it| it.id.clone()),
         };
-        browsing.opening = false;
         browsing.tabs = tabs;
         if let Some(tab) = wanted {
             self.show_browser_tab(tab);
@@ -217,7 +222,13 @@ impl App {
 
     /// Something new came from the tab: the address follows the page unless the user writes there.
     pub fn browser_seen(&mut self) {
-        let url = lock(&self.browser.live).page.url.clone();
+        let (url, tabs) = {
+            let mut live = lock(&self.browser.live);
+            (live.page.url.clone(), live.tabs.take())
+        };
+        if let Some(tabs) = tabs {
+            self.browser.tabs = tabs;
+        }
         if !self.browser.editing && self.browser.address.text != url {
             self.browser.address = TextEdit::new(url);
         }
@@ -234,8 +245,14 @@ impl App {
     }
 
     fn new_browser_tab(&mut self) {
-        self.browser.opening = true;
         self.act_on_browser(BrowserAct::Open { url: "about:blank".into() });
+    }
+
+    /// Opens `url` in a new tab of the open thread's browser, beside the chat. On the computer the thread works
+    /// on, so `localhost` is where its programs listen.
+    pub fn open_in_browser(&mut self, url: String, tx: &mut Tx) {
+        self.show_tab(crate::tabs::Tab::Browser, tx);
+        self.act_on_browser(BrowserAct::Open { url });
     }
 
     fn close_browser_tab(&mut self, tab: String) {

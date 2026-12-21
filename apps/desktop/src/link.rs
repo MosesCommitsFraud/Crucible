@@ -141,7 +141,8 @@ pub enum News {
     /// The screen of a virtual machine was started.
     Screening(String, crucible_client::Screening),
     /// The tabs of a browser on a computer, `None` for this one.
-    Browsed(Option<Arc<str>>, Result<Vec<crucible_proto::BrowserTab>, Failure>),
+    /// With the tab that was just opened.
+    Browsed(Option<Arc<str>>, Result<(Vec<crucible_proto::BrowserTab>, Option<String>), Failure>),
     /// A tab of a browser is shown until this is dropped.
     BrowserShown(String, crucible_client::Screening),
     /// An image for this draft was taken, or not.
@@ -1711,7 +1712,7 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let tabs = match client.call(Call::Browse { project, act }).await {
-                            Ok(Reply::Browser { tabs }) => Ok(tabs),
+                            Ok(Reply::Browser { tabs, opened }) => Ok((tabs, opened)),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };

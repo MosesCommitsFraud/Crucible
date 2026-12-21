@@ -29,6 +29,9 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`.
 - Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
 - Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
+- Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
+- Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
+- Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
 
 ## Agenten
 
@@ -49,5 +52,4 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Bildschirmfotos nach einer Weile löschen.
 - Zoom, Gerätegrößen, hell und dunkel, Konsole und Netzwerkfehler.
 - Chromium beim ersten Öffnen laden, wenn keins installiert ist.
-- Erkannte lokale Ports öffnen sich im Browser der Arbeitsfläche.
 - Den Browser nach einer Weile ohne Tab beenden.

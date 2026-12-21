@@ -3744,6 +3744,16 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
 }
 
 #[test]
+fn a_port_opens_in_the_browser_beside_the_chat() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("info"));
+    window.settle();
+    window.click("/port-5173");
+    window.settle();
+    // Not the browser of the system: there `localhost` would be this computer, not the thread's.
+    assert!(window.rt.state.reviewing && window.rt.state.tab == crate::tabs::Tab::Browser);
+}
+
+#[test]
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let open = |size| Window::sized(size, |app| *app = scene("info"));
     let mut wide = open((1440.0, 900.0));
@@ -7198,5 +7208,10 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         // As wide as its place: the window is drawn at one pixel a point.
         let (wide, _) = window.rt.state.browser.pixels.size();
         assert_eq!(wide, window.rt.state.browser.size.0);
+        // As a click on a port of a program opens it: in a new tab, shown at once.
+        let opened = "data:text/html,<title>Opened</title>".to_owned();
+        window.rt.update(move |app, tx| app.open_in_browser(opened, tx));
+        window.until(|app| title(app) == "Opened");
+        window.until(|app| app.browser.tabs.len() >= 2);
     });
 }

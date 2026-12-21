@@ -627,7 +627,9 @@ fn going_on(
             .help(look.texts.open_port)
             .focusable(true)
             .child(text(format!(":{port}")).font(font::SMALL).color(theme.text))
-            .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&format!("http://localhost:{port}"))))
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.open_in_browser(format!("http://localhost:{port}"), tx)
+            })
     });
     row()
         .key(key.to_owned())

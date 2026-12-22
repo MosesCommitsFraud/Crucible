@@ -778,8 +778,26 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.show_beside(Tab::Changes);
-        app.review.offer(&outgoing(false).commits);
         app.review.open_sources();
+    }),
+    ("changes-choice", |app| {
+        compared(app);
+        app.review.open_sources();
+    }),
+    ("changes-commit", |app| {
+        compared(app);
+        let commit = Commit {
+            id: "4be1f0c29a7d3e5586f1".into(),
+            title: "Leert den Puffer beim Beenden".into(),
+            credits_agent: false,
+        };
+        app.choose_changes(Source::Commit(commit));
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+    }),
+    ("changes-against", |app| {
+        compared(app);
+        app.compared_to.insert(app.open.expect("it is shown"), "origin/main".into());
+        app.toggle_against(&mut Tx::default());
     }),
     ("changes-shared", |app| {
         conversation(app, TurnState::Finished);
@@ -2518,6 +2536,45 @@ fn outgoing(signed: bool) -> Outgoing {
         pushed_large: Vec::new(),
         guarded: None,
         github: true,
+    }
+}
+
+/// The changes of a thread with several turns and commits, which are compared to a branch.
+fn compared(app: &mut App) {
+    filled(app, None);
+    let thread = app.open.expect("it is shown");
+    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+    app.show_beside(Tab::Changes);
+    let commit = |id: &str, title: &str, ago: Time| Logged {
+        id: id.into(),
+        title: title.into(),
+        at: NOW - ago * MINUTE,
+        author: "Ada".into(),
+        refs: Vec::new(),
+        parents: Vec::new(),
+    };
+    let turns = app.chat.ended_turns();
+    let found = Compared {
+        head: Some("fix/logger-flush".into()),
+        base: Some("main".into()),
+        commits: vec![
+            commit("4be1f0c29a7d3e5586f1", "Leert den Puffer beim Beenden", 4),
+            commit(
+                "93cc0de11b2a4f6d7780",
+                "Prüft, dass auch die letzte Zeile ankommt, wenn das Programm abbricht",
+                130,
+            ),
+            commit("0a77b21fd4938ce1b65c", "Benennt den Schreiber um", 1500),
+        ],
+        more: false,
+        turns: turns.iter().rev().take(6).map(|it| it.0).collect(),
+    };
+    app.compared_known(thread, Ok(Some(found)));
+    if let Some(Some(it)) = app.in_front().and_then(|it| app.repositories.get_mut(&it)) {
+        it.home = Some("github.com/ada/crucible".into());
+        it.branches =
+            ["main", "fix/logger-flush", "next", "origin/main", "origin/release"].map(str::to_owned).into();
+        it.servers = vec!["origin".into()];
     }
 }
 

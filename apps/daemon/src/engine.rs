@@ -713,10 +713,16 @@ impl Engine {
         self.ask(|reply| Message::Action { place, name, reply }).await
     }
 
-    pub async fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) -> Answered {
+    pub async fn changes(
+        &self,
+        thread: ThreadId,
+        span: Span,
+        ignore_space: bool,
+        against: Option<&str>,
+    ) -> Answered {
         let turn = if let Span::Turn { turn } = span { Some(turn) } else { None };
         let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
-        let found = place.changes(&span, ignore_space).await;
+        let found = place.changes(&span, ignore_space, against).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Changes {
             changes: found.map(|it| Changes { patch: it.patch, cut: it.cut, apart: Vec::new() }),
@@ -759,11 +765,12 @@ impl Engine {
         since: Option<Kept>,
         paths: &[String],
         section: Option<Section>,
+        against: Option<&str>,
     ) -> Answered {
         let (place, _held) = self.resting(thread).await?;
         let since = match since {
             Some(since) => kept(thread, since),
-            None => place.since().await.map_err(refused)?,
+            None => place.base(against).await.map_err(refused)?.commit,
         };
         let before = unused(&place.folder, thread).await.map_err(refused)?;
         let name = kept(thread, before);
@@ -4145,7 +4152,12 @@ impl Place {
         crucible_git::changes(folder, name, LONGEST_PATCH, false).await.map(Some)
     }
 
-    async fn changes(&self, span: &Span, ignore_space: bool) -> Result<Option<crucible_git::Changes>> {
+    async fn changes(
+        &self,
+        span: &Span,
+        ignore_space: bool,
+        against: Option<&str>,
+    ) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
         if !folder.exists() || crucible_git::repository(folder).await?.is_none() {
             return Ok(None);
@@ -4168,18 +4180,14 @@ impl Place {
                 Ok(None)
             };
         }
-        let since = if *span == Span::Uncommitted { "HEAD".into() } else { self.since().await? };
+        let since = if *span == Span::Uncommitted { "HEAD".into() } else { self.base(against).await?.commit };
         crucible_git::changes(folder, &since, LONGEST_PATCH, ignore_space).await.map(Some)
     }
 
-    /// The commit that the thread's changes are counted from.
-    async fn since(&self) -> Result<String> {
-        match &self.repository {
-            Some(repository) => {
-                crucible_git::fork_point(repository, &self.folder, self.base.as_deref()).await
-            }
-            None => Ok("HEAD".into()),
-        }
+    /// Where the thread's changes are counted from.
+    async fn base(&self, against: Option<&str>) -> Result<crucible_git::Base> {
+        let start = self.base.as_deref();
+        crucible_git::base(&self.folder, self.repository.as_deref(), start, against).await
     }
 }
 
@@ -4397,6 +4405,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 }
 
 mod commit;
+mod comparing;
 mod publish;
 pub use commit::Part;
 mod handover;

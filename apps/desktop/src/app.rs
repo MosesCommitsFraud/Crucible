@@ -22,6 +22,7 @@ use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
 
 use crate::actions::Editing;
+use crate::against::Against;
 use crate::agents::Agents;
 use crate::aside::Aside;
 use crate::asks::Asks;
@@ -100,6 +101,7 @@ struct Looking {
     thread: ThreadId,
     span: Span,
     ignore_space: bool,
+    against: Option<String>,
     again: bool,
 }
 
@@ -463,6 +465,9 @@ pub struct App {
     /// How often that was asked, and the newest question it answers.
     pub leaving_asked: u64,
     pub leaving_known: u64,
+    /// What the changes of threads are compared to, where the user chose that.
+    pub compared_to: HashMap<ThreadId, String>,
+    pub against: Against,
     /// When the servers of the threads were last asked what is new there.
     fetched: HashMap<ThreadId, Time>,
     /// The pull request of a thread's branch, as the forge said last.
@@ -691,6 +696,8 @@ impl App {
             leaving_asked: 0,
             leaving_known: 0,
             fetched: HashMap::new(),
+            compared_to: HashMap::new(),
+            against: Against::default(),
             pull: None,
             no_pull: None,
             storage: Storage::default(),
@@ -997,6 +1004,7 @@ impl App {
                 self.plugins.insert(of.clone(), plugins);
                 self.skills.insert(of, skills);
             }
+            News::Compared(thread, found) => self.compared_known(thread, found),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::Worth(thread, turn, changes) => self.changes_offered(thread, turn, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
@@ -1329,6 +1337,7 @@ impl App {
         Some(match self.review.source() {
             Source::Thread => Span::All,
             Source::LastTurn => Span::Turn { turn: self.state.turns.get(&thread)?.id },
+            Source::Turn { turn, .. } => Span::Turn { turn: *turn },
             Source::Uncommitted => Span::Uncommitted,
             Source::Commit(commit) => Span::Commit { id: commit.id.clone() },
         })
@@ -1341,8 +1350,16 @@ impl App {
             Some(looking) if looking.thread == thread => looking.again = true,
             _ => {
                 let ignore_space = self.review.ignores_space();
-                self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
-                link.changes(thread, span, ignore_space);
+                let against = self.compared_to.get(&thread).cloned();
+                self.looking = Some(Looking {
+                    thread,
+                    span: span.clone(),
+                    ignore_space,
+                    against: against.clone(),
+                    again: false,
+                });
+                link.changes(thread, span, ignore_space, against.clone());
+                link.compared(thread, against);
                 self.leaving_asked += 1;
                 link.outgoing(thread, self.leaving_asked, false);
                 // What the server has now may take a while, so that is a question of its own.
@@ -1361,11 +1378,18 @@ impl App {
         if self.open == Some(thread) {
             // The user may want to see something else meanwhile.
             let wanted = self.span(thread).as_ref() == Some(&looking.span)
-                && looking.ignore_space == self.review.ignores_space();
+                && looking.ignore_space == self.review.ignores_space()
+                && looking.against.as_ref() == self.compared_to.get(&thread);
             match changes {
                 Ok(_) if !wanted => {}
                 Ok(changes) => self.review.show(changes),
-                Err(problem) => self.problem = Some(problem),
+                Err(problem) => {
+                    self.problem = Some(problem);
+                    // The branch that was chosen may be gone by now.
+                    if looking.against.is_some() && self.compared_to.remove(&thread) == looking.against {
+                        return self.look_at_changes();
+                    }
+                }
             }
             if looking.again || !wanted {
                 self.look_at_changes();
@@ -2157,7 +2181,7 @@ impl App {
             }
             Some(Notice::Discarded(thread, paths, before)) => {
                 if let Some(link) = &self.link {
-                    link.discard(thread, Some(before), paths, None);
+                    link.discard(thread, Some(before), paths, None, None);
                 }
             }
             Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept | Notice::NotQueued { .. })

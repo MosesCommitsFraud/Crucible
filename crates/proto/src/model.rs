@@ -2175,6 +2175,26 @@ pub enum Span {
     },
 }
 
+/// What a thread's changes are compared to, and what of them can be looked at by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Compared {
+    /// The branch that is checked out.
+    #[serde(default)]
+    pub head: Option<String>,
+    /// The branch it is compared to. `None` if the changes are those since the last commit.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// What the first has beyond the second, the newest first.
+    #[serde(default)]
+    pub commits: Vec<Logged>,
+    /// There are older ones that are not told.
+    #[serde(default)]
+    pub more: bool,
+    /// The turns whose changes were kept, in no order.
+    #[serde(default)]
+    pub turns: Vec<TurnId>,
+}
+
 /// What has not left a folder yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {

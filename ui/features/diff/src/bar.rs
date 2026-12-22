@@ -1,16 +1,14 @@
 //! The row above the changes: which ones they are, how many lines, and how they are shown.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size, sign_toggle};
+use crucible_kit::{Button, Kind, Look, Segments, sign_toggle};
 use crucible_theme::{font, icons};
 use rune::{El, TextStyle, Tx, row, spacer, text};
-use rune_kit::{Menu, MenuItem};
 
 use crate::view::Access;
-use crate::{Review, Source, head};
+use crate::{Review, head, scope};
 
-/// Nobody looks for an old commit in a menu.
-const MOST_COMMITS: usize = 20;
-const WIDEST_MENU: f32 = 420.0;
+/// With less room than this only one of two branches is named.
+pub(crate) const ROOMY: f32 = 320.0;
 const HIGH: f32 = 28.0;
 
 pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
@@ -67,12 +65,22 @@ pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: 
             .children(some.then(|| files(review, look))),
         None => bar.pb(12.0).px(8.0),
     };
-    bar.children(access.thread.then(|| scope(review, look, access, layer)))
+    let naming = row()
+        .key("naming")
+        .min_w(0.0)
+        .grow(1.0)
+        .shrink()
+        .gap(12.0)
+        .center_y()
+        .children(access.scopes.map(|it| scope::scope(state, look, access, it, layer)))
+        .children(access.scopes.and_then(|it| (it.against)(state, look, layer)))
+        .on_layout(move |state: &mut S, [_, _, wide, _]| write(state).naming = wide);
+    bar.children(access.scopes.is_some().then_some(naming))
         .children(
             (!access.thread && some && access.start.is_none())
                 .then(|| text(seen(review, look)).key("seen").font(font::SMALL).color(look.theme.muted)),
         )
-        .child(spacer())
+        .children(access.scopes.is_none().then(spacer))
         .children(if access.start.is_none() { totals(review, look) } else { None })
         .child(
             row()
@@ -128,46 +136,4 @@ fn totals(review: &Review, look: &Look) -> Option<El> {
             .child(sum("added", format!("+{added}"), theme.added))
             .child(sum("removed", format!("-{removed}"), theme.removed)),
     )
-}
-
-/// Which changes these are, with the menu to choose others.
-fn scope<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
-    let name = |source: &Source| match source {
-        Source::Thread => texts.changes.to_owned(),
-        Source::LastTurn => texts.changes_turn.to_owned(),
-        Source::Uncommitted => texts.changes_uncommitted.to_owned(),
-        Source::Commit(commit) => commit.title.clone(),
-    };
-    let trigger = Button::new(&name(&review.source))
-        .kind(Kind::Secondary)
-        .size(Size::Xs)
-        .after(&icons::CHEVRON_DOWN)
-        .face(look)
-        .min_w(0.0)
-        .max_w(200.0);
-    let item = |source: Source, key: &str| {
-        MenuItem::new(name(&source))
-            .key(key)
-            .radio(review.source == source)
-            .on_select(move |state: &mut S| (access.choose)(state, source.clone()))
-    };
-    let menu = Menu::new("sources")
-        .label(texts.changes_source)
-        .trigger(trigger)
-        .open_state(&review.sources, move |state: &mut S| &mut (access.write)(state).sources)
-        .max_width(WIDEST_MENU)
-        .item(item(Source::Thread, "thread"))
-        .item(item(Source::Uncommitted, "uncommitted"))
-        .item(item(Source::LastTurn, "turn"));
-    let menu = match review.commits.as_slice() {
-        [] => menu,
-        commits => {
-            commits.iter().take(MOST_COMMITS).fold(menu.separator().group_label(texts.commits), |menu, it| {
-                menu.item(item(Source::Commit(it.clone()), &it.id))
-            })
-        }
-    };
-    // Without room for all of it, its name is cut rather than what stands after it.
-    row().key("scope").min_w(0.0).shrink().child(menu.build(&look.theme.kit, layer).min_w(0.0).shrink())
 }

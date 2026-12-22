@@ -135,7 +135,7 @@ pub async fn forward(folder: &Path) -> Result<bool> {
 }
 
 /// The branch the server calls its usual one, as far as it is known here, or else the one that is most often.
-async fn usual(folder: &Path, remote: &str) -> Result<Option<String>> {
+pub(crate) async fn usual(folder: &Path, remote: &str) -> Result<Option<String>> {
     let there = format!("refs/remotes/{remote}/");
     let head = run(folder, ["symbolic-ref", "--quiet", &format!("{there}HEAD")]).await?;
     if head.status.success() {

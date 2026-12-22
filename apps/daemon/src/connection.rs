@@ -347,9 +347,16 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, switch));
                 continue;
             }
-            Call::Changes { thread, span, ignore_space } => {
+            Call::Changes { thread, span, ignore_space, against } => {
                 let engine = engine.clone();
-                let look = async move { engine.changes(thread, span, ignore_space).await };
+                let look =
+                    async move { engine.changes(thread, span, ignore_space, against.as_deref()).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::Compared { thread, against } => {
+                let engine = engine.clone();
+                let look = async move { engine.compared(thread, against.as_deref()).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
@@ -360,8 +367,8 @@ async fn read(
                 continue;
             }
             Call::Restore { thread, to } => engine.restore(thread, to).await,
-            Call::Discard { thread, since, paths, section } => {
-                engine.discard(thread, since, &paths, section).await
+            Call::Discard { thread, since, paths, section, against } => {
+                engine.discard(thread, since, &paths, section, against.as_deref()).await
             }
             Call::Outgoing { thread, fetch } => {
                 let engine = engine.clone();

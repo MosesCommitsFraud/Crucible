@@ -179,7 +179,6 @@ impl App {
     }
 
     fn show_outgoing(&mut self, found: Option<Outgoing>) {
-        self.review.offer(found.as_ref().map_or(&[], |it| &it.commits));
         match found {
             Some(found) => {
                 let leaving = self.leaving.get_or_insert_default();

@@ -163,8 +163,7 @@ impl App {
             }
             return;
         }
-        let newest = self.chat.last_turn().is_some_and(|it| it.id == turn);
-        let source = if newest { Source::LastTurn } else { Source::Thread };
+        let source = self.source_of(turn).unwrap_or(Source::Thread);
         if self.review.source() != &source {
             self.choose_changes(source);
         }

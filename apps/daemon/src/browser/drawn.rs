@@ -7,7 +7,7 @@ use crucible_browser::{Browser, Event};
 use crucible_proto::{Failure, FailureKind};
 use serde_json::{Value, json};
 
-use super::{Browsers, DRAWN, Place, failed};
+use super::{Browsers, DRAWN, Place, address, failed};
 
 /// A page is at least and at most so many points high.
 const HEIGHTS: (u32, u32) = (80, 20_000);
@@ -38,6 +38,26 @@ const HEIGHT: &str = "(async () => {
     return height();
 })()";
 
+/// How high the window seems to be to a file of the user.
+const WINDOW: u32 = 800;
+
+/// Where a page comes from.
+#[derive(Clone, Copy)]
+pub enum Source<'a> {
+    Text(&'a str),
+    /// The full path of a file.
+    File(&'a str),
+}
+
+impl Source<'_> {
+    fn height(self) -> u32 {
+        match self {
+            Self::Text(_) => HEIGHTS.0,
+            Self::File(_) => WINDOW,
+        }
+    }
+}
+
 pub struct Drawn {
     /// PNGs from the top down, with nothing where the page has no ground.
     pub parts: Vec<Vec<u8>>,
@@ -48,12 +68,12 @@ pub struct Drawn {
 
 impl Browsers {
     /// Draws a page as wide as `width`, whole.
-    pub async fn draw(&self, html: &str, width: u32) -> Result<Drawn, Failure> {
+    pub async fn draw(&self, source: Source<'_>, width: u32) -> Result<Drawn, Failure> {
         let _turn = self.drawing.acquire().await.map_err(failed)?;
         let browser = self.of(Place::Pages).await?;
-        let session = browser.page(width, HEIGHTS.0, DRAWN).await.map_err(failed)?;
+        let session = browser.page(width, source.height(), DRAWN).await.map_err(failed)?;
         let heard = browser.listen(&session);
-        let drawn = tokio::time::timeout(LONGEST, take(&browser, &session, html, width, heard)).await;
+        let drawn = tokio::time::timeout(LONGEST, take(&browser, &session, source, width, heard)).await;
         browser.forget(&session);
         if let Ok(drawn) = drawn {
             let _ = browser.call(Some(&session), "Page.close", json!({})).await;
@@ -69,27 +89,38 @@ impl Browsers {
 async fn take(
     browser: &Browser,
     session: &str,
-    html: &str,
+    source: Source<'_>,
     width: u32,
     mut heard: tokio::sync::mpsc::UnboundedReceiver<Event>,
 ) -> anyhow::Result<Drawn> {
     let ask = |method: &'static str, params: Value| browser.call(Some(session), method, params);
     ask("Runtime.enable", json!({})).await?;
     ask("Log.enable", json!({})).await?;
-    let nothing = json!({ "color": { "r": 0, "g": 0, "b": 0, "a": 0 } });
-    ask("Emulation.setDefaultBackgroundColorOverride", nothing).await?;
-    ask("Runtime.evaluate", json!({ "expression": NOBODY })).await?;
-    let tree = ask("Page.getFrameTree", json!({})).await?;
-    let frame = &tree["frameTree"]["frame"]["id"];
-    ask("Page.setDocumentContent", json!({ "frameId": frame, "html": html })).await?;
+    match source {
+        Source::Text(html) => {
+            let nothing = json!({ "color": { "r": 0, "g": 0, "b": 0, "a": 0 } });
+            ask("Emulation.setDefaultBackgroundColorOverride", nothing).await?;
+            ask("Runtime.evaluate", json!({ "expression": NOBODY })).await?;
+            let tree = ask("Page.getFrameTree", json!({})).await?;
+            let frame = &tree["frameTree"]["frame"]["id"];
+            ask("Page.setDocumentContent", json!({ "frameId": frame, "html": html })).await?;
+        }
+        Source::File(path) => {
+            ask("Page.addScriptToEvaluateOnNewDocument", json!({ "source": NOBODY })).await?;
+            ask("Page.navigate", json!({ "url": address(path) })).await?;
+        }
+    }
     let found = json!({ "expression": HEIGHT, "awaitPromise": true, "returnByValue": true });
     let found = ask("Runtime.evaluate", found).await?;
     let height = found["result"]["value"].as_f64().unwrap_or_default() as u32;
     let height = height.clamp(HEIGHTS.0, HEIGHTS.1);
-    let size = json!({
-        "width": width, "height": height.min(PART), "deviceScaleFactor": DRAWN, "mobile": false,
-    });
-    ask("Emulation.setDeviceMetricsOverride", size).await?;
+    // One that goes by the height of the window would become another with another height.
+    if matches!(source, Source::Text(_)) {
+        let size = json!({
+            "width": width, "height": height.min(PART), "deviceScaleFactor": DRAWN, "mobile": false,
+        });
+        ask("Emulation.setDeviceMetricsOverride", size).await?;
+    }
     let mut parts = Vec::new();
     for top in (0..height).step_by(PART as usize) {
         let clip = json!({ "x": 0, "y": top, "width": width, "height": PART.min(height - top), "scale": 1 });

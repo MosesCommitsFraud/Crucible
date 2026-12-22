@@ -3,8 +3,11 @@
 use crucible_kit::{KeepsFocus, Look, Texts};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, language_icon, size};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{ControlSize, Placement, Popover, Switch, TextInput};
+use rune::{
+    Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer,
+    text,
+};
+use rune_kit::{ControlSize, MenuItem, Placement, Popover, Switch, TextInput, context_menu};
 
 use crate::app::App;
 use crate::emblem::emblem;
@@ -176,6 +179,28 @@ fn line_key(line: usize) -> String {
     format!("choice-{line}")
 }
 
+/// What can be done with the name of a branch: a press of the other button on one opens it.
+pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let Some((branch, at)) = &app.offered_branch else { return };
+    let (texts, branch) = (look.texts, branch.clone());
+    let copy = MenuItem::new(texts.copy_branch_name).key("copy-branch").icon(&icons::COPY);
+    context_menu("branch-menu", el(), Some(*at))
+        .label(texts.more)
+        .on_close(|app: &mut App| app.offered_branch = None)
+        .item(copy.on_select_tx(move |app: &mut App, tx: &mut Tx| {
+            app.offered_branch = None;
+            tx.copy(branch.clone());
+        }))
+        .build_overlay(&look.theme.kit, layer);
+}
+
+/// Offers what can be done with this branch.
+fn offers(branch: String) -> impl Fn(&mut App, PointerPress, &mut Tx) {
+    move |app: &mut App, press: PointerPress, _: &mut Tx| {
+        app.offered_branch = Some((branch.clone(), press));
+    }
+}
+
 /// `trigger` with the list it opens.
 pub fn choice(app: &App, of: Of, trigger: El, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
@@ -190,6 +215,15 @@ pub fn choice(app: &App, of: Of, trigger: El, look: &Look, layer: &mut Vec<El>) 
     let trigger = trigger
         .expanded(shown.is_some())
         .on_press(move |app: &mut App, tx: &mut Tx| app.toggle_choice(of, tx));
+    let shown_branch = match of {
+        Of::Branches | Of::Beside if app.starts_apart() => app.base.clone(),
+        Of::Branches | Of::Beside => app.repository_in_front().and_then(|it| it.branch.clone()),
+        Of::Projects | Of::Language(_) => None,
+    };
+    let trigger = match shown_branch {
+        Some(branch) => trigger.on_secondary_press(offers(branch)),
+        None => trigger,
+    };
     let mut popover = Popover::new(key)
         .trigger(trigger)
         .label(label)
@@ -364,6 +398,10 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
             text(it).key("note").font(small).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.45))
         }))
         .on_press(move |app: &mut App, tx: &mut Tx| app.take_choice(at, tx));
+    let line = match choice {
+        Choice::Branch(name) => line.on_secondary_press(offers(name.clone())),
+        _ => line,
+    };
     let tick = chosen && matches!(choice, Choice::Language(_));
     let line = line.children(
         tick.then(|| icon(&icons::CHECK, 16.0).key("tick").color(t.muted_foreground).a11y_hidden()),

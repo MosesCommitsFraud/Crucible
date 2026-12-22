@@ -3,10 +3,10 @@
 mod drawer;
 mod groups;
 
-use crucible_kit::Texts;
+use crucible_kit::{Look, Texts};
 use crucible_proto::{Terminal, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
-use rune::{Ime, Tx};
+use rune::{El, Ime, Tx};
 
 use crate::app::App;
 use crate::link::News;
@@ -65,6 +65,11 @@ const PLACES: [Access<App>; 2 * MOST] = [
     place::<7>("terminal-8"),
 ];
 pub const TERMINAL: Access<App> = PLACES[0];
+
+/// The menu of the terminal it is open for.
+pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
+    PLACES.iter().for_each(|it| crucible_terminal::menu(app, look, *it, layer));
+}
 
 impl App {
     /// Where a terminal for all threads of the project at hand is.

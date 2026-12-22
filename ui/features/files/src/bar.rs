@@ -54,6 +54,8 @@ pub(crate) fn bar<S: 'static>(
         let (source, reads) = match it {
             Reads::Markdown => (texts.show_markdown_source, texts.show_markdown),
             Reads::Diagram => (texts.show_diagram_source, texts.show_rendered_diagram),
+            Reads::Page => (texts.show_html_source, texts.show_page),
+            Reads::Notebook => (texts.show_source, texts.show_notebook),
             Reads::Table(_) => (texts.show_source, texts.show_table),
         };
         let (glyph, said) = if rendered { (&icons::CODE_XML, source) } else { (&icons::EYE, reads) };
@@ -74,6 +76,16 @@ pub(crate) fn bar<S: 'static>(
             None => (&icons::COPY, texts.copy_contents),
         };
         sign(glyph, said).key("copy").on_press(move |state: &mut S, tx: &mut Tx| write(state).copy(tx))
+    });
+    let browsed = |it: &&str| {
+        let name = it.to_ascii_lowercase();
+        [".html", ".htm", ".pdf"].iter().any(|end| name.ends_with(end))
+    };
+    let browse = open.filter(browsed).zip(access.browse).map(|(path, browse)| {
+        let path = path.to_owned();
+        sign(&icons::EARTH, texts.open_in_preview)
+            .key("browse")
+            .on_press(move |state: &mut S, tx: &mut Tx| browse(state, &path, tx))
     });
     let keep = open.and(access.keep_copy).map(|keep| {
         sign(&icons::DOWNLOAD, texts.save_file)
@@ -112,6 +124,7 @@ pub(crate) fn bar<S: 'static>(
         .children(turn)
         .children(wrap)
         .children(copy)
+        .children(browse)
         .children(keep)
         .children(tree)
 }

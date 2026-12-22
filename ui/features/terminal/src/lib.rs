@@ -4,6 +4,7 @@ mod draw;
 mod find;
 mod keys;
 mod lines;
+mod menu;
 mod view;
 
 use std::cell::RefCell;
@@ -14,7 +15,9 @@ use crucible_kit::{Link, link_at};
 use crucible_proto::TerminalData;
 use crucible_term::{Held, Key, Part, Row, Screen};
 
-use rune::TextEdit;
+use rune::{PointerPress, TextEdit};
+
+pub use menu::menu;
 pub use view::{Access, SCREEN, still, terminal};
 
 type Send = Box<dyn Fn(TerminalData)>;
@@ -48,6 +51,8 @@ pub struct Pane {
     pressing: Option<((u16, u16), Link)>,
     /// What the user looks for.
     finding: Option<TextEdit>,
+    /// Where the menu is open.
+    menu: Option<PointerPress>,
     drawn: RefCell<draw::Drawn>,
 }
 

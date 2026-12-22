@@ -224,8 +224,10 @@ pub const SCENES: &[Scene] = &[
         app.review.set_aside(crucible_diff::Aside { tree: true, ..Default::default() });
     }),
     ("harbor-diff-split", |app| {
-        diff(app, true);
+        diff(app, false);
+        app.panel.maximized = true;
         app.review.set_split(true);
+        app.review.go_to(1, &mut Tx::default());
     }),
     ("harbor-files-tab", |app| files(app, None)),
     ("harbor-file", |app| files(app, Some("src/queue.ts"))),
@@ -1116,21 +1118,29 @@ fn one_terminal(app: &mut App) -> TerminalId {
 
 /// The changes beside the thread that made them.
 fn diff(app: &mut App, open: bool) {
+    app.review.fold_new(!open);
     show(app, "Sync offline edits on reconnect");
     app.show_beside(Tab::Changes);
-    app.review.fold_new(!open);
-    app.panel.wide = open.then_some(1024.0);
+    app.panel.maximized = open;
+    let compared = Compared {
+        head: Some("feat/offline-sync".into()),
+        base: Some("origin/main".into()),
+        ..Compared::default()
+    };
+    app.compared_known(app.open.expect("just shown"), Ok(Some(compared)));
 }
 
 /// The files of the project, and one of them open as the changes made it.
-const PATHS: [&str; 12] = [
+const PATHS: [&str; 14] = [
+    "docs/architecture.md",
     "docs/sync.md",
-    "src/checkout/form.ts",
+    "src/checkout/checkout.ts",
     "src/editor.ts",
     "src/main.ts",
     "src/queue.ts",
     "src/sync.ts",
     "src/theme.css",
+    "tests/checkout.test.ts",
     "tests/queue.test.ts",
     ".gitignore",
     "index.html",
@@ -1310,6 +1320,7 @@ fn page(app: &mut App) -> HtmlPage {
         width: 728,
         colors: Default::default(),
         dark: true,
+        file: false,
         mark: 1,
     };
     let bytes = image.png().to_vec();

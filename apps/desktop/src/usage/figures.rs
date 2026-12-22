@@ -15,15 +15,7 @@ pub fn money(value: f64, texts: &Texts) -> String {
 
 /// With a sign between the thousands.
 pub fn grouped(number: u64, texts: &Texts) -> String {
-    let digits = number.to_string();
-    let mut said = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            said.push_str(texts.thousands_sign);
-        }
-        said.push(digit);
-    }
-    said
+    texts.grouped(number)
 }
 
 /// A number of tokens in its largest unit, with three digits at most: 1.25M, 13.3M, 640K.

@@ -49,6 +49,7 @@ mod harbor;
 mod hosts;
 mod issues;
 pub mod joined;
+pub mod previews;
 mod providers;
 mod pull;
 mod pulls;
@@ -905,6 +906,13 @@ const OWN: &[Scene] = &[
         let content = Content::Binary { bytes: 1, version: "1".into() };
         app.hear(News::File(app.open.expect("just opened"), image, 0, Ok(content)));
     }),
+    ("file-sound", |app| previews::open(app, "interview.wav", &previews::silence(83))),
+    ("file-pdf", |app| previews::open(app, "report.pdf", &previews::document(3))),
+    ("file-font", |app| previews::open(app, "display.ttf", crucible_theme::fonts::FILES[0])),
+    ("file-notebook", |app| previews::write(app, "analysis.ipynb", &previews::notebook())),
+    ("file-html", |app| previews::write(app, "index.html", "<h1>Hello</h1>")),
+    ("file-unknown", |app| previews::open(app, "backup.sqlite", b"SQLite format 3")),
+    ("file-film", |app| previews::open(app, "walkthrough.mp4", b"no film")),
     ("file-quote", |app| {
         files(app, Some("src/log/writer.rs"));
         app.files.mark(21..=25);

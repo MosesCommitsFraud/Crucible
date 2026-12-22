@@ -84,6 +84,7 @@ mod picture_menu;
 mod placing;
 mod plan;
 mod preparing;
+mod previews;
 mod project;
 mod publish;
 mod pull;
@@ -182,6 +183,7 @@ fn window() -> Window<App> {
             app.browser.start(waker.clone());
             app.emblems.start(waker.clone());
             app.math.set_waker(waker.clone());
+            app.previews.start(waker.clone());
             app.theme_port.start(waker);
             app.language = rune::system_languages().into_iter().next();
             #[cfg(debug_assertions)]

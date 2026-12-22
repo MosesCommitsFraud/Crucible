@@ -36,6 +36,7 @@ rune-update = { workspace = true, features = ["manifest-sign"] }
 
 [target.'cfg(windows)'.dependencies]
 rune-update = { workspace = true, features = ["win-install"] }
+windows.workspace = true
 
 [build-dependencies]
 rune-update = { workspace = true, features = ["win-resources"] }

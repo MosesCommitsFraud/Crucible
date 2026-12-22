@@ -1,18 +1,15 @@
 //! What is in the open file.
 
-use crucible_kit::{Look, button, diagram, placeholder, split_path};
+use crucible_kit::{Look, button, diagram, no_preview, placeholder, split_path};
 use crucible_theme::{Theme, font, icons, size};
-use rune::{
-    Align, Color, Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, SurfaceFit, TextHighlight, Tx, col,
-    el, icon, row, text,
-};
+use rune::{Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextHighlight, Tx, col, icon, row, text};
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{GutterLineFill, Kit};
 
 use crate::habits::Reads;
 use crate::view::Access;
-use crate::{Browser, CODE, Other, Text, find, table};
+use crate::{Browser, CODE, Other, Text, find, image, notebook, table};
 
 /// `room` is how wide it is.
 pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
@@ -24,16 +21,29 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
             Some(Reads::Table(between)) => {
                 let written = &page.edit.text;
                 let table = browser.table.of(path, page.edit.content_revision(), written, between);
-                table::table::<S>(path, split_path(path).1, table, look)
+                let sight = (browser.table.sight, room);
+                table::table(path, split_path(path).1, table, sight, look, access.write)
             }
             Some(Reads::Diagram) => drawn(path, page, room, look, access),
+            Some(Reads::Notebook) => {
+                let written = (page.edit.content_revision(), page.edit.text.as_str());
+                notebook::view(state, look, access, path, written)
+            }
+            Some(Reads::Page) => (access.preview)(state, look, path, &page.version, room)
+                .unwrap_or_else(|| code(path, page, browser, look, access)),
             _ => rendered(path, page, look),
         },
         (Some(page), _) => code(path, page, browser, look, access),
-        (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
-            .unwrap_or_else(|| placeholder(look, texts.file_binary)),
-        (None, Some(Other::Large(version))) => {
-            picture(state, look, access, path, version).unwrap_or_else(|| placeholder(look, texts.file_large))
+        (None, Some(other @ (Other::Binary(version) | Other::Large(version)))) => {
+            (access.preview)(state, look, path, version, room)
+                .or_else(|| image::picture(state, look, access, path, version))
+                .unwrap_or_else(|| {
+                    if matches!(other, Other::Large(_)) {
+                        placeholder(look, texts.file_large)
+                    } else {
+                        unseen(look, path)
+                    }
+                })
         }
         (None, Some(Other::Failed(failure))) => placeholder(look, &(access.said)(failure, texts)),
         (None, None) => placeholder(look, texts.file_loading),
@@ -49,11 +59,25 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
         .child(shown)
 }
 
+/// Says of a file that is no text which programs could show it.
+fn unseen(look: &Look, path: &str) -> El {
+    let name = split_path(path).1;
+    let texts = look.texts;
+    let end = name.rsplit_once('.').map(|it| it.1).filter(|it| !it.is_empty());
+    no_preview(
+        look,
+        &end.map_or_else(
+            || texts.save_for_kind.to_owned(),
+            |it| texts.save_for_ending.replacen("{}", &format!(".{}", it.to_lowercase()), 1),
+        ),
+    )
+}
+
 /// How wide a digit of the font for code is, as a share of its size.
 const DIGIT: f32 = 0.6;
 
 /// The kit with the colour that lines are numbered in.
-fn numbered(theme: &Theme) -> Kit {
+pub(crate) fn numbered(theme: &Theme) -> Kit {
     let mut kit = theme.kit.clone();
     kit.c.text_faint = theme.page.number;
     (kit.c.layer_01, kit.c.border_muted) = (Color::TRANSPARENT, theme.code);
@@ -187,39 +211,4 @@ fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
         .child(text(texts.because_moved).font(font::UI).color(theme.text).wrap().grow(1.0).shrink())
         .child(button(look, texts.take_theirs, false, true, choose(false)).key("theirs"))
         .child(button(look, texts.keep_mine, false, true, choose(true)).key("mine"))
-}
-
-/// An image as large as it is, or as there is room for it.
-fn picture<S: 'static>(state: &S, look: &Look, access: Access<S>, path: &str, version: &str) -> Option<El> {
-    let image = (access.picture)(state, path, version).filter(|it| it.error().is_none())?;
-    let [width, height] = image.intrinsic_size().unwrap_or_default();
-    let shown = el()
-        .key("picture")
-        .w_full()
-        .h_full()
-        .max_w(width)
-        .max_h(height)
-        .role("img")
-        .label(split_path(path).1)
-        .pixels_fit(image.pixels(), SurfaceFit::Fit);
-    let shown = match access.offer_picture {
-        Some(offer) => {
-            let path = path.to_owned();
-            shown.on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| {
-                offer(state, &path, at)
-            })
-        }
-        None => shown,
-    };
-    Some(
-        col()
-            .key("image")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(24.0)
-            .center()
-            .fill(look.theme.code)
-            .child(shown),
-    )
 }

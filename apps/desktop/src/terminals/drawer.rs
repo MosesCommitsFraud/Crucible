@@ -53,7 +53,7 @@ pub fn drawer(app: &App, look: &Look, high: f32) -> Option<El> {
         .role("separator")
         .label(look.texts.resize)
         .on_drag(drag);
-    let line = el().key("line").w_full().h(1.0).fill(faint(look, 0.8));
+    let line = el().key("line").w_full().h(1.0).fill(look.theme.t.foreground.alpha(0.17));
     let drawer = col().key("drawer").w_full().h(high).role("region").label(look.texts.terminal);
     Some(drawer.child(line).child(panes(app, look, Spot::Below)).child(edge))
 }
@@ -104,7 +104,8 @@ fn view(app: &App, look: &Look, id: TerminalId) -> El {
     .child(crucible_terminal::terminal(app, look, PLACES[at], ended))
 }
 
-/// Splitting, a new one and closing. `part` is how strong the lines between them are.
+/// Splitting, a new one, closing, and putting those below the chat away. `part` is how strong the lines between
+/// them are.
 fn tools(app: &App, look: &Look, spot: Spot, group: &Group, part: f32) -> El {
     let (texts, active) = (look.texts, group.active);
     let split = |key, glyph, said: &str, full: &str, shortcut, stacked| {
@@ -117,6 +118,10 @@ fn tools(app: &App, look: &Look, spot: Spot, group: &Group, part: f32) -> El {
     };
     let new = named(app, look, texts.new_terminal, Shortcut::NewTerminal);
     let close = named(app, look, texts.close_terminal, Shortcut::CloseTerminal);
+    let hide = (spot == Spot::Below).then(|| {
+        let said = named(app, look, texts.hide_terminal, Shortcut::Terminal);
+        tool(look, "hide", &icons::X, &said, true, |app: &mut App, tx: &mut Tx| app.toggle_terminal(tx))
+    });
     let line = |at: usize| el().key(format!("line-{at}")).w(1.0).h(16.0).fill(faint(look, part));
     row()
         .key("tools")
@@ -146,6 +151,7 @@ fn tools(app: &App, look: &Look, spot: Spot, group: &Group, part: f32) -> El {
         .child(tool(look, "close", &icons::TRASH, &close, true, move |app: &mut App| {
             app.close_terminal(active);
         }))
+        .children(hide.map(|it| [line(3), it]).into_iter().flatten())
 }
 
 /// What something does, with its keys.

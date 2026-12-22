@@ -6,7 +6,9 @@ mod contents;
 mod crumbs;
 mod find;
 mod habits;
+mod image;
 mod manage;
+mod notebook;
 mod page;
 mod saving;
 mod table;
@@ -71,8 +73,12 @@ pub struct Browser {
     other: Option<Other>,
     /// The file was opened at one of its lines.
     at_line: bool,
+    /// How the open one is looked at, if it is an image.
+    sight: image::Sight,
     /// The open one as a table.
     table: table::Kept,
+    /// The open one as a notebook.
+    notebook: notebook::Kept,
     /// The line to go to as soon as the file is there.
     line: Option<usize>,
     menu: MenuState,
@@ -225,6 +231,8 @@ impl Browser {
         (self.open, self.other, self.line) = (None, None, None);
         (self.folder, self.copied) = (None, None);
         self.finding = None;
+        self.sight.forget();
+        self.notebook.forget();
         self.texts.retain(|_, it| it.changed() || it.saving.is_some());
         self.tree.clear_selection();
     }

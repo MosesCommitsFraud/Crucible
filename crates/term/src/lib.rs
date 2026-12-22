@@ -251,6 +251,16 @@ impl Screen {
         }
     }
 
+    /// With what is above the screen.
+    pub fn select_all(&mut self) {
+        let grid = self.grid();
+        let first = Point::new(grid.topmost_line(), Column(0));
+        let last = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut selection = Selection::new(SelectionType::Simple, first, Side::Left);
+        selection.update(last, Side::Right);
+        self.term.selection = Some(selection);
+    }
+
     pub fn select_nothing(&mut self) {
         self.term.selection = None;
     }

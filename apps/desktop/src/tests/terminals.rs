@@ -73,7 +73,7 @@ fn a_terminal_runs_below_the_chat() {
         window.until(|app| on_screen(app, "\ntwo\n"));
 
         // It goes on while it is hidden, and the message has the keyboard again.
-        window.command('j');
+        window.click("/panes/tools/hide");
         window.settle();
         assert!(!has(window, "/drawer") && window.rt.state.seen.pane(first).is_none());
         window.press(Key::Text("more".into()));
@@ -341,6 +341,39 @@ fn files_and_addresses_in_a_terminal_open_with_a_click() {
     window.press_at(x + 70.0, y + 25.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
     assert!(window.rt.state.panel.shown.is_files());
+}
+
+#[test]
+fn the_menu_of_a_terminal_selects_and_goes_to_the_end() {
+    let mut window = Window::new(|app| {
+        *app = scene("terminal");
+        let output: String = (1..=80).map(|it| format!("line {it}\r\n")).collect();
+        let shown = app.terminals[0].id;
+        *app.seen.pane_mut(shown).unwrap() = Pane::shown(64, 20, &output);
+    });
+    window.settle();
+    let choose = |window: &mut Window, item: &str| {
+        let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
+        window.rt.secondary_down(x + 60.0, y + 30.0);
+        window.rt.secondary_up(x + 60.0, y + 30.0);
+        window.settle();
+        window.click(item);
+        window.settle();
+    };
+    choose(&mut window, "/select-all");
+    let selected = pane(&window.rt.state).unwrap().selected().unwrap();
+    assert!(selected.starts_with("line 1\nline 2\n") && selected.contains("line 80"));
+
+    // It goes into the message, and that has the keyboard then.
+    choose(&mut window, "/add-to-chat");
+    assert!(window.rt.state.draft().text.contains("line 80"));
+    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
+    window.rt.wheel_xy(x + 60.0, y + 30.0, 0.0, 400.0);
+    window.settle();
+    assert!(!on_screen(&window.rt.state, "line 80"));
+    choose(&mut window, "/to-latest");
+    assert!(on_screen(&window.rt.state, "line 80"));
+    assert!(!has(&window, "/to-latest"));
 }
 
 #[test]

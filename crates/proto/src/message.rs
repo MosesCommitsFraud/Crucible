@@ -539,6 +539,9 @@ pub enum Call {
         colors: std::collections::BTreeMap<String, String>,
         #[serde(default)]
         dark: bool,
+        /// It is a file of the user, with its full path, and drawn like any browser shows it.
+        #[serde(default)]
+        file: bool,
     },
     /// How the project's file says that new worktrees are made ready.
     WorktreeSetup {

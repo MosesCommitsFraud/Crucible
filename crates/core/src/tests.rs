@@ -736,6 +736,51 @@ fn summing_up_the_conversation_tells_the_agent_nothing_else() {
 }
 
 #[test]
+fn the_conversation_is_summed_up_without_a_message() {
+    let mut world = World::new();
+    world.send("one");
+    let compact = |idle| Command::Compact { thread: world.thread, idle };
+    let (first, idle) = (compact(false), compact(true));
+    assert_eq!(world.refused(first.clone()), FailureKind::Conflict);
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    let before = world.record().clone();
+    let decision = world.run(first);
+    assert!(matches!(&decision.effects[..], [Effect::Deliver { text, .. }] if text == COMPACT));
+    assert!(
+        decision.events.iter().all(|it| !matches!(it, Event::Item(Item { kind: ItemKind::User { .. }, .. })))
+    );
+    assert_eq!(*world.record(), before, "nothing of it is news");
+    // What is sent meanwhile waits, also where it could go into a turn.
+    world.steer = true;
+    world.report(ProviderEvent::Working);
+    world.run(Command::Send {
+        thread: world.thread,
+        text: "two".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Steer,
+    });
+    assert_eq!(world.record().queue.len(), 1);
+    let full = |kept| {
+        let context = Some(crucible_proto::Context { used: Idle::LEAST, size: None });
+        Some(Usage { context, kept: Some(kept), ..Usage::default() })
+    };
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });
+    assert!(world.record().queue.is_empty());
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });
+
+    // Shortly before it is forgotten, if the user wants that, and once.
+    assert_eq!(world.state.to_compact(990_000), []);
+    world.state.terms.idle = Idle::Expiring;
+    assert_eq!(world.state.to_compact(500_000), []);
+    assert_eq!(world.state.to_compact(1_000_000), [], "it is too late");
+    assert_eq!(world.state.to_compact(990_000), std::slice::from_ref(&idle));
+    world.run(idle);
+    assert_eq!(world.state.to_compact(990_000), []);
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });
+    assert_eq!(world.state.to_compact(990_000), []);
+}
+
+#[test]
 fn attachments_stay_with_their_message() {
     let mut world = World::new();
     let image = |name: &str| Attachment { name: name.into(), path: format!("/{name}"), image: true };

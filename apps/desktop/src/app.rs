@@ -348,6 +348,8 @@ pub struct App {
     pub coming: Option<Coming>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
     pub also: Vec<(String, String)>,
+    /// The thread whose conversation is not to be summed up before the next message, see [`crate::compact`].
+    pub keeps_all: Option<ThreadId>,
     /// The branch that one starts at, if not at what the project is on.
     pub base: Option<String>,
     /// The menu that says where it works.
@@ -646,6 +648,7 @@ impl App {
             account: None,
             apart: false,
             also: Vec::new(),
+            keeps_all: None,
             base: None,
             origin: None,
             on_branch: None,
@@ -2013,6 +2016,7 @@ impl App {
             let (text, attachments) = (text.clone(), attachments.clone());
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
+        let delivery = if self.compact_first(thread) { Delivery::Queue } else { delivery };
         self.run(Command::Send { thread, text, attachments, delivery });
         self.take_draft(Some(thread));
         self.save();

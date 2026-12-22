@@ -1,7 +1,7 @@
 //! The conversation as a column of rows that follows its end.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Item, ItemId, ItemKind, Time};
+use crucible_proto::{COMPACTED, Item, ItemId, ItemKind, Time};
 use crucible_theme::{icons, size};
 use rune::{El, GrowthSpec, ScrollSpec, Tx, col, row};
 
@@ -154,6 +154,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Task(id, children) => self.task(*id, children),
             Row::Notice(id) => self.notice(*id),
             Row::Page(id) => self.page(state, *id, self.wide),
+            Row::Compacts(turn) => self.compacts(*turn),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own),
             Row::Worked(turn, after) => self.worked(shown.key(), *turn, *after),
             Row::Since(turn) => self.since(*turn),
@@ -164,6 +165,9 @@ impl<S: 'static> Rows<'_, S> {
 
     fn notice(&self, id: ItemId) -> El {
         let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
+        if text == COMPACTED {
+            return self.compacted(self.look.texts.compacted, None);
+        }
         let omitted = crucible_proto::omitted_in(text).map(self.look.texts.messages_omitted);
         self.line(Some(&icons::INFO), omitted.as_deref().unwrap_or(text))
     }

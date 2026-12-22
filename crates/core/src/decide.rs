@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use crucible_proto::{
-    Answer, Attachment, COMPACT, Came, Command, Conversation, Delivery, Event, Failure, FailureKind, Gone,
-    HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason,
-    Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Trees, Turn, TurnId, TurnState,
-    Usage, Using, Watching,
+    Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
+    Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction,
+    ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Trees,
+    Turn, TurnId, TurnState, Usage, Using, Watching,
 };
 
 use serde::{Deserialize, Serialize};
@@ -535,6 +535,7 @@ impl State {
             Command::Send { thread, text, attachments, delivery } => {
                 self.send(context, thread, (text, attachments), delivery)
             }
+            Command::Compact { thread, idle } => self.compact(context, thread, idle),
             Command::GoBack { thread, turn: None } => {
                 free(self.thread(thread)?)?;
                 self.change(thread, |it| it.rewound = None)
@@ -714,7 +715,7 @@ impl State {
         };
         // A turn that starts has no agent yet who could be told something.
         let listens = matches!(turn.state, TurnState::Running | TurnState::Waiting);
-        if delivery == Delivery::Steer && context.steer && listens {
+        if delivery == Delivery::Steer && context.steer && listens && !turn.compacts {
             let item = said(id, turn.id, message.clone());
             let (text, attachments) = message;
             return Ok(Decision {
@@ -724,6 +725,27 @@ impl State {
         }
         let (text, attachments) = message;
         self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text, attachments }))
+    }
+
+    fn compact(&self, context: Context, id: ThreadId, idle: bool) -> Decided {
+        let thread = self.thread(id)?;
+        free(thread)?;
+        if self.active_turn(id).is_some() {
+            return Err(Failure::from(Reason::Running));
+        }
+        let mut decision = Decision::default();
+        let thread = cut(&mut decision, thread.clone());
+        let turn = TurnId::new();
+        // Neither a new time nor a place among the active ones: the user did nothing in it.
+        let begun = Turn { on_its_own: true, compacts: true, ..new_turn(&thread, turn, context.now) };
+        decision.events.push(Event::Turn(begun));
+        let text = if idle { COMPACTS_IDLE } else { COMPACTS_FIRST };
+        let kind = ItemKind::Notice { text: text.into() };
+        let item = Item { id: ItemId::new(), thread: id, turn, started: None, ended: None, kind };
+        decision.events.push(Event::Item(item));
+        let text = COMPACT.to_owned();
+        decision.effects.push(Effect::Deliver { thread: id, turn, text, attachments: Vec::new() });
+        Ok(decision)
     }
 
     fn go_back(&self, id: ThreadId, turn: TurnId, conversation: &Conversation) -> Decided {

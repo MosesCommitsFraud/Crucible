@@ -11,6 +11,7 @@ mod bookmarks;
 mod browser;
 mod chat;
 mod chores;
+mod compact;
 mod context;
 mod defaults;
 mod details;

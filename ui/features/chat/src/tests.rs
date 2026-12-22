@@ -1,7 +1,7 @@
 use crucible_kit::{ENGLISH, GERMAN};
 use crucible_proto::{
-    Context, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass,
-    ToolState, Turn, TurnId, TurnState, Usage,
+    COMPACTED, COMPACTS_FIRST, Context, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, RequestId,
+    ThreadId, Tool, ToolClass, ToolState, Turn, TurnId, TurnState, Usage,
 };
 
 use crate::filling::heading;
@@ -216,6 +216,20 @@ fn a_silent_turn_shows_that_it_works_and_a_failed_one_that_it_failed() {
     talk.conversation.turns[2].on_its_own = true;
     let text = talk.add(answer("the build is done"));
     assert_eq!(talk.rows()[4..], [Row::OnItsOwn(own), Row::Answer(text)]);
+}
+
+#[test]
+fn a_summary_nobody_asked_for_is_one_line() {
+    let mut talk = Talk::new();
+    let turn = talk.turn(TurnState::Running);
+    (talk.conversation.turns[0].on_its_own, talk.conversation.turns[0].compacts) = (true, true);
+    talk.add(ItemKind::Notice { text: COMPACTS_FIRST.into() });
+    assert_eq!(talk.rows(), [Row::Compacts(turn)]);
+    talk.add(ItemKind::Notice { text: COMPACTED.into() });
+    for state in [TurnState::Finished, TurnState::Failed, TurnState::Stopped] {
+        talk.conversation.turns[0].state = state;
+        assert_eq!(talk.rows(), [Row::Compacts(turn)]);
+    }
 }
 
 #[test]

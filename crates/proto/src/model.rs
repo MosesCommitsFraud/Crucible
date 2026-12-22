@@ -693,6 +693,12 @@ pub const COMPACT: &str = "/compact";
 /// What the notice says where an agent summed up the conversation. Nothing above it is in its memory any more.
 pub const COMPACTED: &str = "The conversation was compacted.";
 
+/// What it says first in a turn that sums up without a message, before the message that the user sent meanwhile.
+pub const COMPACTS_FIRST: &str = "The conversation is compacted before the next message.";
+
+/// The same where nobody sent anything.
+pub const COMPACTS_IDLE: &str = "The conversation is compacted before the provider's cache expires.";
+
 /// What the notice says where the middle of a conversation was left out when it was brought in.
 pub fn omitted(messages: usize) -> String {
     format!("{messages}{OMITTED}")
@@ -785,6 +791,26 @@ pub struct Terms {
     /// The computer does not go to sleep while an agent works.
     pub awake: bool,
     pub chores: Chores,
+    pub idle: Idle,
+}
+
+/// When a conversation is summed up that fills much of the context and that nothing happened in for a while. The
+/// provider has forgotten it by then, and reading all of it again costs a lot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    /// Before the next message, if the user does not want otherwise there.
+    #[default]
+    Returning,
+    /// Shortly before the provider forgets it.
+    Expiring,
+    Never,
+}
+
+impl Idle {
+    pub const ALL: [Self; 3] = [Self::Returning, Self::Expiring, Self::Never];
+    /// How many tokens are worth it.
+    pub const LEAST: u64 = 200_000;
 }
 
 impl Default for Terms {
@@ -800,6 +826,7 @@ impl Default for Terms {
             carry_on: true,
             awake: true,
             chores: Chores::default(),
+            idle: Idle::default(),
         }
     }
 }
@@ -1342,6 +1369,9 @@ pub struct Usage {
     /// How full the model's memory of the conversation was at the end.
     #[serde(default)]
     pub context: Option<Context>,
+    /// Until when the provider has the conversation at hand, if it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Time>,
     /// The limits of the subscription as the agent last reported them. Empty where it reports none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<Limit>,
@@ -1758,6 +1788,13 @@ pub enum Command {
         attachments: Vec<Attachment>,
         #[serde(default)]
         delivery: Delivery,
+    },
+    /// Sums up the conversation without a message from the user. Nothing may be running.
+    Compact {
+        thread: ThreadId,
+        /// Nobody sent anything, see [`Idle::Expiring`].
+        #[serde(default)]
+        idle: bool,
     },
     /// Takes back everything from this turn on, until it is undone with `None` or something is sent.
     GoBack {

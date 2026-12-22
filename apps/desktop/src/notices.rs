@@ -183,6 +183,8 @@ impl App {
             Event::Turn(turn) => {
                 let before = self.state.turns.get(&turn.thread)?;
                 if before.id != turn.id || !before.state.is_active() || self.tasks.contains_key(&turn.thread)
+                    // Nobody asked for it, so nobody waits for it.
+                    || (turn.compacts && turn.on_its_own)
                 {
                     return None;
                 }

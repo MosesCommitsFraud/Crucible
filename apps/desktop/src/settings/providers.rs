@@ -39,7 +39,7 @@ pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -
     // Nothing here can differ from project to project.
     let free = look;
     let look = &Look { fixed: app.scope().map(|_| look.texts.set_for_all), ..look.clone() };
-    let upkeep = app.agents.care.upkeep.map(|it| upkeep(app, it, look));
+    let upkeep = app.agents.care.upkeep.map(|it| upkeep(app, it, look, layer));
     let card = card(app, look, room, high, layer);
     let providers = col().key("providers").w_full().pb(32.0).gap(10.0).child(head(app, look)).child(card);
     [scope::sentence(app, free, layer), providers].into_iter().chain(upkeep).collect()
@@ -302,7 +302,7 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
 }
 
 /// How the daemon looks after the programs by itself.
-fn upkeep(app: &App, now: Upkeep, look: &Look) -> El {
+fn upkeep(app: &App, now: Upkeep, look: &Look, layer: &mut Vec<El>) -> El {
     let (texts, usual) = (look.texts, Upkeep::default());
     let reset = (now.every != usual.every)
         .then(|| put_back(look, move |app, _| app.set_upkeep(|it| it.every = usual.every)));
@@ -339,5 +339,10 @@ fn upkeep(app: &App, now: Upkeep, look: &Look) -> El {
         (Some(now.installs.into()), Some(usual.installs.into())),
         |app, at, _: &mut Tx| app.set_upkeep(|it| it.installs = at == 1),
     );
-    group(look, "upkeep", Some(texts.advanced), vec![installs, every, updates])
+    group(
+        look,
+        "upkeep",
+        Some(texts.advanced),
+        vec![installs, every, updates, super::compact::row_of(app, look, layer)],
+    )
 }

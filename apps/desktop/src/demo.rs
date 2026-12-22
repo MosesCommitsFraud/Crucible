@@ -257,6 +257,9 @@ const OWN: &[Scene] = &[
         app.chat.open_all();
     }),
     ("conversation", |app| conversation(app, TurnState::Finished)),
+    ("compact", |app| compact(app, TurnState::Finished)),
+    ("compact-running", |app| compact(app, TurnState::Running)),
+    ("compact-failed", |app| compact(app, TurnState::Failed)),
     ("working", |app| conversation(app, TurnState::Running)),
     ("ligatures", |app| {
         conversation(app, TurnState::Finished);
@@ -3332,6 +3335,50 @@ fn files(app: &mut App, shown: Option<&str>) {
         Some(path) => app.hear(News::File(app.open.expect("just opened"), path.into(), 0, Ok(content))),
         None => app.files.close(),
     }
+}
+
+/// A long conversation that the provider has forgotten, after one that was summed up before that.
+fn compact(app: &mut App, state: TurnState) {
+    conversation(app, TurnState::Finished);
+    let thread = app.open.expect("a conversation is open");
+    let summary = Turn { on_its_own: true, compacts: true, ..turn(thread, state) };
+    let error = (state == TurnState::Failed).then(|| "Not enough messages to compact.".to_owned());
+    let summary = Turn { error, ..summary };
+    let first = if state == TurnState::Finished { COMPACTS_IDLE } else { COMPACTS_FIRST };
+    let said = [first, COMPACTED].map(|text| Item {
+        id: ItemId::new(),
+        thread,
+        turn: summary.id,
+        started: None,
+        ended: None,
+        kind: ItemKind::Notice { text: text.into() },
+    });
+    let mut last = turn(thread, TurnState::Finished);
+    let context = Some(Context { used: 412_300, size: Some(1_000_000) });
+    last.usage = Some(Usage { context, kept: Some(NOW - MINUTE), ..Usage::default() });
+    let asked = ItemKind::User { text: "Prüfe noch die Tests.".into(), attachments: Vec::new() };
+    let answer = ItemKind::Text { text: "Alle Tests laufen durch.".into() };
+    let after = [asked, answer].map(|kind| Item {
+        id: ItemId::new(),
+        thread,
+        turn: last.id,
+        started: None,
+        ended: None,
+        kind,
+    });
+    let mut turns = app.chat.turns().to_vec();
+    let mut items = app.chat.items().to_vec();
+    turns.push(summary.clone());
+    items.extend(said);
+    let mut newest = summary;
+    if state == TurnState::Finished {
+        newest = last.clone();
+        turns.push(last);
+        items.extend(after);
+    }
+    app.chat.show(thread, Conversation { seq: 3, turns, items });
+    app.hear(News::from(Update::Event { seq: 4, event: Event::Turn(newest) }));
+    *app.draft_mut() = TextEdit::new("Und jetzt räum auf.");
 }
 
 fn conversation(app: &mut App, state: TurnState) {

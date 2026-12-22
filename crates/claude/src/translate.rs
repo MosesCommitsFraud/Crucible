@@ -9,7 +9,7 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Piece, Plugin, Question, RequestId,
-    RequestKind, Server, ServerState, Share, ShareKind, Skill, SkillSource, Tool, ToolClass, ToolState,
+    RequestKind, Server, ServerState, Share, ShareKind, Skill, SkillSource, Time, Tool, ToolClass, ToolState,
     TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
@@ -82,6 +82,9 @@ pub struct Translator {
     /// The model of the last answer, and how many tokens it read and wrote for it.
     model: String,
     context: u64,
+    /// For how long the provider keeps what it has read, as far as it said so, and until when that is.
+    keeps: Option<Time>,
+    kept: Option<Time>,
     /// How much fits into which model, as the last result said.
     size: Option<(String, u64)>,
     todos: Todos,
@@ -291,6 +294,15 @@ impl Translator {
                     + read("cache_read_input_tokens")
                     + read("cache_creation_input_tokens");
                 self.model = text(&message["model"]).to_owned();
+                let kept = &message["usage"]["cache_creation"];
+                let written = |key: &str| kept[key].as_u64().unwrap_or(0) > 0;
+                if written("ephemeral_1h_input_tokens") {
+                    self.keeps = Some(60 * 60 * 1000);
+                } else if written("ephemeral_5m_input_tokens") {
+                    self.keeps = Some(5 * 60 * 1000);
+                }
+                // One that only reads keeps it as long again.
+                self.kept = self.keeps.map(|it| crucible_agent::now() + it);
                 step.events.push(ProviderEvent::Working);
             }
             "message_delta" => {
@@ -496,6 +508,7 @@ impl Translator {
             let size = models.find(|it| of(it.0)).and_then(|it| it.1["contextWindow"].as_u64());
             self.size = size.filter(|it| *it > 0).map(|it| (self.model.clone(), it));
             self.usage.context = self.full();
+            self.usage.kept = self.kept;
         }
         // The reported cost adds up over the life of the process.
         if let Some(total) = line["total_cost_usd"].as_f64() {

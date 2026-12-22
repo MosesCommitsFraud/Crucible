@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Clearing, Command, Defaults, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId,
+    Clearing, Command, Defaults, Delivery, Event, Idle, Item, ItemId, ItemKind, Overview, Project, ProjectId,
     Repos, Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
     TurnState,
 };
@@ -180,6 +180,37 @@ impl State {
             }
         }
         commands
+    }
+
+    /// The conversations to sum up now, because their providers forget them soon.
+    pub fn to_compact(&self, now: Time) -> Vec<Command> {
+        /// It takes a while until the agent begins, and the state is only looked at now and then.
+        const AHEAD: Time = 3 * 60 * 1000;
+        if self.terms.idle != Idle::Expiring {
+            return Vec::new();
+        }
+        let due = self.threads.values().filter(|it| {
+            let Some(turn) = self.turns.get(&it.id) else { return false };
+            let usage = turn.usage.as_ref();
+            let large = usage.and_then(|it| it.context).is_some_and(|it| it.used >= Idle::LEAST);
+            let soon = usage.and_then(|it| it.kept).is_some_and(|it| now < it && it - now <= AHEAD);
+            // With another model, nothing of it is at hand anyway.
+            let same = turn.using.as_ref().is_some_and(|using| using.model == it.model);
+            let rests = turn.state == TurnState::Finished && it.queue.is_empty() && it.background.is_empty();
+            let here = it.state == ThreadState::Active && it.gone.is_none();
+            let away = it.snoozed_until.is_some_and(|it| it > now);
+            large
+                && soon
+                && same
+                && rests
+                && here
+                && !away
+                && !turn.compacts
+                && it.side.is_none()
+                && it.rewound.is_none()
+                && self.requests_of(it.id).next().is_none()
+        });
+        due.map(|it| Command::Compact { thread: it.id, idle: true }).collect()
     }
 
     /// Threads whose turn just ends with the daemon, and that could go on without the user.

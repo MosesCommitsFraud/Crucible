@@ -1,9 +1,9 @@
 //! What is said about a whole turn: how long it took and how it ended.
 
 use crucible_kit::{button, clock, duration, shimmer};
-use crucible_proto::{Item, ItemId, ItemKind, Time, Turn, TurnId, TurnState};
+use crucible_proto::{COMPACTS_IDLE, Item, ItemId, ItemKind, Time, Turn, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, col, el, icon, row, spacer, text};
 
 use crate::view::Rows;
 
@@ -119,6 +119,57 @@ impl<S: 'static> Rows<'_, S> {
             }
             _ => self.line(None, &self.worked_for(id, None)),
         }
+    }
+
+    /// How far the summary is that nobody asked for.
+    pub(crate) fn compacts(&self, id: TurnId) -> El {
+        let Some(turn) = self.turn(id) else { return col() };
+        let texts = self.look.texts;
+        let idle = |it: &&Item| matches!(&it.kind, ItemKind::Notice { text } if text == COMPACTS_IDLE);
+        let idle = self.chat.items().iter().filter(|it| it.turn == id).any(|it| idle(&it));
+        match (turn.state, idle) {
+            (TurnState::Finished, true) => self.compacted(texts.compacted_idle, None),
+            (TurnState::Finished, false) => self.compacted(texts.compacted_first, None),
+            (TurnState::Stopped, _) => self.compacted(texts.compacting_stopped, None),
+            (TurnState::Failed | TurnState::Interrupted, _) => {
+                self.compacted(texts.compacting_failed, Some(turn.error.as_deref().unwrap_or_default()))
+            }
+            (_, true) => self.compacted(texts.compacting_idle, None),
+            (_, false) => self.compacted(texts.compacting, None),
+        }
+    }
+
+    /// A line across the conversation. With `failed`, it says why there is no summary.
+    pub(crate) fn compacted(&self, said: &str, failed: Option<&str>) -> El {
+        let t = &self.look.theme.t;
+        let (ink, edge, sign) = match failed {
+            Some(_) => (t.destructive, t.destructive.alpha(0.3), &icons::ALERT_CIRCLE),
+            None => (t.muted_foreground, t.border.alpha(t.border.a * 0.7), &icons::MINIMIZE_2),
+        };
+        let line = |key: &str| el().key(key.to_owned()).grow(1.0).min_w(24.0).h(1.0).fill(edge);
+        let said = match failed.filter(|it| !it.is_empty()) {
+            Some(why) => format!("{said} · {why}"),
+            None => said.to_owned(),
+        };
+        let words = text(said.clone()).key("said").font(font::SMALL).color(ink).truncate().selectable(true);
+        let middle = row()
+            .key("middle")
+            .min_w(0.0)
+            .shrink()
+            .gap(6.0)
+            .center_y()
+            .child(icon(sign, 12.0).key("sign").color(ink).a11y_hidden())
+            .child(words.shrink());
+        row()
+            .w_full()
+            .py(4.0)
+            .gap(12.0)
+            .center_y()
+            .role("separator")
+            .label(said)
+            .child(line("before"))
+            .child(middle)
+            .child(line("after"))
     }
 
     /// Something went wrong that the agent could not help, and what was said about it.

@@ -2902,6 +2902,7 @@ impl Worker {
             Message::Round => {
                 self.rest();
                 self.after_limits();
+                self.compact();
                 self.settle();
                 self.watch_pulls();
                 self.look_at_watched();
@@ -3030,7 +3031,7 @@ impl Worker {
         {
             return Err(Failure::from(Reason::NoAccount));
         }
-        if let Command::Send { thread, .. } = &command {
+        if let Command::Send { thread, .. } | Command::Compact { thread, .. } = &command {
             if self.state.threads.get(thread).is_some_and(|it| self.tuning.off(&it.account)) {
                 return Err(Reason::AccountOff.into());
             }
@@ -3211,6 +3212,7 @@ impl Worker {
         for (seq, event) in (first..).zip(decision.events) {
             if let Event::Turn(turn) = &event
                 && turn.on_its_own
+                && !turn.compacts
                 && !brought
                 && self.state.turns.get(&turn.thread).is_none_or(|it| it.id != turn.id)
             {
@@ -3901,6 +3903,16 @@ impl Worker {
             log::info!("after a limit: {command:?}");
             if let Err(failure) = self.step(None, Input::Command(command)) {
                 log::warn!("after a limit: {failure}");
+            }
+        }
+    }
+
+    /// Sums up conversations before their providers forget them, if the user wants that.
+    fn compact(&mut self) {
+        for command in self.state.to_compact(now()) {
+            log::info!("before it is forgotten: {command:?}");
+            if let Err(failure) = self.step(None, Input::Command(command)) {
+                log::warn!("before it is forgotten: {failure}");
             }
         }
     }

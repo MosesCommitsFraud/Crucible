@@ -1499,6 +1499,13 @@ texts! {
     plan_short: "Plan", "Plan";
     plan_actions: "Planaktionen", "Plan actions";
     copy_plan: "In die Zwischenablage kopieren", "Copy to clipboard";
+    save_plan_here: "Im Arbeitsbereich speichern", "Save to workspace";
+    save_plan: "Plan im Arbeitsbereich speichern", "Save plan to workspace";
+    save_plan_why: "Gib einen Pfad relativ zu {} ein.", "Enter a path relative to {}.";
+    plan_path: "Arbeitsbereichspfad", "Workspace path";
+    plan_path_empty: "Gib einen Arbeitsbereichspfad ein", "Enter a workspace path";
+    plan_saved: "Plan im Arbeitsbereich gespeichert", "Plan saved to workspace";
+    plan_not_saved: "Plan konnte nicht gespeichert werden", "Could not save plan";
     download_plan: "Als Markdown herunterladen", "Download as markdown";
     expand_plan: "Plan ausklappen", "Expand plan";
     collapse_plan: "Plan einklappen", "Collapse plan";

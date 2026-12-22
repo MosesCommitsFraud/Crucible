@@ -1319,6 +1319,7 @@ impl App {
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, asked, content) => self.file_read(thread, &path, asked, content),
+            News::WrittenFile(thread, path, done) => self.file_written(thread, path, done),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.

@@ -300,6 +300,7 @@ pub enum News {
     File(ThreadId, String, u64, Result<Content, Failure>),
     /// The version of a file after it was written, or why it was not.
     SavedFile(ThreadId, String, Result<String, Failure>),
+    WrittenFile(ThreadId, String, Result<(), Failure>),
     /// The terminal that is shown has something new.
     Drawn,
     /// Something the user asked for did not work.
@@ -467,6 +468,8 @@ enum Wish {
     ChangeFile(ThreadId, Change),
     File(ThreadId, String, u64),
     SaveFile(ThreadId, Save),
+    /// A new file with this text.
+    WriteFile(ThreadId, String, String),
 }
 
 /// An image that a message should have.
@@ -515,6 +518,7 @@ impl Wish {
             | Self::ChangeFile(it, _)
             | Self::File(it, ..)
             | Self::SaveFile(it, _)
+            | Self::WriteFile(it, ..)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
@@ -1490,6 +1494,11 @@ impl Link {
         self.wish(Wish::SaveFile(thread, save));
     }
 
+    /// Refused if there is such a file already.
+    pub fn write_file(&self, thread: ThreadId, path: String, text: String) {
+        self.wish(Wish::WriteFile(thread, path, text));
+    }
+
     /// For news that do not come from the daemon's answers.
     pub fn report(&self) -> Report {
         self.report.clone()
@@ -2318,6 +2327,13 @@ async fn serve(
                         report(News::File(thread, path, asked, content));
                     });
                 }
+                Some(Wish::WriteFile(thread, path, text)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let done = write_new(&client, thread, path.clone(), text).await;
+                        report(News::WrittenFile(thread, path, done));
+                    });
+                }
                 Some(Wish::SaveFile(thread, Save { path, text, version })) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -2898,6 +2914,15 @@ async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result
             readable(file).filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
         }
     }
+}
+
+/// Never in place of a file that is there.
+async fn write_new(client: &Client, thread: ThreadId, path: String, text: String) -> Result<(), Failure> {
+    client.call(Call::CreateFile { thread, path: path.clone() }).await?;
+    let made = client.call(Call::File { thread, path: path.clone() }).await?;
+    let Reply::File(Content::Text { version, .. }) = made else { return Err(Reason::Unknown.into()) };
+    client.call(Call::SaveFile { thread, path, text, version }).await?;
+    Ok(())
 }
 
 /// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,

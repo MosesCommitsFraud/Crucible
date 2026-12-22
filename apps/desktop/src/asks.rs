@@ -23,6 +23,9 @@ pub struct Asks {
     closed: MenuState,
     /// The long plans that are shown in full.
     pub unfolded: Vec<RequestId>,
+    pub saving: Option<crate::plan::save::Saving>,
+    /// Where to, as it is being written.
+    pub save_as: TextEdit,
 }
 
 impl Asks {

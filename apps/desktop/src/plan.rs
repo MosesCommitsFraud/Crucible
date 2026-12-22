@@ -12,6 +12,8 @@ use crate::approval::decision;
 use crate::reason::own;
 use crate::view::CHAT;
 
+pub mod save;
+
 /// A plan with more than this is folded, and how high it is then.
 const LETTERS: usize = 900;
 const LINES: usize = 20;
@@ -97,14 +99,21 @@ pub fn menu(app: &App, look: &Look, id: RequestId, plan: &str, layer: &mut Vec<E
         .item(MenuItem::new(texts.download_plan).key("download").on_select_tx(move |_: &mut App, tx| {
             download(saved.clone(), tx);
         }))
+        .item(MenuItem::new(texts.save_plan_here).key("save").on_select(move |app: &mut App| {
+            app.ask_where_to_save(id);
+        }))
         .build(&look.theme.kit, layer)
 }
 
+/// What its file is called, after its heading.
+fn file_name(plan: &str) -> String {
+    let name = titled(plan).0.unwrap_or_default().to_lowercase();
+    let words: Vec<_> = name.split(|it: char| !it.is_alphanumeric()).filter(|it| !it.is_empty()).collect();
+    if words.is_empty() { "plan.md".into() } else { words.join("-") + ".md" }
+}
+
 fn download(plan: String, tx: &mut Tx) {
-    let name = titled(&plan).0.unwrap_or("plan").to_lowercase();
-    let words = name.split(|it: char| !it.is_alphanumeric()).filter(|it| !it.is_empty());
-    let name = words.collect::<Vec<_>>().join("-") + ".md";
-    let options = FileDialogOptions { file_name: Some(name), ..FileDialogOptions::default() };
+    let options = FileDialogOptions { file_name: Some(file_name(&plan)), ..FileDialogOptions::default() };
     tx.save_file(options, move |app: &mut App, chosen, _| {
         let written = match chosen {
             Ok(Some(path)) => std::fs::write(path, plan),
@@ -117,12 +126,14 @@ fn download(plan: String, tx: &mut Tx) {
 
 #[cfg(test)]
 mod tests {
-    use super::titled;
+    use super::{file_name, titled};
 
     #[test]
     fn a_plan_is_named_after_its_heading() {
         assert_eq!(titled("# Cache results\n\nFirst"), (Some("Cache results"), "First"));
         assert_eq!(titled("First\n# Later"), (None, "First\n# Later"));
         assert_eq!(titled("#tag"), (None, "#tag"));
+        assert_eq!(file_name("# Cache: search results\n\nFirst"), "cache-search-results.md");
+        assert_eq!((file_name("First").as_str(), file_name("# ?").as_str()), ("plan.md", "plan.md"));
     }
 }

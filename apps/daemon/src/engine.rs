@@ -22,8 +22,8 @@ use crucible_proto::{
     Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project,
     ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository,
     RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, ToolClass, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep,
-    Verdict, WorktreeSetup, told_quotes,
+    ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState,
+    Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -446,6 +446,10 @@ enum Message {
         reply: oneshot::Sender<Result<(), Failure>>,
     },
     /// With `switch`, switches a group first.
+    RevokeTools {
+        leaves: Vec<ToolLeave>,
+        reply: oneshot::Sender<Answered>,
+    },
     ToolGroups {
         switch: Option<(String, bool)>,
         reply: oneshot::Sender<Answered>,
@@ -2189,6 +2193,10 @@ impl Engine {
         self.ask(|reply| Message::ToolGroups { switch, reply }).await
     }
 
+    pub async fn revoke_tools(&self, leaves: Vec<ToolLeave>) -> Answered {
+        self.ask(|reply| Message::RevokeTools { leaves, reply }).await
+    }
+
     /// Whose browser `thread` of `project` uses. A thread another agent started gets one of its own, without the
     /// user's logins, unless the user shares them. `profile` is `None` for the one agents use.
     pub async fn browser_place(
@@ -2210,14 +2218,14 @@ impl Engine {
     /// The groups that are off, unless a project says something else.
     async fn groups_off(&self) -> Result<Vec<String>, Failure> {
         match self.tool_groups(None).await? {
-            Reply::ToolGroups { off } => Ok(off),
+            Reply::ToolGroups { off, .. } => Ok(off),
             _ => Ok(Vec::new()),
         }
     }
 
     async fn groups_off_for(&self, thread: ThreadId) -> Result<Vec<String>, Failure> {
         match self.ask(|reply| Message::GroupsOff { thread, reply }).await? {
-            Reply::ToolGroups { off } => Ok(off),
+            Reply::ToolGroups { off, .. } => Ok(off),
             _ => Ok(Vec::new()),
         }
     }
@@ -2381,6 +2389,7 @@ struct Worker {
     quiet: crate::quiet::Quiet,
     /// The groups of own tools that are off.
     groups: crate::groups::Groups,
+    leaves: crate::leaves::Leaves,
     tasks: crate::tasks::Tasks,
     classes: crate::classes::Classes,
     choices: crate::writing::Choices,
@@ -2514,6 +2523,7 @@ pub fn start(
         advice: HashMap::new(),
         quiet: crate::quiet::Quiet::open(profile),
         groups: crate::groups::Groups::open(profile),
+        leaves: crate::leaves::Leaves::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
         choices: crate::writing::Choices::open(profile),
@@ -2899,7 +2909,10 @@ impl Worker {
             }
             Message::ToolGroups { switch, reply } => {
                 let switched = switch.map_or(Ok(()), |(group, on)| self.groups.switch(&group, on));
-                let _ = reply.send(switched.map(|()| Reply::ToolGroups { off: self.groups.off() }));
+                let _ = reply.send(switched.map(|()| self.tool_groups()));
+            }
+            Message::RevokeTools { leaves, reply } => {
+                let _ = reply.send(self.leaves.revoke(&leaves).map(|()| self.tool_groups()));
             }
             Message::McpSetups { change, reply } => {
                 let done = match change {
@@ -3044,7 +3057,7 @@ impl Worker {
                 let project = self.state.threads.get(&thread).and_then(|it| it.project);
                 let own = project.and_then(|it| self.state.defaults.projects.get(&it));
                 let off = crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser));
-                let _ = reply.send(Ok(Reply::ToolGroups { off }));
+                let _ = reply.send(Ok(Reply::ToolGroups { off, leaves: Vec::new() }));
             }
             Message::UsualProfile { reply } => {
                 let _ = reply.send(Ok(self.state.defaults.usual_profile()));
@@ -3604,7 +3617,28 @@ impl Worker {
         if matches!(event, ProviderEvent::Exited { .. }) {
             self.sessions.remove(&thread);
         }
+        if let ProviderEvent::RequestOpened { native, kind: RequestKind::Permission { always, .. }, .. } =
+            &event
+            && let Some(tool) = always
+            && self.leave(thread, tool).is_some_and(|it| self.leaves.has(&it))
+            && self.existing(thread, |session| session.answer(native, &Answer::Allow)).is_ok()
+        {
+            return;
+        }
         self.report(thread, event);
+    }
+
+    /// What it takes for the agent of `thread` to use this tool without asking.
+    fn leave(&self, thread: ThreadId, tool: &str) -> Option<ToolLeave> {
+        let thread = self.state.threads.get(&thread)?;
+        Some(ToolLeave { project: thread.project?, account: thread.account.clone(), tool: tool.into() })
+    }
+
+    fn tool_groups(&self) -> Reply {
+        // Nothing can use what is left of a project that is gone.
+        let there = |it: &&ToolLeave| self.state.projects.contains_key(&it.project);
+        let leaves = self.leaves.all().iter().filter(there).cloned().collect();
+        Reply::ToolGroups { off: self.groups.off(), leaves }
     }
 
     fn report(&mut self, thread: ThreadId, event: ProviderEvent) {
@@ -3660,6 +3694,13 @@ impl Worker {
             Effect::Answer { native, answer, .. } if native.starts_with(OWN_REQUEST) => {
                 if let Some(waits) = self.confirming.remove(&native) {
                     let _ = waits.send(answer);
+                }
+                return;
+            }
+            Effect::Remember { thread, tool } => {
+                let given = self.leave(thread, &tool).map(|it| self.leaves.give(it));
+                if let Some(Err(failure)) = given {
+                    log::warn!("leave for {tool} was not kept: {failure}");
                 }
                 return;
             }
@@ -4049,7 +4090,14 @@ impl Worker {
         let native = format!("{OWN_REQUEST}{id}");
         self.confirming.insert(native.clone(), answer);
         let crate::machines::agents::Question { title, input } = question;
-        let kind = RequestKind::Permission { tool, class: ToolClass::Other, title, input, lasting: false };
+        let kind = RequestKind::Permission {
+            tool,
+            class: ToolClass::Other,
+            title,
+            input,
+            lasting: false,
+            always: None,
+        };
         self.report(thread, ProviderEvent::RequestOpened { id, native, kind });
         Ok(id)
     }

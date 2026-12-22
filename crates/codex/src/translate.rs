@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crucible_agent::Crucible;
 use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
@@ -343,6 +344,7 @@ impl Translator {
             title,
             input: params.clone(),
             lasting: true,
+            always: None,
         };
         let reason = text(&params["reason"]);
         let (kind, wants) = match method {
@@ -377,13 +379,16 @@ impl Translator {
             // Also how Codex asks whether a tool of a server may run. Outside a turn nobody would see it.
             "mcpServer/elicitation/request" => {
                 let asked = elicit::request(app(params), params).filter(|_| self.open);
-                let Some((kind, asked)) = asked else {
+                let Some((mut kind, asked)) = asked else {
                     step.replies.push(protocol::reply(request, &elicit::unseen()));
                     return;
                 };
                 if self.spec.mode == Mode::Full && asked.is_permission() {
                     step.replies.push(protocol::reply(request, &asked.reply(&Answer::Allow)));
                     return;
+                }
+                if let RequestKind::Permission { always, .. } = &mut kind {
+                    *always = own_tool(params).filter(|_| self.spec.crucible.is_some());
                 }
                 (kind, Wants::Elicited(asked))
             }
@@ -506,6 +511,18 @@ impl Dialect for Translator {
 }
 
 /// Who asks: the app that is behind a server of Codex's own, else the server.
+/// The tool of Crucible this is about, if Codex offers to remember it.
+fn own_tool(params: &Value) -> Option<String> {
+    let meta = &params["_meta"];
+    let asks = params["serverName"] == Crucible::NAME && meta["codex_approval_kind"] == "mcp_tool_call";
+    let lasts = meta["persist"].as_array().into_iter().flatten().any(|it| it == "always");
+    let tool = text(&meta["tool_name"]);
+    let fits = !tool.is_empty()
+        && tool.len() <= 128
+        && tool.chars().all(|it| it.is_ascii_alphanumeric() || it == '_' || it == '-');
+    (asks && lasts && fits).then(|| tool.to_owned())
+}
+
 fn app(params: &Value) -> &str {
     let meta = &params["_meta"];
     let names =

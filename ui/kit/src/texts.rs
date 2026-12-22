@@ -1581,6 +1581,9 @@ texts! {
     read_approval: "Genehmigung zum Lesen der Datei", "File read approval";
     other_approval: "Genehmigung der App-Berechtigung", "App permission approval";
     approve: "Genehmigen", "Approve";
+    approve_in_project: "In diesem Projekt immer erlauben", "Always allow in this project";
+    revoke: "Widerrufen", "Revoke";
+    revoke_tool: "Erlaubnis für {} widerrufen", "Revoke approval for {}";
     approve_always: "In dieser Sitzung immer erlauben", "Always allow this session";
     decline: "Ablehnen", "Decline";
     allow: "Erlauben", "Allow";
@@ -3954,6 +3957,7 @@ texts! {
     seconds: "Sekunden", "seconds";
 
     #counts
+    tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     projects_linked: ("1 Projekt verknüpft", "{n} Projekte verknüpft"), ("1 project linked", "{n} projects linked");
     machines_many: ("1 Rechner", "{n} Rechner"), ("1 machine", "{n} machines");

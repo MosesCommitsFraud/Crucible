@@ -676,6 +676,7 @@ fn told(projects: &[Project]) -> Vec<Told> {
                 "description": "Creates the table search_rate_limits in the development database."
             }),
             lasting: true,
+            always: None,
         }),
         ..Said::new(
             4 * MINUTE,

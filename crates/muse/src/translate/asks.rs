@@ -31,7 +31,7 @@ impl Ask {
             return Some(self.reply(answer));
         }
         let (decisions, reason): (&[&str], &str) = match answer {
-            Answer::Allow | Answer::AllowSession => (&["approved"], ""),
+            Answer::Allow | Answer::AllowSession | Answer::AllowAlways => (&["approved"], ""),
             Answer::Deny { reason } => (&["denied", "abort"], reason),
             Answer::Choices { .. } => (&["denied", "abort"], ""),
         };
@@ -180,6 +180,7 @@ impl Translator {
             title,
             input: tool.input,
             lasting: false,
+            always: None,
         }
     }
 }

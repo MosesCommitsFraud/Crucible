@@ -29,7 +29,7 @@ impl Ask {
         reply(
             &self.native,
             match answer {
-                Answer::Allow | Answer::AllowSession => json!({ "confirmed": true }),
+                Answer::Allow | Answer::AllowSession | Answer::AllowAlways => json!({ "confirmed": true }),
                 Answer::Deny { .. } => json!({ "confirmed": false }),
                 Answer::Choices { choices } => match choices.first().and_then(|it| it.first()) {
                     Some(value) => json!({ "value": value }),
@@ -90,6 +90,7 @@ impl Translator {
                 title,
                 input: Value::Null,
                 lasting: false,
+                always: None,
             });
         }
         // What only reads was not asked about.
@@ -105,6 +106,7 @@ impl Translator {
         let tool = known.unwrap_or_else(|| tools::new("", name, input, &self.spec.workdir));
         Ok(RequestKind::Permission {
             lasting: false,
+            always: None,
             tool: tool.name,
             class: tool.class,
             title: tool.title,

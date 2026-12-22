@@ -2,7 +2,7 @@
 
 use crucible_kit::Texts;
 use crucible_proto::message::Status;
-use crucible_proto::{Failure, Load, Local, ModelAct, Time};
+use crucible_proto::{Failure, Load, Local, ModelAct, Time, ToolLeave};
 use rune::TextEdit;
 use rune_kit::SelectState;
 
@@ -27,6 +27,8 @@ pub struct Machine {
     pub load: Option<Load>,
     /// The groups of Crucible's own tools that are off, once the daemon said it.
     pub groups_off: Option<Vec<String>>,
+    /// The tools of Crucible that agents may use without asking.
+    pub leaves: Vec<ToolLeave>,
     /// The model that is being loaded, unloaded or deleted.
     pub acting: Option<String>,
     /// The GGUF file for llama-server, as the user types it.
@@ -90,6 +92,14 @@ impl App {
         }
         if let Some(link) = &self.link {
             link.tool_groups(Some((group.to_owned(), on)));
+        }
+    }
+
+    /// The agents ask again before they use these.
+    pub fn revoke_tools(&mut self, leaves: Vec<ToolLeave>) {
+        self.machine.leaves.retain(|it| !leaves.contains(it));
+        if let Some(link) = &self.link {
+            link.revoke_tools(leaves);
         }
     }
 

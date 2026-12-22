@@ -34,6 +34,7 @@ pub fn request(server: &str, params: &Value) -> Option<(RequestKind, Elicited)> 
             title: message.to_owned(),
             input: meta["tool_params"].clone(),
             lasting: lasts.iter().any(|it| it == SESSION),
+            always: None,
         };
         return Some((kind, Elicited { fields: Vec::new(), lasts }));
     }

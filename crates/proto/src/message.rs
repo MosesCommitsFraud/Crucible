@@ -20,8 +20,8 @@ use crate::model::{
     Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail, PullEdit,
     PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
     Section, Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
-    Terminal, TerminalPlace, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms,
-    WorktreeSetup,
+    Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct,
+    Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -584,6 +584,10 @@ pub enum Call {
     },
     /// The groups of Crucible's own tools that are switched off. Answered with [`Reply::ToolGroups`].
     ToolGroups,
+    /// Lets the agents ask again before they use these tools. Answered with [`Reply::ToolGroups`].
+    RevokeTools {
+        leaves: Vec<ToolLeave>,
+    },
     /// Hides a group of Crucible's own tools from the agents and refuses it, or gives it back.
     SwitchToolGroup {
         group: String,
@@ -1362,6 +1366,9 @@ pub enum Reply {
     },
     ToolGroups {
         off: Vec<String>,
+        /// The tools that may be used without asking.
+        #[serde(default)]
+        leaves: Vec<ToolLeave>,
     },
     /// How many subagents of each limited account may work at once.
     AccountTasks {
@@ -1798,6 +1805,13 @@ mod tests {
             Call::Advised { thread: ThreadId::new(), on: true },
             Call::AccountTasksAtOnce { account: "codex-1".into(), most: Some(2) },
             Call::ToolGroups,
+            Call::RevokeTools {
+                leaves: vec![ToolLeave {
+                    project: ProjectId::new(),
+                    account: "codex".into(),
+                    tool: "start_thread".into(),
+                }],
+            },
             Call::SwitchToolGroup { group: "models".into(), on: false },
             Call::Local,
             Call::LocalModel { model: "qwen2.5-coder:7b".into(), act: ModelAct::Unload },

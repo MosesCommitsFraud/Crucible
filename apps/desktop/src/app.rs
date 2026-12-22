@@ -1230,7 +1230,9 @@ impl App {
             News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::Hosts(home, asked, said) => self.hosts_said(home, asked, said),
-            News::ToolGroups(off) => self.machine.groups_off = Some(off),
+            News::ToolGroups(off, leaves) => {
+                (self.machine.groups_off, self.machine.leaves) = (Some(off), leaves);
+            }
             News::Writing(now) => self.writing_known(*now),
             News::Guide(url, now) => self.guide_known(url, *now),
             News::GuideBegun(project, number, begun) => self.guide_begun(project, number, begun),

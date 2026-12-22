@@ -1800,6 +1800,9 @@ pub enum RequestKind {
         /// Whether it can be given for as long as the agent's session lives.
         #[serde(default)]
         lasting: bool,
+        /// One of Crucible's own tools, for which leave can be given for good in the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always: Option<String>,
     },
     Question {
         questions: Vec<Question>,
@@ -1826,6 +1829,14 @@ pub struct Choice {
     pub description: String,
 }
 
+/// Leave to use one of Crucible's own tools without asking, for the agents of an account in a project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolLeave {
+    pub project: ProjectId,
+    pub account: String,
+    pub tool: String,
+}
+
 /// The user's decision. It is valid once, for exactly the request it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
@@ -1833,6 +1844,8 @@ pub enum Answer {
     Allow,
     /// This and what is like it, for as long as the agent's session lives.
     AllowSession,
+    /// This tool of Crucible for good in the project of the thread.
+    AllowAlways,
     Deny {
         #[serde(default)]
         reason: String,

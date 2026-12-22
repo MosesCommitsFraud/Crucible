@@ -121,3 +121,27 @@ fn the_daemon_keeps_the_secret_of_a_server() {
         assert!(window.rt.state.page != Some(Page::Mcp));
     });
 }
+
+#[test]
+fn a_tool_allowed_for_good_is_asked_about_again() {
+    let mut window = Window::sized(TALL, |app| *app = scene("tools-allowed"));
+    window.settle();
+    let left =
+        |window: &Window| window.rt.state.machine.leaves.iter().map(|it| it.tool.clone()).collect::<Vec<_>>();
+    assert_eq!(left(&window), ["start_thread", "send_message"]);
+    window.click("/leave-0/revoke");
+    window.settle();
+    assert_eq!(left(&window), ["send_message"]);
+    window.click("/all/reset");
+    window.settle();
+    assert!(left(&window).is_empty() && !window.shows("send_message"));
+}
+
+#[test]
+fn a_project_shows_only_the_tools_allowed_in_it() {
+    let mut window = Window::sized(TALL, |app| *app = scene("tools-allowed"));
+    window.rt.update(|app, _| app.machine.leaves[1].project = crucible_proto::ProjectId::new());
+    window.rt.update(|app, _| app.scope = app.project());
+    window.settle();
+    assert!(window.shows("start_thread") && !window.shows("send_message"));
+}

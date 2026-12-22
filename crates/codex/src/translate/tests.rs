@@ -253,6 +253,32 @@ fn an_mcp_server_asks_through_codex() {
 }
 
 #[test]
+fn only_crucibles_own_tools_can_be_allowed_for_good() {
+    let ask = |server: &str, tool: &str| {
+        json!({ "id": 4, "method": "mcpServer/elicitation/request", "params": {
+            "threadId": "t", "serverName": server, "mode": "form", "message": "Allow it?",
+            "_meta": { "codex_approval_kind": "mcp_tool_call", "tool_name": tool, "persist": ["session", "always"] },
+            "requestedSchema": { "type": "object", "properties": {} } } })
+    };
+    let offered = |own: bool, line: Value| {
+        let mut codex = working();
+        codex.spec.crucible =
+            own.then(|| Crucible { program: "it".into(), data: "/data".into(), token: "t".into() });
+        let step = read(&mut codex, line);
+        let [ProviderEvent::RequestOpened { kind: RequestKind::Permission { always, .. }, .. }] =
+            &step.events[..]
+        else {
+            panic!("{step:?}")
+        };
+        always.clone()
+    };
+    assert_eq!(offered(true, ask("crucible", "start_thread")).as_deref(), Some("start_thread"));
+    assert_eq!(offered(true, ask("computer", "start_thread")), None);
+    assert_eq!(offered(true, ask("crucible", "start thread")), None);
+    assert_eq!(offered(false, ask("crucible", "start_thread")), None);
+}
+
+#[test]
 fn a_refusal_passes_its_reason_on() {
     let mut codex = working();
     let params = json!({ "threadId": "t", "command": "rm -r x" });

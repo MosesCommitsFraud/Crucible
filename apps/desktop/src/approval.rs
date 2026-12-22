@@ -23,7 +23,7 @@ pub fn menus(app: &App, look: &Look, thread: ThreadId, layer: &mut Vec<El>) {
     for it in app.to_decide(thread) {
         match &it.kind {
             RequestKind::Plan { plan } => drop(plan::menu(app, look, it.id, plan, layer)),
-            RequestKind::Permission { lasting, .. } => drop(more(app, look, it, *lasting, layer)),
+            RequestKind::Permission { .. } => drop(more(app, look, it, layer)),
             RequestKind::Question { .. } => {}
         }
     }
@@ -31,7 +31,7 @@ pub fn menus(app: &App, look: &Look, thread: ThreadId, layer: &mut Vec<El>) {
 
 fn card(app: &App, look: &Look, request: &Request) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let RequestKind::Permission { tool, class, title, input, lasting } = &request.kind else { return col() };
+    let RequestKind::Permission { tool, class, title, input, .. } = &request.kind else { return col() };
     let command = matches!(class, ToolClass::Command);
     // Why and where, as far as the agent says so.
     let said = |key: &str| input[key].as_str().map(str::trim).filter(|it| !it.is_empty() && it != title);
@@ -70,7 +70,7 @@ fn card(app: &App, look: &Look, request: &Request) -> El {
         .child(col().w_full().px(10.0).py(8.0).child(detail));
     let reason = said("reason").or_else(|| said("description"));
     let reason = reason.map(|it| quiet(it).key("reason").wrap().wrap_anywhere().selectable(true));
-    let more = more(app, look, request, *lasting, &mut Vec::new());
+    let more = more(app, look, request, &mut Vec::new());
     col()
         .key(format!("request-{}", request.id))
         .role("group")
@@ -110,7 +110,7 @@ pub fn decision(app: &App, look: &Look, id: RequestId, [no, yes]: [&str; 2]) -> 
         .child(button("yes", yes, Kind::Main, Shortcut::Allow, Answer::Allow))
 }
 
-fn more(app: &App, look: &Look, request: &Request, lasting: bool, layer: &mut Vec<El>) -> El {
+fn more(app: &App, look: &Look, request: &Request, layer: &mut Vec<El>) -> El {
     let (texts, id, thread) = (look.texts, request.id, request.thread);
     let trigger = Button::sign(&icons::DOTS, texts.more_approvals).kind(Kind::Outline).size(Size::Sm);
     let mut menu = Menu::new(format!("more-{id}"))
@@ -121,9 +121,17 @@ fn more(app: &App, look: &Look, request: &Request, lasting: bool, layer: &mut Ve
         .item(
             MenuItem::new(texts.cancel).key("cancel").on_select(move |app: &mut App| app.stop_thread(thread)),
         );
+    let (lasting, own) = match &request.kind {
+        RequestKind::Permission { lasting, always, .. } => (*lasting, always.is_some()),
+        _ => (false, false),
+    };
     if lasting {
         let always = MenuItem::new(texts.approve_always).key("always");
         menu = menu.item(always.on_select(move |app: &mut App| app.answer(id, Answer::AllowSession)));
+    }
+    if own && app.state.threads.get(&thread).is_some_and(|it| it.project.is_some()) {
+        let always = MenuItem::new(texts.approve_in_project).key("project");
+        menu = menu.item(always.on_select(move |app: &mut App| app.answer(id, Answer::AllowAlways)));
     }
     menu.build(&look.theme.kit, layer)
 }

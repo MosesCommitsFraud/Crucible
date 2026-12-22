@@ -635,6 +635,7 @@ impl Talk {
             input,
             // What it calls always outlives the session.
             lasting: false,
+            always: None,
         };
         let asked = Asked {
             id: RequestId::new(),

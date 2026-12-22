@@ -21,6 +21,7 @@ pub struct Folds {
     pub clearing: bool,
     pub last_run: bool,
     pub space: bool,
+    pub leaves: bool,
 }
 
 fn arrow(look: &Look, wide: f32, open: bool) -> El {

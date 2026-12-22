@@ -77,6 +77,7 @@ impl World {
             title: "ls".into(),
             input: Default::default(),
             lasting: false,
+            always: None,
         };
         self.report(ProviderEvent::RequestOpened { id, native: "n1".into(), kind });
         id
@@ -1401,4 +1402,37 @@ fn a_conversation_is_brought_in_once() {
     assert!(world.input(bring(again)).unwrap().events.is_empty());
     let none = Thread { id: ThreadId::new(), native: None, ..past };
     assert!(world.input(bring(none)).unwrap().events.is_empty());
+}
+
+#[test]
+fn leave_for_good_is_only_given_where_it_is_offered() {
+    let ask = |world: &mut World, always: Option<&str>| {
+        let request = RequestId::new();
+        let kind = RequestKind::Permission {
+            tool: "crucible".into(),
+            class: ToolClass::Other,
+            title: "Start a thread?".into(),
+            input: Default::default(),
+            lasting: true,
+            always: always.map(Into::into),
+        };
+        world.report(ProviderEvent::RequestOpened { id: request, native: "n".into(), kind });
+        Command::Answer { thread: world.thread, request, answer: Answer::AllowAlways }
+    };
+    let mut world = World::new();
+    world.send("Go");
+    let asked = ask(&mut world, Some("start_thread"));
+    // It would count nowhere without a project.
+    assert_eq!(world.refused(asked), FailureKind::Invalid);
+    let project = ProjectId::new();
+    world.run(Command::AddProject { id: project, name: "p".into(), root: "/p".into() });
+    world.state.threads.get_mut(&world.thread).unwrap().project = Some(project);
+    let asked = ask(&mut world, None);
+    assert_eq!(world.refused(asked), FailureKind::Invalid);
+    let asked = ask(&mut world, Some("start_thread"));
+    let effects = world.run(asked).effects;
+    assert!(
+        matches!(&effects[..], [Effect::Remember { tool, .. }, Effect::Answer { answer: Answer::Allow, .. }]
+        if tool == "start_thread")
+    );
 }

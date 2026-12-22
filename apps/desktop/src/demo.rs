@@ -1419,6 +1419,12 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Threads);
     }),
+    ("settings-threads-project", |app| {
+        overview(app);
+        app.page = Some(Page::Threads);
+        app.scope = crate::overview::projects(app).first().map(|it| it.id);
+        app.change_start(|it| it.apart = Some(true));
+    }),
     ("picker-limits", |app| {
         overview(app);
         spent(app);

@@ -6112,10 +6112,11 @@ fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
     // What opens the lines left out between two changes is half as high as their row, and the row does it, too.
-    // The one that puts a setting back has as much room around it. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
+    // The one that puts a setting back has as much room around it, and so has the one that says where it comes from. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
     // from the kit at a fixed height. The parts of a time stand in one field, and only some languages have the last.
     let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
-    let spared = [&["comment", "way-0", "way-1", "hue", "reset"][..], &time].concat();
+    let signs = ["origin-model", "origin-mode", "origin-apart"];
+    let spared = [&["comment", "way-0", "way-1", "hue", "reset"][..], &signs, &time].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

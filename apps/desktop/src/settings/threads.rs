@@ -7,8 +7,8 @@ use crucible_proto::Terms;
 use rune::El;
 use rune_kit::NumberField;
 
-use super::lines::{Pick, line_with, put_back};
-use super::{Settings, group, laters, setting, starts};
+use super::lines::{Pick, held, line_with, put_back};
+use super::{Settings, group, laters, scope, setting, starts};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -34,6 +34,9 @@ impl Rule<'_> {
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
+    // What a project cannot do differently is only shown there.
+    let free = look;
+    let look = &Look { fixed: app.scope().map(|_| texts.set_for_all), ..look.clone() };
     let limits = [
         Rule {
             key: "resume",
@@ -96,8 +99,9 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     }
     let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect();
     vec![
+        scope::sentence(app, free, layer),
         starts::projects(app, look),
-        starts::threads(app, look, layer),
+        starts::threads(app, free, look, layer),
         group(look, "snooze", Some(texts.snooze), vec![laters::laters(app, look, layer)]),
         group(look, "limits", Some(texts.usage_limits), rows(&limits)),
         group(look, "settling", Some(texts.settling), settling),
@@ -133,7 +137,9 @@ fn days(app: &App, look: &Look) -> El {
         .size(WIDE, 28.0)
         .fill(ground(look))
         .border(1.0, look.theme.t.input);
-    line_with(look, texts.settle_days, Some(texts.settle_days_detail), reset).key("days").child(field)
+    line_with(look, texts.settle_days, Some(texts.settle_days_detail), reset)
+        .key("days")
+        .child(held(look, field))
 }
 
 /// When what agents write is shown.

@@ -1,12 +1,13 @@
 //! What new projects and new threads start with.
 
 use crucible_kit::{Look, field_after, ground};
-use crucible_proto::{Account, Defaults, Mode};
+use crucible_proto::{Account, Chosen, Defaults, Mode};
 use crucible_theme::font;
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
 
-use super::lines::{Pick, line_with, put_back};
+use super::lines::{Pick, held, line_with, put_back};
+use super::scope::Origin;
 use super::{group, setting};
 use crate::app::App;
 use crate::modes;
@@ -61,52 +62,100 @@ pub fn projects(app: &App, look: &Look) -> El {
         (Some(now.by_host.into()), Some(Defaults::default().by_host.into())),
         |app, at, _| app.set_defaults(|it| it.by_host = at == 1),
     );
-    let folder =
-        line_with(look, texts.adds_in, Some(texts.adds_in_detail), reset).key("adds-in").child(field);
+    let folder = line_with(look, texts.adds_in, Some(texts.adds_in_detail), reset)
+        .key("adds-in")
+        .child(held(look, field));
     group(look, "new-projects", Some(texts.new_projects), vec![folder, hosts])
 }
 
-pub fn threads(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (texts, start) = (look.texts, &app.state.defaults.start);
-    let detail = if start.model.is_some() { texts.start_model_detail } else { texts.start_model_automatic };
-    let apart = Pick {
-        key: "start-apart",
-        name: texts.workspace,
-        detail: Some(texts.start_apart_detail),
-        choices: &[texts.current_checkout, texts.new_worktree],
-        chosen: Some(start.apart.unwrap_or_default().into()),
-        usual: 0,
-        wide: CHOICE,
-        picture: None,
-    };
-    let apart = apart.build(app, look, layer, |app, at, _| {
-        app.set_defaults(|it| it.start.apart = (at == 1).then_some(true));
-    });
+/// `fixed` is for what a project cannot do differently.
+pub fn threads(app: &App, look: &Look, fixed: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
     let rows = vec![
-        model(app, Wish::Start, ("start-model", texts.model, detail), look, layer),
-        model(
-            app,
-            Wish::Fallback,
-            ("fallback", texts.fallback_model, texts.fallback_model_detail),
-            look,
-            layer,
-        ),
+        model(app, Wish::Start, look, layer),
+        model(app, Wish::Fallback, fixed, layer),
         mode(app, look, layer),
-        apart,
+        apart(app, look, layer),
     ];
     group(look, "new-threads", Some(texts.new_threads), rows)
 }
 
-fn model(
-    app: &App,
-    wish: Wish,
-    (key, name, detail): (&'static str, &str, &str),
-    look: &Look,
-    layer: &mut Vec<El>,
-) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
+/// Where new threads start.
+pub fn apart(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (texts, defaults) = (look.texts, &app.state.defaults);
+    let choices = [texts.current_checkout, texts.new_worktree];
+    let said = |it: Option<bool>| it.map(|it| choices[usize::from(it)].to_owned());
+    let own = app.own_start();
+    let origin = Origin {
+        key: "origin-apart",
+        own: said(own.as_ref().and_then(|it| it.apart)),
+        all: said(defaults.start.apart),
+        usual: choices[0].to_owned(),
+        said: |_, it, look| {
+            it.apart
+                .map(|it| if it { look.texts.new_worktree } else { look.texts.current_checkout }.to_owned())
+        },
+        clear: |it| it.apart = None,
+    };
+    let set = own.as_ref().map_or(defaults.start.apart, |it| it.apart).is_some();
+    let detail = if own.is_some() { texts.start_apart_here } else { texts.start_apart_detail };
+    let field = Pick {
+        key: "start-apart",
+        name: texts.workspace,
+        detail: None,
+        choices: &choices,
+        chosen: Some(defaults.start(app.scope()).apart.unwrap_or_default().into()),
+        usual: 0,
+        wide: CHOICE,
+        picture: None,
+    };
+    let field = field.field(app, look, layer, |app: &mut App, at, _| {
+        let own = app.scope().is_some();
+        app.change_start(|it| it.apart = (own || at == 1).then_some(at == 1));
+    });
+    let signs = signs(app, look, layer, origin, set);
+    line_with(look, texts.workspace, Some(detail), Some(signs)).key("start-apart").hover_group().child(field)
+}
+
+/// Where a value comes from, and the way back to the one that would be there without it.
+fn signs(app: &App, look: &Look, layer: &mut Vec<El>, origin: Origin, set: bool) -> El {
+    let clear = origin.clear;
+    let reset = set.then(|| put_back(look, move |app, _| app.change_start(clear)));
+    row().key("signs").gap(6.0).center_y().child(origin.sign(app, look, layer)).children(reset)
+}
+
+/// How a model is called, also one that is gone.
+fn called(app: &App, it: &Chosen) -> String {
+    let account = app.accounts_here().iter().find(|account| account.id == it.account);
+    let model = account.and_then(|account| account.models.iter().find(|model| model.id == it.model));
+    model.map_or_else(|| it.model.clone(), |it| it.name.clone())
+}
+
+/// The model of new threads, or the one that stands in for it.
+pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
+    let (t, texts, defaults) = (&look.theme.t, look.texts, &app.state.defaults);
     let set = app.default_model(wish).is_some();
-    let reset = set.then(|| put_back(look, move |app, _| app.choose_default(wish, None)));
+    let (key, name, detail) = match wish {
+        Wish::Fallback => ("fallback", texts.fallback_model, texts.fallback_model_detail),
+        _ if app.scope().is_some() => ("start-model", texts.model, texts.start_model_here),
+        _ if set => ("start-model", texts.model, texts.start_model_detail),
+        _ => ("start-model", texts.model, texts.start_model_automatic),
+    };
+    let reset = if wish == Wish::Fallback {
+        set.then(|| put_back(look, move |app, _| app.choose_default(wish, None)))
+    } else {
+        let own = app.own_start();
+        let set = own.as_ref().map_or(defaults.start.model.is_some(), |it| it.model.is_some());
+        let origin = Origin {
+            key: "origin-model",
+            own: own.and_then(|it| it.model).map(|it| called(app, &it)),
+            all: defaults.start.model.as_ref().map(|it| called(app, it)),
+            usual: texts.automatic.to_owned(),
+            said: |app, it, _| it.model.as_ref().map(|it| called(app, it)),
+            clear: |it| it.model = None,
+        };
+        Some(signs(app, look, layer, origin, set))
+    };
     let (button, told) = match wish {
         Wish::Fallback => ("fallback-model", "fallback-told"),
         _ => ("start-model-field", "start-told"),
@@ -122,8 +171,9 @@ fn model(
         app.default_model(wish).filter(|_| picked(app, wish).is_none_or(|it| !stands(app, wish, it.0)));
     let gone =
         gone.map(|_| text(texts.start_model_gone).font(font::SMALL).color(t.warning_foreground).key("gone"));
-    let line = line_with(look, name, Some(detail), reset)
-        .child(row().key("fields").gap(6.0).center_y().flex_wrap().justify_end().child(field).children(told));
+    let fields = row().key("fields").gap(6.0).center_y().flex_wrap().justify_end();
+    let fields = held(look, fields.child(field).children(told));
+    let line = line_with(look, name, Some(detail), reset).hover_group().child(fields);
     match gone {
         Some(gone) => col().key(key).w_full().child(line).child(row().px(16.0).pb(12.0).child(gone.wrap())),
         None => line.key(key),
@@ -136,14 +186,25 @@ fn stands(app: &App, wish: Wish, account: &Account) -> bool {
 }
 
 /// What agents may do in a new thread, each with what it means.
-fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+pub fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     /// Of the list, and of a line in it.
     const WIDE: f32 = 372.0;
     const HIGH: f32 = 46.0;
     let (t, texts) = (&look.theme.t, look.texts);
-    let now = app.state.defaults.start.mode.unwrap_or_default();
-    let reset = (now != Mode::default())
-        .then(|| put_back(look, |app, _| app.set_defaults(|it| it.start.mode = None)));
+    let (defaults, own) = (&app.state.defaults, app.own_start());
+    let now = defaults.start(app.scope()).mode.unwrap_or_default();
+    let said = |it: Mode| modes::mode(it, texts).0.to_owned();
+    let origin = Origin {
+        key: "origin-mode",
+        own: own.as_ref().and_then(|it| it.mode).map(said),
+        all: defaults.start.mode.map(said),
+        usual: said(Mode::default()),
+        said: |_, it, look| it.mode.map(|it| modes::mode(it, look.texts).0.to_owned()),
+        clear: |it| it.mode = None,
+    };
+    let set = own.as_ref().map_or(defaults.start.mode, |it| it.mode).is_some();
+    let detail = if own.is_some() { texts.start_mode_here } else { texts.start_mode_detail };
+    let signs = signs(app, look, layer, origin, set);
     let open = app.popped == Some(MODE);
     let key_of = |mode: Mode| format!("{MODE}-{mode:?}").to_lowercase();
     let sign = |mode| icon(modes::sign(mode), 14.0).color(t.muted_foreground).a11y_hidden();
@@ -190,7 +251,8 @@ fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .child(detail)
                 .on_press(move |app: &mut App| {
                     app.popped = None;
-                    app.set_defaults(|it| it.start.mode = (mode != Mode::default()).then_some(mode));
+                    let own = app.scope().is_some();
+                    app.change_start(|it| it.mode = (own || mode != Mode::default()).then_some(mode));
                 })
         });
         let all = col().key("modes").w_full().role("listbox").label(texts.permissions).focus_group();
@@ -198,5 +260,5 @@ fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             popover.child(all.focus_group_axis(FocusGroupAxis::Vertical).no_focus_follows().children(lines));
     }
     let field = popover.build(&look.theme.kit, layer);
-    line_with(look, texts.permissions, Some(texts.start_mode_detail), reset).key("mode").child(field)
+    line_with(look, texts.permissions, Some(detail), Some(signs)).key("mode").hover_group().child(field)
 }

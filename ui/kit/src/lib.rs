@@ -41,6 +41,8 @@ pub struct Look {
     pub focus: Color,
     /// How high the row at the top of the window is.
     pub bar: f32,
+    /// Settings can only be read, and this says why.
+    pub fixed: Option<&'static str>,
 }
 
 const SHIMMER: f64 = 1.8;

@@ -88,6 +88,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         wrap: app.settings.wrap,
         focus: asked.map_or(cx.focus_color(), |it| it.highlight),
         bar,
+        fixed: None,
     };
     cx.caption_color(look.theme.text);
     let taken = cx.chrome_insets();

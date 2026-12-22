@@ -81,7 +81,7 @@ pub fn setting(
             .build(&look.theme.kit)
             .min_h(size::TARGET)
             .center_y();
-        return line_with(look, name, detail, reset).key(key.to_owned()).child(switch);
+        return line_with(look, name, detail, reset).key(key.to_owned()).child(held(look, switch));
     }
     let control = SegmentedControl::new(choices, chosen)
         .key("choice")
@@ -90,7 +90,7 @@ pub fn setting(
         .look(look.theme.segmented())
         .on_pick(choose)
         .build(&look.theme.kit);
-    line_with(look, name, detail, reset).key(key.to_owned()).child(control)
+    line_with(look, name, detail, reset).key(key.to_owned()).child(held(look, control))
 }
 
 /// Something with choices that open as a list below a field. `key` has to be the only one of its kind in the window.
@@ -129,7 +129,7 @@ impl Pick<'_> {
             .filter(|it| *it != usual)
             .map(|_| put_back(look, move |app, tx| choose(app, usual, tx)));
         let field = self.field(app, look, layer, choose);
-        line_with(look, name, detail, reset).key(key).child(field)
+        line_with(look, name, detail, reset).key(key).child(held(look, field))
     }
 
     /// Without its line, for one that has more than this.
@@ -178,6 +178,14 @@ pub fn led(picture: El, line: El) -> El {
     row().w_full().center_y().pl(16.0).child(picture).child(line.key("line").w(0.0).grow(1.0))
 }
 
+/// A control that can be used only where the settings can be changed.
+pub(super) fn held(look: &Look, control: El) -> El {
+    match look.fixed {
+        Some(why) => row().key("fixed").help(why).child(row().opacity(0.5).inert().child(control)),
+        None => control,
+    }
+}
+
 /// A name with something about it below, and room for a control at the end.
 pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     line_with(look, name, detail, None)
@@ -189,6 +197,7 @@ pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Op
     /// What the control beside the words keeps away from them more than from words above it.
     const APART: f32 = 20.0;
     let t = &look.theme.t;
+    let reset = reset.filter(|_| look.fixed.is_none());
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(DETAIL).color(t.muted_foreground).wrap().wrap_anywhere()
     });

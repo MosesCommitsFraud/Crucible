@@ -18,9 +18,11 @@ pub const ACT: &str = "browser_act";
 pub const DIALOG: &str = "browser_dialog";
 pub const VIEW: &str = "browser_view";
 pub const CLOSE: &str = "browser_close";
+pub const FILM: &str = "browser_record_start";
+pub const FILMED: &str = "browser_record_stop";
 
-pub const ALL: [&str; 14] =
-    [OPEN, GO, TABS, CLOSE, READ, CLICK, TYPE, ACT, DIALOG, WAIT, SCRIPT, SHOT, VIEW, CONSOLE];
+pub const ALL: [&str; 16] =
+    [OPEN, GO, TABS, CLOSE, READ, CLICK, TYPE, ACT, DIALOG, WAIT, SCRIPT, SHOT, FILM, FILMED, VIEW, CONSOLE];
 
 /// The tools, as the agent sees them.
 pub fn tools() -> Vec<OwnTool> {
@@ -123,6 +125,13 @@ pub fn tools() -> Vec<OwnTool> {
         tool(
             SHOT,
             "Take a picture of what a tab shows. Gives the path of a PNG file to look at.",
+            json!({ "tab": tab }),
+            &[],
+        ),
+        tool(FILM, "Start recording a video of a tab, with where you point.", json!({ "tab": tab }), &[]),
+        tool(
+            FILMED,
+            "End the recording of a tab. Gives the path of the video, which has at most 50 MiB.",
             json!({ "tab": tab }),
             &[],
         ),

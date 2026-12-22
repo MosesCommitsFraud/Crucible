@@ -9,7 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, fetch};
 use crucible_proto::{
-    BrowserAct, BrowserTab, BrowserWish, Cookies, Failure, FailureKind, ProfileId, ProjectId, Reply, ThreadId,
+    BrowserAct, BrowserTab, BrowserWish, Cookies, Failure, FailureKind, ProfileId, ProjectId, Reply,
+    ThreadId, Videos,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, mpsc};
@@ -21,9 +22,11 @@ mod agents;
 mod asks;
 mod hands;
 mod page;
+mod record;
 mod stays;
 mod tools;
 use page::{Heard, Page, Reach, Told};
+use record::Recording;
 use stays::Dialogs;
 pub use tools::{ALL as TOOLS, tools as agent_tools};
 
@@ -93,6 +96,9 @@ pub struct Browsers {
     /// The tabs agents used, which Crucible stays attached to.
     stays: Arc<Mutex<HashMap<String, Reach>>>,
     dialogs: Dialogs,
+    films: Arc<Mutex<Vec<Recording>>>,
+    /// What they show.
+    videos: Arc<std::sync::Mutex<Videos>>,
     /// How agents want tabs to look that no window shows yet.
     wishes: Arc<std::sync::Mutex<HashMap<String, BrowserWish>>>,
     /// The tabs that windows show now, each as often as it is.
@@ -174,6 +180,8 @@ impl Browsers {
             told: broadcast::channel(16).0,
             stays: Arc::default(),
             dialogs: Dialogs::default(),
+            films: Arc::default(),
+            videos: Arc::default(),
             wishes: Arc::default(),
             seen: Arc::default(),
         }
@@ -201,6 +209,11 @@ impl Browsers {
     /// After so many days pictures for agents go. Without a number they stay.
     pub fn keep_shots(&self, days: Option<u32>) {
         self.shots_kept.store(days.unwrap_or_default(), Ordering::Relaxed);
+    }
+
+    /// How videos look that begin from now on.
+    pub fn film_as(&self, videos: Videos) {
+        *self.videos.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = videos;
     }
 
     async fn tidy(&self, now: Instant, today: SystemTime) {
@@ -446,7 +459,7 @@ async fn tabs(browser: &Browser) -> Result<Vec<BrowserTab>, Failure> {
     let all = found["targetInfos"].as_array().cloned().unwrap_or_default();
     Ok(all
         .iter()
-        .filter(|it| it["type"] == "page")
+        .filter(|it| it["type"] == "page" && it["url"] != record::ENCODER)
         .map(|it| BrowserTab { id: text(&it["targetId"]), url: text(&it["url"]), title: text(&it["title"]) })
         .collect())
 }

@@ -23,7 +23,7 @@ pub mod writing;
 
 pub use action::{ActionSign, ProjectAction};
 pub use blob::Blob;
-pub use defaults::{Chosen, Day, Defaults, Later, Start};
+pub use defaults::{Chosen, Day, Defaults, Later, Start, Videos};
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use hosts::{HostAccount, HostChoice, HostKind, HostSeen, HostSign, account_on};

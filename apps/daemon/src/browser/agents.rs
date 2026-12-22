@@ -1,6 +1,7 @@
 //! What agents do in the browser of their project: the same browser the user sees beside the chat, so every
 //! step shows there. The tools are off until the user switches them on.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use super::page::{Reach, Told};
 use super::stays::{Dialog, Dialogs, stay};
 use super::tools::{
-    ACT, CLICK, CLOSE, CONSOLE, DIALOG, GO, OPEN, READ, SCRIPT, SHOT, TABS, TYPE, VIEW, WAIT,
+    ACT, CLICK, CLOSE, CONSOLE, DIALOG, FILM, FILMED, GO, OPEN, READ, SCRIPT, SHOT, TABS, TYPE, VIEW, WAIT,
 };
 use super::{Browsers, Place, address, failed, is_bad, tabs};
 
@@ -64,9 +65,9 @@ pub(super) fn invalid(said: &str) -> Failure {
 
 /// A tab an agent works in.
 pub(super) struct Tab {
-    reach: Reach,
-    id: String,
-    told: tokio::sync::broadcast::Sender<Told>,
+    pub(super) reach: Reach,
+    pub(super) id: String,
+    pub(super) told: tokio::sync::broadcast::Sender<Told>,
     dialogs: Dialogs,
 }
 
@@ -244,10 +245,17 @@ impl Tab {
     }
 }
 
-async fn attach(browser: &crucible_browser::Browser, tab: &str) -> Result<String, Failure> {
+pub(super) async fn attach(browser: &crucible_browser::Browser, tab: &str) -> Result<String, Failure> {
     let attached = json!({ "targetId": tab, "flatten": true });
     let attached = browser.call(None, "Target.attachToTarget", attached).await.map_err(failed)?;
     Ok(attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned())
+}
+
+/// Where something that an agent made of `tab` goes.
+pub(super) fn new_file(folder: &Path, tab: &str, kind: &str) -> Result<PathBuf, Failure> {
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    Ok(folder.join(format!("{tab}-{}.{kind}", stamp.as_millis())))
 }
 
 impl Browsers {
@@ -332,6 +340,9 @@ impl Browsers {
             let lines = all.iter().map(|it| format!("{}: \"{}\" at {}", it.id, it.title, it.url));
             return Ok(lines.collect::<Vec<_>>().join("\n"));
         }
+        if name == FILMED {
+            return self.filmed(place, named).await;
+        }
         let tab = self.tab(place, named).await?;
         match name {
             CLOSE => {
@@ -350,7 +361,10 @@ impl Browsers {
             let said = format!("the page stands still until browser_dialog answers it: {}", dialog.told());
             return Err(Failure::new(FailureKind::Conflict, said));
         }
-        let done = self.use_tab(&tab, name, arguments).await;
+        let done = match name {
+            FILM => self.film(place, &tab).await,
+            _ => self.use_tab(&tab, name, arguments).await,
+        };
         tab.with_dialog(done)
     }
 
@@ -366,6 +380,36 @@ impl Browsers {
         let mut wishes = self.wishes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         wishes.entry(tab.id.clone()).or_default().add(wish);
         Ok(())
+    }
+
+    async fn film(&self, place: Place, tab: &Tab) -> Result<String, Failure> {
+        let mut films = self.films.lock().await;
+        films.retain(|it| !it.is_over());
+        if films.iter().any(|it| it.tab == tab.id) {
+            return Err(Failure::new(FailureKind::Conflict, "this tab is being recorded already"));
+        }
+        let videos = *self.videos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        films.push(tab.record(place, videos).await?);
+        Ok(format!("Recording {}. End it with {FILMED}.", tab.state().await))
+    }
+
+    /// Also of a tab that is closed by now.
+    async fn filmed(&self, place: Place, named: Option<&str>) -> Result<String, Failure> {
+        let last = self.used.lock().await.get(&place).cloned();
+        let film = {
+            let mut films = self.films.lock().await;
+            let mine: Vec<_> = (0..films.len()).filter(|at| films[*at].place == place).collect();
+            let of = |tab: &str| mine.iter().find(|at| films[**at].tab == tab).copied();
+            let found = match named {
+                Some(named) => of(named),
+                None => last.and_then(|it| of(&it)).or(if let [only] = mine[..] { Some(only) } else { None }),
+            };
+            films.remove(found.ok_or_else(|| invalid("nothing is being recorded there"))?)
+        };
+        let tab = self.tab(place, Some(&film.tab.clone())).await.ok();
+        let (path, cut) = film.stop(tab.as_ref(), &self.shots).await?;
+        let cut = if cut { " It ends early, as it got too large." } else { "" };
+        Ok(format!("The recording is in {}.{cut}", path.display()))
     }
 
     async fn use_tab(&self, tab: &Tab, name: &str, arguments: &Value) -> Result<String, Failure> {
@@ -453,10 +497,7 @@ impl Browsers {
             }
             SHOT => {
                 let png = tab.reach.browser.picture(&tab.reach.session).await.map_err(failed)?;
-                std::fs::create_dir_all(&self.shots).map_err(failed)?;
-                let stamp =
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-                let path = self.shots.join(format!("{}-{}.png", tab.id, stamp.as_millis()));
+                let path = new_file(&self.shots, &tab.id, "png")?;
                 std::fs::write(&path, png).map_err(failed)?;
                 Ok(format!(
                     "The picture of {} is in {}. Look at it with your tool for images.",
@@ -629,5 +670,72 @@ mod tests {
         }
         use_(CLOSE, json!({ "tab": tab })).await.unwrap();
         assert!(!use_(TABS, json!({})).await.unwrap().contains("Drags"));
+    }
+
+    /// How a page finds the colors of a video at its first and last picture, and whether that has a key in the middle
+    /// below.
+    fn colors(said: &str) -> String {
+        let path = said.strip_prefix("The recording is in ").and_then(|it| it.strip_suffix('.')).unwrap();
+        let video = std::fs::read(path).unwrap();
+        format!(
+            "(async () => {{
+                const video = document.createElement('video');
+                video.src = 'data:video/{};base64,{}';
+                await new Promise((resolve, reject) => {{ video.onloadeddata = resolve; video.onerror = reject; }});
+                const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight).getContext('2d');
+                const color = async at => {{
+                    await new Promise(resolve => {{ video.onseeked = resolve; video.currentTime = at; }});
+                    canvas.drawImage(video, 0, 0);
+                    const [red, green, blue] = canvas.getImageData(video.videoWidth - 20, 60, 1, 1).data;
+                    return red > 200 && green > 170 && blue < 90 ? 'gold' : red < 60 && blue > 90 ? 'teal' : [red, green, blue].join();
+                }};
+                const colors = [await color(0.01), await color(1000)].join(' to ');
+                const scale = video.videoWidth / innerWidth;
+                const row = canvas.getImageData(video.videoWidth / 2 - 40 * scale, video.videoHeight - 51 * scale, 80 * scale, 1).data;
+                return colors + (row.some((it, at) => at % 4 === 0 && it < 90) ? ' with a key' : '');
+            }})()",
+            if path.ends_with("mp4") { "mp4" } else { "webm" },
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &video),
+        )
+    }
+
+    /// Needs a Chromium: `cargo test -p crucibled agents -- --ignored`.
+    #[tokio::test]
+    #[ignore = "starts a Chromium"]
+    async fn an_agent_records_a_tab() {
+        let folder = tempfile::tempdir().unwrap();
+        let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("pictures"));
+        let use_ =
+            async |name: &str, arguments: Value| browsers.tool(Place::Project(None), name, &arguments).await;
+        let page = "data:text/html,<title>Moves</title><body style='background:teal'>\
+                    <button onclick=\"document.body.style.background='gold'\">Go</button><input type=password>";
+        use_(OPEN, json!({ "url": page })).await.unwrap();
+        browsers.film_as(crucible_proto::Videos { keys: true, presses: true, smooth: true });
+        assert!(use_(FILMED, json!({})).await.is_err());
+        let before = use_(TABS, json!({})).await.unwrap();
+        use_(FILM, json!({})).await.unwrap();
+        assert!(use_(FILM, json!({})).await.is_err(), "one at a time");
+        use_(READ, json!({})).await.unwrap();
+        use_(CLICK, json!({ "element": 1 })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let press = json!({ "do": "press", "key": "K" });
+        use_(ACT, press.clone()).await.unwrap();
+        let tabs = use_(TABS, json!({})).await.unwrap();
+        assert_eq!(tabs.lines().count(), before.lines().count(), "what makes the video is no tab: {tabs}");
+        let look = colors(&use_(FILMED, json!({})).await.unwrap());
+        assert_eq!(use_(SCRIPT, json!({ "script": look })).await.unwrap(), "\"teal to gold with a key\"");
+        // Nobody sees what goes into a field for a password.
+        use_(FILM, json!({})).await.unwrap();
+        use_(CLICK, json!({ "element": 2 })).await.unwrap();
+        use_(ACT, press).await.unwrap();
+        let look = colors(&use_(FILMED, json!({})).await.unwrap());
+        assert_eq!(use_(SCRIPT, json!({ "script": look })).await.unwrap(), "\"gold to gold\"");
+        // Also of a tab that was closed meanwhile.
+        use_(FILM, json!({})).await.unwrap();
+        use_(OPEN, json!({ "url": "data:text/html,Other" })).await.unwrap();
+        let tab = use_(TABS, json!({})).await.unwrap();
+        let tab = tab.lines().find(|it| it.contains("Moves")).and_then(|it| it.split(':').next()).unwrap();
+        use_(CLOSE, json!({ "tab": tab })).await.unwrap();
+        assert!(use_(FILMED, json!({})).await.unwrap().starts_with("The recording is in "));
     }
 }

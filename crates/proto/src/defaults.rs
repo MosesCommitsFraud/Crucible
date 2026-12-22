@@ -96,6 +96,25 @@ pub struct Defaults {
     /// The one of them that agents and new browsers use instead of [`Cookies::Usual`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileId>,
+    pub videos: Videos,
+}
+
+/// How the videos look that agents make of the browser.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Videos {
+    /// 60 pictures a second instead of 30.
+    pub smooth: bool,
+    /// The keys that are pressed are shown, except in fields for passwords.
+    pub keys: bool,
+    /// So are presses of the mouse.
+    pub presses: bool,
+}
+
+impl Videos {
+    pub fn rate(self) -> u32 {
+        if self.smooth { 60 } else { 30 }
+    }
 }
 
 impl Default for Defaults {
@@ -117,6 +136,7 @@ impl Default for Defaults {
             by_host: false,
             profiles: Vec::new(),
             profile: None,
+            videos: Videos::default(),
         }
     }
 }

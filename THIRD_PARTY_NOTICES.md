@@ -130,6 +130,8 @@ The colours of Crucible's own theme and of Orchid in `ui/theme/src/builtin.rs`, 
 
 The page of the first start in `apps/desktop/src/start` follows `apps/web/src/components/onboarding/WelcomePage.tsx` and `apps/web/src/onboarding` of DevBench at commit `4f372a281c7` in its measures, its words and what it suggests, and which conversations of the agents are brought in and what is left out of them in `crates/agent/src/past.rs`, `crates/claude/src/past.rs`, `crates/codex/src/past.rs` and `apps/daemon/src/past.rs` follow its `apps/server/src/project/AgentSessionImporter.ts` and `AgentSessionScanner.ts`.
 
+How a folder of Codex shares everything but the login with another one in `crates/codex/src/shadow.rs` follows `apps/server/src/provider/Drivers/CodexHomeLayout.ts` of DevBench at the same commit: what is shared, what stays apart and what is refused.
+
 How files with one record per line are shown as a table in `ui/features/files/src/table.rs` follows `apps/web/src/components/files/VirtualTablePreview.tsx` and `packages/shared/src/delimitedPreview.ts`, and the dialog for the actions of a project in `apps/desktop/src/actions/view.rs` follows `apps/web/src/components/ProjectScriptsControl.tsx`, both of DevBench at commit `1699841f`.
 
 A pull request beside that page, in `apps/desktop/src/pull_page`, follows the files next to it (`apps/web/src/components/pullRequest`) at commit `1699841f`, which also say what an agent is told about it (`pullRequestDetail.logic.ts`) and how the part of a log is found where a check failed (`pullRequestCheckLog.logic.ts`).

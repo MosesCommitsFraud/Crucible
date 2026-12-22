@@ -2070,6 +2070,8 @@ pub struct AccountSetup {
     pub program: String,
     /// The folder with its settings and conversations. Only for the login that the program has by itself.
     pub home: String,
+    /// A folder that keeps its login apart, while all else is shared with the one in `home`. Only for Codex.
+    pub shadow: String,
     /// More arguments for its sessions, as they are written in a terminal.
     pub arguments: String,
     pub variables: Vec<Variable>,

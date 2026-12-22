@@ -173,6 +173,7 @@ fn told(setup: &AccountSetup) -> Setup {
     Setup {
         program: filled(&setup.program),
         home: filled(&setup.home).map(PathBuf::from),
+        shadow: filled(&setup.shadow).map(PathBuf::from),
         arguments: words(&setup.arguments).unwrap_or_default(),
         variables: setup.variables.iter().map(|it| (it.name.clone(), it.value.clone())).collect(),
     }

@@ -7,6 +7,7 @@ mod items;
 mod past;
 mod protocol;
 mod question;
+mod shadow;
 mod translate;
 
 use std::path::{Path, PathBuf};
@@ -60,14 +61,20 @@ impl Codex {
 
     /// If it is not where the program has it by itself.
     fn own_folder(&self) -> Option<PathBuf> {
-        self.login.as_ref().map(|it| it.folder.clone()).or_else(|| self.program.home())
+        let folder = || self.login.as_ref().map(|it| it.folder.clone()).or_else(|| self.program.home());
+        self.program.shadow().or_else(folder)
     }
 
     /// Where its settings and conversations are.
     fn folder(&self) -> Option<PathBuf> {
-        self.own_folder()
-            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
-            .or_else(|| Some(std::env::home_dir()?.join(".codex")))
+        self.own_folder().or_else(usual)
+    }
+
+    /// Lays out the folder that shares all but the login with another one, if the user wants that.
+    fn lay_out(&self) -> Result<()> {
+        let Some(own) = self.program.shadow() else { return Ok(()) };
+        let shared = self.program.home().or_else(usual).context("there is no home folder")?;
+        shadow::lay_out(&shared, &own)
     }
 
     fn check_later(&self) {
@@ -78,6 +85,12 @@ impl Codex {
     fn look(&self) {
         let _turn = self.program.turn();
         let Some(program) = self.program.path() else { return self.account.gone(MISSING) };
+        if let Err(error) = self.lay_out() {
+            let mut account = self.account.lock();
+            account.missing = false;
+            account.problem = Some(format!("{error:#}"));
+            return;
+        }
         let found = install::inspect(&program, &self.environment());
         let mut account = self.account.lock();
         account.signs_in = true;
@@ -160,6 +173,10 @@ impl Provider for Codex {
     }
 
     fn history(&self) -> Option<History> {
+        // The conversations are in the shared folder, which the agent's own login has read already.
+        if self.login.is_some() && self.program.shadow().is_some() {
+            return None;
+        }
         let folder = self.folder()?;
         Some(History {
             folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
@@ -183,12 +200,21 @@ impl Provider for Codex {
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context(MISSING)?;
+        self.lay_out()?;
         let mut command = Command::new(program);
-        command.arg("app-server").args(self.program.arguments());
+        command.arg("app-server");
+        // Before those of the user, so that theirs win.
+        command.args(self.program.shadow().iter().flat_map(|it| shadow::arguments(it)));
+        command.args(self.program.arguments());
         command.current_dir(&spec.workdir).envs(self.environment());
         command.env(MARK, &spec.thread);
         start(command, "Codex", Translator::new(spec.clone()), events, self.account.clone())
     }
+}
+
+/// Where Codex keeps its things unless it is told otherwise.
+fn usual() -> Option<PathBuf> {
+    std::env::var_os(FOLDER).map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".codex")))
 }
 
 fn undetected(installed: bool) -> Account {

@@ -226,6 +226,9 @@ fn runtime(app: &App, account: &Account, look: &Look) -> Vec<El> {
     let hint = if account.provider == "claude" { texts.claude_arguments_hint } else { "" };
     let first = row("program", Part::Program, texts.program_path, &program, command);
     let home = home.map(|(name, detail, hint)| row("home", Part::Home, name, detail, hint));
+    let shadow = (account.provider == "codex").then(|| {
+        row("shadow", Part::Shadow, texts.shadow_home, texts.shadow_home_detail, "~/.codex-personal")
+    });
     let last = row("arguments", Part::Arguments, texts.arguments, arguments, hint);
-    [first].into_iter().chain(home).chain([last]).collect()
+    [first].into_iter().chain(home).chain(shadow).chain([last]).collect()
 }

@@ -109,6 +109,7 @@ async fn an_account_is_started_as_the_user_set_it_up() {
     let setup = |program: &str| Setup {
         program: Some(program.into()),
         home: Some("own".into()),
+        shadow: None,
         arguments: vec!["-c".into(), "a=b c".into()],
         variables: vec![("SET_BY_USER".into(), "yes".into()), ("CODEX_HOME".into(), "other".into())],
     };
@@ -125,6 +126,30 @@ async fn an_account_is_started_as_the_user_set_it_up() {
         let said = format!("app-server -c a=b c | {} | yes", home.display());
         assert_eq!(run.turn().await, (said, Ended::Finished));
     }
+
+    // With a login apart, all else comes from the folder that is shared.
+    let (shared, apart) = (folder.path().join("shared"), folder.path().join("apart"));
+    let program = env!("CARGO_BIN_EXE_fake-codex");
+    codex.set_up(Setup {
+        home: Some(shared.clone()),
+        shadow: Some(apart.clone()),
+        arguments: Vec::new(),
+        ..setup(program)
+    });
+    codex.check();
+    assert_eq!(codex.account().problem, None);
+    assert!(apart.join("sessions").is_dir() && shared.join("sessions").is_dir());
+    let (sender, events) = channel(64);
+    let mut run = Run { session: codex.open(&spec(), sender).unwrap(), events };
+    run.session.send("how".into()).unwrap();
+    let (said, _) = run.turn().await;
+    assert!(said.starts_with("app-server -c marketplaces.openai-bundled.source="), "{said}");
+    assert!(said.ends_with(&format!(" | {} | yes", apart.display())), "{said}");
+
+    // Nothing of the user is replaced, and the account says why it cannot be used.
+    codex.set_up(Setup { home: Some(apart.clone()), shadow: Some(apart), ..setup(program) });
+    codex.check();
+    assert!(codex.account().problem.is_some_and(|it| it.contains("another folder")));
 
     codex.set_up(setup("/not/there"));
     codex.check();

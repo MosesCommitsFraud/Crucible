@@ -98,6 +98,11 @@ impl Program {
         locked(&self.setup).home.as_ref().map(|it| expanded(&it.to_string_lossy()))
     }
 
+    /// Where its login is instead, if only that is kept apart.
+    pub fn shadow(&self) -> Option<PathBuf> {
+        locked(&self.setup).shadow.as_ref().map(|it| expanded(&it.to_string_lossy()))
+    }
+
     pub fn arguments(&self) -> Vec<String> {
         locked(&self.setup).arguments.clone()
     }

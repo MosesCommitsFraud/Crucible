@@ -6,6 +6,7 @@ use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, r
 use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecorations};
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
+use crate::callout::{self, CALLOUT};
 use crate::named::{self, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;
@@ -180,12 +181,21 @@ impl<S: 'static> Written<S> {
         col().key(format!("table-{index}")).w_full().child(table).child(below)
     }
 
+    /// What is in it is drawn like the rest, except that its code has no buttons.
+    fn callout(&self, kind: &str, index: usize, source: &str) -> El {
+        let said = self.markdown(&callout::inside(kind, source), false).style(self.style.clone());
+        callout::view(&self.look, kind, index, said.key("text").build(&self.look.theme.kit))
+    }
+
     /// Says above the code what language it is, and has a way to copy it and to wrap its lines.
     fn code_frame(&self, id: &str) -> impl Fn(El, &CodeFrame<'_>) -> El + use<S> {
         let (id, own, turned) = (id.to_owned(), self.clone(), turned_of(id));
         move |card, code| {
             if code.language == Some(TABLE) {
                 return own.table(&id, code.index, code.source);
+            }
+            if let Some(kind) = code.language.and_then(|it| it.strip_prefix(CALLOUT)) {
+                return own.callout(kind, code.index, code.source);
             }
             let mut buttons = vec![own.wrap(&turned, code.index, code.wrapped)];
             if !code.open

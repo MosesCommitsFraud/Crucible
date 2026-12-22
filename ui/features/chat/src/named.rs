@@ -1,11 +1,13 @@
 //! What a text shows in another way than it is written: a path in code and the names of files and skills stand
-//! there with a sign, and a table is set apart so that it can be copied.
+//! there with a sign, and a table is set apart so that it can be copied, as a callout is to have its own look.
 
 use std::ops::Range;
 
 use crucible_kit::tex::{self, Fence, Passed, closes, fenced, lines};
 use crucible_kit::{Place, split_path};
 use rune_kit::markdown::{InputEdit, InputTransform};
+
+use crate::callout;
 
 /// What the code of a table is said to be written in.
 pub(crate) const TABLE: &str = "table-to-copy";
@@ -30,13 +32,13 @@ pub(crate) fn transform(writer: Writer, tables: bool, math: bool) -> InputTransf
     InputTransform::new(all).key(key)
 }
 
-/// With those that keep formulas as they were written, where nothing else changes the text. A table that is set
-/// apart is gone through once more on its own.
+/// With those that keep formulas as they were written, where nothing else changes the text. What is set apart
+/// is gone through once more on its own.
 fn without_formulas(text: &str, own: Vec<InputEdit>) -> Vec<InputEdit> {
     let mut all = tex::as_source(text);
     let mut taken: Vec<Range<usize>> = own.iter().map(|it| it.range.clone()).collect();
-    let tables = own.windows(2).filter(|it| it[0].replacement.ends_with(&format!("{TABLE}\n")));
-    taken.extend(tables.map(|it| it[0].range.start..it[1].range.end));
+    let apart = own.windows(2).filter(|it| begins_apart(&it[0].replacement));
+    taken.extend(apart.map(|it| it[0].range.start..it[1].range.end));
     all.retain(|it| !taken.iter().any(|taken| taken.contains(&it.range.start)));
     all.extend(own);
     // What is put in at the same place as another keeps its order.
@@ -59,19 +61,60 @@ fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
         if !matches!(fence.pass(written), Passed::Text) {
             continue;
         }
+        if tables && let Some((name, end)) = callout_at(text, line.clone(), writer, &mut lines) {
+            set_apart(text, line.start..end, &name, &mut found);
+            continue;
+        }
         if tables && lines.peek().is_some_and(|next| begins_table(written, &text[next.clone()])) {
             let mut end = line.end;
             while let Some(row) = lines.next_if(|it| goes_on(&text[it.clone()])) {
                 end = row.end;
             }
-            let fence = "~".repeat(longest_wave(&text[line.start..end]).max(3) + 1);
-            found.push(InputEdit::insert(line.start, format!("{fence}{TABLE}\n")));
-            found.push(InputEdit::insert(end, format!("\n{fence}")));
+            set_apart(text, line.start..end, TABLE, &mut found);
             continue;
         }
         in_line(text, line, writer, &mut found);
     }
     found
+}
+
+fn set_apart(text: &str, whole: Range<usize>, name: &str, found: &mut Vec<InputEdit>) {
+    let fence = "~".repeat(longest_wave(&text[whole.clone()]).max(3) + 1);
+    found.push(InputEdit::insert(whole.start, format!("{fence}{name}\n")));
+    found.push(InputEdit::insert(whole.end, format!("\n{fence}")));
+}
+
+fn begins_apart(put_in: &str) -> bool {
+    put_in.starts_with("~~~") && put_in.ends_with('\n')
+}
+
+/// Where a callout that begins with this line ends, and what it is named to its block.
+fn callout_at(
+    text: &str,
+    line: Range<usize>,
+    writer: &Writer,
+    lines: &mut std::iter::Peekable<impl Iterator<Item = Range<usize>>>,
+) -> Option<(String, usize)> {
+    let written = &text[line.clone()];
+    let mut end = line.end;
+    if let Some(kind) = callout::begins(written) {
+        let mut above = written;
+        while let Some(next) = lines.next_if(|it| callout::goes_on(above, &text[it.clone()])) {
+            (above, end) = (&text[next.clone()], next.end);
+        }
+        return Some((callout::named(Some(kind)), end));
+    }
+    if *writer != Writer::Agent || !callout::begins_insight(written) {
+        return None;
+    }
+    // While the agent writes, it goes on to the end.
+    for next in lines.by_ref() {
+        end = next.end;
+        if callout::ends_insight(&text[next]) {
+            break;
+        }
+    }
+    Some((callout::named(None), end))
 }
 
 /// Only a table that is in nothing else.
@@ -229,5 +272,22 @@ mod tests {
         for same in ["a | b\nc | d", "```\n| a |\n| - |\n```", "| a | b |\n| - |", "- | a |\n  | - |"] {
             assert_eq!(shown(same), same);
         }
+    }
+
+    #[test]
+    fn a_callout_is_set_apart() {
+        let shown = |it: &str| shown(it, &Writer::Agent, true);
+        assert_eq!(
+            shown("So:\n\n> [!TIP]\n> See `a/b.rs`\nas well\n\nDone"),
+            "So:\n\n~~~~callout-tip\n> [!TIP]\n> See `a/b.rs`\nas well\n~~~~\n\nDone"
+        );
+        assert_eq!(
+            shown("`★ Insight ─────`\nOne\n`─────`\nDone"),
+            "~~~~callout-insight\n`★ Insight ─────`\nOne\n`─────`\n~~~~\nDone"
+        );
+        for same in ["> A quotation", "```\n> [!TIP]\n```", "★ Insight"] {
+            assert_eq!(shown(same), same);
+        }
+        assert!(edits("★ Insight ─────\nOne", &Writer::User(Vec::new()), true).is_empty());
     }
 }

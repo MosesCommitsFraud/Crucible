@@ -125,6 +125,7 @@ shortcuts! {
     Palette "commandPalette.toggle" Navigation key_palette [("mod+k", NO_SHELL)];
     OpenEditor "editor.openFavorite" Navigation key_editor [("mod+o", "")];
     Files "files.toggle" Navigation key_files [("mod+e", NO_SHELL)];
+    GoToFile "filePicker.toggle" Navigation key_go_to_file [("mod+p", NO_SHELL)];
     NextProject "project.next" Navigation key_next_project [("mod+alt+down", "")];
     PreviousProject "project.previous" Navigation key_previous_project [("mod+alt+up", "")];
     FindContents "projectSearch.toggle" Navigation key_find_contents [("mod+shift+f", NO_SHELL)];
@@ -237,7 +238,9 @@ impl Shortcut {
 
     fn works(self, app: &App) -> bool {
         match self {
-            Self::Changes | Self::Files | Self::FindContents | Self::Info => app.open.is_some(),
+            Self::Changes | Self::Files | Self::GoToFile | Self::FindContents | Self::Info => {
+                app.open.is_some()
+            }
             Self::Terminal => app.terminal_place().is_some(),
             Self::RightPanel | Self::Browser | Self::Pin => app.open.is_some(),
             Self::OpenEditor => app.own_folder().is_some(),
@@ -263,6 +266,7 @@ impl Shortcut {
     fn run(self, app: &mut App, tx: &mut Tx) {
         match self {
             Self::Palette => app.toggle_palette(tx),
+            Self::GoToFile => app.go_to_file(tx),
             Self::NewThread => app.ask_where(tx),
             Self::NewHere => {
                 app.new_thread(None);

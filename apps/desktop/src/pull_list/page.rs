@@ -12,7 +12,6 @@ use super::order::{Group, Kind as Why};
 use super::{MOST, STEP, Shown, filters, row as rows};
 use crate::app::App;
 use crate::reason;
-use crate::sidebar::pick_project;
 use crate::views;
 use crate::way::Board;
 
@@ -331,7 +330,7 @@ fn empty(look: &Look, title: &str, words: &str, buttons: Vec<El>) -> El {
 
 fn add_project(look: &Look) -> El {
     let add = Button::new(look.texts.add_project).glyph(&icons::PLUS).sign_size(14.0).kind(Kind::Main);
-    add.size(Size::Sm).build(look, |_: &mut App, tx: &mut Tx| pick_project(tx)).key("add")
+    add.size(Size::Sm).build(look, |app: &mut App, tx: &mut Tx| app.add_project_from(tx)).key("add")
 }
 
 fn check_again(app: &App, look: &Look) -> El {

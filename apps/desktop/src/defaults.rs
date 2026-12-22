@@ -123,20 +123,24 @@ impl App {
 
     /// The folder where one looks for new projects first.
     pub fn projects_folder(&self) -> PathBuf {
-        let home = || std::env::home_dir().unwrap_or_default();
         let folder = self.state.defaults.folder.trim();
-        match folder.strip_prefix('~') {
-            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-                home().join(rest.trim_start_matches(['/', '\\']))
-            }
-            _ if folder.is_empty() => home(),
-            _ => PathBuf::from(folder),
-        }
+        from_home(if folder.is_empty() { "~" } else { folder })
     }
 
     pub fn keep_folder(&mut self) {
         let folder = self.folder.text.trim().to_owned();
         self.set_defaults(|it| it.folder = folder);
+    }
+}
+
+/// A path of this computer that may begin with the sign for the home folder.
+pub fn from_home(path: &str) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            let home = std::env::home_dir().unwrap_or_default();
+            home.join(rest.trim_start_matches(['/', '\\']))
+        }
+        _ => PathBuf::from(path),
     }
 }
 

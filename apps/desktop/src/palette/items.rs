@@ -1,9 +1,11 @@
 //! What a line of the palette holds, and what happens when it is chosen.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use crucible_kit::Texts;
-use crucible_proto::{ProjectId, ThreadId};
+use crucible_proto::{HostKind, ProjectId, ThreadId};
+use crucible_theme::FileIcon;
 use rune::{Icon, Tx};
 
 use super::View;
@@ -12,10 +14,14 @@ use crate::shortcuts::Shortcut;
 use crate::themes::Choice;
 
 type Act = Rc<dyn Fn(&mut App, &'static Texts, &mut Tx)>;
+type Go = Rc<dyn Fn(&mut App, &mut Tx)>;
+
+/// Which letters of the title and of what is said beside it stand out, everything else being quieter.
+pub type Marks = [Vec<(usize, usize)>; 2];
 
 /// Lines with a name above them.
 pub struct Group {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     pub items: Vec<Item>,
 }
 
@@ -28,6 +34,7 @@ pub struct Item {
     pub title: String,
     /// The part of the title that stands out.
     pub strong: Option<(usize, usize)>,
+    pub marks: Option<Marks>,
     /// What it is found by besides its title.
     pub terms: Vec<String>,
     /// Said beside the title.
@@ -43,6 +50,9 @@ pub struct Item {
 pub enum Sign {
     Glyph(&'static Icon),
     Project(ProjectId),
+    File(&'static FileIcon),
+    /// The mark of a server.
+    Host(HostKind),
 }
 
 /// The second line of an item.
@@ -80,6 +90,8 @@ pub enum Does {
     Act(Act),
     /// Another list takes the place of this one.
     Open(View),
+    /// Something that leaves the palette open.
+    Stay(Go),
 }
 
 impl Item {
@@ -90,6 +102,7 @@ impl Item {
             of: None,
             title: title.into(),
             strong: None,
+            marks: None,
             terms: Vec::new(),
             about: None,
             below: None,
@@ -111,6 +124,15 @@ impl Item {
 
     pub fn opens(key: impl Into<String>, glyph: &'static Icon, title: impl Into<String>, view: View) -> Self {
         Self::new(key, Sign::Glyph(glyph), title, Does::Open(view))
+    }
+
+    pub fn stay(
+        key: impl Into<String>,
+        glyph: &'static Icon,
+        title: impl Into<String>,
+        go: impl Fn(&mut App, &mut Tx) + 'static,
+    ) -> Self {
+        Self::new(key, Sign::Glyph(glyph), title, Does::Stay(Rc::new(go)))
     }
 
     /// `said` with `name` in the place of its gap, where it stands out.

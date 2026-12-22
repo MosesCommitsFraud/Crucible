@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::attach;
 use crate::header::header;
 use crate::{
-    actions, agents, broken, commit, composer, deleting, environments, hero, info, making, moving, palette,
+    actions, agents, broken, commit, composer, deleting, environments, hero, info, moving, palette,
     preparing, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals,
     themes, toasts, worktree,
 };
@@ -129,7 +129,6 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     sidebar::menus(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);
     palette::palette(app, &look, cx.window_size(), bar, &mut layer);
-    making::dialog(app, &look, &mut layer);
     environments::dialogs(app, &look, &mut layer);
     crate::hosts::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);

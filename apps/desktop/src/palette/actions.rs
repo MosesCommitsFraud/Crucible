@@ -7,13 +7,11 @@ use super::View;
 use super::items::Item;
 use super::{places, thread};
 use crate::app::App;
-use crate::making::Kind;
 use crate::overview::{Grouping, Only};
 use crate::picker::efforts_of;
 use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
-use crate::sidebar::pick_project;
 use crate::tabs::Tab;
 use crate::usage::{Cause, Topic};
 
@@ -26,9 +24,10 @@ pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
         let find = Item::act("find-contents", &icons::TEXT_SEARCH, texts.find_in_project, |app, _, tx| {
             app.find_contents(tx);
         });
+        items.push(go_to_file(texts));
         items.push(find.keys(Shortcut::FindContents).also(&[texts.find_contents]));
     }
-    items.extend(adding(texts));
+    items.extend(adding(app, texts));
     items.extend(looks(texts));
     items.extend(pages(app, texts));
     items.extend(places::settings_of_project(app, texts));
@@ -64,15 +63,18 @@ fn starting(app: &App, texts: &Texts) -> Vec<Item> {
     [new.keys(Shortcut::NewHere)].into_iter().chain(which).chain([free.keys(Shortcut::NewFree)]).collect()
 }
 
-fn adding(texts: &Texts) -> [Item; 3] {
+fn go_to_file(texts: &Texts) -> Item {
+    let item =
+        Item::act("go-to-file", &icons::FILE_SEARCH, texts.go_to_file, |app, _, tx| app.go_to_file(tx));
+    item.keys(Shortcut::GoToFile).also(&[texts.files_program])
+}
+
+fn adding(app: &App, texts: &Texts) -> [Item; 3] {
+    let from = app.where_to_add();
     [
-        Item::act("create-project", &icons::FOLDER_GIT_2, texts.create_project, |app, _, tx| {
-            app.make_project(Kind::Empty, tx);
-        }),
-        Item::act("add-project", &icons::FOLDER_PLUS, texts.add_project, |_, _, tx| pick_project(tx)),
-        Item::act("clone-project", &icons::LINK, texts.clone_project, |app, _, tx| {
-            app.make_project(Kind::Clone, tx);
-        }),
+        Item::opens("create-project", &icons::FOLDER_GIT_2, texts.create_project, View::Name),
+        Item::opens("add-project", &icons::FOLDER_PLUS, texts.add_project, from),
+        Item::opens("clone-project", &icons::LINK, texts.clone_project, View::Address(None)),
     ]
 }
 

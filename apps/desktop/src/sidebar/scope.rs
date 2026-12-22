@@ -3,10 +3,10 @@
 use crucible_kit::Look;
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
 
-use super::{button, pressed, quiet};
+use super::{button, quiet};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::overview::{self, Only};
@@ -237,8 +237,8 @@ fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
             }
         })
         .on_press(move |app: &mut App, tx: &mut Tx| {
-            let (at, more) = (pressed(tx), tx.mods().shift);
-            app.take_scope(entry, more, at);
+            let more = tx.mods().shift;
+            app.take_scope(entry, more, tx);
         });
     if pointed { row.fill(t.foreground.alpha(0.09)) } else { row }
 }
@@ -308,8 +308,7 @@ impl App {
             }
             Key::Enter => {
                 if let Some(entry) = entries.get(at) {
-                    let place = PointerPress { x: size::SIDEBAR, y: size::BAR };
-                    self.take_scope(*entry, key.mods.shift, place);
+                    self.take_scope(*entry, key.mods.shift, tx);
                 }
             }
             _ => return false,
@@ -318,9 +317,9 @@ impl App {
     }
 
     /// `more` adds a project to those that are chosen, or takes it away, and leaves the menu open.
-    fn take_scope(&mut self, entry: Entry, more: bool, at: PointerPress) {
+    fn take_scope(&mut self, entry: Entry, more: bool, tx: &mut Tx) {
         match entry {
-            Entry::Add => self.list.adding = Some(at),
+            Entry::Add => self.add_project_from(tx),
             Entry::All => self.limit_to(Vec::new()),
             Entry::Project(project) if more => {
                 let mut projects: Vec<_> = self.scoped().collect();

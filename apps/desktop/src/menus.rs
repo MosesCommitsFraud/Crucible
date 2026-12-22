@@ -146,6 +146,18 @@ impl App {
         }
     }
 
+    /// The files that can be named, as far as they are known.
+    pub fn namable_files(&self) -> Option<&[String]> {
+        let (of, paths) = self.menus.files.as_ref()?;
+        (Some(*of) == self.mention_place()).then_some(paths)
+    }
+
+    pub fn look_at_namable(&self) {
+        if let (Some(place), Some(link)) = (self.mention_place(), &self.link) {
+            link.mentionable(place);
+        }
+    }
+
     pub fn can_mention(&self) -> bool {
         self.mention_place().is_some()
     }
@@ -181,11 +193,7 @@ impl App {
         let Some(link) = &self.link else { return };
         match sign {
             Sign::Command | Sign::Skill => self.look_at_skills(),
-            Sign::File => {
-                if let Some(place) = self.mention_place() {
-                    link.mentionable(place);
-                }
-            }
+            Sign::File => self.look_at_namable(),
             Sign::Pull => {
                 let Some(project) = self.named_project() else { return };
                 if self.menus.pulls.awaited == 0 {
@@ -231,10 +239,7 @@ impl App {
         match asked.sign {
             Sign::Command => self.commands(&word, self.draft().text[..asked.start].trim().is_empty(), texts),
             Sign::Skill => self.skills_like(&word),
-            Sign::File => match &self.menus.files {
-                Some((of, paths)) if Some(*of) == self.mention_place() => search::files(paths, &word, MOST),
-                _ => Vec::new(),
-            },
+            Sign::File => self.namable_files().map_or_else(Vec::new, |it| search::files(it, &word, MOST)),
             Sign::Pull => {
                 let pulls = &self.menus.pulls;
                 let known = pulls.known.iter().filter(|_| pulls.of == self.named_project());

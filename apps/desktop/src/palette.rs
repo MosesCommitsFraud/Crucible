@@ -2,6 +2,9 @@
 //! finds first are those of T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod actions;
+mod adding;
+mod files;
+mod hosts;
 mod items;
 mod places;
 mod rank;
@@ -10,7 +13,7 @@ mod thread;
 mod view;
 
 use crucible_kit::Texts;
-use crucible_proto::{Command, ProjectId, Said, ThreadId};
+use crucible_proto::{Command, HostKind, ProjectId, Said, ThreadId};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
@@ -19,6 +22,7 @@ use crate::said::Seeker;
 use crate::shortcuts::Shortcut;
 use items::{Does, End, Group};
 
+pub use adding::Adding;
 pub use view::palette;
 
 const SEARCH: &str = "palette-search";
@@ -33,8 +37,11 @@ pub struct Palette {
     way: Vec<(View, TextEdit)>,
     /// The projects as they stood when it was opened.
     projects: Vec<ProjectId>,
-    /// The line the arrow keys are on.
-    line: usize,
+    /// The line the arrow keys are on. There is none at first where something is written.
+    line: Option<usize>,
+    /// Whether it was opened for its first list alone, and closes with it.
+    alone: bool,
+    pub adding: Adding,
     /// Whether the messages are being looked through.
     asked: bool,
     /// Where these words were said.
@@ -51,9 +58,25 @@ pub enum View {
     Copies(ThreadId),
     Themes,
     Brightness,
+    /// On which computer a project is added.
+    Machines,
+    Sources,
+    /// The name of a new project.
+    Name,
+    /// A folder that becomes a project.
+    Folder,
+    /// The address of a repository, which may be short for a known kind of server.
+    Address(Option<HostKind>),
+    /// Where the copy of a repository will be.
+    Target,
+    Files,
 }
 
 impl Palette {
+    fn first_line(&self) -> Option<usize> {
+        (!self.writes()).then_some(0)
+    }
+
     fn view(&self) -> Option<View> {
         self.way.last().map(|it| it.0)
     }
@@ -62,15 +85,15 @@ impl Palette {
     fn words(&self) -> Option<&str> {
         let words = self.search.text.trim();
         let long = words.chars().count() >= LETTERS && !words.starts_with('>');
-        (long && self.way.is_empty()).then_some(words)
+        (long && self.way.is_empty() && !self.browses()).then_some(words)
     }
 }
 
 /// What is there before anything is typed.
 fn first(app: &App, texts: &Texts) -> Vec<Group> {
-    let mut groups = vec![Group { name: texts.actions, items: actions::actions(app, texts) }];
+    let mut groups = vec![Group { name: texts.actions.into(), items: actions::actions(app, texts) }];
     let items = places::recent(app, texts);
-    groups.extend((!items.is_empty()).then_some(Group { name: texts.recent_threads, items }));
+    groups.extend((!items.is_empty()).then_some(Group { name: texts.recent_threads.into(), items }));
     groups
 }
 
@@ -85,8 +108,15 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         View::Copies(id) => (texts.copy, thread::copies(app, id, texts)),
         View::Themes => (texts.change_theme, places::themes(app, texts)),
         View::Brightness => (texts.change_brightness, places::brightness(app, texts)),
+        View::Machines => (texts.environments, adding::machines(app, texts)),
+        View::Sources => (texts.sources, adding::sources(app, texts)),
+        View::Name => ("", adding::instead(texts)),
+        View::Folder => (texts.directories, adding::folders(app)),
+        View::Target => (texts.clone_where, adding::folders(app)),
+        View::Address(_) => ("", Vec::new()),
+        View::Files => return files::group(app),
     };
-    Group { name, items }
+    Group { name: name.into(), items }
 }
 
 impl App {
@@ -99,11 +129,36 @@ impl App {
     /// `view` is the list it begins with, if not the first one.
     pub fn open_palette(&mut self, view: Option<View>, tx: &mut Tx) {
         self.picker = None;
-        let way = view.map(|it| (it, TextEdit::default())).into_iter().collect();
         let projects = places::order(self);
-        self.palette = Some(Palette { way, projects, ..Palette::default() });
+        let alone = view == Some(View::Files);
+        self.palette = Some(Palette { projects, alone, line: Some(0), ..Palette::default() });
         self.look_at_waiting_pulls();
+        if let Some(view) = view {
+            self.palette_forth(view, tx);
+        }
         tx.focus_when_shown(SEARCH, false);
+    }
+
+    /// Another list takes the place of the one that is shown.
+    fn palette_forth(&mut self, view: View, tx: &mut Tx) {
+        let begins = TextEdit::new(self.palette_begins(view));
+        let Some(palette) = &mut self.palette else { return };
+        palette.way.push((view, std::mem::replace(&mut palette.search, begins)));
+        palette.line = palette.first_line();
+        if view == View::Files {
+            self.look_at_namable();
+        }
+        self.look_in_folder();
+        tx.focus(SEARCH, false);
+    }
+
+    /// The files of the thread or the project, wherever that is.
+    pub fn go_to_file(&mut self, tx: &mut Tx) {
+        if self.palette.as_ref().is_some_and(|it| it.view() == Some(View::Files)) {
+            self.palette = None;
+        } else {
+            self.open_palette(Some(View::Files), tx);
+        }
     }
 
     /// Asks where the new thread works, unless there is only one answer.
@@ -126,26 +181,32 @@ impl App {
         let Some(palette) = &self.palette else { return false };
         let (line, empty) = (palette.line, palette.search.text.is_empty());
         match key.key {
-            Key::Escape if palette.way.is_empty() => self.palette = None,
+            Key::Escape if palette.way.is_empty() || palette.alone => self.palette = None,
             Key::Escape => self.palette_back(),
-            Key::Backspace if empty && !palette.way.is_empty() => self.palette_back(),
+            Key::Backspace if empty && !palette.way.is_empty() && !palette.alone => self.palette_back(),
+            Key::Tab if palette.browses() && !key.mods.shift => self.complete_folder(tx),
+            // In what is written these lead to its ends.
+            Key::Home | Key::End if palette.writes() => return false,
             Key::Up | Key::Down | Key::Home | Key::End if !key.mods.shift => {
                 let keys = self.palette_keys(texts);
                 if keys.is_empty() {
                     return true;
                 }
-                let line = match key.key {
-                    Key::Up => (line + keys.len() - 1) % keys.len(),
-                    Key::Down => (line + 1) % keys.len(),
-                    Key::Home => 0,
+                let line = match (&key.key, line) {
+                    (Key::Up, Some(line)) => (line + keys.len() - 1) % keys.len(),
+                    (Key::Down, Some(line)) => (line + 1) % keys.len(),
+                    (Key::Home | Key::Down, _) => 0,
                     _ => keys.len() - 1,
                 };
-                self.point_in_palette(line);
+                self.point_in_palette(Some(line));
                 tx.scroll_into_view(keys[line].clone());
+            }
+            Key::Enter if palette.writes() && (line.is_none() || key.mods.primary()) => {
+                self.submit_palette(tx);
             }
             Key::Enter => {
                 let groups = search::groups(self, palette, texts);
-                let item = groups.into_iter().flat_map(|it| it.items).nth(line);
+                let item = line.and_then(|it| groups.into_iter().flat_map(|it| it.items).nth(it));
                 if let Some(item) = item.filter(|it| !it.off) {
                     self.follow(item.does, texts, tx);
                 }
@@ -160,7 +221,8 @@ impl App {
         let Some(palette) = &self.palette else { return false };
         let items = || search::groups(self, palette, texts).into_iter().flat_map(|it| it.items);
         if self.means(key, Shortcut::Pin, tx) {
-            if let Some(End::Pin(project, pinned)) = items().nth(palette.line).map(|it| it.end) {
+            let item = palette.line.and_then(|it| items().nth(it));
+            if let Some(End::Pin(project, pinned)) = item.map(|it| it.end) {
                 self.run(Command::PinProject { project, pinned: !pinned });
             }
             return true;
@@ -184,7 +246,7 @@ impl App {
         groups.flat_map(|it| it.items).map(|it| it.key).collect()
     }
 
-    fn point_in_palette(&mut self, line: usize) {
+    fn point_in_palette(&mut self, line: Option<usize>) {
         if let Some(palette) = &mut self.palette {
             palette.line = line;
         }
@@ -195,19 +257,17 @@ impl App {
         if let Some(palette) = &mut self.palette
             && let Some((_, search)) = palette.way.pop()
         {
-            (palette.search, palette.line) = (search, 0);
+            palette.search = search;
+            palette.line = palette.first_line();
         }
+        self.look_in_folder();
         self.look_through_messages();
     }
 
     fn follow(&mut self, does: Does, texts: &'static Texts, tx: &mut Tx) {
-        let Some(palette) = &mut self.palette else { return };
         match does {
-            Does::Open(view) => {
-                palette.way.push((view, std::mem::take(&mut palette.search)));
-                palette.line = 0;
-                tx.focus(SEARCH, false);
-            }
+            Does::Open(view) => self.palette_forth(view, tx),
+            Does::Stay(go) => go(self, tx),
             Does::Act(act) => {
                 self.palette = None;
                 act(self, texts, tx);
@@ -217,7 +277,11 @@ impl App {
 
     /// Other words start at the first line again.
     fn palette_typed(&mut self) {
-        self.point_in_palette(0);
+        if let Some(palette) = &mut self.palette {
+            palette.line = palette.first_line();
+            palette.adding.taken = false;
+        }
+        self.look_in_folder();
         self.look_through_messages();
     }
 

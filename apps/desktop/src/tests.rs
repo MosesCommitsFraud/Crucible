@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod adding;
 mod archive;
 mod aside;
 mod browser;
@@ -4182,20 +4183,21 @@ fn a_project_on_another_computer_works_in_the_same_window() {
             window.rt.update(|app, _| app.join_by("server", route.clone()));
             window.until(|app| app.others.all.iter().all(|it| !it.accounts.is_empty()));
 
-            // Its folders are looked through in the window, because the system's dialog only knows this computer.
-            let root = folder.path().to_string_lossy().into_owned();
-            window.rt.update(|app, _| app.browse("server".into(), root.clone()));
-            let seen = |app: &App, name: &str| {
-                let folder = app.others.browsing.as_ref().and_then(|it| it.folder.as_ref()?.as_ref().ok());
-                folder.is_some_and(|it| it.path.ends_with(name))
-            };
-            let name = folder.path().file_name().unwrap().to_string_lossy().into_owned();
-            window.until(|app| seen(app, &name));
+            // Its folders are looked through in the palette, because the system's dialog only knows this computer.
+            window.rt.update(|app, tx| app.add_project_from(tx));
             window.settle();
-            window.click("/folders/folder-0");
-            window.until(|app| seen(app, "api"));
+            window.click_named("server");
             window.settle();
-            window.click("/buttons/act");
+            let sign = std::path::MAIN_SEPARATOR;
+            window.command('a');
+            window.press(Key::Text(format!("{}{sign}", folder.path().display())));
+            window.until(|app| app.palette.as_ref().is_some_and(|it| !it.is_reading()));
+            window.settle();
+            window.click_named("api");
+            window.until(|app| app.palette.as_ref().is_some_and(|it| !it.is_reading()));
+            window.settle();
+            window.press(Key::Enter);
+            assert!(window.rt.state.palette.is_none());
             window.until(|app| app.untrusted().is_some());
             window.click("/trust-yes");
             window.until(|app| app.project().is_some() && app.untrusted().is_none());
@@ -5304,27 +5306,29 @@ fn projects_are_cloned_and_made_from_the_window() {
                 window.settle();
                 window.click_named(texts().add_project);
             }
+            window.rt.state.state.defaults.folder = dir.path().to_string_lossy().into_owned();
             window.settle();
-            window.click(way);
+            window.click_named(way);
             window.settle();
-            window.rt.state.making.as_mut().unwrap().parent = dir.path().to_owned();
             window.press(Key::Text(said.into()));
             window.press(Key::Enter);
-            assert!(window.rt.state.making.is_none());
         };
-        begin(&mut window, "/clone", from.to_str().unwrap());
+        begin(&mut window, texts().git_url, from.to_str().unwrap());
+        // Its place is named after the address, and need not be known yet when it is taken.
+        window.press(Key::Enter);
+        window.until(|app| app.palette.is_none());
         // The project may be told of just before the answer that ends the clone.
         window.until(|app| on(app, "tool") && app.clones.is_empty());
         assert_eq!(std::fs::read_to_string(dir.path().join("tool/file")).unwrap(), "one");
         // Somebody else's code is not trusted just because it is here.
         assert!(window.rt.state.untrusted().is_some());
 
-        begin(&mut window, "/empty", "new one");
+        begin(&mut window, texts().create_project, "new one");
         window.until(|app| on(app, "new one"));
         assert!(dir.path().join("new one/.git").is_dir());
 
         // Nothing is written over.
-        begin(&mut window, "/empty", "tool");
+        begin(&mut window, texts().create_project, "tool");
         window.until(|app| app.problem.is_some());
         assert_eq!(window.rt.state.problem.take().unwrap().reason, Some(Reason::FolderTaken));
         assert!(dir.path().join("tool/file").exists());

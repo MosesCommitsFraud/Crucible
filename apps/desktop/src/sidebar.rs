@@ -2,10 +2,9 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, FileDialogOptions, Icon, PointerPress, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, col, el, icon, row, text};
 
 use crate::app::App;
-use crate::reason::own;
 
 mod card;
 mod edge;
@@ -49,7 +48,6 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
 }
 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    crate::making::menu(app, look, layer);
     card::card(app, look, layer);
     col()
         .child(scope::tools(app, look, layer))
@@ -87,11 +85,6 @@ pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: 
         .child(icon(glyph, drawn).color(quiet(look)).group_color(t.sidebar_foreground).a11y_hidden())
 }
 
-/// Where a menu opens. A key has no place, so it is next to the sidebar then.
-pub fn pressed(tx: &Tx) -> PointerPress {
-    tx.press_point().map_or(PointerPress { x: size::SIDEBAR, y: size::BAR }, |it| it.window())
-}
-
 /// A row for a sentence. It goes on in a second line where a name would be cut.
 pub fn sentence(glyph: &'static Icon, said: &str, look: &Look) -> El {
     let t = &look.theme.t;
@@ -115,14 +108,6 @@ pub fn sentence(glyph: &'static Icon, said: &str, look: &Look) -> El {
 
 fn hint(said: &str, look: &Look) -> El {
     text(said.to_owned()).font(font::SMALL).color(look.theme.t.sidebar_muted).wrap().px(10.0).py(6.0)
-}
-
-pub fn pick_project(tx: &mut Tx) {
-    tx.open_folder(FileDialogOptions::default(), |app: &mut App, chosen, _| match chosen {
-        Ok(Some(folder)) => app.add_project(&folder),
-        Ok(None) => {}
-        Err(error) => app.problem = Some(own(&error)),
-    });
 }
 
 /// The outlined little button below a sentence that says there is nothing.

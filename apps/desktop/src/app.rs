@@ -39,7 +39,6 @@ use crate::files::{Editor, Listing, Reads};
 use crate::header::Head;
 use crate::link::{Link, News};
 use crate::machine::Machine;
-use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
 use crate::menus::Menus;
@@ -185,7 +184,6 @@ pub struct Sidebar {
     pub renaming: Option<(ThreadId, TextEdit)>,
     pub marks: Marks,
     /// Where the menu with the ways to a project is open.
-    pub adding: Option<PointerPress>,
     pub notice: Option<Notice>,
     /// Since when it says that threads were put away.
     pub noticed: Option<Time>,
@@ -417,7 +415,6 @@ pub struct App {
     /// The same for its plugins.
     pub plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     pub palette: Option<Palette>,
-    pub making: Option<Making>,
     /// The actions of a project, while the user changes them.
     pub editing: Option<Editing>,
     /// How the projects want new worktrees made ready, as far as it is known.
@@ -647,7 +644,6 @@ impl App {
             start: Start::default(),
             servers: Vec::new(),
             palette: None,
-            making: None,
             editing: None,
             setups: HashMap::new(),
             skills: HashMap::new(),
@@ -945,7 +941,9 @@ impl App {
             News::OtherLoad(address, load) => self.load_known_of(&address, load.ok()),
             News::Looked(host, found) => self.looked(&host, found),
             News::Keys(host, keys) => self.keys_known(&host, keys),
-            News::Folder(path, folder) => self.folder_known(&path, folder),
+            News::Folder(address, path, folder) => {
+                self.folder_known(address.as_deref(), &path, folder);
+            }
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
                 self.settle_weighing();

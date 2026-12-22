@@ -83,6 +83,37 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.open_palette(Some(View::Where), &mut Tx::default());
     }),
+    ("harbor-add-project", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.add_project_from(&mut Tx::default());
+    }),
+    ("harbor-add-folder", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.state.defaults.folder = super::PROJECTS.into();
+        app.open_palette(Some(View::Folder), &mut Tx::default());
+        super::listed(app, ["fieldnotes", "harbor", "harbor-api"]);
+    }),
+    ("harbor-add-name", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.state.defaults.folder = super::PROJECTS.into();
+        app.open_palette(Some(View::Name), &mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.search = TextEdit::new("lighthouse");
+        }
+    }),
+    ("harbor-add-copy", |app| {
+        show(app, "Sync offline edits on reconnect");
+        super::copying(app, "https://github.com/harbor/docs.git", ["fieldnotes", "harbor", "harbor-api"]);
+    }),
+    ("harbor-go-to-file", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_to_file(&mut Tx::default());
+        let place = TerminalPlace::Thread { thread: app.open.expect("just shown") };
+        app.mentionable(place, PATHS.map(str::to_owned).to_vec());
+        if let Some(palette) = &mut app.palette {
+            palette.search = TextEdit::new("src");
+        }
+    }),
     ("harbor-palette-themes", |app| {
         show(app, "Sync offline edits on reconnect");
         app.open_palette(Some(View::Themes), &mut Tx::default());
@@ -944,24 +975,25 @@ fn diff(app: &mut App, open: bool) {
 }
 
 /// The files of the project, and one of them open as the changes made it.
+const PATHS: [&str; 12] = [
+    "docs/sync.md",
+    "src/checkout/form.ts",
+    "src/editor.ts",
+    "src/main.ts",
+    "src/queue.ts",
+    "src/sync.ts",
+    "src/theme.css",
+    "tests/queue.test.ts",
+    ".gitignore",
+    "index.html",
+    "package.json",
+    "README.md",
+];
+
 fn files(app: &mut App, open: Option<&str>) {
     show(app, "Sync offline edits on reconnect");
     app.show_beside(Tab::Files);
-    let paths = [
-        "docs/sync.md",
-        "src/checkout/form.ts",
-        "src/editor.ts",
-        "src/main.ts",
-        "src/queue.ts",
-        "src/sync.ts",
-        "src/theme.css",
-        "tests/queue.test.ts",
-        ".gitignore",
-        "index.html",
-        "package.json",
-        "README.md",
-    ];
-    app.files.list(Files { paths: paths.map(str::to_owned).to_vec(), cut: false });
+    app.files.list(Files { paths: PATHS.map(str::to_owned).to_vec(), cut: false });
     let Some(path) = open else { return };
     app.open_file(path, None, &mut Tx::default());
     let new = PATCH.split("diff --git").find(|it| it.contains(&format!("b/{path}"))).unwrap_or_default();

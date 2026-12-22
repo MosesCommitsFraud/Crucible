@@ -6,18 +6,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crucible_client::ssh::{Found, Host, Keys, Trouble, program_for};
 use crucible_client::{Route, Update};
 use crucible_core::State;
-use crucible_kit::{Look, button, working};
 use crucible_proto::{
-    Account, Event, Failure, Folder, Overview, ProjectId, Terminal, TerminalId, TerminalPlace, Thread,
-    ThreadId,
+    Account, Event, Overview, ProjectId, Terminal, TerminalId, TerminalPlace, Thread, ThreadId,
 };
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::Dialog;
+use rune::{TextEdit, Tx};
 
 use crate::app::App;
 use crate::environments::join;
-use crate::reason;
 
 /// Something that belongs to one computer. Their ids are unique everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,7 +75,6 @@ pub struct Others {
     pub all: Vec<Other>,
     pub homes: Homes,
     pub joining: Option<Joining>,
-    pub browsing: Option<Browsing>,
     pub removing: Option<Arc<str>>,
     /// The computer to shut down, and whether it starts again.
     pub powering: Option<(Arc<str>, bool)>,
@@ -127,13 +121,6 @@ pub enum Step {
     Found(Found),
     Installing,
     Failed(Trouble),
-}
-
-/// The folders of another computer, to pick a project from.
-pub struct Browsing {
-    pub address: Arc<str>,
-    pub asked: String,
-    pub folder: Option<Result<Folder, Failure>>,
 }
 
 impl Others {
@@ -442,93 +429,10 @@ impl App {
             joining.step = Step::Installing;
         }
     }
-
-    pub fn browse(&mut self, address: Arc<str>, path: String) {
-        if let Some(link) = &self.link {
-            link.folder(&address, path.clone());
-            let folder = self.others.browsing.take().and_then(|it| it.folder);
-            self.others.browsing = Some(Browsing { address, asked: path, folder });
-        }
-    }
-
-    pub fn folder_known(&mut self, path: &str, result: Result<Folder, Failure>) {
-        if let Some(browsing) = self.others.browsing.as_mut().filter(|it| it.asked == path) {
-            browsing.folder = Some(result);
-        }
-    }
-
-    fn take_folder(&mut self) {
-        let Some(Browsing { address, folder: Some(Ok(folder)), .. }) = self.others.browsing.take() else {
-            return;
-        };
-        self.add_project_at(&folder.path, Some(&address));
-    }
-}
-
-/// The folders of another computer.
-pub fn browse(name: &str, browsing: &Browsing, look: &Look, layer: &mut Vec<El>) {
-    let (theme, texts) = (&look.theme, look.texts);
-    let close = |app: &mut App| app.others.browsing = None;
-    let entry = |key: String, sign, name: &str, path: String| {
-        let address = browsing.address.clone();
-        row()
-            .key(key)
-            .w_full()
-            .h(size::ROW)
-            .px(10.0)
-            .gap(8.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(name.to_owned())
-            .focusable(true)
-            .child(icon(sign, size::ICON).color(theme.muted).a11y_hidden())
-            .child(text(name.to_owned()).font(font::UI).color(theme.text).truncate().shrink())
-            .on_press(move |app: &mut App| app.browse(address.clone(), path.clone()))
-    };
-    let said = |it: &str| text(it.to_owned()).key("said").font(font::UI).color(theme.muted).wrap().px(10.0);
-    let (path, rows) = match &browsing.folder {
-        None => ("", vec![row().key("busy").px(10.0).child(working(look, theme.muted))]),
-        Some(Err(failure)) => ("", vec![said(&reason::said(failure, texts))]),
-        Some(Ok(folder)) => {
-            let up = folder
-                .above
-                .iter()
-                .map(|it| entry("above".into(), &icons::ARROW_UP, texts.folder_above, it.clone()));
-            let inside =
-                folder.folders.iter().enumerate().map(|(at, it)| {
-                    entry(format!("folder-{at}"), &icons::FOLDER, it, below(&folder.path, it))
-                });
-            let none = folder.folders.is_empty().then(|| said(texts.no_folders));
-            (folder.path.as_str(), up.chain(inside).chain(none).collect())
-        }
-    };
-    let there = !path.is_empty();
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(spacer())
-        .child(button(look, texts.cancel, false, true, close).key("cancel"))
-        .child(button(look, texts.add, true, there, App::take_folder).key("act"));
-    let place =
-        text(path.to_owned()).key("path").font(font::UI_MEDIUM).color(theme.text).wrap().wrap_anywhere();
-    let list = col().key("folders").w_full().h(300.0).gap(1.0).scroll(ScrollSpec::default()).children(rows);
-    Dialog::new("browse", texts.project_on.replacen("{}", name, 1))
-        .layer_margin(size::DIALOG_MARGIN)
-        .open(true)
-        .width(480.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(col().w_full().gap(12.0).child(place).child(list).child(buttons))
-        .build(&theme.kit, layer);
 }
 
 /// As the other computer writes paths, which may be of another system.
-fn below(path: &str, name: &str) -> String {
+pub fn below(path: &str, name: &str) -> String {
     let sign = if path.contains('\\') { '\\' } else { '/' };
     format!("{}{sign}{name}", path.trim_end_matches(sign))
 }

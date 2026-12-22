@@ -170,7 +170,9 @@ fn without_a_project_the_window_says_how_to_begin() {
     assert!(window.shows(texts().first_steps) && !has(&window, "/controls/send"));
     window.click("/choices/add-project");
     window.settle();
-    assert!(window.rt.state.list.adding.is_some());
+    assert!(window.shows(texts().sources) && window.shows(texts().local_folder));
+    // Back to the whole palette, and out of it.
+    window.press(Key::Escape);
     window.press(Key::Escape);
     window.settle();
     window.click("/choices/without-project");

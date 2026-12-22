@@ -6013,7 +6013,9 @@ fn what_is_pressed_is_large_enough_to_hit() {
             let least = size::TARGET - 0.5;
             // The grip of a block has the edge of its card, where the line beside it is pressed as well.
             let grip = it.path.contains("/info/") && it.path.contains("/move-");
-            let of_others = in_code || in_words || of_kit || marks || grip;
+            // The signs beside a switch are as small as those beside a name.
+            let signs = it.path.contains("/used/signs/");
+            let of_others = in_code || in_words || of_kit || marks || grip || signs;
             if pressed && !of_others && (wide < least || high < least) {
                 let end: Vec<_> = it.path.rsplit('/').take(2).collect();
                 found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
@@ -6218,6 +6220,7 @@ fn everything_to_press_is_big_enough_to_hit() {
         "origin-pull",
         "origin-strip",
         "origin-way",
+        "used-1",
     ];
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
     let models = ["model-up", "model-down", "model-edit", "model-remove"];

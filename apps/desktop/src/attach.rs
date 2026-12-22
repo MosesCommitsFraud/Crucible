@@ -177,6 +177,30 @@ impl App {
         }
     }
 
+    /// Files that were dropped on a thread in the sidebar go into its next message.
+    pub fn hand_files(&mut self, thread: ThreadId, files: &[PathBuf]) {
+        self.dropping_folders = false;
+        let (folders, files): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|it| it.is_dir());
+        if !files.is_empty() {
+            self.open(thread);
+            self.attach_files(&files);
+        }
+        self.take_folders(&folders);
+    }
+
+    /// Folders that were dropped on the sidebar become projects. The last one is left open.
+    pub fn take_folders(&mut self, dropped: &[PathBuf]) {
+        self.dropping_folders = false;
+        for folder in dropped.iter().filter(|it| it.is_dir()) {
+            self.add_project(folder);
+        }
+        if dropped.iter().any(|it| !it.is_dir()) {
+            let texts = self.spoken();
+            let (said, hint) = (texts.only_folders, texts.drop_on_thread);
+            self.say(said.to_owned(), Some(hint.to_owned()), Tone::Good);
+        }
+    }
+
     fn attach(&mut self, given: Given) {
         if let Some(link) = &self.link {
             let whole = !self.settings.fits_images;

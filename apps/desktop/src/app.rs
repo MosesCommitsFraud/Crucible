@@ -379,6 +379,8 @@ pub struct App {
     pub pages: crate::html::Pages,
     /// Whether files are held over the chat.
     pub dropping: bool,
+    /// Whether files are held over the sidebar, but over no thread of it.
+    pub dropping_folders: bool,
     /// The next paste stays text, however long it is.
     pub pastes_text: bool,
     /// Where a new thread will work.
@@ -728,6 +730,7 @@ impl App {
             emblems: Emblems::default(),
             math: rune_kit::math::Client::default(),
             dropping: false,
+            dropping_folders: false,
             pastes_text: false,
             project: None,
             free: false,

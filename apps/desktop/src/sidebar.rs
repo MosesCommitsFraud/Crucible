@@ -1,7 +1,7 @@
 //! The threads of all projects, at the left of the window.
 
 use crucible_kit::Look;
-use crucible_theme::{font, size};
+use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, el, icon, row, text};
 
 use crate::app::App;
@@ -43,12 +43,15 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
     let t = &look.theme.t;
     let column = col()
         .key("column")
+        .on_drop_files(|app: &mut App, files, _| app.take_folders(files))
+        .on_drop_hover(|app: &mut App, over, _| app.dropping_folders = over)
         .grow(1.0)
         .min_w(0.0)
         .h_full()
         .clip_rounded(0.0)
         .child(head::head(app, look, lights))
-        .child(full(app, look, layer).key("full").w_full().grow(1.0).min_h(0.0));
+        .child(full(app, look, layer).key("full").w_full().grow(1.0).min_h(0.0))
+        .children(app.dropping_folders.then(|| drop_here(look)));
     let edge = el().key("edge").w(1.0).h_full().fill(t.sidebar_border);
     Some(row().key("sidebar").w(width(app)).h_full().fill(t.sidebar).child(column).child(edge))
 }
@@ -60,6 +63,23 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(menu::limits(app, look))
         .child(list::list(app, look))
         .child(foot::foot(app, look, layer))
+}
+
+/// Says over all of the list what comes of the folders that are held there.
+fn drop_here(look: &Look) -> El {
+    let t = &look.theme.t;
+    col()
+        .key("drop-here")
+        .pin(Some(6.0), Some(6.0), Some(6.0), Some(6.0))
+        .center()
+        .gap(8.0)
+        .px(16.0)
+        .radius(size::SMALL_ROW_RADIUS)
+        .fill(t.sidebar.alpha(0.9))
+        .border(1.0, t.primary.alpha(0.7))
+        .role("status")
+        .child(icon(&icons::FOLDER_PLUS, 20.0).color(t.sidebar_muted).a11y_hidden())
+        .child(text(look.texts.drop_folders).font(font::UI).color(t.sidebar_foreground).wrap())
 }
 
 /// The menus of threads and projects, which also open where the list is not shown.

@@ -170,6 +170,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     );
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     crate::cite::tools(app, &look, cx, &mut layer);
+    crate::cite::comment::view(app, &look, cx, &mut layer);
     tabs::sheet(app, &look, stands, bar, &mut layer);
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);

@@ -18,7 +18,7 @@ impl App {
         let Some(thread) = self.open else { return };
         let found = self.chat.items().iter().find(|it| it.id == item);
         let Some(ItemKind::Text { text }) = found.map(|it| &it.kind) else { return };
-        self.replies.insert(thread, Quote { item, text: opening(text) });
+        self.replies.insert(thread, Quote::new(item, opening(text)));
         // Other fields have the same key.
         tx.focus_when_shown_in("composer", "input", false);
     }

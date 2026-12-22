@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn excerpts_and_quotes_keep_apart() {
         let it = FileQuote { path: "a.rs".into(), lines: (1, 1), text: "one".into() };
-        let quote = Quote { item: crate::ItemId::new(), text: format!("see {}", it.written()) };
+        let quote = Quote::new(crate::ItemId::new(), format!("see {}", it.written()));
         assert!(file_quotes_in(&quote.written()).is_empty());
         let around = FileQuote { text: quote.written(), ..it.clone() };
         assert!(quotes_in(&around.written()).is_empty());

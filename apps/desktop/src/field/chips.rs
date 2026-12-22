@@ -16,6 +16,9 @@ use crate::app::App;
 /// So many letters of a quote or a title are shown.
 const SHOWN: usize = 36;
 
+/// Room at the end of a quote for the pen that comments on it. Unlike a wide space, every font has these.
+const PEN: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
+
 /// What the agent gets.
 pub fn source(edit: &TextEdit) -> String {
     let mut all = String::with_capacity(edit.text.len());
@@ -58,6 +61,10 @@ pub fn key(written: &str) -> Option<KeptKey> {
     kept_keys_in(written).pop().map(|it| it.1)
 }
 
+fn one_line(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn cut(words: &str) -> String {
     let short: String = words.chars().take(SHOWN).collect();
     if short.len() < words.len() { format!("{}…", short.trim_end()) } else { short }
@@ -68,7 +75,8 @@ fn label(written: &str) -> String {
         return cut(&named.title);
     }
     if let Some(quote) = quote(written) {
-        return cut(&quote.line());
+        let said = if quote.comment.is_empty() { quote.line() } else { one_line(&quote.comment) };
+        return cut(&said) + PEN;
     }
     if let Some(FileQuote { path, lines: (first, last), .. }) = file_quote(written) {
         let name = split_path(&path).1;

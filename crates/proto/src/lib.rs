@@ -57,7 +57,10 @@ pub use pasted::{
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;
-pub use quotes::{LONGEST_QUOTE, Quote, beside_quotes, cited_quotes, quotes_in, told_quotes, without_quotes};
+pub use quotes::{
+    LONGEST_COMMENT, LONGEST_QUOTE, Quote, beside_quotes, cited_quotes, quotes_in, told_quotes,
+    without_quotes,
+};
 pub use repos::{MergeWay, OwnRepos, Repos};
 pub use secrets::{SecretReference, SecretStore, SecretStoreChange};
 pub use terminal::TerminalData;

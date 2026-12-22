@@ -1,5 +1,7 @@
 //! What can be done with a part of an answer that is selected: writing about it, or asking about it beside the chat.
 
+pub mod comment;
+
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{ItemId, LONGEST_QUOTE, NamedThread, Quote, ThreadId};
 use crucible_theme::{icons, size};
@@ -84,16 +86,16 @@ impl App {
         let Some(quote) = chat.selected().and_then(quote) else { return };
         let written = quote.written() + " ";
         if main {
+            let before = self.written_text();
             self.add_to_draft(&written, tx);
+            self.comment_on_new(self.open, before, tx);
         } else if let Some(thread) = self.aside().map(|it| it.id) {
             let before = self.drafts.get(&Some(thread)).map(chips::source).unwrap_or_default();
             let apart = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
             let edit = self.editing(format!("{before}{apart}{written}"));
             self.drafts.insert(Some(thread), edit);
-            self.aside.focus = true;
-            self.focus_aside(tx);
+            self.comment_on_new(Some(thread), before, tx);
         }
-        self.unselect(tx);
         self.save();
     }
 
@@ -105,11 +107,14 @@ impl App {
 }
 
 fn quote(it: &Selected) -> Option<Quote> {
-    (it.text.len() <= LONGEST_QUOTE).then(|| Quote { item: it.item, text: it.text.clone() })
+    (it.text.len() <= LONGEST_QUOTE).then(|| Quote::new(it.item, it.text.clone()))
 }
 
 /// The bar beside the selected words.
 pub fn tools(app: &App, look: &Look, cx: &Cx<App>, layer: &mut Vec<El>) {
+    if app.comments_on_selected() {
+        return;
+    }
     let Some((chat, main)) = from(app) else { return file::tools(app, look, cx, layer) };
     // An answer to a question of the agent is given in plain words.
     let writes = !main || app.question().is_none();

@@ -19,6 +19,8 @@ const WIDEST: f32 = 0.8;
 const CARD_GAP: f32 = 9.0;
 /// Above the card of an excerpt.
 const BELOW: f32 = 10.0;
+/// Between the card and what the user says about it.
+const COMMENT_GAP: f32 = 6.0;
 
 impl<S: 'static> Rows<'_, S> {
     pub(crate) fn user(&self, state: &S, id: ItemId) -> El {
@@ -123,7 +125,11 @@ impl<S: 'static> Rows<'_, S> {
                 let key = format!("{id}-{at}");
                 self.said(state, &key, id, before).key(key.clone())
             });
-            parts = parts.children(before).child(self.quoted(state, at, &quote));
+            let card = self.quoted(state, at, &quote);
+            let comment = (!quote.comment.is_empty()).then(|| self.bare(id, &quote.comment).key("comment"));
+            let cited =
+                col().key(format!("cited-{at}")).w_full().gap(COMMENT_GAP).child(card).children(comment);
+            parts = parts.children(before).child(cited);
             from = range.end;
         }
         let rest = said[from..].trim();
@@ -170,7 +176,13 @@ impl<S: 'static> Rows<'_, S> {
             let shown = self.written(key, said, false, style, Some(names), found);
             return shown.hard_breaks(true).build(&theme.kit);
         }
-        let found = found.map(|(words, current)| {
+        self.bare(id, said)
+    }
+
+    /// Words of the user without any marks.
+    fn bare(&self, id: ItemId, said: &str) -> El {
+        let theme = &self.look.theme;
+        let found = self.chat.found_in(id).map(|(words, current)| {
             Chat::found_where(words, said).into_iter().map(move |it| theme.found.highlight(it, current))
         });
         text(said.to_owned())

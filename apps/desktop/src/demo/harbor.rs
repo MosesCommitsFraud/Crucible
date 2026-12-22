@@ -63,6 +63,10 @@ pub const SCENES: &[Scene] = &[
     ("harbor-side", |app| side_chat(app, false)),
     ("harbor-side-asked", |app| side_chat(app, true)),
     ("harbor-quote", quoted),
+    ("harbor-quote-comment", |app| {
+        quoted(app);
+        app.comment_on(app.open, 0);
+    }),
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
@@ -1347,10 +1351,13 @@ fn quoted(app: &mut App) {
     });
     let (item, text) = answer.expect("it was answered");
     let text: String = text.lines().next().unwrap_or_default().chars().filter(|it| *it != '`').collect();
-    let quote = Quote { item, text }.written();
+    let quote = Quote::new(item, text);
+    let comment = "This only holds while one device is offline, right?".to_owned();
+    let said = Quote { comment, ..quote.clone() }.written();
+    let quote = quote.written();
     let asked =
         items.iter().find(|it| matches!(it.kind, ItemKind::User { .. })).expect("it was asked").clone();
-    let text = format!("{quote} Does that also hold when two devices come back at the same time?");
+    let text = format!("{said} Does that also hold when two devices come back at the same time?");
     let kind = ItemKind::User { text, attachments: Vec::new() };
     let (thread, turn) = (asked.thread, items[items.len() - 1].turn);
     let more = Item { id: ItemId::new(), thread, turn, kind, ..asked };

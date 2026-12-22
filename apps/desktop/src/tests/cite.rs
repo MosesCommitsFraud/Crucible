@@ -1,6 +1,6 @@
 //! Parts of answers in a message.
 
-use crucible_proto::{ItemKind, quotes_in};
+use crucible_proto::{ItemKind, LONGEST_COMMENT, quotes_in};
 use rune::Key;
 
 use super::{Window, scene, texts, with_daemon};
@@ -42,6 +42,9 @@ fn a_part_of_an_answer_goes_into_the_message() {
     window.click("/cite/words");
     window.settle();
     assert!(!there(&window));
+    // Nothing has to be said about it.
+    window.press(Key::Enter);
+    window.settle();
     let written = window.rt.state.written_text();
     assert!(written.starts_with("Look at @src/sync.ts ["), "{written}");
     let (_, quote) = quotes_in(&written).pop().unwrap();
@@ -63,9 +66,15 @@ fn what_is_sent_shows_the_quote_and_leads_back() {
         window.settle();
         let item = select(&mut window);
         window.click("/cite/words");
+        window.press(Key::Text("too short".into()));
+        window.press(Key::Enter);
+        window.settle();
         window.press(Key::Text("say why".into()));
         window.press(Key::Enter);
         window.until(|app| app.chat.asked().len() == 2 && !app.chat.working());
+        window.settle();
+        assert!(window.shows("too short"));
+        window.rt.update(|_, tx| tx.scroll_into_view("quote-0"));
         window.settle();
         window.click("/quote-0");
         window.settle();
@@ -113,4 +122,59 @@ fn a_reply_says_which_answer_it_is_about() {
     window.click("/reply/leave");
     window.settle();
     assert!(!window.shows(texts().replying_to));
+}
+
+#[test]
+fn what_is_said_about_a_quote_goes_with_it() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    window.rt.update(|app, _| app.rewrite("Look".to_owned()));
+    let quote = |window: &Window| quotes_in(&window.rt.state.written_text()).pop().map(|it| it.1);
+    let named =
+        |window: &Window, name: &str| window.rt.elements().iter().any(|it| it.label.as_deref() == Some(name));
+
+    // Whoever leaves a new one did not want to cite.
+    select(&mut window);
+    window.click("/cite/words");
+    window.settle();
+    assert!(quote(&window).is_some() && named(&window, texts().cite_comment));
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(window.rt.state.written_text(), "Look");
+    assert!(!there(&window) && !named(&window, texts().cite_comment));
+
+    let item = select(&mut window);
+    window.click("/cite/words");
+    window.settle();
+    window.press(Key::Text("Is 100% (really) right?".into()));
+    window.press(Key::Enter);
+    window.settle();
+    let said = quote(&window).unwrap();
+    assert_eq!((said.item, said.comment.as_str()), (item, "Is 100% (really) right?"));
+    // The field has the keyboard again, behind the quote.
+    window.press(Key::Text("now".into()));
+    assert!(window.rt.state.written_text().ends_with(") now"));
+
+    // The pen at the chip changes it, and leaving that changes nothing.
+    window.click("/main-comment-0");
+    window.settle();
+    window.press(Key::Text(" No.".into()));
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(quote(&window), Some(said));
+    window.click("/main-comment-0");
+    window.settle();
+    window.press(Key::Text(" Yes.".into()));
+    window.click("/save");
+    window.settle();
+    assert!(quote(&window).unwrap().comment.ends_with("right? Yes."));
+    assert!(window.rt.state.written_text().ends_with(") now"));
+
+    // One that is too long stays until it is shorter.
+    window.click("/main-comment-0");
+    window.settle();
+    window.press(Key::Text("a".repeat(LONGEST_COMMENT)));
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.shows(texts().shorten_comment));
 }

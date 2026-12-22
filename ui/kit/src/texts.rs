@@ -270,6 +270,14 @@ texts! {
     continue_elsewhere: "Auf einem anderen Rechner fortsetzen…", "Continue on another machine…";
     marked: "markiert", "selected";
     archived: "Archiviert", "Archived";
+    archive_page: "Archiv", "Archive";
+    archived_threads: "Archivierte Threads", "Archived threads";
+    no_archived: "Keine archivierten Threads", "No archived threads";
+    no_archived_detail: "Archivierte Threads erscheinen hier.", "Archived threads will appear here.";
+    archived_when: "Archiviert {}", "Archived {}";
+    created_when: "Erstellt {}", "Created {}";
+    unarchive_named: "{} aus dem Archiv holen", "Unarchive {}";
+    delete_thread_named: "{} löschen", "Delete {}";
     move_thread: "Thread verschieben", "Move the thread";
     moved: "Thread verschoben", "Thread moved";
     move_to_worktree: "In einen eigenen Worktree verschieben", "Move to its own worktree";

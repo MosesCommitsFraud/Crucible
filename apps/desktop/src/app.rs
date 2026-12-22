@@ -471,6 +471,7 @@ pub struct App {
     pub set_up: crate::mcp::Mcp,
     pub services: crate::services::Services,
     pub forges: crate::settings::Forges,
+    pub archive: crate::settings::Archive,
     /// The user's own team templates.
     pub templates: crate::templates::Templates,
     pub sidebar: bool,
@@ -682,6 +683,7 @@ impl App {
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
             forges: crate::settings::Forges::default(),
+            archive: Default::default(),
             templates: crate::templates::Templates::default(),
             sidebar: true,
             settings: Settings::default(),

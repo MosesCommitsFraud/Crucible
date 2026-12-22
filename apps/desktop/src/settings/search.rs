@@ -144,6 +144,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "commits/rows/more/templates", texts.follows_templates),
         (Page::SourceControl, "commits/rows/more/forge-writer", texts.forge_writer),
         (Page::Storage, "branches/rows/naming", texts.branch_naming),
+        (Page::Archive, "archive", texts.archived_threads),
     ];
     let written = written.into_iter().filter(|_| app.writing.is_some());
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };

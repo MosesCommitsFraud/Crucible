@@ -78,7 +78,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Threads, "new-threads/rows/mode", texts.start_mode),
         (Page::Threads, "new-threads/rows/start-apart", texts.start_apart),
         (Page::Threads, "snooze/rows/snooze-options", texts.snooze_options),
-        (Page::Threads, "writing/rows/pace", texts.streaming),
+        (Page::Threads, "writing/rows/more/pace", texts.streaming),
         (Page::Threads, "behaviour/rows/suggests", texts.next_step),
         (Page::Storage, "warnings/rows/least-free", texts.warn_free),
         (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
@@ -101,9 +101,20 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::About, "about/rows/license", texts.license),
         (Page::About, "notices", texts.work_of_others),
     ];
+    // Not every daemon writes.
+    let written = [
+        (Page::Threads, "writing/rows/writer-model", texts.writer_model),
+        (Page::Threads, "writing/rows/more/title-words", texts.title_words),
+        (Page::SourceControl, "commits/rows/style", texts.commit_style),
+        (Page::SourceControl, "commits/rows/more/templates", texts.follows_templates),
+        (Page::SourceControl, "commits/rows/more/forge-writer", texts.forge_writer),
+        (Page::Storage, "branches/rows/naming", texts.branch_naming),
+    ];
+    let written = written.into_iter().filter(|_| app.writing.is_some());
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
-    let fixed = fixed.map(|(page, line, name)| at(page, name, Some(line.to_owned())));
+    let fixed =
+        fixed.into_iter().chain(written).map(|(page, line, name)| at(page, name, Some(line.to_owned())));
     let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));
     let projects = overview::projects(app).into_iter();
     let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
@@ -149,6 +160,8 @@ impl App {
     /// Opens what a line is behind, if it is behind anything.
     pub fn unfold_setting(&mut self, line: &str) {
         self.folds.fonts |= line.starts_with("type/rows/more/");
+        self.folds.writing |= line.starts_with("writing/rows/more/");
+        self.folds.commits |= line.starts_with("commits/rows/more/");
         self.folds.composer |= line.starts_with("composer/rows/more/");
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);

@@ -23,4 +23,4 @@ pub use model::*;
 pub use named::skills_in;
 pub use pulls::*;
 pub use terminal::TerminalData;
-pub use writing::{Naming, Style, Writer, Writing, WritingNow};
+pub use writing::{Naming, Style, Writing, WritingNow};

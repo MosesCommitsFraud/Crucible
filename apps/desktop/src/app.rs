@@ -436,6 +436,9 @@ pub struct App {
     pub machine: Machine,
     /// How short texts are written. `None` as long as the daemon has not said it, also if it cannot.
     pub writing: Option<crucible_proto::WritingNow>,
+    pub said: crate::writing::Said,
+    /// Threads that get a new title.
+    pub retitling: HashSet<ThreadId>,
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
     pub services: crate::services::Services,
@@ -627,6 +630,8 @@ impl App {
             spending: Spending::default(),
             machine: Machine::default(),
             writing: None,
+            said: Default::default(),
+            retitling: HashSet::new(),
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
             templates: crate::templates::Templates::default(),
@@ -882,7 +887,13 @@ impl App {
             News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
-            News::Writing(now) => self.writing = Some(now),
+            News::Writing(now) => self.writing_known(now),
+            News::Retitled(thread, failed) => {
+                self.retitling.remove(&thread);
+                if let Some(failure) = failed {
+                    self.learn(News::Problem(failure));
+                }
+            }
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
             News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),

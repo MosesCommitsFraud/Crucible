@@ -226,7 +226,8 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     // What can be set does not depend on what is found.
     let Some(folders) = &storage.folders else {
         let wait = row().key("wait").pb(24.0).gap(8.0).center_y().child(working(look, theme.muted));
-        let mut page = vec![wait.child(note(texts.measuring.into()))];
+        let mut page = vec![wait.child(note(texts.measuring.into()).shrink())];
+        page.extend(settings::branches(app, look, layer));
         page.extend(rules(app, look));
         return page;
     };
@@ -266,6 +267,7 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
         page.push(settings::group(look, "builds", None, lines));
     }
     page.extend(worktrees(app, look));
+    page.extend(settings::branches(app, look, layer));
     page.extend(rules(app, look));
     page
 }

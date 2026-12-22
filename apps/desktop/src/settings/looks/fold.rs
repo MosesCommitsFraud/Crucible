@@ -13,6 +13,8 @@ use crate::app::App;
 pub struct Folds {
     pub fonts: bool,
     pub composer: bool,
+    pub writing: bool,
+    pub commits: bool,
 }
 
 /// The last row of a group. `place` says where it is kept whether it is open.

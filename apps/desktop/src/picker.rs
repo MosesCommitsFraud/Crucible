@@ -31,6 +31,16 @@ pub enum Wish {
     Start,
     /// New threads while the account of that one cannot work.
     Fallback,
+    /// Titles and other short texts.
+    Writer,
+    /// The same for commits, pull requests and branches.
+    ForgeWriter,
+}
+
+impl Wish {
+    pub fn writes(self) -> bool {
+        matches!(self, Self::Writer | Self::ForgeWriter)
+    }
 }
 
 /// Whose models are listed while nothing is searched for.
@@ -433,7 +443,10 @@ pub fn can_work(app: &App, wish: Wish, account: &Account) -> bool {
     match app.thread().filter(|_| wish == Wish::Message) {
         Some(thread) => account.id == thread.account,
         // The same login twice would only list every model twice.
-        None => account.problem.is_none() && account.same_as.is_none(),
+        None => {
+            let can = account.capabilities.writes || !wish.writes();
+            can && account.problem.is_none() && account.same_as.is_none()
+        }
     }
 }
 
@@ -447,8 +460,8 @@ pub fn picked(app: &App, wish: Wish) -> Option<(&Account, &Model)> {
     if wish == Wish::Message {
         return app.account().zip(current(app));
     }
-    let start = || app.default_model(Wish::Start);
-    let set = app.default_model(wish).or_else(start).and_then(|it| find(app, it));
+    let usual = || if wish.writes() { app.writer(wish) } else { app.default_model(Wish::Start) };
+    let set = app.default_model(wish).or_else(usual).and_then(|it| find(app, it));
     set.or_else(|| {
         let first = app.accounts.iter().find(|it| can_work(app, wish, it) && !it.models.is_empty())?;
         Some((first, &first.models[0]))

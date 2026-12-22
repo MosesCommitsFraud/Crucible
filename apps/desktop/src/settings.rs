@@ -31,6 +31,7 @@ mod sidebar;
 mod starts;
 mod threads;
 mod window;
+mod writing;
 
 pub use laters::Laters;
 pub use lines::{Pick, choice, group, led, line, pick, setting};
@@ -40,6 +41,7 @@ pub use picture::{Picturing, dialog as picture_dialog};
 #[cfg(test)]
 pub use search::leads;
 pub use window::window;
+pub use writing::{branches, commits};
 
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];

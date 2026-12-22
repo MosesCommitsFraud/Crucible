@@ -1,7 +1,7 @@
 //! What new projects and new threads start with.
 
 use crucible_kit::{Look, field_after, ground};
-use crucible_proto::{Account, Chosen, Defaults, Mode};
+use crucible_proto::{Chosen, Defaults, Mode};
 use crucible_theme::font;
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
@@ -131,17 +131,18 @@ fn called(app: &App, it: &Chosen) -> String {
     model.map_or_else(|| it.model.clone(), |it| it.name.clone())
 }
 
-/// The model of new threads, or the one that stands in for it.
+/// The model for a wish, with what it is told.
 pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts, defaults) = (&look.theme.t, look.texts, &app.state.defaults);
     let set = app.default_model(wish).is_some();
     let (key, name, detail) = match wish {
+        Wish::Writer => ("writer-model", texts.writer_model, texts.writer_model_detail),
         Wish::Fallback => ("fallback", texts.fallback_model, texts.fallback_model_detail),
         _ if app.scope().is_some() => ("start-model", texts.model, texts.start_model_here),
         _ if set => ("start-model", texts.model, texts.start_model_detail),
         _ => ("start-model", texts.model, texts.start_model_automatic),
     };
-    let reset = if wish == Wish::Fallback {
+    let reset = if wish == Wish::Fallback || wish.writes() {
         set.then(|| put_back(look, move |app, _| app.choose_default(wish, None)))
     } else {
         let own = app.own_start();
@@ -156,23 +157,11 @@ pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
         };
         Some(signs(app, look, layer, origin, set))
     };
-    let (button, told) = match wish {
-        Wish::Fallback => ("fallback-model", "fallback-told"),
-        _ => ("start-model-field", "start-told"),
-    };
-    let none = (wish == Wish::Fallback && !set).then_some(texts.no_model);
-    let field = model_field(app, wish, (button, name), none, look, layer);
-    let field = field.unwrap_or_else(|| {
-        text(texts.nobody_ready).key("nobody").font(font::UI).color(t.muted_foreground).truncate()
-    });
-    let told = none.is_none().then(|| traits(app, wish, (told, name), look, layer)).flatten();
+    let said = if wish.writes() { texts.writer_gone } else { texts.start_model_gone };
     // The model is saved, but nobody is there to run it.
-    let gone =
-        app.default_model(wish).filter(|_| picked(app, wish).is_none_or(|it| !stands(app, wish, it.0)));
-    let gone =
-        gone.map(|_| text(texts.start_model_gone).font(font::SMALL).color(t.warning_foreground).key("gone"));
-    let fields = row().key("fields").gap(6.0).center_y().flex_wrap().justify_end();
-    let fields = held(look, fields.child(field).children(told));
+    let gone = app.default_model(wish).filter(|it| !stands(app, wish, it));
+    let gone = gone.map(|_| text(said).font(font::SMALL).color(t.warning_foreground).key("gone"));
+    let fields = held(look, fields(app, wish, name, look, layer).gap(6.0));
     let line = line_with(look, name, Some(detail), reset).hover_group().child(fields);
     match gone {
         Some(gone) => col().key(key).w_full().child(line).child(row().px(16.0).pb(12.0).child(gone.wrap())),
@@ -180,9 +169,31 @@ pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
     }
 }
 
-/// Whether what is shown for a wish is what was set, and can work.
-fn stands(app: &App, wish: Wish, account: &Account) -> bool {
-    app.default_model(wish).is_some_and(|it| it.account == account.id) && account.problem.is_none()
+/// The model for a wish and what it is told, each as a button that opens the choices.
+pub(super) fn fields(app: &App, wish: Wish, name: &str, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let (button, told) = match wish {
+        Wish::Fallback => ("fallback-model", "fallback-told"),
+        Wish::Writer => ("writer-model-field", "writer-told"),
+        Wish::ForgeWriter => ("forge-writer-field", "forge-writer-told"),
+        Wish::Message | Wish::Start => ("start-model-field", "start-told"),
+    };
+    let nobody = wish == Wish::Fallback || wish.writes() && app.writer(wish).is_none();
+    let none = (nobody && app.default_model(wish).is_none()).then_some(texts.no_model);
+    let field = model_field(app, wish, (button, name), none, look, layer).unwrap_or_else(|| {
+        let nobody = if wish.writes() { texts.no_writers } else { texts.nobody_ready };
+        text(nobody).key("nobody").font(font::UI).color(look.theme.t.muted_foreground).truncate()
+    });
+    let told = none.is_none().then(|| traits(app, wish, (told, name), look, layer)).flatten();
+    row().key("fields").center_y().flex_wrap().justify_end().child(field).children(told)
+}
+
+/// Whether what was set for a wish can work.
+fn stands(app: &App, wish: Wish, set: &Chosen) -> bool {
+    if wish.writes() {
+        return app.writer(wish).is_some_and(|it| (&it.account, &it.model) == (&set.account, &set.model));
+    }
+    picked(app, wish).is_some_and(|it| it.0.id == set.account && it.0.problem.is_none())
 }
 
 /// What agents may do in a new thread, each with what it means.

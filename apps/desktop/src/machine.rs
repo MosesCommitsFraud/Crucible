@@ -201,7 +201,7 @@ const PROGRAMS: [Known; 6] = [
     },
 ];
 
-pub fn source_control(app: &App, look: &Look) -> Vec<El> {
+pub fn source_control(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let machine = &app.machine;
     let programs = PROGRAMS.iter().map(|known| {
@@ -230,10 +230,12 @@ pub fn source_control(app: &App, look: &Look) -> Vec<El> {
     let failed =
         machine.failed.as_ref().map(|failure| line(look, &reason::said(failure, texts), None).key("failed"));
     let programs = programs.chain(failed).collect();
-    vec![
+    let mut page = vec![
         group(look, "programs", Some(texts.programs), programs),
         group(look, "services", Some(texts.services), crate::services::rows(app, look)),
-    ]
+    ];
+    page.extend(crate::settings::commits(app, look, layer));
+    page
 }
 
 /// What the system calls itself.

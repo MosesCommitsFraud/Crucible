@@ -1,6 +1,6 @@
 //! Which model writes, if the user left that open or their choice cannot work now.
 
-use crucible_proto::{Account, ClassModel, ModelClass, Writer};
+use crucible_proto::{Account, Chosen, ClassModel, Extras, ModelClass};
 
 /// The agents in the order they are asked.
 const AGENTS: [&str; 3] = ["codex", "claude", "opencode"];
@@ -16,7 +16,7 @@ fn ready(account: &Account) -> bool {
 
 /// The one the user chose, or else the first cheap one. None rather than one that is not cheap: that is up to the
 /// user.
-pub fn pick(accounts: &[Account], classes: &[ClassModel], chosen: Option<&Writer>) -> Option<Writer> {
+pub fn pick(accounts: &[Account], classes: &[ClassModel], chosen: Option<&Chosen>) -> Option<Chosen> {
     if let Some(chosen) = chosen
         && let Some(account) = accounts.iter().find(|it| it.id == chosen.account && ready(it))
     {
@@ -24,7 +24,7 @@ pub fn pick(accounts: &[Account], classes: &[ClassModel], chosen: Option<&Writer
         let model = account.models.iter().find(|it| it.id == chosen.model);
         let effort = chosen.effort.clone();
         let effort = effort.filter(|it| model.is_none_or(|model| model.efforts_in(account).contains(it)));
-        return Some(Writer { effort, ..chosen.clone() });
+        return Some(Chosen { effort, ..chosen.clone() });
     }
     let mut ready: Vec<&Account> = accounts.iter().filter(|it| ready(it)).collect();
     let rank = |it: &Account| AGENTS.iter().position(|agent| *agent == it.provider).unwrap_or(AGENTS.len());
@@ -34,7 +34,12 @@ pub fn pick(accounts: &[Account], classes: &[ClassModel], chosen: Option<&Writer
         let mut cheap = classes.iter().filter(|it| it.class == ModelClass::Cheap && it.account == account.id);
         let model = has(FREE).or_else(|| cheap.find_map(|it| has(&it.model)))?;
         let effort = model.efforts_in(account).iter().find(|it| *it == EFFORT).cloned();
-        Some(Writer { account: account.id.clone(), model: model.id.clone(), effort })
+        Some(Chosen {
+            account: account.id.clone(),
+            model: model.id.clone(),
+            effort,
+            extras: Extras::default(),
+        })
     })
 }
 
@@ -60,7 +65,7 @@ mod tests {
         }
     }
 
-    fn picked(accounts: &[Account], chosen: Option<&Writer>) -> Option<(String, String)> {
+    fn picked(accounts: &[Account], chosen: Option<&Chosen>) -> Option<(String, String)> {
         let classes = Classes::default().of(accounts);
         pick(accounts, &classes, chosen).map(|it| (it.account, it.model))
     }
@@ -106,12 +111,13 @@ mod tests {
             account("codex", "codex", &["gpt-6-luna"]),
         ];
         accounts[0].models[1].steady = true;
-        let chosen = |model: &str, effort: &str| Writer {
+        let chosen = |model: &str, effort: &str| Chosen {
             account: "claude".into(),
             model: model.into(),
             effort: Some(effort.into()),
+            extras: Extras::default(),
         };
-        let of = |accounts: &[Account], chosen: &Writer| {
+        let of = |accounts: &[Account], chosen: &Chosen| {
             pick(accounts, &Classes::default().of(accounts), Some(chosen))
         };
         let opus = chosen("claude-opus-5-6", "high");

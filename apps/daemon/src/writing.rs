@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use crucible_agent::question::{PATIENCE, Purpose, Question};
 use crucible_agent::{Prompt, Provider};
 use crucible_client::Profile;
-use crucible_proto::{Attachment, Conversation, Failure, FailureKind, ItemKind, Writer, Writing};
+use crucible_proto::{Attachment, Chosen, Conversation, Failure, FailureKind, ItemKind, Writing};
 use serde_json::{Value, json};
 
 pub use pick::pick;
@@ -68,7 +68,7 @@ impl Choices {
 #[derive(Clone)]
 pub struct Desk {
     pub provider: Arc<dyn Provider>,
-    pub writer: Writer,
+    pub writer: Chosen,
     pub folder: PathBuf,
 }
 
@@ -81,7 +81,7 @@ impl Desk {
         let shape = json!({
             "type": "object", "properties": texts, "required": keys, "additionalProperties": false,
         });
-        let Writer { model, effort, .. } = self.writer.clone();
+        let Chosen { model, effort, .. } = self.writer.clone();
         let question = Question { purpose, prompt, shape, folder: self.folder.clone(), model, effort };
         let answer = self.provider.question(question).context("this account cannot write texts")?;
         tokio::time::timeout(PATIENCE, answer).await.context("the model takes too long")?

@@ -105,6 +105,7 @@ mod watch;
 mod way;
 mod workspace;
 mod worktree;
+mod writing;
 
 use crucible_client::{Profile, launch};
 use crucible_proto::ThreadId;

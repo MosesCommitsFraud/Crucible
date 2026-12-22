@@ -70,6 +70,8 @@ pub enum News {
     Local(Result<crucible_proto::Local, Failure>),
     /// A model could not be loaded, unloaded or deleted. What was known stays.
     LocalFailed(Failure),
+    /// A new title is there, or why not.
+    Retitled(ThreadId, Option<Failure>),
     Load(Result<crucible_proto::Load, Failure>),
     /// What a daemon answered to a step of a handover.
     Hand(Result<Reply, Failure>),
@@ -301,6 +303,7 @@ enum Wish {
     Inbox(bool, bool),
     ActOnNotice(String, NoticeAct),
     IssuePlaces(ProjectId),
+    WriteTitle(ThreadId),
     IssueDetail(IssuesOf, u64),
     CreateIssue(IssuesOf, String, String),
     IssueTemplates(IssuesOf),
@@ -388,6 +391,7 @@ impl Wish {
             Self::Open(it)
             | Self::Listening(it)
             | Self::EndProgram(it, ..)
+            | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
             | Self::Changes(it, ..)
             | Self::RemoveWorktree(Tree::Of(it), _)
@@ -705,6 +709,11 @@ impl Link {
     /// know it says nothing.
     pub fn writing(&self, set: Option<Writing>) {
         self.wish(Wish::Writing(set));
+    }
+
+    /// Answered with [`News::Retitled`].
+    pub fn write_title(&self, thread: ThreadId) {
+        self.wish(Wish::WriteTitle(thread));
     }
 
     /// Answered with [`News::ToolGroups`], after switching one if it is named.
@@ -2015,6 +2024,13 @@ async fn serve(
                     ask(&client, call, &report, |reply| match reply {
                         Reply::Writing(now) => Some(News::Writing(*now)),
                         _ => None,
+                    });
+                }
+                Some(Wish::WriteTitle(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let failed = client.call(Call::WriteTitle { thread }).await.err();
+                        report(News::Retitled(thread, failed.map(Failure::from)));
                     });
                 }
                 Some(Wish::ToolGroups(switch)) => {

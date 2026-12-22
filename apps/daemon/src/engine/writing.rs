@@ -7,8 +7,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_agent::scripted;
 use crucible_proto::{
-    Account, Attachment, COMPACT, Command, CommandId, Failure, FailureKind, ModelClass, Outgoing, Reason,
-    Reply, ThreadId, Writer, Writing, WritingNow,
+    Account, Attachment, COMPACT, Chosen, Command, CommandId, Failure, FailureKind, ModelClass, Outgoing,
+    Reason, Reply, ThreadId, Writing, WritingNow,
 };
 use tokio::sync::{Mutex, Notify};
 
@@ -214,7 +214,7 @@ impl Worker {
         }
         let writing = self.choices.now().clone();
         let accounts = self.writers();
-        let pick = |chosen: Option<&Writer>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
+        let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
         let writer = pick(writing.writer.as_ref());
         let forge_writer = pick(writing.forge_writer.as_ref().or(writing.writer.as_ref()));
         Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer })))

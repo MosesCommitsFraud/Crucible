@@ -110,9 +110,7 @@ impl App {
         }
         self.start_again();
         // Who writes short texts depends on who is signed in.
-        if let Some(link) = &self.link {
-            link.writing(None);
-        }
+        self.ask_writing();
     }
 
     pub fn check_accounts(&mut self) {

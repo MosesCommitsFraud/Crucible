@@ -9,6 +9,7 @@ use rune_kit::{MenuEntry, MenuItem, context_menu};
 use super::{Submenu, apart, harmful, item, marked, more, snooze};
 use crate::app::App;
 use crate::overview::{self, Shelf, shelf};
+use crate::picker::Wish;
 use crate::settings::Page;
 
 pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
@@ -85,6 +86,12 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
             app.close_menu();
         });
     let mut lines = vec![rename];
+    if app.writer(Wish::Writer).is_some() {
+        let comes = app.retitling.contains(&id);
+        let name = if comes { texts.new_title_comes } else { texts.new_title };
+        let retitle = item(look, &icons::REFRESH, name, "retitle").disabled(comes);
+        lines.push(does(retitle, id, App::write_title));
+    }
     if app.can_mark_unread(id) {
         lines.push(does(item(look, &icons::MAIL_OPEN, texts.mark_unread, "unread"), id, App::mark_unread));
     }

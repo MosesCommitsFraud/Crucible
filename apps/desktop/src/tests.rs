@@ -5778,6 +5778,7 @@ fn every_line_the_search_of_the_settings_leads_to_exists() {
     for page in Page::ALL {
         let window = Window::sized((1280.0, 6000.0), |app| {
             *app = scene("settings");
+            app.writing_known(Default::default());
             app.show_page(page);
             for (_, line) in crate::settings::leads(app, texts()).iter().filter(|it| it.0 == page) {
                 app.unfold_setting(line);

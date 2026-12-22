@@ -276,6 +276,7 @@ pub struct App {
     pub info: bool,
     /// The threads whose infos do not stand beside the chat.
     pub bare: BTreeSet<ThreadId>,
+    pub visits: crate::browser::visits::Visits,
     pub head: Head,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
@@ -557,6 +558,7 @@ impl App {
             details: Default::default(),
             info: false,
             bare: BTreeSet::new(),
+            visits: Default::default(),
             head: Head::default(),
             open: None,
             loading: None,
@@ -733,6 +735,7 @@ impl App {
         self.sidebar = !kept.narrow;
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
+        self.visits = kept.visits;
         self.racks = kept.terminals;
         self.panels = kept.panels;
         self.review.set_split(kept.split);
@@ -777,6 +780,7 @@ impl App {
             scope: self.scoped().collect(),
             narrow: !self.sidebar,
             wide: self.list.edge.wide,
+            visits: self.visits.clone(),
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,

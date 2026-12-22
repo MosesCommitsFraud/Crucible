@@ -59,6 +59,8 @@ pub struct Kept {
     pub aside: Aside,
     pub files: Habits,
     pub settings: Settings,
+    /// The pages looked at last in the browser.
+    pub visits: crate::browser::visits::Visits,
     /// What the page of the usage shows.
     pub usage: crate::usage::Shown,
     /// What the page of the pull requests shows, and what was kept of it under names.

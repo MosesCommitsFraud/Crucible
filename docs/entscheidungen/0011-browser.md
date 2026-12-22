@@ -39,6 +39,8 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Die Gerätesymbolleiste gibt der Seite eine eigene Größe: ein Gerät aus der Liste oder freie Maße von 240 bis 3840 Punkten. Die Seite steht dann in der Mitte vor einer etwas abgesetzten Fläche und wird verkleinert, bis sie ganz zu sehen ist.
 - Zoom macht die Seite in ihren eigenen Punkten kleiner und zeichnet sie entsprechend größer. Der Platz bleibt gefüllt, und Chromium zeichnet scharf bis zur doppelten Dichte.
 - Als Gerät aus der Liste hält sich die Seite für eins mit Berührung. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
+- Ein leerer Tab bietet die letzten Seiten des Projekts an und was der Thread gestartet hat. Diesen Verlauf hält das Fenster auf seinem Rechner, höchstens 50 Seiten je Projekt und ohne Name und Passwort in der Adresse. Inkognito und der eigene Browser eines Subagenten kommen nicht hinein.
+- Kommt eine Seite nicht, zeichnet das Fenster selbst, woran es lag, mit dem Fehlercode von Chromium und „Neu laden“.
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.

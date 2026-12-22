@@ -327,6 +327,9 @@ pub struct BrowserPage {
     pub loading: bool,
     pub back: bool,
     pub forward: bool,
+    /// Why the page did not come, as Chromium names it. Its own page about that is shown then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
 
 /// A mouse button, as the page sees it.

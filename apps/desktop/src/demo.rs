@@ -1251,6 +1251,29 @@ const OWN: &[Scene] = &[
             Err(Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed")),
         );
     }),
+    ("browser-empty", |app| {
+        blank(app);
+        let project = app.thread().and_then(|it| it.project);
+        app.visits.note(project, "https://docs.rs/rune", "", NOW - 26 * 60 * MINUTE);
+        app.visits.note(project, "http://localhost:5173/settings?tab=log", "Settings", NOW - 4 * MINUTE);
+        let program = |pid, name: &str, port| Listening {
+            pid,
+            name: name.into(),
+            ports: vec![port],
+            since: NOW - 3 * MINUTE,
+        };
+        app.servers = vec![program(1, "node", 5173), program(2, "postgres", 5432)];
+    }),
+    ("browser-new", blank),
+    ("browser-unreachable", |app| {
+        blank(app);
+        app.browser.live.lock().expect("nobody else holds it").page = crucible_proto::BrowserPage {
+            url: "http://localhost:5173/settings".into(),
+            failed: Some("ERR_CONNECTION_REFUSED".into()),
+            ..Default::default()
+        };
+        app.browser.address = TextEdit::new("http://localhost:5173/settings");
+    }),
     ("browser-console", |app| {
         browsing(app, 600);
         let said = |level: &str, text: &str| BrowserSaid { level: level.into(), text: text.into() };
@@ -3090,6 +3113,14 @@ fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
         let _ = std::fs::write(&path, image.png());
     }
     Attachment { name: name.into(), image: true, ..plain(&path) }
+}
+
+/// A tab nobody went anywhere with yet.
+fn blank(app: &mut App) {
+    browsing(app, 600);
+    app.servers.clear();
+    app.browser.live.lock().expect("nobody else holds it").page.url = "about:blank".into();
+    app.browser.address = TextEdit::new("");
 }
 
 /// The browser beside the chat with a small web app `width` points wide: a bar, a heading, two lines and a button.

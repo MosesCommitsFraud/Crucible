@@ -155,6 +155,7 @@ mod tracked;
 mod trees;
 mod trouble;
 mod typefaces;
+mod typing;
 mod unsent;
 mod updates;
 mod usage;
@@ -237,7 +238,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         return app.choose_by_key(key, false, tx)
             || app.action_key(key, tx)
             || app.surface_letter(key, tx)
-            || app.guide_key(key, tx);
+            || app.guide_key(key, tx)
+            || app.type_on(key, tx);
     }
     true
 }

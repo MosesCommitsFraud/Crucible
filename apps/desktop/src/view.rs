@@ -224,7 +224,6 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let below = el().key(BELOW_BAR).absolute(0.0, look.bar).size(wide, (high - look.bar).max(0.0));
     let window = row()
         .key("window")
-        .on_window_focus(|app: &mut App, focused, _| app.focus(focused))
         .w_full()
         .h_full()
         .fill(look.theme.frame)
@@ -239,7 +238,15 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     layer.extend(app.buttons.filter(|it| *it > 0.0).map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]
     layer.extend(app.lights.map(|_| crate::demo::lights(&look)));
+    // Only the outermost element hears these.
     rune_kit::root(window, layer)
+        .on_window_focus(|app: &mut App, focused, tx| {
+            app.focus(focused);
+            if focused {
+                app.come_back(tx);
+            }
+        })
+        .on_paste_content(|app: &mut App, content, tx| app.paste_on(content, tx))
 }
 
 /// The open thread or whatever page there is in its place, this wide and high.

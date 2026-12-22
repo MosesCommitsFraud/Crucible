@@ -25,7 +25,7 @@ pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
-pub use outgoing::{Commit, Outgoing, beyond, commit_all, credits_agent, origin, outgoing, push};
+pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, credits_agent, origin, outgoing, push};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};

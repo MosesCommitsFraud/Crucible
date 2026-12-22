@@ -6,8 +6,8 @@ use std::time::Duration;
 use crucible_proto::Installed;
 use tokio::process::Command;
 
-/// Git itself, and GitHub's own program for issues and pull requests.
-const KNOWN: [&str; 2] = ["git", "gh"];
+/// Git itself, and the programs of GitHub and GitLab for issues and pull requests.
+const KNOWN: [&str; 3] = ["git", "gh", "glab"];
 /// One that takes longer to say its version is of no use.
 const PATIENCE: Duration = Duration::from_secs(5);
 

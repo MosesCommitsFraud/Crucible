@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crucible_forge::Forge;
 use crucible_proto::{
     Failure, FailureKind, Issue, IssueAct, IssueDetail, IssueLink, IssueTemplate, Reason, Remark,
 };
@@ -17,6 +18,9 @@ const FIELDS: &str = "number,title,state,stateReason,author,labels,comments,upda
 
 /// Those that are open, or closed, the ones updated last first.
 pub async fn list(folder: &Path, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.issues(closed, search).await;
+    }
     let state = if closed { "closed" } else { "open" };
     let search = format!("{} sort:updated-desc", search.trim());
     let all =
@@ -65,6 +69,9 @@ fn read(said: &Value) -> Option<Issue> {
 }
 
 pub async fn detail(folder: &Path, number: u64) -> Result<IssueDetail, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.issue(number).await;
+    }
     let fields = format!("{FIELDS},body");
     let said = ask(folder, &["issue", "view", &number.to_string(), "--json", &fields]).await?;
     let mut detail = read_detail(&said);
@@ -111,15 +118,16 @@ fn link(said: &Value) -> Option<IssueLink> {
             },
             str::to_owned,
         ),
+        url: String::new(),
     })
 }
 
 /// The templates in the project's folder. Forms in YAML need fields of their own and are left out.
 pub fn templates(root: &Path) -> Vec<IssueTemplate> {
-    let folder = root.join(".github").join("ISSUE_TEMPLATE");
-    let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
+    // GitHub's place, and GitLab's.
+    let folders = [root.join(".github").join("ISSUE_TEMPLATE"), root.join(".gitlab").join("issue_templates")];
     let mut found = Vec::new();
-    for entry in entries.flatten() {
+    for entry in folders.iter().filter_map(|it| std::fs::read_dir(it).ok()).flatten().flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|it| it.eq_ignore_ascii_case("md"))
             && let Ok(text) = std::fs::read_to_string(&path)
@@ -174,6 +182,9 @@ fn read_detail(said: &Value) -> IssueDetail {
 
 /// Makes one, and says its number.
 pub async fn create(folder: &Path, title: &str, body: &str) -> Result<u64, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.create_issue(title, body).await;
+    }
     let title = title.trim();
     if title.is_empty() {
         return Err(Reason::Unknown.into());
@@ -186,6 +197,9 @@ pub async fn create(folder: &Path, title: &str, body: &str) -> Result<u64, Failu
 }
 
 pub async fn change(folder: &Path, number: u64, what: &IssueAct) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.change_issue(number, what).await;
+    }
     let number = number.to_string();
     let done = match what {
         IssueAct::Comment { body } if body.trim().is_empty() => return Err(Reason::Unknown.into()),

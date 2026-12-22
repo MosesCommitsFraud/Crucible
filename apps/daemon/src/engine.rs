@@ -980,22 +980,21 @@ impl Engine {
         let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
         let branch = found.branch.ok_or(Reason::NoBranch)?;
         let onto = found.onto.ok_or(Reason::NoBranch)?;
-        let opened = crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await;
-        opened.map_err(refused)?;
+        crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await?;
         Ok(seen(&place).await)
     }
 
     pub async fn ready_pull(&self, thread: ThreadId, number: u64) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         place.allowed()?;
-        crate::forge::ready(&place.folder, number).await.map_err(refused)?;
+        crate::forge::ready(&place.folder, number).await?;
         Ok(seen(&place).await)
     }
 
     pub async fn merge_pull(&self, thread: ThreadId, number: u64, head: &str, how: Merging) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         place.allowed()?;
-        crate::forge::merge(&place.folder, number, head, how).await.map_err(refused)?;
+        crate::forge::merge(&place.folder, number, head, how).await?;
         Ok(seen(&place).await)
     }
 

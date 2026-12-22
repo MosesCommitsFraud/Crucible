@@ -995,6 +995,7 @@ const OWN: &[Scene] = &[
         let tools = vec![
             Installed { id: "git".into(), version: Some("2.52.0".into()) },
             Installed { id: "gh".into(), version: None },
+            Installed { id: "glab".into(), version: None },
         ];
         app.hear(News::Machine(Ok((status, tools))));
         app.page = Some(Page::SourceControl);
@@ -2059,8 +2060,8 @@ fn issues(app: &mut App, open: bool) {
         remarks: vec![remark("jonas", "Same here on GNOME 47.", 90), remark("anna", "It works on X11.", 50)],
         kind: Some("Bug".into()),
         parts: vec![
-            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into() },
-            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into() },
+            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into(), ..IssueLink::default() },
+            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into(), ..IssueLink::default() },
         ],
         ..IssueDetail::default()
     };

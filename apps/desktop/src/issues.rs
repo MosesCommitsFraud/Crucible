@@ -589,7 +589,8 @@ fn linked(app: &App, detail: &IssueDetail, look: &Look) -> Option<El> {
     let link = |key: String, it: &IssueLink| {
         let number = it.number;
         let here = own.ends_with(&format!("/{}", it.repository)) || it.repository.is_empty();
-        let url = format!("https://github.com/{}/issues/{number}", it.repository);
+        let usual = || format!("https://github.com/{}/issues/{number}", it.repository);
+        let url = if it.url.starts_with("https://") { it.url.clone() } else { usual() };
         let glyph = if it.closed { &icons::CHECK } else { &icons::CIRCLE_DOT };
         let color = if it.closed { theme.accent } else { theme.added };
         let named = if here {

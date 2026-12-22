@@ -212,7 +212,8 @@ pub fn rejected(said: &str) -> Option<Refusal> {
     })
 }
 
-pub(crate) async fn branch(folder: &Path) -> Result<Option<String>> {
+/// The branch that is checked out, if one is.
+pub async fn branch(folder: &Path) -> Result<Option<String>> {
     let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     Ok(head.status.success().then(|| text(&head.stdout)))
 }

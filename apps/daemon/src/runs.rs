@@ -1,7 +1,9 @@
-//! The runs of the workflows of GitHub Actions in a project's repository, read and started again through `gh`.
+//! The runs of the workflows of GitHub Actions in a project's repository, read and started again through `gh`. Those of
+//! other forges come from `crucible_forge`.
 
 use std::path::Path;
 
+use crucible_forge::Forge;
 use crucible_proto::{Failure, FailureKind, Job, Run, RunAct, RunDetail, RunState};
 use serde_json::Value;
 
@@ -11,6 +13,9 @@ use crate::forge::{act, ask, instant};
 const MOST: &str = "50";
 
 pub async fn list(folder: &Path) -> Result<Vec<Run>, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.runs().await;
+    }
     let fields = "databaseId,displayTitle,workflowName,headBranch,event,status,conclusion,createdAt,url";
     let said = ask(folder, &["run", "list", "--limit", MOST, "--json", fields]).await?;
     Ok(said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect())
@@ -43,6 +48,9 @@ fn state(said: &Value) -> RunState {
 }
 
 pub async fn detail(folder: &Path, run: u64) -> Result<RunDetail, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.run(run).await;
+    }
     let said = ask(folder, &["run", "view", &run.to_string(), "--json", "jobs"]).await?;
     Ok(read_detail(&said))
 }
@@ -65,6 +73,9 @@ fn read_detail(said: &Value) -> RunDetail {
 }
 
 pub async fn act_on(folder: &Path, run: u64, how: RunAct) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.act_on_run(run, how).await;
+    }
     let run = run.to_string();
     let arguments: Vec<&str> = match how {
         RunAct::RerunFailed => vec!["run", "rerun", &run, "--failed"],

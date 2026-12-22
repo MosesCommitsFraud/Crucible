@@ -2091,9 +2091,12 @@ pub struct IssueLink {
     pub title: String,
     #[serde(default)]
     pub closed: bool,
-    /// Such as `owner/name`.
+    /// Such as `owner/name`, or nothing for one in the same repository.
     #[serde(default)]
     pub repository: String,
+    /// Its page, where it is not the usual one of GitHub.
+    #[serde(default)]
+    pub url: String,
 }
 
 /// A template for new issues, from the repository's `.github/ISSUE_TEMPLATE`.

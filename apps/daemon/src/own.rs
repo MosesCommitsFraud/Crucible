@@ -231,12 +231,12 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUES.into(),
-            description: "List the issues of this thread's project on GitHub, the newest first. Reads only.".into(),
+            description: "List the issues of this thread's project on GitHub or GitLab, the newest first. Reads only.".into(),
             schema: json!({
                 "type": "object",
                 "properties": {
                     "closed": { "type": "boolean", "description": "The closed ones instead of the open ones" },
-                    "search": { "type": "string", "description": "Words to look for, as GitHub's search takes them" },
+                    "search": { "type": "string", "description": "Words to look for, as the search on the server takes them" },
                 },
             }),
         },
@@ -251,7 +251,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: PULLS.into(),
-            description: "List the pull requests of this thread's project on GitHub with their checks. Reads only."
+            description: "List the pull requests of this thread's project on GitHub or GitLab with their checks. Reads only."
                 .into(),
             schema: json!({
                 "type": "object",

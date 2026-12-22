@@ -167,7 +167,7 @@ struct Known {
     guide: &'static str,
 }
 
-const PROGRAMS: [Known; 2] = [
+const PROGRAMS: [Known; 3] = [
     Known {
         id: "git",
         name: "Git",
@@ -175,6 +175,12 @@ const PROGRAMS: [Known; 2] = [
         guide: "https://git-scm.com/downloads",
     },
     Known { id: "gh", name: "GitHub CLI", detail: |texts| texts.gh_detail, guide: "https://cli.github.com/" },
+    Known {
+        id: "glab",
+        name: "GitLab CLI",
+        detail: |texts| texts.glab_detail,
+        guide: "https://docs.gitlab.com/cli/",
+    },
 ];
 
 pub fn source_control(app: &App, look: &Look) -> Vec<El> {

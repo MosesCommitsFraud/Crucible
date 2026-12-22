@@ -129,7 +129,7 @@ fn a_turn_ends_with_whichever_word_comes_first() {
         panic!("{events:?}")
     };
     assert_eq!((usage.input, usage.cache_read, usage.output, usage.cost), (10, 40, 5, Some(0.5)));
-    assert_eq!(usage.context, Some(Context { used: 70, size: Some(1000) }));
+    assert_eq!(usage.context, Some(Context { used: 70, size: Some(1000), compacts: None }));
     // The answer to the prompt comes too late.
     let late = json!({ "id": prompt["id"], "result": { "stopReason": "end_turn" } });
     assert!(read(&mut agent, &late).events.is_empty());

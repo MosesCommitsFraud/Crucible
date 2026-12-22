@@ -579,6 +579,12 @@ texts! {
     stale_pulls: "{} Du siehst die zuletzt geladenen Pull Requests.", "{} Showing the last pull requests loaded.";
     pulls_unavailable: "Pull Requests konnten nicht geladen werden", "Could not load pull requests";
     retry: "Erneut versuchen", "Retry";
+    provider_retrying: "Anbieter wird erneut versucht ({})", "Retrying provider ({})";
+    provider_recovered: "Anbieter wiederhergestellt ({} Versuche)", "Provider recovered ({} retries)";
+    provider_limited: "Nutzungslimit nach {} Versuchen erreicht", "Usage limit reached after {} retries";
+    provider_failed_after: "Anbieterfehler nach {} Versuchen", "Provider error after {} retries";
+    provider_retry_stopped: "Wiederholung beim Anbieter gestoppt ({})", "Provider retry stopped ({})";
+    provider_retry_in: "Neuer Versuch in {} s.", "Retrying in {}s.";
     checking: "Wird geprüft...", "Checking...";
     no_projects_here: "Noch keine Projekte", "No projects in this workspace";
     no_projects_for_pulls: "Füge ein Projekt hinzu, dann erscheinen hier die Pull Requests aus seinem Repository.", "Add a project, and the pull requests from its repository appear here.";
@@ -2009,6 +2015,7 @@ texts! {
     no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
     changes_shared: "Währenddessen hat noch ein Agent in diesem Ordner gearbeitet. Seine Änderungen sind hier mit dabei.", "Another agent worked in this folder meanwhile. Its changes are in here too.";
     changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
+    resize_output: "Höhe der Befehlsausgabe ändern", "Resize command output";
     resize: "Breite ändern", "Change the width";
     close: "Schließen", "Close";
     minimize: "Minimieren", "Minimize";
@@ -2483,6 +2490,8 @@ texts! {
     all_done: "Alles erledigt", "All done";
     percent_used: "{} % genutzt", "{}% used";
     percent_left: "{} % übrig", "{}% left";
+    tokens_of: "{} von {} Tokens", "{} of {} tokens";
+    compacts_at: "Wird bei etwa {} Tokens automatisch komprimiert.", "Compacts automatically at about {} tokens.";
     tokens_used: "{} Tokens genutzt", "{} tokens used";
     load_processor: "CPU", "CPU";
     load_storage: "Arbeitsspeicher", "Memory";
@@ -3130,6 +3139,8 @@ texts! {
     archive_why: "Du findest ihn im Archiv und kannst ihn von dort zurückholen.", "You can find it in the archive and restore it from there.";
     archive_all_why: "Du findest sie im Archiv und kannst sie von dort zurückholen.", "You can find them in the archive and restore them from there.";
     close_named: "Terminal „{}“ schließen?", "Close terminal \"{}\"?";
+    close_browser: "Browser schließen, während der Agent ihn verwendet?", "Close browser while the agent is using it?";
+    close_browser_why: "Der Agent steuert diesen Browser gerade. Das Schließen kann die aktuelle Browseraktion unterbrechen.", "The agent is actively controlling this browser. Closing it may interrupt the current browser action.";
     close_terminals: "{} Terminals schließen?", "Close {} terminals?";
     close_terminals_why: "Dadurch werden ihre laufenden Prozesse gestoppt und ihre Verläufe gelöscht: {}.",
         "This stops their running processes and clears their histories: {}.";
@@ -3845,6 +3856,7 @@ texts! {
     browser_zoom_reset: "Zoom zurücksetzen", "Reset zoom";
     browser_shared: "Agenten können diesen Browser auch benutzen.", "Agents can use this browser too.";
     browser_new_tab: "Neuer Tab", "New tab";
+    browser_way_out: "Drücke Umschalt+Escape, um die Browserseite zu verlassen.", "Press Shift+Escape to leave the browser page.";
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";

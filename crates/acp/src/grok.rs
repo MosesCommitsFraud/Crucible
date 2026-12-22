@@ -312,7 +312,11 @@ impl Agent for Grok {
         let model = model.unwrap_or(text(&self.models["currentModelId"]));
         let mut models = self.models["availableModels"].as_array().into_iter().flatten();
         let model = models.find(|it| it["modelId"] == model);
-        Some(Context { used, size: model.and_then(|it| it["_meta"]["totalContextTokens"].as_u64()) })
+        Some(Context {
+            used,
+            size: model.and_then(|it| it["_meta"]["totalContextTokens"].as_u64()),
+            compacts: None,
+        })
     }
 
     fn see(&mut self, update: &mut Value) -> (Whose, Option<News>) {

@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Link, Place, Size, block, counts, file_name, icon_button};
 use crucible_proto::{ItemId, Tool, ToolClass, ToolState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::diff::DiffView;
 
 use crate::view::Rows;
@@ -11,8 +11,12 @@ use crate::{Mark, progress};
 
 /// The most of a tool's output that is laid out. The rest is still in the daemon.
 const SHOWN_OUTPUT: usize = 20_000;
-/// How high it gets before it scrolls.
+/// How high it gets before it scrolls, unless the user made it higher or lower,
 const OUTPUT: f32 = 256.0;
+/// which is so high at least and at most.
+const HEIGHTS: (f32, f32) = (32.0, 640.0);
+/// By how much a key does it.
+const STEP: f32 = 16.0;
 /// A change with more lines than this is cut off at first,
 const LONG_CHANGE: usize = 20;
 /// at this height.
@@ -77,15 +81,59 @@ impl<S: 'static> Rows<'_, S> {
         let line = theme.t.border;
         let said = (!shown.is_empty()).then(|| {
             let edge = if command.is_some() { 1.0 } else { 0.0 };
+            let high = self.chat.heights.get(&id).copied().unwrap_or(OUTPUT);
             col()
                 .key("said")
                 .w_full()
-                .max_h(OUTPUT)
+                .max_h(high)
                 .border_sides([0.0, edge, 0.0, 0.0], line)
                 .scroll(ScrollSpec::stick_bottom())
                 .child(col().w_full().px(12.0).py(6.0).child(code(shown, theme.muted)))
         });
-        self.boxed().key(format!("output-{id}")).children(command).children(said)
+        let handle = (shown.lines().count() as f32 * font.line_height > OUTPUT).then(|| self.height_of(id));
+        self.boxed().key(format!("output-{id}")).children(command).children(said).children(handle)
+    }
+
+    /// What the output is made higher or lower by, below it.
+    fn height_of(&self, id: ItemId) -> El {
+        let (write, t) = (self.access.write, &self.look.theme.t);
+        let line = el().key("line").size(32.0, 2.0).radius(1.0).fill(t.muted_foreground);
+        let set = move |state: &mut S, high: f32| {
+            write(state).heights.insert(id, high.clamp(HEIGHTS.0, HEIGHTS.1));
+        };
+        let now = self.chat.heights.get(&id).copied().unwrap_or(OUTPUT);
+        row()
+            .key("height")
+            .w_full()
+            .h(12.0)
+            .center()
+            .hover_group()
+            .cursor(Cursor::ResizeRow)
+            .role("separator")
+            .label(self.look.texts.resize_output)
+            .focusable(true)
+            .child(line.group_opacity(0.35, 1.0))
+            .on_drag(move |state: &mut S, drag: &mut Drag, _: &mut Tx| match drag.phase {
+                Phase::Down => drag.data = now,
+                Phase::Move => set(state, drag.data + drag.dy),
+                Phase::Up => {}
+            })
+            .on_double_press(move |state: &mut S| {
+                write(state).heights.remove(&id);
+            })
+            .on_key(move |state: &mut S, key: &KeyEvent, _: &mut Tx| {
+                match key.key {
+                    Key::Up => set(state, now - STEP),
+                    Key::Down => set(state, now + STEP),
+                    Key::Home => set(state, HEIGHTS.0),
+                    Key::End => set(state, HEIGHTS.1),
+                    Key::Enter => {
+                        write(state).heights.remove(&id);
+                    }
+                    _ => return false,
+                }
+                true
+            })
     }
 
     /// How much was changed in a file, and a way to see it beside the chat. Where that cannot show it, it stands here.

@@ -11,6 +11,8 @@ use super::{Browsing, lock};
 
 /// So long it is seen clearly after the agent moved it.
 pub(super) const CLEAR: Duration = Duration::from_millis(700);
+/// So long after it did something it counts as still using the page.
+pub(super) const AT_WORK: Duration = Duration::from_secs(10);
 const HIGH: f32 = 20.0;
 
 /// The inside of the pointer, so that it is seen on any page.

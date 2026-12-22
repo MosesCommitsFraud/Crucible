@@ -622,7 +622,8 @@ fn an_agent_that_goes_on_by_itself_has_a_turn_of_its_own() {
 #[test]
 fn a_running_turn_says_how_full_the_context_is() {
     let mut world = World::new();
-    let full = |used| ProviderEvent::Context(crucible_proto::Context { used, size: Some(100) });
+    let full =
+        |used| ProviderEvent::Context(crucible_proto::Context { used, size: Some(100), compacts: None });
     assert_eq!(world.report(full(1)), Decision::default(), "no turn runs");
     world.send("go");
     world.report(full(40));
@@ -862,7 +863,7 @@ fn the_conversation_is_summed_up_without_a_message() {
     });
     assert_eq!(world.record().queue.len(), 1);
     let full = |kept| {
-        let context = Some(crucible_proto::Context { used: Idle::LEAST, size: None });
+        let context = Some(crucible_proto::Context { used: Idle::LEAST, size: None, compacts: None });
         Some(Usage { context, kept: Some(kept), ..Usage::default() })
     };
     world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });

@@ -376,3 +376,20 @@ fn a_computer_that_is_short_of_something_says_so_until_that_is_put_away() {
     window.rt.state.connection = crate::app::Connection::Lost;
     assert!(window.rt.state.strained().is_empty());
 }
+
+#[test]
+fn the_context_says_exactly_how_full_it_is_and_when_it_is_compacted() {
+    let mut window = Window::sized((1440.0, 900.0), |app| {
+        *app = scene("harbor");
+        app.settings.details.set(crate::info::items::Item::Context, true);
+    });
+    window.settle();
+    let said = window.rt.elements().iter().find_map(|it| {
+        it.path.ends_with("/context").then(|| it.label.clone()).flatten().map(|it| it.to_string())
+    });
+    let said = said.unwrap();
+    let texts = texts();
+    let of = texts.tokens_of.replacen("{}", &texts.grouped(48_000), 1);
+    assert!(said.contains(&of.replacen("{}", &texts.grouped(200_000), 1)), "{said}");
+    assert!(said.contains(&texts.compacts_at.replacen("{}", &texts.grouped(167_000), 1)), "{said}");
+}

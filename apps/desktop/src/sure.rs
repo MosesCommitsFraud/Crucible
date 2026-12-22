@@ -33,6 +33,8 @@ pub enum Doubt {
     Archive(Vec<ThreadId>),
     /// They end, and the tabs go with them.
     Terminals(Vec<TerminalId>, Vec<Tab>),
+    /// An agent uses a page of them.
+    Pages(Vec<Tab>),
 }
 
 impl App {
@@ -102,6 +104,7 @@ impl App {
                 ids.into_iter().for_each(|it| self.end_terminal(it));
                 self.let_go(&tabs);
             }
+            Some(Doubt::Pages(tabs)) => self.end_tabs(tabs),
             None => {}
         }
     }
@@ -130,6 +133,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                 true,
             )
         }
+        Some(Doubt::Pages(_)) => (texts.close_browser.to_owned(), texts.close_browser_why.to_owned(), false),
         Some(Doubt::Terminals(ids, _)) => match &ids[..] {
             [id] => {
                 let title = texts.close_named.replace("{}", &app.terminal_name(*id, texts));

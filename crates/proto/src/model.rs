@@ -1666,6 +1666,9 @@ pub struct Context {
     /// How many fit, if the provider says so.
     #[serde(default)]
     pub size: Option<u64>,
+    /// At how many the provider sums up what was said before by itself, if it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compacts: Option<u64>,
 }
 
 /// One message and everything the agent does about it.
@@ -1779,8 +1782,29 @@ pub enum ItemKind {
         text: String,
     },
     Page(HtmlPage),
+    Retry(Retry),
     #[serde(other)]
     Unknown,
+}
+
+/// The provider did not answer, and its agent asks again by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retry {
+    /// Which try this is, counted from one.
+    pub attempt: u32,
+    /// After how many it gives up. `None` if it does not say so.
+    #[serde(default)]
+    pub most: Option<u32>,
+    /// How many milliseconds it waits before.
+    #[serde(default)]
+    pub wait: Option<u64>,
+    /// What went wrong, in the words of the provider.
+    pub why: String,
+    /// Whether the limit of the account is the reason.
+    #[serde(default)]
+    pub limited: bool,
+    /// `Done` once the provider answered.
+    pub state: ToolState,
 }
 
 /// A page of HTML that an agent drew for the conversation, such as a chart.

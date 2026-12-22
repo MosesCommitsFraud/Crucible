@@ -22,7 +22,7 @@ fn a_conversation_the_provider_forgot_is_summed_up_before_the_next_message() {
         // The conversation became long, and that was a while ago.
         let thread = window.rt.state.open.unwrap();
         window.rt.update(|app, _| {
-            let context = Some(Context { used: 412_300, size: None });
+            let context = Some(Context { used: 412_300, size: None, compacts: None });
             let turn = app.state.turns.get_mut(&thread).unwrap();
             turn.usage = Some(Usage { context, kept: Some(1), ..Usage::default() });
         });

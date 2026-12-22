@@ -2878,7 +2878,7 @@ fn filled(app: &mut App, open: Option<Part>) {
         .map(|at: u64| {
             let used = 46_000 + at * 7_400 + (at % 3) * 4_100;
             let used = if at > 9 { used - 40_000 } else { used };
-            let context = Some(Context { used, size: Some(200_000) });
+            let context = Some(Context { used, size: Some(200_000), compacts: None });
             let usage =
                 Usage { context, input: 900, cache_read: used, cache_write: 4_000, ..Usage::default() };
             Turn { usage: Some(usage), ..turn(thread, TurnState::Finished) }
@@ -3014,7 +3014,7 @@ fn work(app: &mut App) {
     let thread = app.open.expect("a conversation is open");
     let turn = app.state.active_turn(thread).expect("it works").id;
     let mut known = app.state.turns[&thread].clone();
-    let context = Some(Context { used: 123_400, size: Some(200_000) });
+    let context = Some(Context { used: 123_400, size: Some(200_000), compacts: None });
     known.usage = Some(Usage { context, ..Usage::default() });
     app.hear(News::from(Update::Event { seq: 3, event: Event::Turn(known) }));
     let tool = |call: &str, class, title: &str, state| Tool {
@@ -3524,7 +3524,7 @@ fn compact(app: &mut App, state: TurnState) {
         kind: ItemKind::Notice { text: text.into() },
     });
     let mut last = turn(thread, TurnState::Finished);
-    let context = Some(Context { used: 412_300, size: Some(1_000_000) });
+    let context = Some(Context { used: 412_300, size: Some(1_000_000), compacts: None });
     last.usage = Some(Usage { context, kept: Some(NOW - MINUTE), ..Usage::default() });
     let asked = ItemKind::User { text: "Prüfe noch die Tests.".into(), attachments: Vec::new() };
     let answer = ItemKind::Text { text: "Alle Tests laufen durch.".into() };

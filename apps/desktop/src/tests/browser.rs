@@ -5,7 +5,7 @@ use crucible_kit::Link;
 use crucible_proto::Cookies;
 use rune::{Key, Mods};
 
-use super::{Window, scene};
+use super::{Window, scene, texts};
 use crate::browser::wishes::Engine;
 use crate::settings::Page;
 
@@ -239,4 +239,53 @@ fn words_are_looked_for_in_the_page() {
     window.press(Key::Escape);
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("page-finding")));
+}
+
+#[test]
+fn a_page_an_agent_uses_does_not_close_unasked() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    let shown = window.rt.state.panel.shown;
+    assert!(matches!(shown, crate::tabs::Tab::Page(_)));
+    let point = |window: &mut Window| {
+        let at = crucible_proto::BrowserPointer { x: 1.0, y: 1.0, click: true };
+        let agent = crate::browser::Agent { at, since: std::time::Instant::now(), count: 0 };
+        window.rt.state.browser.live.lock().unwrap().agent = Some(agent);
+    };
+    point(&mut window);
+    window.rt.update(|app, _| app.close_shown());
+    window.settle();
+    assert!(window.shows(texts().close_browser));
+    window.click_text(texts().cancel);
+    window.settle();
+    assert_eq!(window.rt.state.panel.shown, shown);
+    window.rt.update(|app, _| app.close_shown());
+    window.settle();
+    window.click_text(texts().confirm);
+    window.settle();
+    assert_ne!(window.rt.state.panel.shown, shown);
+    // The user has the browser, so nobody is stopped.
+    window.rt.state.browser.controlled = true;
+    point(&mut window);
+    let shown = window.rt.state.panel.shown;
+    window.rt.update(|app, _| app.close_shown());
+    window.settle();
+    assert!(window.rt.state.doubt.is_none() && window.rt.state.panel.shown != shown);
+}
+
+#[test]
+fn the_keyboard_comes_out_of_a_page() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    window.rt.update(|_, tx| tx.focus(crate::browser::PAGE, false));
+    window.settle();
+    let at = |window: &Window, name: &str| {
+        window.rt.elements().iter().any(|it| it.focused && it.path.contains(name))
+    };
+    window.press(Key::Escape);
+    window.settle();
+    assert!(at(&window, crate::browser::PAGE), "the page gets the key alone");
+    window.rt.key(rune::KeyEvent { key: Key::Escape, mods: Mods { shift: true, ..Mods::default() } });
+    window.settle();
+    assert!(at(&window, crate::browser::ADDRESS));
 }

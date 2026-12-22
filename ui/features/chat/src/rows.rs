@@ -278,7 +278,7 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
                 busy = !done;
                 step(&mut rows, id, std::mem::take(&mut first));
             }
-            ItemKind::Notice { .. } => rows.push(Row::Notice(id)),
+            ItemKind::Notice { .. } | ItemKind::Retry(_) => rows.push(Row::Notice(id)),
             ItemKind::Page(_) => rows.push(Row::Page(id)),
             ItemKind::Tool(tool) => {
                 busy = tool.state == ToolState::Running;

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crucible_proto::BrowserAct;
 
-use super::{Browsing, View};
+use super::{Browsing, View, lock, pointer};
 use crate::app::App;
 use crate::tabs::{Name, Tab};
 
@@ -137,6 +137,15 @@ impl App {
             self.panel.show(Tab::Page(Name::of(id)));
             self.follow_pages(false);
         }
+    }
+
+    /// Whether an agent does something in this page right now. It is known of the one that is shown.
+    pub fn agent_browses(&self, tab: Tab) -> bool {
+        let browsing = &self.browser;
+        let shown = matches!(tab, Tab::Page(id) if browsing.shown.as_deref() == Some(id.text()));
+        shown
+            && !browsing.controlled
+            && lock(&browsing.live).agent.is_some_and(|it| it.since.elapsed() < pointer::AT_WORK)
     }
 
     /// The pages of tabs the user closed end for all threads of the project.

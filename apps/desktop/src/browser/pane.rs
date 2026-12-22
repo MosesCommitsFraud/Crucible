@@ -171,7 +171,7 @@ fn picture(browsing: &Browsing, name: String, floats: bool, look: &Look) -> El {
         .clip_rounded(0.0)
         .fill(around)
         .role("image")
-        .label(name)
+        .label(format!("{name}. {}", texts.browser_way_out))
         .focusable(true)
         .on_layout_tx(move |app: &mut App, [_, _, width, height], tx: &mut Tx| {
             if floats {

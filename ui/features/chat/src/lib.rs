@@ -58,6 +58,8 @@ pub struct Chat {
     /// What the user opened or closed by hand. It stays that way.
     toggled: HashMap<String, bool>,
     diffs: HashMap<ItemId, DiffState>,
+    /// How high the user made what a tool gave back.
+    heights: HashMap<ItemId, f32>,
     nothing: DiffState,
     asking: asking::Asking,
     /// What the user looked for and where, and whether it was already scrolled to.

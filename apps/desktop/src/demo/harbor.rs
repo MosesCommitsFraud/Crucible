@@ -403,6 +403,32 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.list.grouping = overview::Grouping::Flat;
     }),
+    ("harbor-output", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let last = app.chat.items().last().expect("it was answered").clone();
+        let lines: Vec<_> = (1..=40).map(|it| format!("ok {it} - keeps edit {it} in order")).collect();
+        let kind = command(1, 1, "pnpm test sync --reporter=tap", &lines.join("\n")).2;
+        let item = Item { id: ItemId::new(), kind, ..last };
+        app.hear(Update::Event { seq: 9, event: Event::Item(item) }.into());
+        app.chat.open_all();
+    }),
+    ("harbor-retries", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let last = app.chat.items().last().expect("it was answered").clone();
+        let states = [
+            (ToolState::Done, 2, false),
+            (ToolState::Failed, 10, false),
+            (ToolState::Failed, 10, true),
+            (ToolState::Cancelled, 4, false),
+            (ToolState::Running, 3, false),
+        ];
+        for (seq, (state, attempt, limited)) in (9..).zip(states) {
+            let why = if limited { "Claude API rate limit." } else { "Claude API overloaded." }.into();
+            let retry = Retry { attempt, most: Some(10), wait: Some(4_300), why, limited, state };
+            let item = Item { id: ItemId::new(), kind: ItemKind::Retry(retry), ..last.clone() };
+            app.hear(Update::Event { seq, event: Event::Item(item) }.into());
+        }
+    }),
     ("harbor-settled", |app| {
         show(app, "Sync offline edits on reconnect");
         app.show_settled();
@@ -1099,7 +1125,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
                 ended: over.then_some(began + said.took),
                 error: said.error.map(str::to_owned),
                 usage: Some(Usage {
-                    context: Some(Context { used: 48_000, size: Some(200_000) }),
+                    context: Some(Context { used: 48_000, size: Some(200_000), compacts: Some(167_000) }),
                     ..Usage::default()
                 }),
                 ..super::turn(id, said.state)

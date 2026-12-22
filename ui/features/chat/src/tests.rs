@@ -328,11 +328,12 @@ fn the_context_is_what_the_last_turn_said_that_knew_it() {
     assert_eq!(context(&talk), None);
     for used in [10, 20] {
         talk.turn(TurnState::Finished);
-        let usage = Usage { context: Some(Context { used, size: Some(100) }), ..Usage::default() };
+        let usage =
+            Usage { context: Some(Context { used, size: Some(100), compacts: None }), ..Usage::default() };
         talk.conversation.turns.last_mut().unwrap().usage = Some(usage);
     }
     talk.turn(TurnState::Running);
-    assert_eq!(context(&talk), Some(Context { used: 20, size: Some(100) }));
+    assert_eq!(context(&talk), Some(Context { used: 20, size: Some(100), compacts: None }));
 }
 
 #[test]

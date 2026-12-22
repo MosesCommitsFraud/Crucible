@@ -550,5 +550,5 @@ fn limits_and_todos_are_shown() {
         limits,
         [("five_hour", Some(18_000_000), Some(0.25), false), ("seven_day", Some(7 * DAY), Some(1.0), true)]
     );
-    assert_eq!(ended[0].1.context, Some(Context { used: 10, size: Some(100) }));
+    assert_eq!(ended[0].1.context, Some(Context { used: 10, size: Some(100), compacts: None }));
 }

@@ -209,7 +209,15 @@ pub(crate) fn fill<'a>(
     buckets.iter_mut().for_each(|it| it.pieces.sort_by_key(|it| std::cmp::Reverse(it.tokens)));
     buckets.sort_by_key(|it| std::cmp::Reverse(it.tokens));
     let used = if measured { used } else { brought + estimated };
-    Some(Filling { context: Context { used, size: context.and_then(|it| it.size) }, measured, buckets })
+    Some(Filling {
+        context: Context {
+            used,
+            size: context.and_then(|it| it.size),
+            compacts: context.and_then(|it| it.compacts),
+        },
+        measured,
+        buckets,
+    })
 }
 
 impl Chat {
@@ -305,7 +313,7 @@ mod tests {
     fn what_is_not_known_is_named_as_such() {
         let items = [said(400), tool(ToolClass::Read, 700, None), tool(ToolClass::Read, 9_000, Some("c"))];
         let setup = [share(ShareKind::System, 300)];
-        let full = Some(Context { used: 1_000, size: Some(2_000) });
+        let full = Some(Context { used: 1_000, size: Some(2_000), compacts: None });
         let filling = fill(full, &setup, &items).unwrap();
         let parts = [(Part::Rest, 400), (Part::System, 300), (Part::Files, 200), (Part::Messages, 100)];
         assert_eq!(told(&filling), parts);
@@ -316,7 +324,8 @@ mod tests {
     fn the_parts_never_are_more_than_the_whole() {
         let items = [said(4_000), tool(ToolClass::Command, 10_500, None)];
         let setup = [share(ShareKind::Skills, 200)];
-        let filling = fill(Some(Context { used: 1_000, size: None }), &setup, &items).unwrap();
+        let filling =
+            fill(Some(Context { used: 1_000, size: None, compacts: None }), &setup, &items).unwrap();
         let parts = [(Part::Commands, 600), (Part::Skills, 200), (Part::Messages, 200)];
         assert_eq!(told(&filling), parts);
     }
@@ -339,7 +348,7 @@ mod tests {
         }
         let items = [skill];
         let setup = [share(ShareKind::Skills, 30), share(ShareKind::Mcp, 5), share(ShareKind::Mcp, 6)];
-        let filling = fill(Some(Context { used: 61, size: None }), &setup, &items).unwrap();
+        let filling = fill(Some(Context { used: 61, size: None, compacts: None }), &setup, &items).unwrap();
         assert_eq!(told(&filling), [(Part::Skills, 50), (Part::Mcp, 11)]);
     }
 }

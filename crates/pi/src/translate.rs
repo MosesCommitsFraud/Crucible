@@ -373,7 +373,9 @@ impl Translator {
 
     fn spent(&mut self, usage: &Value, step: &mut Step) {
         let used = usage["totalTokens"].as_u64().filter(|it| *it > 0);
-        let Some(context) = used.map(|used| Context { used, size: self.window }) else { return };
+        let Some(context) = used.map(|used| Context { used, size: self.window, compacts: None }) else {
+            return;
+        };
         if self.context.replace(context) != Some(context) {
             step.events.push(ProviderEvent::Context(context));
         }
@@ -453,7 +455,7 @@ impl Translator {
         let kind = ItemKind::Notice { text: COMPACTED.into() };
         step.events.push(ProviderEvent::Item { id: ItemId::new(), kind });
         if let Some(used) = result["estimatedTokensAfter"].as_u64() {
-            let context = Context { used, size: self.window };
+            let context = Context { used, size: self.window, compacts: None };
             self.context = Some(context);
             step.events.push(ProviderEvent::Context(context));
         }

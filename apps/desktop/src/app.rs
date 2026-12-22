@@ -364,6 +364,9 @@ pub struct App {
     pub folder: TextEdit,
     /// Which small window of the settings is open.
     pub popped: Option<&'static str>,
+    /// The project whose settings are shown, instead of those of all.
+    pub scope: Option<ProjectId>,
+    pub scope_search: TextEdit,
     /// The user chose something for the new thread that is being written.
     pub wished: bool,
     /// The model that the fallback stands in for in a new thread.
@@ -574,6 +577,8 @@ impl App {
             laters: Default::default(),
             folder: TextEdit::new(""),
             popped: None,
+            scope: None,
+            scope_search: TextEdit::new(""),
             wished: false,
             stands_in: None,
             #[cfg(debug_assertions)]

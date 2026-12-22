@@ -23,6 +23,7 @@ mod laters;
 mod lines;
 mod looks;
 mod pages;
+mod scope;
 mod search;
 mod sidebar;
 mod starts;

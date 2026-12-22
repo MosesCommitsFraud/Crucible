@@ -29,21 +29,23 @@ impl App {
         self.start_again();
     }
 
+    /// The one for new threads is that of the project whose settings are shown.
     pub fn default_model(&self, wish: Wish) -> Option<&Chosen> {
+        let own = self.scope().and_then(|it| self.state.defaults.projects.get(&it));
         match wish {
             Wish::Message => None,
-            Wish::Start => self.state.defaults.start.model.as_ref(),
+            Wish::Start => own.and_then(|it| it.model.as_ref()).or(self.state.defaults.start.model.as_ref()),
             Wish::Fallback => self.state.defaults.fallback.as_ref(),
         }
     }
 
     /// `None` leaves it to Crucible.
     pub fn choose_default(&mut self, wish: Wish, chosen: Option<Chosen>) {
-        self.set_defaults(|it| match wish {
+        match wish {
             Wish::Message => {}
-            Wish::Start => it.start.model = chosen,
-            Wish::Fallback => it.fallback = chosen,
-        });
+            Wish::Start => self.change_start(|it| it.model = chosen),
+            Wish::Fallback => self.set_defaults(|it| it.fallback = chosen),
+        }
     }
 
     /// Something a new thread starts with is known now. What the user chose for this one stays.

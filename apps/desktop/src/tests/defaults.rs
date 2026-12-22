@@ -148,3 +148,32 @@ fn the_daemon_keeps_what_new_threads_start_with() {
         window.until(|app| app.state.defaults.folder.is_empty() && app.folder.text.is_empty());
     });
 }
+
+#[test]
+fn a_project_does_differently_what_is_set_for_it() {
+    let mut window = page("settings-threads");
+    let project = crate::overview::projects(&window.rt.state)[0].id;
+    window.click("/scope-projects");
+    window.settle();
+    window.click(&format!("/scope-{project}"));
+    window.settle();
+    assert_eq!(window.rt.state.scope(), Some(project));
+    window.choose("start-apart", 1);
+    // What holds for all projects cannot be changed from there.
+    window.click("/new-projects/rows/by-host/fixed/#0/choice");
+    window.settle();
+    let defaults = &window.rt.state.state.defaults;
+    assert_eq!((defaults.start.apart, defaults.by_host), (None, false));
+    assert_eq!(defaults.projects[&project].apart, Some(true));
+    // Seen from all of them, it is said which one that is, and it leads there.
+    window.rt.update(|app, _| app.show_scope(None));
+    window.settle();
+    window.click("/origin-apart");
+    window.settle();
+    window.click(&format!("/other-{project}/#0/open"));
+    window.settle();
+    assert_eq!(window.rt.state.scope(), Some(project));
+    window.click("/start-apart/about/named/signs/reset");
+    window.settle();
+    assert!(window.rt.state.state.defaults.projects.is_empty());
+}

@@ -380,6 +380,7 @@ pub struct App {
     pub laters: crate::settings::Laters,
     /// The folder that is typed for new projects.
     pub folder: TextEdit,
+    pub browser_written: crate::browser::wishes::Written,
     /// Which small window of the settings is open.
     pub popped: Option<&'static str>,
     /// The project whose settings are shown, instead of those of all.
@@ -611,6 +612,7 @@ impl App {
             trees_folder: TextEdit::new(""),
             laters: Default::default(),
             folder: TextEdit::new(""),
+            browser_written: Default::default(),
             popped: None,
             scope: None,
             scope_search: TextEdit::new(""),

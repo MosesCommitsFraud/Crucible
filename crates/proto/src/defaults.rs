@@ -30,6 +30,9 @@ pub struct Start {
     /// In a worktree of their own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apart: Option<bool>,
+    /// Agents may use the browser. For all projects, the group of tools says it instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,7 +117,12 @@ impl Defaults {
     pub fn start(&self, project: Option<ProjectId>) -> Start {
         let own = project.and_then(|it| self.projects.get(&it)).cloned().unwrap_or_default();
         let all = self.start.clone();
-        Start { model: own.model.or(all.model), mode: own.mode.or(all.mode), apart: own.apart.or(all.apart) }
+        Start {
+            model: own.model.or(all.model),
+            mode: own.mode.or(all.mode),
+            apart: own.apart.or(all.apart),
+            browser: own.browser.or(all.browser),
+        }
     }
 
     /// Without what no window offers, whoever sent it.
@@ -133,7 +141,7 @@ mod tests {
     #[test]
     fn a_project_only_changes_what_it_says() {
         let project = ProjectId::new();
-        let start = Start { model: None, mode: Some(Mode::Full), apart: Some(true) };
+        let start = Start { model: None, mode: Some(Mode::Full), apart: Some(true), browser: None };
         let mut all = Defaults { start, ..Defaults::default() };
         all.projects.insert(project, Start { apart: Some(false), ..Start::default() });
         let own = all.start(Some(project));

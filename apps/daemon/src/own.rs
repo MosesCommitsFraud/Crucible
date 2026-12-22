@@ -115,6 +115,20 @@ pub const OPT_IN: [&str; 5] = ["model-control", "vm-control", "forge-write", "br
 /// what it reads at the start short.
 pub const RARE: [&str; 6] = ["storage", "vms", "vm-control", "model-control", "forge-write", "browser"];
 
+/// The group of the tools that use the browser.
+pub const BROWSER: &str = "browser";
+
+/// The groups that are `off` where a project says itself whether agents may use the browser.
+pub fn off_in(mut off: Vec<String>, browser: Option<bool>) -> Vec<String> {
+    if let Some(on) = browser {
+        off.retain(|it| it != BROWSER);
+        if !on {
+            off.push(BROWSER.to_owned());
+        }
+    }
+    off
+}
+
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
     match tool {
@@ -907,6 +921,15 @@ mod tests {
         }
         assert_eq!(group(SEND), "agents");
         assert_eq!(group(MODELS), "models");
+    }
+
+    #[test]
+    fn a_project_says_itself_whether_agents_browse() {
+        let off = |all: &[&str], own| off_in(all.iter().map(|it| (*it).to_owned()).collect(), own);
+        assert_eq!(off(&["vms", BROWSER], None), ["vms", BROWSER]);
+        assert_eq!(off(&["vms", BROWSER], Some(true)), ["vms"]);
+        assert_eq!(off(&["vms"], Some(false)), ["vms", BROWSER]);
+        assert_eq!(off(&[BROWSER], Some(false)), [BROWSER]);
     }
 
     #[test]

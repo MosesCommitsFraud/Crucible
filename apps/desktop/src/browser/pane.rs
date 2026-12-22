@@ -66,7 +66,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 fn control(app: &App, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let controlled = app.browser.controlled;
-    let agents = app.machine.groups_off.as_ref().is_some_and(|off| !off.iter().any(|it| it == "browser"));
+    let agents = app.agents_browse(app.thread().and_then(|it| it.project));
     if !agents && !controlled {
         return None;
     }

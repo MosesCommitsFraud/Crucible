@@ -311,7 +311,7 @@ fn a_search_goes_up_in_what_the_terminal_has_shown() {
 }
 
 #[test]
-fn files_and_addresses_in_a_terminal_open_with_the_command_key() {
+fn files_and_addresses_in_a_terminal_open_with_a_click() {
     let mut window = Window::new(|app| {
         *app = scene("terminal");
         let pane = crucible_terminal::Pane::default();
@@ -331,6 +331,15 @@ fn files_and_addresses_in_a_terminal_open_with_the_command_key() {
     assert_eq!(lines(&window), 1);
     window.press_at(x + 60.0, y + 8.0);
     assert_eq!(window.rt.take_url_requests(), ["https://example.com/a"]);
+    // Without the key as well, unless the pointer goes on to select.
+    window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
+    window.press_at(x + 120.0, y + 8.0);
+    assert_eq!(window.rt.take_url_requests(), ["https://example.com/a"]);
+    window.rt.pointer_down(x + 60.0, y + 8.0);
+    window.rt.pointer_move(x + 120.0, y + 8.0);
+    window.rt.pointer_up(x + 120.0, y + 8.0);
+    window.frame();
+    assert!(window.rt.take_url_requests().is_empty());
     window.press_at(x + 70.0, y + 25.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
     assert!(window.rt.state.tab == Tab::Files);

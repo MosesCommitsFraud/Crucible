@@ -1,13 +1,10 @@
 //! What is written into the address bar: an address, or words to search the web for. After DevBench, see
 //! THIRD_PARTY_NOTICES.md.
 
-/// Where words go that are no address. `%s` stands for them.
-pub const DUCKDUCKGO: &str = "https://duckduckgo.com/?q=%s";
-
 /// Schemes without a host behind them that a page may still have.
 const PAGES: [&str; 3] = ["about", "data", "blob"];
 
-/// The address to go to, or `None` for one that no browser tab can show, such as `mailto:`.
+/// The address to go to, or a search for the words with `%s` in `search`. `None` for one that no browser tab can show, such as `mailto:`.
 pub fn resolve(written: &str, search: &str) -> Option<String> {
     let written = written.trim();
     let scheme = scheme(written);
@@ -71,6 +68,8 @@ fn fill(search: &str, words: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const DUCKDUCKGO: &str = "https://duckduckgo.com/?q=%s";
 
     #[test]
     fn addresses_are_told_from_words_to_search_for() {

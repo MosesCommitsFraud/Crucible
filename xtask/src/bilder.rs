@@ -64,6 +64,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-usage-tokens", "nutzung-tokens"),
     ("harbor-work", "gespraech-arbeit"),
     ("harbor-working", "laeuft"),
+    ("settings-browser", "einstellungen-browser-desktop"),
 ];
 
 #[derive(Default)]

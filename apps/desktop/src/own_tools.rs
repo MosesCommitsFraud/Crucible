@@ -23,8 +23,6 @@ pub fn switches(app: &App, look: &Look) -> Option<El> {
         ("vm-control", texts.tools_vm_control, texts.tools_vm_control_detail),
         ("forge", texts.tools_forge, texts.tools_forge_detail),
         ("forge-write", texts.tools_forge_write, texts.tools_forge_write_detail),
-        ("browser", texts.browser, texts.tools_browser_detail),
-        ("browser-logins", texts.tools_browser_logins, texts.tools_browser_logins_detail),
     ];
     let about = text(texts.own_tools_detail)
         .key("about")

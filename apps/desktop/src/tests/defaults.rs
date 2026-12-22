@@ -35,7 +35,8 @@ fn a_new_thread_starts_as_it_is_set() {
     let model = app.accounts_here().iter().find(|it| it.id == "codex").unwrap().models.last().unwrap();
     let model = chosen("codex", &model.id.clone());
     app.set_defaults(|it| {
-        it.start = Start { model: Some(model.clone()), mode: Some(Mode::ReadOnly), apart: Some(true) };
+        let (model, mode) = (Some(model.clone()), Some(Mode::ReadOnly));
+        it.start = Start { model, mode, apart: Some(true), browser: None };
     });
     app.new_thread(project);
     assert_eq!(takes(&app), (model.account, model.model));

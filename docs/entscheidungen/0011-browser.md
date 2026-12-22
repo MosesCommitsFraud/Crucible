@@ -26,14 +26,15 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 
 - Ein Tab „Browser“ neben Änderungen, Dateien und Kontext. Oben Zurück, Vor, Neu laden (oder Stoppen, solange die Seite lädt), die Adresse und das Menü „Mehr“ mit neuem Tab, hartem Neuladen, Konsole, Erscheinungsbild, Zoom und dem Löschen von Cookies und Cache. Hat der Browser mehrere Tabs, stehen sie darunter.
 - Die Seite bekommt genau die Größe ihres Platzes und die Pixeldichte des Fensters, höchstens 2. Das Bild steht oben in der Mitte in Punkten der Seite, so ist ein Punkt im Bild derselbe Punkt in der Seite.
-- Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`. Was keine Adresse ist, sucht DuckDuckGo. Was kein Tab zeigen kann, etwa `mailto:`, öffnet sich nicht, und `javascript:` auch nicht: Ein eingefügtes Skript liefe sonst als die offene Seite.
+- Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`. Was keine Adresse ist, geht an die Suchmaschine aus den Einstellungen, ohne Wahl an DuckDuckGo. Was kein Tab zeigen kann, etwa `mailto:`, öffnet sich nicht, und `javascript:` auch nicht: Ein eingefügtes Skript liefe sonst als die offene Seite.
 - Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
 - Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
 - Ist auf dem Rechner des Threads kein Chromium, Chrome oder Edge, bietet der Tab an, eine eigene Kopie zu laden. Erst auf Knopfdruck, nie von selbst, denn es sind gut 100 MB.
 - Geladen wird Chrome for Testing ohne Fenster in einer festen Version. Vor dem Entpacken wird die SHA-256 geprüft. Google veröffentlicht keine, deshalb sind sie aus den Downloads berechnet und mit dem MD5 aus Googles Speicher abgeglichen. Eine neue Version kommt mit einer neuen Version von Crucible.
 - Für Laden und Entpacken nutzt Crucible die Programme des Systems (`curl`, `tar` oder `unzip`), keine eigene HTTP-Bibliothek.
 - Warnungen und Fehler der Seite, auch fehlgeschlagene Anfragen, zählt ein Knopf in der Leiste, sobald es welche gibt. Er öffnet die Konsole unter der Seite. Eine neu geladene Seite fängt leer an. Was vor dem Zeigen kam, schickt Chromium nach. Einfache Logs zeigt das Fenster nicht, die Agenten bekommen sie mit `browser_console`.
-- Der Zoom geht von 25 bis 500 %, in den Stufen eines Browsers. Das Erscheinungsbild ist wie das System, hell oder dunkel. Beides gilt für alle Tabs und bleibt beim Wechsel.
+- Der Zoom geht von 25 bis 500 %, in den Stufen eines Browsers. Das Erscheinungsbild ist wie das System, hell oder dunkel. Beides gilt je Tab und bleibt beim Wechsel. Womit ein neuer Tab beginnt, steht in den Einstellungen auf der Seite „Browser“.
+- Links aus dem Chat und aus Terminals öffnen sich im Browser des Systems oder, wenn der Nutzer das einstellt, in einem neuen Tab neben dem Chat. Mit ⌘ oder Strg öffnen sie sich immer im System. Im Terminal genügt ein Klick, außer das Programm darin will die Maus.
 - Die Gerätesymbolleiste gibt der Seite eine eigene Größe: ein Gerät aus der Liste oder freie Maße von 240 bis 3840 Punkten. Die Seite steht dann in der Mitte vor einer etwas abgesetzten Fläche und wird verkleinert, bis sie ganz zu sehen ist.
 - Zoom macht die Seite in ihren eigenen Punkten kleiner und zeichnet sie entsprechend größer. Der Platz bleibt gefüllt, und Chromium zeichnet scharf bis zur doppelten Dichte.
 - Als Gerät aus der Liste hält sich die Seite für eins mit Berührung. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
@@ -49,7 +50,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 
 **Abgeleitet:**
 
-- Die Werkzeuge sind eine eigene Gruppe „Browser“ der Werkzeuge von Crucible und aus, bis der Nutzer sie einschaltet. Sie klicken und tippen, und das im Profil des Projekts, also mit den Anmeldungen des Nutzers dort. Das Einschalten ist die Freigabe dafür.
+- Die Werkzeuge sind eine eigene Gruppe „Browser“ der Werkzeuge von Crucible und aus, bis der Nutzer sie einschaltet. Sie klicken und tippen, und das im Profil des Projekts, also mit den Anmeldungen des Nutzers dort. Das Einschalten ist die Freigabe dafür. Der Schalter steht auf der Seite „Browser“ der Einstellungen, und ein Projekt kann es anders halten.
 - Agenten arbeiten im selben Browser, den der Nutzer neben dem Chat sieht. Jeder Schritt ist dort zu sehen, und der Nutzer kann jederzeit eingreifen.
 - `browser_read` gibt Titel, Adresse, Text und nummerierte Elemente. `browser_click` und `browser_type` nehmen diese Nummern und drücken wie mit der Maus. Die Nummern gelten bis zum nächsten Lesen.
 - Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
@@ -57,7 +58,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
 - „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
 - Selbstständig sind hier Threads, die ein anderer Agent gestartet hat: Subagenten und Arbeiter eines Teams. Sie bekommen einen eigenen Browser mit leerem, temporärem Profil. Es verschwindet, wenn der Browser anhält. Das Fenster zeigt ihnen diesen Browser und sagt, dass deine Anmeldungen fehlen.
-- Der Schalter „Anmeldungen im Browser teilen“ bei den Werkzeugen von Crucible gibt auch ihnen den Browser des Projekts. Er ist aus, bis du ihn einschaltest. Das ist die ausdrückliche Freigabe aus Plan 7.7.
+- Der Schalter „Anmeldungen im Browser teilen“ auf derselben Seite gibt auch ihnen den Browser des Projekts. Er ist aus, bis du ihn einschaltest. Das ist die ausdrückliche Freigabe aus Plan 7.7.
 
 ## Offen
 

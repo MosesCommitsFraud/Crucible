@@ -76,6 +76,13 @@ impl App {
         }
     }
 
+    /// Asks which groups of tools are on.
+    pub fn ask_tool_groups(&self) {
+        if let Some(link) = &self.link {
+            link.tool_groups(None);
+        }
+    }
+
     /// Shown at once, and as the daemon says it then.
     pub fn switch_tool_group(&mut self, group: &str, on: bool) {
         if let Some(off) = &mut self.machine.groups_off {

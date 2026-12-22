@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{chat, diffs, general, looks, projects, threads, trees};
+use super::{browser, chat, diffs, general, looks, projects, threads, trees};
 use crate::app::App;
 use crate::{about, access, agents, environments, local, machine, shortcuts, usage};
 
@@ -19,6 +19,7 @@ pub enum Page {
     Agents,
     Mcp,
     Threads,
+    Browser,
     Teams,
     Projects,
     SourceControl,
@@ -59,7 +60,7 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -68,6 +69,7 @@ impl Page {
         Self::Agents,
         Self::Mcp,
         Self::Threads,
+        Self::Browser,
         Self::Teams,
         Self::Projects,
         Self::SourceControl,
@@ -80,7 +82,9 @@ impl Page {
     pub(super) fn group(self) -> Group {
         match self {
             Self::General | Self::Appearance | Self::Chat | Self::Diffs | Self::Shortcuts => Group::General,
-            Self::Agents | Self::Mcp | Self::Threads | Self::Teams | Self::Usage => Group::Agents,
+            Self::Agents | Self::Mcp | Self::Threads | Self::Browser | Self::Teams | Self::Usage => {
+                Group::Agents
+            }
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
             Self::Environments | Self::Access | Self::Local => Group::Connections,
             Self::About => Group::Program,
@@ -97,6 +101,7 @@ impl Page {
             Self::Agents => texts.providers,
             Self::Mcp => texts.part_tools,
             Self::Threads => texts.threads,
+            Self::Browser => texts.browser,
             Self::Teams => texts.team_templates,
             Self::Projects => texts.projects,
             Self::SourceControl => texts.source_control,
@@ -119,6 +124,7 @@ impl Page {
             Self::Agents => &icons::ROBOT,
             Self::Mcp => &icons::PLUG,
             Self::Threads => &icons::MESSAGES_SQUARE,
+            Self::Browser => &icons::WORLD,
             Self::Teams => &icons::GIT_FORK,
             Self::Projects => &icons::PANELS_TOP_LEFT,
             Self::SourceControl => &icons::GIT_BRANCH,
@@ -142,6 +148,7 @@ impl Page {
             Self::Agents => agents::page(app, look, room),
             Self::Mcp => crate::mcp::page(app, look),
             Self::Threads => threads::page(app, look, layer),
+            Self::Browser => browser::page(app, look, layer),
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => projects::page(app, look, layer),
             Self::SourceControl => machine::source_control(app, look, layer),
@@ -199,6 +206,10 @@ impl App {
             Page::Mcp => {
                 self.look_at_mcp();
                 self.ask_machine();
+            }
+            Page::Browser => {
+                self.write_browser_wishes();
+                self.ask_tool_groups();
             }
             Page::Teams => self.look_at_templates(),
             _ => {}

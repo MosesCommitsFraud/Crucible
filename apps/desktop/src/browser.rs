@@ -2,6 +2,7 @@
 //! for each project. The tab shows its pictures and sends back what the user does there, so `localhost` is always
 //! where the agent runs.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,9 @@ mod bar;
 mod devices;
 mod pane;
 pub mod size;
+pub mod wishes;
 
+pub use devices::{DeviceMenu, device_name, side_field, turn_button};
 pub use pane::browser;
 use size::Size;
 
@@ -35,7 +38,7 @@ const MOST_SAID: usize = 200;
 /// The zooms offered, in percent of the page's own size.
 pub const ZOOMS: [u16; 17] = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
-/// How the page is looked at. Stays while tabs change.
+/// How the page of a tab is looked at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     /// In percent, one of [`ZOOMS`].
@@ -102,7 +105,10 @@ pub struct Browsing {
     pub pixels: Pixels,
     /// Points wide and high of the page, and pixels a point of its pictures.
     pub size: (u32, u32, f32),
+    /// Of the shown tab.
     pub view: View,
+    /// Of the tabs that are looked at differently than a new one.
+    views: HashMap<String, View>,
     pub menu: MenuState,
     /// The colors to choose from are open beside the menu.
     colors: bool,
@@ -138,6 +144,7 @@ impl Default for Browsing {
             pixels: Pixels::new(),
             size: (800, 600, 1.0),
             view: View::default(),
+            views: HashMap::new(),
             menu: MenuState::default(),
             colors: false,
             devices: MenuState::default(),
@@ -172,6 +179,22 @@ impl Browsing {
             (self.room.0 / f32::from(it.width)).min(self.room.1 / f32::from(it.height)).max(0.05)
         });
         fit * self.view.times()
+    }
+
+    /// The page as large as its place or of its own size, in points of the page at the zoom.
+    fn size_page(&mut self, always: bool) {
+        let ((wide, high, scale), view) = (self.room, self.view);
+        let (wide, high) = view.size.map_or((wide, high), |it| (it.width.into(), it.height.into()));
+        let times = view.times();
+        // Chromium draws no sharper than this.
+        let drawn = (scale * self.shown_at()).clamp(0.5, 2.0);
+        let points = |it: f32| (it / times).round().max(1.0) as u32;
+        let size = (points(wide), points(high), drawn);
+        if always || size != self.size {
+            self.size = size;
+            let mobile = view.size.is_some_and(|it| it.device.is_some());
+            self.send(&BrowserInput::Size { width: size.0, height: size.1, scale: drawn, mobile });
+        }
     }
 
     pub(crate) fn send(&self, input: &BrowserInput) {
@@ -251,8 +274,11 @@ impl App {
             return;
         }
         let cache = self.browser.cache.take();
-        let (size, view, room) = (self.browser.size, self.browser.view, self.browser.room);
-        self.browser = Browsing { cache, place: place.clone(), size, view, room, ..Browsing::default() };
+        let (size, room, views) =
+            (self.browser.size, self.browser.room, std::mem::take(&mut self.browser.views));
+        let view = self.settings.browsing.view();
+        self.browser =
+            Browsing { cache, place: place.clone(), size, view, views, room, ..Browsing::default() };
         if let (Some(link), Some((home, project))) = (&self.link, place) {
             link.browse(home.as_deref(), project, BrowserAct::List);
         }
@@ -298,6 +324,9 @@ impl App {
         (browsing.live, browsing.screening, browsing.pixels) =
             (Arc::default(), Arc::default(), Pixels::new());
         (browsing.shown, browsing.editing, browsing.address) = (Some(tab.clone()), false, TextEdit::new(""));
+        browsing.view = browsing.views.get(&tab).copied().unwrap_or(self.settings.browsing.view());
+        browsing.side = None;
+        browsing.size_page(false);
         let (live, target, report) = (Arc::clone(&browsing.live), browsing.pixels.clone(), link.reporter());
         let sink = move |bytes: ScreenBytes| {
             let show = |width, height, rgba: Vec<u8>| cache.rgba_into(&target, width, height, rgba);
@@ -315,7 +344,7 @@ impl App {
             // A tab begins as large as its place and in the system's colors.
             let view = self.browser.view;
             if view.size.is_some() {
-                self.size_page(true);
+                self.browser.size_page(true);
             }
             if view.dark.is_some() {
                 self.browser.send(&BrowserInput::Scheme { dark: view.dark });
@@ -369,6 +398,7 @@ impl App {
             self.browser.shown = None;
             self.browser.screening = Arc::default();
         }
+        self.browser.views.remove(&tab);
         self.act_on_browser(BrowserAct::Close { tab });
     }
 
@@ -377,7 +407,7 @@ impl App {
         if written.is_empty() {
             return;
         }
-        let Some(url) = address::resolve(&written, address::DUCKDUCKGO) else {
+        let Some(url) = address::resolve(&written, self.settings.browsing.searches()) else {
             let said = self.texts(self.language.as_deref()).browser_no_address;
             self.problem = Some(crate::reason::own(&said));
             return;
@@ -398,34 +428,20 @@ impl App {
     /// The place of the picture changed: the page gets the same size.
     fn browser_laid_out(&mut self, width: f32, height: f32, scale: f32) {
         self.browser.room = (width, height, scale);
-        self.size_page(false);
-    }
-
-    /// The page as large as its place or of its own size, in points of the page at the zoom.
-    fn size_page(&mut self, always: bool) {
-        let browsing = &mut self.browser;
-        let ((wide, high, scale), view) = (browsing.room, browsing.view);
-        let (wide, high) = view.size.map_or((wide, high), |it| (it.width.into(), it.height.into()));
-        let times = view.times();
-        // Chromium draws no sharper than this.
-        let drawn = (scale * browsing.shown_at()).clamp(0.5, 2.0);
-        let points = |it: f32| (it / times).round().max(1.0) as u32;
-        let size = (points(wide), points(high), drawn);
-        if always || size != browsing.size {
-            browsing.size = size;
-            let mobile = view.size.is_some_and(|it| it.device.is_some());
-            browsing.send(&BrowserInput::Size { width: size.0, height: size.1, scale: drawn, mobile });
-        }
+        self.browser.size_page(false);
     }
 
     pub fn view_browser(&mut self, view: View) {
         let was = self.browser.view;
         self.browser.view = view;
+        if let Some(tab) = self.browser.shown.clone() {
+            self.browser.views.insert(tab, view);
+        }
         self.browser.side = None;
         if view.dark != was.dark {
             self.browser.send(&BrowserInput::Scheme { dark: view.dark });
         }
-        self.size_page(view.size != was.size);
+        self.browser.size_page(view.size != was.size);
     }
 
     /// From points of the picture's place to points of the page.

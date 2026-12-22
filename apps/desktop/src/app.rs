@@ -469,6 +469,7 @@ pub struct App {
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
     pub services: crate::services::Services,
+    pub forges: crate::settings::Forges,
     /// The user's own team templates.
     pub templates: crate::templates::Templates,
     pub sidebar: bool,
@@ -678,6 +679,7 @@ impl App {
             retitling: HashSet::new(),
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
+            forges: crate::settings::Forges::default(),
             templates: crate::templates::Templates::default(),
             sidebar: true,
             settings: Settings::default(),
@@ -985,6 +987,7 @@ impl App {
             News::Mcp(answer) => self.mcp_known(answer),
             News::McpFound(answer) => self.set_up.found = Some(answer),
             News::Services(answer) => self.services_known(answer),
+            News::Forges(answer) => self.forges_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
             News::Templates(Err(failure)) => {
                 self.templates.failed = Some(failure);

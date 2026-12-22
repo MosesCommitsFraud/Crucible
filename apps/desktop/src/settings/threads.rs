@@ -102,7 +102,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let pace = pace(app, look, layer);
     let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect::<Vec<_>>();
     let mut between = rows(&background);
-    if let Some((status, _)) = &app.machine.known {
+    if let Some(status) = &app.machine.known {
         between.push(talk(status, look));
         between.extend((status.tasks_at_once > 0).then(|| at_once(app, status, look, layer)));
     }

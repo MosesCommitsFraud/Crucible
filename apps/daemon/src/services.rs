@@ -11,7 +11,8 @@ const FILE: &str = "services.json";
 pub enum Change {
     /// With what the service calls its owner. Takes the place of the one from before.
     Keep(ServiceKey, String),
-    Forget(Service),
+    /// By its id, which is empty for the first.
+    Forget(Service, String),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -39,18 +40,24 @@ impl Services {
     }
 
     pub fn all(&self) -> Vec<SignedIn> {
-        self.all.iter().map(|it| SignedIn { service: it.key.service, name: it.name.clone() }).collect()
+        self.all.iter().map(signed_in).collect()
     }
 
     pub fn change(&mut self, change: Change) -> Result<(), Failure> {
-        let service = match &change {
-            Change::Keep(key, _) => key.service,
-            Change::Forget(service) => *service,
-        };
         let mut all = self.all.clone();
-        all.retain(|it| it.key.service != service);
-        if let Change::Keep(key, name) = change {
-            all.push(Kept { key, name });
+        let place = |all: &[Kept], service, id: &str| {
+            all.iter().position(|it| it.key.service == service && it.key.id == id)
+        };
+        match change {
+            Change::Keep(key, name) => match place(&all, key.service, &key.id) {
+                Some(at) => all[at] = Kept { key, name },
+                None => all.push(Kept { key, name }),
+            },
+            Change::Forget(service, id) => {
+                if let Some(at) = place(&all, service, &id) {
+                    all.remove(at);
+                }
+            }
         }
         self.write(&all).map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         self.all = all;
@@ -68,18 +75,34 @@ impl Services {
     }
 }
 
+fn signed_in(kept: &Kept) -> SignedIn {
+    let Kept { key, name } = kept;
+    SignedIn { service: key.service, id: key.id.clone(), site: key.site.clone(), name: name.clone() }
+}
+
+/// The name of a server as `gh` has it, however it was written.
+fn server(site: &str) -> Option<String> {
+    let site = site.trim().to_lowercase();
+    let site = site.split_once("://").map_or(site.as_str(), |it| it.1).trim_end_matches('/');
+    let fine = |it: u8| it.is_ascii_alphanumeric() || b".-:".contains(&it);
+    (site.starts_with(|it: char| it.is_ascii_alphanumeric()) && site.bytes().all(fine))
+        .then(|| site.to_owned())
+}
+
 /// A token as it was pasted, without what would end up as a line of its own in the request.
 pub fn checked(key: ServiceKey) -> Result<ServiceKey, Failure> {
     let (user, token) = (key.user.trim(), key.token.trim());
     let site = match key.service {
         Service::Jira => crucible_forge::site(&key.site).ok_or(Reason::NoJiraSite)?,
+        Service::Github => server(&key.site).ok_or(Reason::NoHost)?,
         _ => String::new(),
     };
+    let id = if key.service == Service::Github { site.clone() } else { key.id };
     let fine = |it: &str| it.bytes().all(|it| it.is_ascii_graphic());
     if token.is_empty() || !fine(token) || !fine(user) || user.contains(':') {
         return Err(Reason::BadToken.into());
     }
-    Ok(ServiceKey { service: key.service, site, user: user.to_owned(), token: token.to_owned() })
+    Ok(ServiceKey { service: key.service, id, site, user: user.to_owned(), token: token.to_owned() })
 }
 
 #[cfg(test)]
@@ -89,6 +112,7 @@ mod tests {
     fn key(user: &str, token: &str) -> ServiceKey {
         ServiceKey {
             service: Service::Bitbucket,
+            id: String::new(),
             site: String::new(),
             user: user.into(),
             token: token.into(),
@@ -102,10 +126,18 @@ mod tests {
         let mut services = Services { path: Some(path.clone()), all: Vec::new() };
         services.change(Change::Keep(key("a@b.org", "one"), "Anna".into())).unwrap();
         services.change(Change::Keep(key("", "two"), String::new())).unwrap();
-        assert_eq!(services.all(), [SignedIn { service: Service::Bitbucket, name: String::new() }]);
+        let all = services.all();
+        assert_eq!((all.len(), all[0].service, all[0].name.as_str()), (1, Service::Bitbucket, ""));
         let kept: Vec<Kept> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!((kept.len(), &kept[0].key), (1, &key("", "two")));
-        services.change(Change::Forget(Service::Bitbucket)).unwrap();
+        // Another account of the same service stands beside it.
+        services
+            .change(Change::Keep(ServiceKey { id: "2".into(), ..key("", "three") }, "Ben".into()))
+            .unwrap();
+        assert_eq!(services.all().iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["", "2"]);
+        services.change(Change::Forget(Service::Bitbucket, String::new())).unwrap();
+        assert_eq!(services.all().iter().map(|it| it.name.as_str()).collect::<Vec<_>>(), ["Ben"]);
+        services.change(Change::Forget(Service::Bitbucket, "2".into())).unwrap();
         assert!(services.all().is_empty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
     }
@@ -123,6 +155,12 @@ mod tests {
         let jira =
             |site: &str| ServiceKey { service: Service::Jira, site: site.into(), ..key("a@b.org", "t") };
         assert_eq!(checked(jira("acme")).unwrap().site, "https://acme.atlassian.net");
+        let github = |site: &str| ServiceKey { service: Service::Github, site: site.into(), ..key("", "t") };
+        let kept = checked(github(" https://Work.GHE.com/ ")).unwrap();
+        assert_eq!((kept.id.as_str(), kept.site.as_str()), ("work.ghe.com", "work.ghe.com"));
+        for site in ["", "a b", "--jq", "github.com/anna"] {
+            assert_eq!(checked(github(site)).unwrap_err().reason, Some(Reason::NoHost), "{site}");
+        }
         assert_eq!(checked(jira("http://acme.org")).unwrap_err().reason, Some(Reason::NoJiraSite));
     }
 }

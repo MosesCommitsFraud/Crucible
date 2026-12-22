@@ -39,23 +39,25 @@ pub struct Jira {
     project: String,
     /// The site and the header that says who asks, or `None` to take those of the user's token.
     access: Option<(String, String)>,
+    /// Which of the user's tokens that is.
+    account: String,
 }
 
 impl Jira {
-    pub fn new(project: &str) -> Self {
-        Self { project: project.to_uppercase(), access: None }
+    pub fn new(project: &str, account: &str) -> Self {
+        Self { project: project.to_uppercase(), access: None, account: account.to_owned() }
     }
 
     /// Asks this site, with this header.
     pub fn through(site: String, header: String, project: &str) -> Self {
-        Self { access: Some((site, header)), ..Self::new(project) }
+        Self { access: Some((site, header)), ..Self::new(project, "") }
     }
 
     fn access(&self) -> Result<(String, String), Failure> {
         match &self.access {
             Some(access) => Ok(access.clone()),
             None => {
-                let key = keys::key(Service::Jira).ok_or(Reason::NoJiraKey)?;
+                let key = keys::key(Service::Jira, &self.account).ok_or(Reason::NoJiraKey)?;
                 Ok((key.site.clone(), keys::header(&key)))
             }
         }

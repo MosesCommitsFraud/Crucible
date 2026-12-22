@@ -24,9 +24,9 @@ impl Tracker {
     /// `None` for a service that keeps no issues.
     pub fn of(source: &IssueSource) -> Option<Self> {
         match source.service {
-            Service::Linear => Some(Self::Linear(Linear::new(&source.place))),
-            Service::Jira => Some(Self::Jira(Jira::new(&source.place))),
-            Service::Bitbucket => None,
+            Service::Linear => Some(Self::Linear(Linear::new(&source.place, &source.account))),
+            Service::Jira => Some(Self::Jira(Jira::new(&source.place, &source.account))),
+            Service::Bitbucket | Service::Github => None,
         }
     }
 
@@ -52,17 +52,15 @@ impl Tracker {
 /// The teams and projects the user's tokens reach. A service that does not answer only counts if none does.
 pub async fn places() -> Result<Vec<IssuePlace>, Failure> {
     let (mut places, mut failed) = (Vec::new(), None);
-    for service in [Service::Linear, Service::Jira] {
-        if keys::key(service).is_none() {
-            continue;
-        }
+    let of = |service| keys::ids(service).into_iter().map(move |it| (service, it));
+    for (service, account) in of(Service::Linear).chain(of(Service::Jira)) {
         let found = match service {
-            Service::Linear => Linear::new("").places().await,
-            _ => Jira::new("").places().await,
+            Service::Linear => Linear::new("", &account).places().await,
+            _ => Jira::new("", &account).places().await,
         };
         match found {
             Ok(found) => places.extend(found.into_iter().map(|(place, name)| {
-                let source = IssueSource { service, place };
+                let source = IssueSource { service, account: account.clone(), place };
                 IssuePlace { source, name }
             })),
             Err(failure) => failed = failed.or(Some(failure)),

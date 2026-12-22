@@ -1930,10 +1930,22 @@ impl Engine {
         self.ask(|reply| Message::Services { change, reply }).await
     }
 
+    /// The servers repositories can be on, and who is signed in there.
+    pub async fn hosts(&self) -> Answered {
+        let Reply::Services { services } = self.services(None).await? else {
+            return Err(Reason::Unknown.into());
+        };
+        let (git, hosts) = crate::hosts::all(services).await;
+        Ok(Reply::Hosts { git, hosts })
+    }
+
     /// Keeps the token unless the service refuses it.
     pub async fn sign_in_to(&self, key: crucible_proto::ServiceKey) -> Answered {
         let key = crate::services::checked(key)?;
-        let name = crucible_forge::owner(&key).await?;
+        let name = match key.service {
+            crucible_proto::Service::Github => crate::hosts::owner(&key).await?,
+            _ => crucible_forge::owner(&key).await?,
+        };
         self.services(Some(crate::services::Change::Keep(key, name))).await
     }
 
@@ -2127,6 +2139,7 @@ pub fn start(
         profile.data().join("browser"),
         profile.data().join("browser-pictures"),
     );
+    crate::hosts::choose(&state.repos.hosts);
     browsers.keep_shots(state.trees.shots);
     browsers.keep_tidy();
     let found = Found::default();
@@ -2976,6 +2989,9 @@ impl Worker {
                 self.keep(turn, "start");
             }
             self.state.apply(&event);
+            if let Event::Repos(repos) = &event {
+                crate::hosts::choose(&repos.hosts);
+            }
             if let Event::Turn(turn) = &event
                 && turn.ended.is_some()
             {

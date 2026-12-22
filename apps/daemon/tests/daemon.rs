@@ -2196,19 +2196,16 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
 }
 
 #[tokio::test]
-async fn the_programs_for_source_control_are_named() {
+async fn the_servers_for_source_control_are_named() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);
     let app = App::open(&profile).await;
-    let Reply::Tools { tools } = soon(app.client.call(Call::Tools)).await.unwrap() else {
+    let Reply::Hosts { git, hosts } = soon(app.client.call(Call::Hosts)).await.unwrap() else {
         panic!("another answer");
     };
-    assert_eq!(
-        tools.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(),
-        ["git", "gh", "glab", "fj", "gt", "az"]
-    );
+    assert_eq!(hosts.iter().map(|it| it.kind).collect::<Vec<_>>(), crucible_proto::HostKind::ALL);
     // The tests themselves need Git.
-    assert!(tools[0].version.is_some());
+    assert!(git.is_some_and(|it| it.starts_with("git version")));
     daemon.stop().await;
 }
 
@@ -2235,13 +2232,14 @@ async fn a_service_is_signed_in_to_only_with_a_token() {
     let service = crucible_proto::Service::Bitbucket;
     let key = crucible_proto::ServiceKey {
         service,
+        id: String::new(),
         site: String::new(),
         user: String::new(),
         token: "two lines\nhere".into(),
     };
     assert_eq!(refused(soon(app.client.call(Call::SignInTo { key })).await), Some(Reason::BadToken));
     assert_eq!(names(Call::Services).await, ["Anna"]);
-    assert!(names(Call::SignOutOf { service }).await.is_empty());
+    assert!(names(Call::SignOutOf { service, account: String::new() }).await.is_empty());
     daemon.stop().await;
 }
 

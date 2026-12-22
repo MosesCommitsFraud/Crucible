@@ -29,10 +29,10 @@ use crucible_proto::{
 
 pub use azure::Azure;
 pub use bitbucket::Bitbucket;
-pub use forgejo::{Forgejo, SignIn, Who};
+pub use forgejo::{Forgejo, SignIn, Who, hosts as forgejo_hosts};
 pub use gitlab::GitLab;
 pub use jira::{Jira, site};
-pub use keys::{know, owner};
+pub use keys::{any_token, know, owner, token};
 pub use linear::Linear;
 pub use remote::{Remote, Way};
 pub use tracker::{Tracker, places};

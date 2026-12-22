@@ -69,6 +69,12 @@ fn stored() -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
+/// The servers `fj` is signed in to.
+pub fn hosts() -> Vec<String> {
+    let keys = stored().unwrap_or_default();
+    keys["hosts"].as_object().map(|it| it.keys().cloned().collect()).unwrap_or_default()
+}
+
 async fn of_fj(remote: &Remote) -> Option<SignIn> {
     let keys = stored()?;
     let (host, base) = in_store(&keys, remote)?;

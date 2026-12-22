@@ -54,7 +54,7 @@ impl Bitbucket {
     async fn say(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Answer, Failure> {
         let header = match &self.header {
             Some(header) => header.clone(),
-            None => keys::header(&keys::key(Service::Bitbucket).ok_or(Reason::NoBitbucketKey)?),
+            None => keys::header(&keys::key(Service::Bitbucket, "").ok_or(Reason::NoBitbucketKey)?),
         };
         send(&format!("{}/{path}", self.base), &header, method, body).await
     }
@@ -183,6 +183,7 @@ mod tests {
     fn only_the_token_of_a_person_can_be_told_to_be_wrong() {
         let key = |user: &str| ServiceKey {
             service: Service::Bitbucket,
+            id: String::new(),
             site: String::new(),
             user: user.into(),
             token: "t".into(),

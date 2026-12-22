@@ -1154,16 +1154,41 @@ const OWN: &[Scene] = &[
             tasks_at_once: 6,
             held: 0,
         };
-        let tools = vec![
-            Installed { id: "git".into(), version: Some("2.52.0".into()) },
-            Installed { id: "gh".into(), version: None },
-            Installed { id: "glab".into(), version: None },
-            Installed { id: "fj".into(), version: None },
-            Installed { id: "gt".into(), version: None },
-            Installed { id: "az".into(), version: None },
-        ];
-        app.hear(News::Machine(Ok((status, tools))));
+        app.hear(News::Machine(Ok(status)));
         app.hear(News::Services(Ok(Vec::new())));
+        servers(app, false);
+        app.page = Some(Page::SourceControl);
+    }),
+    ("servers", |app| {
+        overview(app);
+        servers(app, true);
+        let signed = |service, id: &str, site: &str, name: &str| crucible_proto::SignedIn {
+            service,
+            id: id.into(),
+            site: site.into(),
+            name: name.into(),
+        };
+        use crucible_proto::Service;
+        app.hear(News::Services(Ok(vec![
+            signed(Service::Linear, "", "Harbor", "Anna Berg"),
+            signed(Service::Jira, "", "harbor.atlassian.net", "Anna Berg"),
+            signed(Service::Jira, "2", "tide.atlassian.net", "Ben Voss"),
+            signed(Service::Github, "git.harbor.dev", "git.harbor.dev", "anna"),
+        ])));
+        let from = |service, account: &str, place: &str| crucible_proto::IssueSource {
+            service,
+            account: account.into(),
+            place: place.into(),
+        };
+        let place = |source, name: &str| crucible_proto::IssuePlace { source, name: name.into() };
+        let engine = from(Service::Linear, "", "ENG");
+        app.services.places = vec![
+            place(engine.clone(), "Engine"),
+            place(from(Service::Linear, "", "WEB"), "Website"),
+            place(from(Service::Jira, "", "OPS"), "Operations"),
+        ];
+        let project = app.state.projects.values_mut().find(|it| it.name == "crucible").expect("it is there");
+        project.issues = Some(engine);
         app.page = Some(Page::SourceControl);
     }),
     ("about", |app| {
@@ -1556,7 +1581,11 @@ const OWN: &[Scene] = &[
     }),
     ("issues-elsewhere", |app| {
         overview(app);
-        let from = |service, place: &str| crucible_proto::IssueSource { service, place: place.into() };
+        let from = |service, place: &str| crucible_proto::IssueSource {
+            service,
+            account: String::new(),
+            place: place.into(),
+        };
         let engine = from(crucible_proto::Service::Linear, "ENG");
         let project = app.state.projects.values_mut().find(|it| it.name == "crucible").expect("it is there");
         project.issues = Some(engine.clone());
@@ -1812,7 +1841,7 @@ fn brought(app: &mut App) {
         tasks_at_once: 6,
         held: 0,
     };
-    app.hear(News::Machine(Ok((status, Vec::new()))));
+    app.hear(News::Machine(Ok(status)));
     let model = |name: &str, size: &str, loaded: Option<&str>| LocalModel {
         name: name.into(),
         size: size.into(),
@@ -2741,6 +2770,45 @@ fn approval(app: &mut App) {
             lasting: true,
         },
     );
+}
+
+/// What is known of Git and the servers of repositories, before or after somebody signed in.
+fn servers(app: &mut App, signed: bool) {
+    use crucible_proto::{HostAccount, HostChoice, HostKind, HostSeen, HostSign};
+    let seen = |kind, program: &str, version: Option<&str>, sign| HostSeen {
+        kind,
+        program: program.into(),
+        version: version.map(str::to_owned),
+        sign,
+        accounts: Vec::new(),
+    };
+    let mut github = seen(HostKind::Github, "gh", Some("gh version 2.102.0 (2026-09-30)"), HostSign::Out);
+    if signed {
+        let account = |host: &str, name: &str, works, active| HostAccount {
+            host: host.into(),
+            name: name.into(),
+            works,
+            active,
+            ..HostAccount::default()
+        };
+        github.accounts = vec![
+            account("github.com", "anna-berg", true, true),
+            account("github.com", "harbor-bot", true, false),
+            account("git.harbor.dev", "anna", true, true),
+            account("git.harbor.dev", "old-anna", false, false),
+        ];
+        github.sign = HostSign::In { account: "anna-berg".into(), host: "github.com".into() };
+        let gone = HostChoice { off: false, account: Some("nobody".into()) };
+        app.state.repos.hosts.insert("git.harbor.dev".into(), gone);
+    }
+    let hosts = vec![
+        github,
+        seen(HostKind::Gitlab, "glab", None, HostSign::Out),
+        seen(HostKind::Forgejo, "fj", None, HostSign::Out),
+        seen(HostKind::Bitbucket, "", None, HostSign::Out),
+        seen(HostKind::Azure, "az", None, HostSign::Out),
+    ];
+    app.hear(News::Forges(Ok((Some("git version 2.52.0.windows.1".into()), hosts))));
 }
 
 fn overview(app: &mut App) {

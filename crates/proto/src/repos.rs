@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hosts::{HostChoice, HostKind};
 use crate::ids::ProjectId;
 use crate::model::Merging;
 
@@ -52,13 +53,26 @@ pub struct Repos {
     /// Lines that name an agent as an author are left out of what a merge writes.
     pub strip: bool,
     pub way: MergeWay,
+    /// Which kinds of servers are offered for a new project, where that is not as usual.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub offered: BTreeMap<HostKind, bool>,
+    /// What the user chose for single servers of GitHub, by their name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hosts: BTreeMap<String, HostChoice>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<ProjectId, OwnRepos>,
 }
 
 impl Default for Repos {
     fn default() -> Self {
-        Self { pull: false, strip: true, way: MergeWay::default(), projects: BTreeMap::new() }
+        Self {
+            pull: false,
+            strip: true,
+            way: MergeWay::default(),
+            offered: BTreeMap::new(),
+            hosts: BTreeMap::new(),
+            projects: BTreeMap::new(),
+        }
     }
 }
 
@@ -69,8 +83,15 @@ impl Repos {
         (own.pull.unwrap_or(self.pull), own.strip.unwrap_or(self.strip), own.way.unwrap_or(self.way))
     }
 
-    /// Without projects that do nothing differently.
+    /// Whether the kind of server is offered where a project is added or published. At first only GitHub is.
+    pub fn offers(&self, kind: HostKind) -> bool {
+        self.offered.get(&kind).copied().unwrap_or(kind == HostKind::Github)
+    }
+
+    /// Without what says nothing of its own.
     pub fn sound(mut self) -> Self {
+        self.offered.retain(|kind, it| *it != (*kind == HostKind::Github));
+        self.hosts.retain(|_, it| *it != HostChoice::default());
         self.projects.retain(|_, it| *it != OwnRepos::default());
         self
     }

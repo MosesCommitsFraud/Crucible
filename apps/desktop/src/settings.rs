@@ -20,6 +20,7 @@ use crate::typefaces::{Slot, Typeface};
 mod browser;
 mod chat;
 mod diffs;
+mod forges;
 mod general;
 mod laters;
 mod lines;
@@ -40,6 +41,7 @@ mod window;
 mod writing;
 
 pub use browser::{Clearing, ProfilesWritten};
+pub use forges::Forges;
 pub use laters::Laters;
 pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
 pub use looks::{Folds, small_balls, tiny_balls};

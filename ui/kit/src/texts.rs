@@ -1364,6 +1364,12 @@ texts! {
     adds_once_said: "Nach der ersten Nachricht verfügbar.", "Available after the first message.";
     thread_gone: "Diesen Thread gibt es hier nicht mehr", "This thread is no longer here";
     cite: "Zitieren", "Cite";
+    cite_add_comment: "Kommentar zum Zitat hinzufügen", "Add comment to citation";
+    cite_edit_comment: "Zitatkommentar bearbeiten", "Edit citation comment";
+    cite_comment: "Ausgewählten Text kommentieren", "Comment on selected text";
+    cite_comment_hint: "Optionalen Kommentar hinzufügen...", "Add an optional comment...";
+    comment_too_long: "Kommentare können bis zu {} Zeichen enthalten.", "Comments can contain up to {} characters.";
+    shorten_comment: "Kommentar kürzen", "Shorten comment";
     cite_selection: "Auswahl im Eingabefeld zitieren", "Cite selection in composer";
     cite_shorter: "Auswahl kürzen", "Shorten selection";
     cite_too_long: "Die Auswahl ist zu lang zum Zitieren", "Selection is too long to cite";

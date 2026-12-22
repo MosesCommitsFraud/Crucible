@@ -22,7 +22,7 @@ pub const EDGE: f32 = 1.0;
 /// What is written, with its Markdown drawn as it will look or as it was typed.
 pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let edit = app.draft();
-    let field = plain(app, edit, look);
+    let field = plain(app, edit, "main", look);
     if !app.settings.rich_text || edit.text.len() > MOST {
         return field;
     }
@@ -44,8 +44,8 @@ fn names(edit: &TextEdit) -> impl Iterator<Item = Span> {
     edit.pills().map(|(it, _)| Span::new(it.start, it.end).weight(500.0))
 }
 
-/// What is written as it was typed, with chips for files and skills.
-pub fn plain(app: &App, edit: &TextEdit, look: &Look) -> El {
+/// What is written as it was typed, with chips for files and skills. `name` tells the fields of a window apart.
+pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
     let t = &look.theme.t;
     let logos = chips::logos(app, edit);
     text_input(edit, look.theme.fonts.prompt)
@@ -65,5 +65,6 @@ pub fn plain(app: &App, edit: &TextEdit, look: &Look) -> El {
         })
         .pill_copy_text(|id| Some(id.to_owned()))
         .conceal([])
+        .text_highlights(crate::cite::comment::places(name, edit))
         .spans(names(edit).collect::<Vec<_>>())
 }

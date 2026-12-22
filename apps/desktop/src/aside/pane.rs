@@ -179,7 +179,7 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
     let (texts, t, id) = (look.texts, &look.theme.t, thread.id);
     let blank = TextEdit::new("");
     let edit = app.drafts.get(&Some(id)).unwrap_or(&blank);
-    let input = field::plain(app, edit, look)
+    let input = field::plain(app, edit, "aside", look)
         .label(texts.message)
         .placeholder(texts.message_aside, t.muted_foreground)
         .on_edit(move |app: &mut App| app.drafts.entry(Some(id)).or_insert_with(|| TextEdit::new("")))

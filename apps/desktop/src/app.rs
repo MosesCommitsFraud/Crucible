@@ -415,6 +415,8 @@ pub struct App {
     pub helper: crate::helper::Helper,
     /// The message that waits for its images.
     pub held: Option<crate::held::Held>,
+    /// What is being said about a part of an answer that a message cites.
+    pub commenting: Option<crate::cite::comment::Commenting>,
     /// Whether the dialog about the work in the background is open.
     pub background: bool,
     /// What describes the diagram that is.
@@ -782,6 +784,7 @@ impl App {
             lost: crate::lost::Lost::default(),
             helper: crate::helper::Helper::default(),
             held: None,
+            commenting: None,
             background: false,
             enlarged_diagram: None,
             enlarged_page: None,
@@ -2121,6 +2124,7 @@ impl App {
         }
         self.loading = None;
         self.background = false;
+        self.commenting = None;
         self.chat.clear();
         self.servers.clear();
         self.pictures.forget();

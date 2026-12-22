@@ -242,7 +242,7 @@ mod tests {
             ssh: SshWay {
                 target: "anna@server".into(),
                 port: Some(2222),
-                key: Some("C:/Users/Anna B/key".into()),
+                key: Some("C:/Users/me/a key".into()),
                 jump: Some("gate".into()),
             },
             ..Machine::default()
@@ -255,7 +255,7 @@ mod tests {
         let tail: Vec<_> = call.iter().skip(14).map(String::as_str).collect();
         assert_eq!(
             tail,
-            ["-p", "2222", "-i", "C:/Users/Anna B/key", "-J", "gate", "--", "anna@server", "true"]
+            ["-p", "2222", "-i", "C:/Users/me/a key", "-J", "gate", "--", "anna@server", "true"]
         );
         assert!(call.contains(&"BatchMode=yes".into()) && call.contains(&"RemoteCommand=none".into()));
         let through = machine(&server(), 5).call(&["-W", "127.0.0.1:5900"], None);
@@ -271,7 +271,7 @@ mod tests {
         let proxy = way.options.iter().find(|it| it.starts_with("ProxyCommand=")).unwrap();
         assert_eq!(
             proxy,
-            "ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/Anna B/key\" -J gate -W \
+            "ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/me/a key\" -J gate -W \
              %h:%p -- anna@server"
         );
         let own = Guest { address: Some("win".into()), ..Guest::default() };

@@ -542,7 +542,7 @@ mod tests {
             assert_eq!(it.wrong(), Some(wrong), "{it:?}");
         }
         let mut fine = machine();
-        fine.ssh.key = Some("C:/Users/Anna B/.ssh/id_ed25519".into());
+        fine.ssh.key = Some("C:/Users/me/my keys/id_ed25519".into());
         fine.ssh.target = "anna@[2001:db8::1]".into();
         fine.screen =
             Some(ScreenWay { host: Some("[::1]".into()), port: Some(5901), ..ScreenWay::default() });

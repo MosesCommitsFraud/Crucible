@@ -597,7 +597,7 @@ pub enum Call {
     },
     /// Forgets a machine. Nothing happens on it. Answered with [`Reply::Machines`].
     RemoveMachine {
-        id: String,
+        machine: String,
     },
     /// Looks at a machine that may not be saved yet. Answered with [`Reply::MachineSeen`].
     TryMachine {
@@ -606,7 +606,7 @@ pub enum Call {
     /// Does something with a machine or one of its virtual machines. Answered with [`Reply::Machines`] once it is
     /// begun, and a machine that is woken once it answers.
     MachineAct {
-        id: String,
+        machine: String,
         act: MachineAct,
     },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
@@ -1451,10 +1451,10 @@ mod tests {
             Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
             Call::Machines { watched: true },
             Call::SaveMachine { machine: Box::default() },
-            Call::RemoveMachine { id: "atlas".into() },
+            Call::RemoveMachine { machine: "atlas".into() },
             Call::TryMachine { machine: Box::default() },
             Call::MachineAct {
-                id: "atlas".into(),
+                machine: "atlas".into(),
                 act: MachineAct::Vm { vm: "win".into(), act: crate::machine::VmPower::Reboot },
             },
             Call::WatchMachineScreen { machine: "atlas".into(), vm: Some("win".into()), channel: 5 },

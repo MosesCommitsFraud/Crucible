@@ -123,7 +123,7 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     if !busy && app.can_relocate(id) {
         items.push(does("move-to", &icons::FOLDER, texts.move_to_project, id, App::ask_to_relocate));
     }
-    if !busy && app.can_hand_over(id) {
+    if app.can_hand_over(id) {
         let there =
             does("hand-over", &icons::MONITOR_UP, texts.continue_elsewhere, id, App::ask_to_hand_over);
         items.push(there.also(&[texts.hand_over_thread]));

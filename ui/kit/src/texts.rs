@@ -3659,6 +3659,12 @@ texts! {
     handover_story_detail: "Der Agent dort beginnt neu und liest das einmal mit der ersten Nachricht. Kürze es, wo es zu viel ist.", "The agent there starts anew and reads this once with the first message. Shorten it where it is too much.";
     stays_behind: "Was Git ignoriert, etwa .env, bleibt hier. Anmeldungen und Geheimnisse auch.", "What Git ignores, such as .env, stays here. So do sign-ins and secrets.";
     hand_over: "Übergeben", "Hand over";
+    bring_project: "Projekt dorthin holen…", "Add the project there…";
+    hand_over_later: "Übergeben, wenn der Turn endet", "Hand over when this turn ends";
+    hand_over_later_detail: "Der Agent arbeitet noch. Endet sein Turn, siehst du zuerst, was mitgeht.", "The agent still works. When its turn ends, you first see what goes along.";
+    goes_when_done: "Geht auf {}, wenn dieser Turn endet", "Moving to {} when this turn ends";
+    sending_keeps_here: "Wenn du eine Nachricht sendest, bleibt er stattdessen hier.", "Sending a message keeps it here instead.";
+    keep_here: "Hier behalten", "Keep it here";
     moving_over: "Wird übergeben …", "Handing over …";
     goes_on_at: "Geht auf {} weiter. Hier nur noch zum Lesen.", "Goes on at {}. Here only to be read.";
     open_there: "Dort öffnen", "Open there";

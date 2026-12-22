@@ -34,6 +34,8 @@ pub enum Part {
     Home,
     Shadow,
     Arguments,
+    /// After how many tokens a conversation is summed up.
+    Window,
     /// The name of a variable, and what it is.
     Variable(usize),
     Value(usize),
@@ -55,6 +57,7 @@ pub struct Fields {
     home: TextEdit,
     shadow: TextEdit,
     arguments: TextEdit,
+    window: TextEdit,
     pub variables: Vec<Row>,
     /// Takes what is typed into a row that is gone.
     spare: TextEdit,
@@ -99,6 +102,7 @@ impl Fields {
             home: TextEdit::new(setup.home),
             shadow: TextEdit::new(setup.shadow),
             arguments: TextEdit::new(setup.arguments),
+            window: TextEdit::new(setup.window),
             variables: setup.variables.into_iter().map(row).collect(),
             spare: TextEdit::default(),
         }
@@ -111,6 +115,7 @@ impl Fields {
             Part::Home => &self.home,
             Part::Shadow => &self.shadow,
             Part::Arguments => &self.arguments,
+            Part::Window => &self.window,
             Part::Variable(at) => self.variables.get(at).map_or(&self.spare, |it| &it.name),
             Part::Value(at) => self.variables.get(at).map_or(&self.spare, |it| &it.value),
         }
@@ -123,6 +128,7 @@ impl Fields {
             Part::Home => &mut self.home,
             Part::Shadow => &mut self.shadow,
             Part::Arguments => &mut self.arguments,
+            Part::Window => &mut self.window,
             Part::Variable(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.name),
             Part::Value(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.value),
         }
@@ -130,7 +136,7 @@ impl Fields {
 
     fn focused(&self) -> bool {
         let rows = self.variables.iter().any(|it| it.name.focused || it.value.focused);
-        rows || [&self.name, &self.program, &self.home, &self.shadow, &self.arguments]
+        rows || [&self.name, &self.program, &self.home, &self.shadow, &self.arguments, &self.window]
             .iter()
             .any(|it| it.focused)
     }
@@ -150,6 +156,7 @@ impl Fields {
             home: said(&self.home),
             shadow: said(&self.shadow),
             arguments: said(&self.arguments),
+            window: said(&self.window),
             variables: if wrong { known.variables.clone() } else { named.collect() },
             ..known.clone()
         }

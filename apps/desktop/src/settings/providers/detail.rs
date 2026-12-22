@@ -35,7 +35,7 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
         all.push(section(look, "login", title(texts.set_up_login), vec![login(app, account, look)]));
     }
     if account.setup.is_some() {
-        all.push(section(look, "runtime", title(texts.runtime), runtime(app, account, look)));
+        all.push(section(look, "runtime", title(texts.runtime), runtime(app, account, look, layer)));
         all.push(variables::section(app, account, look, title(texts.environment)));
     }
     all.push(models::section(app, account, look, title(texts.models), layer));
@@ -203,7 +203,7 @@ fn login(app: &App, account: &Account, look: &Look) -> El {
 }
 
 /// How its program is started.
-fn runtime(app: &App, account: &Account, look: &Look) -> Vec<El> {
+fn runtime(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     let usual = provider_name(&account.provider, look);
     let row = |key: &'static str, part, name: &str, detail: &str, hint: &str| {
@@ -230,5 +230,10 @@ fn runtime(app: &App, account: &Account, look: &Look) -> Vec<El> {
         row("shadow", Part::Shadow, texts.shadow_home, texts.shadow_home_detail, "~/.codex-personal")
     });
     let last = row("arguments", Part::Arguments, texts.arguments, arguments, hint);
-    [first].into_iter().chain(home).chain(shadow).chain([last]).collect()
+    let sums = (account.provider == "claude").then(|| {
+        let window = row("window", Part::Window, texts.window, texts.window_detail, texts.window_hint);
+        [window, crate::settings::compact::own_row(app, account, look, layer)]
+    });
+    let sums = sums.into_iter().flatten();
+    [first].into_iter().chain(home).chain(shadow).chain(sums).chain([last]).collect()
 }

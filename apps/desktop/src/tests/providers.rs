@@ -72,6 +72,8 @@ fn an_account_is_named_set_up_and_switched_off() {
         window.settle();
         write(&mut window, "/account-arguments", "--quick");
         window.until(|app| setup(app).arguments == "--quick");
+        // Only one of them can say when it sums up its conversations.
+        assert!(!window.shows(super::texts().window));
 
         window.settle();
         window.click("/about/more");

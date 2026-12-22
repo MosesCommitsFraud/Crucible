@@ -1376,6 +1376,7 @@ reasons! {
     BadAddress Invalid "the address has to begin with http:// or https:// and must not hold a user, ? or #",
     AccountOff Conflict "this account is switched off in the settings",
     BadArguments Invalid "a quotation mark in the launch arguments is not closed",
+    BadWindow Invalid "a conversation is summed up after 100000 to 1000000 tokens",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",

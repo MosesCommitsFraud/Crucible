@@ -183,13 +183,14 @@ impl State {
     }
 
     /// The conversations to sum up now, because their providers forget them soon.
-    pub fn to_compact(&self, now: Time) -> Vec<Command> {
+    /// `own` is what is set for an account alone.
+    pub fn to_compact(&self, now: Time, own: impl Fn(&str) -> Option<Idle>) -> Vec<Command> {
         /// It takes a while until the agent begins, and the state is only looked at now and then.
         const AHEAD: Time = 3 * 60 * 1000;
-        if self.terms.idle != Idle::Expiring {
-            return Vec::new();
-        }
         let due = self.threads.values().filter(|it| {
+            if own(&it.account).unwrap_or(self.terms.idle) != Idle::Expiring {
+                return false;
+            }
             let Some(turn) = self.turns.get(&it.id) else { return false };
             let usage = turn.usage.as_ref();
             let large = usage.and_then(|it| it.context).is_some_and(|it| it.used >= Idle::LEAST);

@@ -1210,7 +1210,13 @@ texts! {
     compact_next: "Beim nächsten Senden werden zuerst {} Tokens komprimiert.\nKlicken, um den vollständigen Verlauf zu behalten", "Next send compacts {} tokens first.\nClick to keep full history";
     compact_not_next: "Beim nächsten Senden bleiben alle {} Tokens erhalten.\nKlicken, um zuerst zu komprimieren", "Next send keeps all {} tokens.\nClick to compact first";
     compact_idle: "Inaktive Threads komprimieren", "Compact idle threads";
-    compact_idle_detail: "Wann ein inaktiver Claude-Thread über 200.000 Tokens komprimiert wird: nach deiner Rückkehr, kurz bevor sein Prompt-Cache abläuft, oder nie.", "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never.";
+    compact_idle_detail: "Wann ein inaktiver Claude-Thread über 200.000 Tokens komprimiert wird: nach deiner Rückkehr, kurz bevor sein Prompt-Cache abläuft, oder nie. Jeder Claude-Anbieter kann das überschreiben.", "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.";
+    compact_own_detail: "Wann ein inaktiver Thread mit über 200.000 Tokens komprimiert wird: nachdem du zurückkommst, kurz bevor sein Prompt-Cache abläuft, oder nie. Überschreibt den Standard unter Anbieter > Erweitert.", "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.";
+    compact_inherits: "Übernehmen", "Inherit";
+    window: "Automatisch komprimieren nach", "Auto-compact after";
+    window_detail: "Nach 100.000 bis 1.000.000 Tokens komprimieren. Leer lassen, um den Standard von Claude zu verwenden.", "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.";
+    window_hint: "z. B. 300000", "e.g. 300000";
+    because_bad_window: "Komprimiert wird nach 100000 bis 1000000 Tokens.", "Conversations are compacted after 100000 to 1000000 tokens.";
     compact_returning: "Wenn du zurückkommst", "When you return";
     compact_expiring: "Bevor der Cache abläuft (Beta)", "Before the cache expires (beta)";
     compact_never: "Nie", "Never";

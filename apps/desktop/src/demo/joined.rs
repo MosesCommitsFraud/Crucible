@@ -100,6 +100,7 @@ pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {
             branch: Some("main".into()),
             branches: vec!["main".into()],
             servers: vec!["origin".into()],
+            usual: Some("main".into()),
             home,
             within: Some(String::new()),
             address: None,

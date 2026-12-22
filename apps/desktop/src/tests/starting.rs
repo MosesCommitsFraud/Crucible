@@ -71,10 +71,11 @@ fn choose(window: &mut Window, of: Of, branch: &str) {
 #[test]
 fn another_thread_begins_on_the_branch_of_one_from_its_menu() {
     let texts = texts();
-    let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("harbor-thread"));
+    let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("harbor-details"));
     window.settle();
     let app = &window.rt.state;
-    let known = app.thread().unwrap().clone();
+    let known = app.state.threads.values().find(|it| it.branch.is_some() && it.project.is_some());
+    let known = known.unwrap().clone();
     let branch = known.branch.clone().expect("it has a worktree");
     window.rt.update(move |app, _| app.list.menu = Some((known.id, PointerPress { x: 100.0, y: 200.0 })));
     window.settle();

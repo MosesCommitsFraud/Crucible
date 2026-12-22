@@ -254,6 +254,7 @@ fn shared() -> (App, ProjectId, ProjectId) {
             branch: Some("main".into()),
             branches: vec!["main".into()],
             servers: Vec::new(),
+            usual: None,
             home: Some(home.into()),
             within: None,
             address: None,

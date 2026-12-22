@@ -38,7 +38,10 @@ const MIXED: [(&str, CheckState); 3] =
     [("lint", CheckState::Passed), ("test", CheckState::Failed), ("build", CheckState::Pending)];
 
 fn window(high: f32) -> Window {
-    let mut window = Window::sized((1440.0, high), |app| *app = scene("pull-request"));
+    let mut window = Window::sized((1440.0, high), |app| {
+        *app = scene("pull-request");
+        app.language = rune::system_languages().into_iter().next();
+    });
     window.settle();
     window
 }
@@ -52,7 +55,7 @@ fn what_failed_goes_into_the_field_of_the_thread() {
     window.settle();
     let written = window.rt.state.written_text().to_string();
     assert!(written.contains("test") && !written.contains("lint"), "{written}");
-    assert!(window.shows(texts.in_composer), "{:?}", window.rt.state.toasts.entries().len());
+    assert!(window.shows(texts.in_composer));
 
     // Conflicts come first, and there the checks say nothing.
     with_checks(&mut window, &MIXED, |pull| pull.conflicts = true);
@@ -74,7 +77,7 @@ fn the_checks_are_listed_where_the_card_counts_them() {
     window.settle();
     assert!(window.shows(texts.some_checks_failed));
     assert!(window.shows("test") && window.shows("build") && !window.shows("lint"));
-    window.click("/own-checks/more");
+    window.click("/fold/more");
     window.settle();
     assert!(window.shows("lint"));
     window.click("/check-0/details");
@@ -82,7 +85,7 @@ fn the_checks_are_listed_where_the_card_counts_them() {
     let app = &window.rt.state;
     assert!(matches!(app.panel.shown, Tab::Pull(..)) && app.panel.open);
     assert_eq!((app.pulls.tab, app.pulls.check.as_deref()), (PullTab::Checks, Some("test")));
-    assert!(!there(&window, "/own-checks/more"));
+    assert!(!there(&window, "/fold/more"));
 }
 
 #[test]
@@ -103,7 +106,7 @@ fn a_low_window_leaves_out_of_the_card_what_matters_least() {
     // There is no card at all in so little, but a menu.
     let mut least = of(200.0);
     assert!(!there(&least, "/info-side"));
-    least.click("/info-menu");
+    least.click("/info-menu-trigger");
     least.settle();
     assert!(block(&least, "branch"));
 

@@ -35,6 +35,7 @@ async fn folders_know_their_branch() {
             branch: None,
             branches: vec!["main".into()],
             servers: Vec::new(),
+            usual: None,
             within: String::new()
         })
     );
@@ -855,6 +856,7 @@ async fn a_worktree_starts_at_the_chosen_branch() {
     say(&root, &["commit", "--quiet", "--all", "--message", "next"]).await;
     say(&root, &["push", "--quiet", "origin", "next:later"]).await;
     say(&root, &["remote", "set-head", "origin", "later"]).await;
+    assert_eq!(repository(&root).await.unwrap().unwrap().usual.as_deref(), Some("later"));
     say(&root, &["checkout", "--quiet", "main"]).await;
     let mut branches = repository(&root).await.unwrap().unwrap().branches;
     branches.sort();

@@ -687,6 +687,7 @@ impl Engine {
                 branch: it.branch,
                 branches: it.branches,
                 servers: it.servers,
+                usual: it.usual,
                 home,
                 within: Some(it.within),
                 address,

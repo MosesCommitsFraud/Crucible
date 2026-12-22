@@ -283,14 +283,20 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
             .child(text(none).font(font::UI).color(t.muted_foreground))
     });
     let lines = choices.iter().enumerate().map(|(at, it)| line(app, at, it, shown.at() == at, look));
+    let (highest, [left, above, right]) = match shown.of {
+        Of::Branches | Of::Beside => (232.0, [8.0, 12.0, 10.0]),
+        Of::Language(_) => (320.0, [4.0; 3]),
+        Of::Projects => (224.0, [4.0; 3]),
+    };
     let list = col()
         .key("list")
         .w_full()
-        .max_h(if matches!(shown.of, Of::Language(_)) { 320.0 } else { 224.0 })
+        .max_h(highest)
         .min_h(0.0)
         .shrink()
-        .px(4.0)
-        .py(if choices.is_empty() { 0.0 } else { 4.0 })
+        .pl(left)
+        .pr(right)
+        .py(if choices.is_empty() { 0.0 } else { above })
         .role("listbox")
         .label(label)
         .scroll(ScrollSpec::default())
@@ -436,10 +442,13 @@ fn note(app: &App, name: &str, texts: &Texts) -> Option<&'static str> {
     if app.branch_in_front().is_some_and(|it| it == name) {
         return Some(texts.ref_current);
     }
-    if app.tree_on(name).is_some() || found.branch.as_deref() == Some(name) {
+    if app.tree_on(name).is_some() {
         return Some(texts.ref_worktree);
     }
-    on_server(app, name).then_some(texts.ref_remote)
+    if on_server(app, name) {
+        return Some(texts.ref_remote);
+    }
+    (found.usual.as_deref() == Some(name)).then_some(texts.ref_usual)
 }
 
 /// Whether this is a branch as a server has it.

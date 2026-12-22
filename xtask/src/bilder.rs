@@ -27,6 +27,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-details-git", "details-git"),
     ("harbor-details-open", "details-oeffnen"),
     ("harbor-details-script", "details-skript"),
+    ("harbor-details-branch", "details-zweig"),
     ("harbor-diff", "panel-diff"),
     ("harbor-diff-open", "panel-diff-offen"),
     ("harbor-diff-split", "panel-diff-geteilt"),

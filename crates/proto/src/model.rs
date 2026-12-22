@@ -3671,6 +3671,9 @@ pub struct Repository {
     /// The servers some of them were seen on, such as `origin`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<String>,
+    /// The branch that `origin` has as its usual one, such as `main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usual: Option<String>,
     /// Where its pages are, such as `github.com/owner/name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,

@@ -239,7 +239,7 @@ fn list(checks: &[Check], all: bool, look: &Look) -> Vec<El> {
         let said = if all { texts.show_less } else { texts.show_all };
         let more = Button::new(said).kind(Kind::Ghost).size(Size::Xs);
         let more = more.build(look, |app: &mut App| app.details.own.all = !app.details.own.all);
-        row().w_full().child(more.key("more").expanded(all))
+        row().key("fold").w_full().child(more.key("more").expanded(all))
     });
     let summary = note(&describe(checks, look), look).key("summary");
     [summary, rows.scroll(ScrollSpec::default())].into_iter().chain(more).collect()

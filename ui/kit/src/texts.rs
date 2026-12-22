@@ -1272,6 +1272,7 @@ texts! {
     ref_current: "aktuell", "current";
     ref_worktree: "Worktree", "worktree";
     ref_remote: "Remote", "remote";
+    ref_usual: "Standard", "default";
     workspace: "Arbeitsbereich", "Workspace";
     current_checkout: "Aktueller Checkout", "Current checkout";
     local_checkout: "Lokaler Checkout", "Local checkout";

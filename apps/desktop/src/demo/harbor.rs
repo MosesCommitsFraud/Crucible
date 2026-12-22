@@ -71,6 +71,11 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.folders = true;
     }),
+    ("harbor-new-shared", |app| {
+        seed(app);
+        app.share_tree();
+        app.folders = true;
+    }),
     ("harbor-new-branch", |app| {
         seed(app);
         app.offer(Of::Branches, &mut Tx::default());

@@ -229,7 +229,7 @@ impl App {
         let other = (account.id.clone(), model.id.clone());
         if !self.apart {
             self.also.clear();
-            (self.apart, self.wished) = (true, true);
+            (self.apart, self.beside, self.wished) = (true, None, true);
         }
         if chosen {
             if !self.also.is_empty() {

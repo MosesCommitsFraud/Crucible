@@ -127,6 +127,8 @@ fn create(id: ThreadId) -> Command {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,
@@ -402,6 +404,8 @@ async fn fill_a_data_folder_with_ten_threads() {
             branch: None,
             base: None,
             origin: None,
+            beside: None,
+            remote: None,
             model,
             effort,
             mode,
@@ -492,6 +496,8 @@ async fn branch_in(app: &mut App, root: &std::path::Path, project: ProjectId) ->
             branch: Some("crucible/work".into()),
             base: None,
             origin: None,
+            beside: None,
+            remote: None,
             model,
             effort,
             mode,
@@ -518,7 +524,8 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
     git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
-    let tree = on_a_branch(&mut app, &root).await;
+    let project = ProjectId::new();
+    let tree = branch_in(&mut app, &root, project).await;
     assert!(tree.starts_with(profile.worktrees()));
     // It is made with the first message, and again if someone deleted it.
     for _ in 0..2 {
@@ -549,6 +556,31 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
         })
         .await;
     }
+    // Another one of the project can go on there, and the folder stays until the last of them goes.
+    let thread = ThreadId::new();
+    let Command::CreateThread { account, model, effort, mode, .. } = create(thread) else { unreachable!() };
+    let shared = Command::CreateThread {
+        id: thread,
+        project: Some(project),
+        account,
+        workdir: root.to_str().unwrap().into(),
+        branch: None,
+        base: None,
+        origin: None,
+        beside: Some(app.thread),
+        remote: None,
+        model,
+        effort,
+        mode,
+    };
+    soon(app.client.run(shared)).await.unwrap();
+    let second = app
+        .until(|update| match update {
+            Update::Event { event: Event::Thread(it), .. } if it.id == thread => Some(it.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!((second.workdir.into(), second.branch.as_deref()), (tree.clone(), Some("crucible/work")));
     let nothing = Reply::Changes { changes: None };
     assert_eq!(
         soon(app.client.call(Call::Changes {
@@ -742,6 +774,8 @@ async fn a_thread_moves_to_a_worktree_and_back_with_its_changes() {
         branch: None,
         base,
         origin,
+        beside: None,
+        remote: None,
         model,
         effort,
         mode,
@@ -1754,6 +1788,8 @@ async fn a_terminal_ends_with_its_shell_or_its_thread() {
         branch,
         base,
         origin: None,
+        beside: None,
+        remote: None,
         model,
         effort,
         mode,
@@ -2530,6 +2566,8 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

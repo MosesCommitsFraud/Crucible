@@ -905,6 +905,9 @@ pub struct Thread {
     /// Whose files it started with, instead of those of a branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Whether it starts at what the server has, if that was said for this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<bool>,
     #[serde(default)]
     pub state: ThreadState,
     #[serde(default)]
@@ -1785,6 +1788,12 @@ pub enum Command {
         /// Starts that branch, with all files, where another thread was. Instead of `base`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Origin>,
+        /// Shares the worktree and the branch of this thread, which is in the same project. Instead of all of these.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beside: Option<ThreadId>,
+        /// Whether that branch starts at what the server has. Without it, as it is set for the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote: Option<bool>,
         #[serde(default)]
         model: Option<String>,
         #[serde(default)]

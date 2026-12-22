@@ -468,6 +468,8 @@ impl State {
                 branch,
                 base,
                 origin,
+                beside,
+                remote,
                 model,
                 effort,
                 mode,
@@ -483,6 +485,12 @@ impl State {
                 }
                 if let Some(project) = project {
                     self.project(project)?;
+                }
+                if let Some(beside) = beside {
+                    let theirs = self.thread(beside)?;
+                    if theirs.project.is_none() || theirs.project != project || origin.is_some() {
+                        return Err(invalid("only a worktree of the same project can be shared"));
+                    }
                 }
                 if let Some(origin) = origin {
                     let theirs = self.thread(origin.thread)?.project;
@@ -527,6 +535,7 @@ impl State {
                     gone: None,
                     came: None,
                     brought: None,
+                    remote,
                     generation: 0,
                     created: context.now,
                     updated: context.now,
@@ -820,6 +829,7 @@ impl State {
             gone: None,
             came: None,
             brought: None,
+            remote: None,
             generation: 0,
             created: context.now,
             updated: context.now,

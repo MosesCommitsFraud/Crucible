@@ -72,6 +72,8 @@ impl Place {
             branch: None,
             base: None,
             origin: None,
+            beside: None,
+            remote: None,
         };
         engine.run(CommandId::new(), create).await.unwrap();
         Self { dir, author, engine, thread }
@@ -188,6 +190,8 @@ async fn a_scripted_thread_never_reaches_a_real_model() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     send(&engine, thread, "say one").await;
@@ -239,6 +243,8 @@ impl Yard {
             branch: Some(branch(&id[id.len() - 6..])),
             base: None,
             origin: None,
+            beside: None,
+            remote: None,
         };
         self.place.engine.run(CommandId::new(), create).await.unwrap();
         thread

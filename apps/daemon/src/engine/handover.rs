@@ -147,6 +147,7 @@ impl Engine {
             branch: Some(branch),
             base: parcel.from,
             origin: None,
+            remote: None,
             state: ThreadState::Active,
             pinned: false,
             watching: None,

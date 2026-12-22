@@ -3189,6 +3189,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         gone: None,
         came: None,
         brought: None,
+        remote: None,
         native: None,
         generation: 1,
         created: 0,

@@ -107,6 +107,8 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let ended = || provider.ended.load(Ordering::SeqCst);
@@ -155,6 +157,8 @@ async fn a_program_is_only_replaced_while_nothing_works_with_it() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     send(&engine, thread, "say one").await;
@@ -205,6 +209,8 @@ async fn an_account_that_is_switched_off_does_nothing_until_it_is_on_again() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let send = || Command::Send {
@@ -299,6 +305,8 @@ async fn signing_out_ends_what_works_with_the_account() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let send =
@@ -396,6 +404,7 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         gone: None,
         came: None,
         brought: None,
+        remote: None,
         native: None,
         generation: 0,
         created: 0,
@@ -568,6 +577,8 @@ async fn a_worktree_is_made_where_the_user_wants_it_and_goes_with_its_thread() {
             branch: Some(branch.into()),
             base: None,
             origin: None,
+            beside: None,
+            remote: None,
         };
         engine.run(CommandId::new(), create).await.unwrap();
         let (text, delivery) = ("say back".into(), Delivery::Queue);
@@ -720,6 +731,8 @@ async fn sizes_are_measured_again_after_a_turn_but_not_all_the_time() {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
     };
     engine.run(CommandId::new(), create).await.unwrap();
     let mut live = engine.subscribe(None).await.unwrap().1;

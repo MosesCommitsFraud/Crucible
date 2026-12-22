@@ -776,8 +776,15 @@ impl Engine {
         if found.busy { Err(busy()) } else { Ok((found, guards)) }
     }
 
-    pub async fn outgoing(&self, thread: ThreadId) -> Answered {
+    pub async fn outgoing(&self, thread: ThreadId, fetch: bool) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        // No turn waits for the server.
+        if fetch
+            && place.trusted
+            && let Err(error) = crucible_git::fetch(&place.folder).await
+        {
+            log::info!("fetching failed: {error:#}");
+        }
         let found = place.outgoing().await;
         let mut outgoing =
             found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
@@ -1197,7 +1204,7 @@ impl Engine {
         }
         let done = crucible_git::push(&place.folder).await;
         done.map_err(refused)?;
-        self.outgoing(thread).await
+        self.outgoing(thread, false).await
     }
 
     pub async fn storage(&self) -> Answered {
@@ -3995,6 +4002,8 @@ impl Place {
             uncommitted: found.uncommitted,
             commits: found.commits.into_iter().map(commit).collect(),
             remote: found.remote,
+            upstream: found.upstream,
+            behind: found.behind,
             onto,
             beyond: beyond.into_iter().map(commit).collect(),
             large: found.large.into_iter().map(|(path, bytes)| LargeFile { path, bytes }).collect(),
@@ -4264,6 +4273,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 }
 
 mod commit;
+mod publish;
 pub use commit::Part;
 mod handover;
 #[cfg(test)]

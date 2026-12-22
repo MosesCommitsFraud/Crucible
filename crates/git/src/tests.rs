@@ -1018,6 +1018,39 @@ async fn a_branch_is_synced_only_forward() {
 }
 
 #[tokio::test]
+async fn a_branch_only_takes_what_its_server_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    let address = server.to_string_lossy().into_owned();
+    assert_eq!(add_remote(&root, "origin", &address).await.unwrap(), "origin");
+    assert_eq!(add_remote(&root, "other", &address).await.unwrap(), "origin", "it is known already");
+    assert_eq!(add_remote(&root, "origin", "elsewhere").await.unwrap(), "origin-1");
+    assert!(add_remote(&root, "origin", "--upload-pack=x").await.is_err());
+    push_first(&root, "origin", "main").await.unwrap();
+
+    say(dir.path(), &["clone", "--quiet", &address, &other.to_string_lossy()]).await;
+    let new =
+        ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty"];
+    say(&other, &[&new[..], &["--message", "two"]].concat()).await;
+    say(&other, &["push", "--quiet"]).await;
+    let stands = async || outgoing(&root).await.map(|it| (it.upstream, it.commits.len(), it.behind)).unwrap();
+    assert_eq!(stands().await, (Some("origin/main".into()), 0, 0), "nobody asked the server yet");
+    fetch(&root).await.unwrap();
+    assert_eq!(stands().await, (Some("origin/main".into()), 0, 1));
+    assert_eq!(catch_up(&root).await.unwrap(), 1);
+    assert_eq!(catch_up(&root).await.unwrap(), 0);
+    // What is only here stays here.
+    say(&root, &[&new[..], &["--message", "three"]].concat()).await;
+    assert_eq!(catch_up(&root).await.unwrap(), 0);
+    assert_eq!(stands().await, (Some("origin/main".into()), 1, 0));
+}
+
+#[tokio::test]
 async fn a_commit_that_is_missing_comes_from_the_server() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));

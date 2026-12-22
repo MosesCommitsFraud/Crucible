@@ -3,7 +3,7 @@
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_theme::{font, icons, size};
-use rune::{El, KeyEvent, ScrollSpec, Tx, col, row, text};
+use rune::{Color, El, KeyEvent, ScrollSpec, Tx, col, row, text};
 use rune_kit::Dialog;
 
 use crate::app::App;
@@ -58,6 +58,26 @@ impl Sheet<'_> {
             col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
         let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
         self.with_band(dialog, look).build(&look.theme.kit, layer);
+    }
+
+    /// Like [`Sheet::bare`], but `steps` stand below what it is about, and what it holds lies on a ground of its own.
+    pub fn guided(mut self, steps: El, look: &Look, layer: &mut Vec<El>) {
+        let theme = &look.theme;
+        let (fill, edge) = if theme.dark {
+            (Color::WHITE.alpha(0.02), Color::WHITE.alpha(0.05))
+        } else {
+            (theme.t.background.alpha(0.8), Color::BLACK.alpha(0.05))
+        };
+        let line = || row().w_full().h(1.0).fill(edge);
+        let body = self.body.take().map(|it| {
+            let held = col().key("content").w_full().px(24.0).py(20.0).fill(fill).child(it);
+            col().w_full().child(line()).child(held).child(line())
+        });
+        let buttons = std::mem::take(&mut self.buttons);
+        let buttons =
+            row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().children(buttons);
+        let content = col().w_full().child(self.head(true, look).child(steps)).children(body).child(buttons);
+        self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
     }
 
     fn head(&self, more: bool, look: &Look) -> El {

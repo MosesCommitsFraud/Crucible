@@ -42,7 +42,7 @@ impl Bitbucket {
     }
 
     /// The address of something in the repository.
-    fn at(&self, rest: &str) -> String {
+    pub(crate) fn at(&self, rest: &str) -> String {
         format!("repositories/{}/{}/{rest}", part(&self.workspace), part(&self.repository))
     }
 
@@ -59,7 +59,7 @@ impl Bitbucket {
         send(&format!("{}/{path}", self.base), &header, method, body).await
     }
 
-    async fn ask(&self, path: &str) -> Result<Value, Failure> {
+    pub(crate) async fn ask(&self, path: &str) -> Result<Value, Failure> {
         read(&self.say("GET", path, None).await?.text)
     }
 
@@ -81,7 +81,7 @@ impl Bitbucket {
         Ok(all)
     }
 
-    async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
         read(&self.say(method, path, Some(body)).await?.text)
     }
 

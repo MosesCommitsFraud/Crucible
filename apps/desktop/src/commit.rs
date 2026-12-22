@@ -13,6 +13,7 @@ use crucible_proto::{Commit, Failure, Merging, Outgoing, ThreadId, Time, Touched
 use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
+use crate::publish::{self, Publishing};
 
 /// How long it is said that a step went well, in milliseconds.
 const SAID: Time = 10_000;
@@ -33,6 +34,10 @@ pub enum Act {
     Commit(Onward),
     Push(Onward),
     Open,
+    /// Takes what the server has.
+    CatchUp,
+    /// Puts the repository on a server.
+    Publish,
 }
 
 /// What a commit takes, and where it goes.
@@ -52,6 +57,8 @@ pub enum Step {
     Commit,
     Push,
     Open,
+    /// What the server has is taken.
+    CatchUp,
     /// Something with a pull request that is there already.
     Pull,
 }
@@ -69,6 +76,12 @@ pub enum Did {
     /// The commit that was made for it, and the branch on the server.
     Pushed(Option<Commit>, String),
     Opened,
+    /// How many commits came, to which branch, and from where.
+    CaughtUp {
+        taken: usize,
+        branch: String,
+        upstream: String,
+    },
 }
 
 /// What has not left the open thread's folder, and the steps on its way.
@@ -91,6 +104,8 @@ pub struct Leaving {
     pub pull: Option<Writing>,
     /// How the pull request will be merged, while that is asked.
     pub merging: Option<Merging>,
+    /// The way of the repository to a server, while it is asked about.
+    pub publish: Option<Publishing>,
     pub nothing: TextEdit,
 }
 
@@ -232,7 +247,7 @@ impl App {
                 .as_ref()
                 .zip(found.branch.as_ref())
                 .map(|(remote, branch)| Did::Pushed(made, format!("{remote}/{branch}"))),
-            Step::Open | Step::Pull => None,
+            Step::Open | Step::CatchUp | Step::Pull => None,
         };
         leaving.did = did.map(|it| (it, now));
     }
@@ -253,7 +268,8 @@ impl App {
     /// Takes one of the steps. What would go to the branch that everyone works from is asked about first.
     pub fn take_step(&mut self, act: Act) {
         let Some(leaving) = &mut self.leaving else { return };
-        if act != Act::Commit(Onward::Stay) && leaving.is_usual() {
+        let stays = matches!(act, Act::Commit(Onward::Stay) | Act::CatchUp | Act::Publish);
+        if !stays && leaving.is_usual() {
             leaving.asked = Some(act);
         } else {
             self.go(act, false);
@@ -266,6 +282,8 @@ impl App {
             Act::Commit(onward) => _ = self.commit(Part { apart, ..Part::default() }, onward),
             Act::Push(onward) => self.push_and(onward),
             Act::Open => self.open_pull(String::new(), String::new(), false),
+            Act::CatchUp => self.catch_up(),
+            Act::Publish => self.start_publish(),
         }
     }
 
@@ -303,6 +321,42 @@ impl App {
         }
     }
 
+    fn catch_up(&mut self) {
+        let since = (self.clock)();
+        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+            && !leaving.busy()
+        {
+            link.catch_up(thread);
+            (leaving.doing, leaving.did) = (Some(Doing { step: Step::CatchUp, since }), None);
+        }
+    }
+
+    /// What the server had is here, or the branch could not take it.
+    pub fn caught_up(&mut self, thread: ThreadId, result: Result<(usize, Option<Outgoing>), Failure>) {
+        let now = (self.clock)();
+        if self.open != Some(thread) {
+            if let Err(problem) = result {
+                self.problem = Some(problem);
+            }
+            return;
+        }
+        if let Some(leaving) = &mut self.leaving {
+            leaving.doing = None;
+        }
+        match result {
+            Ok((taken, found)) => {
+                self.outgoing(thread, found);
+                if let Some(leaving) = &mut self.leaving {
+                    let branch = leaving.found.branch.clone().unwrap_or_default();
+                    let upstream = leaving.found.upstream.clone().unwrap_or_default();
+                    leaving.did = Some((Did::CaughtUp { taken, branch, upstream }, now));
+                }
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+        self.look_at_changes();
+    }
+
     /// Nothing half done is committed.
     pub fn can_commit(&self) -> bool {
         let rests = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
@@ -319,7 +373,9 @@ pub fn kept(leaving: &Leaving, texts: &Texts) -> Option<String> {
 /// The question that is open, if there is one.
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(leaving) = &app.leaving else { return };
-    if let Some(committing) = &leaving.commit {
+    if let Some(publishing) = &leaving.publish {
+        publish::dialog(publishing, look, layer);
+    } else if let Some(committing) = &leaving.commit {
         message::dialog(app, leaving, committing, look, layer);
     } else if let Some(act) = leaving.asked {
         usual::dialog(leaving, act, look, layer);

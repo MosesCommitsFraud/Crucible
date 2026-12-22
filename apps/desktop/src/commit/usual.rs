@@ -34,7 +34,9 @@ fn words(act: Act, branch: &str, texts: &Texts) -> [String; 3] {
         Act::Push(Onward::Open) | Act::Open => {
             [texts.push_pull_usual, texts.push_pull_usual_detail, texts.push_pull]
         }
-        Act::Push(_) => [texts.push_usual, texts.push_usual_detail, texts.push_to],
+        Act::Push(_) | Act::CatchUp | Act::Publish => {
+            [texts.push_usual, texts.push_usual_detail, texts.push_to]
+        }
     };
     [title, why, act].map(|it| it.replacen("{}", branch, 1))
 }

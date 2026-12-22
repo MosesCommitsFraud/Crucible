@@ -26,7 +26,7 @@ pub struct GitLab {
     folder: PathBuf,
     host: String,
     /// With its groups, such as `team/app/core`.
-    project: String,
+    pub(crate) project: String,
 }
 
 impl GitLab {
@@ -41,7 +41,7 @@ impl GitLab {
     }
 
     /// The address of something in the project.
-    fn at(&self, rest: &str) -> String {
+    pub(crate) fn at(&self, rest: &str) -> String {
         let project = format!("projects/{}", part(&self.project));
         if rest.is_empty() { project } else { format!("{project}/{rest}") }
     }
@@ -61,11 +61,11 @@ impl GitLab {
         if said.fine { Ok(said.out) } else { Err(refusal(&said)) }
     }
 
-    async fn ask(&self, path: &str) -> Result<Value, Failure> {
+    pub(crate) async fn ask(&self, path: &str) -> Result<Value, Failure> {
         read(&self.say("GET", path, None).await?)
     }
 
-    async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
         read(&self.say(method, path, Some(body)).await?)
     }
 

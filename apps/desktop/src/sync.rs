@@ -6,7 +6,7 @@ use crucible_proto::{Failure, ProjectId, Time, Tracking};
 use crate::app::App;
 
 /// How long what is known of the server counts before it is asked again.
-const FRESH: Time = 5 * 60 * 1000;
+pub const FRESH: Time = 5 * 60 * 1000;
 
 #[derive(Default)]
 pub struct Sync {

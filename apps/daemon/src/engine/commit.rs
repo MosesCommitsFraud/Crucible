@@ -61,7 +61,7 @@ impl Engine {
         } else {
             part.commit(folder, message).await.map_err(refused)?;
         }
-        self.outgoing(thread).await
+        self.outgoing(thread, false).await
     }
 }
 

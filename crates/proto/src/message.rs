@@ -19,6 +19,7 @@ use crate::model::{
     Touched, Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
+use crate::model::{ForgeHost, Publish, Published};
 use crate::profiles::Cookies;
 use crate::pulls::PullQuery;
 use crate::writing::{Writing, WritingNow};
@@ -125,9 +126,24 @@ pub enum Call {
         #[serde(default)]
         section: Option<Section>,
     },
-    /// What of a thread's folder is not committed or not on the server yet. Asks no server.
+    /// What of a thread's folder is not committed or not on the server yet.
     Outgoing {
         thread: ThreadId,
+        /// Asks the server first what is new there. One that does not answer is no failure.
+        #[serde(default)]
+        fetch: bool,
+    },
+    /// Takes what the server has for the thread's branch, if nothing here is in its way. Answered with
+    /// [`Reply::CaughtUp`].
+    CatchUp {
+        thread: ThreadId,
+    },
+    /// The servers a repository can be put on. Answered with [`Reply::ForgeHosts`].
+    ForgeHosts,
+    /// Makes a repository on a server and puts the thread's branch there. Answered with [`Reply::Published`].
+    Publish {
+        thread: ThreadId,
+        publish: Publish,
     },
     /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
     Pull {
@@ -967,6 +983,18 @@ pub enum Reply {
         #[serde(default)]
         outgoing: Option<Outgoing>,
     },
+    CaughtUp {
+        /// How many commits came.
+        taken: usize,
+        #[serde(default)]
+        outgoing: Option<Outgoing>,
+    },
+    ForgeHosts {
+        hosts: Vec<ForgeHost>,
+    },
+    Published {
+        published: Published,
+    },
     /// `None` without one, without the forge's program or without a sign-in there. Also the answer to what is done
     /// with one, as it is after that.
     Pull {
@@ -1527,7 +1555,23 @@ mod tests {
                 paths: vec!["file".into()],
                 section: Some(Section::default()),
             },
-            Call::Outgoing { thread },
+            Call::Outgoing { thread, fetch: true },
+            Call::CatchUp { thread },
+            Call::ForgeHosts,
+            Call::Publish {
+                thread,
+                publish: Publish {
+                    host: ForgeHost {
+                        kind: crate::HostKind::Github,
+                        name: "github.com".into(),
+                        account: Some("anna".into()),
+                    },
+                    repository: "anna/app".into(),
+                    private: true,
+                    remote: "origin".into(),
+                    ssh: true,
+                },
+            },
             Call::Pull { thread },
             Call::OpenPull {
                 thread,

@@ -30,6 +30,7 @@ use crate::others::{Browsing, Joining, Step};
 use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
 use crate::project::Listed;
+use crate::publish::{self, Publishing};
 use crate::restore::GoingBack;
 use crate::said::Seeker;
 use crate::screen::Shown;
@@ -1554,6 +1555,33 @@ const OWN: &[Scene] = &[
         let found = Outgoing { branch: Some("main".into()), onto: None, ..outgoing(false) };
         app.leaving = Some(Leaving { found, asked: Some(Act::Commit(Onward::Push)), ..Leaving::default() });
     }),
+    ("git-behind", |app| behind(app, false)),
+    ("git-apart", |app| behind(app, true)),
+    ("git-detached", |app| {
+        conversation(app, TurnState::Finished);
+        let found = Outgoing { branch: None, remote: None, upstream: None, onto: None, ..outgoing(false) };
+        app.leaving = Some(Leaving { found, ..Leaving::default() });
+        app.details.git.open();
+    }),
+    ("publish", |app| publishing(app, |_| {})),
+    ("publish-name", |app| {
+        publishing(app, |it| {
+            (it.step, it.more, it.name) = (publish::Step::Repository, true, TextEdit::new("ada/crucible"));
+            it.problem = Some(Reason::NoPermission.into());
+        });
+    }),
+    ("publish-done", |app| {
+        publishing(app, |it| {
+            it.step = publish::Step::Summary;
+            it.done = Some(Published {
+                name: "ada/crucible".into(),
+                page: "https://github.com/ada/crucible".into(),
+                remote: "origin".into(),
+                branch: "main".into(),
+                problem: None,
+            });
+        });
+    }),
     ("commit-large", |app| {
         committing(app, false);
         if let Some(leaving) = &mut app.leaving {
@@ -2523,6 +2551,8 @@ fn some_pulls(app: &mut App) {
 fn outgoing(signed: bool) -> Outgoing {
     let commit = |title: &str, credits_agent| Commit { id: title.into(), title: title.into(), credits_agent };
     Outgoing {
+        upstream: Some("origin/fix/logger-flush".into()),
+        behind: 0,
         branch: Some("fix/logger-flush".into()),
         uncommitted: true,
         commits: vec![
@@ -2536,6 +2566,50 @@ fn outgoing(signed: bool) -> Outgoing {
         pushed_large: Vec::new(),
         guarded: None,
         github: true,
+    }
+}
+
+/// The server has commits that are not here, and with `apart` the other way round too.
+fn behind(app: &mut App, apart: bool) {
+    conversation(app, TurnState::Finished);
+    let mut found = Outgoing { uncommitted: false, behind: 3, ..outgoing(false) };
+    if !apart {
+        found.commits.clear();
+    }
+    app.leaving = Some(Leaving { found, ..Leaving::default() });
+    if apart {
+        app.details.git.open();
+    }
+}
+
+/// The repository is on no server yet, and is put on one.
+fn publishing(app: &mut App, then: fn(&mut Publishing)) {
+    conversation(app, TurnState::Finished);
+    let found = Outgoing {
+        branch: Some("main".into()),
+        uncommitted: false,
+        remote: None,
+        upstream: None,
+        onto: None,
+        ..outgoing(false)
+    };
+    app.leaving = Some(Leaving { found, publish: Some(Publishing::default()), ..Leaving::default() });
+    let host = |kind, name: &str, account: Option<&str>| ForgeHost {
+        kind,
+        name: name.into(),
+        account: account.map(str::to_owned),
+    };
+    // Only the first is offered until the user wants the others.
+    app.state.repos.offered = HostKind::ALL.into_iter().map(|it| (it, true)).collect();
+    app.forge_hosts_known(Ok(vec![
+        host(HostKind::Github, "github.com", Some("ada")),
+        host(HostKind::Gitlab, "gitlab.com", None),
+        host(HostKind::Bitbucket, "bitbucket.org", None),
+        host(HostKind::Forgejo, "codeberg.org", Some("ada")),
+    ]));
+    app.choose_forge(HostKind::Github);
+    if let Some(publishing) = app.leaving.as_mut().and_then(|it| it.publish.as_mut()) {
+        then(publishing);
     }
 }
 

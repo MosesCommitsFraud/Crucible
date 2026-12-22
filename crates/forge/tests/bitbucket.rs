@@ -329,3 +329,18 @@ async fn it_is_declined_and_described_and_its_commits_are_told() {
     assert_eq!(changed[0].1, json!({ "description": "Why" }));
     assert_eq!(changed[1].0, "POST {P}/pullrequests/7/decline");
 }
+
+#[tokio::test]
+async fn a_repository_is_made_and_says_where_it_is() {
+    let clone = json!([
+        { "name": "https", "href": "https://bitbucket.org/team/app.git" },
+        { "name": "ssh", "href": "git@bitbucket.org:team/app.git" },
+    ]);
+    let page = "https://bitbucket.org/team/app";
+    let made = json!({ "full_name": "team/app", "links": { "html": { "href": page }, "clone": clone } });
+    let (bitbucket, server) = bitbucket(vec![said("POST {P}", made)]).await;
+    let made = bitbucket.make(true).await.unwrap();
+    assert_eq!((made.page.as_str(), made.ssh.as_str()), (page, "git@bitbucket.org:team/app.git"));
+    assert_eq!(made.https, "https://bitbucket.org/team/app.git");
+    assert_eq!(server.changed(), [("POST {P}".to_owned(), json!({ "scm": "git", "is_private": true }))]);
+}

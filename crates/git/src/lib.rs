@@ -9,6 +9,7 @@ mod history;
 mod naming;
 mod outgoing;
 mod picking;
+mod remotes;
 mod revision;
 mod search;
 mod steps;
@@ -32,13 +33,16 @@ pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
 pub use naming::{drop_branch, free_name, has_branch, rename};
-pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, origin, outgoing, push};
+pub use outgoing::{
+    Commit, Outgoing, beyond, branch, commit_all, fit_to_push, origin, outgoing, push, push_first,
+};
 pub use picking::{Touched, commit_some, touched};
+pub use remotes::add_remote;
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
-pub use sync::{Tracking, bring, fetch, forward, server_tip, sync, take_branch, tracking};
+pub use sync::{Tracking, bring, catch_up, fetch, forward, server_tip, sync, take_branch, tracking};
 pub use template::pull_template;
 
 /// The branch a folder is on, if it belongs to a repository.

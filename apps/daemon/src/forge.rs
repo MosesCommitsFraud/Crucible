@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
-use crucible_forge::Forge;
+use crucible_forge::{Forge, Made};
 use crucible_proto::{
     Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard,
     LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions,
@@ -614,6 +614,26 @@ fn refusal(said: &str) -> Failure {
         return Reason::NoForge.into();
     }
     Failure::new(FailureKind::Internal, format!("gh: {}", said.trim()))
+}
+
+/// Who is signed in at GitHub.
+pub async fn account() -> Option<String> {
+    let said = gh(&std::env::temp_dir(), &["api", "user", "--jq", ".login"], "").await.ok()?;
+    let name = String::from_utf8_lossy(&said.stdout).trim().to_owned();
+    (said.status.success() && !name.is_empty()).then_some(name)
+}
+
+/// Makes a repository, such as `owner/name`, on GitHub.
+pub async fn make(name: &str, private: bool) -> Result<Made, Failure> {
+    let folder = std::env::temp_dir();
+    // Not an option, whatever it begins with.
+    let name = format!("github.com/{name}");
+    let seen = if private { "--private" } else { "--public" };
+    act(&folder, &["repo", "create", &name, seen], "").await.map_err(refused)?;
+    let said = ask(&folder, &["repo", "view", &name, "--json", "nameWithOwner,url,sshUrl"]).await?;
+    let field = |name: &str| said[name].as_str().unwrap_or_default().to_owned();
+    let page = field("url");
+    Ok(Made { name: field("nameWithOwner"), https: format!("{page}.git"), ssh: field("sshUrl"), page })
 }
 
 /// Opens one for `branch`, which is on the server already.

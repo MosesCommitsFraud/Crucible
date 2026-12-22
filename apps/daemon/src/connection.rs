@@ -360,9 +360,25 @@ async fn read(
             Call::Discard { thread, since, paths, section } => {
                 engine.discard(thread, since, &paths, section).await
             }
-            Call::Outgoing { thread } => {
+            Call::Outgoing { thread, fetch } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.outgoing(thread).await }));
+                let look = async move { engine.outgoing(thread, fetch).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ForgeHosts => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.forge_hosts().await }));
+                continue;
+            }
+            Call::Publish { thread, publish } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.publish(thread, publish).await });
+                continue;
+            }
+            Call::CatchUp { thread } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.catch_up(thread).await });
                 continue;
             }
             Call::Pull { thread } => {

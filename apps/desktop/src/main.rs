@@ -63,6 +63,7 @@ mod picker;
 mod plan;
 mod preparing;
 mod project;
+mod publish;
 mod pull;
 mod pull_list;
 mod pull_page;

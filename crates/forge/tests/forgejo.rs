@@ -448,3 +448,18 @@ async fn commits_are_told_and_a_pull_request_is_closed_and_its_branch_deleted() 
     assert_eq!(changed[1], ("PATCH {P}/pulls/7".into(), json!({ "state": "closed" })));
     assert_eq!(changed[2].0, "DELETE {P}/branches/fix");
 }
+
+#[tokio::test]
+async fn a_repository_is_made_for_the_user_or_for_a_group() {
+    let repository = json!({
+        "full_name": "team/app", "html_url": "https://work.org/git/team/app",
+        "ssh_url": "git@work.org:team/app.git", "clone_url": "https://work.org/git/team/app.git",
+    });
+    for (me, place) in [("Team", "POST user/repos"), ("anna", "POST orgs/team/repos")] {
+        let answers = [said("GET user", json!({ "login": me })), said(place, repository.clone())];
+        let server = server(json!(answers));
+        let made = server.forgejo.make(false).await.unwrap();
+        assert_eq!(made.https, "https://work.org/git/team/app.git");
+        assert_eq!(server.changed(), [(place.to_owned(), json!({ "name": "app", "private": false }))]);
+    }
+}

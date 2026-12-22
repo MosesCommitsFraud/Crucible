@@ -37,6 +37,8 @@ pub fn fill(app: &mut App, title: &str) {
     let hosted = branch.is_some();
     let commit = Commit { id: "1".into(), title: title.into(), credits_agent: false };
     let found = Outgoing {
+        upstream: None,
+        behind: 0,
         branch: branch.or(Some("main".into())),
         uncommitted: !committed,
         commits: Vec::new(),

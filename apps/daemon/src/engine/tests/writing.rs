@@ -402,7 +402,7 @@ async fn a_pull_request_is_described_by_what_its_branch_changes() {
         git(tree, &["commit", "--quiet", "--message", title]);
     };
     let words = async || {
-        let Ok(Reply::Outgoing { outgoing: Some(found) }) = engine.outgoing(thread.id).await else {
+        let Ok(Reply::Outgoing { outgoing: Some(found) }) = engine.outgoing(thread.id, false).await else {
             panic!()
         };
         engine.pull_words(thread.id, tree, &found).await.unwrap()

@@ -4645,6 +4645,7 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.act(1);
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
+        assert!(window.rt.state.shows_terminal(), "it runs below the chat");
     });
 }
 

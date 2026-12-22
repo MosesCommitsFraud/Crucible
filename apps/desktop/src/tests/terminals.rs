@@ -272,11 +272,11 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("terminal"));
     window.settle();
     let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
-    // The second line.
-    window.rt.pointer_move(x + 1.0, y + 25.0);
-    window.rt.pointer_down(x + 1.0, y + 25.0);
-    window.rt.pointer_move(x + 900.0, y + 25.0);
-    window.rt.pointer_up(x + 900.0, y + 25.0);
+    // The second line, up to its start, where the edge of the list lies above it.
+    window.rt.pointer_move(x + 400.0, y + 25.0);
+    window.rt.pointer_down(x + 400.0, y + 25.0);
+    window.rt.pointer_move(x - 100.0, y + 25.0);
+    window.rt.pointer_up(x - 100.0, y + 25.0);
     window.settle();
     window.click("/foot/quote");
     window.settle();

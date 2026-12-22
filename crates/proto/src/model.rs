@@ -41,6 +41,9 @@ pub struct Project {
     pub keep_builds: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<ProjectAction>,
+    /// Those count even if there are none, instead of the ones for all projects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_actions: bool,
     /// What the user agreed to have done with new worktrees. It only runs while the project's file says the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<WorktreeSetup>,
@@ -55,6 +58,13 @@ pub struct Project {
     /// Is not offered where one chooses a project. Its threads stay where they are.
     #[serde(default)]
     pub archived: bool,
+}
+
+impl Project {
+    /// Before there were any for all projects, a list said by itself that it is the project's own.
+    pub fn has_own_actions(&self) -> bool {
+        self.own_actions || !self.actions.is_empty()
+    }
 }
 
 /// A picture that the user chose for a project. Colours have the names of `crucible_theme::HUES`.
@@ -1804,6 +1814,10 @@ pub enum Command {
     SetActions {
         project: ProjectId,
         actions: Vec<ProjectAction>,
+    },
+    /// The project goes by the actions for all projects again.
+    ShareActions {
+        project: ProjectId,
     },
     /// Lets exactly this run in new worktrees of the project.
     AgreeToSetup {

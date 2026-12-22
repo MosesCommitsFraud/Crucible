@@ -2424,6 +2424,9 @@ texts! {
     project_archived_detail: "In der Projektauswahl ausgeblendet. Threads und Dateien bleiben erhalten.", "Hidden from project pickers. Threads and files are kept.";
     unarchive: "Aus dem Archiv holen", "Unarchive";
     actions_about: "Befehle, die im Ordner des Threads laufen, zum Beispiel Tests oder Start.", "Commands that run in the thread's folder, such as tests or start.";
+    all_actions: "Standardaktionen", "Default actions";
+    all_actions_about: "Gelten in jedem Projekt auf diesem Rechner, das keine eigenen Aktionen hat. Sie laufen im Ordner des Threads.", "Inherited by every project on this computer that has no actions of its own. They run in the thread's folder.";
+    actions_shared: "Dies sind die Standardaktionen des Rechners. Änderst du hier etwas, hat dieses Projekt eigene.", "These are the default actions of the computer. Change something here and this project has its own.";
     no_actions: "Keine Aktionen eingerichtet.", "No actions configured.";
     danger: "Gefahrenbereich", "Danger";
     distrust_detail: "Bis du dem Ordner wieder vertraust, arbeitet dort kein Agent.", "No agent works in the folder until you trust it again.";

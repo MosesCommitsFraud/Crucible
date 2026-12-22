@@ -321,6 +321,7 @@ mod tests {
             folder: None,
             keep_builds: false,
             actions: Vec::new(),
+            own_actions: false,
             setup: None,
             issues: None,
             icon: None,

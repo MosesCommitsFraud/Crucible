@@ -390,6 +390,7 @@ impl State {
                     folder: None,
                     keep_builds: false,
                     actions: Vec::new(),
+                    own_actions: false,
                     setup: None,
                     issues: None,
                     icon: None,
@@ -450,7 +451,12 @@ impl State {
                 if !ProjectAction::are_usable(&actions) {
                     return Err(invalid("an action needs a command and a name of its own"));
                 }
-                let project = Project { actions, ..self.project(project)?.clone() };
+                let project = Project { actions, own_actions: true, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::ShareActions { project } => {
+                let known = self.project(project)?.clone();
+                let project = Project { actions: Vec::new(), own_actions: false, ..known };
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::AgreeToSetup { project, setup } => {

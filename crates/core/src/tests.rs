@@ -672,6 +672,16 @@ fn the_user_decides_when_crucible_tidies_up() {
     for actions in [vec![action("Test", " ")], vec![action("a", "b"), action("a", "c")]] {
         assert_eq!(world.refused(Command::SetActions { project, actions }), FailureKind::Invalid);
     }
+    // Without any it goes by none, until it takes those for all projects again.
+    let all = vec![action("Lint", "cargo clippy")];
+    let defaults = Box::new(Defaults { actions: all.clone(), ..Defaults::default() });
+    world.run(Command::SetDefaults { defaults });
+    let used = |world: &World| world.state.defaults.actions_of(&world.state.projects[&project]).to_vec();
+    assert_eq!(used(&world), actions);
+    world.run(Command::SetActions { project, actions: Vec::new() });
+    assert!(used(&world).is_empty());
+    world.run(Command::ShareActions { project });
+    assert_eq!(used(&world), all);
     world.run(Command::SetTerms { terms: Terms { settle: 1, clean: 0, forget: 0, ..Terms::default() } });
     assert_eq!(unused(&world), 0);
 }

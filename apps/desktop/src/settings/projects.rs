@@ -107,7 +107,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (title, words) = (texts.choose_project, texts.choose_to_manage);
     let choose =
         empty_page(look, &icons::FOLDER_OPEN, title, words, Some(add)).key("choose").pt(8.0).pb(BELOW);
-    vec![sentence, choose, import(look).pb(BELOW), list]
+    let shared = group(look, "all-actions", Some(texts.all_actions), actions(app, None, look));
+    vec![sentence, choose, import(look).pb(BELOW), list.pb(BELOW), shared]
 }
 
 /// Leads back to the page of the first start.
@@ -131,7 +132,7 @@ fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence:
     let groups = [
         group(look, "about-project", None, about),
         group(look, "new-threads", Some(texts.new_threads), threads),
-        group(look, "own-actions", Some(texts.actions), actions(project, look)),
+        group(look, "own-actions", Some(texts.actions), actions(app, Some(project), look)),
         group(look, "worktrees", Some(texts.worktrees), vec![worktrees(project, look)]),
         group(look, "checkouts", Some(texts.checkouts), checkouts::rows(app, project, look, layer)),
         group(look, "danger", Some(texts.danger), danger(app, project, look)),
@@ -250,25 +251,38 @@ fn archive(app: &App, project: &Project, look: &Look) -> El {
     line(look, texts.archive, Some(detail)).key("archiving").child(act)
 }
 
-fn actions(project: &Project, look: &Look) -> Vec<El> {
-    let (t, texts, id) = (&look.theme.t, look.texts, project.id);
+/// Those of a project, or without one those for all projects.
+fn actions(app: &App, project: Option<&Project>, look: &Look) -> Vec<El> {
+    let (t, texts, id) = (&look.theme.t, look.texts, project.map(|it| it.id));
+    let shown = project.map_or(&app.state.defaults.actions[..], |it| app.actions_of(it));
+    let own = project.is_some_and(Project::has_own_actions);
+    let about = match project {
+        None => texts.all_actions_about,
+        Some(_) if !own && !shown.is_empty() => texts.actions_shared,
+        Some(_) => texts.actions_about,
+    };
+    // Back to those for all projects.
+    let reset = project.filter(|_| own).map(|it| {
+        let project = it.id;
+        put_back(look, move |app, _| app.run(Command::ShareActions { project }))
+    });
     let add = Button::new(texts.add_action)
         .kind(Kind::Outline)
         .size(Size::Xs)
         .glyph(&icons::PLUS)
         .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(id, None, tx))
         .key("add-action");
-    let head = line(look, texts.actions, Some(texts.actions_about)).key("head").child(add);
-    let none = project.actions.is_empty().then(|| {
+    let head = line_with(look, texts.actions, Some(about), reset).key("head").child(add);
+    let none = shown.is_empty().then(|| {
         let said = text(texts.no_actions).font(font::UI).color(t.muted_foreground);
         row().key("none").w_full().px(16.0).py(8.0).child(said)
     });
-    let all = project.actions.iter().enumerate().map(|(at, it)| action(id, at, it, look));
+    let all = shown.iter().enumerate().map(|(at, it)| action(id, at, it, look));
     [head].into_iter().chain(none).chain(all).collect()
 }
 
 /// One of them, with what it does by itself. The button to change it is seen once the pointer is on the line.
-fn action(project: ProjectId, at: usize, action: &ProjectAction, look: &Look) -> El {
+fn action(project: Option<ProjectId>, at: usize, action: &ProjectAction, look: &Look) -> El {
     const COMMAND: TextStyle = TextStyle { size: 12.0, line_height: 18.0, ..font::CODE };
     let (t, texts) = (&look.theme.t, look.texts);
     let sign = icon(glyph(action.sign), size::ICON).color(t.muted_foreground).a11y_hidden();

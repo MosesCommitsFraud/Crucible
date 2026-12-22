@@ -589,6 +589,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::KeepBuilds { project, .. }
         | C::TakeIssues { project, .. }
         | C::SetActions { project, .. }
+        | C::ShareActions { project }
         | C::AgreeToSetup { project, .. } => Thing::Project(*project),
         C::CreateThread { project, .. } => Thing::Project((*project)?),
         C::SetTerms { .. } | C::SetDefaults { .. } | C::SetTrees { .. } | C::SetRepos { .. } => return None,

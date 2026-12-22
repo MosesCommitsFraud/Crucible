@@ -7,7 +7,7 @@ use crucible_client::ssh::{Found, Host, Keys, Trouble, program_for};
 use crucible_client::{Route, Update};
 use crucible_core::State;
 use crucible_proto::{
-    Account, Event, Overview, ProjectId, Terminal, TerminalId, TerminalPlace, Thread, ThreadId,
+    Account, Defaults, Event, Overview, ProjectId, Terminal, TerminalId, TerminalPlace, Thread, ThreadId,
 };
 use rune::{TextEdit, Tx};
 
@@ -69,6 +69,8 @@ pub struct Other {
     /// What it does by itself, once it said so.
     pub terms: Option<crucible_proto::Terms>,
     pub version: Option<String>,
+    /// How it is set there. New threads start as this window has it, but what runs there goes by these.
+    pub defaults: Box<Defaults>,
     /// It is getting the daemon that came with this window.
     pub renewal: Option<Renewal>,
     /// How busy it is, as it said last. Kept while it cannot be reached, for the addresses that wake it.
@@ -185,6 +187,7 @@ impl App {
             accounts: Vec::new(),
             terms: None,
             version: None,
+            defaults: Box::default(),
             renewal: None,
             load: None,
         });
@@ -283,6 +286,7 @@ impl App {
             Update::Snapshot { overview, .. } => {
                 other.reach = Reach::Connected;
                 other.terms = Some(overview.terms);
+                other.defaults = overview.defaults.clone();
                 self.take_over(Some(address), overview);
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));
@@ -294,7 +298,7 @@ impl App {
                     // Its rules are its own.
                     Event::Terms(terms) => return other.terms = Some(*terms),
                     // New threads start as it is set here.
-                    Event::Defaults(_) => return,
+                    Event::Defaults(it) => return other.defaults = it.clone(),
                     Event::Project(it) => self.others.homes.put(Thing::Project(it.id), address),
                     Event::Thread(it) => self.others.homes.put(Thing::Thread(it.id), address),
                     _ => {}

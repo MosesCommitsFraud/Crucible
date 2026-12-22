@@ -900,6 +900,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         icon: None,
         pinned: false,
         archived: false,
+        own_actions: false,
         setup: None,
         folder: None,
         keep_builds: false,

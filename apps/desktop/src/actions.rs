@@ -1,4 +1,4 @@
-//! Commands that the user keeps for a project, such as its tests. They run in a terminal of the thread at hand.
+//! Commands that the user keeps for a project or for all of them, such as the tests. They run in a terminal of the thread at hand.
 
 pub mod view;
 
@@ -7,12 +7,14 @@ use crucible_proto::{ActionSign, Project, ProjectAction, ProjectId};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Keybind, TextEdit, Tx};
 
 use crate::app::App;
+use crate::others::Thing;
 use crate::shortcuts;
 use crate::terminals::Spot;
 
 /// One action of a project while the user writes it.
 pub struct Editing {
-    pub project: ProjectId,
+    /// `None` if it is one for all projects.
+    pub project: Option<ProjectId>,
     /// Which one it was. A new one was none.
     pub at: Option<usize>,
     pub name: TextEdit,
@@ -46,7 +48,7 @@ impl Problem {
 }
 
 impl Editing {
-    fn new(project: ProjectId, at: Option<usize>, action: ProjectAction, texts: &Texts) -> Self {
+    fn new(project: Option<ProjectId>, at: Option<usize>, action: ProjectAction, texts: &Texts) -> Self {
         Self {
             project,
             at,
@@ -111,7 +113,7 @@ impl App {
     }
 
     pub fn actions(&self) -> &[ProjectAction] {
-        self.acts_in().map_or(&[], |it| &it.actions)
+        self.acts_in().map_or(&[], |it| self.actions_of(it))
     }
 
     pub fn run_action(&mut self, index: usize, tx: &mut Tx) {
@@ -134,10 +136,22 @@ impl App {
         true
     }
 
-    /// Without `at` it is a new one.
-    pub fn edit_action(&mut self, project: ProjectId, at: Option<usize>, tx: &mut Tx) {
-        let Some(known) = self.state.projects.get(&project) else { return };
-        let action = at.and_then(|it| known.actions.get(it)).cloned();
+    /// Those a project goes by. Without its own they are the ones of the computer it is on.
+    pub fn actions_of<'a>(&'a self, project: &'a Project) -> &'a [ProjectAction] {
+        let home = self.machine_of(Thing::Project(project.id)).and_then(|it| self.others.get(it));
+        home.map_or(&self.state.defaults, |it| &it.defaults).actions_of(project)
+    }
+
+    /// Those a project goes by, or without one those for all projects. `None` if the project is gone.
+    fn actions_for(&self, project: Option<ProjectId>) -> Option<&[ProjectAction]> {
+        let Some(project) = project else { return Some(&self.state.defaults.actions) };
+        self.state.projects.get(&project).map(|it| self.actions_of(it))
+    }
+
+    /// Without `at` it is a new one. A project that went by those for all projects has its own from then on.
+    pub fn edit_action(&mut self, project: Option<ProjectId>, at: Option<usize>, tx: &mut Tx) {
+        let Some(known) = self.actions_for(project) else { return };
+        let action = at.and_then(|it| known.get(it)).cloned();
         let texts = self.texts(self.language.as_deref());
         self.editing =
             Some(Editing::new(project, at.filter(|_| action.is_some()), action.unwrap_or_default(), texts));
@@ -147,14 +161,14 @@ impl App {
     /// The same for the project at hand.
     pub fn edit_own_action(&mut self, at: Option<usize>, tx: &mut Tx) {
         if let Some(project) = self.acts_in().map(|it| it.id) {
-            self.edit_action(project, at, tx);
+            self.edit_action(Some(project), at, tx);
         }
     }
 
     pub fn save_action(&mut self) {
+        let Some(project) = self.editing.as_ref().map(|it| it.project) else { return };
+        let Some(mut all) = self.actions_for(project).map(<[_]>::to_vec) else { return };
         let Some(editing) = &mut self.editing else { return };
-        let Some(project) = self.state.projects.get(&editing.project) else { return };
-        let mut all = project.actions.clone();
         let read = editing.read().and_then(|it| {
             let same = |(at, other): (usize, &ProjectAction)| Some(at) != editing.at && other.name == it.name;
             if all.iter().enumerate().any(same) { Err(Problem::SameName) } else { Ok(it) }
@@ -164,7 +178,6 @@ impl App {
             (Ok(action), Some(known)) => *known = action,
             (Ok(action), None) => all.push(action),
         }
-        let project = editing.project;
         self.editing = None;
         self.set_actions(project, all);
     }
@@ -172,8 +185,7 @@ impl App {
     /// The user agreed to it.
     pub fn delete_action(&mut self) {
         let Some(editing) = self.editing.take() else { return };
-        let Some(project) = self.state.projects.get(&editing.project) else { return };
-        let mut all = project.actions.clone();
+        let Some(mut all) = self.actions_for(editing.project).map(<[_]>::to_vec) else { return };
         if let Some(at) = editing.at.filter(|it| *it < all.len()) {
             all.remove(at);
             self.set_actions(editing.project, all);

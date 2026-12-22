@@ -124,7 +124,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     write: |app| &mut app.history.files,
     choose: |_, _| {},
     refresh: |_| {},
-    ignore_space: |app, ignore| app.history.files.ignore_space(ignore),
+    ignore_space: |app, ignore| app.history.files.hide_space(ignore),
     shared: |_| false,
     can_discard: |_| false,
     discard: |_, _, _| {},
@@ -245,6 +245,7 @@ impl App {
     fn compare_commit(&mut self, id: String) {
         let Some(project) = self.history.of else { return };
         self.history.files = self.new_review();
+        self.history.files.hide_space(self.settings.hides_space);
         (self.history.failed, self.history.choosing) = (None, rune_kit::MenuState::default());
         if let Some(link) = &self.link {
             link.commit_diff(project, id.clone(), self.history.since.clone());

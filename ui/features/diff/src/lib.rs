@@ -10,6 +10,7 @@ mod passing;
 mod pick;
 mod rows;
 mod scope;
+mod spaces;
 mod tree;
 mod view;
 mod viewed;
@@ -122,6 +123,8 @@ pub struct Review {
     source: Source,
     /// Lines that differ only in spaces are not shown.
     ignore_space: bool,
+    /// They are left out here, as whoever sends the changes cannot.
+    hides_space: bool,
     /// Files begin closed.
     folded: bool,
     sources: MenuState,
@@ -194,7 +197,10 @@ impl Review {
 
     /// Takes the files of a patch in the order they are read best, without those that are left out.
     fn sort(&mut self, patch: &str) {
-        let files = diff::parse_folded(patch, CONTEXT);
+        let mut files = diff::parse_folded(patch, CONTEXT);
+        if self.hides_space {
+            files.iter_mut().for_each(spaces::hide);
+        }
         let prints = viewed::prints(patch);
         let known = prints.len() == files.len();
         self.every = files.iter().map(Touched::of).collect();
@@ -286,6 +292,7 @@ impl Review {
         let split = self.is_split();
         *self = Self {
             ignore_space: self.ignore_space,
+            hides_space: self.hides_space,
             folded: self.folded,
             aside: self.aside,
             ..Self::new(self.wraps())
@@ -378,6 +385,14 @@ impl Review {
     /// The changes have to be loaded again after this.
     pub fn ignore_space(&mut self, ignore: bool) {
         self.ignore_space = ignore;
+    }
+
+    /// The same at once, for changes that cannot be loaded without those lines.
+    pub fn hide_space(&mut self, hide: bool) {
+        if self.ignore_space != hide {
+            (self.ignore_space, self.hides_space) = (hide, hide);
+            self.sort_again();
+        }
     }
 
     pub fn is_split(&self) -> bool {

@@ -41,6 +41,7 @@ pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: 
     let space = sign_toggle(look, &icons::PILCROW, said, hides, move |state: &mut S| {
         (access.ignore_space)(state, !hides);
     });
+    let space = space.key("space");
     let (tests, hides) = (review.tests(), review.aside.hides_tests);
     let said = if hides { (texts.show_hidden_tests)(tests) } else { texts.hide_tests.to_owned() };
     let tested = sign_toggle(look, &icons::FLASK_CONICAL_OFF, &said, hides, move |state: &mut S| {
@@ -89,9 +90,10 @@ pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: 
                 .center_y()
                 .children(access.thread.then(|| refresh.key("refresh")))
                 .children((some && access.start.is_none()).then_some(folds.clone()))
+                .children(access.start.is_some().then(|| space.clone()))
                 .child(layout)
                 .child(wrap.key("wrap"))
-                .children(access.thread.then(|| space.key("space")))
+                .children(access.thread.then_some(space))
                 .children((tests > 0).then(|| tested.key("tests")))
                 .children((some && access.start.is_some()).then_some(folds))
                 .children(some.then(|| tree.key("tree"))),

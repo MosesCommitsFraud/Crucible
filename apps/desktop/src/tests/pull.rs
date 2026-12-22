@@ -410,3 +410,56 @@ fn new_commits_are_said_before_a_merge_of_older_ones() {
     window.settle();
     assert!(!window.shows("5eadbee"));
 }
+
+#[test]
+fn a_task_in_the_description_is_ticked() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let project = window.rt.state.project().unwrap();
+        let known = |edit| {
+            let url = "https://github.com/a/b/pull/7".into();
+            let pull = Pull { number: 7, title: "Tasks".into(), url, ..Pull::default() };
+            let body = "\nCloses #37 and #4\n\n- [ ] Tests for #5\n- [ ] Notes\n".into();
+            let can = PullCan { edit, ..PullCan::default() };
+            Ok(PullDetail { pull: Some(Box::new(pull)), body, can, ..PullDetail::default() })
+        };
+        window.rt.update(|app, _| {
+            app.go_to_pull(project, 7);
+            app.pull_detail_known(project, 7, known(false));
+        });
+        window.settle();
+        let boxes = |window: &Window| {
+            let all = window.rt.elements().into_iter();
+            all.filter(|it| !it.exiting && it.role == "checkbox" && it.focusable).collect::<Vec<_>>()
+        };
+        assert!(boxes(&window).is_empty(), "only who may change it can");
+        window.rt.update(|app, _| app.pull_detail_known(project, 7, known(true)));
+        window.settle();
+        let [x, y, width, height] = boxes(&window)[1].rect;
+        window.press_at(x + width / 2.0, y + height / 2.0);
+        let body = "\nCloses #37 and #4\n\n- [ ] Tests for #5\n- [x] Notes\n".into();
+        assert_eq!(window.rt.state.pulls.acting, Some(PullAct::Describe { body }));
+    });
+}
+
+#[test]
+fn lines_that_differ_only_in_spaces_are_hidden_as_the_user_likes_it() {
+    let mut window = shown("harbor-pull");
+    assert!(window.rt.state.settings.hides_space);
+    let (project, number) = viewed(&window);
+    window.click("/pull-tab-2");
+    let patch = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n-a\n-b\n+  a\n+c\n";
+    let changes = || Ok(Changes { patch: patch.into(), ..Changes::default() });
+    window.rt.update(|app, _| app.pull_diff_known(project, number, None, changes()));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.files.totals(), Some((1, 1)));
+    // One of its commits is shown in the same way.
+    window.rt.update(|app, _| app.show_pull_commit(Some("1b0c665".into())));
+    window.rt.update(|app, _| app.pull_diff_known(project, number, Some("1b0c665"), changes()));
+    assert_eq!(window.rt.state.pulls.commit_files.totals(), Some((1, 1)));
+    window.settle();
+    window.press_on("show", |it| it.label.as_deref() == Some(texts().show_space));
+    let app = &window.rt.state;
+    assert_eq!((app.pulls.files.totals(), app.pulls.commit_files.totals()), (Some((2, 2)), Some((2, 2))));
+}

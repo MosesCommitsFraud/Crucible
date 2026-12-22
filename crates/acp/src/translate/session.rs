@@ -211,11 +211,8 @@ fn servers(spec: &SessionSpec, http: bool) -> Value {
     };
     let set_up = spec.servers.iter().filter_map(|it| match &it.url {
         Some(url) => http.then(|| {
-            let headers: Vec<Value> = it
-                .token
-                .iter()
-                .map(|it| json!({ "name": "Authorization", "value": format!("Bearer {it}") }))
-                .collect();
+            let headers: Vec<Value> =
+                it.sent().into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
             json!({ "type": "http", "name": it.name, "url": url, "headers": headers })
         }),
         None => Some(program(&it.name, it.command.as_str().into(), json!(it.args), &it.env)),

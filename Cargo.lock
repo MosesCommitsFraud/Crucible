@@ -575,6 +575,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "tokio",
+ "toml",
 ]
 
 [[package]]

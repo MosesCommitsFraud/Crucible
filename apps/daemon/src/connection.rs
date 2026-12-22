@@ -667,6 +667,11 @@ async fn read(
                 continue;
             }
             Call::McpSetups => engine.mcp_setups(None).await,
+            Call::McpFound => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.mcp_found().await }));
+                continue;
+            }
             Call::SetUpMcp { server } => {
                 engine.mcp_setups(Some(crate::engine::McpChange::Set(Box::new(server)))).await
             }

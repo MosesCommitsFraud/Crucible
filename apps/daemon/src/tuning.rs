@@ -103,6 +103,12 @@ impl Tuning {
         self.change(|kept| drop(kept.accounts.remove(account)))
     }
 
+    /// The folder the user set for its settings.
+    pub fn home(&self, account: &str) -> Option<PathBuf> {
+        let home = self.kept.accounts.get(account)?.home.trim();
+        (!home.is_empty()).then(|| crucible_agent::process::expanded(home))
+    }
+
     pub fn upkeep(&self) -> Upkeep {
         self.kept.upkeep
     }

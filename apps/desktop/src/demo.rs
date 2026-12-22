@@ -45,6 +45,7 @@ mod harbor;
 mod providers;
 mod pull;
 mod pulls;
+mod tools;
 mod usage;
 
 pub type Scene = (&'static str, fn(&mut App));
@@ -152,8 +153,8 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 6] =
-        [OWN, harbor::SCENES, providers::SCENES, pull::SCENES, pulls::SCENES, usage::SCENES];
+    const PARTS: [&[Scene]; 7] =
+        [OWN, harbor::SCENES, providers::SCENES, pull::SCENES, pulls::SCENES, tools::SCENES, usage::SCENES];
     const COUNT: usize = {
         let (mut count, mut at) = (0, 0);
         while at < PARTS.len() {
@@ -1014,30 +1015,6 @@ const OWN: &[Scene] = &[
         )
         .expect("shortcuts of a scene");
         app.binding = crate::shortcuts::Binding::with_new();
-    }),
-    ("mcp", |app| {
-        overview(app);
-        app.page = Some(Page::Mcp);
-        let project = app.project();
-        let server = |name: &str, command: &str, args: &[&str], project| crucible_proto::McpSetup {
-            name: name.into(),
-            project,
-            command: command.into(),
-            args: args.iter().map(|it| (*it).into()).collect(),
-            ..Default::default()
-        };
-        let web = crucible_proto::McpSetup {
-            name: "tracker".into(),
-            url: Some("https://mcp.example.com/tracker".into()),
-            token: Some("demo".into()),
-            ..Default::default()
-        };
-        let servers = vec![
-            server("docs", "npx", &["-y", "docs-mcp"], None),
-            web,
-            server("db", "db-mcp", &["--read-only"], project),
-        ];
-        app.hear(News::Mcp(Ok(servers)));
     }),
     ("team-templates", |app| {
         overview(app);

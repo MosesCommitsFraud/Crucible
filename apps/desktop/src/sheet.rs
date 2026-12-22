@@ -3,7 +3,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, size};
-use rune::{El, KeyEvent, Tx, col, row, text};
+use rune::{El, KeyEvent, ScrollSpec, Tx, col, row, text};
 use rune_kit::Dialog;
 
 use crate::app::App;
@@ -39,7 +39,10 @@ impl Sheet<'_> {
         let buttons = buttons.children(std::mem::take(&mut self.buttons));
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(4.0));
         let head = self.head(body.is_some(), look);
-        let content = col().w_full().child(head).children(body).child(buttons);
+        // In a window too low for all of it, what is asked for scrolls between the two.
+        let part =
+            |it| col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(it);
+        let content = col().w_full().shrink().min_h(0.0).child(head).children(body.map(part)).child(buttons);
         self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
     }
 

@@ -52,8 +52,10 @@ pub fn set_up(server: &crucible_proto::McpSetup) -> (String, serde_json::Value) 
     let value = match &server.url {
         Some(url) => {
             let mut value = serde_json::json!({ "type": "http", "url": url });
-            if let Some(token) = &server.token {
-                value["headers"] = serde_json::json!({ "Authorization": format!("Bearer {token}") });
+            let headers = server.sent();
+            if !headers.is_empty() {
+                value["headers"] =
+                    headers.into_iter().map(|(name, it)| (name, serde_json::Value::from(it))).collect();
             }
             value
         }

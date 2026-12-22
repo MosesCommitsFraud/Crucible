@@ -112,7 +112,7 @@ fn locked<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A path as people write it, with `~` for their own folder.
-fn expanded(path: &str) -> PathBuf {
+pub fn expanded(path: &str) -> PathBuf {
     let rest = path.strip_prefix('~').filter(|it| it.is_empty() || it.starts_with(['/', '\\']));
     match rest.zip(std::env::home_dir()) {
         Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),

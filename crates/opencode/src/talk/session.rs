@@ -61,8 +61,9 @@ impl Talk {
         let set_up = self.spec.servers.iter().map(|it| {
             let config = match &it.url {
                 Some(url) => {
-                    let headers = it.token.as_ref().map(|it| json!({ "Authorization": format!("Bearer {it}") }));
-                    json!({ "type": "remote", "url": url, "headers": headers.unwrap_or(json!({})), "oauth": false })
+                    let headers = it.sent().into_iter().map(|(name, it)| (name, Value::from(it)));
+                    let headers: serde_json::Map<String, Value> = headers.collect();
+                    json!({ "type": "remote", "url": url, "headers": headers, "oauth": false })
                 }
                 None => local([vec![it.command.clone()], it.args.clone()].concat(), it.env.clone()),
             };

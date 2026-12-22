@@ -69,6 +69,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-skills", "menue-skills"),
     ("harbor-snooze", "zeile-schlummern"),
     ("harbor-terminal", "terminal"),
+    ("harbor-tools", "einstellungen-tools"),
     ("harbor-usage-cost", "nutzung-cost"),
     ("harbor-usage-limits", "nutzung-limits"),
     ("harbor-usage-tokens", "nutzung-tokens"),

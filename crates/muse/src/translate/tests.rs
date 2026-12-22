@@ -288,6 +288,7 @@ fn a_session_begins_with_its_settings() {
         env: Vec::new(),
         url: Some("https://example.org/mcp".into()),
         token: None,
+        ..crucible_proto::McpSetup::default()
     };
     given.servers = vec![server.clone()];
     let mut talk = Talk::new(given);

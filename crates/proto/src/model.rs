@@ -3202,9 +3202,55 @@ pub struct McpSetup {
     /// Where it answers over HTTP, instead of a program.
     #[serde(default)]
     pub url: Option<String>,
-    /// How one over HTTP knows who asks: sent as `Authorization: Bearer` with every request.
+    /// How one over HTTP knows who asks: sent as `Authorization: Bearer` with every request. The daemon keeps it as
+    /// one of the headers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// What goes along with every request to one over HTTP.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<(String, String)>,
+    /// The variables and headers whose values the daemon keeps to itself. A window gets them empty, and what it sends
+    /// back empty stays as it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
+    /// It is kept, but no agent gets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+impl McpSetup {
+    /// All headers, with the one for the token.
+    pub fn sent(&self) -> Vec<(String, String)> {
+        let token = self.token.iter().map(|it| ("Authorization".to_owned(), format!("Bearer {it}")));
+        self.headers.iter().cloned().chain(token).collect()
+    }
+}
+
+/// An MCP server that agents load from their own settings. Its secrets are named, their values are empty.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpFound {
+    pub setup: McpSetup,
+    /// Whether it speaks in a way Crucible cannot give to the others.
+    #[serde(default)]
+    pub unsupported: bool,
+    /// What else is set there that Crucible has no place for.
+    #[serde(default)]
+    pub dropped: Vec<String>,
+    pub from: Vec<McpSource>,
+}
+
+/// Where a server is named.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSource {
+    /// The provider whose agent it is.
+    pub agent: String,
+    pub file: String,
+    /// The folder of the only project it is for there.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// Whether the agent itself does not use it.
+    #[serde(default)]
+    pub off: bool,
 }
 
 /// How a thread works as a team: it gives parts to workers and asks an advisor. Each template has its own

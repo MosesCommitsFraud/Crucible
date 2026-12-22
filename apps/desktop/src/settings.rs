@@ -34,6 +34,7 @@ mod search;
 mod sidebar;
 mod starts;
 mod threads;
+mod tools;
 mod trees;
 mod window;
 mod writing;
@@ -48,6 +49,7 @@ pub use providers::dialogs as provider_dialogs;
 #[cfg(test)]
 pub use search::leads;
 pub use search::{Place, places};
+pub use tools::dialogs as tool_dialogs;
 pub use window::window;
 pub use writing::{branches, commits};
 

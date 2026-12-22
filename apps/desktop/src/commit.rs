@@ -1,7 +1,7 @@
 //! The way of what the open thread did: commit, push, pull request, merge. The dialogs that ask on the way are in
 //! the files beside this one, and how a step goes on is seen on the card of the thread.
 
-mod message;
+pub mod message;
 mod notes;
 mod pulls;
 mod usual;

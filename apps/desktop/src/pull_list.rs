@@ -12,19 +12,23 @@ use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::issue_list::keeper;
 use crate::link::{PullsAsked, PullsFound};
 use crate::others::Thing;
 use crate::overview;
 use crate::settled::Machine;
+use crate::tabs::Tab;
 use crate::views::{Said, Viewed, Views};
 use crate::way::Board;
 
+mod beside;
 pub mod filters;
 pub mod order;
 pub mod page;
 mod query;
 pub mod row;
 
+pub use beside::{PULLS_BESIDE, beside};
 use order::{Entry, Group, Part, Sort};
 pub use order::{State, place};
 pub use page::{above, at_end, page};
@@ -256,6 +260,15 @@ impl App {
         self.look_at_pulls();
     }
 
+    /// Opens a pull request where the user is: on the page, or as a tab beside the chat.
+    pub fn visit_pull(&mut self, project: ProjectId, number: u64) {
+        match self.board {
+            Some(Board::Pulls) => self.view_pull(project, number),
+            None if self.open.is_some() => self.show_beside(Tab::Pull(project, number)),
+            _ => self.go_to_pull(project, number),
+        }
+    }
+
     /// Opens a pull request on the page, wherever the window was.
     pub fn go_to_pull(&mut self, project: ProjectId, number: u64) {
         self.show_pulls();
@@ -402,17 +415,21 @@ impl App {
 
     /// What the page shows of what is known.
     fn shown_pulls(&self) -> Shown<'_> {
+        self.pulls_for(&self.pull_list.wanted, self.pull_places(), self.pull_list.more)
+    }
+
+    /// The same of these projects, after more were asked for so many times.
+    fn pulls_for(&self, wanted: &Wanted, projects: impl Iterator<Item = ProjectId>, times: u16) -> Shown<'_> {
         let list = &self.pull_list;
-        let (whole, with_words) = list.wanted.searches();
-        let Asked { words, traits } = list.wanted.asked();
+        let (whole, with_words) = wanted.searches();
+        let Asked { words, traits } = wanted.asked();
         let host = |pull: &Pull| {
-            list.wanted.host.as_deref().is_none_or(|it| order::place(&pull.url).0.eq_ignore_ascii_case(it))
+            wanted.host.as_deref().is_none_or(|it| order::place(&pull.url).0.eq_ignore_ascii_case(it))
         };
-        let fits =
-            |pull: &&Pull| order::fits(pull, list.wanted.state, list.wanted.part, &traits) && host(pull);
+        let fits = |pull: &&Pull| order::fits(pull, wanted.state, wanted.part, &traits) && host(pull);
         let mut entries = Vec::new();
         let (mut asking, mut more, mut failed) = (false, false, None);
-        for project in self.pull_places() {
+        for project in projects {
             let answers = list.answers.get(&project).map_or(&[][..], Vec::as_slice);
             let exact = answers.iter().find(|it| it.query == whole);
             // Until its answer is there, all that is known already is narrowed.
@@ -426,8 +443,7 @@ impl App {
             let both = theirs.iter().filter(fits).chain(known);
             entries.extend(both.map(|pull| Entry { project, pull }));
             for it in exact.into_iter().chain(found) {
-                asking |=
-                    it.asking && (it.found.is_none() || list.more > 0 && it.most < STEP * (list.more + 1));
+                asking |= it.asking && (it.found.is_none() || times > 0 && it.most < STEP * (times + 1));
                 // A project without a forge has none, which is no failure.
                 failed = failed.or(it.failed.as_ref().filter(|it| it.reason != Some(Reason::NoForge)));
             }
@@ -435,7 +451,7 @@ impl App {
             more |= last.and_then(|it| it.found.as_ref()).is_some_and(|it| it.more);
             asking |= last.is_none() && self.link.is_some();
         }
-        let groups = order::grouped(entries, list.wanted.part, list.wanted.sort, &words);
+        let groups = order::grouped(entries, wanted.part, wanted.sort, &words);
         Shown { groups, asking, more, failed }
     }
 
@@ -447,15 +463,21 @@ impl App {
         pulls.filter(move |it| seen.insert(it.url.as_str()))
     }
 
+    /// Whether its repository is nowhere that has pull requests.
+    fn has_no_pulls(&self, project: ProjectId) -> bool {
+        self.no_pulls_of(project).is_some_and(|it| it.reason == Some(Reason::NoForge))
+    }
+
     /// Why a project has none to show, if it has a reason.
     fn no_pulls_of(&self, project: ProjectId) -> Option<&Failure> {
         let answers = self.pull_list.answers.get(&project)?;
         answers.last().and_then(|it| it.failed.as_ref())
     }
 
-    /// Opens a pull request of a project here on the page, if the user likes that, and all else where links open.
+    /// Opens an issue of a project here, a pull request if the user likes that, and all else where links open.
     pub fn follow_address(&mut self, address: String, tx: &mut Tx) {
-        let ours = self.settings.opens_pulls && order::number(&address).is_some();
+        let pull = self.settings.opens_pulls && order::number(&address).is_some();
+        let ours = pull || keeper::number(&address).is_some();
         // Where a project comes from is known only once somebody looked at it.
         let unknown: Vec<_> = self.state.projects.keys().copied().collect();
         let unknown = unknown.into_iter().filter(|it| ours && !self.repositories.contains_key(it));
@@ -472,7 +494,9 @@ impl App {
         let found = self.settings.opens_pulls.then(|| self.pull_at(&following.address)).flatten();
         let waits = following.asked.iter().any(|it| !self.repositories.contains_key(it));
         if let Some((project, number)) = found {
-            self.go_to_pull(project, number);
+            self.visit_pull(project, number);
+        } else if let Some((project, number)) = self.issue_at(&following.address) {
+            self.visit_issue(project, number);
         } else if self.link.is_some() && waits && now < following.until {
             tx.wake_after(std::time::Duration::from_millis(following.until - now));
             self.pull_list.following = Some(following);
@@ -495,7 +519,18 @@ impl App {
 
     /// The first project here whose repository a pull request on the web is in, and its number.
     pub fn pull_at(&self, address: &str) -> Option<(ProjectId, u64)> {
-        let (number, place) = (order::number(address)?, place(address));
+        Some((self.project_at(place(address))?, order::number(address)?))
+    }
+
+    /// The same of an issue, unless the issues of that project are kept somewhere else.
+    fn issue_at(&self, address: &str) -> Option<(ProjectId, u64)> {
+        let number = keeper::number(address)?;
+        let project = self.project_at(keeper::place(address))?;
+        self.issues_of(project).source.is_none().then_some((project, number))
+    }
+
+    /// The first project here with this repository on this host.
+    fn project_at(&self, place: (&str, &str)) -> Option<ProjectId> {
         let same = |(host, repository): (&str, &str)| {
             host.eq_ignore_ascii_case(place.0) && repository.eq_ignore_ascii_case(place.1)
         };
@@ -509,6 +544,6 @@ impl App {
             pulls.any(|it| same(order::place(&it.url)))
         };
         let mut projects = overview::projects(self).into_iter().map(|it| it.id);
-        Some((projects.find(|it| home(*it) || listed(*it))?, number))
+        projects.find(|it| home(*it) || listed(*it))
     }
 }

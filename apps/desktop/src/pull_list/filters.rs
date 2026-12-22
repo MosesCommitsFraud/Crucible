@@ -79,7 +79,7 @@ impl Choice {
     }
 }
 
-pub fn states(app: &App, look: &Look) -> Vec<(State, &'static Icon, &'static str, bool)> {
+pub fn states(now: State, look: &Look) -> Vec<(State, &'static Icon, &'static str, bool)> {
     let texts = look.texts;
     let all = State::ALL.into_iter().map(|state| {
         let (glyph, name) = match state {
@@ -88,13 +88,13 @@ pub fn states(app: &App, look: &Look) -> Vec<(State, &'static Icon, &'static str
             State::Closed => (&icons::GIT_PULL_REQUEST_CLOSED, texts.pulls_closed),
             State::Merged => (&icons::GIT_MERGE, texts.pulls_merged),
         };
-        (state, glyph, name, app.pull_list.wanted.state == state)
+        (state, glyph, name, now == state)
     });
     all.collect()
 }
 
 fn state_choices(app: &App, look: &Look) -> Vec<Choice> {
-    let states = states(app, look).into_iter();
+    let states = states(app.pull_list.wanted.state, look).into_iter();
     states.map(|(it, glyph, name, on)| choice(look, glyph, name, on, move |page| page.state = it)).collect()
 }
 

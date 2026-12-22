@@ -444,6 +444,10 @@ pub fn stale(said: String, retry: El, look: &Look) -> El {
 }
 
 fn unavailable(app: &App, failed: &str, look: &Look) -> El {
+    unavailable_with(failed, retry(app, look, Size::Sm), look)
+}
+
+pub fn unavailable_with(failed: &str, retry: El, look: &Look) -> El {
     let (title, sign) = (look.texts.pulls_unavailable, &icons::GIT_PULL_REQUEST_ARROW);
-    crucible_kit::empty(look, sign, title, failed, Some(retry(app, look, Size::Sm)))
+    crucible_kit::empty(look, sign, title, failed, Some(retry))
 }

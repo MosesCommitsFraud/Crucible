@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crucible_kit::{Button, Kind, Look};
+use crucible_kit::{Button, Kind, Look, Texts};
 use crucible_proto::{Command, IssueSource, Label, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, TextEdit, Tx, el, icon, row, text};
@@ -57,14 +57,19 @@ impl Choice {
     }
 }
 
+/// A state with its sign and its name.
+type Named = (State, &'static Icon, fn(&'static Texts) -> &'static str);
+
+/// The states a list can be narrowed to.
+pub const STATES: [Named; 3] = [
+    (State::Open, &icons::CIRCLE_DOT, |texts| texts.pulls_open),
+    (State::Closed, &icons::CIRCLE_CHECK, |texts| texts.issues_closed),
+    (State::All, &icons::LAYERS, |texts| texts.filter_all),
+];
+
 fn state_choices(app: &App, look: &Look) -> Vec<Choice> {
     let (texts, now) = (look.texts, app.issue_list.wanted.state);
-    let all = [
-        (State::Open, &icons::CIRCLE_DOT, texts.pulls_open),
-        (State::Closed, &icons::CIRCLE_CHECK, texts.issues_closed),
-        (State::All, &icons::LAYERS, texts.filter_all),
-    ];
-    all.map(|(it, glyph, name)| choice(glyph, name, now == it, move |page| page.state = it)).into()
+    STATES.map(|(it, glyph, name)| choice(glyph, name(texts), now == it, move |page| page.state = it)).into()
 }
 
 fn part_choices(app: &App, look: &Look) -> Vec<Choice> {

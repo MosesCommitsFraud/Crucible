@@ -123,7 +123,7 @@ fn pulls(app: &App, issue: &Issue, detail: &IssueDetail, look: &Look) -> Option<
         let project = app.issues.viewing.map(|it| it.0).filter(|_| there.is_empty());
         entry(format!("pull-{there}-{number}"), sign, &it.title, said, look).on_press(
             move |app: &mut App, tx: &mut Tx| match project {
-                Some(project) if app.issues_of(project).source.is_none() => app.go_to_pull(project, number),
+                Some(project) if app.issues_of(project).source.is_none() => app.visit_pull(project, number),
                 _ => drop(tx.open_url(&url)),
             },
         )
@@ -157,7 +157,7 @@ fn linked(app: &App, detail: &IssueDetail, look: &Look) -> Option<El> {
         let here = project.filter(|_| it.repository.is_empty());
         entry(format!("{why}-{at}"), sign, &it.title, called, look).on_press(
             move |app: &mut App, tx: &mut Tx| match here {
-                Some(project) => app.view_issue(project, number),
+                Some(project) => app.visit_issue(project, number),
                 None if url.is_empty() => {}
                 None => drop(tx.open_url(&url)),
             },

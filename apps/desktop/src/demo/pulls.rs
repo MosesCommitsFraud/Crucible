@@ -65,7 +65,7 @@ pub fn listed(app: &mut App) {
 }
 
 /// What the forge says to all that was asked, each project with its own.
-fn answer(app: &mut App, all: &[Pull]) {
+pub fn answer(app: &mut App, all: &[Pull]) {
     for (project, asked) in app.asked_pulls() {
         let pulls = all.iter().filter(|it| belongs(app, project, it)).cloned().collect();
         app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls, more: false })));

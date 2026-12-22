@@ -38,6 +38,7 @@ use crate::emblem::Emblems;
 use crate::field::chips;
 use crate::files::{Editor, Listing, Reads};
 use crate::header::Head;
+use crate::issue_list::ISSUES_BESIDE;
 use crate::link::{Link, News};
 use crate::machine::Machine;
 use crate::marks::Marks;
@@ -51,6 +52,7 @@ use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
 use crate::pull;
+use crate::pull_list::PULLS_BESIDE;
 use crate::pulls::Pulls;
 use crate::queue::change::Change;
 use crate::reason::own;
@@ -65,6 +67,7 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::stash::Stash;
 use crate::storage::Storage;
+use crate::tabs::lists::Lists;
 use crate::tabs::{Eager, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
@@ -254,6 +257,8 @@ pub struct App {
     pub panels: BTreeMap<ThreadId, Panel>,
     pub eager: Eager,
     pub strip: Strip,
+    pub lists: Lists,
+    pub lists_away: HashMap<ThreadId, Lists>,
     pub inspected: Inspected,
     pub files: Browser,
     pub reads: Reads,
@@ -523,8 +528,9 @@ pub struct App {
     pub hour_cycle: Option<rune::HourCycle>,
     /// How large the window was last drawn. The view reads the size of the window in points of that.
     pub drawn: Cell<f32>,
-    /// How wide the window was then.
+    /// How wide and how tall the window was then.
     pub wide: Cell<f32>,
+    pub tall: Cell<f32>,
     /// What stood in the window then.
     pub slid: Cell<crate::sliding::Drawn>,
     /// The sides of the small window in the settings are closed.
@@ -572,6 +578,8 @@ impl App {
             panels: BTreeMap::new(),
             eager: Eager::default(),
             strip: Strip::default(),
+            lists: Lists::default(),
+            lists_away: HashMap::new(),
             inspected: Inspected::default(),
             files: Browser::default(),
             reads: Reads::default(),
@@ -731,6 +739,7 @@ impl App {
             page: None,
             drawn: Cell::new(1.0),
             wide: Cell::new(0.0),
+            tall: Cell::new(0.0),
             slid: Cell::default(),
             sample_shut: false,
             dark: Cell::new(false),
@@ -936,6 +945,7 @@ impl App {
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
         self.keep_issues(now, tx);
+        self.keep_lists(now, tx);
         self.recall_load(now, tx);
         self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
@@ -1434,8 +1444,8 @@ impl App {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
         let something = match self.panel.shown {
             Tab::Changes => self.review.can_find(),
-            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) => false,
-            Tab::Files => true,
+            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) | Tab::Pull(..) | Tab::Issue(..) => false,
+            Tab::Files | Tab::Pulls | Tab::Issues => true,
             Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
         self.panel.open && something && self.open.is_some() && self.page.is_none() && self.palette.is_none()
@@ -1450,7 +1460,9 @@ impl App {
         match self.panel.shown {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
-            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) => {}
+            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) | Tab::Pull(..) | Tab::Issue(..) => {}
+            Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, true),
+            Tab::Issues => tx.focus_when_shown(ISSUES_BESIDE, true),
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }

@@ -114,6 +114,8 @@ texts! {
     add_surface: "Ansicht zum Panel hinzufügen", "Add panel surface";
     open_terminal_with: "Terminal öffnen mit …", "Open a terminal with…";
     only_in_repositories: "Verfügbar für Git-Repositorys.", "Available for Git repositories.";
+    only_in_projects: "Verfügbar, wenn ein Projekt offen ist.", "Available when a project is open.";
+    no_pull_on_branch: "Zu diesem Branch gibt es noch keinen Pull Request.", "No pull request on this branch yet.";
     diff: "Diff", "Diff";
     scroll_tabs: "Panel-Tabs scrollen", "Scroll panel tabs";
     scroll_tabs_left: "Tabs nach links scrollen", "Scroll tabs left";
@@ -419,6 +421,8 @@ texts! {
     nothing_filtered: "Nichts unter diesen Filtern", "Nothing under these filters";
     nothing_filtered_why: "Erweitere Zustand, Beteiligung oder Projekt, um mehr zu sehen.", "Widen the state, involvement or project filter to see more.";
     no_pulls: "Keine Pull Requests", "No pull requests";
+    no_pulls_filtered: "Keine Pull Requests mit diesen Filtern.", "No pull requests under these filters.";
+    no_pulls_for_project: "Für dieses Projekt gibt es keine Pull Requests.", "Pull requests are not available for this project.";
     no_pulls_why: "Hier erscheinen die Pull Requests aus allen Projekten.", "Pull requests from every project in this workspace appear here.";
     saved_pull_views: "Gespeicherte Ansichten der Pull Requests", "Saved pull request views";
     save_pull_view: "Ansicht speichern", "Save PR view";
@@ -496,7 +500,7 @@ texts! {
     checks_also_failed: "{} fehlgeschlagen", "{} failed";
     checks_none: "Keine Checks", "No checks";
     checks_none_said: "Keine Checks gemeldet.", "No checks reported.";
-    checks_all_passed: "Alle Checks bestanden", "All checks passed";
+    checks_all_passed: "Checks bestanden", "All checks passed";
     pull_unavailable: "Pull Request konnte nicht geladen werden", "Could not load pull request";
     open_number: "Nummer {} öffnen", "Open #{}";
     open_on: "Auf {} öffnen", "Open on {}";
@@ -534,6 +538,7 @@ texts! {
     explain_pull: "Erklären lassen", "Explain";
     explain_pull_why: "Ein Agent geht die Änderungen durch", "An agent walks through the change";
     fix_findings: "Befunde beheben", "Fix findings";
+    fix_findings_here: "Befunde in diesem Thread beheben", "Fix findings in this thread";
     to_draft: "In Entwurf umwandeln", "Convert to draft";
     close_sure: "Wirklich schließen?", "Confirm close?";
     close_pull: "Pull Request schließen", "Close pull request";
@@ -568,6 +573,7 @@ texts! {
     react_rocket: "Rakete", "Rocket";
     react_eyes: "Augen", "Eyes";
     fix_in_thread: "In einem Thread beheben", "Fix in a thread";
+    fix_here: "In diesem Thread beheben", "Fix in this thread";
     open_comment: "Kommentar auf dem Server öffnen", "Open comment on host";
     open_activity: "Auf dem Server öffnen", "Open activity on host";
     reviewed_commented: "Kommentiert", "Commented";
@@ -1331,6 +1337,7 @@ texts! {
     unknown_tracker: "Unbekannter Server", "Unknown tracker";
     no_issue_matches: "Dazu passt nichts.", "Nothing matches that.";
     no_issues_filtered: "Keine Issues mit diesen Filtern.", "No issues under these filters.";
+    issues_unavailable: "Issues sind nicht verfügbar", "Issues unavailable";
     issue: "Issue", "Issue";
     pinned: "Angeheftet", "Pinned";
     issue_duplicate: "Duplikat", "Duplicate";

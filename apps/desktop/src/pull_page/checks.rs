@@ -135,7 +135,11 @@ fn acts(app: &App, pull: &Pull, detail: &PullDetail, it: &Check, waits: bool, lo
     let button = |words: &'static str, glyph| Button::new(words).glyph(glyph).sign_size(12.0).size(Size::Xs);
     let fix = failed.then(|| {
         let busy = app.pulls.starting.is_some();
-        let words = if busy { texts.preparing } else { texts.fix_it };
+        let words = match app.pull_beside_chat() {
+            _ if busy => texts.preparing,
+            true => texts.fix_here,
+            false => texts.fix_it,
+        };
         let it = it.clone();
         let fix = button(words, &icons::HAMMER).kind(Kind::Outline).enabled(!busy && !waits);
         fix.build(look, move |app: &mut App, tx: &mut Tx| {

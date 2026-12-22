@@ -21,6 +21,12 @@ pub fn place(url: &str) -> (&str, &str) {
     (host, BETWEEN.into_iter().find_map(|it| path.split_once(it)).map_or(path, |it| it.0))
 }
 
+/// The number in the address of an issue.
+pub fn number(url: &str) -> Option<u64> {
+    let ends = BETWEEN.into_iter().find_map(|it| url.split_once(it))?.1;
+    ends.split(['/', '?', '#']).next()?.parse().ok()
+}
+
 impl Keeper {
     /// By where the issues of a project are, and the address of one of them or of its repository.
     pub fn of(source: Option<&IssueSource>, url: Option<&str>) -> Option<Self> {

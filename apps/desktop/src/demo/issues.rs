@@ -3,11 +3,11 @@
 use crucible_proto::*;
 use rune::TextEdit;
 
-use super::harbor::{HOUR, seed};
+use super::harbor::{HOUR, seed, show};
 use super::{NOW, Scene};
 use crate::app::App;
 use crate::link::{IssuesFound, News};
-use crate::way::Board;
+use crate::tabs::Tab;
 
 pub const SCENES: &[Scene] = &[
     ("harbor-issues", listed),
@@ -85,6 +85,13 @@ pub const SCENES: &[Scene] = &[
         listed(app);
         view(app, 44);
     }),
+    ("harbor-issues-tab", beside),
+    ("harbor-issue-tab", |app| {
+        beside(app);
+        let project = app.project().expect("it has one");
+        app.visit_issue(project, 44);
+        lost(app);
+    }),
     ("harbor-issue-new", |app| {
         listed(app);
         write(app);
@@ -115,7 +122,6 @@ fn write(app: &mut App) {
 
 /// What the trackers say to all that was asked, each project with its own.
 fn answer(app: &mut App, all: &[Issue], more: bool) {
-    assert!(app.board == Some(Board::Issues), "nothing is asked elsewhere");
     for (of, asked) in app.asked_issues() {
         let name = &app.state.projects[&of.project].name;
         if !name.starts_with("harbor") {
@@ -200,8 +206,20 @@ fn view(app: &mut App, number: u64) -> ProjectId {
 
 fn notes(app: &mut App) {
     listed(app);
-    let project = view(app, 44);
-    let of = app.issues_of(project);
+    view(app, 44);
+    lost(app);
+}
+
+/// The list and one of them as tabs beside a thread of the project.
+fn beside(app: &mut App) {
+    show(app, "Sync offline edits on reconnect");
+    app.show_beside(Tab::Issues);
+    answer(app, &all(), false);
+}
+
+/// What is known of the one that is in sight.
+fn lost(app: &mut App) {
+    let of = app.issues_of(app.issues.viewing.expect("it is in sight").0);
     app.hear(News::IssueDetail(of, 44, Ok(detail())));
 }
 

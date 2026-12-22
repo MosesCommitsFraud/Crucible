@@ -176,7 +176,8 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
                 .font(font::even(font::TINY))
                 .color(t.muted_foreground),
         );
-    let shown = app.pulls.viewing == Some((project, number));
+    // Beside a chat, what is open has a tab of its own.
+    let shown = app.board.is_some() && app.pulls.viewing == Some((project, number));
     let face = row()
         .key(format!("pull-{project}-{number}"))
         .w_full()
@@ -193,5 +194,5 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
     let face = if shown { face.fill(t.foreground.alpha(0.10)) } else { face.hover(t.foreground.alpha(0.06)) };
     face.child(row().key("glyph").mt(3.0).child(state(pull, look)))
         .child(col().key("lines").grow(1.0).min_w(0.0).child(title).child(about))
-        .on_press(move |app: &mut App| app.view_pull(project, number))
+        .on_press(move |app: &mut App| app.visit_pull(project, number))
 }

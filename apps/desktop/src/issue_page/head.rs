@@ -63,8 +63,12 @@ fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, l
         .child(text(issue.called()).key("name").font(font::SMALL_MEDIUM).color(color))
         .child(icon(&icons::EXTERNAL_LINK, 10.0).color(color).a11y_hidden())
         .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url)));
-    let work = Button::new(texts.work_on_this).glyph(&icons::MESSAGE_SQUARE_PLUS).sign_size(14.0);
-    let work = work.kind(Kind::Outline).size(Size::Xs).build(look, App::work_on_issue).key("work");
+    let work = if app.issue_beside_chat() {
+        Button::sign(&icons::MESSAGE_SQUARE_PLUS, texts.add_to_chat).kind(Kind::Ghost)
+    } else {
+        Button::new(texts.work_on_this).glyph(&icons::MESSAGE_SQUARE_PLUS).kind(Kind::Outline)
+    };
+    let work = work.sign_size(14.0).size(Size::Xs).build(look, App::work_on_issue).key("work");
     let busy = app.issues.refreshing;
     let again = Button::sign(&icons::REFRESH, texts.refresh_issue).kind(Kind::Ghost).size(Size::Xs);
     let again = again.sign_size(14.0).enabled(!busy).build(look, App::refresh_issue).key("again");

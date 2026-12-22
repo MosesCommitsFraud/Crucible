@@ -18,14 +18,17 @@ use crate::app::App;
 use crate::link::{IssuesAsked, IssuesFound, IssuesOf};
 use crate::others::Thing;
 use crate::overview;
+use crate::tabs::Tab;
 use crate::views::{Said, Viewed, Views};
 use crate::way::Board;
 
+mod beside;
 mod filters;
 pub mod keeper;
 mod page;
 pub mod row;
 
+pub use beside::{ISSUES_BESIDE, beside};
 use keeper::Keeper;
 pub use page::page;
 
@@ -292,6 +295,15 @@ impl App {
         self.look_at_issues();
     }
 
+    /// Opens an issue where the user is: on the page, or as a tab beside the chat.
+    pub fn visit_issue(&mut self, project: ProjectId, number: u64) {
+        match self.board {
+            Some(Board::Issues) => self.view_issue(project, number),
+            None if self.open.is_some() => self.show_beside(Tab::Issue(project, number)),
+            _ => self.go_to_issue(project, number),
+        }
+    }
+
     /// Opens an issue on the page, wherever the window was.
     pub fn go_to_issue(&mut self, project: ProjectId, number: u64) {
         self.show_issues();
@@ -317,16 +329,15 @@ impl App {
         }
         let query = self.issue_list.wanted.query();
         for project in self.issue_places().collect::<Vec<_>>() {
-            self.ask_for_issues(project, &query);
+            let more = self.issue_list.more.get(&project).copied().unwrap_or(0);
+            self.ask_for_issues(project, &query, STEP.saturating_mul(more + 1).min(MOST));
         }
         (self.issue_list.asked, self.issue_list.due) = ((self.clock)(), None);
         self.ask_for_places();
     }
 
-    fn ask_for_issues(&mut self, project: ProjectId, query: &IssueQuery) {
+    fn ask_for_issues(&mut self, project: ProjectId, query: &IssueQuery, most: u16) {
         let of = self.issues_of(project);
-        let more = self.issue_list.more.get(&project).copied().unwrap_or(0);
-        let most = STEP.saturating_mul(more + 1).min(MOST);
         let held = self.issue_list.is_held();
         let answers = self.issue_list.answers.entry(project).or_default();
         answers.retain(|it| it.source == of.source);
@@ -462,10 +473,15 @@ impl App {
 
     /// What the page shows of what is known.
     fn shown_issues(&self) -> Shown<'_> {
-        let (list, query) = (&self.issue_list, self.issue_list.wanted.query());
+        self.issues_for(&self.issue_list.wanted, self.issue_places())
+    }
+
+    /// The same of these projects.
+    fn issues_for(&self, wanted: &Wanted, projects: impl Iterator<Item = ProjectId>) -> Shown<'_> {
+        let (list, query) = (&self.issue_list, wanted.query());
         let mut groups: Vec<Group> = Vec::new();
         let (mut asking, mut stale) = (false, None);
-        for project in self.issue_places() {
+        for project in projects {
             let exact = list.of(project).iter().find(|it| it.query == query);
             let found = exact.and_then(|it| it.found.as_ref());
             let failed = exact.and_then(|it| it.failed.as_ref());
@@ -477,14 +493,14 @@ impl App {
             if found.is_some() {
                 stale = stale.or(failed);
             }
-            let narrowed = list.known(project).filter(|it| found.is_none() && fits(it, &list.wanted));
+            let narrowed = list.known(project).filter(|it| found.is_none() && fits(it, wanted));
             let entries = found.into_iter().flat_map(|it| &it.issues).chain(narrowed);
             let entries: Vec<_> = entries.map(|issue| Entry { project, issue }).collect();
             if found.is_none() && failed.is_none() && entries.is_empty() {
                 continue;
             }
             let keeper = self.keeper(project).unwrap_or_default();
-            if list.wanted.host.as_ref().is_some_and(|it| *it != keeper.host) {
+            if wanted.host.as_ref().is_some_and(|it| *it != keeper.host) {
                 continue;
             }
             let at = groups.iter().position(|it| it.keeper == keeper).unwrap_or_else(|| {

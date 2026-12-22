@@ -137,7 +137,7 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, room: f32, look: &Look) -> E
         .child(spacer())
         .children(when);
 
-    let shown = app.issues.viewing == Some((project, number));
+    let shown = app.board.is_some() && app.issues.viewing == Some((project, number));
     let face = row()
         .key(format!("issue-{project}-{number}"))
         .w_full()
@@ -155,5 +155,5 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, room: f32, look: &Look) -> E
     let face = if shown { face.fill(t.foreground.alpha(0.10)) } else { face.hover(t.foreground.alpha(0.06)) };
     face.child(row().key("glyph").child(state))
         .child(col().key("lines").grow(1.0).min_w(0.0).child(title).child(about))
-        .on_press(move |app: &mut App| app.view_issue(project, number))
+        .on_press(move |app: &mut App| app.visit_issue(project, number))
 }

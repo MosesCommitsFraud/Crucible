@@ -35,8 +35,9 @@ pub static KIND: Kind = Kind {
     modes: &[Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
     sign_in: &["acp", "--login"],
     sign_out: &[],
-    agent: || Box::new(Antigravity::default()),
+    agent: |_| Box::new(Antigravity::default()),
     look,
+    more: None,
 };
 
 fn look(_: &Look, account: &mut Account) {

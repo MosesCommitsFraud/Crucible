@@ -173,7 +173,7 @@ fn form_dialog(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) {
         (connect(app, form, look, &mut lists), vec![cancel, act])
     };
     let names = [(texts.generator_connect, None), (texts.generator_use, None)];
-    let steps = steps(&names, usize::from(form.kept), Some(back), look);
+    let steps = steps(&names, usize::from(form.kept), false, Some(back), look);
     Sheet {
         key: "generator",
         title: &title,

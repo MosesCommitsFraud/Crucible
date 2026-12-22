@@ -14,8 +14,25 @@ pub const INITIALIZE: u64 = 0;
 pub const SESSION: u64 = 1;
 /// The last of the ids that are given out beforehand.
 pub const LOGIN: u64 = 2;
+/// What an agent answers that wants a login first.
+pub const LOCKED: i64 = -32000;
+
+fn login(method: &str) -> String {
+    line(&json!({ "id": LOGIN, "method": "authenticate", "params": { "methodId": method } }))
+}
 
 impl Translator {
+    /// Signs in if that is why there is no session, once.
+    pub(super) fn unlocked(&mut self, id: u64, error: &Value, step: &mut Step) -> bool {
+        if id != SESSION || error["code"] != LOCKED || self.unlocking {
+            return false;
+        }
+        let Some(method) = self.agent.unlocks(&self.hello) else { return false };
+        self.unlocking = true;
+        step.replies.push(login(&method));
+        true
+    }
+
     /// Takes an answer that belongs to the beginning.
     pub(super) fn opened(
         &mut self,
@@ -33,11 +50,7 @@ impl Translator {
                 self.steering = self.agent.steering(result);
                 self.hello = result.clone();
                 match self.agent.login(result) {
-                    Some(method) => {
-                        let params = json!({ "methodId": method });
-                        let login = json!({ "id": LOGIN, "method": "authenticate", "params": params });
-                        step.replies.push(line(&login));
-                    }
+                    Some(method) => step.replies.push(login(&method)),
                     None => self.open(step),
                 }
             }
@@ -126,17 +139,9 @@ impl Translator {
     pub(super) fn changed(&mut self, said: &Value, step: &mut Step) {
         self.options.read(said);
         if self.agent.lists_models()
-            && let Some(mut models) = self.options.models()
+            && let Some(mut models) = self.options.models(self.agent.thinking())
         {
-            let thinking = self.agent.thinking();
-            for model in &mut models {
-                model.blind = self.blind;
-                if let Some(thinking) = thinking
-                    && self.options.now("model") == Some(&model.id)
-                {
-                    model.efforts = self.options.values(thinking);
-                }
-            }
+            models.iter_mut().for_each(|it| it.blind = self.blind);
             models.splice(0..0, self.agent.usual());
             step.models = Some(models);
         }

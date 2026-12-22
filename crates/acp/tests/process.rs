@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use crucible_acp::{ANTIGRAVITY, FX, KIRO, Kind, Speaker};
+use crucible_acp::{ANTIGRAVITY, Added, FX, KIRO, Kind, Speaker};
 use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
-use crucible_proto::{Account, Answer, ItemKind, Mode};
+use crucible_proto::{ACP, Account, Answer, ItemKind, Mode};
 use tokio::sync::mpsc::{Receiver, channel};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -152,4 +152,44 @@ async fn an_antigravity_without_a_login_ends() {
     let mut run = Run::open(&fake(&ANTIGRAVITY), &spec());
     run.session.send("hello".into()).unwrap();
     assert_eq!(run.exit().await.as_deref(), Some("Antigravity is not signed in"));
+}
+
+fn added(how: &str) -> Speaker {
+    let program = env!("CARGO_BIN_EXE_fake-acp").to_owned();
+    let arguments = vec!["acp".into(), how.into()];
+    let (name, version) = ("Boat".into(), Some("3.0".into()));
+    Speaker::detect(Added { id: "boat".into(), name, program, arguments, version, ..Added::default() }.kind())
+}
+
+/// Until it was greeted.
+async fn greeted(speaker: &Speaker) -> Account {
+    let seen = async {
+        while speaker.account().models.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, seen).await.unwrap();
+    speaker.account()
+}
+
+#[tokio::test]
+async fn one_that_was_added_names_its_models() {
+    let boat = added("models");
+    let account = greeted(&boat).await;
+    assert_eq!((account.id.as_str(), account.provider.as_str(), account.own), ("boat", ACP, true));
+    assert_eq!((account.version.as_deref(), account.problem), (Some("3.0"), None));
+    let models: Vec<_> = account.models.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(models, ["Sail", "Row"]);
+    assert!(account.signs_in);
+    assert_eq!(boat.sign_in().unwrap().arguments, ["acp", "models", "login"]);
+}
+
+#[tokio::test]
+async fn one_that_wants_a_login_signs_in_when_it_is_used() {
+    let boat = added("locked");
+    let account = greeted(&boat).await;
+    assert_eq!((account.models.len(), account.problem), (1, None));
+    let mut run = Run::open(&boat, &spec());
+    run.session.send("ahoy".into()).unwrap();
+    assert_eq!(run.turn().await, ("ahoy".into(), Ended::Finished));
 }

@@ -1,8 +1,9 @@
 //! The page about the agents in the states it can be in. The first one has the accounts of the reference pictures.
 
-use crucible_proto::{AccountSetup, Install, Offer, Upkeep, Variable, Way};
+use crucible_proto::{AccountSetup, AcpForm, AcpListed, Install, Offer, Upkeep, Variable, Way};
 
 use super::*;
+use crate::agents::adding::{Draft, Field, What};
 
 /// One that the agent does not name.
 fn own_model(app: &mut App) {
@@ -186,9 +187,78 @@ pub const SCENES: &[Scene] = &[
     ("providers-adding", |app| {
         two(app);
         states(app);
-        app.agents.choosing = Some("codex".into());
+        app.agents.draft = Some(Draft::new(What::Known("codex".into())));
+    }),
+    ("providers-adding-registry", |app| {
+        two(app);
+        states(app);
+        let mut draft = draft("codex");
+        (draft.more, draft.found) = (true, Some(Ok(listed())));
+        app.agents.draft = Some(draft);
+    }),
+    ("providers-adding-local", |app| {
+        two(app);
+        states(app);
+        let mut draft = Draft::new(What::Local);
+        (draft.more, draft.words) = (true, ["acp", "--profile=work"].map(TextEdit::new).into());
+        app.agents.draft = Some(draft);
+    }),
+    ("providers-adding-identity", |app| {
+        two(app);
+        states(app);
+        app.agents.draft = Some(draft("codex"));
+        app.identify();
+    }),
+    ("providers-adding-listed", |app| {
+        two(app);
+        states(app);
+        let sail = listed().swap_remove(0);
+        app.agents.draft = Some(Draft::new(What::Listed(sail)));
+        app.identify();
+        *app.draft_field(Field::Id) = TextEdit::new("codex");
+        if let Some(draft) = app.new_account() {
+            draft.tried = true;
+        }
+    }),
+    ("providers-adding-config", |app| {
+        two(app);
+        states(app);
+        app.agents.draft = Some(draft("codex"));
+        app.identify();
+        if let Some(draft) = app.new_account() {
+            draft.step = 2;
+        }
     }),
 ];
+
+fn draft(provider: &str) -> Draft {
+    Draft::new(What::Known(provider.into()))
+}
+
+fn listed() -> Vec<AcpListed> {
+    let one = |id: &str, name: &str, description: &str, form| AcpListed {
+        id: id.into(),
+        name: name.into(),
+        version: "1.4.2".into(),
+        description: description.into(),
+        website: Some("https://example.com".into()),
+        repository: Some("https://example.com/source".into()),
+        form,
+        added: id == "rowboat",
+    };
+    vec![
+        one("sail", "Sail", "Writes code in small steps and asks before each of them", AcpForm::Binary),
+        one("rowboat", "Rowboat", "An agent for the terminal", AcpForm::Npx),
+        one(
+            "harbor",
+            "Harbor",
+            "Looks after a repository and its open issues, and keeps every change small enough to read",
+            AcpForm::Uvx,
+        ),
+        one("lantern", "Lantern", "Finds its way in old code", AcpForm::Npx),
+        one("compass", "Compass", "", AcpForm::Binary),
+    ]
+}
 
 fn install(provider: &str, name: &str, version: Option<&str>, newest: Option<&str>) -> Install {
     let package = if provider == "codex" { "@openai/codex" } else { "opencode-ai" };

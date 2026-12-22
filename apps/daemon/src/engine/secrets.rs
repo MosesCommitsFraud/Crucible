@@ -46,6 +46,14 @@ impl Engine {
         self.ask(|reply| Message::SecretsRead { reply }).await
     }
 
+    /// Looks at one that starts in another way now, and at all whose secrets were read with it.
+    pub(super) async fn look_with_secrets(&self, provider: Arc<dyn Provider>) -> Result<(), Failure> {
+        let mut new = self.read_secrets().await?;
+        new.retain(|it| !Arc::ptr_eq(it, &provider));
+        new.push(provider);
+        self.look_at(new).await
+    }
+
     pub(super) async fn look_at(&self, providers: Vec<Arc<dyn Provider>>) -> Result<(), Failure> {
         if providers.is_empty() {
             return Ok(());

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Time;
+use crate::acp::{AcpListed, AcpSource};
 use crate::blob::Blob;
 use crate::generators::Generator;
 use crate::guides::GuideNow;
@@ -62,6 +63,24 @@ pub enum Call {
         provider: String,
         #[serde(default)]
         name: String,
+        /// Its id from now on. It gets one if this is empty.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        account: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        setup: Option<Box<AccountSetup>>,
+        /// Where the agent is from, with [`ACP`](crate::ACP) as the provider.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        acp: Option<AcpSource>,
+    },
+    /// Agents that can be added from the registry of those that speak the Agent Client Protocol, the best match first.
+    /// Answered with [`Reply::AcpAgents`].
+    AcpAgents {
+        #[serde(default)]
+        query: String,
+    },
+    /// Fetches one of them, so that it can start. Answered with [`Reply::AcpAgents`], which has only that one.
+    FetchAcp {
+        agent: String,
     },
     /// An empty name gives the agent's own login its usual one back. Answers like [`Call::CheckAccounts`].
     RenameAccount {
@@ -1312,6 +1331,9 @@ pub enum Reply {
     SecretStores {
         stores: Vec<SecretStore>,
     },
+    AcpAgents {
+        agents: Vec<AcpListed>,
+    },
     Services {
         services: Vec<SignedIn>,
     },
@@ -1446,6 +1468,9 @@ reasons! {
     NoThread NotFound "this thread does not exist",
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
+    NoAcp NotFound "the registry has no such agent for this computer",
+    NoAcpRegistry Conflict "the registry of agents cannot be reached",
+    BadAccountId Invalid "an account needs an id of its own that begins with a letter and has only letters, digits, - or _",
     NoWriter Conflict "there is no signed in account with a cheap model for short texts",
     NoGenerator NotFound "this text generator does not exist",
     BadAddress Invalid "the address has to begin with http:// or https:// and must not hold a user, ? or #",
@@ -1566,6 +1591,7 @@ impl Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acp::ACP;
 
     #[test]
     fn what_a_page_shows_and_takes_survives_its_frame() {
@@ -1619,7 +1645,15 @@ mod tests {
             Call::Accounts,
             Call::CheckAccounts,
             Call::CheckLimits,
-            Call::AddAccount { provider: "codex".into(), name: "Work".into() },
+            Call::AddAccount {
+                provider: ACP.into(),
+                name: "Work".into(),
+                account: "work".into(),
+                setup: Some(Box::default()),
+                acp: Some(AcpSource::Registry { agent: "own".into(), method: None }),
+            },
+            Call::AcpAgents { query: "own".into() },
+            Call::FetchAcp { agent: "own".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
             Call::SetUpAccount {
                 account: "codex".into(),

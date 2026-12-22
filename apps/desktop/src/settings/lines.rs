@@ -300,3 +300,12 @@ pub(super) fn line_drawn(
 pub(super) fn sign(glyph: &'static rune::Icon, ink: Color) -> El {
     icon(glyph, size::ICON).color(ink).a11y_hidden()
 }
+
+/// Something good to know, in a box of its own.
+pub fn hint(look: &Look, said: &str) -> El {
+    let t = &look.theme.t;
+    let said = text(said.to_owned()).font(font::UI).color(t.muted_foreground).wrap().grow(1.0).shrink();
+    let sign = icon(&icons::INFO, size::ICON).color(t.info).a11y_hidden();
+    let around = row().w_full().px(15.0).py(13.0).gap(8.0).center_y().radius(size::CARD_RADIUS);
+    around.fill(t.info.alpha(0.04)).border(1.0, t.info.alpha(0.32)).child(sign).child(said)
+}

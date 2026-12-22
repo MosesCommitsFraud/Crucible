@@ -19,8 +19,9 @@ pub static KIND: Kind = Kind {
     modes: &[Mode::Supervised, Mode::Automatic, Mode::Full],
     sign_in: &["login"],
     sign_out: &[],
-    agent: || Box::new(Fx),
+    agent: |_| Box::new(Fx),
     look,
+    more: None,
 };
 
 const BACKENDS: [(&str, &str); 4] = [

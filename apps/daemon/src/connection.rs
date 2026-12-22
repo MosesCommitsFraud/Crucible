@@ -22,6 +22,7 @@ use crate::clones::Clones;
 use crate::engine::{self, Engine, Part, Subscription};
 use crate::folders;
 use crate::installs::Installs;
+use crate::logins::New;
 use crate::terminals::{Starts, Terminals, View};
 use crate::{clones, files, logfile, programs, said};
 
@@ -326,7 +327,24 @@ async fn read(
             Call::Run { command, body } => engine.run(command, body).await,
             Call::Conversation { thread } => engine.conversation(thread).await,
             Call::Accounts => engine.accounts().await,
-            Call::AddAccount { provider, name } => engine.add_account(provider, name).await,
+            Call::AddAccount { provider, name, account, setup, acp } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    let new = New { provider, name, id: account, acp: None };
+                    engine.add_account(new, setup, acp).await
+                });
+                continue;
+            }
+            Call::AcpAgents { query } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.acp_agents(&query).await });
+                continue;
+            }
+            Call::FetchAcp { agent } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.fetch_acp(&agent).await });
+                continue;
+            }
             Call::RenameAccount { account, name } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

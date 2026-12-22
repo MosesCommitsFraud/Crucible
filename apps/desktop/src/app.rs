@@ -1216,6 +1216,8 @@ impl App {
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
             News::Services(answer) => self.services_known(answer),
             News::Generators(number, answer) => self.generators_said(number, answer),
+            News::Registry(number, answer) => self.registry_said(number, answer),
+            News::AccountAdded(answer) => self.account_added(answer),
             News::Forges(answer) => self.forges_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
             News::Templates(Err(failure)) => {

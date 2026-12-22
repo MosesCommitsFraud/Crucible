@@ -2753,7 +2753,13 @@ async fn a_second_account_signs_in_and_works_in_a_folder_of_its_own() {
         Err(error) => Err(crucible_proto::Failure::from(error).reason),
         other => panic!("{other:?}"),
     };
-    let add = Call::AddAccount { provider: "scripted".into(), name: "Work".into() };
+    let add = Call::AddAccount {
+        provider: "scripted".into(),
+        name: "Work".into(),
+        account: String::new(),
+        setup: None,
+        acp: None,
+    };
     let found = accounts(add).await.unwrap();
     let account = found.iter().find(|it| it.own).unwrap().id.clone();
     assert_eq!(accounts(Call::CheckAccounts).await.unwrap(), found);

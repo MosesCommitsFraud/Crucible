@@ -4,6 +4,7 @@ use crucible_proto::{Account, AccountSetup};
 use rune::{Color, TextEdit};
 use rune_kit::Hsv;
 
+use super::adding::NEW;
 use crate::app::App;
 
 /// What the picker begins with where there is no color yet.
@@ -28,9 +29,15 @@ impl App {
         if self.agents.coloring.take().is_some_and(|it| it.account == account) {
             return;
         }
-        let found = self.accounts.iter().find(|it| it.id == account);
-        let Some(setup) = found.and_then(|it| it.setup.as_deref()) else { return };
-        let now = if setup.color.is_empty() { FIRST } else { &setup.color };
+        let now = match self.new_account().filter(|_| account == NEW) {
+            Some(draft) => draft.color.clone(),
+            None => {
+                let found = self.accounts.iter().find(|it| it.id == account);
+                let Some(setup) = found.and_then(|it| it.setup.as_deref()) else { return };
+                setup.color.clone()
+            }
+        };
+        let now = if now.is_empty() { FIRST } else { &now };
         let Some(hsv) = Hsv::from_hex(now) else { return };
         self.agents.coloring =
             Some(Coloring { account: account.to_owned(), hsv, hex: TextEdit::new(now.to_lowercase()) });
@@ -80,6 +87,12 @@ impl App {
     }
 
     fn set_color(&mut self, account: &str, color: String) {
+        if account == NEW {
+            if let Some(draft) = self.new_account() {
+                draft.color = color;
+            }
+            return;
+        }
         let found = self.accounts.iter().find(|it| it.id == account);
         let known = found.and_then(|it| it.setup.as_deref()).cloned();
         if let Some(known) = known.filter(|it| it.color != color) {

@@ -27,8 +27,9 @@ pub static KIND: Kind = Kind {
     modes: &[Mode::Supervised, Mode::Full],
     sign_in: &["login"],
     sign_out: &["logout"],
-    agent: || Box::new(Kiro::default()),
+    agent: |_| Box::new(Kiro::default()),
     look,
+    more: None,
 };
 
 /// Asking must not start an update that is then cut off.

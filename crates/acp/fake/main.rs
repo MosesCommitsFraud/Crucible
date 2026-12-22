@@ -39,6 +39,9 @@ fn main() {
         ["acp", ..] => {}
         _ => panic!("{arguments:?}"),
     }
+    // One that wants a login first, and signs in by itself or in a terminal.
+    let mut locked = arguments.contains(&"locked");
+    let names_models = locked || arguments.contains(&"models");
     let mut prompt = Value::Null;
     for line in std::io::stdin().lock().lines() {
         let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -47,8 +50,20 @@ fn main() {
         let end =
             |prompt: &Value, reason: &str| say(json!({ "id": prompt, "result": { "stopReason": reason } }));
         match line["method"].as_str() {
-            Some("initialize") => answer(json!({ "agentCapabilities": {
-                "loadSession": true, "_meta": { "fx": { "steering": true } } } })),
+            Some("initialize") => {
+                let ways = json!([{ "id": "shell", "type": "terminal", "args": ["login"] }, { "id": "web" }]);
+                let abilities = json!({ "loadSession": true, "_meta": { "fx": { "steering": true } } });
+                let ways = if names_models { ways } else { Value::Null };
+                answer(json!({ "agentCapabilities": abilities, "authMethods": ways }));
+            }
+            Some("session/new") if locked => {
+                say(json!({ "id": id, "error": { "code": -32000, "message": "sign in first" } }));
+            }
+            Some("session/new") if names_models => {
+                let models = json!([{ "value": "sail", "name": "Sail" }, { "value": "row", "name": "Row" }]);
+                let models = json!([{ "id": "model", "category": "model", "currentValue": "sail", "options": models }]);
+                answer(json!({ "sessionId": "s", "configOptions": models }));
+            }
             Some("session/new") => {
                 let modes = json!([{ "value": "ask" }, { "value": "full-access" }]);
                 let modes = json!([{ "id": "mode", "currentValue": "ask", "options": modes }]);
@@ -56,6 +71,11 @@ fn main() {
             }
             Some("session/load") => say(json!({ "id": id, "error": { "message": "no such session" } })),
             Some("session/set_config_option") => answer(json!({})),
+            Some("authenticate") if locked => {
+                assert_eq!(params["methodId"], "web");
+                locked = false;
+                answer(json!({}));
+            }
             Some("authenticate") => println!("Open the following link to authenticate the ACP server: x"),
             Some("session/cancel") => end(&prompt, "cancelled"),
             Some("session/prompt") => {

@@ -45,7 +45,7 @@ fn an_agent_that_is_missing_is_found_where_one_is_added() {
     assert!(window.shows(texts.program_missing_detail));
     // Without a daemon the button waits, so the page is shown as it would.
     window.rt.update(|app, _| {
-        app.agents.choosing = None;
+        app.agents.draft = None;
         app.list_account("opencode");
     });
     window.settle();
@@ -352,4 +352,59 @@ fn the_setup_says_where_the_program_runs_and_whether_it_is_there() {
     });
     window.settle();
     assert!(!window.shows(texts.device_detail) && window.shows(texts.account));
+}
+
+#[test]
+fn an_agent_of_ones_own_is_added_step_by_step() {
+    let texts = texts();
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.until(|app| app.agents.care.upkeep.is_some());
+        window.settle();
+        window.click("/head/named/add");
+        window.settle();
+        // The registry is not asked for real here.
+        window.rt.update(|app, _| {
+            if let Some(draft) = app.new_account() {
+                draft.more = true;
+                draft.what = crate::agents::adding::What::Local;
+            }
+        });
+        window.settle();
+        window.click("/buttons/act");
+        window.settle();
+        assert!(window.shows(texts.executable_missing));
+        let write = |window: &mut Window, field: &str, words: &str| {
+            window.click(field);
+            window.settle();
+            window.command('a');
+            window.press(Key::Text(words.into()));
+            window.settle();
+        };
+        write(&mut window, "/new-command", "no-such-sail");
+        // It stands below what is seen of the dialog, but gets the keys at once.
+        window.rt.update(|app, tx| app.add_argument(tx));
+        window.settle();
+        window.press(Key::Text("a b".into()));
+        window.settle();
+        assert_eq!(window.rt.state.new_account().unwrap().words[0].text, "a b");
+        window.click("/buttons/act");
+        window.settle();
+        assert_eq!(window.rt.state.new_account().unwrap().step, 1);
+        write(&mut window, "/new-label", "Little boat");
+        assert!(window.shows("acp_little_boat"));
+        write(&mut window, "/new-id", "acp");
+        window.click("/buttons/act");
+        window.settle();
+        assert!(window.shows(&texts.id_taken.replacen("{}", "acp", 1)));
+        write(&mut window, "/new-id", "boat");
+        window.click("/buttons/act");
+        window.until(|app| app.accounts.iter().any(|it| it.id == "boat"));
+        window.settle();
+        let app = &window.rt.state;
+        let boat = app.accounts.iter().find(|it| it.id == "boat").unwrap();
+        assert_eq!((boat.name.as_str(), boat.missing, boat.own), ("Little boat", true, true));
+        assert!(app.agents.draft.is_none() && app.agents.listed.as_deref() == Some("boat"));
+    });
 }

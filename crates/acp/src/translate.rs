@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use crucible_agent::process::{self, Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
 use crucible_proto::{
-    Answer, Background, COMPACT, COMPACTED, Context, ItemId, ItemKind, Skill, Tool, ToolClass, ToolState,
-    TurnId, Usage,
+    Answer, Background, COMPACT, COMPACTED, Context, ItemId, ItemKind, Model, Skill, Tool, ToolClass,
+    ToolState, TurnId, Usage,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
-use tokio::process::Child;
+use tokio::process::{Child, ChildStdin};
 use tokio::sync::mpsc;
 
 use crate::agent::{Agent, Done, News, Steering, Told, Whose, Wish};
@@ -28,6 +28,8 @@ const TOO_LATE: i64 = -32600;
 
 /// How long the agent gets for what it does not have to do.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// How long one that is only looked at gets to name its models once it opened a session.
+const SOON: Duration = Duration::from_secs(5);
 
 /// Stands for the prompt of a turn that the agent began without one. No prompt has the id of the greeting.
 const WOKEN: u64 = session::INITIALIZE;
@@ -76,6 +78,8 @@ pub struct Translator {
     model: Option<String>,
     /// How long a late setting is waited for.
     patience: Option<Instant>,
+    /// It was told how to sign in because it wanted that.
+    unlocking: bool,
     /// When an old conversation counts as loaded, once the agent repeats it.
     loading: Option<Instant>,
     ready: bool,
@@ -133,6 +137,9 @@ fn greeting(agent: &dyn Agent) -> String {
         "terminal": false,
         "elicitation": { "form": {} },
     });
+    if agent.commands() {
+        abilities["auth"] = json!({ "terminal": true });
+    }
     let more = agent.client();
     if !more.is_null() {
         abilities["_meta"] = more;
@@ -154,22 +161,73 @@ pub async fn hello(child: &mut Child, agent: &dyn Agent, name: &str) -> Option<V
     let (mut input, output) = (child.stdin.take()?, child.stdout.take()?);
     // Nobody reads it, but the agent must not wait for that.
     tokio::spawn(process::tail(child.stderr.take()?));
-    input.write_all(greeting(agent).as_bytes()).await.ok()?;
-    input.flush().await.ok()?;
+    tell(&mut input, &greeting(agent)).await?;
     let (lines, mut said) = mpsc::channel(16);
     let read = process::read_lines(output, lines, name);
-    let answer = async {
-        while let Some(line) = said.recv().await {
-            let message: Value = serde_json::from_str(&line).unwrap_or_default();
-            if message["id"] == session::INITIALIZE && message["method"].is_null() {
-                return message.get("result").cloned();
-            }
-        }
-        None
-    };
+    let answer = async { answer(&mut said, session::INITIALIZE).await?.get("result").cloned() };
     tokio::select! {
         answer = answer => answer,
         () = async { read.await; std::future::pending().await } => None,
+    }
+}
+
+/// Greets an agent and opens a session that nobody uses, to hear which models there are. Gives none if it wants a login
+/// first.
+pub async fn probe(child: &mut Child, agent: &dyn Agent, name: &str) -> Option<(Value, Option<Vec<Model>>)> {
+    let (mut input, output) = (child.stdin.take()?, child.stdout.take()?);
+    tokio::spawn(process::tail(child.stderr.take()?));
+    let (lines, mut said) = mpsc::channel(16);
+    let read = process::read_lines(output, lines, name);
+    let talk = async {
+        tell(&mut input, &greeting(agent)).await?;
+        let hello = answer(&mut said, session::INITIALIZE).await?.get("result")?.clone();
+        let params = json!({ "cwd": std::env::temp_dir(), "mcpServers": [] });
+        let ask = json!({ "id": session::SESSION, "method": "session/new", "params": params });
+        tell(&mut input, &line(&ask)).await?;
+        let opened = answer(&mut said, session::SESSION).await?;
+        if opened["error"]["code"] == session::LOCKED {
+            return Some((hello, None));
+        }
+        let mut options = Options::default();
+        options.read(&opened["result"]);
+        let native = &opened["result"]["sessionId"];
+        // Some only learn their models a little later.
+        let later = async {
+            while native.is_string() && options.models(None).is_none() {
+                let Some(line) = said.recv().await else { return };
+                let message: Value = serde_json::from_str(&line).unwrap_or_default();
+                if message["method"] == "session/update" {
+                    options.read(&message["params"]["update"]);
+                }
+            }
+        };
+        let _ = tokio::time::timeout(SOON, later).await;
+        if native.is_string() && !hello["agentCapabilities"]["sessionCapabilities"]["delete"].is_null() {
+            let params = json!({ "sessionId": native });
+            let forget = json!({ "id": session::LOGIN, "method": "session/delete", "params": params });
+            tell(&mut input, &line(&forget)).await?;
+            let _ = tokio::time::timeout(SOON, answer(&mut said, session::LOGIN)).await;
+        }
+        Some((hello, Some(options.models(agent.thinking()).unwrap_or_default())))
+    };
+    tokio::select! {
+        heard = talk => heard,
+        () = async { read.await; std::future::pending().await } => None,
+    }
+}
+
+async fn tell(input: &mut ChildStdin, line: &str) -> Option<()> {
+    input.write_all(line.as_bytes()).await.ok()?;
+    input.flush().await.ok()
+}
+
+/// What it answers to this request, whatever else it says before.
+async fn answer(said: &mut mpsc::Receiver<String>, id: u64) -> Option<Value> {
+    loop {
+        let message: Value = serde_json::from_str(&said.recv().await?).unwrap_or_default();
+        if message["id"] == id && message["method"].is_null() {
+            return Some(message);
+        }
     }
 }
 
@@ -188,6 +246,7 @@ impl Translator {
             setting: None,
             model: None,
             patience: None,
+            unlocking: false,
             loading: None,
             ready: false,
             early: Vec::new(),
@@ -256,6 +315,9 @@ impl Translator {
     fn response(&mut self, id: u64, message: &Value, step: &mut Step) {
         let error = message.get("error").map(|it| failure(it, self.agent.name()));
         let result = &message["result"];
+        if self.unlocked(id, &message["error"], step) {
+            return;
+        }
         if self.opened(id, result, error.as_ref(), step) {
             return;
         }

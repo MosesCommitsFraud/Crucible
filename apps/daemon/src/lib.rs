@@ -37,6 +37,7 @@ mod prices;
 mod private;
 mod programs;
 mod quiet;
+mod registry;
 mod releases;
 mod renewing;
 mod runs;

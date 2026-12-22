@@ -19,7 +19,7 @@ use std::rc::Rc;
 use crucible_theme::{Theme, font};
 use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
 
-pub use attached::{file, full, picture};
+pub use attached::{file, framed, full, picture};
 pub use control::{
     Button, Kind, Size, ToggleKind, Tone, badge, field, field_after, ground, label_ink, sign_toggle, toggle,
     well,

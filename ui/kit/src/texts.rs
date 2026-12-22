@@ -1472,6 +1472,37 @@ texts! {
     reply_to_answer: "Auf diese Antwort antworten", "Reply to this response";
     replying_to: "Antwort auf", "Replying to";
     leave_reply: "Antwort abbrechen", "Cancel reply";
+    draw_on_image: "Auf Bild zeichnen", "Draw on image";
+    draw_on_named: "Auf {} zeichnen", "Draw on {}";
+    leave_drawing: "Zeichnen abbrechen", "Cancel drawing";
+    close_image: "Bildvorschau schließen", "Close image preview";
+    image_before: "Vorheriges Medium", "Previous media";
+    image_next: "Nächstes Medium", "Next media";
+    image_missing: "Bild nicht verfügbar. Die Datei wurde möglicherweise verschoben oder gelöscht.",
+        "Image unavailable. The file may have been moved or deleted.";
+    zoomable_image: "{}, zoombares Bild", "{}, zoomable image";
+    copy_image: "Bild kopieren", "Copy image";
+    copy_as_png: "Als PNG kopieren", "Copy as PNG";
+    save_image: "Bild speichern", "Save image";
+    drawing_tool: "Zeichenwerkzeug", "Drawing tool";
+    draw_line: "Zeichnen", "Draw";
+    draw_line_key: "Freihand zeichnen (D)", "Draw freehand (D)";
+    draw_arrow: "Pfeil", "Arrow";
+    draw_arrow_key: "Pfeil zeichnen (A)", "Draw an arrow (A)";
+    draw_words: "Text", "Text";
+    draw_words_key: "Textbeschriftung hinzufügen (T)", "Add a text label (T)";
+    draw_erase: "Radieren", "Erase";
+    draw_erase_key: "Strich entfernen (E)", "Erase a stroke (E)";
+    drawn_label: "Textbeschriftung", "Text label";
+    stroke_colour: "Strichfarbe", "Stroke color";
+    colour_theme: "Designfarbe", "Theme color";
+    colour_red: "Rot", "Red";
+    colour_orange: "Orange", "Orange";
+    colour_green: "Grün", "Green";
+    colour_white: "Weiß", "White";
+    colour_black: "Schwarz", "Black";
+    drawing_failed: "Die Zeichnung konnte nicht gespeichert werden. Versuche es erneut oder brich ab.",
+        "The drawing could not be saved. Try again or cancel.";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";

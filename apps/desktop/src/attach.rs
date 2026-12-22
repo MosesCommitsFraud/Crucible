@@ -4,12 +4,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crucible_kit::{Button, Look, Size, button, file, file_sign, icon_button, picture, working};
+use crucible_kit::{Button, Look, Size, file, file_sign, picture, working};
 use crucible_proto::{Attachment, Failure, ThreadId};
 use crucible_theme::{font, icons, size};
+use image::ImageEncoder;
 use rune::{
-    ClipboardContent, Color, Cursor, El, FileDialogOptions, Image, ImageCache, KeyEvent, Keybind, SurfaceFit,
-    Tx, Waker, col, icon, row, spacer, text,
+    ClipboardContent, Color, Cursor, El, FileDialogOptions, Image, ImageCache, KeyEvent, Keybind, Pixels,
+    SurfaceFit, Tx, Waker, col, icon, row, text,
 };
 use rune_kit::Dialog;
 
@@ -100,6 +101,16 @@ impl Pictures {
         }
         let load = || cache.load_scaled(bytes.clone(), LARGE.0, LARGE.1);
         Some(parts.entry(key.to_owned()).or_insert_with(load).clone())
+    }
+
+    /// One that was painted here, to copy it.
+    pub fn of(&self, painted: &Pixels) -> Option<Image> {
+        let (wide, high, rgba) = painted.to_rgba()?;
+        let mut data = Vec::new();
+        let encoder = image::codecs::png::PngEncoder::new(&mut data);
+        encoder.write_image(&rgba, wide, high, image::ExtendedColorType::Rgba8).ok()?;
+        let image = self.cache.as_ref()?.load(data);
+        image.wait().is_ok().then_some(image)
     }
 
     pub fn enlarged(&self, path: &str) -> Option<Image> {
@@ -285,7 +296,7 @@ fn opened(shown: El, it: &Attachment) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
-        .on_press(move |app: &mut App| app.enlarged = Some(image.clone()))
+        .on_press(move |app: &mut App| app.enlarge(image.clone()))
 }
 
 /// One of them, as in a message.
@@ -297,45 +308,8 @@ pub fn shown(app: &App, look: &Look, it: &Attachment, height: f32) -> El {
     }
 }
 
-/// How much of the window stays visible around an image in full size.
+/// How much of the window stays visible around a diagram.
 const AROUND: (f32, f32) = (96.0, 200.0);
-
-pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
-    let Some(it) = &app.enlarged else { return };
-    let space = [width - AROUND.0, height - AROUND.1].map(|it| it.max(120.0));
-    let image = app.pictures.enlarged(&it.path);
-    let shown = match image.as_ref().filter(|it| it.error().is_none()) {
-        Some(image) => crucible_kit::full(look, &it.name, image, space),
-        None => file(look, &it.name),
-    };
-    let wide = image.and_then(|it| it.intrinsic_size()).map_or(320.0, |it| it[0]).clamp(320.0, space[0]);
-    let path = it.path.clone();
-    let close = |app: &mut App| app.enlarged = None;
-    let outside = icon_button(look, &icons::EXTERNAL_LINK, look.texts.open_outside)
-        .key("outside")
-        .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_path(&path)));
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(spacer())
-        .child(outside)
-        .child(button(look, look.texts.close, true, true, close).key("close"));
-    let body = col()
-        .w_full()
-        .gap(16.0)
-        .child(row().w_full().justify_center().child(shown.key("image")))
-        .child(buttons);
-    Dialog::new("enlarged", it.name.clone())
-        .layer_margin(size::DIALOG_MARGIN)
-        .open(true)
-        .width(wide + 40.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body)
-        .build(&look.theme.kit, layer);
-}
 
 pub fn diagram_dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
     let Some(source) = &app.enlarged_diagram else { return };

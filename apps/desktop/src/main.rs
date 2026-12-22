@@ -41,6 +41,7 @@ mod demo;
 mod desk;
 mod drifted;
 mod emblem;
+mod enlarged;
 mod environments;
 mod field;
 mod files;

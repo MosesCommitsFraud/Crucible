@@ -39,6 +39,7 @@ use crate::context::Inspected;
 use crate::daemon::Daemon;
 use crate::deleting::{Deleting, Doom};
 use crate::emblem::Emblems;
+use crate::enlarged::Enlarged;
 use crate::field::chips;
 use crate::files::{Editor, Listing, Reads};
 use crate::header::Head;
@@ -367,7 +368,8 @@ pub struct App {
     pub emblems: Emblems,
     pub math: rune_kit::math::Client,
     /// The image that is shown in full size.
-    pub enlarged: Option<Attachment>,
+    pub enlarged: Option<Enlarged>,
+    pub enlarged_menu: Option<PointerPress>,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -700,6 +702,7 @@ impl App {
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,
+            enlarged_menu: None,
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),
@@ -1314,6 +1317,7 @@ impl App {
                 }
             }
             News::Attached(draft, result) => self.taken(draft, result),
+            News::DrawnOver(draft, over, result) => self.drawn(draft, &over, result),
             News::NotOpened(id, problem) => {
                 self.terminal_failed(id);
                 self.problem = Some(problem);

@@ -341,3 +341,38 @@ fn a_watched_pull_request_shows_an_eye() {
     window.settle();
     assert!(eye(&window));
 }
+
+#[test]
+fn a_computer_that_is_short_of_something_says_so_until_that_is_put_away() {
+    use crate::strain::Until;
+    let texts = texts();
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-strain"));
+    window.settle();
+    let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    assert!(window.shows(texts.hide_warning) && window.shows(texts.until_over));
+    // The card says which drive is full, and how much is left on both.
+    let said =
+        window.rt.elements().iter().find_map(|it| {
+            it.path.ends_with("/disk").then(|| it.label.clone().unwrap_or_default().to_string())
+        });
+    let said = said.unwrap();
+    assert!(said.contains("Windows (C:)") && said.contains("Archive (D:)"), "{said}");
+    window.rt.update(|app, _| app.hide_strain(Until::Over));
+    window.settle();
+    assert!(!window.rt.state.strains.open && !has(&window, "/strain"));
+    // It was over in between and is there again.
+    window.rt.update(|app, _| {
+        let load = app.machine.load.as_mut().unwrap();
+        load.strain.since.values_mut().for_each(|it| *it += 1);
+    });
+    window.settle();
+    assert!(has(&window, "/strain"));
+    window.rt.update(|app, _| app.hide_strain(Until::Hour));
+    window.settle();
+    assert!(!has(&window, "/strain"));
+    // An hour later it is back, and with the connection the warning goes.
+    window.rt.state.clock = || (scene("harbor-strain").clock)() + 61 * 60_000;
+    assert_eq!(window.rt.state.strained().len(), 1);
+    window.rt.state.connection = crate::app::Connection::Lost;
+    assert!(window.rt.state.strained().is_empty());
+}

@@ -15,6 +15,7 @@ pub async fn now(data: &Path) -> Load {
         cpus: std::thread::available_parallelism()
             .map_or(0, |it| u16::try_from(it.get()).unwrap_or(u16::MAX)),
         shape: Some(shape()),
+        drives: crate::drives::all(data).await,
         ..Load::default()
     };
     let Ok(mut system) = System::new() else { return disk };
@@ -30,13 +31,15 @@ pub async fn now(data: &Path) -> Load {
                 .map(|(name, data)| (name.to_string_lossy().into_owned(), data.mac_address().to_string())),
         )
     });
-    Load {
+    let mut load = Load {
         cpu: system.global_cpu_usage().round().clamp(0.0, 100.0) as u8,
         memory_used: system.used_memory(),
         memory_total: system.total_memory(),
         wake: cards.unwrap_or_default(),
         ..disk
-    }
+    };
+    load.strain = crate::strain::now(&load, crate::engine::now()).await;
+    load
 }
 
 fn shape() -> Shape {

@@ -77,6 +77,8 @@ pub struct Kept {
     pub details: crate::info::order::Order,
     /// The pages looked at last in the browser.
     pub visits: crate::browser::visits::Visits,
+    /// The warnings about a computer that the user put away.
+    pub strains: Vec<crate::strain::Hidden>,
     /// What the page of the usage shows.
     pub usage: crate::usage::Shown,
     /// What the pages of the pull requests and the issues show, and what was kept of it under names.

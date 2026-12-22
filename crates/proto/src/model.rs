@@ -267,6 +267,12 @@ pub struct Load {
     pub cpus: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<Shape>,
+    /// What its work waits for.
+    #[serde(default, skip_serializing_if = "crate::strain::Strain::is_calm")]
+    pub strain: crate::strain::Strain,
+    /// The one that holds the data of Crucible comes first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<crate::strain::Drive>,
 }
 
 /// What a computer is, for the picture beside its name.

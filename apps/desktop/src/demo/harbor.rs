@@ -33,6 +33,11 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.chat.open_all();
     }),
+    ("harbor-strain", |app| {
+        show(app, "Sync offline edits on reconnect");
+        super::full(app);
+        app.strains.open = true;
+    }),
     ("harbor-code", |app| show(app, "Fix the flaky checkout test")),
     ("harbor-subagents", |app| {
         show(app, "Sync offline edits on reconnect");

@@ -4,6 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, dropdown, field, icon_button, working};
+use crucible_proto::strain::Need;
 use crucible_proto::{
     BuildFolder, Cleared, Failure, Measured, OwnData, ProjectId, SavedStates, ThreadId, ThreadState, Tidied,
     Time, Worktree,
@@ -157,6 +158,9 @@ impl App {
     pub fn storage_warning(&self, texts: &Texts) -> Option<String> {
         let limits = self.settings;
         let free = self.storage.free.filter(|it| *it < limits.least_free.saturating_mul(GIGABYTE));
+        // The sign at the foot of the sidebar already says so.
+        let said = self.machine.load.as_ref().is_some_and(|it| it.strain.since.contains_key(&Need::Disk));
+        let free = free.filter(|_| !said);
         if let Some(free) = free {
             return Some(format!("{} {}", bytes(free, texts), texts.still_free));
         }

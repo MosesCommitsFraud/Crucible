@@ -345,6 +345,7 @@ pub struct App {
     /// The threads whose infos do not stand beside the chat.
     pub bare: BTreeSet<ThreadId>,
     pub visits: crate::browser::visits::Visits,
+    pub strains: crate::strain::Strains,
     pub head: Head,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
@@ -525,6 +526,8 @@ pub struct App {
     pub moving: Option<ThreadId>,
     /// A thread that may get another project.
     pub relocating: Option<crate::moving::project::Relocating>,
+    /// Threads whose folder is becoming this project.
+    pub becoming: Vec<(ThreadId, ProjectId)>,
     /// A thread on its way to another computer.
     pub handing: Option<crate::handing::Handing>,
     /// The virtual machines of each computer.
@@ -688,6 +691,7 @@ impl App {
             info: false,
             bare: BTreeSet::new(),
             visits: Default::default(),
+            strains: Default::default(),
             head: Head::default(),
             open: None,
             loading: None,
@@ -799,6 +803,7 @@ impl App {
             preparing: None,
             moving: None,
             relocating: None,
+            becoming: Vec::new(),
             handing: None,
             vms: Default::default(),
             screen: None,
@@ -904,6 +909,7 @@ impl App {
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
         self.visits = kept.visits;
+        self.strains.hidden = kept.strains;
         self.racks = kept.terminals;
         self.panels = kept.panels;
         self.panels_wide = kept.panels_wide;
@@ -968,6 +974,7 @@ impl App {
             narrow: !self.sidebar,
             wide: self.list.edge.wide,
             visits: self.visits.clone(),
+            strains: self.strains.hidden.clone(),
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,
@@ -1096,6 +1103,7 @@ impl App {
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);
         self.recall_load(now, tx);
+        self.watch_strain(now, tx);
         self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
         if due {
@@ -1467,6 +1475,7 @@ impl App {
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
             Event::Project(it) => {
+                self.became(it.id);
                 self.name_known();
                 self.look_at_kin();
                 let shown = self.thread().is_some_and(|thread| thread.project == Some(it.id));

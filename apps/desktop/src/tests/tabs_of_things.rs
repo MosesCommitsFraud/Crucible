@@ -186,3 +186,38 @@ fn a_private_page_does_not_come_back() {
         assert_eq!(window.rt.state.closed_tabs.len(), comes);
     }
 }
+
+#[test]
+fn the_keys_copy_what_stands_beside_the_chat() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = window("harbor");
+    window.rt.use_clipboard(&clipboard);
+    let copy = |window: &mut Window| {
+        let mods = Mods { cmd: true, shift: true, ..Mods::default() };
+        window.rt.key(KeyEvent { key: Key::Command('c'), mods });
+        window.settle();
+        clipboard.text().map(|it| it.to_string()).unwrap_or_default()
+    };
+    // The thread itself, as long as nothing else is there.
+    assert!(copy(&mut window).contains("Notes typed offline are lost"));
+
+    open(&mut window, "src/sync.ts");
+    let path = copy(&mut window);
+    assert!(path.ends_with("sync.ts") && path.len() > "src/sync.ts".len(), "{path}");
+
+    // The palette names it, and still has the thread.
+    window.command('k');
+    window.settle();
+    window.press(Key::Text(">copy".into()));
+    window.settle();
+    let has = |part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
+    assert!(has("copy-reference") && has("copy-thread"));
+    window.press(Key::Escape);
+
+    window.rt.update(|app, _| {
+        app.browser.tabs = vec![told("5173")];
+        app.panel.shown = page("5173");
+    });
+    window.settle();
+    assert_eq!(copy(&mut window), "http://localhost:5173/");
+}

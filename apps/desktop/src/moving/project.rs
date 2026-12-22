@@ -1,7 +1,7 @@
 //! Moving a thread to another project, or to none. How it is asked for follows DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, Kind, Look};
-use crucible_proto::{Failure, Project, ProjectId, ThreadId};
+use crucible_proto::{Command, Failure, Project, ProjectId, Reason, ThreadId};
 use crucible_theme::{font, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Shadow, col, el, row, text};
 
@@ -31,6 +31,53 @@ impl App {
         let Some(it) = self.state.threads.get(&thread) else { return false };
         let here = it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open);
         here && it.side.is_none() && (it.project.is_some() || !self.ways_out_for(thread).is_empty())
+    }
+
+    /// Whether it has a folder of its own that can be that of a project. Several may work in it.
+    pub fn can_become_project(&self, thread: ThreadId) -> bool {
+        let Some(it) = self.state.threads.get(&thread) else { return false };
+        let here = it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open);
+        here && it.project.is_none() && it.side.is_none() && !it.workdir.is_empty()
+    }
+
+    /// Makes a project of the thread's folder. It goes there with all others that work in it.
+    pub fn become_project(&mut self, thread: ThreadId) {
+        let Some(it) = self.state.threads.get(&thread).filter(|_| self.can_become_project(thread)) else {
+            return;
+        };
+        let (name, root) = (it.title.trim().to_owned(), it.workdir.clone());
+        let home = self.home_of(Thing::Thread(thread));
+        let threads = self.state.threads.values().filter(|it| {
+            it.workdir == root && it.project.is_none() && self.home_of(Thing::Thread(it.id)) == home
+        });
+        let threads: Vec<_> = threads.filter(|it| it.side.is_none()).map(|it| it.id).collect();
+        if threads.iter().any(|it| self.state.active_turn(*it).is_some()) {
+            self.problem = Some(Reason::Running.into());
+            return;
+        }
+        // It may have stopped halfway the last time.
+        let known = self.state.projects.values().find(|it| it.root == root).map(|it| it.id);
+        let project = known.unwrap_or_else(ProjectId::new);
+        self.becoming.extend(threads.into_iter().map(|it| (it, project)));
+        if known.is_some() {
+            self.became(project);
+            return;
+        }
+        if let Some(machine) = &home {
+            self.others.homes.put(Thing::Project(project), machine);
+        }
+        let last = root.rsplit(['/', '\\']).find(|it| !it.is_empty()).unwrap_or(&root).to_owned();
+        let name = if name.is_empty() { last } else { name };
+        self.run(Command::AddProject { id: project, name, root });
+    }
+
+    /// The project is there, and the threads can go to it.
+    pub fn became(&self, project: ProjectId) {
+        if let Some(link) = &self.link {
+            for (thread, _) in self.becoming.iter().filter(|it| it.1 == project) {
+                link.move_thread_to(*thread, Some(project));
+            }
+        }
     }
 
     pub fn ask_to_relocate(&mut self, thread: ThreadId) {
@@ -73,6 +120,7 @@ impl App {
     }
 
     pub fn relocated(&mut self, thread: ThreadId, result: Result<(), Failure>) {
+        let became = self.becoming.iter().position(|it| it.0 == thread).map(|it| self.becoming.remove(it));
         // Another one may be asked about by now.
         let asked = self.relocating.as_mut().filter(|it| it.thread == thread && it.waits);
         match (result, asked) {
@@ -80,7 +128,12 @@ impl App {
                 if asked.is_some() {
                     self.relocating = None;
                 }
-                self.say(self.spoken().relocated.to_owned(), None, Tone::Good);
+                let title = self.state.threads.get(&thread).map(|it| it.title.clone());
+                let (said, about) = match became {
+                    Some(_) => (self.spoken().project_created, title),
+                    None => (self.spoken().relocated, None),
+                };
+                self.say(said.to_owned(), about, Tone::Good);
                 if self.open == Some(thread) {
                     self.look_at_project();
                     self.look_at_changes();

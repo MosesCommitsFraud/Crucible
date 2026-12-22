@@ -166,3 +166,26 @@ fn the_changes_of_another_repository_take_the_place_of_the_own() {
     window.settle();
     assert!(!window.shows(&texts.repository_is.replacen("{}", "crucible", 1)));
 }
+
+#[test]
+fn the_folder_of_a_thread_without_a_project_can_become_one() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.free = true);
+        window.settle();
+        window.send("hello");
+        window.until(|app| app.thread().is_some_and(|it| app.state.active_turn(it.id).is_none()));
+        let (id, folder) = window.rt.state.thread().map(|it| (it.id, it.workdir.clone())).unwrap();
+        assert!(window.rt.state.can_become_project(id));
+        window.rt.update(move |app, _| app.become_project(id));
+        window.until(|app| app.thread().is_some_and(|it| it.project.is_some()) && app.becoming.is_empty());
+        let app = &window.rt.state;
+        let thread = app.thread().unwrap();
+        let project = &app.state.projects[&thread.project.unwrap()];
+        assert_eq!((&project.root, &thread.workdir), (&folder, &folder));
+        assert_eq!(project.name, thread.title);
+        assert!(!app.can_become_project(id) && app.problem.is_none());
+        window.settle();
+        assert!(window.shows(texts().project_created));
+    });
+}

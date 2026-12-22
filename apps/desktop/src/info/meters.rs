@@ -1,6 +1,7 @@
 //! How much is left or used of something: the limits of the account, the memory of the conversation and the computer.
 
 use crucible_kit::{Look, Texts};
+use crucible_proto::strain::{Drive, Short};
 use crucible_proto::{Context, Load, Time};
 use crucible_theme::{font, size};
 use rune::{Color, Cursor, El, Tx, el, row, text};
@@ -138,28 +139,103 @@ pub fn load(app: &App, look: &Look) -> Option<El> {
         None => app.machine.load.as_ref()?,
     };
     let share = |part: u64, all: u64| (all > 0).then(|| (part as f32 / all as f32 * 100.0).round());
-    let meter = |key: &str, name: &str, full, value: String| Meter {
+    let strain = &load.strain;
+    let meter = |key: &str, name: &str, full, value: String, short: Short, said: String| Meter {
         key: key.into(),
-        said: format!("{name}: {value}"),
+        said,
         name: name.into(),
         full,
         tick: None,
-        color: look.theme.t.muted_foreground,
+        color: tone(look, short == Short::Badly, short == Short::Somewhat, look.theme.t.muted_foreground),
         value,
         press: None,
     };
     let memory = format!("{} / {}", bytes(load.memory_used, texts), bytes(load.memory_total, texts));
-    let free = texts.load_free.replacen("{}", &bytes(load.disk_free, texts), 1);
     let taken = load.disk_total.saturating_sub(load.disk_free);
+    let room = format!("{} / {}", bytes(taken, texts), bytes(load.disk_total, texts));
     let cpu = f32::from(load.cpu);
     let mut meters = vec![
-        meter("cpu", texts.load_processor, Some(cpu), percent(cpu, texts)),
-        meter("memory", texts.load_storage, share(load.memory_used, load.memory_total), memory),
+        meter(
+            "cpu",
+            texts.load_processor,
+            Some(cpu),
+            percent(cpu, texts),
+            strain.cpu,
+            match strain.cpu {
+                Short::No => (texts.vm_cpus)(load.cpus.max(1).into()),
+                _ => texts.waits_for_cpu.to_owned(),
+            },
+        ),
+        meter(
+            "memory",
+            texts.load_storage,
+            share(load.memory_used, load.memory_total),
+            memory,
+            strain.memory,
+            match strain.memory {
+                Short::No => {
+                    let left = load.memory_total.saturating_sub(load.memory_used);
+                    texts.memory_left.replacen("{}", &bytes(left, texts), 1)
+                }
+                _ => texts.memory_waits.to_owned(),
+            },
+        ),
     ];
     if load.disk_total > 0 {
-        meters.push(meter("disk", texts.load_drive, share(taken, load.disk_total), free));
+        let full = share(taken, load.disk_total);
+        meters.push(meter("disk", texts.load_drive, full, room, strain.disk, room_said(load, texts)));
+    }
+    if strain.io != Short::No {
+        let waits = if strain.io == Short::Badly { texts.waits_long } else { texts.waits_longer };
+        let said = texts.waits_for_io.to_owned();
+        meters.push(meter("io", texts.drive_waits, None, waits.to_owned(), strain.io, said));
     }
     section("machine-load", lines(meters, look))
+}
+
+/// How much room is left, and where, one below the other.
+fn room_said(load: &Load, texts: &Texts) -> String {
+    let fill = |words: &str, values: &[&str]| {
+        values.iter().fold(words.to_owned(), |said, it| said.replacen("{}", it, 1))
+    };
+    let used =
+        |free: u64, total: u64| (total.saturating_sub(free) as f64 / total.max(1) as f64 * 100.0).round();
+    let (free, total) = (load.disk_free, load.disk_total);
+    let mut said = match load.strain.disk {
+        Short::No => Vec::new(),
+        Short::Somewhat => vec![fill(texts.room_low, &[&bytes(free, texts)])],
+        Short::Badly => {
+            vec![fill(texts.room_almost_out, &[&bytes(free, texts)]), texts.room_out_means.to_owned()]
+        }
+    };
+    let named = |it: &Drive| match &it.label {
+        Some(label) if it.at.ends_with('\\') => {
+            format!("{label} ({})", it.at.trim_end_matches('\\'))
+        }
+        Some(label) => label.clone(),
+        None => it.at.trim_end_matches('\\').to_owned(),
+    };
+    if let [_, _, ..] = &load.drives[..] {
+        let free = load.drives.iter().map(|it| it.free).sum();
+        let total = load.drives.iter().map(|it| it.total).sum::<u64>();
+        let taken = bytes(total.saturating_sub(free), texts);
+        said.push(fill(texts.room_free_on, &[&bytes(free, texts), &load.drives.len().to_string()]));
+        let share = used(free, total).to_string();
+        said.push(fill(texts.room_used_all, &[&taken, &bytes(total, texts), &share]));
+        said.extend(load.drives.iter().map(|it| {
+            let taken = bytes(it.total.saturating_sub(it.free), texts);
+            let share = used(it.free, it.total);
+            format!("{}  {taken} / {}  {share}{}", named(it), bytes(it.total, texts), texts.percent)
+        }));
+    } else {
+        said.push(fill(texts.room_free_of, &[&bytes(free, texts), &bytes(total, texts)]));
+        let share = used(free, total).to_string();
+        said.push(match load.drives.first() {
+            Some(only) => fill(texts.room_used_one, &[&share, &named(only)]),
+            None => fill(texts.room_used, &[&share]),
+        });
+    }
+    said.join("\n")
 }
 
 /// Below each other, with bars that begin and end at the same places.
@@ -194,7 +270,11 @@ fn line(meter: Meter, (name, bar, value): (f32, f32, f32), look: &Look) -> El {
         .gap(GAP)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .label(meter.said.clone())
+        .label(if meter.said.starts_with(&meter.name) {
+            meter.said.clone()
+        } else {
+            format!("{}: {}. {}", meter.name, meter.value, meter.said.replace('\n', ". "))
+        })
         .help(meter.said)
         .child(text(meter.name).key("name").w(name).font(font::SMALL).color(muted).truncate().a11y_hidden())
         .child(track.a11y_hidden())

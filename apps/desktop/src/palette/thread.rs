@@ -9,6 +9,7 @@ use super::items::{End, Item};
 use crate::app::App;
 use crate::overview::{self, Shelf, shelf};
 use crate::picker::Wish;
+use crate::reference::Reference;
 use crate::shortcuts::Shortcut;
 use crate::snooze;
 
@@ -26,6 +27,13 @@ fn does(
 /// What is said in it.
 pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();
+    // The keys take what stands beside the chat, if that has an address or a path.
+    let beside = app.reference(app.spoken());
+    if let Some(Reference::Words(name, words)) = &beside {
+        let copied = words.clone();
+        let copy = Item::act("copy-reference", &icons::LINK, *name, move |_, _, tx| tx.copy(copied.clone()));
+        items.push(copy.about(&**words).keys(Shortcut::CopyThread));
+    }
     if !app.chat.items().is_empty() {
         let find =
             Item::act("find", &icons::TEXT_SEARCH, texts.find_in_current, |app, _, tx| app.chat.find(tx));
@@ -34,7 +42,12 @@ pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
             app.copy_thread(id, tx);
         });
         items.push(find.keys(Shortcut::Find).also(&[texts.find_in_thread]));
-        items.push(copy.about(&*thread.title).keys(Shortcut::CopyThread).also(&[texts.copy_thread]));
+        let copy = copy.about(&*thread.title).also(&[texts.copy_thread]);
+        items.push(if matches!(beside, Some(Reference::Words(..))) {
+            copy
+        } else {
+            copy.keys(Shortcut::CopyThread)
+        });
     }
     if app.chat.answer().is_some() {
         items.push(Item::act("copy-answer", &icons::COPY, texts.copy_answer, |app, _, tx| {
@@ -68,6 +81,9 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     let busy = app.state.active_turn(id).is_some();
     if !busy && app.can_move_thread(id) {
         items.push(does("move", &icons::ARROW_RIGHT_LEFT, texts.move_thread, id, App::ask_to_move));
+    }
+    if !busy && app.can_become_project(id) {
+        items.push(does("into-project", &icons::FOLDER_PLUS, texts.into_project, id, App::become_project));
     }
     if !busy && app.can_relocate(id) {
         items.push(does("move-to", &icons::FOLDER, texts.move_to_project, id, App::ask_to_relocate));

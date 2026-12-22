@@ -110,6 +110,11 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
         let there = item(look, &icons::MONITOR_UP, texts.continue_elsewhere, "hand-over");
         lines.push(does(there, id, App::ask_to_hand_over));
     }
+    if app.can_become_project(id) {
+        let busy = app.state.active_turn(id).is_some();
+        let into = item(look, &icons::FOLDER_PLUS, texts.into_project, "into-project").aria_disabled(busy);
+        lines.push(does(into, id, App::become_project));
+    }
     if let Some(project) = overview::project(app, thread) {
         let only = app.first_of(project.id);
         let all = app.scoped() == [only];

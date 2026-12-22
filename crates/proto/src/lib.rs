@@ -23,6 +23,7 @@ pub mod pulls;
 pub mod quotes;
 pub mod repos;
 pub mod secrets;
+pub mod strain;
 pub mod terminal;
 pub mod trees;
 pub mod writing;

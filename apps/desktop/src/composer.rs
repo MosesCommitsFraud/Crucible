@@ -95,6 +95,11 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
         .on_pill_press(|app: &mut App, id, _, tx| {
+            if let Some(it) = field::chips::file_quote(id) {
+                let place = Place { path: it.path, line: Some(it.lines.0) };
+                app.follow_link(Link::File(place), tx);
+                return true;
+            }
             if let Some(quote) = field::chips::quote(id) {
                 app.show_answer(quote.item, tx);
                 return true;

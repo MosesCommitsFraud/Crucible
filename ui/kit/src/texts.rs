@@ -1364,6 +1364,9 @@ texts! {
     cite_shorter: "Auswahl kürzen", "Shorten selection";
     cite_too_long: "Die Auswahl ist zu lang zum Zitieren", "Selection is too long to cite";
     ask_aside: "Im Nebenchat fragen", "Ask in side chat";
+    quote_lines: "Zitieren", "Quote";
+    quote_lines_help: "Auswahl im Eingabefeld zitieren", "Quote selection in composer";
+    file_excerpt: "Dateiauszug", "File excerpt";
     selection_actions: "Auswahlaktionen", "Selection actions";
     to_quoted: "Zur zitierten Antwort", "Go to quoted response";
     copy_message: "Nachricht kopieren", "Copy message";
@@ -1935,6 +1938,7 @@ texts! {
     wrap_file: "Zeilenumbruch aktivieren", "Enable word wrap";
     no_wrap_file: "Zeilenumbruch deaktivieren", "Disable word wrap";
     copy_contents: "Inhalt kopieren", "Copy contents";
+    download_file: "Herunterladen", "Download";
     save_file: "Datei speichern", "Save file";
     show_explorer: "Datei-Explorer anzeigen", "Show file explorer";
     hide_explorer: "Datei-Explorer ausblenden", "Hide file explorer";

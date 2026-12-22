@@ -79,6 +79,12 @@ pub(crate) fn instead<T>(
     all + &text[at..]
 }
 
+/// What a message refers to, for the block after it. Nothing in it can end the block or name a skill.
+pub(crate) fn contained(all: &Vec<serde_json::Value>) -> String {
+    let all = serde_json::to_string_pretty(all).unwrap_or_default();
+    all.replace('<', "\\u003c").replace('>', "\\u003e").replace('$', "\\u0024")
+}
+
 /// Another thread that a message names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedThread {

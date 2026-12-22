@@ -1,7 +1,7 @@
 //! What the user and the agent said, and what can be done with it.
 
 use crucible_kit::{Button, Kind, Size, clock};
-use crucible_proto::{Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, quotes_in};
+use crucible_proto::{Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, file_quotes_apart, quotes_in};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 
@@ -14,6 +14,8 @@ use crate::view::Rows;
 const WIDEST: f32 = 0.8;
 /// Around the card of a quote.
 const CARD_GAP: f32 = 9.0;
+/// Above the card of an excerpt.
+const BELOW: f32 = 10.0;
 
 impl<S: 'static> Rows<'_, S> {
     pub(crate) fn user(&self, state: &S, id: ItemId) -> El {
@@ -93,8 +95,19 @@ impl<S: 'static> Rows<'_, S> {
         Some(marker)
     }
 
-    /// What the user wrote, with a card for each part of an answer it refers to.
+    /// What the user wrote, and below it a card for each excerpt of a file.
     fn parts(&self, state: &S, id: ItemId, said: &str) -> El {
+        let (rest, files) = file_quotes_apart(said);
+        if files.is_empty() {
+            return self.worded(state, id, said);
+        }
+        let words = (!rest.trim().is_empty()).then(|| self.worded(state, id, rest.trim()));
+        let files = files.iter().enumerate().map(|(at, it)| self.excerpt(at, it));
+        col().gap(BELOW).children(words).children(files)
+    }
+
+    /// The words, with a card for each part of an answer they refer to.
+    fn worded(&self, state: &S, id: ItemId, said: &str) -> El {
         let quotes = quotes_in(said);
         if quotes.is_empty() {
             return self.said(state, &id.to_string(), id, said);

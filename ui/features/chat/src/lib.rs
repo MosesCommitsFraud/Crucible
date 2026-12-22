@@ -4,6 +4,7 @@ mod asking;
 mod attached;
 mod bookmark;
 mod callout;
+mod excerpt;
 mod filling;
 mod find;
 mod message;

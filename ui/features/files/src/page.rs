@@ -9,7 +9,7 @@ use rune_kit::{GutterLineFill, Kit};
 
 use crate::habits::Reads;
 use crate::view::Access;
-use crate::{Browser, CODE, Other, Text, find, image, notebook, table};
+use crate::{Browser, CODE, Marking, Other, Text, find, image, notebook, table};
 
 /// `room` is how wide it is.
 pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
@@ -96,6 +96,11 @@ fn touch_up(part: &mut El, line: Color) {
     part.children.iter_mut().for_each(|it| touch_up(it, line));
 }
 
+/// Where the text of a file is.
+pub fn place(path: &str) -> String {
+    format!("code-{path}")
+}
+
 fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, access: Access<S>) -> El {
     let (theme, write, leaving) = (&look.theme, access.write, browser.leaving);
     let marks: Vec<TextHighlight> = browser.marks(look);
@@ -112,6 +117,11 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
         .indent_with_tab(!leaving)
         .on_key(move |state: &mut S, key: &KeyEvent, _: &mut Tx| {
             let browser = write(state);
+            // The first one lets go of what is offered for the marked lines.
+            if key.key == Key::Escape && access.writable && browser.marked().is_some() {
+                browser.marking = Marking::Dismissed;
+                return true;
+            }
             let armed = browser.leaving;
             browser.leaving = match key.key {
                 Key::Escape => !armed,
@@ -121,6 +131,12 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
             key.key == Key::Escape && !armed
         })
         .on_blur(move |state: &mut S, _: &mut Tx| write(state).leaving = false)
+        // The same lines may be marked once more, which is no change.
+        .on_input_press(move |state: &mut S, _, tx: &mut Tx| {
+            write(state).marks_on(tx);
+            false
+        })
+        .on_input_selection(move |state: &mut S, tx: &mut Tx| write(state).marks_on(tx))
         .label(split_path(path).1)
         .language_opt(lang_for_path(path).map(str::to_owned))
         .syntax_theme(theme.syntax)
@@ -144,7 +160,7 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
         .build(&numbered(theme));
     touch_up(&mut editor, theme.page.here);
     col()
-        .key(format!("code-{path}"))
+        .key(place(path))
         .w_full()
         .grow(1.0)
         .min_h(0.0)

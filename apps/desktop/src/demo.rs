@@ -937,6 +937,18 @@ const OWN: &[Scene] = &[
         files(app, Some("src/log/writer.rs"));
         app.files.mark(21..=25);
     }),
+    ("file-quoted", |app| {
+        files(app, Some("src/log/writer.rs"));
+        app.files.mark(12..=13);
+        let quote = app.files.marked().expect("lines are marked").written();
+        app.files.unmark();
+        let asked = app.chat.items().iter().rev().find(|it| matches!(it.kind, ItemKind::User { .. }));
+        let asked = asked.expect("it was asked").clone();
+        let kind = ItemKind::User { text: format!("{quote} Why is this needed?"), attachments: Vec::new() };
+        let more = Item { id: ItemId::new(), kind, ..asked };
+        app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
+        app.rewrite(format!("And {quote} on a slow disk?"));
+    }),
     ("file-find", |app| {
         files(app, Some("src/log/writer.rs"));
         app.files.look_for("self", &mut Tx::default());

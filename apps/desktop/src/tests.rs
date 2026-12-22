@@ -5490,19 +5490,71 @@ fn a_clone_that_ended_does_not_come_back_with_a_late_answer() {
 }
 
 #[test]
-fn marked_code_goes_into_the_message_with_its_place() {
+fn marked_lines_go_into_the_message_with_their_place() {
+    let offered = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/cite/lines"))
+    };
     let mut window = Window::new(|app| *app = scene("file"));
     window.settle();
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/file-bar/quote")));
+    assert!(!offered(&window));
     let mut window = Window::new(|app| *app = scene("file-quote"));
+    window.rt.update(|_, tx| tx.focus_when_shown(crucible_files::CODE, false));
     window.settle();
-    window.click("/file-bar/quote");
+    window.click("/cite/lines");
     window.settle();
-    let draft = &window.rt.state.draft().text;
-    assert!(draft.starts_with("`src/log/writer.rs:21-25`\n```\n    pub fn line("), "{draft}");
-    assert!(draft.ends_with("\n    }\n```\n\n"), "{draft}");
+    assert!(!offered(&window), "they are not marked any more");
+    let written = window.rt.state.written_text();
+    let quotes = crucible_proto::file_quotes_in(&written);
+    let quote = &quotes[0].1;
+    assert_eq!((quote.path.as_str(), quote.lines), ("src/log/writer.rs", (21, 25)));
+    assert!(quote.text.starts_with("    pub fn line(") && quote.text.ends_with("\n    }"), "{quote:?}");
     window.press(Key::Text("Warum?".into()));
-    assert!(window.rt.state.draft().text.ends_with("```\n\nWarum?"));
+    assert!(window.rt.state.written_text().ends_with(") Warum?"));
+}
+
+#[test]
+fn escape_lets_go_of_what_is_offered_for_marked_lines() {
+    let offered = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/cite/lines"))
+    };
+    let mut window = Window::new(|app| *app = scene("file"));
+    window.settle();
+    let [left, top, ..] = window.rect("the text", |it| it.path.ends_with("/file-text"));
+    let mark = |window: &mut Window| {
+        window.rt.pointer_move(left + 80.0, top + 60.0);
+        window.rt.pointer_down(left + 80.0, top + 60.0);
+        window.rt.pointer_move(left + 80.0, top + 130.0);
+        window.frame();
+        // While it goes on, nothing is in the way.
+        assert!(!offered(window));
+        window.rt.pointer_up(left + 80.0, top + 130.0);
+        window.settle();
+        assert!(offered(window));
+    };
+    mark(&mut window);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!offered(&window) && window.rt.state.files.opened().is_some());
+    mark(&mut window);
+}
+
+#[test]
+fn quoted_lines_lead_to_the_file() {
+    let mut window = Window::new(|app| *app = scene("file-quoted"));
+    window.settle();
+    assert!(
+        window.shows("Why is this needed?") && window.shows(&format!("writer.rs {}", between("L12", "L13")))
+    );
+    window.rt.update(|app, _| app.panel.open = false);
+    window.settle();
+    window.click("/excerpt-0");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.panel.open && app.files.opened() == Some("src/log/writer.rs"));
+}
+
+fn between(first: &str, last: &str) -> String {
+    texts().from_to.replacen("{}", first, 1).replacen("{}", last, 1)
 }
 
 #[test]

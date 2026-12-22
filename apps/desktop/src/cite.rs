@@ -11,6 +11,8 @@ use crate::app::App;
 use crate::field::chips;
 use crate::toasts::Tone;
 
+mod file;
+
 /// Between the selection and the bar, and between the bar and the edge of the chat.
 const GAP: f32 = 6.0;
 const EDGE: f32 = 8.0;
@@ -108,7 +110,7 @@ fn quote(it: &Selected) -> Option<Quote> {
 
 /// The bar beside the selected words.
 pub fn tools(app: &App, look: &Look, cx: &Cx<App>, layer: &mut Vec<El>) {
-    let Some((chat, main)) = from(app) else { return };
+    let Some((chat, main)) = from(app) else { return file::tools(app, look, cx, layer) };
     // An answer to a question of the agent is given in plain words.
     let writes = !main || app.question().is_none();
     let asks = main && app.can_ask_aside();
@@ -128,7 +130,7 @@ pub fn tools(app: &App, look: &Look, cx: &Cx<App>, layer: &mut Vec<El>) {
     });
     let [x, y] = place(room, sized, [first[1], last[1] + last[3]], left, released);
 
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     let fits = it.text.len() <= LONGEST_QUOTE;
     let button = |glyph, name: &'static str| {
         Button::new(name).glyph(glyph).kind(Kind::Ghost).size(Size::Sm).enabled(fits)
@@ -143,21 +145,22 @@ pub fn tools(app: &App, look: &Look, cx: &Cx<App>, layer: &mut Vec<El>) {
         let ask = button(&icons::MESSAGES_SQUARE, texts.ask_aside);
         ask.build(look, |app: &mut App, tx: &mut Tx| app.ask_about_selected(tx)).key("aside")
     });
-    layer.push(
-        row()
-            .key("cite")
-            .absolute(x, y)
-            .role("toolbar")
-            .label(texts.selection_actions)
-            .padding(4.0)
-            .gap(2.0)
-            .radius(size::CONTROL_RADIUS)
-            .fill(t.popover)
-            .border(1.0, t.border)
-            .keeps_text_selection()
-            .children(cite)
-            .children(ask),
-    );
+    layer.push(bar(look, [x, y]).children(cite).children(ask));
+}
+
+fn bar(look: &Look, [x, y]: [f32; 2]) -> El {
+    let t = &look.theme.t;
+    row()
+        .key("cite")
+        .absolute(x, y)
+        .role("toolbar")
+        .label(look.texts.selection_actions)
+        .padding(4.0)
+        .gap(2.0)
+        .radius(size::CONTROL_RADIUS)
+        .fill(t.popover)
+        .border(1.0, t.border)
+        .keeps_text_selection()
 }
 
 /// Under the pointer that let the words go, or above them, and always within the conversation.

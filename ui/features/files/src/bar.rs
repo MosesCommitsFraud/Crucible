@@ -2,17 +2,19 @@
 
 use std::time::Duration;
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, button, sign_toggle};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, sign_toggle};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
 use crate::habits::Reads;
 use crate::view::{Access, Programs};
-use crate::{Browser, crumbs};
+use crate::{Browser, Marking, crumbs};
 
 /// So long a sign says that something was copied.
 const COPIED: f64 = 1.5;
+/// So long nothing else has to be marked until something can be done with it.
+const SETTLES: f64 = 0.15;
 
 impl Browser {
     fn copy(&mut self, tx: &mut Tx) {
@@ -24,7 +26,17 @@ impl Browser {
 
     /// Whether something is over now. To be asked whenever the window wakes up.
     pub fn poll(&mut self, now: f64) -> bool {
-        self.copied.take_if(|it| *it <= now + 0.01).is_some()
+        let done = matches!(self.marking, Marking::Going(until) if until <= now + 0.01);
+        if done {
+            self.marking = Marking::Done;
+        }
+        self.copied.take_if(|it| *it <= now + 0.01).is_some() | done
+    }
+
+    /// Something else is marked, and maybe the pointer goes on.
+    pub(crate) fn marks_on(&mut self, tx: &mut Tx) {
+        self.marking = Marking::Going(tx.clock() + SETTLES);
+        tx.wake_after(Duration::from_secs_f64(SETTLES));
     }
 }
 
@@ -43,13 +55,6 @@ pub(crate) fn bar<S: 'static>(
     let sign = |glyph: &'static Icon, said: &str| {
         Button::sign(glyph, said).kind(Kind::GhostMuted).size(Size::Sm).sign_size(14.0).help(said).face(look)
     };
-    let quote = browser.quote().filter(|_| access.writable && !rendered).map(|quote| {
-        button(look, texts.to_the_agent, false, true, move |state: &mut S, tx: &mut Tx| {
-            (access.quote)(state, quote.clone(), tx);
-        })
-        .key("quote")
-        .border(1.0, theme.line)
-    });
     let turn = browser.reads().map(|it| {
         let (source, reads) = match it {
             Reads::Markdown => (texts.show_markdown_source, texts.show_markdown),
@@ -87,10 +92,11 @@ pub(crate) fn bar<S: 'static>(
             .key("browse")
             .on_press(move |state: &mut S, tx: &mut Tx| browse(state, &path, tx))
     });
-    let keep = open.and(access.keep_copy).map(|keep| {
+    let keep = open.zip(access.keep_copy).map(|(path, keep)| {
+        let path = path.to_owned();
         sign(&icons::DOWNLOAD, texts.save_file)
             .key("keep")
-            .on_press(move |state: &mut S, tx: &mut Tx| keep(state, tx))
+            .on_press(move |state: &mut S, tx: &mut Tx| keep(state, &path, tx))
     });
     let tree = open.filter(|it| !crumbs::is_foreign(it)).map(|_| {
         let shown = !browser.habits.alone;
@@ -119,7 +125,6 @@ pub(crate) fn bar<S: 'static>(
         .center_y()
         .child(way)
         .children(leaving)
-        .children(quote)
         .children(open_in)
         .children(turn)
         .children(wrap)

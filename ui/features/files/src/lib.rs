@@ -16,16 +16,18 @@ mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Content, Failure, Files};
+use crucible_proto::{Content, Failure, FileQuote, Files};
 use rune::{TextEdit, Tx};
 use rune_kit::{FileNode, FileTree, MenuState, TreeModel};
 use serde::{Deserialize, Serialize};
 
 pub use habits::Habits;
 pub use manage::Change;
+pub use page::place;
 pub use view::{Access, Programs, browser};
 
-const CODE: &str = "file-text";
+/// The text of the open file.
+pub const CODE: &str = "file-text";
 
 /// Something typed into a file and not saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,15 +46,6 @@ pub struct Save {
     pub path: String,
     pub text: String,
     pub version: String,
-}
-
-/// A part of a file that the user wants to say something about.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Quote {
-    pub path: String,
-    /// The first and the last one, counted from 1.
-    pub lines: (usize, usize),
-    pub text: String,
 }
 
 /// The files of the open thread and what the user did with them.
@@ -93,8 +86,20 @@ pub struct Browser {
     wrap: Option<bool>,
     /// Until when a sign says that something was copied.
     copied: Option<f64>,
+    marking: Marking,
     /// When something was typed last that is not on its way to its file.
     typed: Option<f64>,
+}
+
+/// Whether something can be done with what is marked.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Marking {
+    #[default]
+    Done,
+    /// It may go on until then.
+    Going(f64),
+    /// The user does not want to.
+    Dismissed,
 }
 
 enum Other {
@@ -184,21 +189,36 @@ impl Browser {
         self.texts.get_mut(self.open.as_ref()?)
     }
 
-    /// What is marked in the open file.
-    fn quote(&self) -> Option<Quote> {
+    /// The lines of the open file in which something is marked, once the user is done with that.
+    pub fn marked(&self) -> Option<FileQuote> {
+        let done = self.marking == Marking::Done;
+        self.quote().filter(|_| done && self.finding.is_none() && !self.is_rendered())
+    }
+
+    fn quote(&self) -> Option<FileQuote> {
         let (path, page) = (self.open.as_ref()?, self.page()?);
-        let marked = page.edit.selected();
-        // Whoever marks whole lines does not mean the one after them.
-        let text = marked.trim_end();
-        if text.trim().is_empty() {
+        let (written, marked) = (&page.edit.text, page.edit.selected());
+        // Whoever marks whole lines does not mean the empty ones around them.
+        let text = marked.trim();
+        if text.is_empty() {
             return None;
         }
-        let breaks = |it: &str| it.matches('\n').count();
-        let blank = &text[..text.len() - text.trim_start().len()];
-        let start = page.edit.anchor.min(page.edit.focus);
-        let first = 1 + breaks(&page.edit.text[..start]) + breaks(blank);
-        let text = &text[blank.rfind('\n').map_or(0, |it| it + 1)..];
-        Some(Quote { path: path.clone(), lines: (first, first + breaks(text)), text: text.to_owned() })
+        let start = page.edit.anchor.min(page.edit.focus) + marked.len() - marked.trim_start().len();
+        let from = written[..start].rfind('\n').map_or(0, |it| it + 1);
+        let end = start + text.len();
+        let to = written[end..].find('\n').map_or(written.len(), |it| end + it);
+        let first = 1 + written[..from].matches('\n').count();
+        let text = written[from..to].trim_end();
+        let lines = (first, first + text.matches('\n').count());
+        Some(FileQuote { path: path.clone(), lines, text: text.to_owned() })
+    }
+
+    /// Nothing is marked any more.
+    pub fn unmark(&mut self) {
+        if let Some(page) = self.page_mut() {
+            let at = page.edit.focus;
+            page.edit.set_selection(at, at);
+        }
     }
 
     /// The path of the open file.
@@ -342,9 +362,10 @@ mod tests {
             browser.page_mut().unwrap().edit.set_selection(anchor, focus);
             browser.quote().map(|it| (it.lines, it.text))
         };
-        assert_eq!(quote(1, 2), Some(((1, 1), "n".to_owned())));
-        // From either side, and without the empty lines around it.
+        assert_eq!(quote(1, 2), Some(((1, 1), "one".to_owned())));
+        // Whole lines, from either side, and without the empty ones around them.
         assert_eq!(quote(17, 3), Some(((3, 4), "  two\nthree".to_owned())));
+        assert_eq!(quote(9, 13), Some(((3, 4), "  two\nthree".to_owned())));
         assert_eq!(quote(2, 2), None);
         assert_eq!(quote(3, 5), None);
     }

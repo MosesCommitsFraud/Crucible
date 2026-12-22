@@ -2,13 +2,14 @@
 //! runs and tells everything there is to know.
 
 use crucible_proto::machine::*;
-use crucible_proto::{Terms, TurnState, WorkOn};
+use crucible_proto::{SecretReference, Terms, TurnState, WorkOn};
 use rune::TextEdit;
 
 use super::{NOW, Scene};
 use crate::app::App;
 use crate::hosts::{Asked, At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
 use crate::others::Reach;
+use crate::secrets::Source;
 use crate::settings::Page;
 
 const GB: u64 = 1024 * 1024 * 1024;
@@ -64,6 +65,15 @@ pub const SCENES: &[Scene] = &[
     ("hosts-filled", |app| {
         show(app, Vec::new());
         app.hosts.editing = Some(filled());
+    }),
+    ("hosts-secret", |app| {
+        show(app, Vec::new());
+        app.secrets.stores = Some(super::providers::two_stores());
+        let mut draft = filled();
+        let from = SecretReference { store: "work".into(), path: "op://Servers/Home server/vnc".into() };
+        draft.from = Source::of(Some(&from));
+        draft.vms[0].from = Source { store: Some("work".into()), ..Source::default() };
+        app.hosts.editing = Some(draft);
     }),
     ("hosts-tested", |app| {
         show(app, vec![asleep(), awake()]);

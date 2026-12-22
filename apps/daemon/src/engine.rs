@@ -2679,7 +2679,7 @@ pub fn start(
     browsers.keep_shots(state.trees.shots);
     browsers.film_as(state.defaults.videos);
     browsers.keep_tidy();
-    let machines = crate::machines::Machines::open(profile);
+    let machines = crate::machines::Machines::open(profile, secrets.clone());
     let found = Found::default();
     let ways = underway::Ways::default();
     let guides = Arc::new(guides::Guides::open(profile));

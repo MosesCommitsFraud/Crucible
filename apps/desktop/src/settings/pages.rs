@@ -230,12 +230,16 @@ impl App {
                 self.look_at_extensions();
                 self.ask_care(false);
                 self.ask_secret_stores();
-                if let Some(link) = &self.link {
-                    link.quotas(None, crucible_proto::Call::Quotas { read: false });
-                }
+                self.ask_quotas();
             }
             Page::Usage => self.ask_spent(),
-            Page::Secrets => self.ask_secret_stores(),
+            // It says what reads from each account.
+            Page::Secrets => {
+                self.ask_secret_stores();
+                self.look_at_services();
+                self.ask_quotas();
+                self.ask_hosts();
+            }
             Page::SourceControl => {
                 self.ask_forges();
                 self.look_at_services();
@@ -256,6 +260,12 @@ impl App {
             }
             Page::Teams => self.look_at_templates(),
             _ => {}
+        }
+    }
+
+    fn ask_quotas(&self) {
+        if let Some(link) = &self.link {
+            link.quotas(None, crucible_proto::Call::Quotas { read: false });
         }
     }
 }

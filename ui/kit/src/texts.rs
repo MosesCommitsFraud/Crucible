@@ -2945,6 +2945,9 @@ texts! {
     vm_work_on: "Darauf arbeiten: als Rechner hinzufügen", "Work on it: add it as a computer";
     vm_screen: "Bildschirm", "Screen";
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
+    screen_own_window: "In eigenem Fenster öffnen", "Open in its own window";
+    full_screen: "Vollbild", "Full screen";
+    window_not_opened: "Das Fenster konnte nicht geöffnet werden", "The window could not be opened";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
     machines: "Maschinen", "Machines";
     work_on: "Arbeiten auf", "Work on";

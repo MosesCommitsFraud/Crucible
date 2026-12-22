@@ -238,6 +238,17 @@ pub fn display(it: &Machine, vm: &MachineVm) -> String {
     format!("{} domdisplay --type vnc {}", virsh(it), quoted(&vm.domain))
 }
 
+/// Prints the picture that libvirt takes of the screen of a virtual machine, which needs no VNC server for that.
+pub fn picture(it: &Machine, vm: &MachineVm) -> String {
+    let (virsh, domain) = (virsh(it), quoted(&vm.domain));
+    format!(
+        r#"export LC_ALL=C
+f=$(mktemp) || exit 1
+{virsh} screenshot {domain} --file "$f" >/dev/null || {{ rm -f "$f"; exit 3; }}
+cat "$f"; code=$?; rm -f "$f"; exit $code"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +301,11 @@ mod tests {
         let vm = MachineVm { domain: "it's;reboot".into(), ..MachineVm::default() };
         assert_eq!(act(&it, &vm, VmPower::PowerOff), r"virsh -c 'qemu+ssh://it' destroy 'it'\''s;reboot'");
         assert!(look(&it, &[5901]).contains(r#"case " 5901 " in"#));
+        let taken = picture(&it, &vm);
+        assert!(
+            taken.contains(r#"virsh -c 'qemu+ssh://it' screenshot 'it'\''s;reboot' --file "$f""#),
+            "{taken}"
+        );
         // The machine only goes once its virtual machines are down.
         let power = power(&it, true);
         assert!(power.find("exit 7").unwrap() < power.find("systemctl reboot").unwrap());

@@ -126,9 +126,18 @@ impl Sight {
 
 fn png(width: u16, height: u16, pixels: Vec<u8>) -> Option<Vec<u8>> {
     let picture = image::RgbaImage::from_raw(width.into(), height.into(), pixels)?;
-    let picture = image::DynamicImage::ImageRgba8(picture);
+    small(image::DynamicImage::ImageRgba8(picture))
+}
+
+/// The same from what libvirt wrote: a PPM of QEMU, or a PNG.
+pub fn taken(bytes: &[u8]) -> Option<Vec<u8>> {
+    small(image::load_from_memory(bytes).ok()?)
+}
+
+fn small(picture: image::DynamicImage) -> Option<Vec<u8>> {
+    let edge = u32::from(EDGE);
     let picture =
-        if width.max(height) > EDGE { picture.thumbnail(EDGE.into(), EDGE.into()) } else { picture };
+        if picture.width().max(picture.height()) > edge { picture.thumbnail(edge, edge) } else { picture };
     let mut to = std::io::Cursor::new(Vec::new());
     picture.to_rgb8().write_to(&mut to, image::ImageFormat::Png).ok()?;
     Some(to.into_inner())
@@ -144,6 +153,17 @@ mod tests {
         let bytes = png(3200, 1800, vec![255; 3200 * 1800 * 4]).unwrap();
         let read = image::load_from_memory(&bytes).unwrap();
         assert_eq!((read.width(), read.height()), (1600, 900));
+    }
+
+    #[test]
+    fn a_picture_of_libvirt_becomes_a_png() {
+        let mut ppm = b"P6\n# from QEMU\n2 1\n255\n".to_vec();
+        ppm.extend_from_slice(&[255, 0, 0, 0, 0, 255]);
+        let read = image::load_from_memory(&taken(&ppm).unwrap()).unwrap().to_rgb8();
+        assert_eq!((read.dimensions(), read.into_raw()), ((2, 1), vec![255, 0, 0, 0, 0, 255]));
+        // The same again from a PNG, and nothing from one that was cut or is no picture.
+        assert!(taken(&taken(&ppm).unwrap()).is_some());
+        assert!(taken(&ppm[..ppm.len() - 1]).is_none() && taken(b"error: no domain").is_none());
     }
 
     #[test]

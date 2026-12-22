@@ -178,7 +178,7 @@ fn window() -> Window<App> {
             pane.link_with(mods.cmd);
         }
     });
-    let window = window.on_close(|app, _| app.save()).on_quit(|app, _| app.save());
+    let window = window.on_close(|app, _| app.window_closed()).on_quit(|app, _| app.window_closed());
     // Every system draws its own buttons into it: macOS at the left, Windows and Linux at the right.
     window.titlebar(Titlebar::new(size::BAR).traffic_lights(16.0, 19.0))
 }

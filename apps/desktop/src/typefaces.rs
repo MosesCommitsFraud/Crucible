@@ -9,6 +9,7 @@ use rune_kit::ComboboxState;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::app::App;
+use crate::settings::Settings;
 
 /// A font chosen by name, or the one that comes with Crucible.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,14 +85,12 @@ impl App {
 
     /// The window writes in the chosen fonts from now on.
     pub fn apply_typefaces(&self, tx: &mut Tx) {
-        tx.set_font_families(quoted(self.typeface(Slot::Interface)), quoted(self.typeface(Slot::Code)));
-        if cfg!(target_os = "macos") {
-            tx.set_font_smoothing(if self.settings.thin_letters {
-                FontSmoothing::Off
-            } else {
-                FontSmoothing::On
-            });
-        }
+        apply(self.families(), &self.settings, tx);
+    }
+
+    /// The fonts of the interface and of code.
+    pub fn families(&self) -> (&'static str, &'static str) {
+        (self.typeface(Slot::Interface), self.typeface(Slot::Code))
     }
 
     /// Long lines of code go on in the next one from now on, or no longer.
@@ -102,6 +101,14 @@ impl App {
         {
             it.set_wrap(wrap);
         }
+    }
+}
+
+/// Lets a window write with these fonts.
+pub fn apply((interface, code): (&str, &str), settings: &Settings, tx: &mut Tx) {
+    tx.set_font_families(quoted(interface), quoted(code));
+    if cfg!(target_os = "macos") {
+        tx.set_font_smoothing(if settings.thin_letters { FontSmoothing::Off } else { FontSmoothing::On });
     }
 }
 

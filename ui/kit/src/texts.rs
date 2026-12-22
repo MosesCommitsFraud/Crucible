@@ -618,6 +618,9 @@ texts! {
     because_other_repository: "Das Projekt dort ist ein anderes Repository.", "The project there is another repository.";
     because_no_repository: "Nur ein Thread in einem Git-Repository lässt sich übergeben.", "Only a thread in a Git repository can be handed over.";
     because_no_parent: "Den Ordner, in dem es liegen soll, gibt es nicht.", "The folder it should be in does not exist.";
+    because_account_off: "Dieses Konto ist in den Einstellungen ausgeschaltet.", "This account is switched off in the settings.";
+    because_bad_arguments: "In den Startargumenten fehlt ein schließendes Anführungszeichen.", "A quotation mark in the launch arguments is not closed.";
+    because_bad_variable: "Jede Variable braucht einen eigenen Namen ohne Leerzeichen und ohne =.", "Each variable needs a name of its own without spaces or =.";
     because_account_used: "Archiviere zuerst die Threads dieses Kontos.", "Archive the threads of this account first.";
     because_no_action: "Diese Aktion gibt es im Projekt nicht mehr.", "The project does not have this action any more.";
     because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";

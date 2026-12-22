@@ -55,7 +55,8 @@ impl Classes {
         fits: impl Fn(&Account) -> bool,
     ) -> Option<(String, String)> {
         let usable = |id: &str| {
-            accounts.iter().any(|it| it.id == id && !it.missing && it.problem.is_none() && fits(it))
+            let works = |it: &Account| !it.missing && !it.off() && it.problem.is_none();
+            accounts.iter().any(|it| it.id == id && works(it) && fits(it))
         };
         self.of(accounts)
             .into_iter()
@@ -94,26 +95,16 @@ fn suggest(accounts: &[Account]) -> Vec<ClassModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crucible_proto::{Capabilities, Model};
+    use crucible_proto::Model;
 
     fn account(id: &str, models: &[&str]) -> Account {
         Account {
             id: id.into(),
             name: id.into(),
-            version: None,
             provider: id.into(),
-            own: false,
             signs_in: true,
-            only: false,
-            missing: false,
-            unchecked: None,
-            who: None,
-            same_as: None,
-            problem: None,
-            capabilities: Capabilities::default(),
             models: models.iter().map(|it| Model::new(*it, *it)).collect(),
-            limits: Vec::new(),
-            limits_at: None,
+            ..Account::default()
         }
     }
 

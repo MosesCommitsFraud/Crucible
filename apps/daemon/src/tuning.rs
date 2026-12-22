@@ -1,0 +1,264 @@
+//! How the user set up each account, and how often the programs of the agents are looked at. Secrets stay here: a
+//! window only learns that there is one.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use crucible_agent::Setup;
+use crucible_client::Profile;
+use crucible_proto::{Account, AccountSetup, Failure, FailureKind, Reason, Time, Upkeep, Variable};
+use serde::{Deserialize, Serialize};
+
+use crate::Providers;
+
+const FILE: &str = "providers.json";
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    accounts: BTreeMap<String, AccountSetup>,
+    /// What the agents' own logins are called instead. Accounts that were added have a name anyway.
+    names: BTreeMap<String, String>,
+    upkeep: Upkeep,
+}
+
+pub struct Tuning {
+    path: PathBuf,
+    kept: Kept,
+    /// When the programs were last begun to be looked at, and when that was over.
+    begun: Instant,
+    pub checked: Option<Time>,
+}
+
+impl Tuning {
+    /// Also tells the `providers` what they need of it.
+    pub fn open(profile: &Profile, providers: &Providers) -> Result<Self> {
+        let path = profile.data().join(FILE);
+        let kept: Kept = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("providers.json cannot be read")?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Kept::default(),
+            Err(error) => return Err(error).context("providers.json cannot be read"),
+        };
+        for (id, setup) in &kept.accounts {
+            if let Some(provider) = providers.get(id) {
+                provider.set_up(told(setup));
+                let provider = provider.clone();
+                // It was already looked at without this.
+                std::thread::spawn(move || provider.check());
+            }
+        }
+        Ok(Self { path, kept, begun: Instant::now(), checked: None })
+    }
+
+    pub fn off(&self, account: &str) -> bool {
+        self.kept.accounts.get(account).is_some_and(|it| it.off)
+    }
+
+    /// The account as a window sees it.
+    pub fn dress(&self, account: Account) -> Account {
+        let mut setup = self.kept.accounts.get(&account.id).cloned().unwrap_or_default();
+        setup.variables.iter_mut().filter(|it| it.secret).for_each(|it| it.value.clear());
+        let name = self.kept.names.get(&account.id).cloned().unwrap_or(account.name);
+        // All of them say it in these words.
+        let signed_out = account.problem.as_deref().is_some_and(|it| it.contains("is not signed in"));
+        Account { name, signed_out, setup: Some(Box::new(setup)), ..account }
+    }
+
+    /// Returns what its provider needs to know.
+    pub fn set(&mut self, account: &str, mut setup: AccountSetup) -> Result<Setup, Failure> {
+        let known = self.kept.accounts.get(account).cloned().unwrap_or_default();
+        for it in &mut setup.variables {
+            it.name = it.name.trim().to_owned();
+            let before = known.variables.iter().find(|known| known.secret && known.name == it.name);
+            if let Some(before) = before.filter(|_| it.secret && it.value.is_empty()) {
+                it.value.clone_from(&before.value);
+            }
+        }
+        check(&setup)?;
+        let told = told(&setup);
+        self.change(|kept| {
+            if setup == AccountSetup::default() {
+                kept.accounts.remove(account);
+            } else {
+                kept.accounts.insert(account.to_owned(), setup);
+            }
+        })?;
+        Ok(told)
+    }
+
+    /// Calls the agent's own login differently, or as usual without a name.
+    pub fn rename(&mut self, account: &str, name: &str) -> Result<(), Failure> {
+        self.change(|kept| {
+            if name.is_empty() {
+                kept.names.remove(account);
+            } else {
+                kept.names.insert(account.to_owned(), name.to_owned());
+            }
+        })
+    }
+
+    pub fn forget(&mut self, account: &str) -> Result<(), Failure> {
+        self.change(|kept| drop(kept.accounts.remove(account)))
+    }
+
+    pub fn upkeep(&self) -> Upkeep {
+        self.kept.upkeep
+    }
+
+    pub fn set_upkeep(&mut self, upkeep: Upkeep) -> Result<(), Failure> {
+        self.change(|kept| kept.upkeep = upkeep)
+    }
+
+    pub fn begin(&mut self) {
+        self.begun = Instant::now();
+    }
+
+    /// Whether the programs should be looked at again.
+    pub fn due(&self) -> bool {
+        let every = Duration::from_secs(self.kept.upkeep.every.into());
+        !every.is_zero() && self.begun.elapsed() >= every
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Kept)) -> Result<(), Failure> {
+        let mut kept = self.kept.clone();
+        change(&mut kept);
+        let internal = |error: String| Failure::new(FailureKind::Internal, error);
+        let bytes = serde_json::to_vec_pretty(&kept).map_err(|error| internal(error.to_string()))?;
+        crate::private::write(&self.path, &bytes).map_err(|error| internal(error.to_string()))?;
+        self.kept = kept;
+        Ok(())
+    }
+}
+
+fn check(setup: &AccountSetup) -> Result<(), Failure> {
+    let fine = |(at, it): (usize, &Variable)| {
+        let own = setup.variables[..at].iter().all(|before| before.name != it.name);
+        own && !it.name.is_empty()
+            && !it.name.contains(|it: char| it == '=' || it == '\0' || it.is_whitespace())
+            && !it.value.contains('\0')
+    };
+    if !setup.variables.iter().enumerate().all(fine) {
+        return Err(Reason::BadVariable.into());
+    }
+    words(&setup.arguments).map(drop).ok_or(Reason::BadArguments.into())
+}
+
+fn told(setup: &AccountSetup) -> Setup {
+    let filled = |it: &str| Some(it.trim().to_owned()).filter(|it| !it.is_empty());
+    Setup {
+        program: filled(&setup.program),
+        home: filled(&setup.home).map(PathBuf::from),
+        arguments: words(&setup.arguments).unwrap_or_default(),
+        variables: setup.variables.iter().map(|it| (it.name.clone(), it.value.clone())).collect(),
+    }
+}
+
+/// The arguments as they are written in a terminal, or `None` if a quotation mark is not closed. A backslash is only
+/// itself, because paths have them.
+fn words(line: &str) -> Option<Vec<String>> {
+    let (mut words, mut word, mut quote) = (Vec::new(), None::<String>, None);
+    for it in line.chars() {
+        match quote {
+            Some(end) if it == end => quote = None,
+            None if it == '"' || it == '\'' => {
+                quote = Some(it);
+                word.get_or_insert_default();
+            }
+            None if it.is_whitespace() => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(it),
+        }
+    }
+    words.extend(word);
+    quote.is_none().then_some(words)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use crucible_agent::scripted::Scripted;
+    use crucible_agent::{Events, Provider, Session, SessionSpec};
+
+    use super::*;
+
+    #[test]
+    fn arguments_are_split_as_in_a_terminal() {
+        let split = |line| words(line).unwrap();
+        assert_eq!(split(r#" --a  "b c" --d='e "f"' C:\g ""  "#), ["--a", "b c", "--d=e \"f\"", r"C:\g", ""]);
+        assert!(split("  ").is_empty());
+        assert_eq!(words("--a 'b"), None);
+    }
+
+    /// Remembers how it was set up.
+    #[derive(Default)]
+    struct Told(Mutex<Option<Setup>>);
+
+    impl Provider for Told {
+        fn account(&self) -> Account {
+            Scripted.account()
+        }
+
+        fn set_up(&self, setup: Setup) {
+            *self.0.lock().unwrap() = Some(setup);
+        }
+
+        fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+            Scripted.open(spec, events)
+        }
+    }
+
+    #[test]
+    fn a_secret_stays_here_and_is_still_there_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = Profile::new(dir.path());
+        let told = Arc::new(Told::default());
+        let providers = Providers::from([("scripted".into(), told.clone() as Arc<dyn Provider>)]);
+        let mut tuning = Tuning::open(&profile, &providers).unwrap();
+        assert!(told.0.lock().unwrap().is_none());
+
+        let variable =
+            |name: &str, value: &str, secret| Variable { name: name.into(), value: value.into(), secret };
+        let variables = vec![variable("KEY", "hush", true), variable("BASE", "url", false)];
+        let setup = AccountSetup { program: " ~/x ".into(), variables, ..AccountSetup::default() };
+        tuning.set("scripted", setup).unwrap();
+        tuning.rename("scripted", "Mine").unwrap();
+        let shown = tuning.dress(Scripted.account());
+        assert!(!format!("{shown:?}").contains("hush"));
+        assert_eq!((shown.name.as_str(), shown.off()), ("Mine", false));
+
+        // What the window tells back keeps the secret.
+        let setup = AccountSetup { off: true, ..*shown.setup.unwrap() };
+        assert_eq!(tuning.set("scripted", setup).unwrap().variables[0], ("KEY".into(), "hush".into()));
+        let tuning = Tuning::open(&profile, &providers).unwrap();
+        assert!(tuning.off("scripted"));
+        let told = told.0.lock().unwrap().take().unwrap();
+        assert_eq!(told.program.as_deref(), Some("~/x"));
+        assert_eq!(told.variables, [("KEY", "hush"), ("BASE", "url")].map(|it| (it.0.into(), it.1.into())));
+    }
+
+    #[test]
+    fn what_no_program_could_take_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        for names in [vec![""], vec!["A=B"], vec!["A", "A"], vec!["A B"]] {
+            let variables = names.into_iter().map(|it| Variable { name: it.into(), ..Variable::default() });
+            let setup = AccountSetup { variables: variables.collect(), ..AccountSetup::default() };
+            assert_eq!(tuning.set("a", setup).unwrap_err().reason, Some(Reason::BadVariable));
+        }
+        let setup = AccountSetup { arguments: "\"".into(), ..AccountSetup::default() };
+        assert_eq!(tuning.set("a", setup).unwrap_err().reason, Some(Reason::BadArguments));
+    }
+
+    #[test]
+    fn programs_are_only_looked_at_by_itself_if_wanted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        assert!(!tuning.due());
+        tuning.begun = Instant::now().checked_sub(Duration::from_secs(301)).unwrap();
+        assert!(tuning.due());
+        tuning.set_upkeep(Upkeep { every: 0, updates: true }).unwrap();
+        assert!(!tuning.due());
+    }
+}

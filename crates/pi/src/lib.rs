@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_acp::tools::text;
 use crucible_agent::process::{self, MARK, Program, SharedAccount};
-use crucible_agent::{Events, Provider, Session, SessionSpec, SignIn, set_up};
+use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup, SignIn, set_up};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -26,6 +26,8 @@ const OLDEST: [u32; 3] = [0, 84, 3];
 const EXTENSION: &str = include_str!("extension.ts");
 /// How far it can think, from little to much. The last two only where a model says so.
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+const MISSING: &str = "Pi is not installed";
 
 pub fn find() -> Option<PathBuf> {
     process::find("pi")
@@ -46,18 +48,9 @@ impl Pi {
             program: Program::new(program),
             folder: Mutex::new(None),
         };
-        std::thread::spawn(pi.look());
+        let (program, account) = (pi.program.clone(), pi.account.clone());
+        std::thread::spawn(move || look(&program, &account));
         pi
-    }
-
-    fn look(&self) -> impl FnOnce() + Send + 'static {
-        let (program, account) = (self.program.path(), self.account.clone());
-        move || {
-            if let Some(program) = program {
-                let looked = inspect(&program, account.lock().clone());
-                *account.lock() = looked;
-            }
-        }
     }
 
     fn extension(&self) -> Result<PathBuf> {
@@ -75,6 +68,13 @@ impl Pi {
     }
 }
 
+fn look(program: &Program, account: &SharedAccount) {
+    let _turn = program.turn();
+    let Some(path) = program.path() else { return account.gone(MISSING) };
+    let looked = inspect(&path, &program.environment(), account.lock().clone());
+    *account.lock() = looked;
+}
+
 fn undetected(installed: bool) -> Account {
     Account {
         id: "pi".into(),
@@ -83,7 +83,7 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         only: true,
         missing: !installed,
-        problem: (!installed).then(|| "Pi is not installed".into()),
+        problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,
@@ -95,10 +95,10 @@ fn undetected(installed: bool) -> Account {
     }
 }
 
-fn inspect(program: &Path, mut account: Account) -> Account {
+fn inspect(program: &Path, environment: &Environment, mut account: Account) -> Account {
     account.missing = false;
     account.signs_in = true;
-    let said = process::ask(program, &["--version"], &None);
+    let said = process::ask(program, &["--version"], environment);
     let version = said.as_deref().and_then(|it| {
         let words = it.split_whitespace().map(|it| it.trim_start_matches('v'));
         words.into_iter().find(|it| it.starts_with(|it: char| it.is_ascii_digit())).map(str::to_owned)
@@ -114,8 +114,8 @@ fn inspect(program: &Path, mut account: Account) -> Account {
     };
     if account.problem.is_none() {
         // Looking at it starts nothing of the user's, unless there is no model without it.
-        let found = models_of(program, true).filter(|it| !it.is_empty());
-        match found.or_else(|| models_of(program, false)) {
+        let found = models_of(program, environment, true).filter(|it| !it.is_empty());
+        match found.or_else(|| models_of(program, environment, false)) {
             Some(models) if models.is_empty() => {
                 account.models.clear();
                 account.problem = Some("Pi is not signed in. Type /login there".into());
@@ -137,10 +137,11 @@ fn number(version: &str) -> Option<[u32; 3]> {
 }
 
 /// The models it has a login for. The one it takes by itself comes first.
-fn models_of(program: &Path, plain: bool) -> Option<Vec<Model>> {
+fn models_of(program: &Path, environment: &Environment, plain: bool) -> Option<Vec<Model>> {
     let mut command = std::process::Command::new(program);
     // Online it may renew a login, which must not be cut off.
     command.args(["--mode", "rpc", "--no-session", "--offline"]).current_dir(std::env::temp_dir());
+    command.envs(environment.clone());
     if plain {
         command.arg("--no-extensions");
     }
@@ -193,19 +194,28 @@ impl Provider for Pi {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(find);
-        self.look()();
+        look(&self.program, &self.account);
     }
 
     fn sign_in(&self) -> Option<SignIn> {
-        Some(SignIn { program: self.program.path()?, arguments: Vec::new(), environment: None })
+        Some(SignIn {
+            program: self.program.path()?,
+            arguments: Vec::new(),
+            environment: self.program.environment(),
+        })
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.path().context("Pi is not installed")?;
+        let program = self.program.path().context(MISSING)?;
         let mut command = Command::new(program);
-        command.args(["--mode", "rpc"]).current_dir(&spec.workdir);
+        command.args(["--mode", "rpc"]).args(self.program.arguments());
+        command.current_dir(&spec.workdir).envs(self.program.environment());
         match (&spec.from, &spec.native) {
             (Some(from), _) => drop(command.args(["--fork", &from.native])),
             (None, Some(native)) => drop(command.args(["--session", native])),

@@ -136,7 +136,7 @@ fn free(providers: &Providers, name: &str) -> bool {
     providers.values().all(|it| it.account().name != name)
 }
 
-fn taken() -> Failure {
+pub fn taken() -> Failure {
     Failure::new(FailureKind::Invalid, "an account needs a name of its own")
 }
 

@@ -294,6 +294,13 @@ async fn read(
                 });
                 continue;
             }
+            Call::SetUpAccount { account, setup } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.set_up_account(account, setup).await });
+                continue;
+            }
+            Call::Upkeep => engine.upkeep(None).await,
+            Call::SetUpkeep { upkeep } => engine.upkeep(Some(upkeep)).await,
             Call::RemoveAccount { account } => engine.remove_account(account).await,
             Call::CheckAccounts => {
                 let engine = engine.clone();

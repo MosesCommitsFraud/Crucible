@@ -13,11 +13,12 @@ use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Discussing, Event,
-    Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening,
-    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery,
-    PullState, Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, Turn, TurnId, TurnState, Verdict, WorktreeSetup,
+    Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content,
+    Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile,
+    LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction,
+    ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span,
+    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, TurnState, Upkeep, Verdict,
+    WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -37,6 +38,7 @@ use crate::said;
 use crate::setup;
 use crate::storage::{Owners, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
+use crate::tuning::Tuning;
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -118,8 +120,25 @@ enum Message {
         account: String,
         reply: oneshot::Sender<Answered>,
     },
+    SetUpAccount {
+        account: String,
+        setup: AccountSetup,
+        reply: oneshot::Sender<Result<Option<Arc<dyn Provider>>, Failure>>,
+    },
+    Upkeep {
+        set: Option<Upkeep>,
+        reply: oneshot::Sender<Answered>,
+    },
     Providers {
         reply: oneshot::Sender<Result<Providers, Failure>>,
+    },
+    /// Those to look at. Nothing if only those that are due are asked for, and none is.
+    Looking {
+        due: bool,
+        reply: oneshot::Sender<Result<Providers, Failure>>,
+    },
+    Looked {
+        reply: oneshot::Sender<Answered>,
     },
     Accounts {
         reply: oneshot::Sender<Answered>,
@@ -531,20 +550,44 @@ impl Engine {
 
     /// Asks all of their programs at the same time.
     pub async fn check_accounts(&self) -> Answered {
-        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        self.look_after(false).await
+    }
+
+    /// The same, or nothing with `due` if they were looked at not long ago.
+    pub async fn look_after(&self, due: bool) -> Answered {
+        let providers = self.ask(|reply| Message::Looking { due, reply }).await?;
+        if providers.is_empty() {
+            return self.accounts().await;
+        }
         let mut checks = JoinSet::new();
         for provider in providers.into_values() {
             checks.spawn_blocking(move || provider.check());
         }
         checks.join_all().await;
+        self.ask(|reply| Message::Looked { reply }).await
+    }
+
+    /// Answers once its program was looked at with that.
+    pub async fn set_up_account(&self, account: String, setup: AccountSetup) -> Answered {
+        let provider = self.ask(|reply| Message::SetUpAccount { account, setup, reply }).await?;
+        if let Some(provider) = provider {
+            let look = tokio::task::spawn_blocking(move || provider.check());
+            look.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        }
         self.accounts().await
+    }
+
+    pub async fn upkeep(&self, set: Option<Upkeep>) -> Answered {
+        self.ask(|reply| Message::Upkeep { set, reply }).await
     }
 
     /// Like [`Self::check_accounts`], but only for what is left of the limits.
     pub async fn check_limits(&self) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let Reply::Accounts { accounts } = self.accounts().await? else { unreachable!() };
+        let on = |id: &str| accounts.iter().any(|it| it.id == id && !it.off());
         let mut checks = JoinSet::new();
-        for provider in providers.into_values() {
+        for (_, provider) in providers.into_iter().filter(|it| on(&it.0)) {
             checks.spawn_blocking(move || provider.check_limits());
         }
         checks.join_all().await;
@@ -1483,8 +1526,9 @@ impl Engine {
                     Err(failure) => Err(failure),
                 }
             }
-            crate::own::ACCOUNTS => match self.ask(|reply| Message::Providers { reply }).await {
-                Ok(providers) => Ok(crate::own::accounts(providers.values().map(|it| it.account()))),
+            crate::own::ACCOUNTS => match self.accounts().await {
+                Ok(Reply::Accounts { accounts }) => Ok(crate::own::accounts(accounts.into_iter())),
+                Ok(_) => unreachable!(),
                 Err(failure) => Err(failure),
             },
             crate::own::TASK_START => {
@@ -1801,6 +1845,7 @@ struct Worker {
     providers: Providers,
     /// Those that were added in Crucible.
     logins: Logins,
+    tuning: Tuning,
     /// Those whose program is being replaced.
     held: HashSet<String>,
     sessions: HashMap<ThreadId, Open>,
@@ -1913,6 +1958,7 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
+    let tuning = Tuning::open(profile, &providers)?;
     let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
     let browsers = crate::browser::Browsers::new(
         profile.data().join("browser"),
@@ -1927,6 +1973,7 @@ pub fn start(
         state,
         providers,
         logins,
+        tuning,
         held: HashSet::new(),
         sessions: HashMap::new(),
         instances: 0,
@@ -2063,8 +2110,29 @@ impl Worker {
                 let _ = reply.send(added.map(|()| self.accounts()));
             }
             Message::RenameAccount { account, name, reply } => {
-                let renamed = self.logins.rename(&mut self.providers, &account, &name);
+                let renamed = self.rename_account(&account, name.trim());
                 let _ = reply.send(renamed.map(|()| self.accounts()));
+            }
+            Message::SetUpAccount { account, setup, reply } => {
+                let _ = reply.send(self.set_up_account(&account, setup));
+            }
+            Message::Upkeep { set, reply } => {
+                let done = set.map_or(Ok(()), |it| self.tuning.set_upkeep(it));
+                let (upkeep, checked) = (self.tuning.upkeep(), self.tuning.checked);
+                let _ = reply.send(done.map(|()| Reply::Upkeep { upkeep, checked }));
+            }
+            Message::Looking { due, reply } => {
+                let mut providers = Providers::new();
+                if !due || self.tuning.due() {
+                    self.tuning.begin();
+                    let on = self.providers.iter().filter(|it| !self.tuning.off(it.0));
+                    providers.extend(on.map(|(id, it)| (id.clone(), it.clone())));
+                }
+                let _ = reply.send(Ok(providers));
+            }
+            Message::Looked { reply } => {
+                self.tuning.checked = Some(now());
+                let _ = reply.send(Ok(self.accounts()));
             }
             Message::RemoveAccount { account, reply } => {
                 let _ = reply.send(self.remove_account(&account));
@@ -2423,13 +2491,54 @@ impl Worker {
     fn accounts(&self) -> Reply {
         let account = |it: &Arc<dyn Provider>| {
             let account = it.account();
-            Account { unchecked: catalog::unchecked(&account), ..account }
+            self.tuning.dress(Account { unchecked: catalog::unchecked(&account), ..account })
         };
         let mut accounts: Vec<_> = self.providers.values().map(account).collect();
         // The first one is what a new window begins with.
         accounts.sort_by_key(|it| !it.common());
         same_logins(&mut accounts);
         Reply::Accounts { accounts }
+    }
+
+    fn rename_account(&mut self, account: &str, name: &str) -> Result<(), Failure> {
+        let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+        let known = accounts.iter().find(|it| it.id == account).ok_or(Reason::NoAccount)?;
+        if known.name == name {
+            return Ok(());
+        }
+        if accounts.iter().any(|it| it.name == name) {
+            return Err(crate::logins::taken());
+        }
+        if known.own {
+            return self.logins.rename(&mut self.providers, account, name);
+        }
+        let usual = self.providers.get(account).is_some_and(|it| it.account().name == name);
+        self.tuning.rename(account, if usual { "" } else { name })
+    }
+
+    /// Returns the provider if it has to be looked at again.
+    fn set_up_account(
+        &mut self,
+        account: &str,
+        setup: AccountSetup,
+    ) -> Result<Option<Arc<dyn Provider>>, Failure> {
+        let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
+        let off = setup.off;
+        provider.set_up(self.tuning.set(account, setup)?);
+        // Those at rest go on with the new setup. One that works keeps the old one until it rests.
+        let rests = |id: &&ThreadId| {
+            let uses = self.state.threads.get(id).is_some_and(|it| it.account == account);
+            uses && !self.works(id)
+        };
+        let open: Vec<ThreadId> = self.sessions.keys().filter(rests).copied().collect();
+        open.into_iter().for_each(|id| self.close(id));
+        Ok((!off).then_some(provider))
+    }
+
+    /// Whether something would be lost with the thread's session.
+    fn works(&self, id: &ThreadId) -> bool {
+        let busy = self.sessions.get(id).is_some_and(|it| it.session.busy());
+        busy || self.state.active_turn(*id).is_some() || self.state.requests_of(*id).next().is_some()
     }
 
     fn hold(&mut self, provider: String, held: bool) -> Result<(), Failure> {
@@ -2439,11 +2548,7 @@ impl Worker {
         }
         let uses = |id: &ThreadId| self.provider_of(*id).is_some_and(|it| it == provider);
         let open: Vec<ThreadId> = self.sessions.keys().copied().filter(uses).collect();
-        let works = |id: &ThreadId| {
-            let busy = self.sessions.get(id).is_some_and(|it| it.session.busy());
-            busy || self.state.active_turn(*id).is_some() || self.state.requests_of(*id).next().is_some()
-        };
-        if open.iter().any(works) {
+        if open.iter().any(|it| self.works(it)) {
             return Err(Reason::AgentWorks.into());
         }
         open.into_iter().for_each(|id| self.close(id));
@@ -2466,6 +2571,7 @@ impl Worker {
             self.close(thread);
         }
         self.logins.remove(&mut self.providers, account)?;
+        self.tuning.forget(account)?;
         Ok(self.accounts())
     }
 
@@ -2479,6 +2585,9 @@ impl Worker {
             return Err(Failure::from(Reason::NoAccount));
         }
         if let Command::Send { thread, .. } = &command {
+            if self.state.threads.get(thread).is_some_and(|it| self.tuning.off(&it.account)) {
+                return Err(Reason::AccountOff.into());
+            }
             if self.provider_of(*thread).is_some_and(|it| self.held.contains(&it)) {
                 return Err(Reason::Updating.into());
             }
@@ -2961,7 +3070,7 @@ impl Worker {
         // Another account brings its own models: the parent's would mean nothing there.
         let other = match account {
             Some(id) if *id != parent.account => {
-                let found = self.providers.get(id).map(|it| it.account());
+                let found = self.providers.get(id).map(|it| self.tuning.dress(it.account()));
                 match found {
                     Some(it) if crate::own::usable(&it) => Some(it.id),
                     _ => {
@@ -3111,7 +3220,7 @@ impl Worker {
                     Some((account, _)) => account.clone(),
                     None => named.unwrap_or(&asker.account).to_owned(),
                 };
-                let found = self.providers.get(&chosen).map(|it| it.account());
+                let found = self.providers.get(&chosen).map(|it| self.tuning.dress(it.account()));
                 let Some(found) = found.filter(crate::own::usable) else {
                     return Err(Failure::new(
                         FailureKind::Invalid,
@@ -3461,11 +3570,13 @@ impl Worker {
             servers: self.setups.of(thread.project),
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
+        let off = self.tuning.off(&thread.account);
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
             self.close(id);
         }
         if !self.sessions.contains_key(&id) {
             let provider = provider.context("this account is not available")?;
+            anyhow::ensure!(!off, "this account is switched off in the settings");
             anyhow::ensure!(!self.held.contains(&provider.account().provider), "this agent is being updated");
             self.instances += 1;
             let instance = self.instances;

@@ -6,14 +6,14 @@ use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
-    Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
-    Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue, IssueAct,
-    IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged,
-    McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
+    Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
+    Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue,
+    IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
+    Logged, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
     Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
-    Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::pulls::PullQuery;
@@ -55,10 +55,21 @@ pub enum Call {
         #[serde(default)]
         name: String,
     },
-    /// Only for accounts that were added. Answers like [`Call::CheckAccounts`].
+    /// An empty name gives the agent's own login its usual one back. Answers like [`Call::CheckAccounts`].
     RenameAccount {
         account: String,
         name: String,
+    },
+    /// Looks at the account again with this, then answers like [`Call::Accounts`].
+    SetUpAccount {
+        account: String,
+        setup: AccountSetup,
+    },
+    /// How the programs of the agents are looked after. Answered with [`Reply::Upkeep`].
+    Upkeep,
+    /// Changes that. Answered with [`Reply::Upkeep`].
+    SetUpkeep {
+        upkeep: Upkeep,
     },
     /// With its login and what the provider's program remembers. Refused while threads need it.
     RemoveAccount {
@@ -1057,6 +1068,12 @@ pub enum Reply {
     Installs {
         installs: Vec<Install>,
     },
+    Upkeep {
+        upkeep: Upkeep,
+        /// When the programs were looked at the last time.
+        #[serde(default)]
+        checked: Option<Time>,
+    },
     Files(Files),
     Found(Found),
     Said(Said),
@@ -1137,6 +1154,9 @@ reasons! {
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
     NoWriter Conflict "there is no signed in account with a cheap model for short texts",
+    AccountOff Conflict "this account is switched off in the settings",
+    BadArguments Invalid "a quotation mark in the launch arguments is not closed",
+    BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
     ThreadsLeft Conflict "archive the project's threads first",
@@ -1290,6 +1310,16 @@ mod tests {
             Call::CheckLimits,
             Call::AddAccount { provider: "codex".into(), name: "Work".into() },
             Call::RenameAccount { account: "codex-1".into(), name: "Home".into() },
+            Call::SetUpAccount {
+                account: "codex".into(),
+                setup: AccountSetup {
+                    program: "~/bin/codex".into(),
+                    variables: vec![crate::Variable { name: "KEY".into(), value: "1".into(), secret: true }],
+                    ..AccountSetup::default()
+                },
+            },
+            Call::Upkeep,
+            Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false } },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },

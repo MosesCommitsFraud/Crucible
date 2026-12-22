@@ -445,7 +445,7 @@ pub fn can_work(app: &App, wish: Wish, account: &Account) -> bool {
         // The same login twice would only list every model twice.
         None => {
             let can = account.capabilities.writes || !wish.writes();
-            can && account.problem.is_none() && account.same_as.is_none()
+            can && account.problem.is_none() && account.same_as.is_none() && !account.off()
         }
     }
 }

@@ -2822,6 +2822,9 @@ fn overview(app: &mut App) {
         missing: false,
         unchecked: None,
         who: None,
+        signed_out: false,
+        plan: None,
+        setup: None,
         same_as: None,
         problem: None,
         capabilities: Capabilities {

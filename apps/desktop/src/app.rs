@@ -1630,10 +1630,12 @@ impl App {
     pub fn account(&self) -> Option<&Account> {
         let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
         let accounts = self.accounts_here();
-        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id));
+        let new = self.open.is_none();
+        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id && !(new && it.off())));
         // The one that was chosen for a new thread may only be on another computer.
-        let any = chosen.is_none() || (self.open.is_none() && self.elsewhere().is_some());
-        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none()))
+        let off = chosen.is_some_and(|id| accounts.iter().any(|it| it.id == id && it.off()));
+        let any = chosen.is_none() || (new && (off || self.elsewhere().is_some()));
+        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none() && !it.off()))
     }
 
     /// What the open thread or a new one works with.

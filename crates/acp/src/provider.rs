@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_agent::process::{self, MARK, Program, SharedAccount};
-use crucible_agent::{Events, Provider, Session, SessionSpec, SignIn};
+use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
 use serde_json::Value;
 use tokio::process::Command;
@@ -38,6 +38,7 @@ pub struct Kind {
 pub struct Look {
     program: PathBuf,
     variables: &'static [(&'static str, &'static str)],
+    environment: Environment,
 }
 
 impl Look {
@@ -72,7 +73,7 @@ impl Look {
         process::quiet(&mut command);
         let mut command = Command::from(command);
         command.args(arguments).current_dir(std::env::temp_dir()).kill_on_drop(true);
-        command.envs(self.variables.iter().copied());
+        command.envs(self.variables.iter().copied()).envs(self.environment.clone());
         command
     }
 
@@ -96,6 +97,7 @@ fn wait<T>(answer: impl Future<Output = Option<T>>) -> Option<T> {
     runtime.block_on(async { tokio::time::timeout(PATIENCE, answer).await.ok().flatten() })
 }
 
+#[derive(Clone)]
 pub struct Speaker {
     kind: &'static Kind,
     program: Program,
@@ -111,17 +113,19 @@ impl Speaker {
     pub fn of(kind: &'static Kind, program: Option<PathBuf>) -> Self {
         let account = SharedAccount::new(undetected(kind, program.is_some()));
         let speaker = Self { kind, program: Program::new(program), account };
-        std::thread::spawn(speaker.look());
+        let it = speaker.clone();
+        std::thread::spawn(move || it.look());
         speaker
     }
 
-    fn look(&self) -> impl FnOnce() + Send + 'static {
-        let (kind, account) = (self.kind, self.account.clone());
-        let look = self.program.path().map(|program| Look { program, variables: kind.variables });
-        move || {
-            if let Some(look) = look {
-                inspect(kind, &look, &account);
+    fn look(&self) {
+        let _turn = self.program.turn();
+        let (variables, environment) = (self.kind.variables, self.program.environment());
+        match self.program.path() {
+            Some(program) => {
+                inspect(self.kind, &Look { program, variables, environment }, &self.account);
             }
+            None => self.account.gone(&missing(self.kind)),
         }
     }
 }
@@ -171,25 +175,34 @@ impl Provider for Speaker {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(|| process::find(self.kind.program));
-        self.look()();
+        self.look();
     }
 
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = self.kind.sign_in.iter().map(|it| (*it).to_owned()).collect();
-        Some(SignIn { program: self.program.path()?, arguments, environment: None })
+        Some(SignIn { program: self.program.path()?, arguments, environment: self.program.environment() })
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let name = self.kind.name;
-        let program = self.program.path().with_context(|| format!("{name} is not installed"))?;
+        let program = self.program.path().with_context(|| missing(self.kind))?;
         let mut command = Command::new(program);
-        command.args((self.kind.arguments)(spec.mode)).current_dir(&spec.workdir);
-        command.envs(self.kind.variables.iter().copied()).env(MARK, &spec.thread);
+        command.args((self.kind.arguments)(spec.mode)).args(self.program.arguments());
+        command.current_dir(&spec.workdir).envs(self.kind.variables.iter().copied());
+        command.envs(self.program.environment()).env(MARK, &spec.thread);
         let translator = Translator::new((self.kind.agent)(), spec.clone());
         process::start(command, name, translator, events, self.account.clone())
     }
+}
+
+fn missing(kind: &Kind) -> String {
+    format!("{} is not installed", kind.name)
 }
 
 fn undetected(kind: &Kind, installed: bool) -> Account {
@@ -200,7 +213,7 @@ fn undetected(kind: &Kind, installed: bool) -> Account {
         signs_in: installed,
         only: true,
         missing: !installed,
-        problem: (!installed).then(|| format!("{} is not installed", kind.name)),
+        problem: (!installed).then(|| missing(kind)),
         capabilities: Capabilities { resume: true, modes: kind.modes.to_vec(), ..Capabilities::default() },
         ..Account::default()
     }

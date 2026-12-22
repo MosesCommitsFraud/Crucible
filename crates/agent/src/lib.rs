@@ -11,6 +11,7 @@ pub mod question;
 pub mod scripted;
 pub mod skills;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -123,8 +124,21 @@ pub struct Login {
     pub folder: PathBuf,
 }
 
-/// Where a provider's program finds its login, as a variable. `None` is its own default.
-pub type Environment = Option<(&'static str, PathBuf)>;
+/// What a provider's program finds in its environment besides everything it has there anyway: where its login is, if
+/// that is not its own default, and what the user set for the account.
+pub type Environment = Vec<(OsString, OsString)>;
+
+/// What the user wants differently for one account.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Setup {
+    /// A path, or a name that is looked for as usual.
+    pub program: Option<String>,
+    /// Where the program keeps its settings and conversations. Accounts with a folder of their own ignore it.
+    pub home: Option<PathBuf>,
+    /// Added when a session starts.
+    pub arguments: Vec<String>,
+    pub variables: Vec<(String, String)>,
+}
 
 /// How the provider's own program signs the user in. It runs in a terminal, and Crucible never reads what is typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +151,9 @@ pub struct SignIn {
 pub trait Provider: Send + Sync {
     /// The account as it was last detected. Never starts a project, a hook or a login.
     fn account(&self) -> Account;
+
+    /// From now on it is started like this. Sessions that run stay as they are.
+    fn set_up(&self, _setup: Setup) {}
 
     /// Looks for the version and the login again, which can take a while.
     fn check(&self) {}

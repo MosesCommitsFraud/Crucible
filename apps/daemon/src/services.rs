@@ -1,6 +1,5 @@
 //! The user's tokens for services that no program signs in to. They stay here: a window only learns whose they are.
 
-use std::io::Write;
 use std::path::PathBuf;
 
 use crucible_client::Profile;
@@ -63,17 +62,9 @@ impl Services {
         crucible_forge::know(self.all.iter().map(|it| it.key.clone()).collect());
     }
 
-    /// Nobody else on this computer may read it.
     fn write(&self, all: &[Kept]) -> std::io::Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        let new = path.with_extension("new");
-        let _ = std::fs::remove_file(&new);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(&new)?.write_all(&serde_json::to_vec_pretty(all)?)?;
-        std::fs::rename(&new, path)
+        crate::private::write(path, &serde_json::to_vec_pretty(all)?)
     }
 }
 

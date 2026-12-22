@@ -10,14 +10,14 @@ mod rights;
 mod server;
 mod talk;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_acp::Translator;
 use crucible_agent::process::{self, MARK, Program, SharedAccount, ask, start};
 use crucible_agent::question::{Answering, Question};
-use crucible_agent::{Events, Provider, Session, SessionSpec};
+use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use tokio::process::Command;
 
@@ -27,9 +27,34 @@ pub use local::llama_from;
 const TRIES: u32 = 20;
 const PAUSE: Duration = Duration::from_millis(500);
 
+#[derive(Clone)]
 pub struct OpenCode {
     program: Program,
     account: SharedAccount,
+}
+
+const MISSING: &str = "OpenCode is not installed";
+
+/// The program, and what the user set for how it is started.
+#[derive(Clone)]
+struct Way {
+    program: PathBuf,
+    environment: Environment,
+    /// Only for sessions.
+    arguments: Vec<String>,
+}
+
+impl Way {
+    fn of(program: &Program) -> Option<Self> {
+        let (environment, arguments) = (program.environment(), Vec::new());
+        Some(Self { program: program.path()?, environment, arguments })
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.envs(self.environment.clone());
+        command
+    }
 }
 
 pub fn find() -> Option<PathBuf> {
@@ -40,11 +65,18 @@ impl OpenCode {
     /// Takes the installed program and looks at its version and models in the background.
     pub fn detect(program: Option<PathBuf>) -> Self {
         let account = SharedAccount::new(undetected(program.is_some()));
-        if let Some(program) = program.clone() {
-            let account = account.clone();
-            std::thread::spawn(move || inspect(&program, &account));
+        let opencode = Self { program: Program::new(program), account };
+        let it = opencode.clone();
+        std::thread::spawn(move || it.look());
+        opencode
+    }
+
+    fn look(&self) {
+        let _turn = self.program.turn();
+        match Way::of(&self.program) {
+            Some(way) => inspect(&way, &self.account),
+            None => self.account.gone(MISSING),
         }
-        Self { program: Program::new(program), account }
     }
 }
 
@@ -53,36 +85,39 @@ impl Provider for OpenCode {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(find);
-        if let Some(program) = self.program.path() {
-            inspect(&program, &self.account);
-        }
+        self.look();
     }
 
     /// Version 1 would leave a conversation behind.
     fn question(&self, question: Question) -> Option<Answering> {
-        let program = self.program.path().filter(|_| self.account.lock().capabilities.writes)?;
+        let way = Way::of(&self.program).filter(|_| self.account.lock().capabilities.writes)?;
         Some(Box::pin(async move {
             let mut environment = Vec::new();
             offer_local(&mut environment);
-            question::answer(&program, environment, &question).await
+            question::answer(&way, environment, &question).await
         }))
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.path().context("OpenCode is not installed")?;
+        let way = Way::of(&self.program).context(MISSING)?;
+        let way = Way { arguments: self.program.arguments(), ..way };
         // A session may open before the first look is over.
         let known = self.account.lock().version.clone();
-        let version = known.or_else(|| version(&program)).context("OpenCode does not start")?;
+        let version = known.or_else(|| version(&way)).context("OpenCode does not start")?;
         let mut environment = if first(&version) { rights::environment(spec.mode) } else { Vec::new() };
         offer_local(&mut environment);
         environment.push((MARK, spec.thread.clone()));
         if !first(&version) {
-            return server::open(&program, environment, spec.clone(), events, self.account.clone());
+            return server::open(&way, environment, spec.clone(), events, self.account.clone());
         }
-        let mut command = Command::new(program);
-        command.arg("acp").current_dir(&spec.workdir).envs(environment);
+        let mut command = way.command();
+        command.arg("acp").args(&way.arguments).current_dir(&spec.workdir).envs(environment);
         let translator = Translator::new(Box::new(first::First), spec.clone());
         start(command, "OpenCode", translator, events, self.account.clone())
     }
@@ -95,8 +130,11 @@ fn offer_local(environment: &mut Vec<(&'static str, String)>) {
     local::add(environment, local::LLAMA, local::llama_provider(local::llama()));
 }
 
-fn version(program: &Path) -> Option<String> {
-    ask(program, &["--version"], &None)?.split_whitespace().last().map(|it| it.trim_start_matches('v').into())
+fn version(way: &Way) -> Option<String> {
+    ask(&way.program, &["--version"], &way.environment)?
+        .split_whitespace()
+        .last()
+        .map(|it| it.trim_start_matches('v').into())
 }
 
 /// Whether this version still has the old server.
@@ -105,8 +143,8 @@ fn first(version: &str) -> bool {
 }
 
 /// Nothing here opens a project.
-fn inspect(program: &Path, account: &SharedAccount) {
-    let Some(version) = version(program) else {
+fn inspect(way: &Way, account: &SharedAccount) {
+    let Some(version) = version(way) else {
         let mut account = account.lock();
         account.missing = false;
         account.problem = Some("OpenCode does not start".into());
@@ -122,7 +160,7 @@ fn inspect(program: &Path, account: &SharedAccount) {
         account.capabilities.fork = !first;
         account.capabilities.writes = !first;
     }
-    let models = if first { Ok(printed(program)) } else { served(program) };
+    let models = if first { Ok(printed(way)) } else { served(way) };
     let mut account = account.lock();
     match models {
         Ok(models) => {
@@ -137,8 +175,8 @@ fn inspect(program: &Path, account: &SharedAccount) {
 }
 
 /// The models that version 1 prints.
-fn printed(program: &Path) -> Vec<Model> {
-    let printed = ask(program, &["models"], &None).unwrap_or_default();
+fn printed(way: &Way) -> Vec<Model> {
+    let printed = ask(&way.program, &["models"], &way.environment).unwrap_or_default();
     let names = printed.lines().map(str::trim).filter(|it| it.contains('/') && !it.contains(' '));
     let mut models: Vec<Model> = names.map(|it| Model::new(it, it)).collect();
     // Those of Ollama come with every session, as a provider of their own.
@@ -150,11 +188,11 @@ fn printed(program: &Path) -> Vec<Model> {
 }
 
 /// The models that a server of version 2 has.
-fn served(program: &Path) -> Result<Vec<Model>> {
+fn served(way: &Way) -> Result<Vec<Model>> {
     let mut environment = Vec::new();
     offer_local(&mut environment);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(server::with(program, environment, async |place| {
+    runtime.block_on(server::with(way, environment, async |place| {
         let ask = |path: &str| http::Ask { method: "GET", path: path.into(), ..http::Ask::default() };
         for _ in 0..TRIES {
             let models = place.ask(&ask("/api/model")).await.map_err(anyhow::Error::msg)?;
@@ -182,8 +220,11 @@ fn undetected(installed: bool) -> Account {
         missing: !installed,
         unchecked: None,
         who: None,
+        signed_out: false,
+        plan: None,
+        setup: None,
         same_as: None,
-        problem: (!installed).then(|| "OpenCode is not installed".into()),
+        problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: false,
             fork: false,

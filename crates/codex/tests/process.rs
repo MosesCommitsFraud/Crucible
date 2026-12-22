@@ -2,10 +2,11 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::path::Path;
 use std::time::Duration;
 
 use crucible_agent::question::{Purpose, Question};
-use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Login, Provider, ProviderEvent, Session, SessionSpec, Setup};
 use crucible_codex::Codex;
 use crucible_proto::{Answer, ItemKind, Mode};
 use tokio::sync::mpsc::{Receiver, channel};
@@ -100,6 +101,34 @@ async fn a_question_needs_no_session() {
     assert_eq!(ask("limit").await.unwrap_err().to_string(), "You've hit your usage limit");
     assert_eq!(ask("words").await.unwrap_err().to_string(), "the answer is not JSON");
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0, "its files are gone");
+}
+
+#[tokio::test]
+async fn an_account_is_started_as_the_user_set_it_up() {
+    let codex = Codex::detect(None);
+    let setup = |program: &str| Setup {
+        program: Some(program.into()),
+        home: Some("own".into()),
+        arguments: vec!["-c".into(), "a=b c".into()],
+        variables: vec![("SET_BY_USER".into(), "yes".into()), ("CODEX_HOME".into(), "other".into())],
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let work = codex.another(Login { id: "w".into(), name: "Work".into(), folder: folder.path().into() });
+    let work = work.unwrap();
+    for (account, home) in [(&codex as &dyn Provider, Path::new("own")), (&*work, folder.path())] {
+        account.set_up(setup(env!("CARGO_BIN_EXE_fake-codex")));
+        account.check();
+        assert_eq!(account.account().plan.as_deref(), Some("ChatGPT Plus Subscription"));
+        let (sender, events) = channel(64);
+        let mut run = Run { session: account.open(&spec(), sender).unwrap(), events };
+        run.session.send("how".into()).unwrap();
+        let said = format!("app-server -c a=b c | {} | yes", home.display());
+        assert_eq!(run.turn().await, (said, Ended::Finished));
+    }
+
+    codex.set_up(setup("/not/there"));
+    codex.check();
+    assert_eq!(codex.account().problem.as_deref(), Some("Codex does not start"));
 }
 
 /// Uses the installed program and a little of the plan: `cargo test -p crucible-codex -- --ignored`.

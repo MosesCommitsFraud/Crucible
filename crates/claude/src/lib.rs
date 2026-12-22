@@ -20,15 +20,17 @@ use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
-use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn, skills};
+use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
 use crucible_proto::{Account, Capabilities, Limit, Mode, Model, Skill, SkillSource};
 
 pub use install::find;
 use translate::Translator;
 
+const MISSING: &str = "Claude Code is not installed";
 /// Names the folder with the settings, the login and the conversations.
 const FOLDER: &str = "CLAUDE_CONFIG_DIR";
 
+#[derive(Clone)]
 pub struct Claude {
     program: Program,
     login: Option<Login>,
@@ -53,34 +55,41 @@ impl Claude {
     }
 
     fn environment(&self) -> Environment {
-        self.login.as_ref().map(|it| (FOLDER, it.folder.clone()))
+        let mut environment = self.program.environment();
+        // Last, so that nothing else takes an account to the login of another.
+        environment.extend(self.own_folder().map(|it| (FOLDER.into(), it.into())));
+        environment
+    }
+
+    /// If it is not where the program has it by itself.
+    fn own_folder(&self) -> Option<PathBuf> {
+        self.login.as_ref().map(|it| it.folder.clone()).or_else(|| self.program.home())
     }
 
     /// Where its settings and conversations are.
     fn folder(&self) -> Option<PathBuf> {
-        let own = self.login.as_ref().map(|it| it.folder.clone());
-        own.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+        self.own_folder()
+            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
             .or_else(|| Some(std::env::home_dir()?.join(".claude")))
     }
 
     fn check_later(&self) {
-        std::thread::spawn(self.look());
+        let it = self.clone();
+        std::thread::spawn(move || it.look());
     }
 
-    fn look(&self) -> impl FnOnce() + Send + use<> {
-        let (program, environment, account) =
-            (self.program.clone(), self.environment(), self.account.clone());
-        move || {
-            let Some(program) = program.path() else { return };
-            let found = install::inspect(&program, &environment);
-            let mut account = account.lock();
-            account.signs_in = true;
-            account.missing = false;
-            account.version = found.version;
-            account.problem = found.problem;
-            account.who = found.who;
-            tell(&mut account, found.models, found.limits);
-        }
+    fn look(&self) {
+        let _turn = self.program.turn();
+        let Some(program) = self.program.path() else { return self.account.gone(MISSING) };
+        let found = install::inspect(&program, &self.environment());
+        let mut account = self.account.lock();
+        account.signs_in = true;
+        account.missing = false;
+        account.version = found.version;
+        account.problem = found.problem;
+        account.who = found.who;
+        account.plan = found.plan;
+        tell(&mut account, found.models, found.limits);
     }
 }
 
@@ -89,9 +98,13 @@ impl Provider for Claude {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(find);
-        self.look()();
+        self.look();
     }
 
     fn check_limits(&self) {
@@ -129,9 +142,8 @@ impl Provider for Claude {
     }
 
     fn projects(&self) -> Vec<PathBuf> {
-        let folder = self.login.as_ref().map(|it| it.folder.clone());
-        let folder =
-            folder.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from)).or_else(std::env::home_dir);
+        let folder = self.own_folder().or_else(|| std::env::var_os(FOLDER).map(PathBuf::from));
+        let folder = folder.or_else(std::env::home_dir);
         let read = folder.and_then(|it| std::fs::read_to_string(it.join(".claude.json")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()
     }
@@ -145,7 +157,7 @@ impl Provider for Claude {
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
-        let claude = Self::new(self.program.clone(), Some(login));
+        let claude = Self::new(self.program.another(), Some(login));
         claude.check_later();
         Some(Arc::new(claude))
     }
@@ -156,10 +168,10 @@ impl Provider for Claude {
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.path().context("Claude Code is not installed")?;
+        let program = self.program.path().context(MISSING)?;
         let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits);
         let mut command = process::command(&program, spec);
-        command.envs(self.environment()).env(MARK, &spec.thread);
+        command.args(self.program.arguments()).envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())
     }
 }
@@ -188,7 +200,10 @@ fn undetected(installed: bool) -> Account {
         unchecked: None,
         who: None,
         same_as: None,
-        problem: (!installed).then(|| "Claude Code is not installed".into()),
+        signed_out: false,
+        plan: None,
+        setup: None,
+        problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,

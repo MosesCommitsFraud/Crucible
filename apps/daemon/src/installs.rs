@@ -46,22 +46,26 @@ impl Installs {
     /// With `fresh`, asks for the newest versions even if it did so a short while ago.
     pub async fn list(&self, engine: &Engine, fresh: bool) -> Result<Reply, Failure> {
         let accounts = engine.programs().await?;
+        let Reply::Upkeep { upkeep, .. } = engine.upkeep(None).await? else { unreachable!() };
         let mut looks = JoinSet::new();
         for (at, program) in PROGRAMS.iter().enumerate() {
             let account = accounts.iter().find(|it| it.id == program.provider).cloned();
             let installs = self.clone();
-            looks.spawn(async move { (at, installs.one(program, account, fresh).await) });
+            looks.spawn(async move {
+                (at, installs.one(program, account, upkeep.updates.then_some(fresh)).await)
+            });
         }
         let mut installs = looks.join_all().await;
         installs.sort_by_key(|it| it.0);
         Ok(Reply::Installs { installs: installs.into_iter().map(|it| it.1).collect() })
     }
 
-    async fn one(&self, program: &'static Program, account: Option<Account>, fresh: bool) -> Install {
+    /// Without `asks`, its makers are not asked for the newest version.
+    async fn one(&self, program: &'static Program, account: Option<Account>, asks: Option<bool>) -> Install {
         let version = account.and_then(|it| it.version);
         let (place, found) = place(program, version.clone()).await;
-        let newest = match &found {
-            Some(found) => self.newest(program, found, version.as_deref(), fresh).await,
+        let newest = match found.as_ref().zip(asks) {
+            Some((found, fresh)) => self.newest(program, found, version.as_deref(), fresh).await,
             None => None,
         };
         let install = program.install().filter(|_| place.is_none());

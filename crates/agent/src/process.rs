@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
-use crate::{Environment, Events, ProviderEvent, Session};
+use crate::{Environment, Events, ProviderEvent, Session, Setup};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -38,26 +38,85 @@ impl SharedAccount {
     pub fn lock(&self) -> MutexGuard<'_, Account> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The program it needs is not there any more.
+    pub fn gone(&self, problem: &str) {
+        let mut account = self.lock();
+        (account.missing, account.signs_in) = (true, false);
+        (account.version, account.who, account.plan) = (None, None, None);
+        account.problem = Some(problem.to_owned());
+    }
 }
 
-/// Where a provider's program is. Its accounts share it, because it may be installed at any time.
+/// Where a provider's program is, and how one of its accounts starts it.
 #[derive(Clone)]
-pub struct Program(Arc<Mutex<Option<PathBuf>>>);
+pub struct Program {
+    /// Its accounts share this, because it may be installed at any time.
+    found: Arc<Mutex<Option<PathBuf>>>,
+    setup: Arc<Mutex<Setup>>,
+    turn: Arc<Mutex<()>>,
+}
 
 impl Program {
     pub fn new(path: Option<PathBuf>) -> Self {
-        Self(Arc::new(Mutex::new(path)))
+        Self { found: Arc::new(Mutex::new(path)), setup: Arc::default(), turn: Arc::default() }
+    }
+
+    /// The same program for another account.
+    pub fn another(&self) -> Self {
+        Self { found: self.found.clone(), setup: Arc::default(), turn: Arc::default() }
     }
 
     pub fn path(&self) -> Option<PathBuf> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        let wanted = locked(&self.setup).program.clone();
+        // One that is not there says so when it is started.
+        let wanted = wanted.map(|it| find(&it).unwrap_or_else(|| expanded(&it)));
+        wanted.or_else(|| locked(&self.found).clone())
     }
 
     /// Looks for it again unless it is still where it was.
     pub fn look(&self, find: impl Fn() -> Option<PathBuf>) {
-        if self.path().is_none_or(|it| !it.is_file()) {
-            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = find();
+        let gone = locked(&self.found).as_ref().is_none_or(|it| !it.is_file());
+        if gone {
+            let found = find();
+            *locked(&self.found) = found;
         }
+    }
+
+    /// Held while the account is looked at, from before it is asked how. So the last look is one with the last setup.
+    pub fn turn(&self) -> MutexGuard<'_, ()> {
+        locked(&self.turn)
+    }
+
+    pub fn set_up(&self, setup: Setup) {
+        *locked(&self.setup) = setup;
+    }
+
+    /// Where the user has the settings and conversations of the program.
+    pub fn home(&self) -> Option<PathBuf> {
+        locked(&self.setup).home.as_ref().map(|it| expanded(&it.to_string_lossy()))
+    }
+
+    pub fn arguments(&self) -> Vec<String> {
+        locked(&self.setup).arguments.clone()
+    }
+
+    pub fn environment(&self) -> Environment {
+        let setup = locked(&self.setup);
+        setup.variables.iter().map(|(name, value)| (name.into(), value.into())).collect()
+    }
+}
+
+fn locked<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A path as people write it, with `~` for their own folder.
+fn expanded(path: &str) -> PathBuf {
+    let rest = path.strip_prefix('~').filter(|it| it.is_empty() || it.starts_with(['/', '\\']));
+    match rest.zip(std::env::home_dir()) {
+        Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
+        None => path.into(),
     }
 }
 

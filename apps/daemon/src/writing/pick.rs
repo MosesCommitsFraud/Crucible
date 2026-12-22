@@ -11,7 +11,7 @@ const EFFORT: &str = "low";
 
 fn ready(account: &Account) -> bool {
     let left = !account.limits.iter().any(|it| it.reached);
-    account.capabilities.writes && !account.missing && account.problem.is_none() && left
+    account.capabilities.writes && !account.missing && !account.off() && account.problem.is_none() && left
 }
 
 /// The one the user chose, or else the first cheap one. None rather than one that is not cheap: that is up to the

@@ -22,6 +22,7 @@ impl App {
                 && it.problem.is_none()
                 && it.same_as.is_none()
                 && !it.missing
+                && !it.off()
                 && !self.used_up(&it.id)
         });
         others.collect()

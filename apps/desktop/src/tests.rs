@@ -33,6 +33,7 @@ use crate::files::EditorKind;
 use crate::link::{Link, News};
 use crate::others::{Reach, Thing};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
+use crate::picker::Place;
 use crate::project::Listed;
 use crate::settings::{Brightness, ChatWidth, Language, Page, Settings};
 use crate::shortcuts::Shortcut;
@@ -2296,38 +2297,68 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     window.settle();
     window.press(Key::Down);
     window.press(Key::Enter);
-    assert!(window.rt.state.picker.is_none());
+    window.settle();
+    // The window stays, and the keys go on to what this model can be told.
     assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
-
-    // The efforts are in the same window, beside the models.
-    window.settle();
-    window.click("/picker-trigger");
-    window.settle();
-    window.press(Key::Right);
+    assert_eq!(window.rt.state.setup().effort, None);
     for _ in 0..3 {
         window.press(Key::Down);
     }
+    assert_eq!(window.rt.state.setup().effort, None, "looking around chooses nothing");
+    window.press(Key::Enter);
+    window.settle();
     assert_eq!(window.rt.state.setup().effort.as_deref(), Some("high"));
     window.press(Key::Up);
     window.press(Key::Enter);
-    window.settle();
     assert_eq!(window.rt.state.setup().effort.as_deref(), Some("medium"));
+    // A letter goes to the next level that starts with it.
+    window.rt.state.language = rune::system_languages().into_iter().next();
+    let first = texts().effort_low.chars().next().unwrap().to_string();
+    window.press(Key::Text(first));
+    window.press(Key::Enter);
+    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("low"));
+    window.press(Key::Escape);
+    window.settle();
     assert!(window.rt.state.picker.is_none());
-    assert!(window.shows(texts().effort_medium));
+    assert!(window.shows(texts().effort_low));
 
     // A search goes through every agent.
     window.click("/picker-trigger");
     window.settle();
     window.press(Key::Text("pickle".into()));
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/places/at-claude")));
     window.press(Key::Enter);
+    window.settle();
     let app = &window.rt.state;
     assert_eq!(app.account().unwrap().id, "opencode");
     // This agent has no efforts, so the one chosen before is gone.
     assert_eq!(app.setup().effort, None);
-    assert!(app.picker.is_none());
+    assert!(app.picker.is_some() && window.shows(texts().no_effort));
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/effort-list")));
+}
+
+#[test]
+fn the_agents_at_the_side_are_reached_with_the_arrows() {
+    let mut window = Window::new(|app| *app = scene("new"));
     window.click("/picker-trigger");
     window.settle();
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/effort-list")));
+    let place = |window: &Window| window.rt.state.picker.as_ref().map(|it| it.place().clone());
+    window.press(Key::Left);
+    window.settle();
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(place(&window), Some(Place::Account("codex".into())));
+    // The keys are back in the search.
+    window.press(Key::Text("sol".into()));
+    window.settle();
+    assert!(window.shows("GPT-6.2 Sol") && !window.shows("GPT-6.3 Astra"));
+    let mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), shift: true, ..Mods::default() };
+    window.rt.key(KeyEvent { key: Key::Up, mods });
+    window.settle();
+    assert_eq!(place(&window), Some(Place::Account("claude".into())));
+    assert!(window.shows("Haiku 5.5"));
 }
 
 #[test]
@@ -2346,12 +2377,10 @@ fn a_model_can_have_efforts_of_its_own() {
         window.settle();
     };
     choose(&mut window, "pickle");
-    window.click("/picker-trigger");
-    window.settle();
-    window.press(Key::Right);
     window.press(Key::Down);
     window.press(Key::Down);
     window.press(Key::Enter);
+    window.press(Key::Escape);
     window.settle();
     assert_eq!(window.rt.state.setup().effort.as_deref(), Some("high"));
     choose(&mut window, "plain");
@@ -2363,36 +2392,53 @@ fn a_model_can_be_told_more_than_an_effort() {
     let mut window = Window::new(|app| {
         *app = scene("new");
         let pick = |id: &str, name: &str| Pick { id: id.into(), name: name.into(), detail: String::new() };
-        let speed =
-            Offer { extra: Extra::Speed, choices: vec![pick("priority", "Fast"), pick("warp", "Warp")] };
-        let thinking = Offer { extra: Extra::Thinking, choices: vec![pick("off", "Off")] };
-        app.accounts[0].models[0].offers = vec![speed, thinking];
+        let offer = |extra, choices| Offer { extra, choices };
+        app.accounts[0].models[0].offers = vec![
+            offer(Extra::Speed, vec![pick("priority", "Fast"), pick("warp", "Warp")]),
+            offer(Extra::Thinking, vec![pick("off", "Off")]),
+            offer(Extra::Window, vec![pick("1m", "1M")]),
+        ];
         app.accounts[0].models[1].steady = true;
     });
-    let has = |window: &Window, path: &str| window.rt.elements().iter().any(|it| it.path.ends_with(path));
+    let has = |window: &Window, path: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(path))
+    };
+    let told = |window: &Window, extra| window.rt.state.setup().extras.get(&extra).cloned();
     window.click("/picker-trigger");
     window.settle();
-    // From the models to the efforts, the speeds and the thinking.
-    window.press(Key::Right);
-    window.press(Key::Right);
-    window.press(Key::Down);
-    window.press(Key::Down);
-    assert!(window.shows("Warp"));
-    window.press(Key::Right);
-    window.press(Key::Down);
-    let told = |window: &Window, extra| window.rt.state.setup().extras.get(&extra).cloned();
-    assert_eq!(told(&window, Extra::Speed).as_deref(), Some("warp"));
-    assert_eq!(told(&window, Extra::Thinking).as_deref(), Some("off"));
-    window.press(Key::Left);
-    window.press(Key::Up);
+    window.click("/speed/speed-warp");
     window.settle();
-    window.click("/thinking-list/thinking");
-    assert_eq!(
-        (told(&window, Extra::Speed).as_deref(), told(&window, Extra::Thinking)),
-        (Some("priority"), None)
-    );
+    assert_eq!(told(&window, Extra::Speed).as_deref(), Some("warp"));
+    // Below the efforts there is a switch for the thinking and a list for the context.
+    window.click("/choices/thinking");
+    window.settle();
+    assert_eq!(told(&window, Extra::Thinking).as_deref(), Some("off"));
+    window.click("/choices/thinking");
+    window.settle();
+    assert_eq!(told(&window, Extra::Thinking), None);
+    // The keys go past them too.
+    window.rt.update(|app, tx| app.pick_effort(tx));
+    window.settle();
+    for _ in 0..7 {
+        window.press(Key::Down);
+    }
     window.press(Key::Enter);
     window.settle();
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(told(&window, Extra::Window).as_deref(), Some("1m"));
+    assert!(!has(&window, "/window-list") && window.rt.state.picker.is_some());
+    // Escape closes one after the other.
+    window.press(Key::Enter);
+    window.settle();
+    assert!(has(&window, "/window-list"));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!has(&window, "/window-list") && window.rt.state.picker.is_some());
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.picker.is_none());
     assert!(has(&window, "/picker-trigger/#0/speed"));
 
     // The next model takes neither, nor an effort.
@@ -2402,9 +2448,7 @@ fn a_model_can_be_told_more_than_an_effort() {
     window.press(Key::Enter);
     window.settle();
     assert!(window.rt.state.setup().extras.is_empty());
-    window.click("/picker-trigger");
-    window.settle();
-    assert!(!has(&window, "/effort-list") && !has(&window, "/speed-list"));
+    assert!(!has(&window, "/effort-list") && !has(&window, "/foot/speed"));
 }
 
 #[test]
@@ -2415,12 +2459,12 @@ fn models_are_found_by_agent_star_and_number() {
     });
     window.settle();
     assert!(window.shows("Haiku 5.5") && !window.shows("GPT-6.3 Astra"));
-    window.click("/rail/at-starred");
+    window.click("/places/at-starred");
     window.settle();
     assert!(window.shows(texts().none_starred));
 
     // What the user left out comes back on request.
-    window.click("/rail/at-codex");
+    window.click("/places/at-codex");
     window.settle();
     assert!(window.shows("GPT-6.3 Astra") && !window.shows("GPT-6.2 Sol"));
     window.click("/model-list/more");
@@ -2431,7 +2475,7 @@ fn models_are_found_by_agent_star_and_number() {
     assert_eq!(window.rt.state.account().unwrap().id, "claude");
     window.click("/model-0/marks/star");
     window.settle();
-    window.click("/rail/at-starred");
+    window.click("/places/at-starred");
     window.settle();
     assert!(window.shows("GPT-6.3 Astra") && !window.shows("GPT-6.2 Sol"));
     window.click("/model-0/name");
@@ -2442,8 +2486,8 @@ fn models_are_found_by_agent_star_and_number() {
     window.settle();
     assert_eq!(window.rt.state.setup().effort.as_deref(), Some("low"));
 
-    // Tab goes on to the next agent, and a number takes the model in that line.
-    window.press(Key::Tab);
+    // A number takes the model in that line.
+    window.click("/places/at-claude");
     window.settle();
     assert!(window.shows("Opus 5.5"));
     let mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
@@ -2460,7 +2504,7 @@ fn a_thread_stays_with_its_agent() {
     });
     window.settle();
     let place = window.rt.state.picker.as_ref().map(|it| it.place().clone());
-    window.click("/rail/at-codex");
+    window.click("/places/at-codex");
     window.settle();
     assert_eq!(window.rt.state.picker.as_ref().map(|it| it.place().clone()), place);
     assert!(!window.shows("GPT-6.3 Astra"));
@@ -2575,12 +2619,17 @@ fn several_models_get_the_same_task() {
         window.click("/picker-trigger");
         window.settle();
         assert!(!window.rt.state.apart);
-        window.click("/model-1/marks/also");
-        window.settle();
-        window.click("/model-2/marks/also");
-        window.settle();
-        window.click("/model-1/marks/also");
-        window.settle();
+        // Shift adds a model to the chosen one and takes it away again.
+        let also = |window: &mut Window, key| {
+            window.press(key);
+            window.rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
+            window.settle();
+        };
+        also(&mut window, Key::Down);
+        assert!(window.shows("one, two"));
+        also(&mut window, Key::Down);
+        assert!(window.shows(&texts().models_more.replacen("{}", "one, two", 1).replace("{}", "1")));
+        also(&mut window, Key::Up);
         assert!(window.rt.state.apart && window.rt.state.others().len() == 1);
         window.press(Key::Escape);
         window.settle();
@@ -2620,6 +2669,32 @@ fn a_project_without_git_has_no_branches_to_choose() {
         window.wait("the repository", offers);
         assert!(window.rt.state.repository().is_some());
     });
+}
+
+#[test]
+fn the_permissions_are_at_the_bottom_of_the_models() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.settle();
+    window.rt.update(|app, tx| app.open_modes(tx));
+    window.settle();
+    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_some());
+    // Escape closes one after the other.
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_none());
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.picker.is_none());
+
+    let mut window = Window::new(|app| *app = scene("new"));
+    window.click("/picker-trigger");
+    window.settle();
+    window.click("/rights-trigger");
+    window.settle();
+    window.click("/mode-full");
+    window.settle();
+    assert_eq!(window.rt.state.setup().mode, Mode::Full);
+    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_none());
 }
 
 #[test]
@@ -3302,11 +3377,11 @@ fn a_narrow_chat_drops_words_before_buttons() {
         assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
-        (has("/header/place"), has("/modes-trigger/#0/word"), has("/picker-trigger/#0/effort"))
+        (has("/header/place"), has("/picker-trigger/#0/effort"))
     };
-    assert_eq!(shown(1000.0), (true, true, true));
-    assert_eq!(shown(760.0), (true, true, true));
-    assert_eq!(shown(680.0), (true, false, false));
+    assert_eq!(shown(1000.0), (true, true));
+    assert_eq!(shown(760.0), (true, true));
+    assert_eq!(shown(680.0), (true, false));
 }
 
 #[test]
@@ -5581,6 +5656,8 @@ fn a_slash_offers_commands() {
     window.press(Key::Escape);
     window.settle();
     assert!(!window.rt.state.modes.is_some());
+    window.press(Key::Escape);
+    window.settle();
 
     window.click("/line/text/input");
     window.press(Key::Text("/".into()));

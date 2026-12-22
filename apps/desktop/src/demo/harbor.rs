@@ -5,7 +5,7 @@ use crucible_proto::*;
 use rune::{Mods, PointerPress, TextEdit, Tx};
 
 use super::{MINUTE, NOW, Scene, overview};
-use crate::app::App;
+use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::News;
 use crate::sidebar::Submenu;
@@ -14,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 25] = [
+pub const SCENES: [Scene; 28] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -87,6 +87,18 @@ pub const SCENES: [Scene; 25] = [
     ("harbor-delete", |app| {
         show(app, "Sync offline edits on reconnect");
         app.ask_to_delete(titled(app, "Fix the flaky checkout test").into_iter().collect());
+    }),
+    ("harbor-models", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.pick(&mut Tx::default());
+    }),
+    ("harbor-efforts", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.pick_effort(&mut Tx::default());
+    }),
+    ("harbor-rights", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.open_modes(&mut Tx::default());
     }),
     ("harbor-draft", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -537,8 +549,25 @@ fn told(projects: &[Project]) -> Vec<Told> {
 }
 
 /// Fills the app with the projects and says what each thread holds.
+/// What the agents have at hand here, with one older model that is not shown at first.
+fn models(app: &mut App) {
+    let all: [(&str, &[&str]); 2] = [
+        ("claude", &["Opus 5.6", "Sonnet 5.6", "Opus 5.5", "Sonnet 5.5", "Fable 5.2", "Haiku 5.5", "Opus 5"]),
+        ("codex", &["6.3 Astra", "6.2 Sol"]),
+    ];
+    for (id, names) in all {
+        let family = if id == "claude" { "Claude " } else { "GPT-" };
+        let models = names.iter().map(|it| Model::new(it.to_lowercase(), format!("{family}{it}"))).collect();
+        if let Some(account) = app.accounts.iter_mut().find(|it| it.id == id) {
+            account.models = models;
+        }
+    }
+    app.hidden.insert(("claude".into(), "opus 5".into()));
+}
+
 fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     overview(app);
+    models(app);
     let project = |name: &str| Project {
         id: ProjectId::new(),
         name: name.into(),
@@ -642,6 +671,8 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
 
 pub fn seed(app: &mut App) {
     fill(app);
+    app.account = Some("codex".into());
+    app.configure(Setup { effort: Some("medium".into()), mode: Mode::Full, ..app.setup() });
 }
 
 fn show(app: &mut App, title: &str) {

@@ -274,7 +274,7 @@ impl Brightness {
 
 impl Settings {
     /// The texts of the chosen language. `system` is the one the system asks for.
-    fn texts(&self, system: Option<&str>) -> &'static Texts {
+    pub fn texts(&self, system: Option<&str>) -> &'static Texts {
         SPOKEN.store(self.language as u8, Ordering::Relaxed);
         self.language.texts(system)
     }

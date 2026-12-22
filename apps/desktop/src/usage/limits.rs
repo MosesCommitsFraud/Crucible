@@ -13,8 +13,6 @@ use super::{DAY, HOUR, MINUTE, NARROW};
 use crate::app::App;
 use crate::emblem;
 
-/// From this part on a window is close to used up, also where the agent does not warn.
-const WARN: f64 = 0.8;
 const LEFT: TextStyle = TextStyle::new(30.0, 600.0).lh(36.0);
 /// The number beside the bar.
 const NUMBER: f32 = 176.0;
@@ -64,13 +62,6 @@ fn elapsed(limit: &Limit, now: Time) -> Option<f64> {
     Some((1.0 - (resets - now) as f64 / length as f64).clamp(0.0, 1.0))
 }
 
-/// Whether what was used so far, kept up, uses the window up before it starts over.
-fn too_fast(limit: &Limit, now: Time) -> bool {
-    let (Some(used), Some(gone)) = (limit.used, elapsed(limit, now)) else { return false };
-    // Right after it began, a few requests say nothing about the pace.
-    gone > 0.1 && used / gone > 1.0
-}
-
 pub fn from_now(time: Time, texts: &Texts) -> String {
     let minutes = time.div_ceil(MINUTE).max(1) as usize;
     if minutes < 60 {
@@ -79,20 +70,6 @@ pub fn from_now(time: Time, texts: &Texts) -> String {
         (texts.in_hours)((minutes + 30) / 60)
     } else {
         (texts.in_days)((minutes + 720) / 1440)
-    }
-}
-
-/// The colour of a window: used up, close to it or on the way there, or neither.
-pub fn color(limit: &Limit, now: Time, look: &Look) -> Color {
-    let theme = &look.theme;
-    if limit.resets.is_some_and(|it| it <= now) {
-        theme.muted
-    } else if limit.reached {
-        theme.error
-    } else if limit.warned || limit.used.is_some_and(|it| it >= WARN) || too_fast(limit, now) {
-        theme.attention
-    } else {
-        theme.accent
     }
 }
 
@@ -463,7 +440,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_used_faster_than_it_lasts_is_said_to_run_out_and_nothing_is_guessed() {
+    fn how_much_of_a_window_is_over_is_known_and_nothing_is_guessed() {
         let limit = |window: &str, used: Option<f64>, resets: Option<Time>| Limit {
             window: window.into(),
             lasts: None,
@@ -473,20 +450,15 @@ mod tests {
             reached: false,
         };
         let now = 100 * HOUR;
-        // Half of five hours is gone and 60 % is used: that is too fast. 40 % is not.
-        assert!(too_fast(&limit("five_hour", Some(0.6), Some(now + 5 * HOUR / 2)), now));
-        assert!(!too_fast(&limit("five_hour", Some(0.4), Some(now + 5 * HOUR / 2)), now));
-        // Right after it began, a few requests say nothing about the pace.
-        assert!(!too_fast(&limit("five_hour", Some(0.05), Some(now + 5 * HOUR - MINUTE)), now));
-        // Without the part used, the time it starts over or a known length, no pace is made up.
-        assert!(!too_fast(&limit("five_hour", None, Some(now + HOUR)), now));
-        assert!(!too_fast(&limit("five_hour", Some(0.9), None), now));
-        assert!(!too_fast(&limit("monthly", Some(0.9), Some(now + HOUR)), now));
-        assert!(too_fast(&limit("seven_day_opus", Some(0.9), Some(now + 3 * DAY)), now));
+        // The part that is over follows from how long the window lasts and when it starts over.
+        assert_eq!(elapsed(&limit("five_hour", None, Some(now + 5 * HOUR / 2)), now), Some(0.5));
+        // Without a known length or the time it starts over, nothing is made up.
+        assert_eq!(elapsed(&limit("five_hour", None, None), now), None);
+        assert_eq!(elapsed(&limit("monthly", None, Some(now + HOUR)), now), None);
 
         // Codex says how long a window lasts, whatever it is called.
         let day = Limit { lasts: Some(DAY), ..limit("1440_minutes", Some(0.9), Some(now + 12 * HOUR)) };
-        assert!(too_fast(&day, now));
+        assert_eq!(elapsed(&day, now), Some(0.5));
         // Once it has started over it is whole again.
         assert_eq!((left(&day, now), left(&day, now + DAY)), (10.0, 100.0));
 

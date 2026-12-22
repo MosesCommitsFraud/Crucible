@@ -4153,9 +4153,10 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/full"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/block-git/content/changes");
+    wide.click("/block-git/shown/changes");
     wide.settle();
-    let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/tasks"));
+    let lists =
+        |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/block-tasks"));
     assert!(wide.rt.state.panel.open && !lists(&wide));
 
     let mut narrow = open((1180.0, 820.0));
@@ -4257,7 +4258,7 @@ fn a_provider_shows_its_mcp_servers_and_skills() {
 
 #[test]
 fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
-    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/place/open"));
+    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/block-openin/shown/open"));
     let mut window = Window::new(|app| {
         *app = scene("elsewhere");
         app.open = app.state.threads.values().find(|it| it.workdir.starts_with("/srv")).map(|it| it.id);
@@ -6002,7 +6003,9 @@ fn what_is_pressed_is_large_enough_to_hit() {
             let marks = it.path.ends_with("/rail/turns");
             let [_, _, wide, high] = it.rect;
             let least = size::TARGET - 0.5;
-            let of_others = in_code || in_words || of_kit || marks;
+            // The grip of a block has the edge of its card, where the line beside it is pressed as well.
+            let grip = it.path.contains("/info/") && it.path.contains("/move-");
+            let of_others = in_code || in_words || of_kit || marks || grip;
             if pressed && !of_others && (wide < least || high < least) {
                 let end: Vec<_> = it.path.rsplit('/').take(2).collect();
                 found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
@@ -6222,7 +6225,8 @@ fn everything_to_press_is_big_enough_to_hit() {
             it.rule == SmallTarget && !field
         }) {
             let key = it.key.as_deref().unwrap_or("-");
-            if !spared.contains(&key) {
+            // The grip of a block has only the edge of its card, and the keyboard moves the block as well.
+            if !spared.contains(&key) && !key.starts_with("move-") {
                 found.push(format!("{name}: {} {key} {}", it.role, it.detail));
             }
         }

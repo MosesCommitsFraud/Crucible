@@ -160,7 +160,8 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
 
 fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let blocks = app.details.order.all().into_iter();
-    let blocks: Vec<_> = blocks.filter_map(|it| Some((it, content(app, it, look, layer)?))).collect();
+    let blocks: Vec<_> =
+        blocks.map(|it| (it, content(app, it, look, layer))).filter(|it| !it.1.is_empty()).collect();
     items::menu(app, look, layer);
     if blocks.is_empty() {
         let nothing = lines::section("nothing", vec![items::nothing(look)]);
@@ -171,20 +172,19 @@ fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 }
 
 /// What a block shows, if there is anything.
-fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let wants = |item| app.settings.details.has(item);
     let open = app.open.is_some();
-    let lines = |lines: Vec<El>| (!lines.is_empty()).then(|| col().w_full().children(lines));
-    match block {
-        Block::Environment if wants(Item::Environment) => lines(place::whereabouts(app, look, layer)),
+    let part = match block {
+        Block::Environment if wants(Item::Environment) => return place::whereabouts(app, look, layer),
+        Block::Branch if wants(Item::Branch) => return git::about_branch(app, look, layer),
+        Block::Git => return git::steps(app, look, layer),
         Block::OpenIn if wants(Item::OpenIn) && app.own_folder().is_some() => {
             Some(place::open_in(app, look, layer))
         }
         Block::Scripts if wants(Item::Scripts) && app.acts_in().is_some() => {
             Some(place::scripts(app, look, layer))
         }
-        Block::Branch if wants(Item::Branch) => lines(git::about_branch(app, look, layer)),
-        Block::Git => lines(git::steps(app, look, layer)),
         Block::Servers if open && wants(Item::Servers) => going::part(app, look),
         Block::Lineage if open && wants(Item::Lineage) => lineage::threads(app, look),
         Block::Team if open && wants(Item::Team) => lineage::team(app, look, layer),
@@ -193,7 +193,8 @@ fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Option<
         Block::Context if wants(Item::Context) => meters::context(app, look),
         Block::MachineLoad if wants(Item::MachineLoad) => meters::load(app, look),
         _ => None,
-    }
+    };
+    part.into_iter().collect()
 }
 
 /// As short as it can be said: `950`, `123k` or `1.2M`.

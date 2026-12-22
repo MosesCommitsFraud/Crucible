@@ -30,7 +30,7 @@ pub struct Moving {
 }
 
 /// Those that show something, in the order the user chose.
-pub fn sections(app: &App, blocks: Vec<(Block, El)>, look: &Look) -> El {
+pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
     let shown: Vec<Block> = blocks.iter().map(|it| it.0).collect();
     let mut runs: Vec<(Option<Group>, Block, Vec<El>)> = Vec::new();
     for (block, content) in blocks {
@@ -77,7 +77,7 @@ pub fn sections(app: &App, blocks: Vec<(Block, El)>, look: &Look) -> El {
 }
 
 /// A block with its grip, and with the line that shows where another one would go.
-fn held(app: &App, block: Block, content: El, shown: &[Block], look: &Look) -> El {
+fn held(app: &App, block: Block, content: Vec<El>, shown: &[Block], look: &Look) -> El {
     let moving = &app.details.moving;
     let (t, top) = (&look.theme.t, if block.group().is_some() { 0.0 } else { ABOVE });
     let name = format!("{block:?}").to_lowercase();
@@ -90,7 +90,7 @@ fn held(app: &App, block: Block, content: El, shown: &[Block], look: &Look) -> E
     });
     // A section brings its own room at the sides.
     let content =
-        col().key("content").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).child(content);
+        col().key("shown").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).children(content);
     let moved = moving.block == Some(block);
     let content = if moved { content.opacity(0.4) } else { content };
     col()

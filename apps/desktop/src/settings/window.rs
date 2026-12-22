@@ -44,7 +44,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     let mut above_all = Vec::new();
     let widest = if alone { usage::WIDE } else { ROWS };
     let rows = (wide - 2.0 - navigation - 2.0 * BESIDE).min(widest);
-    let content = col().key("content").w(rows).children(page.rows(app, look, rows, &mut above_all));
+    let content = col().key("content").w(rows).children(page.rows(app, look, (rows, room.1), &mut above_all));
     let scrolled = col()
         .key("page")
         .w_full()

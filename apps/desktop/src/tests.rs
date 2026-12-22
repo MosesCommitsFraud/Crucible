@@ -12,6 +12,7 @@ mod frame;
 mod notices;
 mod panel;
 mod projects;
+mod providers;
 mod pulls;
 mod repos;
 mod rows;
@@ -189,8 +190,16 @@ impl Window {
         let page = self.rt.elements().into_iter().find(|it| {
             !it.exiting && it.path.ends_with("/page") && path.starts_with(&format!("{}/place/", it.path))
         });
-        if page.is_some_and(|it| !(it.rect[1]..it.rect[1] + it.rect[3]).contains(&y)) {
+        let page = page.map(|it| it.rect);
+        let hidden = |y: f32| page.is_some_and(|[_, top, _, high]| !(top..top + high).contains(&y));
+        if hidden(y) {
             self.rt.update(move |_, tx| tx.scroll_into_view(path));
+            self.settle();
+            (_, x, y) = place(self);
+        }
+        // It stands in a list of its own, and the page has to go on, too.
+        if let Some([left, top, _, high]) = page.filter(|_| hidden(y)) {
+            self.rt.wheel(left + 4.0, top + 4.0, top + high / 2.0 - y);
             self.settle();
             (_, x, y) = place(self);
         }
@@ -615,10 +624,12 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0);
-        // A screen reader says the name. Without one it says only "button".
+        // A screen reader says the name. Without one it says only "button". The name of a secret field is
+        // kept from tests.
         for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
             let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
-            assert!(named, "{name}: {} ({}) has no name", element.path, element.role);
+            let secret = element.path.contains("/value/field/");
+            assert!(named || secret, "{name}: {} ({}) has no name", element.path, element.role);
         }
     }
 }
@@ -750,9 +761,9 @@ fn an_mcp_server_that_wants_a_sign_in_offers_one() {
     let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     // Only linear waits for a sign-in.
-    let buttons = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/sign-in")).count();
-    assert_eq!(buttons, 1);
-    window.click("/sign-in");
+    let of_servers = |it: &ElementInfo| it.path.contains("/servers/") && it.path.ends_with("/sign-in");
+    assert_eq!(window.rt.elements().iter().filter(|it| of_servers(it)).count(), 1);
+    window.press_on("the sign-in", of_servers);
     window.settle();
     let signing = window.rt.state.agents.signing.as_ref().expect("a terminal for signing in");
     assert_eq!((signing.server.as_deref(), signing.claude), (Some("linear"), true));
@@ -1021,13 +1032,15 @@ fn a_model_is_put_into_a_class() {
         classes.iter().find(|it| it.account == account.id && it.model == model).map(|it| it.class)
     };
     assert_eq!(class_of(&window, &first), Some(crucible_proto::ModelClass::Strong));
-    let row = format!("/model-{}-{}/", account.id, second);
-    window.press_on("a class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_cheap));
-    window.settle();
+    let put = |window: &mut Window, model: &str, class: &str| {
+        window.click(&format!("/class-{}-{model}-trigger", account.id));
+        window.settle();
+        window.press_on(class, |it| it.role == "menuitemradio" && it.label.as_deref() == Some(class));
+        window.settle();
+    };
+    put(&mut window, &second, texts.class_cheap);
     assert_eq!(class_of(&window, &second), Some(crucible_proto::ModelClass::Cheap));
-    let row = format!("/model-{}-{}/", account.id, first);
-    window.press_on("no class", |it| it.path.contains(&row) && it.text.as_deref() == Some(texts.class_none));
-    window.settle();
+    put(&mut window, &first, texts.no_class);
     assert_eq!(class_of(&window, &first), None);
 }
 
@@ -2572,8 +2585,10 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click("/Agents");
         window.settle();
-        // Signing in starts right away, without asking for anything first.
-        window.click("/add/more");
+        // Signing in starts right away, without asking for more than which agent.
+        window.click("/add");
+        window.settle();
+        window.click("/buttons/act");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
         assert!(window.shows("Scripted 2"));
@@ -2583,7 +2598,7 @@ fn another_account_is_added_signed_in_and_removed() {
         assert_eq!(window.rt.state.accounts.len(), 2);
         window.settle();
         // The new account is the one whose details are shown.
-        window.click("/name/rename");
+        window.click("/name/field/account-name");
         window.settle();
         window.command('a');
         window.press(Key::Text("Work".into()));
@@ -2592,9 +2607,9 @@ fn another_account_is_added_signed_in_and_removed() {
 
         // One that nobody signed in to goes again.
         window.settle();
-        window.click("/all/scripted");
-        window.frame();
-        window.click("/add/more");
+        window.click("/add");
+        window.settle();
+        window.click("/buttons/act");
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         assert_eq!(window.rt.state.accounts.len(), 3);
         window.rt.state.end_signing();
@@ -2608,7 +2623,6 @@ fn another_account_is_added_signed_in_and_removed() {
         unsigned(&mut window.rt.state);
         window.until(|app| app.accounts.len() == 2);
 
-        // Nothing is wrong with a scripted one, so its button is not there.
         for account in &mut window.rt.state.accounts {
             account.problem = account.own.then(|| "not signed in".to_owned());
         }
@@ -2616,7 +2630,7 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click(&format!("/all/{account}"));
         window.frame();
-        window.click("/problem/sign-in");
+        window.click("/account/sign-in");
         assert!(window.rt.state.agents.signing.is_some());
         let said = format!("signed in to {account}");
         // On Windows the program says next that it waits for a key, and throws away one from before that.
@@ -2651,7 +2665,7 @@ fn another_account_is_added_signed_in_and_removed() {
         });
 
         window.settle();
-        window.click("/remove/remove");
+        window.click("/tail/remove");
         window.settle();
         window.click("/buttons/act");
         window.until(|app| app.accounts.len() == 1);
@@ -5725,13 +5739,13 @@ fn an_account_shows_its_details_beside_the_list() {
         (place(&window, "/both/list"), place(&window, "/both/detail"));
     assert!(detail_x > list_x && detail_y == list_y, "beside it while there is room");
     // The first one is chosen until another is pressed.
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/detail/login/rows/add")));
+    let has = |window: &Window, line: &str| window.rt.elements().iter().any(|it| it.path.ends_with(line));
+    assert!(!has(&window, "/tail/remove"));
     let work = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
     window.click(&format!("/all/{work}"));
     window.settle();
-    let has = |window: &Window, line: &str| window.rt.elements().iter().any(|it| it.path.ends_with(line));
-    assert!(has(&window, "/state/rows/problem") && has(&window, "/login/rows/name"));
-    assert!(has(&window, "/login/rows/remove") && !has(&window, "/login/rows/add"));
+    assert!(has(&window, "/about/rows/status") && has(&window, "/about/rows/name"));
+    assert!(has(&window, "/login/rows/account/sign-in") && has(&window, "/tail/remove"));
     // A model leaves the choice with its switch.
     let models = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap().models.clone();
     window.click(&format!("/model-{work}-{}/choice", models[0].id));

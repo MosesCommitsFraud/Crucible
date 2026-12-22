@@ -92,6 +92,8 @@ pub enum News {
     Writing(WritingNow),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
+    Installs(Vec<crucible_proto::Install>),
+    Upkeep(crucible_proto::Upkeep, Option<Time>),
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
     /// The services there is a token for, or why a change of them failed.
@@ -262,6 +264,9 @@ enum Wish {
     Templates(Call),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
+    Installs(bool),
+    InstallProgram(String),
+    Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
     Services(Call),
     LocalModel(String, crucible_proto::ModelAct),
@@ -757,6 +762,21 @@ impl Link {
     /// One of the calls about services with a token, answered with [`News::Services`].
     pub fn services(&self, call: Call) {
         self.wish(Wish::Services(call));
+    }
+
+    /// Answered with [`News::Installs`]. With `fresh`, the makers of the programs are asked again.
+    pub fn installs(&self, fresh: bool) {
+        self.wish(Wish::Installs(fresh));
+    }
+
+    /// Installs or updates the program of an agent. Answered like [`Link::installs`] once that is over.
+    pub fn install_program(&self, provider: String) {
+        self.wish(Wish::InstallProgram(provider));
+    }
+
+    /// Answered with [`News::Upkeep`], after changing it if there is a new one.
+    pub fn upkeep(&self, set: Option<crucible_proto::Upkeep>) {
+        self.wish(Wish::Upkeep(set));
     }
 
     /// Answered with [`News::ModelClasses`], after putting a model into a class if one is named.
@@ -2153,6 +2173,30 @@ async fn serve(
                         _ => None,
                     });
                 }
+                Some(Wish::Installs(fresh)) => ask(&client, Call::Installs { fresh }, &report, installed),
+                Some(Wish::InstallProgram(provider)) => {
+                    let (client, report, accounts) = (client.clone(), report.clone(), accounts.clone());
+                    tokio::spawn(async move {
+                        let reply = match client.call(Call::Install { provider }).await {
+                            Ok(reply) => Ok(reply),
+                            Err(error) => {
+                                report(News::Problem(error.into()));
+                                // Nothing runs any more then.
+                                client.call(Call::Installs { fresh: false }).await
+                            }
+                        };
+                        reply.ok().and_then(installed).into_iter().for_each(|it| report(it));
+                        // Its version is another one now.
+                        let _ = accounts.send(Call::Accounts);
+                    });
+                }
+                Some(Wish::Upkeep(set)) => {
+                    let call = set.map_or(Call::Upkeep, |upkeep| Call::SetUpkeep { upkeep });
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::Upkeep { upkeep, checked } => Some(News::Upkeep(upkeep, checked)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::AccountTasks(set)) => {
                     let call = match set {
                         Some((account, most)) => Call::AccountTasksAtOnce { account, most },
@@ -2439,6 +2483,13 @@ fn listening(thread: ThreadId, reply: Reply) -> Option<News> {
 fn setup(project: ProjectId, reply: Reply) -> Option<News> {
     match reply {
         Reply::WorktreeSetup { setup, found } => Some(News::Setup(project, Known { setup, found })),
+        _ => None,
+    }
+}
+
+fn installed(reply: Reply) -> Option<News> {
+    match reply {
+        Reply::Installs { installs } => Some(News::Installs(installs)),
         _ => None,
     }
 }

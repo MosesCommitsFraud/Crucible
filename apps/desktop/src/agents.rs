@@ -1,20 +1,21 @@
-//! The settings page about the agents' accounts: which there are, signing in, and more of the same agent.
+//! The agents' accounts: which there are, signing in, and more of the same agent. Their page is in the settings.
 
-use crucible_kit::{Look, button, icon_button, panel, working};
+pub mod care;
+pub mod extensions;
+
 use std::collections::HashMap;
 
-use crucible_proto::{
-    Account, Call, ModelClass, ProjectId, ServerState, TerminalId, TerminalPlace, ThreadId,
-};
+use crucible_kit::{Look, button, icon_button};
+use crucible_proto::{Account, Call, ModelClass, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Dialog, SegmentedControl, Switch, TextInput};
+use rune::{El, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::{Dialog, MenuState, TextInput};
 
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::emblem;
-use crate::settings::{group, led, line};
+use crate::settings::{led, line, provider_dialogs, setting};
 use crate::terminals::TERMINAL;
 
 const FIELD: &str = "account-name";
@@ -32,7 +33,7 @@ const SIGN_IN: Access<App> = Access {
 };
 
 /// The agent's own instructions. Installing is up to the user.
-fn guide(provider: &str) -> Option<&'static str> {
+pub fn guide(provider: &str) -> Option<&'static str> {
     match provider {
         "antigravity" => Some("https://antigravity.google/docs/getting-started"),
         "claude" => Some("https://code.claude.com/docs/en/setup"),
@@ -55,8 +56,18 @@ pub struct Agents {
     pub adding: Option<String>,
     /// An added account, and what it will be called.
     pub renaming: Option<(String, TextEdit)>,
-    /// Whose models are listed.
+    /// The agent that is chosen in the dialog for another account.
+    pub choosing: Option<String>,
+    /// Whose details are shown.
     pub listed: Option<String>,
+    /// What its models are looked through for.
+    pub filter: TextEdit,
+    /// Models that were just switched off or on, and whether they were hidden before. They keep their place until
+    /// the list is opened again.
+    pub placed: HashMap<(String, String), bool>,
+    /// The list of classes of each model.
+    pub classing: HashMap<(String, String), MenuState>,
+    pub care: care::Care,
     /// The account that was added and then not signed in to. It goes again, unless it is signed in after all.
     pub given_up: Option<String>,
     /// The account that is about to be removed.
@@ -99,7 +110,7 @@ impl App {
         if let Some(account) = added {
             self.agents.adding = None;
             // Its details are what the user looks at next.
-            self.agents.listed = Some(account.clone());
+            self.list_account(&account);
             self.sign_in(&account, true);
         }
         if checked && let Some(account) = self.agents.given_up.take() {
@@ -111,6 +122,8 @@ impl App {
         self.start_again();
         // Who writes short texts depends on who is signed in.
         self.ask_writing();
+        self.fields_known();
+        self.ask_care(false);
     }
 
     pub fn check_accounts(&mut self) {
@@ -121,7 +134,7 @@ impl App {
     }
 
     /// Its name can wait until after signing in.
-    fn add_account(&mut self, provider: &str, tx: &mut Tx) {
+    pub fn add_account(&mut self, provider: &str, tx: &mut Tx) {
         if let Some(link) = &self.link {
             link.accounts(Call::AddAccount { provider: provider.to_owned(), name: String::new() });
             self.agents.adding = Some(provider.to_owned());
@@ -144,6 +157,11 @@ impl App {
         }
     }
 
+    pub fn start_signing(&mut self, account: &str, tx: &mut Tx) {
+        self.sign_in(account, false);
+        tx.focus_when_shown_in(KEY, SCREEN, false);
+    }
+
     fn sign_in(&mut self, account: &str, fresh: bool) {
         let Some(name) = self.accounts.iter().find(|it| it.id == account).map(|it| it.name.clone()) else {
             return;
@@ -162,7 +180,7 @@ impl App {
         });
     }
 
-    fn sign_in_server(&mut self, account: &str, server: &str) {
+    pub fn sign_in_server(&mut self, account: &str, server: &str) {
         let Some(found) = self.accounts.iter().find(|it| it.id == account) else { return };
         let claude = found.provider == "claude";
         let terminal = TerminalId::new();
@@ -206,439 +224,30 @@ impl App {
     }
 }
 
-/// Below this much room the list stands above the details and not beside them.
-const BESIDE: f32 = 760.0;
-/// How wide the list is beside the details.
-const LIST: f32 = 236.0;
-
-/// The account whose details are shown: the one that was pressed, or the first.
-fn chosen(app: &App) -> Option<&Account> {
-    let pressed = app.agents.listed.as_ref().and_then(|id| app.accounts.iter().find(|it| it.id == *id));
-    pressed.or_else(|| app.accounts.first())
+/// The accounts on the page. An agent that was never here is only shown once it was chosen there.
+pub fn listed(app: &App) -> Vec<&Account> {
+    let set = |it: &Account| it.setup.as_deref().is_some_and(|it| *it != Default::default());
+    let used = |it: &Account| app.state.threads.values().any(|thread| thread.account == it.id);
+    let chosen = |it: &Account| app.agents.listed.as_ref() == Some(&it.id);
+    let comes = |it: &Account| care::install(app, it).is_some_and(|it| it.running.is_some());
+    let shown = |it: &&Account| !it.missing || it.own || chosen(it) || set(it) || used(it) || comes(it);
+    app.accounts.iter().filter(shown).collect()
 }
 
-/// What an account is good for right now, in a word or two.
-fn state(app: &App, account: &Account, look: &Look) -> String {
-    let texts = look.texts;
-    match (&account.problem, &account.version) {
-        _ if account.missing => texts.not_installed.into(),
-        (Some(_), _) => texts.needs_attention.into(),
-        _ if account.same_as.is_some() => same_login(app, account, look),
-        (None, Some(version)) => version.clone(),
-        (None, None) => texts.ready.into(),
-    }
+/// The account whose details are shown: the one that was pressed, or the first.
+pub fn chosen(app: &App) -> Option<&Account> {
+    let listed = listed(app);
+    let pressed = listed.iter().find(|it| app.agents.listed.as_ref() == Some(&it.id));
+    pressed.or_else(|| listed.first()).copied()
 }
 
 /// Which other account is signed in as the same person.
-fn same_login(app: &App, account: &Account, look: &Look) -> String {
+pub fn same_login(app: &App, account: &Account, look: &Look) -> String {
     let other = app.accounts.iter().find(|it| Some(&it.id) == account.same_as.as_ref());
     look.texts.same_login.replacen("{}", other.map_or("", |it| it.name.as_str()), 1)
 }
 
-/// All accounts in a list, and everything about the chosen one beside it.
-pub fn page(app: &App, look: &Look, room: f32) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let head = row()
-        .key("head")
-        .w_full()
-        .pb(12.0)
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(texts.agents_detail).key("detail").font(font::UI).color(theme.muted).wrap().w(0.0).grow(1.0),
-        )
-        .children(app.agents.checking.then(|| working(look, theme.muted)))
-        .child(
-            button(look, texts.check_again, false, !app.agents.checking, App::check_accounts).key("check"),
-        );
-    let chosen = chosen(app);
-    let entries =
-        app.accounts.iter().map(|it| entry(app, it, chosen.is_some_and(|chosen| chosen.id == it.id), look));
-    let list = col()
-        .key("all")
-        .w_full()
-        .px(6.0)
-        .py(6.0)
-        .gap(2.0)
-        .role("list")
-        .label(texts.providers)
-        .children(entries);
-    let list = panel(look, [list]).key("list");
-    let detail = col()
-        .key("detail")
-        .min_w(0.0)
-        .children(chosen.map(|it| detail(app, it, look, room)).unwrap_or_default());
-    let both = if room >= BESIDE {
-        row().key("both").w_full().gap(16.0).items_start().child(list.w(LIST)).child(detail.w(0.0).grow(1.0))
-    } else {
-        col().key("both").w_full().gap(16.0).child(list).child(detail.w_full())
-    };
-    vec![head, both]
-}
-
-/// One account in the list.
-fn entry(app: &App, account: &Account, chosen: bool, look: &Look) -> El {
-    let theme = &look.theme;
-    let state = state(app, account, look);
-    let wrong = account.missing || account.problem.is_some() || account.same_as.is_some();
-    let sign = if wrong {
-        icon(&icons::ALERT_TRIANGLE, 14.0).key("wrong").color(theme.attention).a11y_hidden()
-    } else {
-        el().key("fine").size(7.0, 7.0).radius(4.0).fill(theme.accent).a11y_hidden()
-    };
-    let id = account.id.clone();
-    let line = row()
-        .key(account.id.clone())
-        .w_full()
-        .min_h(48.0)
-        .px(10.0)
-        .py(6.0)
-        .gap(10.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{}, {state}", account.name))
-        .a11y_selected(chosen)
-        .focusable(true)
-        .on_press(move |app: &mut App| {
-            app.agents.listed = Some(id.clone());
-            app.look_at_extensions();
-        })
-        .child(emblem::agent_tile(&account.provider, look, 28.0))
-        .child(
-            col()
-                .key("about")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(account.name.clone()).key("name").font(font::UI).color(theme.text).truncate())
-                .child(text(state).key("state").font(font::SMALL).color(theme.muted).truncate()),
-        )
-        .child(sign);
-    if chosen { line.fill(theme.raised) } else { line.hover(theme.raised) }
-}
-
-/// Everything about one account: whether it can be used, its login, and its models.
-fn detail(app: &App, account: &Account, look: &Look, room: f32) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let id = account.id.clone();
-    let first = app.accounts.iter().find(|it| !it.own && it.provider == account.provider);
-    let of = first.filter(|_| account.own).map(|it| it.name.as_str());
-    let title = row()
-        .key("title")
-        .w_full()
-        .px(14.0)
-        .pb(14.0)
-        .gap(12.0)
-        .center_y()
-        .child(emblem::agent_tile(&account.provider, look, 34.0))
-        .child(
-            col()
-                .key("about")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(account.name.clone()).key("name").font(font::TITLE_SMALL).color(theme.text))
-                .children(of.map(|it| text(it.to_owned()).key("of").font(font::SMALL).color(theme.muted))),
-        );
-
-    // Whether its program is there, and whether it can be used.
-    let unchecked = account.unchecked.as_ref().map(|it| {
-        let how = if it.newer { texts.version_newer } else { texts.version_older };
-        format!("{how} ({})", it.checked)
-    });
-    let install = guide(&account.provider).filter(|_| account.missing).map(|guide| {
-        button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(guide)))
-            .key("install")
-            .help(guide)
-    });
-    let version = match &account.version {
-        _ if account.missing => texts.not_installed,
-        Some(version) => version.as_str(),
-        None => texts.version_unknown,
-    };
-    let program = line(look, texts.program, unchecked.as_deref())
-        .key("program")
-        .child(text(version.to_owned()).key("version").font(font::SMALL).color(theme.muted))
-        .children(install);
-    let sign_in = (account.signs_in && account.problem.is_some()).then(|| {
-        let id = id.clone();
-        button(look, texts.sign_in, true, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-            app.sign_in(&id, false);
-            tx.focus_when_shown_in(KEY, SCREEN, false);
-        })
-        .key("sign-in")
-    });
-    let usable = match account.problem.as_deref().filter(|_| !account.missing) {
-        Some(problem) => line(look, texts.needs_attention, Some(problem))
-            .key("problem")
-            .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.attention).label(texts.failed))
-            .children(sign_in),
-        None if account.missing => line(look, texts.not_installed, Some(texts.install_detail)).key("problem"),
-        None if account.same_as.is_some() => {
-            let id = id.clone();
-            let again =
-                button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-                    app.sign_in(&id, false);
-                    tx.focus_when_shown_in(KEY, SCREEN, false);
-                });
-            line(look, &same_login(app, account, look), Some(texts.same_login_detail))
-                .key("same-login")
-                .children((account.signs_in && account.own).then(|| again.key("sign-in")))
-        }
-        None => line(look, texts.ready, Some(texts.ready_detail)).key("ready"),
-    };
-
-    // What can be done with its login.
-    let mut login = Vec::new();
-    if account.own {
-        let (id, name) = (id.clone(), account.name.clone());
-        let rename = button(look, texts.rename, false, true, move |app: &mut App, tx: &mut Tx| {
-            app.agents.renaming = Some((id.clone(), TextEdit::new(name.clone())));
-            tx.focus_when_shown(FIELD, false);
-        });
-        login.push(
-            line(look, texts.account_name, Some(&account.name)).key("name").child(rename.key("rename")),
-        );
-    }
-    if account.signs_in && !account.own && !account.only {
-        let provider = account.provider.clone();
-        let more = button(look, texts.add, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-            app.add_account(&provider, tx);
-        });
-        login.push(
-            line(look, texts.add_account, Some(texts.add_account_detail)).key("add").child(more.key("more")),
-        );
-    }
-    if !account.signs_in {
-        login.push(line(look, texts.own_login, Some(texts.own_login_detail)).key("own-login"));
-    }
-    if account.own {
-        let id = id.clone();
-        let remove = button(look, texts.remove, false, true, move |app: &mut App, _: &mut Tx| {
-            app.agents.removing = Some(id.clone());
-        });
-        login.push(
-            line(look, texts.remove_account, Some(texts.remove_account_detail))
-                .key("remove")
-                .child(remove.key("remove")),
-        );
-    }
-
-    let state = [program, usable].into_iter().chain(crate::usage::access(app, account, look));
-    let mut all = vec![
-        title,
-        group(look, "state", Some(texts.status), state.collect()),
-        group(look, "login", Some(texts.account), login),
-    ];
-    if !account.models.is_empty() {
-        all.push(group(
-            look,
-            "models",
-            Some(&offered(app, account, look)),
-            models(app, account, look, (room < BESIDE).then_some(room)),
-        ));
-    }
-    all.push(group(look, "servers", Some(texts.mcp_servers), servers(app, account, look)));
-    all.push(group(look, "skills", Some(texts.skills), skills(app, account, look)));
-    all.push(group(look, "plugins", Some(texts.plugins), plugins(app, account, look)));
-    if let Some(limits) = &app.agents.task_limits {
-        let chosen = limits.get(&account.id).copied();
-        let at = TASK_CHOICES.iter().position(|it| *it == chosen);
-        let names: Vec<String> = TASK_CHOICES
-            .iter()
-            .map(|it| it.map_or_else(|| texts.as_many.to_owned(), |it| it.to_string()))
-            .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let limit = crate::settings::setting(
-            look,
-            "limit",
-            texts.account_tasks,
-            Some(texts.account_tasks_detail),
-            &names,
-            (at, Some(0)),
-            App::limit_tasks,
-        );
-        all.push(group(look, "tasks", Some(texts.tasks), vec![limit]));
-    }
-    all
-}
-
-/// Each of a kind once, from the project in front first, then from the others.
-fn reported<'a, T>(
-    app: &'a App,
-    account: &Account,
-    known: &'a HashMap<(String, Option<ProjectId>), Vec<T>>,
-    name: impl Fn(&T) -> &str,
-) -> Vec<&'a T> {
-    let here = app.project();
-    let mut lists: Vec<_> = known.iter().filter(|it| it.0.0 == account.id).collect();
-    lists.sort_by_key(|it| (it.0.1 != here, it.0.1.is_some(), it.0.1));
-    let mut all: Vec<&T> = Vec::new();
-    for it in lists.into_iter().flat_map(|it| it.1) {
-        if !all.iter().any(|known| name(known) == name(it)) {
-            all.push(it);
-        }
-    }
-    all
-}
-
-/// The MCP servers the agent named last, with their state.
-fn servers(app: &App, account: &Account, look: &Look) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let found = reported(app, account, &app.mcp, |it| &it.name);
-    if found.is_empty() {
-        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
-    }
-    let rows = found.into_iter().enumerate().map(|(at, server)| {
-        let (said, color) = match server.state {
-            ServerState::Ready => (texts.server_ready, theme.accent),
-            ServerState::Starting => (texts.server_starting, theme.muted),
-            ServerState::SignIn => (texts.server_sign_in, theme.attention),
-            ServerState::Failed => (texts.failed, theme.error),
-            ServerState::Off => (texts.server_off, theme.muted),
-            ServerState::Unknown => (texts.version_unknown, theme.muted),
-        };
-        let tools = (!server.tools.is_empty()).then(|| (texts.tools_count)(server.tools.len()));
-        let detail = match (&server.problem, tools) {
-            (Some(problem), _) => problem.clone(),
-            (None, Some(tools)) => format!("{tools}: {}", server.tools.join(", ")),
-            (None, None) => String::new(),
-        };
-        let (said, color) =
-            if server.switched_off { (texts.server_switched_off, theme.muted) } else { (said, color) };
-        let state = row()
-            .key("state")
-            .gap(6.0)
-            .center_y()
-            .child(el().key("light").size(7.0, 7.0).radius(4.0).fill(color).a11y_hidden())
-            .child(text(said).font(font::SMALL).color(theme.muted));
-        let (id, name, on) = (account.id.clone(), server.name.clone(), !server.switched_off);
-        let switch = Switch::new(on)
-            .key("switch")
-            .label(format!("{}: {}", texts.server_use, server.name))
-            .hide_label()
-            .on_toggle(move |app: &mut App| app.switch_server(&id, &name, !on))
-            .build(&look.theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        let sign_in = (server.state == ServerState::SignIn && !server.switched_off).then(|| {
-            let (id, name) = (account.id.clone(), server.name.clone());
-            button(look, texts.server_sign_in_now, false, true, move |app: &mut App| {
-                app.sign_in_server(&id, &name)
-            })
-            .key("sign-in")
-        });
-        line(look, &server.name, (!detail.is_empty()).then_some(detail.as_str()))
-            .key(format!("server-{at}"))
-            .child(state)
-            .children(sign_in)
-            .child(switch)
-    });
-    rows.collect()
-}
-
-/// The plugins the agent named last, each with a switch.
-fn plugins(app: &App, account: &Account, look: &Look) -> Vec<El> {
-    let texts = look.texts;
-    if account.provider != "claude" {
-        return vec![line(look, texts.plugins_only_claude, None).key("only-claude")];
-    }
-    let found = reported(app, account, &app.plugins, |it| &it.id);
-    if found.is_empty() {
-        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
-    }
-    let rows = found.into_iter().enumerate().map(|(at, plugin)| {
-        let (id, on) = (plugin.id.clone(), !plugin.switched_off);
-        let account_id = account.id.clone();
-        let switch = Switch::new(on)
-            .key("switch")
-            .label(format!("{}: {}", texts.plugin_use, plugin.name))
-            .hide_label()
-            .on_toggle(move |app: &mut App| app.switch_plugin(&account_id, &id, !on))
-            .build(&look.theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        let off = plugin
-            .switched_off
-            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
-        line(look, &plugin.name, Some(plugin.id.as_str()))
-            .key(format!("plugin-{at}"))
-            .children(off)
-            .child(switch)
-    });
-    rows.collect()
-}
-
-/// The skills the agent named last.
-fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
-    let texts = look.texts;
-    let mut found = reported(app, account, &app.skills, |it| &it.name);
-    // Its commands are told along with them, but there is nothing to switch.
-    found.retain(|it| it.source.is_some());
-    if found.is_empty() {
-        return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
-    }
-    // Only Claude Code can leave out one skill.
-    let switchable = account.provider == "claude";
-    let rows = found.into_iter().enumerate().map(|(at, skill)| {
-        let detail = (!skill.detail.is_empty()).then_some(skill.detail.as_str());
-        let (id, name, on) = (account.id.clone(), skill.name.clone(), !skill.switched_off);
-        let switch = switchable.then(|| {
-            Switch::new(on)
-                .key("switch")
-                .label(format!("{}: {}", texts.skill_use, skill.name))
-                .hide_label()
-                .on_toggle(move |app: &mut App| app.switch_skill(&id, &name, !on))
-                .build(&look.theme.kit)
-                .min_h(size::TARGET)
-                .center_y()
-        });
-        let off = skill
-            .switched_off
-            .then(|| text(texts.skill_switched_off).key("off").font(font::SMALL).color(look.theme.muted));
-        line(look, &skill.text, detail).key(format!("skill-{at}")).children(off).children(switch)
-    });
-    let note = (!switchable).then(|| line(look, texts.skills_only_claude, None).key("only-claude"));
-    rows.chain(note).collect()
-}
-
 impl App {
-    /// Switches it at once here, and for the sessions that start from now on in the daemon.
-    fn switch_server(&mut self, account: &str, name: &str, on: bool) {
-        for (_, servers) in self.mcp.iter_mut().filter(|it| it.0.0 == account) {
-            for server in servers.iter_mut().filter(|it| it.name == name) {
-                server.switched_off = !on;
-            }
-        }
-        if let Some(link) = &self.link {
-            link.switch_server(account.to_owned(), name.to_owned(), on);
-        }
-    }
-
-    /// Switches it at once here, and for the sessions that start from now on in the daemon.
-    fn switch_plugin(&mut self, account: &str, id: &str, on: bool) {
-        for (_, plugins) in self.plugins.iter_mut().filter(|it| it.0.0 == account) {
-            for plugin in plugins.iter_mut().filter(|it| it.id == id) {
-                plugin.switched_off = !on;
-            }
-        }
-        if let Some(link) = &self.link {
-            link.switch_plugin(account.to_owned(), id.to_owned(), on);
-        }
-    }
-
-    /// Switches it at once here, and for the sessions that start from now on in the daemon.
-    fn switch_skill(&mut self, account: &str, name: &str, on: bool) {
-        for (_, skills) in self.skills.iter_mut().filter(|it| it.0.0 == account) {
-            for skill in skills.iter_mut().filter(|it| it.name == name) {
-                skill.switched_off = !on;
-            }
-        }
-        if let Some(link) = &self.link {
-            link.switch_skill(account.to_owned(), name.to_owned(), on);
-        }
-    }
-
     /// What the daemon knows of the agent's servers and skills, everywhere it ran.
     pub fn look_at_extensions(&self) {
         let (Some(link), Some(account)) = (&self.link, chosen(self)) else { return };
@@ -713,84 +322,15 @@ impl App {
 /// What the user can choose for how many subagents of an account may work at once.
 const TASK_CHOICES: [Option<u32>; 6] = [None, Some(1), Some(2), Some(3), Some(4), Some(6)];
 
-/// How many of an account's models are in the choice.
-fn offered(app: &App, account: &Account, look: &Look) -> String {
-    let hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
-    let shown = account.models.iter().filter(|it| !hidden(&it.id)).count();
-    let said = look.texts.models_offered.replacen("{}", &shown.to_string(), 1);
-    format!("{} · {}", look.texts.models, said.replacen("{}", &account.models.len().to_string(), 1))
-}
-
-/// Each model of an account, and whether it is offered where a model is chosen.
-/// How wide the choice of a class is beside a model's name.
-const CLASSES: f32 = 360.0;
-
-/// Narrow, with the width of the page, the class goes under the model's name, as chips where its choices do not fit
-/// in one row.
-fn models(app: &App, account: &Account, look: &Look, narrow: Option<f32>) -> Vec<El> {
-    let is_hidden = |model: &str| app.hidden.iter().any(|it| it.0 == account.id && it.1 == model);
-    let list = account.models.iter().map(|model| {
-        let (offered, of) = (!is_hidden(&model.id), (account.id.clone(), model.id.clone()));
-        let switch = Switch::new(offered)
-            .key("choice")
-            .label(model.name.clone())
-            .hide_label()
-            .on_toggle_tx(move |app: &mut App, _: &mut Tx| {
-                if !app.hidden.remove(&of) {
-                    app.hidden.insert(of.clone());
-                }
-            })
-            .build(&look.theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        let class = app.agents.classes.as_ref().map(|classes| -> El {
-            let now = classes.iter().find(|it| it.account == account.id && it.model == model.id);
-            let at = now
-                .and_then(|now| ModelClass::ALL.iter().position(|it| *it == now.class))
-                .map_or(0, |it| it + 1);
-            let texts = look.texts;
-            let names = [
-                texts.class_none,
-                texts.class_strong,
-                texts.class_medium,
-                texts.class_cheap,
-                texts.class_local,
-            ];
-            let of = (account.id.clone(), model.id.clone());
-            if let Some(room) = narrow {
-                return crate::settings::choice(look, "class", texts.model_class, &names, at, room - 64.0, {
-                    move |app: &mut App, at| {
-                        let class = at.checked_sub(1).and_then(|it| ModelClass::ALL.get(it).copied());
-                        app.classify(&of.0, &of.1, class);
-                    }
-                });
-            }
-            SegmentedControl::new(&names, Some(at))
-                .key("class")
-                .label(texts.model_class)
-                // Narrow, it shares the width; wide, each choice is as wide as the widest.
-                .width(None)
-                .look(look.theme.segmented())
-                .on_pick(move |app: &mut App, at, _| {
-                    let class = at.checked_sub(1).and_then(|it| ModelClass::ALL.get(it).copied());
-                    app.classify(&of.0, &of.1, class);
-                })
-                .build(&look.theme.kit)
-        });
-        let class = class.map(|it| if narrow.is_some() { it } else { it.w(CLASSES) });
-        let key = format!("model-{}-{}", account.id, model.id);
-        if narrow.is_some() {
-            let class = class.map(|it| row().key("classes").w_full().px(14.0).pb(10.0).child(it));
-            col()
-                .key(key)
-                .w_full()
-                .child(line(look, &model.name, None).key("line").child(switch))
-                .children(class)
-        } else {
-            line(look, &model.name, None).key(key).children(class).child(switch)
-        }
-    });
-    list.collect()
+/// The row that limits them.
+pub fn tasks(app: &App, account: &Account, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let chosen = app.agents.task_limits.as_ref()?.get(&account.id).copied();
+    let at = TASK_CHOICES.iter().position(|it| *it == chosen);
+    let names = TASK_CHOICES.map(|it| it.map_or_else(|| texts.as_many.to_owned(), |it| it.to_string()));
+    let names = names.each_ref().map(String::as_str);
+    let about = Some(texts.account_tasks_detail);
+    Some(setting(look, "limit", texts.account_tasks, about, &names, (at, Some(0)), App::limit_tasks))
 }
 
 /// An agent's program as the daemon found it, with one of its logins.
@@ -861,6 +401,7 @@ pub fn agent(app: &App, account: &Account, look: &Look) -> El {
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
+    provider_dialogs(app, look, layer);
     if let Some((_, name)) = &app.agents.renaming {
         naming(name, look, layer);
     }

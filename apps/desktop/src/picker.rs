@@ -162,7 +162,7 @@ impl App {
         self.go_to_place(places[next % places.len()].clone(), tx);
     }
 
-    fn star(&mut self, account: &str, model: &str) {
+    pub fn star(&mut self, account: &str, model: &str) {
         let of = (account.to_owned(), model.to_owned());
         if !self.starred.remove(&of) {
             self.starred.insert(of);

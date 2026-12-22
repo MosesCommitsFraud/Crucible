@@ -683,6 +683,9 @@ impl App {
 
     /// Its branch is here now, so a thread can work on it.
     pub fn pull_taken(&mut self, project: ProjectId, number: u64, taken: Result<String, Failure>) {
+        if self.checked_out(project, number, &taken) {
+            return;
+        }
         if !self.is_in_sight(project, number) {
             return;
         }
@@ -699,9 +702,7 @@ impl App {
             return;
         }
         self.new_thread(Some(project));
-        let apart = start == Start::Work;
-        (self.apart, self.wished) = (apart, true);
-        self.on_branch = apart.then_some(branch);
+        self.start_on((start == Start::Work).then_some(branch));
         self.pulls.brought = true;
         if !written.is_empty() {
             *self.draft_mut() = TextEdit::new(&written);

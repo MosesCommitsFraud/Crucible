@@ -1,7 +1,7 @@
 //! Puts the repository of the open thread on a server that it is on none of yet: where, what it is called there, and
 //! what came of it. How that is drawn is in the file beside this one.
 
-mod view;
+pub mod view;
 
 use crucible_proto::{Failure, ForgeHost, HostKind, Publish, Published, ThreadId, Time};
 use rune::{TextEdit, Tx};

@@ -53,7 +53,7 @@ pub mod joined;
 pub mod previews;
 mod providers;
 mod pull;
-mod pulls;
+pub mod pulls;
 mod tools;
 mod tracked;
 mod usage;
@@ -660,6 +660,18 @@ const OWN: &[Scene] = &[
             folder: "/Projekte/werkzeug".into(),
             percent: 45,
         }];
+    }),
+    ("cloned", |app| {
+        use crate::making::{Copying, Ended};
+        overview(app);
+        let of = |name: &str| Copying {
+            address: format!("https://example.org/team/{name}.git"),
+            folder: format!("/Projekte/{name}"),
+        };
+        let project = *app.state.projects.keys().next().expect("there are some");
+        app.say_of_copy(of("harbor"), Ended::There(project));
+        app.say_of_copy(of("notizen"), Ended::Stopped);
+        app.say_of_copy(of("werkzeug"), Ended::Failed("repository 'team/werkzeug' not found".into()));
     }),
     ("palette", |app| {
         overview(app);

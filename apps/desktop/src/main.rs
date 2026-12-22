@@ -25,6 +25,7 @@ mod branch;
 mod bringing_back;
 mod broken;
 mod browser;
+mod checkout;
 mod choice;
 mod cite;
 mod clear;

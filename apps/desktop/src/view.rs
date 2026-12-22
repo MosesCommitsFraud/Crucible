@@ -190,6 +190,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::everything::dialog::dialog(app, &look, &mut layer);
     snooze::dialog(app, &look, &mut layer);
     commit::dialogs(app, &look, &mut layer);
+    crate::checkout::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);

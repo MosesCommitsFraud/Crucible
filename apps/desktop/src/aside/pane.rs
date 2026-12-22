@@ -45,6 +45,11 @@ const ASIDE: Access<App> = Access {
         settle_in(app, tx);
         app.run_in_terminal(command, tx);
     },
+    sign_in: |app, server| {
+        if let Some((project, account)) = app.aside().map(|it| (it.project, it.account.clone())) {
+            app.sign_in_as(server, project, &account);
+        }
+    },
     ..CHAT
 };
 

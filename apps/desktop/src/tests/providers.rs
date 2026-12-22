@@ -177,8 +177,8 @@ fn an_account_gets_a_color_that_tells_it_from_the_others() {
         window.settle();
         window.click("/below/clear");
         window.until(|app| color(app).is_empty());
-        window.settle();
-        assert!(!there(&window, "/corner/letters"));
+        // What the daemon said to the change before may still come in between.
+        window.wait("the letters to go", |window| !there(window, "/corner/letters"));
     });
 }
 
@@ -407,4 +407,52 @@ fn an_agent_of_ones_own_is_added_step_by_step() {
         assert_eq!((boat.name.as_str(), boat.missing, boat.own), ("Little boat", true, true));
         assert!(app.agents.draft.is_none() && app.agents.listed.as_deref() == Some("boat"));
     });
+}
+
+#[test]
+fn what_is_wrong_with_the_agent_of_a_thread_is_said_over_it() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("provider-signed-out"));
+    window.settle();
+    let name = window.rt.state.account().unwrap().name.clone();
+    let title = texts.is_unauthenticated.replacen("{}", &name, 1);
+    assert!(window.shows(&title) && window.shows(texts.setup_signs_in));
+    window.click("/dismiss");
+    window.settle();
+    assert!(!there(&window, "/provider-note"));
+    // It is put away for as long as nothing else is the matter.
+    window.rt.update(|app, _| {
+        let id = app.account().unwrap().id.clone();
+        let account = app.accounts.iter_mut().find(|it| it.id == id).unwrap();
+        (account.signed_out, account.problem) = (false, Some("it does not answer".into()));
+    });
+    window.settle();
+    assert!(
+        window.shows(&texts.provider_status.replacen("{}", &name, 1)) && window.shows("it does not answer")
+    );
+    window.click("/acts/setup");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.page == Some(Page::Agents) && app.agents.listed == app.account().map(|it| it.id.clone()));
+}
+
+#[test]
+fn an_installation_that_lacks_a_part_is_installed_again() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("providers-reinstall"));
+    window.settle();
+    assert!(window.shows(texts.reinstall_needed) && window.shows(texts.reinstall_detail));
+    window.rt.update(|app, _| app.agents.care.asking = Some("codex".into()));
+    window.settle();
+    assert!(window.shows("Reinstall Codex?") && window.shows("npm install -g @openai/codex@latest"));
+}
+
+#[test]
+fn an_agent_is_added_from_the_choice_of_a_model() {
+    let mut window = Window::new(|app| *app = scene("picker"));
+    window.settle();
+    window.click("/rail/foot/add");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.picker.is_none() && app.page.is_none() && app.agents.draft.is_some());
 }

@@ -177,6 +177,26 @@ pub const SCENES: &[Scene] = &[
         let codex = app.accounts[0].id.clone();
         app.agents.care.shown = Some((codex, true));
     }),
+    ("providers-reinstall", |app| {
+        two(app);
+        states(app);
+        broken(app);
+        app.agents.care.shown = Some(("codex".into(), true));
+    }),
+    ("provider-signed-out", |app| {
+        super::conversation(app, TurnState::Finished);
+        let of = app.thread().map(|it| it.account.clone());
+        if let Some(it) = app.accounts.iter_mut().find(|it| Some(&it.id) == of.as_ref()) {
+            (it.signed_out, it.problem) = (true, Some(SIGNED_OUT.into()));
+        }
+    }),
+    ("provider-in-trouble", |app| {
+        super::conversation(app, TurnState::Failed);
+        let of = app.thread().map(|it| it.account.clone());
+        if let Some(it) = app.accounts.iter_mut().find(|it| Some(&it.id) == of.as_ref()) {
+            it.problem = Some("the program ended before it answered".into());
+        }
+    }),
     ("providers-updating", |app| {
         two(app);
         states(app);
@@ -280,8 +300,7 @@ pub fn install(provider: &str, name: &str, version: Option<&str>, newest: Option
         way: Way::Npm,
         runs: true,
         line: Some(format!("npm install -g {package}@latest")),
-        running: None,
-        problem: None,
+        ..Install::default()
     }
 }
 
@@ -379,6 +398,15 @@ fn states(app: &mut App) {
         install("opencode", "OpenCode", None, None),
     ];
     app.hear(News::Installs(installs));
+}
+
+/// Codex without the part for this system.
+fn broken(app: &mut App) {
+    let lacks = Install { broken: true, ..install("codex", "Codex", None, None) };
+    app.hear(News::Installs(vec![Install { place: Some("/usr/local/bin/codex".into()), ..lacks }]));
+    if let Some(it) = app.accounts.iter_mut().find(|it| it.id == "codex") {
+        (it.version, it.problem) = (None, Some("Codex does not start".into()));
+    }
 }
 
 fn two_stores() -> Vec<crucible_proto::SecretStore> {

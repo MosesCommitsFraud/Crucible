@@ -429,3 +429,16 @@ async fn a_pull_request_is_described_by_what_its_branch_changes() {
     commit("secret", "Go on");
     assert_eq!(words().await, ("say one".into(), "Closes #7\n\n- Begin\n- Go on".into()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_missing_sign_in_is_told_once_in_the_thread() {
+    let place = Place::new(Duration::ZERO, |_| titled("Any")).await;
+    send(&place.engine, place.thread, "server notes\nserver notes\nsay done").await;
+    send(&place.engine, place.thread, "server notes").await;
+    let Ok(Reply::Conversation(said)) = place.engine.conversation(place.thread).await else { panic!() };
+    let told = said.items.iter().filter(|it| match &it.kind {
+        ItemKind::Notice { text } => crucible_proto::wants_sign_in(text) == Some("notes"),
+        _ => false,
+    });
+    assert_eq!(told.count(), 1);
+}

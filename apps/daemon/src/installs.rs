@@ -1,7 +1,7 @@
 //! The programs of the agents: which versions there are, and their updates. An update goes on without a window.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -64,6 +64,10 @@ impl Installs {
     async fn one(&self, program: &'static Program, account: Option<Account>, asks: Option<bool>) -> Install {
         let version = account.and_then(|it| it.version);
         let (place, found) = place(program, version.clone()).await;
+        let broken = match place.clone().filter(|_| version.is_none()) {
+            Some(place) => tokio::task::spawn_blocking(move || is_broken(&place)).await.unwrap_or_default(),
+            None => false,
+        };
         let newest = match found.as_ref().zip(asks) {
             Some((found, fresh)) => self.newest(program, found, version.as_deref(), fresh).await,
             None => None,
@@ -81,6 +85,7 @@ impl Installs {
             outdated: newer(newest.as_deref(), version.as_deref()),
             version,
             newest,
+            broken,
             way: found.as_ref().map_or(Way::Unknown, |it| it.way),
             place: place.map(|it| it.to_string_lossy().into_owned()),
             runs: install.is_some() || found.is_some_and(|it| it.update.is_some()),
@@ -185,9 +190,38 @@ async fn place(program: &'static Program, version: Option<String>) -> (Option<Pa
     tokio::task::spawn_blocking(look).await.unwrap_or_default()
 }
 
+/// Whether the program lacks the part for this system. Its launcher says so in these words.
+fn is_broken(program: &Path) -> bool {
+    let mut command = std::process::Command::new(program);
+    crucible_agent::process::quiet(&mut command);
+    command.arg("--version").current_dir(std::env::temp_dir()).stdin(std::process::Stdio::null());
+    let said = command.output().map(|it| it.stderr).unwrap_or_default();
+    String::from_utf8_lossy(&said).contains("Missing optional dependency")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launcher_without_its_program_is_told_from_one_that_fails_otherwise() {
+        let folder = tempfile::tempdir().unwrap();
+        let launcher = |name: &str, said: &str| {
+            let (file, script) = if cfg!(windows) {
+                (format!("{name}.cmd"), format!("@echo {said} 1>&2\r\n@exit /b 1\r\n"))
+            } else {
+                (name.to_owned(), format!("#!/bin/sh\necho '{said}' >&2\nexit 1\n"))
+            };
+            let file = folder.path().join(file);
+            std::fs::write(&file, script).unwrap();
+            #[cfg(unix)]
+            std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            file
+        };
+        assert!(is_broken(&launcher("codex", "Error: Missing optional dependency @openai/codex-win32-x64.")));
+        assert!(!is_broken(&launcher("other", "Error: no such option")));
+        assert!(!is_broken(&folder.path().join("gone")));
+    }
 
     #[test]
     fn a_program_is_only_updated_once_at_a_time() {

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crucible_proto::{Call, Failure, McpSign, McpState, Reason, Reply};
+use crucible_proto::{Call, Failure, McpSign, McpState, ProjectId, Reason, Reply};
 use rune::TextEdit;
 
 use super::Which;
@@ -18,6 +18,8 @@ pub struct Signs {
     pub open: Option<Signing>,
     /// What is typed there.
     pub address: TextEdit,
+    /// The server that the user wants to sign in to from a conversation, with its project and the account there.
+    pub wanted: Option<(Which, String)>,
     /// It was just added. If it wants a sign-in, that begins by itself.
     pub next: Option<Which>,
     asked: u64,
@@ -77,6 +79,31 @@ impl App {
         self.set_up.signs.address = TextEdit::default();
         self.set_up.signs.open =
             Some(Signing { which: which.clone(), step: Step::Starting, page: None, copied: false, asked });
+    }
+
+    pub fn sign_in_from_chat(&mut self, server: &str) {
+        if let Some((project, account)) = self.thread().map(|it| (it.project, it.account.clone())) {
+            self.sign_in_as(server, project, &account);
+        }
+    }
+
+    /// Who signs in depends on whose server it is, so what is set up is asked for first.
+    pub fn sign_in_as(&mut self, server: &str, project: Option<ProjectId>, account: &str) {
+        self.set_up.signs.wanted = Some(((server.to_owned(), project), account.to_owned()));
+        self.look_at_mcp();
+    }
+
+    /// Crucible signs in to those set up in it, and the agent to its own.
+    pub fn sign_in_wanted(&mut self) {
+        let Some(((name, project), account)) = self.set_up.signs.wanted.take() else { return };
+        let of = |project| {
+            let mut all = self.set_up.list.iter().flatten();
+            all.any(|it| it.name == name && it.project == project && it.url.is_some() && !it.off)
+        };
+        match [project, None].into_iter().find(|it| of(*it)) {
+            Some(project) => self.sign_in_mcp(&(name, project)),
+            None => self.sign_in_server(&account, &name),
+        }
     }
 
     pub fn sign_in_mcp_again(&mut self) {

@@ -2,7 +2,8 @@
 //! without using up a plan. Each line of a message is a step:
 //!
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
-//! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `crucible` (says the token of Crucible's own
+//! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `server <name>` (one that
+//! wants a sign-in), `crucible` (says the token of Crucible's own
 //! tools). Any other line is repeated as the answer.
 
 use std::sync::Arc;
@@ -10,8 +11,8 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use crucible_proto::{
-    Account, Answer, Background, Capabilities, ItemId, ItemKind, Limit, Mode, RequestId, RequestKind, Skill,
-    SkillSource, Time, Tool, ToolClass, ToolState, TurnId, Usage,
+    Account, Answer, Background, Capabilities, ItemId, ItemKind, Limit, Mode, RequestId, RequestKind, Server,
+    ServerState, Skill, SkillSource, Time, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
 
@@ -277,6 +278,16 @@ impl Actor {
                         source: Some(SkillSource::Personal),
                     };
                     self.emit(ProviderEvent::Skills(vec![skill])).await;
+                }
+                "server" => {
+                    let server = Server {
+                        name: rest.into(),
+                        state: ServerState::SignIn,
+                        tools: Vec::new(),
+                        problem: None,
+                        switched_off: false,
+                    };
+                    self.emit(ProviderEvent::Servers(vec![server])).await;
                 }
                 "ignore" => self.ignores_stops = true,
                 "limit" => {

@@ -5,6 +5,7 @@ pub mod care;
 pub mod coloring;
 pub mod extensions;
 pub mod models;
+pub mod note;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -77,6 +78,8 @@ pub struct Agents {
     pub email_shown: bool,
     /// The account that is about to be signed out.
     pub leaving: Option<String>,
+    /// What was said about an account over the conversation and put away, until the window closes.
+    pub put_away: std::collections::HashSet<note::Said>,
     /// The account that was added and then not signed in to. It goes again, unless it is signed in after all.
     pub given_up: Option<String>,
     /// The account that is about to be removed.

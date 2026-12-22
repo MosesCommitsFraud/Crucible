@@ -2488,6 +2488,7 @@ struct Worker {
     /// Those that were found without a session, until one says more.
     skills_in_folders: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    wanted: wanted::Told,
     plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     /// The MCP servers the user switched off, by account. Kept in a file of the profile.
     off: crate::servers::Off,
@@ -2630,6 +2631,7 @@ pub fn start(
         skills: HashMap::new(),
         skills_in_folders: HashMap::new(),
         servers: HashMap::new(),
+        wanted: Default::default(),
         plugins: HashMap::new(),
         off: crate::servers::Off::open(profile),
         own_tools,
@@ -2974,9 +2976,13 @@ impl Worker {
                 }
             }
             Message::Provider { thread, event: ProviderEvent::Servers(servers), .. } => {
-                if let Some(it) = self.state.threads.get(&thread) {
-                    self.servers.insert((it.account.clone(), it.project), servers);
+                let Some(it) = self.state.threads.get(&thread) else { return };
+                let of = (it.account.clone(), it.project);
+                if self.state.turns.get(&thread).is_some_and(|it| it.state.is_active()) {
+                    let known = self.off.mark(&of.0, servers.clone());
+                    self.wanted.news(thread, &known).into_iter().for_each(|it| self.report(thread, it));
                 }
+                self.servers.insert(of, servers);
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::SkillsInFolders { of, skills } => {
@@ -4035,6 +4041,7 @@ impl Worker {
 
     /// The thread is gone, and nobody goes back to its files any more.
     fn forget(&mut self, thread: ThreadId, folder: PathBuf) {
+        self.wanted.forget(thread);
         let keeping = self.keeping.remove(&thread).unwrap_or_default();
         let placing = self.placing.clone();
         tokio::spawn(async move {
@@ -5187,6 +5194,7 @@ mod publish;
 mod scripts;
 mod secrets;
 mod underway;
+mod wanted;
 pub use commit::Part;
 mod guides;
 mod handover;

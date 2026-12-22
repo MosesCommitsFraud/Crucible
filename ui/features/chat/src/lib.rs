@@ -488,6 +488,9 @@ pub struct Access<S> {
     pub enlarge_page: fn(&mut S, HtmlPage),
     /// Runs a command that is written in a code block.
     pub run: fn(&mut S, &str, &mut Tx),
+    /// Whether the user can sign in here to a server that the agent works with.
+    pub can_sign_in: fn(&S) -> bool,
+    pub sign_in: fn(&mut S, &str),
 }
 
 impl<S> Clone for Access<S> {

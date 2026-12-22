@@ -565,6 +565,61 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
     daemon.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn actions_run_by_themselves_in_a_new_worktree_and_when_its_thread_is_done() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let tree = branch_in(&mut app, &root, project).await;
+    let action = |name: &str| ProjectAction {
+        name: name.into(),
+        command: format!("echo x>{name}"),
+        ..Default::default()
+    };
+    let actions = vec![
+        ProjectAction { on_worktree: true, first: true, ..action("first") },
+        ProjectAction { on_worktree: true, ends: true, ..action("beside") },
+        ProjectAction { on_settle: true, ..action("last") },
+        action("never"),
+    ];
+    soon(app.client.run(Command::SetActions { project, actions })).await.unwrap();
+    let there = async |name: &str| {
+        while !tree.join(name).exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+
+    app.send("say done").await;
+    // It goes on in a terminal of the thread, which is there before the agent begins.
+    let place = TerminalPlace::Thread { thread: app.thread };
+    let open = terminals(&mut app, |it| !it.is_empty()).await;
+    assert!(open.len() == 1 && open[0].place == place);
+    app.turn(TurnState::Finished).await;
+    assert!(tree.join("first").exists());
+    soon(there("beside")).await;
+    assert!(!tree.join("last").exists());
+
+    // While someone else still works in the folder, nothing is cleaned up there.
+    let (thread, beside) = (app.thread, ThreadId::new());
+    let fork = Command::Fork { id: beside, thread, before: None, branch: None, side: false };
+    soon(app.client.run(fork)).await.unwrap();
+    for thread in [beside, thread] {
+        let settle = Command::SetState { thread, state: ThreadState::Settled };
+        assert!(!tree.join("last").exists());
+        soon(app.client.run(settle)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    soon(there("last")).await;
+    terminals(&mut app, <[_]>::is_empty).await;
+    assert!(!tree.join("never").exists());
+    daemon.stop().await;
+}
+
 #[tokio::test]
 async fn a_worktree_is_made_ready_the_way_the_user_agreed_to() {
     let (dir, profile) = profile();
@@ -2365,7 +2420,7 @@ async fn a_projects_action_is_typed_into_a_shell() {
     let TerminalPlace::Project { project } = place else { unreachable!() };
     // Not what the shell only repeats.
     let command = if cfg!(windows) { "echo one_42" } else { "echo one_$((40+2))" };
-    let actions = vec![ProjectAction { name: "Say".into(), command: command.into() }];
+    let actions = vec![ProjectAction { name: "Say".into(), command: command.into(), ..Default::default() }];
     soon(app.client.run(Command::SetActions { project, actions })).await.unwrap();
     let open = |action: &str| Call::OpenTerminal {
         terminal: TerminalId::new(),

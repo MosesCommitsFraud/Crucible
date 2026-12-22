@@ -1,10 +1,11 @@
 //! What a project has besides its threads: its actions, and what its repository and its forge know.
 
-use crucible_kit::{Look, button};
+use crucible_kit::{Button, Kind, Look, button};
 use crucible_proto::{Project, ProjectId};
-use crucible_theme::{font, size};
-use rune::{Cursor, El, ScrollSpec, Tx, col, row, spacer, text};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
 
+use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::emblem::emblem;
 
@@ -101,26 +102,31 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
 }
 
 fn actions(project: &Project, look: &Look) -> El {
-    let theme = &look.theme;
+    let (theme, texts) = (&look.theme, look.texts);
     let id = project.id;
-    let edit = button(look, look.texts.edit_actions, false, true, move |app: &mut App, tx: &mut Tx| {
-        app.edit_actions(id, tx);
+    let add = button(look, texts.add_action, false, true, move |app: &mut App, tx: &mut Tx| {
+        app.edit_action(id, None, tx);
     });
     let rows = project.actions.iter().enumerate().map(|(index, it)| {
-        let held = if cfg!(target_os = "macos") { "⌃" } else { "Alt+" };
-        let keys = (index < 9).then(|| format!("{held}{}", index + 1));
+        let label = texts.edit_named.replacen("{}", &it.name, 1);
+        let edit = Button::sign(&icons::SETTINGS, &label)
+            .kind(Kind::GhostMuted)
+            .sign_size(14.0)
+            .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(id, Some(index), tx));
         line(format!("action-{index}"), look)
+            .child(icon(glyph(it.sign), size::ICON).color(theme.muted).a11y_hidden())
             .child(text(it.name.clone()).font(font::UI).color(theme.text).truncate().max_w(200.0))
             .child(text(it.command.clone()).font(font::CODE).color(theme.muted).truncate().grow(1.0).shrink())
-            .children(keys.map(|it| text(it).font(font::SMALL).color(theme.muted)))
+            .children(said_keys(index, it, texts).map(|it| text(it).font(font::SMALL).color(theme.muted)))
+            .child(edit.key("edit"))
     });
     col()
         .key("actions-list")
         .w_full()
         .gap(1.0)
-        .child(hint(look.texts.actions_detail, look))
+        .child(hint(texts.actions_detail, look))
         .children(rows)
-        .child(row().w_full().pt(8.0).child(spacer()).child(edit.key("edit-actions")))
+        .child(row().w_full().pt(8.0).child(spacer()).child(add.key("add-action")))
 }
 
 fn line(key: String, look: &Look) -> El {

@@ -572,7 +572,14 @@ const OWN: &[Scene] = &[
     }),
     ("actions", |app| {
         conversation(app, TurnState::Finished);
-        app.edit_own_actions(false, &mut Tx::default());
+        app.edit_own_action(None, &mut Tx::default());
+    }),
+    ("action-known", |app| {
+        conversation(app, TurnState::Finished);
+        app.edit_own_action(Some(1), &mut Tx::default());
+        if let Some(editing) = &mut app.editing {
+            editing.picking = true;
+        }
     }),
     ("sorting", |app| {
         overview(app);
@@ -2938,8 +2945,22 @@ fn overview(app: &mut App) {
         folder: None,
         keep_builds: name == "website",
         actions: vec![
-            ProjectAction { name: "Test".into(), command: "cargo test".into() },
-            ProjectAction { name: "Start".into(), command: "cargo run".into() },
+            ProjectAction {
+                name: "Test".into(),
+                command: "cargo test".into(),
+                sign: ActionSign::Test,
+                on_worktree: true,
+                ..ProjectAction::default()
+            },
+            ProjectAction {
+                name: "Start".into(),
+                command: "cargo run".into(),
+                keys: "mod+shift+s".into(),
+                page: "localhost:5173".into(),
+                opens_page: true,
+                ends: true,
+                ..ProjectAction::default()
+            },
         ],
     };
     let projects = vec![project("crucible"), project("website")];

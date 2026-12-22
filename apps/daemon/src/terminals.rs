@@ -29,6 +29,8 @@ pub enum Starts {
     Shell,
     Program(Found),
     Action(ProjectAction),
+    /// It ends with what it does.
+    Once(ProjectAction),
     /// The program of the account with this name.
     SignIn(String, SignIn),
 }
@@ -46,6 +48,8 @@ struct Open {
     /// Of its program, or empty.
     name: String,
     started: Instant,
+    /// It is over once its thread is done.
+    ends: bool,
     state: Mutex<State>,
 }
 
@@ -116,6 +120,7 @@ impl Terminals {
         };
         let mut spec = Spec { program: None, arguments: Vec::new(), environment: Vec::new(), folder, size };
         let mut typed = None;
+        let ends = matches!(&starts, Starts::Action(it) if it.ends);
         let name = match starts {
             Starts::Shell => String::new(),
             Starts::Program(found) => {
@@ -127,6 +132,11 @@ impl Terminals {
                 typed = Some(action.command);
                 action.name
             }
+            Starts::Once(action) => {
+                // The shell reads the second line once the first is done.
+                typed = Some(format!("{}\rexit", action.command));
+                action.name
+            }
             Starts::SignIn(name, how) => {
                 spec.program = Some(how.program);
                 spec.arguments = how.arguments;
@@ -134,7 +144,8 @@ impl Terminals {
                 name
             }
         };
-        let terminal = Arc::new(Open { place, name, started: Instant::now(), state: Mutex::new(state) });
+        let terminal =
+            Arc::new(Open { place, name, started: Instant::now(), ends, state: Mutex::new(state) });
         // Held until the program is in place, because its first output may already be a question.
         let mut state = locked(&terminal.state);
         let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(&terminal));
@@ -161,6 +172,11 @@ impl Terminals {
 
     pub fn close_in(&self, place: TerminalPlace) {
         self.0.remove(|_, open| open.place == place);
+    }
+
+    /// The thread is done, and with it what was only meant for as long as that.
+    pub fn settle(&self, place: TerminalPlace) {
+        self.0.remove(|_, open| open.ends && open.place == place);
     }
 
     /// Whether one is open there. One that has ended only still shows something.

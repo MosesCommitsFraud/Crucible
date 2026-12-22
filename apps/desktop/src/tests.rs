@@ -4799,6 +4799,47 @@ fn trust_can_be_taken_back_and_given_again() {
 }
 
 #[test]
+fn an_action_gets_a_sign_keys_and_switches() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("action-known"));
+    window.settle();
+    window.click("/signs/build");
+    window.settle();
+    let rest = |window: &Window| window.rt.state.editing.as_ref().unwrap().rest.clone();
+    assert_eq!(rest(&window).sign, crucible_proto::ActionSign::Build);
+
+    // Backspace takes the keys away, and others are pressed rather than written.
+    window.click("/action-keys");
+    window.settle();
+    window.press(Key::Backspace);
+    window.settle();
+    assert_eq!(rest(&window).keys, "");
+    window.rt.key(KeyEvent { key: Key::Command('j'), mods: Mods { cmd: true, ..Mods::default() } });
+    window.settle();
+    assert_eq!(rest(&window).keys, "mod+j");
+
+    // The agent can only wait for what runs in a new worktree.
+    assert!(!rest(&window).on_worktree);
+    window.click("/first");
+    window.settle();
+    assert!(!rest(&window).first);
+    window.click("/on-worktree");
+    window.settle();
+    window.click("/first");
+    window.settle();
+    assert!(rest(&window).on_worktree && rest(&window).first);
+
+    window.click("/buttons/delete");
+    window.settle();
+    assert!(window.shows(&texts.delete_action_named.replacen("{}", "Start", 1)));
+    window.click("/buttons/cancel");
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.editing.is_none());
+}
+
+#[test]
 fn the_actions_of_a_project_are_kept_and_started() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();
@@ -4807,15 +4848,16 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.until(|app| app.thread().is_some());
         let project = window.rt.state.thread().unwrap().project.unwrap();
         window.show_project(project);
-        window.click("/edit-actions");
+        window.click("/add-action");
         window.settle();
-        window.click("/name-0");
         window.press(Key::Text("Mark".into()));
         window.press(Key::Enter);
-        assert!(window.rt.state.editing.is_some(), "nothing to run yet");
-        window.click("/command-0");
+        window.settle();
+        assert!(window.shows(texts().action_no_command), "nothing to run yet");
+        window.click("/action-command");
         window.press(Key::Text("echo > marked".into()));
-        window.press(Key::Enter);
+        window.settle();
+        window.click("/buttons/act");
         window.until(|app| app.editing.is_none() && app.actions().len() == 1);
 
         window.act(2);

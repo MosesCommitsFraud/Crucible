@@ -2,14 +2,14 @@
 //! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, Kind, Look, Size, ground};
-use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, Thread, ThreadState};
+use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId, Thread, ThreadState};
 use crucible_theme::{HUES, font, icons, size};
-use rune::{Color, Cursor, El, FileDialogOptions, Keybind, TextEdit, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
 use super::{group, line, scope, starts};
-use crate::actions::action_keys;
+use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::others::Thing;
@@ -226,39 +226,69 @@ fn archive(project: &Project, look: &Look) -> El {
 
 fn actions(project: &Project, look: &Look) -> Vec<El> {
     let (t, texts, id) = (&look.theme.t, look.texts, project.id);
-    let add = Button::new(if project.actions.is_empty() { texts.add_action } else { texts.edit_actions })
+    let add = Button::new(texts.add_action)
         .kind(Kind::Outline)
         .size(Size::Xs)
-        .glyph(if project.actions.is_empty() { &icons::PLUS } else { &icons::SETTINGS })
-        .build(look, move |app: &mut App, tx: &mut Tx| app.edit_actions(id, tx))
-        .key("edit-actions");
+        .glyph(&icons::PLUS)
+        .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(id, None, tx))
+        .key("add-action");
     let head = line(look, texts.actions, Some(texts.actions_about)).key("head").child(add);
     let none = project.actions.is_empty().then(|| {
         let said = text(texts.no_actions).font(font::UI).color(t.muted_foreground);
         row().key("none").w_full().px(16.0).py(8.0).child(said)
     });
-    let action = |(at, it): (usize, &ProjectAction)| {
-        const COMMAND: TextStyle = TextStyle { size: 12.0, line_height: 18.0, ..font::CODE };
-        let sign = icon(&icons::PLAY, size::ICON).color(t.muted_foreground).a11y_hidden();
-        let name = text(it.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
-        let command = text(it.command.clone()).font(COMMAND).color(t.muted_foreground).truncate();
-        let name = row().w_full().gap(8.0).center_y().child(sign).child(name.shrink());
-        let about = col().grow(1.0).min_w(0.0).gap(4.0).child(name).child(command);
-        let keys = (at < 9).then(|| {
-            let keys = Keybind::new(&action_keys(at + 1)).label();
-            text(keys).font(font::SMALL).color(t.muted_foreground)
-        });
-        row()
-            .key(format!("action-{at}"))
-            .w_full()
-            .px(16.0)
-            .py(8.0)
-            .gap(12.0)
-            .center_y()
-            .child(about)
-            .children(keys)
+    let all = project.actions.iter().enumerate().map(|(at, it)| action(id, at, it, look));
+    [head].into_iter().chain(none).chain(all).collect()
+}
+
+/// One of them, with what it does by itself. The button to change it is seen once the pointer is on the line.
+fn action(project: ProjectId, at: usize, action: &ProjectAction, look: &Look) -> El {
+    const COMMAND: TextStyle = TextStyle { size: 12.0, line_height: 18.0, ..font::CODE };
+    let (t, texts) = (&look.theme.t, look.texts);
+    let sign = icon(glyph(action.sign), size::ICON).color(t.muted_foreground).a11y_hidden();
+    let name = text(action.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
+    let badge = |on: bool, said: &str| {
+        on.then(|| {
+            row()
+                .key(said.to_owned())
+                .px(6.0)
+                .py(1.0)
+                .radius(4.0)
+                .border(1.0, t.border.alpha(t.border.a * 0.6))
+                .child(text(said.to_owned()).font(font::TINY).color(t.muted_foreground))
+        })
     };
-    [head].into_iter().chain(none).chain(project.actions.iter().enumerate().map(action)).collect()
+    let badges = [
+        badge(action.on_worktree, texts.action_is_setup),
+        badge(action.on_settle, texts.action_is_last),
+        badge(!action.page.is_empty(), texts.action_has_page),
+    ];
+    let name = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(sign)
+        .child(name.min_w(0.0).shrink())
+        .children(badges.into_iter().flatten());
+    let command = text(action.command.clone()).font(COMMAND).color(t.muted_foreground).truncate();
+    let keys = said_keys(at, action, texts).map(|it| text(it).font(font::SMALL).color(t.muted_foreground));
+    let edit = Button::sign(&icons::SETTINGS, &texts.edit_named.replacen("{}", &action.name, 1))
+        .kind(Kind::GhostMuted)
+        .sign_size(14.0)
+        .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(project, Some(at), tx))
+        .key("edit")
+        .group_opacity(0.0, 1.0);
+    row()
+        .key(format!("action-{at}"))
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(12.0)
+        .center_y()
+        .hover_group()
+        .child(col().grow(1.0).min_w(0.0).gap(4.0).child(name).child(command))
+        .children(keys)
+        .child(edit)
 }
 
 fn worktrees(project: &Project, look: &Look) -> El {

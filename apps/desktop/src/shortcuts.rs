@@ -376,16 +376,21 @@ impl Shortcuts {
 
     /// In one piece and in the user's language. macOS writes signs, which need none.
     pub fn said(&self, of: Shortcut, texts: &Texts) -> Option<String> {
-        let keys = self.keys(of)?;
-        if KeyPlatform::current() == KeyPlatform::Mac {
-            return Some(Keybind::from(&[keys][..]).label());
-        }
-        Some(caps_of(keys, texts).join("+"))
+        said_of(&self.keys(of)?.into(), texts)
+    }
+}
+
+/// Keys in one piece and in the user's language.
+pub fn said_of(keys: &Keybind, texts: &Texts) -> Option<String> {
+    if KeyPlatform::current() == KeyPlatform::Mac {
+        Some(keys.label())
+    } else {
+        Some(caps(keys, texts)?.join("+"))
     }
 }
 
 /// What was pressed, as it is written down.
-fn pressed(key: &KeyEvent, tx: &Tx) -> Option<Chord> {
+pub fn pressed(key: &KeyEvent, tx: &Tx) -> Option<Chord> {
     let mac = KeyPlatform::current() == KeyPlatform::Mac;
     let mods = key.mods;
     let base = |it: char| tx.key_base().unwrap_or(it);

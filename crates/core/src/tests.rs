@@ -625,7 +625,11 @@ fn the_user_decides_when_crucible_tidies_up() {
     world.run(Command::ArchiveProject { project, archived: true });
     let known = &world.state.projects[&project];
     assert!(known.pinned && known.archived);
-    let action = |name: &str, command: &str| ProjectAction { name: name.into(), command: command.into() };
+    let action = |name: &str, command: &str| ProjectAction {
+        name: name.into(),
+        command: command.into(),
+        ..Default::default()
+    };
     let actions = vec![action("Test", "cargo test"), action("Start", "cargo run")];
     world.run(Command::SetActions { project, actions: actions.clone() });
     assert_eq!(world.state.projects[&project].actions, actions);

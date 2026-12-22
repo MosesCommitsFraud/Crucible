@@ -42,6 +42,8 @@ use crate::storage::{Owners, Rest, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
 use crate::tuning::Tuning;
 
+use scripts::Begins;
+
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
 /// Streamed text is collected this long, so that a fast answer does not become thousands of commits.
@@ -271,6 +273,11 @@ enum Message {
         place: TerminalPlace,
         name: String,
         reply: oneshot::Sender<Result<ProjectAction, Failure>>,
+    },
+    /// See [`Worker::last`].
+    Last {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<(PathBuf, Vec<ProjectAction>), Failure>>,
     },
     Status {
         reply: oneshot::Sender<Answered>,
@@ -2460,6 +2467,9 @@ impl Worker {
                 let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
                 let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
             }
+            Message::Last { thread, reply } => {
+                let _ = reply.send(self.last(thread));
+            }
             Message::Trees { reply } => {
                 let _ = reply.send(Ok(self.state.trees.clone()));
             }
@@ -3039,6 +3049,7 @@ impl Worker {
             // It goes on with what is here.
             remote: false,
             submodules: self.state.trees.of(Some(project.id)).1,
+            begins: None,
         });
         let to = tree.as_ref().map_or(&root, |it| &it.folder);
         let near = |it: &Path| it == from || it == to;
@@ -3387,12 +3398,18 @@ impl Worker {
     fn worktree(&self, thread: ThreadId) -> Option<Worktree> {
         // A task goes on with what whoever gave it has, which may not be on the server.
         let given = self.tasks.parent_of(thread).is_some();
+        let id = thread;
         let thread = self.state.threads.get(&thread)?;
         let project = self.state.projects.get(&thread.project?)?;
         let (remote, submodules, _) = self.state.trees.of(Some(project.id));
         Some(Worktree {
             remote: remote && !given,
             submodules,
+            begins: Some(Begins {
+                thread: id,
+                actions: project.actions.iter().filter(|it| it.on_worktree).cloned().collect(),
+                terminals: self.terminals.clone(),
+            }),
             repository: PathBuf::from(&project.root),
             setup: project.setup.clone(),
             folder: PathBuf::from(&thread.workdir),
@@ -4245,6 +4262,8 @@ struct Worktree {
     /// A new one starts at what the server has.
     remote: bool,
     submodules: Submodules,
+    /// What runs in a new one besides, if a thread works there.
+    begins: Option<Begins>,
 }
 
 /// What may be lost with a worktree.
@@ -4288,7 +4307,13 @@ impl Worktree {
         if setup::is_pending(&self.folder) {
             setup::submodules(&self.folder, self.submodules, report, stop).await?;
             setup::run(&self.repository, &self.folder, self.setup.as_ref(), report, stop).await?;
+            if let Some(begins) = &self.begins {
+                begins.first(&self.repository, &self.folder, report, stop).await?;
+            }
             setup::finish(&self.folder);
+            if let Some(begins) = &self.begins {
+                begins.beside(&self.folder);
+            }
         }
         Ok(())
     }
@@ -4414,6 +4439,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 mod commit;
 mod comparing;
 mod publish;
+mod scripts;
 pub use commit::Part;
 mod handover;
 #[cfg(test)]

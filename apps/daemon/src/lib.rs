@@ -48,7 +48,7 @@ mod vm;
 mod watch;
 mod writing;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, TryLockError};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -59,7 +59,7 @@ use crucible_agent::Provider;
 use crucible_client::Profile;
 use crucible_client::transport::Listener;
 use crucible_core::State;
-use crucible_proto::{Event, Hello, TerminalPlace, ThreadState};
+use crucible_proto::{Event, Hello, Reply, TerminalPlace, ThreadId, ThreadState};
 use crucible_store::Store;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
@@ -239,14 +239,34 @@ fn bind(profile: &Profile) -> Result<Listener> {
     Listener::bind(&profile.endpoint()).context("could not open the local socket")
 }
 
-/// Nobody can reach the terminals of an archived or deleted thread or of a removed project any more.
+/// Nobody can reach the terminals of an archived or deleted thread or of a removed project any more. One that is
+/// done may have something to run.
 async fn close_left(engine: Engine, terminals: Terminals) {
+    let mut done: Option<HashSet<ThreadId>> = None;
     loop {
-        let Ok((_, mut stream)) = engine.subscribe(None).await else { return };
+        let Ok((reply, mut stream)) = engine.subscribe(None).await else { return };
+        if let Reply::Snapshot { overview, .. } = reply {
+            let settled = overview.threads.iter().filter(|it| it.state == ThreadState::Settled);
+            let settled: HashSet<_> = settled.map(|it| it.id).collect();
+            // Those from before the start had their turn then.
+            for thread in done.iter().flat_map(|it| settled.difference(it)) {
+                engine.settled(*thread, &terminals).await;
+            }
+            done = Some(settled);
+        }
+        let done = done.get_or_insert_default();
         loop {
             match stream.live.recv().await {
                 Ok((_, Event::Thread(thread))) if thread.state == ThreadState::Archived => {
                     terminals.close_in(TerminalPlace::Thread { thread: thread.id });
+                }
+                Ok((_, Event::Thread(thread))) if thread.state == ThreadState::Settled => {
+                    if done.insert(thread.id) {
+                        engine.settled(thread.id, &terminals).await;
+                    }
+                }
+                Ok((_, Event::Thread(thread))) => {
+                    done.remove(&thread.id);
                 }
                 Ok((_, Event::ThreadRemoved(thread))) => {
                     terminals.close_in(TerminalPlace::Thread { thread });

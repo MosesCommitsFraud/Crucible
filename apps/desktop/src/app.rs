@@ -262,6 +262,7 @@ pub struct App {
     pub seen: Seen,
     /// How high the field for a message is, with what stands at it.
     pub dock: Cell<f32>,
+    pub details: crate::info::Details,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
     /// The threads whose infos do not stand beside the chat.
@@ -517,6 +518,7 @@ impl App {
             racks: Vec::new(),
             seen: Seen::default(),
             dock: Cell::new(0.0),
+            details: Default::default(),
             info: false,
             bare: BTreeSet::new(),
             head: Head::default(),
@@ -803,6 +805,7 @@ impl App {
         }
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
+        self.recall_load(now, tx);
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -823,6 +826,7 @@ impl App {
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
     pub fn hear_in(&mut self, news: News, tx: &mut Tx) {
         self.hear(news);
+        self.go_onward(tx);
         self.chat.arrive(tx);
     }
 
@@ -1312,11 +1316,14 @@ impl App {
 
     /// Shows the infos about the thread or takes them away: beside the chat, or as a menu without room for that.
     pub fn toggle_info(&mut self) {
-        let Some(thread) = self.open else { return };
-        if !self.roomy.get() {
-            self.info = !self.info;
-        } else if !self.bare.remove(&thread) {
-            self.bare.insert(thread);
+        if !crate::info::is_there(self) {
+            return;
+        }
+        match self.open {
+            _ if !self.roomy.get() => self.info = !self.info,
+            None => self.details.away = !self.details.away,
+            Some(thread) if self.bare.remove(&thread) => {}
+            Some(thread) => _ = self.bare.insert(thread),
         }
     }
 
@@ -1563,6 +1570,11 @@ impl App {
     /// The repository a new thread can branch off from.
     pub fn repository(&self) -> Option<&Repository> {
         self.repositories.get(&self.project()?)?.as_ref()
+    }
+
+    /// The same for the open thread, or for a new one while it is written.
+    pub fn repository_in_front(&self) -> Option<&Repository> {
+        self.repositories.get(&self.in_front()?)?.as_ref()
     }
 
     /// The chosen branch, unless it is gone by now.

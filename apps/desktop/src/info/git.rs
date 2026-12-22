@@ -1,0 +1,302 @@
+//! The branch of a thread, its pull request, what Git can do next, and how much was changed.
+
+use crucible_kit::{Look, Texts};
+use crucible_proto::{Pull, PullState};
+use crucible_theme::{font, icons, programs, size};
+use rune::{Cursor, El, Icon, TextStyle, Tx, col, icon, row, spacer, text};
+use rune_kit::{Menu, Placement};
+
+use super::items::Item;
+use super::lines::{
+    LABEL, NOTE, WIDE, bare, closed_more, faint, ink, item, line, more, pressed, select, sign, split, title,
+    waiting,
+};
+use crate::app::App;
+use crate::choice::{Of, choice};
+use crate::commit::Onward;
+use crate::{pull, workspace};
+
+const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
+
+pub fn lines(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let wants = |item| app.settings.details.has(item);
+    let mut lines = Vec::new();
+    if wants(Item::Branch) {
+        lines.extend(branch(app, look, layer));
+        lines.extend(app.shown_pull().map(|it| pull_request(app, it, look)));
+    }
+    if wants(Item::GitActions) {
+        lines.extend(actions(app, look, layer));
+    }
+    if wants(Item::Changes) {
+        lines.extend(changes(app, look));
+    }
+    lines
+}
+
+/// The branch. Where the thread works in the folder of the project, or none is open yet, another one can be taken.
+fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let texts = look.texts;
+    if let Some(own) = app.thread().and_then(|it| it.branch.as_deref()) {
+        let (name, said) = (own.to_owned(), texts.branch_is.replacen("{}", own, 1));
+        return Some(
+            pressed(line(&icons::GIT_BRANCH, own, look), said, look)
+                .key("branch")
+                .description(texts.copy_branch)
+                .help(format!("{own}\n{}", texts.copy_branch))
+                .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone())),
+        );
+    }
+    let found = app.repository_in_front()?;
+    if app.origin.is_some() && app.open.is_none() {
+        return None;
+    }
+    let said = match app.open {
+        Some(_) => found.branch.clone().unwrap_or_else(|| texts.select_ref.to_owned()),
+        None => workspace::branch_words(app, look),
+    };
+    let open = app.choosing.as_ref().is_some_and(|it| it.of == Of::Beside);
+    let label = texts.branch_is.replacen("{}", &said, 1);
+    let trigger =
+        select(line(&icons::GIT_BRANCH, &said, look), label, open, look).help(said).role("combobox");
+    Some(row().key("branch").w_full().child(choice(app, Of::Beside, trigger, look, layer).grow(1.0)))
+}
+
+/// What a press beside the pull request does next with it.
+fn next(app: &App, pull: &Pull, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let free = app.leaving.as_ref().is_some_and(|it| !it.busy);
+    let ready = pull.state == PullState::Open && !pull.conflicts && pull.checks.failed == 0;
+    let said = match pull.state {
+        PullState::Draft => texts.make_ready,
+        _ if ready => texts.merge,
+        _ => return None,
+    };
+    let (rest, over) = (faint(look), faint(look));
+    let face = row().h(20.0).px(6.0).center().radius(size::SMALL_ROW_RADIUS).fill(rest);
+    let face = face.group_fill(over.alpha(over.a * 1.5));
+    // It is hit a little above and below what is seen of it.
+    let pill = row()
+        .key("next")
+        .h(size::TARGET)
+        .my((20.0 - size::TARGET) / 2.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{said}: #{}", pull.number))
+        .focusable(true)
+        .hover_group()
+        .child(face.child(text(said).font(font::SMALL_MEDIUM).color(ink(look))));
+    let draft = pull.state == PullState::Draft;
+    free.then(|| pill.on_press(move |app: &mut App| if draft { app.ready_pull() } else { app.start_merge() }))
+}
+
+/// Its title, which leads to it, and below that how it stands.
+fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let (glyph, color, _, label) = pull::signs(pull, look);
+    let url = pull.url.clone();
+    let title = text(pull.title.clone()).key("title").font(LABEL.lh(18.0)).color(ink(look));
+    let head = row()
+        .key("head")
+        .w_full()
+        .min_h(size::DETAIL)
+        .px(11.0)
+        .pt(7.0)
+        .pb(1.0)
+        .gap(10.0)
+        .items_start()
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .role("link")
+        .label(format!("{label}: {}", pull.title))
+        .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
+        .focusable(true)
+        .child(row().h(18.0).center_y().child(icon(glyph, size::ICON).color(color).a11y_hidden()))
+        .child(title.wrap().max_lines(2).grow(1.0).shrink().min_w(0.0).a11y_hidden())
+        .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url)));
+    let checks = pull.checks;
+    let tone = |state| pull::tone(state, look);
+    let checked = if checks.failed > 0 {
+        Some((&icons::CIRCLE_X, look.theme.error))
+    } else if checks.pending > 0 {
+        Some((&icons::CIRCLE_DOT, look.theme.attention))
+    } else {
+        (checks.passed > 0).then(|| (&icons::CIRCLE_CHECK, tone(PullState::Open)))
+    };
+    let number = text(format!("#{}", pull.number)).key("number").font(font::SMALL).color(t.muted_foreground);
+    let state = row()
+        .key("state")
+        .w_full()
+        .h(20.0)
+        .pl(36.0)
+        .pr(10.0)
+        .gap(16.0)
+        .center_y()
+        .child(number.a11y_hidden())
+        .children(checked.map(|(glyph, color)| {
+            let failed = (checks.failed > 0).then(|| {
+                let said = texts.checks_out.replacen("{}", &checks.failed.to_string(), 1);
+                text(said).font(font::SMALL_MEDIUM).color(t.muted_foreground)
+            });
+            let sign = icon(glyph, 14.0).color(color);
+            row().key("checks").gap(4.0).center_y().child(sign).children(failed).a11y_hidden()
+        }))
+        .child(spacer())
+        .children(next(app, pull, look));
+    col().key("pull").w_full().pb(6.0).child(head).child(state)
+}
+
+/// One of the steps on the way to the server.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Commit(Onward),
+    Push(Onward),
+    Open,
+}
+
+impl Act {
+    fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Commit(Onward::Stay) => texts.commit,
+            Self::Commit(Onward::Push) => texts.commit_and_push,
+            Self::Commit(Onward::Open) => texts.commit_push_pull,
+            Self::Push(Onward::Open) => texts.push_pull,
+            Self::Push(_) => texts.push,
+            Self::Open => texts.create_pull,
+        }
+    }
+
+    fn sign(self, github: bool) -> &'static Icon {
+        match self {
+            Self::Commit(Onward::Stay) => &icons::GIT_COMMIT_HORIZONTAL,
+            Self::Commit(Onward::Push) | Self::Push(Onward::Stay | Onward::Push) => &icons::CLOUD_UPLOAD,
+            _ if github => &programs::GITHUB,
+            _ => &icons::GIT_PULL_REQUEST,
+        }
+    }
+
+    fn run(self, app: &mut App, tx: &mut Tx) {
+        match self {
+            Self::Commit(onward) => app.start_commit(onward, tx),
+            Self::Push(onward) => app.push_and(onward),
+            Self::Open => app.start_pull(tx),
+        }
+    }
+}
+
+/// What comes next, with every step in a menu.
+fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let texts = look.texts;
+    let leaving = app.leaving.as_ref()?;
+    let found = &leaving.found;
+    found.branch.as_ref()?;
+    let (ahead, server) = (!found.commits.is_empty(), found.remote.is_some());
+    let signed = found.commits.iter().find(|it| it.credits_agent);
+    // Nothing half done is committed, and what names an agent as its author stays here.
+    let halted = if leaving.busy {
+        Some(texts.git_busy.to_owned())
+    } else if found.uncommitted && !app.can_commit() {
+        Some(texts.because_running.to_owned())
+    } else {
+        None
+    };
+    let kept = signed.map(|it| format!("{} {}", texts.commit_signed, it.title));
+    let asked = app.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
+    let onward = match (server && signed.is_none(), asked || found.onto.is_none()) {
+        (false, _) => Onward::Stay,
+        (true, true) => Onward::Push,
+        (true, false) => Onward::Open,
+    };
+    let can_open = app.can_open_pull() && !found.uncommitted;
+    let (act, why) = if found.uncommitted {
+        (Act::Commit(onward), halted.clone())
+    } else if ahead && server {
+        (Act::Push(onward), halted.clone().or_else(|| kept.clone()))
+    } else if can_open {
+        (Act::Open, halted.clone())
+    } else if server && !asked && found.onto.is_some() && found.beyond.is_empty() {
+        (Act::Push(Onward::Stay), Some(halted.clone().unwrap_or_else(|| texts.git_no_commits.to_owned())))
+    } else {
+        (Act::Commit(Onward::Stay), Some(halted.clone().unwrap_or_else(|| texts.git_done.to_owned())))
+    };
+    let github = found.github;
+    let said = act.name(texts);
+    let face = line(act.sign(github), said, look);
+    let main = match &why {
+        None => {
+            pressed(face, said.to_owned(), look).on_press(move |app: &mut App, tx: &mut Tx| act.run(app, tx))
+        }
+        Some(why) => waiting(face, said.to_owned(), why),
+    };
+
+    let not = |can: bool, why: &str| halted.clone().or_else(|| (!can).then(|| why.to_owned()));
+    let steps = [
+        ("commit", Act::Commit(Onward::Stay), not(found.uncommitted, texts.git_clean), true),
+        ("push", Act::Push(Onward::Stay), not(ahead, texts.git_no_commits).or(kept), server),
+        ("pull", Act::Open, not(can_open, texts.git_no_pull), server && !asked),
+    ];
+    if steps.iter().all(|it| it.2.is_some() || !it.3) {
+        let menu = closed_more(look).opacity(0.64);
+        return Some(split("git", main, menu, false, look));
+    }
+    let open = app.details.git.is_open();
+    let menu = Menu::new("git-actions")
+        .label(texts.git_options)
+        .trigger(more(texts.git_options, open, look))
+        .open_state(&app.details.git, |app: &mut App| &mut app.details.git)
+        .placement(Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(WIDE)
+        .max_width(WIDE);
+    let menu = steps.into_iter().filter(|it| it.3).fold(menu, |menu, (key, act, why, _)| {
+        let item = item(act.name(texts), sign(act.sign(github), look)).key(key);
+        menu.item(match why {
+            Some(why) => item.aria_disabled(true).help(why),
+            None => item.on_select_tx(move |app: &mut App, tx: &mut Tx| act.run(app, tx)),
+        })
+    });
+    Some(split("git", main, menu.build(&look.theme.kit, layer), open, look))
+}
+
+/// How much was changed, and against what, leading to the changes.
+fn changes(app: &App, look: &Look) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let thread = app.thread()?;
+    let (added, removed) = app.review.totals()?;
+    let shared = app.repository_in_front().and_then(|it| it.branch.as_deref());
+    let base = match thread.branch {
+        Some(_) => thread.base.as_deref().or(shared).map(|it| format!("{} {it}", texts.against)),
+        None => Some(texts.changes_here.to_owned()),
+    };
+    let count = |key: &str, sign: &str, count: usize, color| {
+        let color = if count == 0 { theme.t.muted_foreground } else { color };
+        text(format!("{sign}{count}")).key(key.to_owned()).font(COUNT).color(color)
+    };
+    let label = format!("{} +{added} −{removed}", texts.changes);
+    let face = pressed(bare(sign(&icons::FILE_DIFF, look)), label, look);
+    let face = match &base {
+        Some(base) => face.help(base.clone()),
+        None => face,
+    };
+    let said =
+        row().key("about").w(0.0).min_w(0.0).grow(1.0).gap(6.0).center_y().child(title(texts.changes, look));
+    let said = said.children(
+        base.map(|it| text(it).key("base").font(NOTE).color(theme.t.muted_foreground).truncate().shrink()),
+    );
+    Some(
+        face.key("changes")
+            .on_press(|app: &mut App| {
+                app.info = false;
+                app.toggle_review();
+            })
+            .child(said)
+            .child(row().key("counts").gap(8.0).child(count("added", "+", added, theme.added)).child(count(
+                "removed",
+                "-",
+                removed,
+                theme.removed,
+            ))),
+    )
+}

@@ -1,0 +1,156 @@
+//! Who gave the open thread its task and who works for it, and the team it leads.
+
+use crucible_chat::Agent;
+use crucible_kit::{Look, duration, working};
+use crucible_proto::{Team, ThreadId, ToolState};
+use crucible_theme::{font, icons, size};
+use rune::{El, Icon, Tx, icon, row, spacer, text};
+use rune_kit::{Menu, MenuItem, Placement, Switch};
+
+use super::lines::{NOTE, WIDE, bare, heading, line, name, pressed, section, sign};
+use crate::app::App;
+use crate::sidebar;
+
+/// The threads and the subagents around the open one. Those that are done are folded away.
+pub fn threads(app: &App, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let open = app.open?;
+    let works =
+        |thread: ThreadId| app.state.turns.values().any(|it| it.thread == thread && it.state.is_active());
+    let thread = |id: ThreadId, glyph: &'static Icon, key: String| {
+        let title = app.state.threads.get(&id).map_or(texts.new_thread, |it| sidebar::title_of(it, look));
+        let mark = if works(id) { running(look) } else { sign(glyph, look) };
+        let line = bare(mark).child(name(title, look).shrink());
+        pressed(line, texts.open_task.replacen("{}", title, 1), look)
+            .key(key)
+            .on_press(move |app: &mut App, _: &mut Tx| app.open(id))
+    };
+    let parent = app
+        .tasks
+        .get(&open)
+        .map(|it| thread(*it, &icons::CORNER_LEFT_UP, "from".into()).help(texts.task_given));
+    let mut given: Vec<ThreadId> = app.tasks.iter().filter(|it| *it.1 == open).map(|it| *it.0).collect();
+    given.sort();
+    let (busy, done): (Vec<_>, Vec<_>) = given.into_iter().partition(|it| works(*it));
+    let task = |id: ThreadId| thread(id, &icons::BOT, format!("task-{id}"));
+    let agents = app.chat.agents(app.now);
+    let (now, before): (Vec<_>, Vec<_>) = agents.iter().partition(|it| it.state == ToolState::Running);
+    let count = busy.len() + now.len();
+    let mut lines: Vec<El> = parent.into_iter().collect();
+    lines.extend(busy.into_iter().map(task));
+    lines.extend(now.iter().map(|it| agent(it, look)));
+    let previous = done.len() + before.len();
+    if previous > 0 {
+        let shown = app.details.previous;
+        let count = text(previous.to_string()).key("count").font(font::SMALL);
+        let chevron = if shown { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+        let head = line(&icons::BOT, texts.previous_agents, look)
+            .child(spacer())
+            .child(count.color(look.theme.t.muted_foreground))
+            .child(icon(chevron, 14.0).color(look.theme.t.muted_foreground).a11y_hidden());
+        lines.push(
+            pressed(head, texts.previous_agents.to_owned(), look)
+                .key("previous")
+                .expanded(shown)
+                .on_press(|app: &mut App| app.details.previous = !app.details.previous),
+        );
+        if shown {
+            lines.extend(done.into_iter().map(task));
+            lines.extend(before.iter().map(|it| agent(it, look)));
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let said = match count {
+        0 => texts.lineage.to_owned(),
+        count => texts.lineage_running.replacen("{}", &count.to_string(), 1),
+    };
+    section("lineage", std::iter::once(heading(&said, None, look)).chain(lines).collect())
+}
+
+fn running(look: &Look) -> El {
+    let mark = row().key("sign").size(size::ICON, size::ICON).center();
+    mark.child(working(look, look.theme.t.muted_foreground)).a11y_hidden()
+}
+
+/// A subagent, with what it does now.
+fn agent(agent: &Agent<'_>, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let (mark, state) = match agent.state {
+        ToolState::Running => (running(look), agent.step.unwrap_or(texts.todo_current)),
+        ToolState::Failed => {
+            let sign = icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).a11y_hidden();
+            (sign, texts.failed)
+        }
+        ToolState::Cancelled => (sign(&icons::X, look), texts.cancelled),
+        ToolState::Done => (sign(&icons::CHECK, look), texts.todo_done),
+    };
+    let small = |it: String| text(it).font(font::TINY).color(theme.t.muted_foreground);
+    let time = agent.took.map(|it| small(duration(texts, it)).key("time"));
+    bare(mark)
+        .key(agent.call.to_owned())
+        .role("listitem")
+        .label(format!("{}: {state}", agent.task))
+        .help(agent.task.to_owned())
+        .child(name(agent.task, look).shrink())
+        .child(spacer())
+        .children(agent.step.map(|it| small(it.to_owned()).key("step").truncate().shrink()))
+        .children(time)
+}
+
+/// Whether the thread may ask an advisor, and the team it leads. Known once the daemon said it.
+pub fn team(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let (theme, texts) = (&look.theme, look.texts);
+    let open = app.open?;
+    let advised = app.advised.as_ref()?;
+    let on = advised.contains(&open);
+    let switch = Switch::new(on)
+        .key("switch")
+        .label(texts.with_advisor)
+        .hide_label()
+        .on_toggle(move |app: &mut App| app.advise(open, !on))
+        .build(&theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    let advisor = line(&icons::BRAIN, texts.with_advisor, look)
+        .key("advisor")
+        .help(texts.with_advisor_detail)
+        .child(spacer())
+        .child(switch);
+    let now = app.teams.get(&open).copied();
+    let own = app.templated.get(&open);
+    let said = |team: Option<Team>| match team {
+        None => texts.team_alone,
+        Some(Team::Frugal) => texts.team_frugal,
+        Some(Team::Balanced) => texts.team_balanced,
+        Some(Team::Thorough) => texts.team_thorough,
+    };
+    let current = own.cloned().unwrap_or_else(|| said(now).to_owned());
+    let current = text(current).key("now").font(NOTE).color(theme.t.muted_foreground);
+    let trigger = pressed(line(&icons::GIT_FORK, texts.team, look), texts.team.into(), look)
+        .help(texts.team_detail)
+        .child(spacer())
+        .child(current.truncate().shrink())
+        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(theme.t.muted_foreground).a11y_hidden());
+    let menu = Menu::new("team")
+        .label(texts.team)
+        .trigger(trigger)
+        .open_state(&app.team_menu, |app: &mut App| &mut app.team_menu)
+        .placement(Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(WIDE)
+        .max_width(WIDE);
+    let all = std::iter::once(None).chain(Team::ALL.map(Some));
+    let menu = all.fold(menu, |menu, team| {
+        let key = team.map_or("alone".to_owned(), |it| format!("{it:?}").to_lowercase());
+        let item = MenuItem::new(said(team)).key(key).checked(own.is_none() && team == now);
+        menu.item(item.on_select(move |app: &mut App| app.lead(open, team, None)))
+    });
+    let menu = crate::templates::usable(app, open).into_iter().fold(menu, |menu, template| {
+        let (name, base) = (template.name.clone(), template.base);
+        let item = MenuItem::new(&template.name).key(format!("own-{name}")).checked(own == Some(&name));
+        menu.item(item.on_select(move |app: &mut App| app.lead(open, Some(base), Some(name.clone()))))
+    });
+    section("team", vec![advisor, menu.build(&theme.kit, layer)])
+}

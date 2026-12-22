@@ -102,7 +102,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let room = cx.window_size().0 - sidebar::width(app);
     let pane = pane(app, room);
     app.roomy.set(info::fits(pane));
-    let column = info::fits(pane) && info::shown(app);
+    let column = info::fits(pane) && info::is_there(app) && info::shown(app);
     let width = if column { info::lane(pane, look.chat) } else { pane };
     let below = terminals::high(app, &look, cx.window_size().1);
     let rest = cx.window_size().1 - below;

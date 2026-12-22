@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crucible_files::{Access, Change, Quote, browser};
-use crucible_kit::{Link, Look, Place};
+use crucible_kit::{Link, Look, Place, Texts};
 use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, Tx};
 use serde::{Deserialize, Serialize};
@@ -62,16 +62,21 @@ pub enum EditorKind {
     Zed,
     Sublime,
     Xcode,
+    /// Where the system shows folders.
+    Folder,
 }
 
 impl EditorKind {
-    pub fn name(self) -> &'static str {
+    pub fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Code => "Visual Studio Code",
             Self::Cursor => "Cursor",
             Self::Zed => "Zed",
             Self::Sublime => "Sublime Text",
             Self::Xcode => "Xcode",
+            Self::Folder if cfg!(windows) => texts.file_explorer,
+            Self::Folder if cfg!(target_os = "macos") => "Finder",
+            Self::Folder => texts.files_program,
         }
     }
 }
@@ -235,20 +240,39 @@ impl App {
         Some(Path::new(&self.thread()?.workdir).join(self.files.opened()?))
     }
 
-    /// The editor the user took last, or else the first that is installed.
-    pub fn editor(&self) -> Option<&Editor> {
-        let wanted = self.settings.editor;
-        self.editors.iter().find(|it| Some(it.kind) == wanted).or(self.editors.first())
+    /// The program that folders are opened in: the one chosen last, as long as it is installed.
+    pub fn opens_in(&self) -> EditorKind {
+        let there =
+            |kind: &EditorKind| *kind == EditorKind::Folder || self.editors.iter().any(|it| it.kind == *kind);
+        let first = || self.editors.first().map_or(EditorKind::Folder, |it| it.kind);
+        self.settings.editor.filter(there).unwrap_or_else(first)
     }
 
-    /// Opens the thread's folder in an editor, or without one as the system shows folders.
-    pub fn open_folder(&mut self, editor: Option<EditorKind>, tx: &mut Tx) {
-        let Some(folder) = self.thread().map(|it| PathBuf::from(&it.workdir)) else { return };
-        let _ = match self.editors.iter().find(|it| Some(it.kind) == editor) {
+    /// The same, unless it is the one of the system.
+    pub fn editor(&self) -> Option<&Editor> {
+        let kind = self.opens_in();
+        self.editors.iter().find(|it| it.kind == kind)
+    }
+
+    /// The folder of the open thread, or of the project a new one is written for, if it is on this computer.
+    pub fn own_folder(&self) -> Option<PathBuf> {
+        if self.elsewhere().is_some() {
+            return None;
+        }
+        let project = || self.state.projects.get(&self.project()?).map(|it| &it.root);
+        match self.open {
+            Some(_) => self.thread().map(|it| &it.workdir),
+            None => project(),
+        }
+        .map(PathBuf::from)
+    }
+
+    pub fn open_folder(&mut self, tx: &mut Tx) {
+        let Some(folder) = self.own_folder() else { return };
+        let _ = match self.editor() {
             Some(it) => tx.open_paths_with(&it.path, [folder]),
             None => tx.open_path(folder),
         };
-        self.settings.editor = editor.or(self.settings.editor);
     }
 
     fn open_with(&mut self, editor: Option<usize>, tx: &mut Tx) {
@@ -261,7 +285,7 @@ impl App {
 }
 
 pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let editors: Vec<_> = app.editors.iter().map(|it| it.kind.name()).collect();
+    let editors: Vec<_> = app.editors.iter().map(|it| it.kind.name(look.texts)).collect();
     browser(app, look, FILES, app.workspace, app.elsewhere().is_none().then_some(&editors), layer)
 }
 

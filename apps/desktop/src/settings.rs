@@ -127,7 +127,10 @@ pub struct Settings {
     pub opens_pulls: bool,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
-    /// The editor that folders were opened in last.
+    /// What the card with the details of a thread shows, as far as that was chosen.
+    #[serde(skip_serializing_if = "crate::info::items::Items::is_usual")]
+    pub details: crate::info::items::Items,
+    /// The program that folders are opened in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<crate::files::EditorKind>,
 }
@@ -203,6 +206,7 @@ impl Default for Settings {
             blue_orange: false,
             opens_pulls: true,
             folds_working: true,
+            details: Default::default(),
             editor: None,
         }
     }

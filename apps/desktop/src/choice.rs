@@ -22,6 +22,8 @@ pub enum Of {
     Branches,
     /// Of the block of code at this place in the message.
     Language(usize),
+    /// The branches again, in the card beside the chat, where a thread may be open.
+    Beside,
 }
 
 /// The one that is open.
@@ -78,12 +80,12 @@ impl App {
                 let add = search.is_empty().then_some(Choice::AddProject);
                 known.map(|it| Choice::Project(it.id)).chain(add).collect()
             }
-            Of::Branches => {
-                let Some(found) = self.repository() else { return Vec::new() };
+            Of::Branches | Of::Beside => {
+                let Some(found) = self.repository_in_front() else { return Vec::new() };
                 let known = found.branches.iter().filter(|it| fits(it)).take(MOST);
                 let named = found.branches.iter().any(|it| it == search);
                 // A worktree gets a branch of its own anyway.
-                let new = (!search.is_empty() && !named && !self.apart).then(|| new_name(search));
+                let new = (!search.is_empty() && !named && !self.starts_apart()).then(|| new_name(search));
                 let new = new.filter(|it| !it.is_empty()).map(Choice::NewBranch);
                 new.into_iter().chain(known.cloned().map(Choice::Branch)).collect()
             }
@@ -102,7 +104,7 @@ impl App {
         match choice {
             Choice::Project(project) => self.choose_project(Some(project)),
             Choice::AddProject => pick_project(tx),
-            Choice::Branch(branch) if self.apart => self.base = Some(branch),
+            Choice::Branch(branch) if self.starts_apart() => self.base = Some(branch),
             Choice::Branch(branch) => self.switch_branch(branch, false),
             Choice::NewBranch(branch) => self.switch_branch(branch, true),
             Choice::Language(language) => {
@@ -113,10 +115,15 @@ impl App {
         }
     }
 
+    /// Whether a branch is chosen to start a worktree from, and not to be checked out.
+    fn starts_apart(&self) -> bool {
+        self.apart && self.open.is_none()
+    }
+
     /// Checks it out in the folder of the project.
     fn switch_branch(&mut self, branch: String, create: bool) {
-        let on = self.repository().and_then(|it| it.branch.as_ref());
-        if let (Some(project), Some(link)) = (self.project(), &self.link)
+        let on = self.repository_in_front().and_then(|it| it.branch.as_ref());
+        if let (Some(project), Some(link)) = (self.in_front(), &self.link)
             && on != Some(&branch)
         {
             link.switch(project, branch, create);
@@ -155,7 +162,8 @@ fn new_name(typed: &str) -> String {
 fn is_chosen(app: &App, choice: &Choice) -> bool {
     match choice {
         Choice::Project(id) => app.project() == Some(*id),
-        Choice::Branch(name) => app.start_branch() == Some(name),
+        Choice::Branch(name) if app.open.is_none() => app.start_branch() == Some(name),
+        Choice::Branch(name) => app.repository_in_front().and_then(|it| it.branch.as_ref()) == Some(name),
         Choice::Language(it) => {
             matches!(&app.choosing, Some(Choosing { of: Of::Language(at), .. }) if app.language_of(*at) == *it)
         }
@@ -175,6 +183,7 @@ pub fn choice(app: &App, of: Of, trigger: El, look: &Look, layer: &mut Vec<El>) 
         Of::Projects => ("projects", texts.search_projects, 288.0, Placement::Bottom),
         Of::Branches => ("branches", texts.search_refs, 320.0, Placement::TopEnd),
         Of::Language(_) => ("languages", texts.search_languages, 224.0, Placement::TopStart),
+        Of::Beside => ("card-branches", texts.search_refs, 262.0, Placement::BottomEnd),
     };
     let label = label.trim_end_matches('.');
     let trigger = trigger
@@ -200,7 +209,7 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let (words, none) = match shown.of {
         Of::Projects => (texts.search_projects, texts.no_such_project),
-        Of::Branches => (texts.search_refs, texts.no_such_ref),
+        Of::Branches | Of::Beside => (texts.search_refs, texts.no_such_ref),
         Of::Language(_) => (texts.search_languages, texts.no_such_language),
     };
     let label = words.trim_end_matches('.');
@@ -332,7 +341,7 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
 
 /// What there is to say about a branch besides its name.
 fn note(app: &App, name: &str, texts: &Texts) -> Option<&'static str> {
-    let found = app.repository()?;
+    let found = app.repository_in_front()?;
     if found.branch.as_deref() == Some(name) {
         return Some(texts.ref_current);
     }

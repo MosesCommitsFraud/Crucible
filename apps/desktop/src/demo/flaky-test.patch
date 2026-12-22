@@ -1,0 +1,13 @@
+diff --git a/tests/checkout.test.ts b/tests/checkout.test.ts
+index 7f59751..083917d 100644
+--- a/tests/checkout.test.ts
++++ b/tests/checkout.test.ts
+@@ -1,7 +1,6 @@
+ import { expect, test } from "vitest";
+ import { total } from "../src/checkout/checkout.ts";
+ 
+-test("adds the prices", async () => {
+-  await new Promise((resolve) => setTimeout(resolve, 50));
++test("adds the prices", () => {
+   expect(total([4, 8])).toBe(12);
+ });

@@ -39,6 +39,7 @@ use crate::themes;
 use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
 
+mod branches;
 mod harbor;
 mod pulls;
 mod usage;
@@ -512,7 +513,7 @@ const OWN: &[Scene] = &[
     }),
     ("actions", |app| {
         conversation(app, TurnState::Finished);
-        app.edit_own_actions(&mut Tx::default());
+        app.edit_own_actions(false, &mut Tx::default());
     }),
     ("sorting", |app| {
         overview(app);
@@ -2496,6 +2497,7 @@ fn outgoing(signed: bool) -> Outgoing {
         large: Vec::new(),
         pushed_large: Vec::new(),
         guarded: None,
+        github: true,
     }
 }
 

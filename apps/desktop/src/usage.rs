@@ -7,7 +7,7 @@ mod causes;
 mod chart;
 mod figures;
 mod header;
-mod limits;
+pub mod limits;
 mod model;
 mod overview;
 pub mod reported;

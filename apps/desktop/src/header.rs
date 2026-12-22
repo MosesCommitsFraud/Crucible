@@ -322,7 +322,7 @@ fn details(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         said: texts.toggle_info_panel,
         help: texts.toggle_info,
         shortcut: Shortcut::Info,
-        on: app.open.is_some().then_some(shown),
+        on: info::is_there(app).then_some(shown),
     };
     let button = button.build(app, look, App::toggle_info);
     if fits { button.key("details") } else { info::menu(app, look, button, layer) }

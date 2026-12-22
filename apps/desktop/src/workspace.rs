@@ -17,7 +17,7 @@ impl App {
     }
 }
 
-fn sign(apart: bool) -> &'static Icon {
+pub fn sign(apart: bool) -> &'static Icon {
     if apart { &icons::FOLDER_GIT_2 } else { &icons::FOLDER }
 }
 
@@ -75,11 +75,11 @@ pub fn folder(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
     Some(popover.build(&look.theme.kit, layer))
 }
 
-fn folder_key(apart: bool) -> &'static str {
+pub fn folder_key(apart: bool) -> &'static str {
     if apart { "new-worktree" } else { "current-checkout" }
 }
 
-fn folders(app: &App, look: &Look) -> El {
+pub fn folders(app: &App, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let line = |apart: bool, words: &'static str| {
         let on = app.apart == apart;
@@ -102,7 +102,8 @@ fn folders(app: &App, look: &Look) -> El {
             .child(icon(sign(apart), 12.0).color(t.muted_foreground).a11y_hidden())
             .child(text(words).font(font::UI).color(t.foreground))
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                (app.apart, app.folders, app.wished) = (apart, false, true);
+                (app.apart, app.folders, app.details.folders) = (apart, false, false);
+                app.wished = true;
                 app.write(tx);
             })
     };

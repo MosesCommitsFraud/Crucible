@@ -214,7 +214,7 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         actions.item(
             MenuItem::new(look.texts.edit_actions)
                 .key("edit-actions")
-                .on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(tx)),
+                .on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(false, tx)),
         )
     } else {
         menu

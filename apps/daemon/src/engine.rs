@@ -3585,6 +3585,7 @@ impl Place {
                 .map(|(path, bytes)| LargeFile { path, bytes })
                 .collect(),
             guarded: None,
+            github: crucible_forge::on_github(&self.folder).await,
         }))
     }
 

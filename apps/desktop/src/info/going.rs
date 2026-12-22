@@ -1,0 +1,165 @@
+//! Servers that the open thread started, and what else it has going on in the background.
+
+use crucible_kit::{KeepsFocus, Look, duration, working};
+use crucible_proto::{Background, Time};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Tx, col, icon, row, text};
+
+use super::lines::{bare, faint, heading, section, sign};
+use crate::app::App;
+
+/// Something that runs, where it can be reached, and how it is ended.
+struct Going {
+    key: String,
+    name: String,
+    /// Not known for what runs elsewhere, which is not reached by an address of this computer.
+    ports: Vec<u16>,
+    /// An agent started it.
+    of_agent: bool,
+    time: Option<String>,
+    stop: Box<dyn Fn(&mut App)>,
+}
+
+pub fn sections(app: &App, look: &Look) -> [Option<El>; 2] {
+    let texts = look.texts;
+    let going = going(app, look);
+    let (servers, others): (Vec<_>, Vec<_>) = going.into_iter().partition(|it| !it.ports.is_empty());
+    let servers: Vec<El> = servers.into_iter().flat_map(|it| served(it, look)).collect();
+    let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
+    [("servers", texts.servers, servers), ("background", texts.in_background, others)].map(
+        |(key, name, lines)| {
+            let heading = (!lines.is_empty()).then(|| heading(name, None, look));
+            section(key, heading.into_iter().chain(lines).collect())
+        },
+    )
+}
+
+fn going(app: &App, look: &Look) -> Vec<Going> {
+    let tasks = app.thread().map_or(&[][..], |it| &it.background);
+    let far = app.elsewhere().is_some();
+    let owners: Vec<Option<usize>> = app.servers.iter().map(|it| started_by(tasks, it.since)).collect();
+    let tasks = tasks.iter().enumerate().map(|(index, task)| {
+        let own = app.servers.iter().zip(&owners).filter(|it| *it.1 == Some(index));
+        let id = task.id.clone();
+        Going {
+            key: task.id.clone(),
+            name: task.title.clone(),
+            ports: own.flat_map(|it| it.0.ports.iter().copied()).filter(|_| !far).collect(),
+            of_agent: true,
+            time: (task.since > 0).then(|| duration(look.texts, app.now.saturating_sub(task.since))),
+            stop: Box::new(move |app| app.stop_background(id.clone())),
+        }
+    });
+    let others = app.servers.iter().zip(&owners).filter(|it| it.1.is_none()).map(|(program, _)| {
+        let it = program.clone();
+        Going {
+            key: format!("program-{}", program.pid),
+            name: program.name.clone(),
+            ports: if far { Vec::new() } else { program.ports.clone() },
+            of_agent: false,
+            time: None,
+            stop: Box::new(move |app| app.end_program(&it)),
+        }
+    });
+    tasks.chain(others).collect()
+}
+
+/// The task that a program most likely belongs to: the one that began closest to it. Agents do not say it.
+fn started_by(tasks: &[Background], since: Time) -> Option<usize> {
+    let near = |it: &Background| since + 3_000 >= it.since && since <= it.since + 15_000;
+    let near = tasks.iter().enumerate().filter(|it| near(it.1));
+    near.min_by_key(|it| it.1.since.abs_diff(since)).map(|it| it.0)
+}
+
+/// Ends it. Seen while the pointer or the keyboard is on the line.
+fn stop(name: &str, stop: Box<dyn Fn(&mut App)>, look: &Look) -> El {
+    let texts = look.texts;
+    row()
+        .key("stop")
+        .size(size::TARGET, size::TARGET)
+        .center()
+        .radius(size::SMALL_ROW_RADIUS)
+        .hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{}: {name}", texts.stop_server))
+        .help(texts.stop_server)
+        .keeps_focus()
+        .group_opacity(0.0, 1.0)
+        .child(icon(&icons::PLAYER_STOP_FILLED, 12.0).color(look.theme.t.muted_foreground).a11y_hidden())
+        .on_press(stop)
+}
+
+/// A line for each address. The first one also ends the program.
+fn served(going: Going, look: &Look) -> Vec<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let Going { key, name, ports, of_agent, stop: end, .. } = going;
+    let by = if of_agent { texts.by_agent.replacen("{}", &name, 1) } else { name.clone() };
+    let mut end = Some(end);
+    let line = |port: u16| {
+        let about = col()
+            .key("about")
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(super::lines::name(&format!("localhost:{port}"), look))
+            .child(text(by.clone()).font(font::TINY).color(t.muted_foreground).truncate());
+        let main = bare(sign(&icons::GLOBE, look))
+            .key(format!("port-{port}"))
+            .h(46.0)
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .cursor(Cursor::Pointer)
+            .role("link")
+            .label(format!("{}: {port}", texts.open_port))
+            .help(texts.open_port)
+            .focusable(true)
+            .child(about.a11y_hidden())
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.open_in_browser(format!("http://localhost:{port}"), tx)
+            });
+        row()
+            .key(format!("{key}-{port}"))
+            .w_full()
+            .pr(4.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .hover_group()
+            .hover_fill(faint(look))
+            .role("listitem")
+            .child(main)
+            .children(end.take().map(|it| stop(&name, it, look)))
+    };
+    ports.into_iter().map(line).collect()
+}
+
+fn other(going: Going, look: &Look) -> El {
+    let t = &look.theme.t;
+    let Going { key, name, time, stop: end, .. } = going;
+    let mark =
+        row().key("sign").size(size::ICON, size::ICON).center().child(working(look, t.muted_foreground));
+    bare(mark)
+        .key(key)
+        .pr(4.0)
+        .hover_group()
+        .role("listitem")
+        .child(super::lines::name(&name, look).grow(1.0).shrink())
+        .children(time.map(|it| text(it).key("time").font(font::TINY).color(t.muted_foreground)))
+        .child(stop(&name, end, look))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_belongs_to_the_task_that_began_with_it() {
+        let task = |since| Background { id: String::new(), title: String::new(), since };
+        let tasks = [task(10_500), task(13_000), task(90_000)];
+        // The start of a program is only known to the second.
+        assert_eq!(started_by(&tasks, 10_000), Some(0));
+        assert_eq!(started_by(&tasks, 14_000), Some(1));
+        assert_eq!(started_by(&tasks, 60_000), None);
+    }
+}

@@ -1954,6 +1954,9 @@ pub struct Outgoing {
     /// What the forge guards the branch with, as far as it says. `None` when it does not, or nothing is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guarded: Option<Guard>,
+    /// The project is on GitHub.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub github: bool,
 }
 
 /// A branch on the forge that does not take every push.

@@ -12,6 +12,7 @@ mod lucide;
 mod oklch;
 mod palette;
 mod pierre;
+pub mod programs;
 mod roles;
 mod shades;
 mod tokens;

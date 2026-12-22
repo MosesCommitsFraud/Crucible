@@ -155,7 +155,8 @@ mod tests {
 
     #[test]
     fn a_server_belongs_to_the_task_that_began_with_it() {
-        let task = |since| Background { id: String::new(), title: String::new(), since };
+        let task =
+            |since| Background { id: String::new(), title: String::new(), class: Default::default(), since };
         let tasks = [task(10_500), task(13_000), task(90_000)];
         // The start of a program is only known to the second.
         assert_eq!(started_by(&tasks, 10_000), Some(0));

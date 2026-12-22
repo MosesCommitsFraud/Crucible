@@ -104,6 +104,7 @@ pub const SCENES: &[Scene] = &[
         app.clear_session();
     }),
     ("harbor-sent", sent),
+    ("harbor-pictured", pictured),
     ("harbor-new", |app| seed(app)),
     ("harbor-empty", |app| {
         seed(app);
@@ -1354,4 +1355,21 @@ pub fn colored(app: &mut App) {
     for (account, color) in app.accounts.iter_mut().zip(["#16a34a", "#db2777", "#2563eb"]) {
         account.setup.get_or_insert_default().color = color.into();
     }
+}
+
+/// An answer that shows a picture among its words.
+fn pictured(app: &mut App) {
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    let image = picture("checkout.png", (960, 600));
+    app.pictures.start(std::sync::Arc::new(|| {}));
+    if let Some(ItemKind::Text { text }) = conversation.items.last_mut().map(|it| &mut it.kind) {
+        *text =
+            format!("The total is shown now:\n\n![The checkout](<{}>)\n\nNothing else moved.", image.path);
+    }
+    app.open(id);
+    let _ = app.pictures.get(&image.path).map(|it| it.wait().is_ok());
+    app.hear(News::Conversation(id, conversation));
 }

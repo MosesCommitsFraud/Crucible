@@ -3,8 +3,8 @@
 use crucible_kit::{Look, button, diagram, placeholder, split_path};
 use crucible_theme::{Theme, font, icons, size};
 use rune::{
-    Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row,
-    text,
+    Align, Color, Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, SurfaceFit, TextHighlight, Tx, col,
+    el, icon, row, text,
 };
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
@@ -202,6 +202,15 @@ fn picture<S: 'static>(state: &S, look: &Look, access: Access<S>, path: &str, ve
         .role("img")
         .label(split_path(path).1)
         .pixels_fit(image.pixels(), SurfaceFit::Fit);
+    let shown = match access.offer_picture {
+        Some(offer) => {
+            let path = path.to_owned();
+            shown.on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| {
+                offer(state, &path, at)
+            })
+        }
+        None => shown,
+    };
     Some(
         col()
             .key("image")

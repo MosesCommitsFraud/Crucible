@@ -2192,6 +2192,9 @@ texts! {
     show_team: "Team und Advisor", "Team and advisor";
     run_context: "Ausführungskontext: {}", "Run context: {}";
     copy_whole_path: "Vollständigen Pfad kopieren", "Copy full path";
+    copy_relative_path: "Relativen Pfad kopieren", "Copy relative path";
+    open_in_viewer: "Im Dateibetrachter öffnen", "Open in file viewer";
+    preview_named: "Vorschau von {}", "Preview {}";
     file_explorer: "Datei-Explorer", "File Explorer";
     files_program: "Dateien", "Files";
     choose_editor: "Editor wählen", "Choose editor";

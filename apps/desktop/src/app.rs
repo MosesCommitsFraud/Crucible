@@ -369,7 +369,7 @@ pub struct App {
     pub math: rune_kit::math::Client,
     /// The image that is shown in full size.
     pub enlarged: Option<Enlarged>,
-    pub enlarged_menu: Option<PointerPress>,
+    pub picture_menu: Option<crate::picture_menu::PictureMenu>,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -702,7 +702,7 @@ impl App {
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,
-            enlarged_menu: None,
+            picture_menu: None,
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),

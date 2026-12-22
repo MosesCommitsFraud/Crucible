@@ -79,6 +79,7 @@ mod others;
 mod overview;
 mod palette;
 mod picker;
+mod picture_menu;
 mod plan;
 mod preparing;
 mod project;

@@ -141,3 +141,25 @@ fn an_image_that_was_drawn_on_takes_the_place_of_the_other() {
         assert_eq!(drawn.get_pixel(5, 5).0, [255; 4]);
     });
 }
+
+#[test]
+fn an_image_in_an_answer_opens_and_has_a_menu() {
+    let mut window = Window::new(|app| *app = scene("harbor-pictured"));
+    window.settle();
+    let label = texts().preview_named.replace("{}", "The checkout");
+    let found = |it: &rune::ElementInfo| it.label.as_deref() == Some(&*label);
+    let [x, y, wide, high] = window.rect("the image", found);
+    assert!((wide / high - 1.6).abs() < 0.01 && wide <= 480.0, "{wide} x {high}");
+    let clipboard = rune::clipboard::memory();
+    window.rt.use_clipboard(&clipboard);
+    window.rt.secondary_down(x + wide / 2.0, y + high / 2.0);
+    window.rt.secondary_up(x + wide / 2.0, y + high / 2.0);
+    window.settle();
+    window.click_entry(texts().copy_whole_path);
+    assert!(window.rt.state.picture_menu.is_none());
+
+    window.press_on("the image", found);
+    window.settle();
+    let shown = window.rt.state.enlarged.as_ref().expect("it is shown").image();
+    assert_eq!(clipboard.text().map(|it| it.to_string()), Some(shown.path.clone()));
+}

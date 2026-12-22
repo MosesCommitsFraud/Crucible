@@ -1192,9 +1192,31 @@ const OWN: &[Scene] = &[
     }),
     ("about", |app| {
         overview(app);
-        app.daemon.version = Some(env!("CARGO_PKG_VERSION").into());
+        app.page = Some(Page::About);
+    }),
+    ("licenses", |app| {
+        overview(app);
+        app.licenses = true;
         app.notice = Some(3);
         app.page = Some(Page::About);
+    }),
+    ("updates", |app| {
+        overview(app);
+        app.updates = crate::updates::Updates::still(crate::updates::Shown::Offered);
+        app.page = Some(Page::About);
+    }),
+    ("update-loading", |app| {
+        overview(app);
+        app.updates = crate::updates::Updates::still(crate::updates::Shown::Loading);
+    }),
+    ("update-loaded", |app| {
+        overview(app);
+        app.updates = crate::updates::Updates::still(crate::updates::Shown::Loaded);
+    }),
+    ("update-asked", |app| {
+        overview(app);
+        app.updates = crate::updates::Updates::still(crate::updates::Shown::Loaded);
+        app.updates.asked = true;
     }),
     ("environments", |app| {
         brought(app);

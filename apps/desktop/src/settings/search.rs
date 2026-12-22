@@ -134,9 +134,8 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Local, "gpus", texts.graphics_cards),
         (Page::Mcp, "servers/head/top/add", texts.mcp_add),
         (Page::Teams, "add", texts.team_template_new),
-        (Page::About, "head/which/version", texts.version),
-        (Page::About, "about/rows/license", texts.license),
-        (Page::About, "notices", texts.work_of_others),
+        (Page::About, "app/rows/version", texts.version),
+        (Page::About, "legal/rows/licenses", texts.work_of_others),
     ];
     // Not every daemon writes.
     let written = [
@@ -149,10 +148,14 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Archive, "archive", texts.archived_threads),
     ];
     let written = written.into_iter().filter(|_| app.writing.is_some());
+    let track = app.updates.on().then_some((Page::About, "app/rows/track", texts.track));
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
-    let fixed =
-        fixed.into_iter().chain(written).map(|(page, line, name)| at(page, name, Some(line.to_owned())));
+    let fixed = fixed
+        .into_iter()
+        .chain(written)
+        .chain(track)
+        .map(|(page, line, name)| at(page, name, Some(line.to_owned())));
     let accounts = crate::agents::listed(app)
         .into_iter()
         .map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));

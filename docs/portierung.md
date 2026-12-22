@@ -157,7 +157,7 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 - [x] Maschinen für Agenten freigeben, je Maschine einzeln: sehen, Befehle ausführen, ein- und ausschalten, Maus und Tastatur. Weggelassen: Bilder von VMs ohne VNC-Server, die DevBench über `virsh screenshot` macht.
 - [ ] Der Überblick über die Maschinen in der Seitenleiste und die Auswahl „Arbeiten auf“
 - [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
-- [ ] Updates der App. Bisher gibt es keine.
+- [x] Updates der App und die Seite „Über“: Kanal, Hinweis unten in der Seitenleiste, geprüfter Download, Neustart. Es fehlen noch ein Schlüssel und eine Veröffentlichung, bis dahin sucht kein Build nach Updates. Was zu entscheiden ist, steht in [0012](entscheidungen/0012-updates.md). Der Kanal „Nightly“ heißt „Vorschau“, weil Crucible keine täglichen Builds veröffentlicht.
 
 ## Wann ein Schritt fertig ist
 

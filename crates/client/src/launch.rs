@@ -21,7 +21,7 @@ pub fn launch(profile: &Profile) -> Result<()> {
 pub(crate) fn start(profile: &Profile, path: Option<&OsStr>) -> Result<()> {
     let mut program = program()?;
     let mounted = std::env::var_os("APPDIR").and_then(|it| PathBuf::from(it).canonicalize().ok());
-    if mounted.is_some_and(|it| program.starts_with(it)) {
+    if mounted.is_some_and(|it| program.starts_with(it)) || is_set_up(&program) {
         program = kept(&profile.programs(), &program)?;
     }
     let (variable, data) = profile.variable();
@@ -72,11 +72,18 @@ fn beside(own: &Path, name: &str) -> PathBuf {
     std::iter::once(near.clone()).chain(shared.into_iter().flatten()).find(|it| it.is_file()).unwrap_or(near)
 }
 
+/// The setup of Windows leaves a note beside the programs. It ends whatever runs there when it brings a new version,
+/// and the daemon may be at work then.
+fn is_set_up(program: &Path) -> bool {
+    cfg!(windows) && program.with_file_name("install.json").is_file()
+}
+
 /// An AppImage is only there as long as its window, and the daemon outlives that. So it runs from a copy, and the
 /// copies of other versions go: one that still runs does not need its file.
 fn kept(folder: &Path, program: &Path) -> Result<PathBuf> {
     let what = || format!("could not copy {} to {}", program.display(), folder.display());
-    let name = format!("crucibled-{:016x}", fingerprint(&std::fs::read(program).with_context(what)?));
+    let hash = fingerprint(&std::fs::read(program).with_context(what)?);
+    let name = format!("crucibled-{hash:016x}{}", std::env::consts::EXE_SUFFIX);
     let copy = folder.join(&name);
     std::fs::create_dir_all(folder).with_context(what)?;
     if !copy.is_file() {

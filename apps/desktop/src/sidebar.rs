@@ -63,7 +63,7 @@ pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
 }
 
 /// The pictures of the sidebar are a little weaker than its words.
-fn quiet(look: &Look) -> Color {
+pub fn quiet(look: &Look) -> Color {
     let t = &look.theme.t;
     t.sidebar_muted.mix(t.sidebar, 0.15)
 }

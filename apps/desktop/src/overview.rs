@@ -10,6 +10,8 @@ use crucible_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::handing::Home;
+use crate::others::Thing;
 
 /// The one state a thread is shown with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +68,8 @@ pub struct Only {
     /// All of them if it names none.
     pub projects: Vec<ProjectId>,
     pub account: Option<String>,
+    /// The computers it leaves out. See [`App::leaves_out`].
+    pub without: Vec<Home>,
 }
 
 impl Only {
@@ -143,7 +147,8 @@ fn written(app: &App, thread: &Thread) -> Time {
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let only = app.limits();
     let wanted = |it: &&Thread| {
-        !app.is_side_chat(it) && only.has_project(it.project) && (only.has(it) || status(app, it).waits())
+        let there = only.has_project(it.project) && !app.leaves_out(Thing::Thread(it.id));
+        there && !app.is_side_chat(it) && (only.has(it) || status(app, it).waits())
     };
     let all = app.state.threads.values().filter(wanted);
     let all = all.filter(|it| shelf(app, it) == shelf_).collect();
@@ -315,7 +320,7 @@ pub fn shown_projects(app: &App) -> Vec<&Project> {
     let mut projects = groups(app);
     projects.retain(|it| {
         let named = chosen.contains(&it.id) || (chosen.is_empty() && written == Some(it.id));
-        named || !of_project(app, it.id).is_empty()
+        app.lists_project(it.id) && (named || !of_project(app, it.id).is_empty())
     });
     projects
 }
@@ -324,7 +329,7 @@ pub fn shown_projects(app: &App) -> Vec<&Project> {
 pub fn matching<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
     let mut threads = found(app, search);
     let only = app.limits();
-    threads.retain(|it| only.has(it));
+    threads.retain(|it| only.has(it) && !app.leaves_out(Thing::Thread(it.id)));
     threads
 }
 

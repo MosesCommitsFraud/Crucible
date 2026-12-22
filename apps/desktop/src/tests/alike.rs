@@ -1,6 +1,7 @@
 //! Projects that are the same repository are one.
 
 use crucible_proto::{Load, ProjectId, Repository};
+use rune::Key;
 
 use super::{Window, scene, texts};
 use crate::alike::Rule;
@@ -8,7 +9,9 @@ use crate::app::App;
 use crate::demo::joined;
 use crate::environments::balance::Spread;
 use crate::link::News;
-use crate::overview;
+use crate::others::Thing;
+use crate::overview::{self, Shelf};
+use crate::settings::Page;
 
 fn ready() -> (App, ProjectId, ProjectId) {
     let mut app = App::new();
@@ -164,4 +167,86 @@ fn the_rule_of_each_place_is_on_the_page_of_the_project() {
     assert!(window.shows(texts.checkouts) && window.shows("/srv/code/api"));
     let usual = texts.rule_default.replacen("{}", texts.by_repository, 1);
     assert!(window.shows(&usual));
+}
+
+#[test]
+fn the_list_shows_only_some_computers() {
+    let (app, here, there) = ready();
+    let server = app.home_of(Thing::Project(there));
+    let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
+    window.settle();
+    let homes = |window: &Window| {
+        let app = &window.rt.state;
+        let mut homes: Vec<_> = overview::threads(app, Shelf::Active)
+            .iter()
+            .map(|it| app.home_of(Thing::Thread(it.id)))
+            .collect();
+        homes.sort();
+        homes.dedup();
+        homes
+    };
+    assert_eq!(homes(&window), [None, server.clone()]);
+    window.rt.update(move |app, _| app.limit_to(vec![here]));
+    window.settle();
+    window.click("/tools/scope-trigger/scope");
+    window.settle();
+    // Nothing is chosen by the key that unfolds the computers.
+    window.click("/filter/computers");
+    window.settle();
+    assert!(window.shows(texts().all_environments) && window.rt.state.list.scope.is_some());
+    window.click("/homes/computer-1/take");
+    window.settle();
+    assert_eq!(homes(&window), [None]);
+    let name = window.rt.state.name_of(&None);
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/tools/scope-trigger/scope/limited")));
+    assert!(window.shows(&name));
+    assert_eq!(window.rt.state.scoped(), [here], "it is also on the other one");
+
+    // Without any computer it says so, and leads back.
+    window.click("/homes/computer-0/take");
+    window.settle();
+    assert!(homes(&window).is_empty() && window.shows(texts().no_environments));
+    window.press(Key::Escape);
+    window.rt.update(|app, _| app.limit_to(Vec::new()));
+    window.settle();
+    assert!(window.shows(texts().no_threads_there));
+    window.click("/empty/all-environments");
+    window.settle();
+    assert_eq!(homes(&window), [None, server]);
+}
+
+#[test]
+fn a_new_thread_starts_where_the_list_looks() {
+    let (mut app, here, there) = ready();
+    let mut tx = rune::Tx::default();
+    app.new_thread(Some(here));
+    assert_eq!(app.starts_in(here), here);
+    app.limit_to(vec![here]);
+    app.leave_out(vec![None], &mut tx);
+    assert_eq!((app.starts_in(here), app.place()), (there, Some(there)));
+    // One that is only here is not chosen any more, and not offered.
+    app.leave_out(Vec::new(), &mut tx);
+    let only = app.state.projects.keys().copied().find(|it| app.alike(*it).len() == 1).unwrap();
+    app.limit_to(vec![only]);
+    app.leave_out(vec![app.home_of(Thing::Project(only))], &mut tx);
+    assert!(app.scoped().is_empty() && !app.lists_project(only));
+}
+
+#[test]
+fn a_project_is_pinned_and_set_from_the_filter() {
+    let (app, ..) = ready();
+    let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
+    window.settle();
+    window.click("/tools/scope-trigger/scope");
+    window.settle();
+    let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    assert!(!has(&window, "/scope-2/acts/pin") && has(&window, "/scope-2/badge"));
+    window.press(Key::Down);
+    window.press(Key::Down);
+    window.settle();
+    assert!(has(&window, "/scope-2/acts/pin") && has(&window, "/scope-2/acts/settings"));
+    window.press(Key::ContextMenu);
+    window.settle();
+    assert_eq!(window.rt.state.page, Some(Page::Projects));
+    assert!(window.rt.state.list.scope.is_none());
 }

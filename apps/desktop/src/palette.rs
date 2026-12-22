@@ -212,7 +212,8 @@ impl App {
 
     /// Asks where the new thread works, unless there is only one answer.
     pub fn ask_where(&mut self, tx: &mut Tx) {
-        if self.place().is_none() && overview::offered(self).len() > 1 {
+        let limited = !self.list.only.without.is_empty();
+        if self.place().is_none() && (limited || overview::offered(self).len() > 1) {
             return self.open_palette(Some(View::Where), tx);
         }
         self.new_thread(self.place());

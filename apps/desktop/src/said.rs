@@ -10,6 +10,7 @@ use rune::{Cursor, El, Tx, col, text};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
 
 use crate::app::App;
+use crate::others::Thing;
 use crate::overview::Only;
 
 #[derive(Default)]
@@ -43,7 +44,12 @@ impl App {
             && hits.found.as_ref().is_none_or(|it| it.0 != words || it.1 != *only)
         {
             hits.asked = true;
-            let threads = self.state.threads.values().filter(|it| only.has(it)).map(|it| it.id);
+            let threads = self
+                .state
+                .threads
+                .values()
+                .filter(|it| only.has(it) && !self.leaves_out(Thing::Thread(it.id)));
+            let threads = threads.map(|it| it.id);
             let among = only.any().then(|| threads.collect());
             link.search_threads(words.to_owned(), Seeker::List(only.clone()), among);
         }

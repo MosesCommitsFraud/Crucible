@@ -113,8 +113,11 @@ impl App {
         let away = |it: &&Project| home != Some(self.home_of(Thing::Project(it.id)));
         let first = self.first_of(project);
         let all = self.alike(project).into_iter().filter(|it| !it.archived);
-        let best =
-            all.min_by_key(|it| (Some(it.id) != here, away(it), !self.is_whole(it.id), it.id != first));
+        let best = all.min_by_key(|it| {
+            // The list would not show a thread there.
+            let hidden = self.leaves_out(Thing::Project(it.id));
+            (hidden, Some(it.id) != here, away(it), !self.is_whole(it.id), it.id != first)
+        });
         best.map_or(project, |it| it.id)
     }
 
@@ -189,7 +192,7 @@ impl App {
         let has = |it: &ProjectId| only.projects.iter().any(|chosen| self.is_same(*chosen, *it));
         let mut projects = only.projects.clone();
         projects.extend(all.filter(|it| has(it) && !only.projects.contains(it)));
-        Only { projects, account: only.account.clone() }
+        Only { projects, ..only.clone() }
     }
 
     /// The same after a connection was made, when answers that were on their way are lost.

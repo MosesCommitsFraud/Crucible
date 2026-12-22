@@ -2739,6 +2739,14 @@ texts! {
     usage_access: "Zugriff auf die Nutzung", "Usage access";
     reads_history: "Liest den Verlauf seiner Sitzungen.", "Reads its session history.";
     dont_allow: "Nicht erlauben", "Don't allow";
+    no_environments: "Keine Umgebungen", "No environments";
+    environments_count: "{} Umgebungen", "{} environments";
+    filter_environments: "Umgebungen filtern", "Filter environments";
+    show_all_environments: "Alle Umgebungen anzeigen", "Show all environments";
+    no_threads_there: "Keine Threads in den ausgewählten Umgebungen", "No threads in the selected environments";
+    also_on: "Auch auf {}", "Also on {}";
+    only_on: "Auf {}", "On {}";
+    project_settings_for: "Projekteinstellungen für {}", "Project settings for {}";
     all_environments: "Alle Umgebungen", "All environments";
     all_providers: "Alle Anbieter", "All providers";
     no_providers: "Keine Anbieter", "No providers";

@@ -544,6 +544,7 @@ pub struct Engine {
     browsers: crate::browser::Browsers,
     machines: crate::machines::Machines,
     found: Found,
+    ways: underway::Ways,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -586,6 +587,7 @@ impl Engine {
         let home = address.and_then(|it| crucible_forge::Remote::read(&it));
         let home = home.map(|it| format!("{}/{}", it.host, it.path));
         Ok(Reply::Repository {
+            fresh: found.is_none() && crucible_git::in_repository(&root),
             repository: found.map(|it| Repository {
                 branch: it.branch,
                 branches: it.branches,
@@ -594,6 +596,15 @@ impl Engine {
                 within: Some(it.within),
             }),
         })
+    }
+
+    pub async fn init_repository(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        // One in there would hide the one that is around it.
+        if !crucible_git::in_repository(&root) {
+            crucible_git::init(&root).await.map_err(refused)?;
+        }
+        self.repository(project).await
     }
 
     pub async fn switch(&self, project: ProjectId, branch: &str, create: bool) -> Answered {
@@ -1285,7 +1296,9 @@ impl Engine {
         for keeping in place.allowed()? {
             held.push(keeping.lock_owned().await);
         }
-        let done = crucible_git::push(&place.folder).await;
+        let way = self.ways.begin(thread);
+        let done = crucible_git::push(&place.folder, &|it| way.hear(it)).await;
+        drop(way);
         done.map_err(refused)?;
         self.outgoing(thread, false).await
     }
@@ -2250,6 +2263,7 @@ struct Worker {
     services: crate::services::Services,
     templates: crate::templates::Templates,
     found: Found,
+    ways: underway::Ways,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -2327,8 +2341,10 @@ pub fn start(
     browsers.keep_tidy();
     let machines = crate::machines::Machines::open(profile);
     let found = Found::default();
+    let ways = underway::Ways::default();
     let mut worker = Worker {
         found: found.clone(),
+        ways: ways.clone(),
         browsers: browsers.clone(),
         machines: machines.clone(),
         confirming: HashMap::new(),
@@ -2416,7 +2432,16 @@ pub fn start(
         let _ = done.send(());
     });
     Ok((
-        Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, machines, found },
+        Engine {
+            inbox: sender,
+            terminals,
+            profile: profile.clone(),
+            elsewhere,
+            browsers,
+            machines,
+            found,
+            ways,
+        },
         stopped,
     ))
 }
@@ -4178,6 +4203,7 @@ impl Worker {
             browsers,
             machines: self.machines.clone(),
             found: self.found.clone(),
+            ways: self.ways.clone(),
         }
     }
 
@@ -4341,17 +4367,25 @@ impl Place {
         if !self.folder.exists() {
             return Ok(None);
         }
-        let Some(repository) = crucible_git::repository(&self.folder).await? else { return Ok(None) };
+        let branch = match crucible_git::repository(&self.folder).await? {
+            Some(repository) => repository.branch,
+            // The first commit is still to come.
+            None if crucible_git::in_repository(&self.folder) => crucible_git::branch(&self.folder).await?,
+            None => return Ok(None),
+        };
         let found = crucible_git::outgoing(&self.folder).await?;
         let commit =
             |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
         let beyond = match &found.remote {
-            Some(remote) => crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?,
-            None => None,
+            Some(remote) if !found.fresh => {
+                crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?
+            }
+            _ => None,
         };
         let (onto, beyond) = beyond.map_or((None, Vec::new()), |(onto, commits)| (Some(onto), commits));
         Ok(Some(Outgoing {
-            branch: repository.branch,
+            branch,
+            fresh: found.fresh,
             uncommitted: found.uncommitted,
             commits: found.commits.into_iter().map(commit).collect(),
             remote: found.remote,
@@ -4642,6 +4676,7 @@ mod commit;
 mod comparing;
 mod publish;
 mod scripts;
+mod underway;
 pub use commit::Part;
 mod handover;
 mod past;

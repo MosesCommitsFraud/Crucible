@@ -49,6 +49,7 @@ pub fn fill(app: &mut App, title: &str) {
         pushed_large: Vec::new(),
         guarded: None,
         github: hosted,
+        fresh: false,
     };
     app.leaving = Some(Leaving { found, ..Leaving::default() });
     let pull = app.list.pulls.get(&thread).cloned().map(|it| Pull {

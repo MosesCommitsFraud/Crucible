@@ -99,6 +99,8 @@ pub struct Kept {
     pub comments: BTreeMap<ThreadId, Vec<Comment>>,
     /// Which changed files the user has seen.
     pub viewed: BTreeMap<ThreadId, Vec<u64>>,
+    /// The branches chosen to compare changes to.
+    pub bases: BTreeMap<ThreadId, String>,
     /// What was typed into files and not saved.
     pub edits: BTreeMap<ThreadId, BTreeMap<String, Edit>>,
 }

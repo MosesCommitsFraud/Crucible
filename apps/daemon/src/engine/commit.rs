@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 use crucible_proto::{Failure, FailureKind, Reply, ThreadId, Touched};
 
+use super::underway::Way;
 use super::{Answered, Engine, Message, refused};
 use crate::writing;
 
@@ -20,10 +21,11 @@ pub struct Part {
 }
 
 impl Part {
-    async fn commit(&self, folder: &Path, message: &str) -> Result<()> {
+    async fn commit(&self, folder: &Path, message: &str, way: &Way) -> Result<()> {
+        let ear = |it| way.hear(it);
         match &self.paths {
-            Some(paths) => crucible_git::commit_some(folder, message, paths).await,
-            None => crucible_git::commit_all(folder, message).await,
+            Some(paths) => crucible_git::commit_some(folder, message, paths, &ear).await,
+            None => crucible_git::commit_all(folder, message, &ear).await,
         }
     }
 }
@@ -38,19 +40,22 @@ impl Engine {
     }
 
     pub async fn commit(&self, thread: ThreadId, part: Part) -> Answered {
+        let way = self.ways.begin(thread);
         let written = if part.write && part.message.trim().is_empty() {
             // The next turn does not wait for the words, only for the commit.
             let folder = self.resting(thread).await?.0.folder;
+            way.writes(true);
             Some(self.commit_message(thread, &folder, part.paths.as_deref()).await?)
         } else {
             None
         };
+        way.writes(false);
         let message = written.as_deref().unwrap_or(&part.message);
         let (place, _held) = self.resting(thread).await?;
         let folder = &place.folder;
         if part.apart {
             let (was, branch) = go_apart(folder, message).await.map_err(refused)?;
-            if let Err(error) = part.commit(folder, message).await {
+            if let Err(error) = part.commit(folder, message, &way).await {
                 go_back(folder, was.as_deref(), &branch).await;
                 return Err(refused(error));
             }
@@ -59,7 +64,7 @@ impl Engine {
                 let _ = self.inbox.send(Message::Branched { thread, was, branch }).await;
             }
         } else {
-            part.commit(folder, message).await.map_err(refused)?;
+            part.commit(folder, message, &way).await.map_err(refused)?;
         }
         self.outgoing(thread, false).await
     }

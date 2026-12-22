@@ -1,7 +1,7 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
 use crucible_kit::{Look, Texts, duration, working};
-use crucible_proto::{Commit, Pull, PullState};
+use crucible_proto::{Commit, Pull, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
 use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, Placement};
@@ -180,8 +180,21 @@ impl Act {
     }
 }
 
+/// Makes a repository of the project's folder.
+fn begins(makes: bool, look: &Look) -> El {
+    let texts = look.texts;
+    let said = if makes { texts.git_initializing } else { texts.git_initialize };
+    let face = line(&icons::GIT_BRANCH_PLUS, said, look);
+    let face = if makes {
+        face.opacity(0.64).role("status").label(said).live_region(LiveRegion::Polite)
+    } else {
+        pressed(face, said.to_owned(), look).on_press(App::init_repository)
+    };
+    row().key("git").w_full().child(face.key("init"))
+}
+
 /// What is under way, and since when. `None` for what the line of the pull request is about.
-fn doing(app: &App, doing: Doing, look: &Look) -> Option<El> {
+fn doing(app: &App, doing: Doing, way: &Underway, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let said = match doing.step {
         Step::Commit => texts.doing_commit,
@@ -190,9 +203,20 @@ fn doing(app: &App, doing: Doing, look: &Look) -> Option<El> {
         Step::CatchUp => texts.doing_catch_up,
         Step::Pull => return None,
     };
-    let since = duration(texts, app.now.saturating_sub(doing.since));
+    let (said, since) = match &way.hook {
+        Some((hook, since)) => (texts.doing_hook.replacen("{}", hook, 1), *since),
+        None if way.writing => (texts.doing_message.to_owned(), doing.since),
+        None => (said.to_owned(), doing.since),
+    };
+    let since = duration(texts, app.now.saturating_sub(since));
     let since = text(since).key("since").font(font::TINY).color(t.muted_foreground);
-    let line = signed(working(look, t.muted_foreground), said, look).child(spacer()).child(since);
+    let line = signed(working(look, t.muted_foreground), &said, look).child(spacer()).child(since);
+    let output = way.said.as_ref().map(|it| {
+        let words = text(it.clone()).key("output").font(font::TINY.lh(14.0)).color(t.muted_foreground);
+        // Below the words above it, beside the sign.
+        row().w_full().pl(33.0).pr(11.0).pb(6.0).child(words.truncate().w_full().help(it.clone()))
+    });
+    let line = col().w_full().child(line).children(output);
     let line = line.role("status").label(said).live_region(LiveRegion::Polite).opacity(0.64);
     Some(row().key("git").w_full().radius(size::CONTROL_RADIUS).fill(faint(look)).child(line.key("doing")))
 }
@@ -242,9 +266,12 @@ fn did(did: &Did, look: &Look) -> El {
 /// What comes next, with every step in a menu.
 fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
+    if let Some(makes) = app.lacks_repository() {
+        return Some(begins(makes, look));
+    }
     let leaving = app.leaving.as_ref()?;
     let found = &leaving.found;
-    if let Some(row) = leaving.doing.and_then(|it| doing(app, it, look)) {
+    if let Some(row) = leaving.doing.and_then(|it| doing(app, it, &leaving.way, look)) {
         return Some(row);
     }
     // Without a branch nothing goes to a server, but it can be committed.
@@ -272,7 +299,8 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     } else if found.uncommitted {
         (Act::Commit(onward), halted.clone())
     } else if !server {
-        (Act::Publish, halted.clone().or_else(|| kept.clone()))
+        let empty = found.fresh.then(|| texts.git_no_commits.to_owned());
+        (Act::Publish, halted.clone().or(empty).or_else(|| kept.clone()))
     } else if behind {
         (Act::CatchUp, halted.clone().or_else(|| ahead.then(|| texts.git_apart.to_owned())))
     } else if ahead {
@@ -304,7 +332,7 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         ("commit", Act::Commit(Onward::Stay), not(found.uncommitted, texts.git_clean), true),
         ("push", Act::Push(Onward::Stay), push, server && !detached),
         ("pull", Act::Open, open_pull, server && !detached && !asked),
-        ("publish", Act::Publish, not(true, "").or(kept), !server && !detached),
+        ("publish", Act::Publish, not(!found.fresh, texts.git_no_commits).or(kept), !server && !detached),
     ];
     let note = if detached {
         Some(texts.git_detached)

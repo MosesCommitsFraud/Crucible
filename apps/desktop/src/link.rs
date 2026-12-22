@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::Result;
 use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble};
@@ -17,8 +18,8 @@ use crucible_proto::{
     Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
     Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
     Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server,
-    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Verdict,
-    WorktreeSetup, Writing, WritingNow,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Underway,
+    Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -82,7 +83,11 @@ pub enum News {
     Keys(Host, Result<Keys, Trouble>),
     /// For the path that was asked for.
     Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
-    Repository(ProjectId, Option<Repository>),
+    /// The last is whether there is one without a commit yet.
+    Repository(ProjectId, Option<Repository>, bool),
+    Initialized(ProjectId, Result<(Option<Repository>, bool), Failure>),
+    /// What the commit or push of a thread is at.
+    Underway(ThreadId, Underway),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
     Relocated(ThreadId, Result<(), Failure>),
@@ -302,6 +307,7 @@ enum Wish {
     Open(ThreadId),
     Accounts(Call),
     Repository(ProjectId),
+    InitRepository(ProjectId),
     Switch(ProjectId, String, bool),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
@@ -447,6 +453,8 @@ pub enum Given {
 }
 
 /// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
+/// How often it is asked what a commit is at.
+const WATCH: Duration = Duration::from_millis(250);
 const LARGEST: usize = 11 * 1024 * 1024;
 
 pub type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -1288,6 +1296,11 @@ impl Link {
         self.wish(Wish::CleanStorage(path));
     }
 
+    /// Answered with [`News::Initialized`].
+    pub fn init_repository(&self, project: ProjectId) {
+        self.wish(Wish::InitRepository(project));
+    }
+
     pub fn push(&self, thread: ThreadId) {
         self.wish(Wish::Push(thread));
     }
@@ -2044,11 +2057,12 @@ async fn serve(
                         } else {
                             Call::CommitPart { thread, message, write, paths, apart }
                         };
-                        let mut result = leave(&client, call).await;
+                        let mut result = watched(&client, thread, &report, leave(&client, call)).await;
                         if push && let Ok(found) = &result {
                             // It stays committed, also if the server refuses it.
                             report(News::Committed(thread, found.clone()));
-                            result = leave(&client, Call::Push { thread }).await;
+                            let push = leave(&client, Call::Push { thread });
+                            result = watched(&client, thread, &report, push).await;
                         }
                         report(News::Left(thread, result));
                     });
@@ -2290,7 +2304,8 @@ async fn serve(
                 Some(Wish::Push(thread)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        report(News::Left(thread, leave(&client, Call::Push { thread }).await));
+                        let push = leave(&client, Call::Push { thread });
+                        report(News::Left(thread, watched(&client, thread, &report, push).await));
                     });
                 }
                 Some(Wish::RemoveWorktree(tree, discard)) => {
@@ -2311,16 +2326,27 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Without an answer, for example because Git is missing, the project is only a folder.
-                        if let Ok(Reply::Repository { repository }) = client.call(Call::Repository { project }).await {
-                            report(News::Repository(project, repository));
+                        if let Ok(reply) = client.call(Call::Repository { project }).await
+                            && let Some(news) = repository(project, reply)
+                        {
+                            report(news);
                         }
                     });
                 }
-                Some(Wish::Switch(project, branch, create)) => {
-                    ask(&client, Call::Switch { project, branch, create }, &report, move |reply| match reply {
-                        Reply::Repository { repository } => Some(News::Repository(project, repository)),
-                        _ => None,
+                Some(Wish::InitRepository(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let made = client.call(Call::InitRepository { project }).await;
+                        report(News::Initialized(project, match made {
+                            Ok(Reply::Repository { repository, fresh }) => Ok((repository, fresh)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
+                }
+                Some(Wish::Switch(project, branch, create)) => {
+                    let call = Call::Switch { project, branch, create };
+                    ask(&client, call, &report, move |it| repository(project, it));
                 }
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
@@ -2822,11 +2848,41 @@ async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure>
     }
 }
 
+/// Tells what the commit or push is at while it runs.
+async fn watched<T>(client: &Client, thread: ThreadId, report: &Report, runs: impl Future<Output = T>) -> T {
+    let watch = async {
+        let mut last = Underway::default();
+        // A daemon that is older does not know.
+        while let Ok(Reply::Underway { underway }) = client.call(Call::Underway { thread }).await {
+            let new = underway.unwrap_or_default();
+            if new != last {
+                report(News::Underway(thread, new.clone()));
+                last = new;
+            }
+            tokio::time::sleep(WATCH).await;
+        }
+        std::future::pending::<()>().await
+    };
+    let done = tokio::select! {
+        done = runs => done,
+        () = watch => unreachable!("it goes on until the other ends"),
+    };
+    report(News::Underway(thread, Underway::default()));
+    done
+}
+
 /// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,
 /// or that is what it wanted.
 fn asked_again(call: &Call) -> bool {
     use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown};
     matches!(call, Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown)
+}
+
+fn repository(project: ProjectId, reply: Reply) -> Option<News> {
+    match reply {
+        Reply::Repository { repository, fresh } => Some(News::Repository(project, repository, fresh)),
+        _ => None,
+    }
 }
 
 fn listening(thread: ThreadId, reply: Reply) -> Option<News> {

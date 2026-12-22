@@ -355,6 +355,15 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.repository(project).await }));
                 continue;
             }
+            Call::InitRepository { project } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.init_repository(project).await },
+                ));
+                continue;
+            }
             Call::Switch { project, branch, create } => {
                 let engine = engine.clone();
                 let switch = async move { engine.switch(project, &branch, create).await };
@@ -887,6 +896,7 @@ async fn read(
             }
             Call::StopClone { project } => clones.stop(project),
             Call::Clones => Ok(clones.list()),
+            Call::Underway { thread } => Ok(engine.underway(thread)),
             Call::Installs { fresh } => {
                 let (engine, installs) = (engine.clone(), installs.clone());
                 looking.spawn(answer(

@@ -28,6 +28,7 @@ use crate::alike::{Kin, Rule};
 use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
+use crate::beginnings::Beginnings;
 use crate::bookmarks::Bookmarks;
 use crate::branch;
 use crate::broken::Breakage;
@@ -393,6 +394,7 @@ pub struct App {
     pub choosing: Option<Choosing>,
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
+    pub beginnings: Beginnings,
     /// What a new thread starts with.
     pub setup: Setup,
     /// What the window's own buttons take at the right, where a still imitates another system.
@@ -697,6 +699,7 @@ impl App {
             folders: false,
             choosing: None,
             repositories: HashMap::new(),
+            beginnings: Beginnings::default(),
             setup: Setup::default(),
             buttons: None,
             lights: None,
@@ -900,6 +903,7 @@ impl App {
         self.start.wanted = !kept.started;
         self.memory = Some(memory);
         self.machines = kept.machines;
+        self.compared_to = kept.bases.into_iter().collect();
         self.environments.kept = kept.environments;
         Ok(())
     }
@@ -957,6 +961,10 @@ impl App {
                 let open = self.open.map(|it| (it, self.review.viewed().to_vec()));
                 let others = self.viewed.iter().map(|(thread, it)| (*thread, it.clone()));
                 others.chain(open).filter(|it| !it.1.is_empty()).collect()
+            },
+            bases: {
+                let there = self.compared_to.iter().filter(|it| self.state.threads.contains_key(it.0));
+                there.map(|(thread, base)| (*thread, base.clone())).collect()
             },
             comments: {
                 let open = self.open.map(|it| (it, self.review.comments()));
@@ -1101,11 +1109,9 @@ impl App {
             News::Folder(address, path, folder) => {
                 self.folder_known(address.as_deref(), &path, folder);
             }
-            News::Repository(project, repository) => {
-                self.list.kin.insert(project, Kin::of(repository.as_ref()));
-                self.repositories.insert(project, repository);
-                self.settle_weighing();
-            }
+            News::Repository(project, repository, fresh) => self.repository_known(project, repository, fresh),
+            News::Initialized(project, result) => self.initialized(project, result),
+            News::Underway(thread, way) => self.underway(thread, way),
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Relocated(thread, result) => self.relocated(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),

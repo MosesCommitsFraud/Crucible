@@ -17,6 +17,7 @@ mod asks;
 mod attach;
 mod background;
 mod banner;
+mod beginnings;
 mod bookmarks;
 mod branch;
 mod broken;

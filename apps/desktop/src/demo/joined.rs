@@ -66,7 +66,7 @@ pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {
             home,
             within: Some(String::new()),
         };
-        app.hear(News::Repository(id, Some(repository)));
+        app.hear(News::Repository(id, Some(repository), false));
     }
     (here, there)
 }

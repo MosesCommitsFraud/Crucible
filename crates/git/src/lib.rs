@@ -7,6 +7,7 @@ mod comparing;
 mod credits;
 mod handover;
 mod history;
+mod hooks;
 mod naming;
 mod outgoing;
 mod picking;
@@ -29,11 +30,12 @@ use tempfile::TempDir;
 use tokio::process::Command;
 
 pub use blame::{Chunk, blame};
-pub use clone::{clone, create};
+pub use clone::{clone, create, init};
 pub use comparing::{Base, Beyond, base, beyond_base};
 pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
+pub use hooks::{Ear, Heard, nobody};
 pub use naming::{drop_branch, free_name, has_branch, rename};
 pub use outgoing::{
     Commit, Outgoing, beyond, branch, commit_all, fit_to_push, origin, outgoing, push, push_first,

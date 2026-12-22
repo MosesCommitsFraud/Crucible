@@ -17,7 +17,7 @@ use crate::model::{
     Outgoing, Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
-    Touched, Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Touched, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -88,6 +88,10 @@ pub enum Call {
     },
     /// Whether the project is in a Git repository, and on which branch.
     Repository {
+        project: ProjectId,
+    },
+    /// Makes a repository of the project's folder. Answered with [`Reply::Repository`].
+    InitRepository {
         project: ProjectId,
     },
     /// Checks out one of the [`Repository::branches`] in the project's folder, or makes a new one there with
@@ -433,6 +437,10 @@ pub enum Call {
     },
     /// The files of the thread's folder that a commit would take.
     Uncommitted {
+        thread: ThreadId,
+    },
+    /// What the commit or push of a thread that is under way is at. Answered with [`Reply::Underway`].
+    Underway {
         thread: ThreadId,
     },
     /// Like [`Call::Commit`], but only these files, or on a branch of its own.
@@ -1038,6 +1046,9 @@ pub enum Reply {
     Repository {
         #[serde(default)]
         repository: Option<Repository>,
+        /// There is one, but it has no commit yet.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
     },
     /// `None` without a Git repository, while the thread's worktree does not exist, or if the turn's start or end
     /// was not kept.
@@ -1055,6 +1066,11 @@ pub enum Reply {
         before: Kept,
     },
     /// The files that differ from the last commit, by their paths.
+    /// `None` if nothing is under way.
+    Underway {
+        #[serde(default)]
+        underway: Option<Underway>,
+    },
     Uncommitted {
         files: Vec<Touched>,
     },
@@ -1811,6 +1827,8 @@ mod tests {
             Call::Commit { thread, message: "Add a file".into(), write: false },
             Call::Commit { thread, message: String::new(), write: true },
             Call::Uncommitted { thread },
+            Call::Underway { thread },
+            Call::InitRepository { project: ProjectId::new() },
             Call::CommitPart {
                 thread,
                 message: "Add a file".into(),

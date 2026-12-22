@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_proto::{Commit, TurnId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextDecoration, TextStyle, Tx, row, text};
+use rune::{Cursor, El, TextDecoration, TextStyle, Tx, col, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem};
 
 use crate::view::Access;
@@ -14,6 +14,8 @@ const WIDEST_MENU: f32 = 384.0;
 const TITLE: f32 = 200.0;
 /// As many letters of a commit's id as are shown.
 const SHORT: usize = 7;
+/// Spaces as wide as that.
+const ROOM: &str = "\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}\u{2007}";
 
 /// A commit to choose.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,7 +114,9 @@ pub(crate) fn scope<S: 'static>(
         .map(|it| {
             let source =
                 Source::Commit(Commit { id: it.id.clone(), title: it.title.clone(), credits_agent: false });
-            let after = format!("{}   {}", it.when, short(&it.id));
+            // The link to its page is drawn into the room of its id.
+            let id = if it.page.is_some() { ROOM } else { short(&it.id) };
+            let after = format!("{}   {id}", it.when);
             let line = MenuItem::new(cut(&it.title, TITLE))
                 .key(&it.id)
                 .radio(is(&review.source, &source))
@@ -122,6 +126,14 @@ pub(crate) fn scope<S: 'static>(
             MenuEntry::item(line)
         })
         .collect();
+    let count = commits.len();
+    let links = offers.commits.iter().flatten().enumerate();
+    let links = links.filter_map(|(at, it)| Some((at, it.id.clone(), it.page.clone()?)));
+    let links: Vec<_> = links.map(|(at, id, page)| to_page(count - at, &id, page, look, access)).collect();
+    if !links.is_empty() {
+        // They take no room of their own, and do not come between the lines, which belong together.
+        commits.push(MenuEntry::Custom(col().key("pages").w_full().h(0.0).children(links)));
+    }
     match &offers.commits {
         None => commits.push(said(texts.commits_loading.to_owned())),
         Some(it) if it.is_empty() => commits.push(said(texts.commits_none.to_owned())),
@@ -139,6 +151,38 @@ pub(crate) fn scope<S: 'static>(
         .center_y()
         .child(menu)
         .children(commit(app, review, look, scopes))
+}
+
+/// The link to the page of a commit, at the end of its line. A menu has no room for a second thing to press in a line,
+/// so it is drawn over it, `up` lines above the end of the list.
+fn to_page<S: 'static>(up: usize, id: &str, page: String, look: &Look, access: Access<S>) -> El {
+    let style = TextStyle { size: 12.0, line_height: 16.0, ..look.theme.fonts.code };
+    let id = short(id);
+    let line = look.theme.kit.metrics.popup_row.map_or(size::TARGET, |it| it.height);
+    let words = text(id.to_owned()).key("id").font(style).color(look.theme.t.muted_foreground);
+    row()
+        .key(format!("page-{id}"))
+        .absolute(0.0, up as f32 * -line)
+        .w_full()
+        .h(line)
+        .center_y()
+        .child(spacer())
+        .child(
+            row()
+                .key("page")
+                .h(size::TARGET)
+                .px(8.0)
+                .center_y()
+                .cursor(Cursor::Pointer)
+                .role("link")
+                .label(look.texts.commit_open.replacen("{}", id, 1))
+                .help(page.clone())
+                .on_press(move |state: &mut S, tx: &mut Tx| {
+                    (access.write)(state).sources.close();
+                    let _ = tx.open_url(&page);
+                })
+                .child(words.text_decoration(TextDecoration::underline(0..SHORT)).a11y_hidden()),
+        )
 }
 
 /// The id of the commit that is shown, which leads to its page.

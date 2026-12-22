@@ -79,6 +79,12 @@ pub async fn create(folder: &Path) -> Result<()> {
     made
 }
 
+/// Makes a repository of a folder that is there, without a commit.
+pub async fn init(folder: &Path) -> Result<()> {
+    ensure!(folder.is_dir(), Refusal::NoFolder);
+    done(run(folder, ["init", "--quiet"]).await?)
+}
+
 /// The folder that a new one will be in.
 fn made_in(folder: &Path) -> Result<&Path> {
     ensure!(folder.is_absolute(), "the folder needs a full path");

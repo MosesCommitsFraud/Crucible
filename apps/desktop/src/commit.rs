@@ -9,7 +9,7 @@ mod usual;
 use std::collections::HashSet;
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Commit, Failure, Merging, Outgoing, ThreadId, Time, Touched};
+use crucible_proto::{Commit, Failure, Merging, Outgoing, ThreadId, Time, Touched, Underway};
 use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
@@ -96,6 +96,8 @@ pub struct Leaving {
     /// What would go to the branch that everyone works from, until the user said how.
     pub asked: Option<Act>,
     pub doing: Option<Doing>,
+    /// What that is at.
+    pub way: Underway,
     /// The commit on whose way the push is.
     pub made: Option<Commit>,
     pub did: Option<(Did, Time)>,
@@ -204,6 +206,12 @@ impl App {
         }
     }
 
+    pub fn underway(&mut self, thread: ThreadId, way: Underway) {
+        if let Some(leaving) = self.leaving.as_mut().filter(|_| self.open == Some(thread)) {
+            leaving.way = way;
+        }
+    }
+
     /// A commit or a push ended.
     pub fn left(&mut self, thread: ThreadId, result: Result<Option<Outgoing>, Failure>) {
         let now = (self.clock)();
@@ -217,6 +225,14 @@ impl App {
                 leaving.onward = Onward::Stay;
                 leaving.kept = sent;
             }
+        }
+        // The first commit makes something of the repository that worktrees and branches can start from.
+        if let (Ok(Some(found)), Some(link)) = (&result, &self.link)
+            && !found.fresh
+            && let Some(project) = self.state.threads.get(&thread).and_then(|it| it.project)
+            && self.repositories.get(&project).is_some_and(Option::is_none)
+        {
+            link.repository(project);
         }
         // A push may have opened its pull request or run its checks again.
         if result.is_ok() {

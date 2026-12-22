@@ -2028,6 +2028,10 @@ texts! {
     apart_without_changes: "Es gibt keine Änderungen zum Committen, daher kann kein Feature-Branch benannt werden. Erstelle selbst einen Branch oder mach auf {} weiter.", "There are no changes to commit, so a feature branch can't be named. Create a branch yourself or continue on {}.";
     apart_without_commit: "Diese Aktion committet deine Änderungen nicht, daher kann kein Feature-Branch benannt werden. Erstelle selbst einen Branch oder mach auf {} weiter.", "This action doesn't commit your changes, so a feature branch can't be named. Create a branch yourself or continue on {}.";
     doing_commit: "Wird committet …", "Committing...";
+    doing_hook: "{} wird ausgeführt …", "Running {}...";
+    doing_message: "Commit-Nachricht wird geschrieben …", "Generating commit message...";
+    git_initialize: "Git initialisieren", "Initialize Git";
+    git_initializing: "Wird initialisiert …", "Initializing...";
     doing_push: "Wird gepusht …", "Pushing...";
     doing_pull: "Pull Request wird erstellt …", "Creating pull request...";
     did_commit: "{} committet", "Committed {}";

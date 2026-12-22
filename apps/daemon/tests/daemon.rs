@@ -1246,6 +1246,58 @@ async fn some_files_are_committed_on_a_branch_of_their_own() {
 }
 
 #[tokio::test]
+async fn a_folder_without_git_becomes_a_repository_for_the_first_commit() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (project, folder) = (ProjectId::new(), root.to_string_lossy().into_owned());
+    app.thread = ThreadId::new();
+    let thread = app.thread;
+    let Command::CreateThread { account, model, effort, mode, .. } = create(thread) else { unreachable!() };
+    let make = Command::CreateThread {
+        id: thread,
+        project: Some(project),
+        account,
+        workdir: folder.clone(),
+        branch: None,
+        base: None,
+        origin: None,
+        model,
+        effort,
+        mode,
+    };
+    let add = Command::AddProject { id: project, name: "p".into(), root: folder };
+    for command in [add, Command::TrustProject { project, trusted: true }, make] {
+        soon(app.client.run(command)).await.unwrap();
+    }
+    let git_of = async |call| match soon(app.client.call(call)).await.unwrap() {
+        Reply::Repository { repository, fresh } => (repository.is_some(), fresh),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(git_of(Call::Repository { project }).await, (false, false));
+    assert_eq!(git_of(Call::InitRepository { project }).await, (false, true));
+    // A second time changes nothing.
+    assert_eq!(git_of(Call::InitRepository { project }).await, (false, true));
+    for (key, value) in
+        [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+    {
+        git(&root, &["config", key, value]);
+    }
+    std::fs::write(root.join("one"), "1\n").unwrap();
+    let ask = async |call| match soon(app.client.call(call)).await.unwrap() {
+        Reply::Outgoing { outgoing: Some(it) } => (it.fresh, it.uncommitted, it.commits.len()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(ask(Call::Outgoing { thread, fetch: false }).await, (true, true, 0));
+    let commit = Call::Commit { thread, message: "Begin".into(), write: false };
+    assert_eq!(ask(commit).await, (false, false, 1));
+    assert_eq!(git_of(Call::Repository { project }).await, (true, false));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn what_cannot_be_published_leaves_no_server_behind() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");
@@ -1350,18 +1402,37 @@ async fn work_is_committed_at_rest_and_pushed() {
     let (hook, go) = (root.join(".git/hooks/pre-push"), dir.path().join("go"));
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     let path = go.to_string_lossy().replace('\\', "/");
-    std::fs::write(&hook, format!("#!/bin/sh\nwhile [ ! -e '{path}' ]; do sleep 0.05; done\n")).unwrap();
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\necho 'testing the push' >&2\nwhile [ ! -e '{path}' ]; do sleep 0.05; done\n"),
+    )
+    .unwrap();
     #[cfg(unix)]
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let meanwhile = async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(matches!(soon(app.client.call(Call::Status)).await, Ok(Reply::Status(_))));
         assert_eq!(git(&server, &["branch", "--list", "crucible/work"]), "");
+        // The window can tell what it waits for.
+        let way = async || match soon(app.client.call(Call::Underway { thread })).await.unwrap() {
+            Reply::Underway { underway } => underway.unwrap_or_default(),
+            other => panic!("{other:?}"),
+        };
+        let start = std::time::Instant::now();
+        while way().await.said.is_none() || way().await.hook.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let way = way().await;
+        assert_eq!(way.hook.map(|it| it.0).as_deref(), Some("pre-push"));
+        assert_eq!(way.said.as_deref(), Some("testing the push"));
         std::fs::write(&go, "").unwrap();
     };
     let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);
     let pushed = pushed.unwrap().unwrap();
     assert!(pushed.commits.is_empty());
+    let after = soon(app.client.call(Call::Underway { thread })).await.unwrap();
+    assert!(matches!(after, Reply::Underway { underway: None }), "{after:?}");
     // It is on the server, but not in its main branch.
     assert_eq!((pushed.onto.as_deref(), pushed.beyond.len()), (Some("main"), 1));
     // This server is no forge, so nothing is said about a pull request.

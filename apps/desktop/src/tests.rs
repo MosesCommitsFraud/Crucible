@@ -2791,6 +2791,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     window.rt.state.sidebar = false;
     window.rt.state.list.edge.wide = Some(300.0);
     window.rt.state.bare.insert(thread);
+    window.rt.state.compared_to.insert(thread, "next".into());
     // Saved on its own, without closing the window.
     let start = Instant::now();
     while !std::fs::read_to_string(&file).is_ok_and(|it| it.contains("for this one")) {
@@ -2810,6 +2811,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     assert!(!window.rt.state.sidebar && window.rt.state.bare.contains(&thread));
     assert_eq!(window.rt.state.list.edge.wide, Some(300.0));
     window.rt.state.open(thread);
+    assert_eq!(window.rt.state.against().map(String::as_str), Some("next"));
     assert_eq!(window.rt.state.draft().text, "for this one");
     assert_eq!(window.rt.state.problem, None);
 }
@@ -7069,6 +7071,12 @@ fn any_turn_or_commit_is_chosen_and_changes_are_compared_to_any_branch() {
     window.settle();
     window.click("/choose-commit");
     window.settle();
+    let place = |window: &Window, end: &str| window.rect(end, |it| it.path.ends_with(end));
+    let line = place(&window, "/0a77b21fd4938ce1b65c");
+    let link = place(&window, "/page-0a77b21/page");
+    // The way to its page is in the line of the commit, at its end.
+    assert!(link[1] >= line[1] && link[1] + link[3] <= line[1] + line[3], "{link:?} in {line:?}");
+    assert!(link[0] > line[0] + line[2] / 2.0 && link[0] + link[2] <= line[0] + line[2]);
     window.click("/0a77b21fd4938ce1b65c");
     window.settle();
     assert!(matches!(source(&window), Source::Commit(it) if it.title == "Benennt den Schreiber um"));

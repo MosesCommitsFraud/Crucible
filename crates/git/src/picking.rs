@@ -1,12 +1,11 @@
 //! Which files differ from the last commit, and committing only some of them.
 
 use std::path::Path;
-use std::process::Stdio;
 
-use anyhow::{Context, Result, ensure};
-use tokio::io::AsyncWriteExt;
+use anyhow::{Result, ensure};
 use tokio::process::Command;
 
+use crate::hooks::{Ear, heard, nobody};
 use crate::{Refusal, Scratch, at, credits_agent, done, git, run};
 
 /// A file that differs from the last commit.
@@ -36,7 +35,7 @@ pub async fn touched(folder: &Path) -> Result<Vec<Touched>> {
 }
 
 /// Commits these files the way they are now, and nothing else, not even what was staged before. That stays staged.
-pub async fn commit_some(folder: &Path, message: &str, paths: &[String]) -> Result<()> {
+pub async fn commit_some(folder: &Path, message: &str, paths: &[String], ear: Ear<'_>) -> Result<()> {
     let message = message.trim();
     ensure!(!message.is_empty(), "a commit needs a message");
     ensure!(!paths.is_empty(), "a commit needs a file");
@@ -47,10 +46,10 @@ pub async fn commit_some(folder: &Path, message: &str, paths: &[String]) -> Resu
     // Git only commits what it has heard of.
     let new: Vec<_> = known.split('\0').filter(|it| paths.iter().any(|path| path == it)).collect();
     if !new.is_empty() {
-        with(git(folder), &["add", "--intent-to-add"], new).await?;
+        with(git(folder), &["add", "--intent-to-add"], new, &nobody).await?;
     }
     let paths = paths.iter().map(String::as_str).collect();
-    with(git(folder), &["commit", "--quiet", "--only", "-m", message], paths).await
+    with(git(folder), &["commit", "--quiet", "--only", "-m", message], paths, ear).await
 }
 
 impl Scratch<'_> {
@@ -61,23 +60,15 @@ impl Scratch<'_> {
             // Nothing was committed yet.
             done(self.run(&["read-tree", "--empty"]).await?)?;
         }
-        with(self.git(), &["add", "--all"], paths.iter().map(String::as_str).collect()).await
+        with(self.git(), &["add", "--all"], paths.iter().map(String::as_str).collect(), &nobody).await
     }
 }
 
 /// Runs Git for these paths. There may be more than fit into a command line.
-async fn with(mut command: Command, arguments: &[&str], paths: Vec<&str>) -> Result<()> {
+async fn with(mut command: Command, arguments: &[&str], paths: Vec<&str>, ear: Ear<'_>) -> Result<()> {
     let listed: String = paths.into_iter().map(|it| format!("{}\0", at(it))).collect();
     command.args(arguments).args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().context("could not run git")?;
-    let mut input = child.stdin.take().context("could not talk to git")?;
-    let write = async move {
-        // If it ended early, what it says about that tells more.
-        let _ = input.write_all(listed.as_bytes()).await;
-    };
-    let (_, output) = tokio::join!(write, child.wait_with_output());
-    done(output.context("could not run git")?)
+    done(heard(command, Some(&listed), ear).await?)
 }
 
 #[cfg(test)]
@@ -110,9 +101,9 @@ mod tests {
         assert_eq!(found[2].lines, Some((1, 0)));
         assert_eq!(found[3].lines, None);
 
-        assert!(commit_some(folder, "Nothing", &[]).await.is_err());
+        assert!(commit_some(folder, "Nothing", &[], &nobody).await.is_err());
         let some = ["grün [1]".to_owned(), star.to_owned()];
-        commit_some(folder, "Add two files", &some).await.unwrap();
+        commit_some(folder, "Add two files", &some, &nobody).await.unwrap();
         assert_eq!(paths(&touched(folder).await.unwrap()), ["file", "other"]);
         // What was staged still is.
         assert!(say(folder, &["status", "--porcelain"]).await.contains("A  other"));
@@ -128,8 +119,8 @@ mod tests {
         std::fs::write(below.join("new"), "").unwrap();
         say(folder, &["rm", "--quiet", "file"]).await;
         assert_eq!(paths(&touched(&below).await.unwrap()), ["below/new", "file"]);
-        commit_some(&below, "Remove a file", &["file".to_owned()]).await.unwrap();
-        commit_some(&below, "Add a file", &["below/new".to_owned()]).await.unwrap();
+        commit_some(&below, "Remove a file", &["file".to_owned()], &nobody).await.unwrap();
+        commit_some(&below, "Add a file", &["below/new".to_owned()], &nobody).await.unwrap();
         assert!(touched(&below).await.unwrap().is_empty());
     }
 }

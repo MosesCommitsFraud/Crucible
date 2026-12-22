@@ -1694,7 +1694,7 @@ fn rings(window: &Window) -> Vec<String> {
 
 #[test]
 fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
-    for name in ["windows", "windows-project", "one-list", "archived", "two-lines", "settled"] {
+    for name in ["windows", "windows-project", "one-list", "two-lines", "settled"] {
         let mut window = Window::new(|app| *app = scene(name));
         window.settle();
         let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
@@ -2083,8 +2083,9 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         window.rt.state.archive(id);
         window.until(|app| app.state.threads[&id].state == ThreadState::Archived);
         window.settle();
-        assert!(!window.shows("say Hello again"));
-        window.click("/archived/heading");
+        // Only the notice still speaks of it.
+        assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&thread)));
+        window.rt.update(|app, _| app.list.search = TextEdit::new("hello"));
         window.settle();
         assert!(window.shows("say Hello again"));
         window.click(act);

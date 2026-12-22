@@ -2275,8 +2275,19 @@ pub struct ReleaseDraft {
     pub target: String,
 }
 
+/// A label of a pull request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Label {
+    pub name: String,
+    /// The colour it has on the forge, as `0xRRGGBB`.
+    #[serde(default)]
+    pub color: Option<u32>,
+    #[serde(default)]
+    pub about: String,
+}
+
 /// The pull request of a branch, as its forge tells it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pull {
     pub number: u64,
     pub title: String,
@@ -2310,6 +2321,19 @@ pub struct Pull {
     /// What the reviews come to, if the forge asks for any.
     #[serde(default)]
     pub review: Option<Reviewed>,
+    #[serde(default)]
+    pub created: Time,
+    #[serde(default)]
+    pub labels: Vec<Label>,
+    /// Whoever is signed in to the forge opened it. Only lists say so, and what follows.
+    #[serde(default)]
+    pub mine: bool,
+    /// Their review is asked for, or that of a team of theirs.
+    #[serde(default)]
+    pub asked: bool,
+    /// Only some see its repository.
+    #[serde(default)]
+    pub private: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2385,6 +2409,9 @@ pub enum RunAct {
 /// What a pull request says beyond its line in a list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullDetail {
+    /// The pull request itself, for one that is not in a list at hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<Box<Pull>>,
     #[serde(default)]
     pub body: String,
     /// Those that failed first.
@@ -2480,6 +2507,9 @@ pub struct PullOptions {
     /// The open ones.
     #[serde(default)]
     pub milestones: Vec<String>,
+    /// The same labels with their colours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Label>,
 }
 
 /// What of a pull request is changed.
@@ -2584,8 +2614,9 @@ pub enum Merging {
     Rebase,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PullState {
+    #[default]
     Open,
     Draft,
     Merged,
@@ -2641,6 +2672,9 @@ pub struct Repository {
     /// The servers some of them were seen on, such as `origin`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<String>,
+    /// Where its pages are, such as `github.com/owner/name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

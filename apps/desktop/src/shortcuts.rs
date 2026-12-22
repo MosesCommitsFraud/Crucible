@@ -18,6 +18,7 @@ use crate::settings::Page;
 use crate::tabs::Tab;
 use crate::terminals::Spot;
 use crate::usage::{Period, Topic};
+use crate::way::Board;
 
 /// Keys and when they work, or always if that is empty.
 type Usual = &'static [(&'static str, &'static str)];
@@ -237,7 +238,7 @@ impl Shortcut {
             }
             Self::Settle => app.can_settle(),
             Self::Stop => app.chat.working(),
-            Self::Find => app.looks_beside() || app.looks_at_chat(),
+            Self::Find => app.looks_beside() || app.looks_at_chat() || app.board == Some(Board::Pulls),
             Self::Save => app.tab == Tab::Files,
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
@@ -309,6 +310,7 @@ impl Shortcut {
             Self::Model => app.pick(tx),
             Self::Effort => app.pick_effort(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
+            Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),
             Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
             Self::Save => app.save_file(),

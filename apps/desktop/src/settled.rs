@@ -3,11 +3,13 @@
 use crucible_proto::{ItemId, ProjectId, Said, SaidLine, Thread, ThreadId, Time};
 use rune::{LocalTime, TextEdit, Tx};
 use rune_kit::MenuState;
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::others::Thing;
 use crate::overview::{self, Shelf, shelf};
 use crate::said::Seeker;
+use crate::way::Board;
 
 mod page;
 
@@ -40,7 +42,8 @@ impl Period {
 }
 
 /// On which computer they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Machine {
     #[default]
     Any,
@@ -50,7 +53,6 @@ pub enum Machine {
 
 #[derive(Default)]
 pub struct Settled {
-    pub shown: bool,
     pub search: TextEdit,
     pub project: Option<ProjectId>,
     pub machine: Machine,
@@ -122,25 +124,9 @@ fn month(at: Time) -> (i32, usize) {
 
 impl App {
     pub fn show_settled(&mut self) {
-        if self.settled.shown {
-            return;
-        }
-        self.settled = Settled::default();
-        self.return_to_settled();
-    }
-
-    /// With what was looked for before.
-    pub fn return_to_settled(&mut self) {
-        self.new_thread(self.place());
-        self.settled.shown = true;
-    }
-
-    /// Back to where the user was before.
-    pub fn leave_settled(&mut self) {
-        if self.can_go_to_last() {
-            self.go_to_last();
-        } else {
-            self.settled.shown = false;
+        if self.board != Some(Board::Settled) {
+            self.settled = Settled::default();
+            self.show_board(Board::Settled);
         }
     }
 

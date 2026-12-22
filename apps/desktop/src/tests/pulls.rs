@@ -1,0 +1,234 @@
+//! The page with the pull requests of all projects.
+
+use super::*;
+use crate::link::{PullsAsked, PullsFound};
+use crate::pull_list::{PullList, State};
+use crate::way::Board;
+
+const FLAKY: &str = "Remove the sleep from the checkout test";
+const DARK: &str = "Dark mode for the notes editor";
+const EXPORT: &str = "Export notes as CSV";
+const NODE: &str = "Upgrade to Node 24";
+
+fn listed() -> Window {
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pulls-page"));
+    window.settle();
+    window
+}
+
+/// The titles as they stand below each other.
+fn titles(window: &Window) -> Vec<String> {
+    let titles =
+        window.rt.elements().into_iter().filter(|it| !it.exiting && it.path.ends_with("/first/title"));
+    titles.filter_map(|it| it.text).collect()
+}
+
+fn write(window: &mut Window, words: &str) {
+    window.command('f');
+    window.settle();
+    window.press(Key::Text(words.into()));
+    window.settle();
+}
+
+fn project(window: &Window, name: &str) -> ProjectId {
+    window.rt.state.state.projects.values().find(|it| it.name == name).unwrap().id
+}
+
+#[test]
+fn what_the_user_has_to_do_with_pull_requests_groups_them() {
+    let mut window = listed();
+    let texts = texts();
+    assert_eq!(titles(&window), [FLAKY, DARK, EXPORT, NODE]);
+    assert!(window.shows(texts.pulls_authored) && window.shows(texts.review_requested));
+    assert!(window.shows(texts.other_pulls));
+    // Each group has the order that was chosen.
+    window.click("/pulls-by-0-trigger");
+    window.settle();
+    window.click_text(texts.sort_newest);
+    window.settle();
+    assert_eq!(titles(&window), [DARK, FLAKY, EXPORT, NODE]);
+}
+
+#[test]
+fn filters_narrow_the_list_before_the_forge_answers() {
+    let mut window = listed();
+    let texts = texts();
+    window.click("/pulls-by-filters-trigger");
+    window.settle();
+    window.click_text(texts.filter_by_part);
+    window.settle();
+    window.click_text(texts.pulls_reviewing);
+    window.settle();
+    assert_eq!(titles(&window), [EXPORT]);
+    window.rt.update(|app, _| app.want_pulls(|it| it.part = Default::default()));
+    window.rt.update(|app, _| app.want_pulls(|it| it.traits.labels = vec![vec!["api".into()]]));
+    window.settle();
+    assert_eq!(titles(&window), [NODE]);
+    // A late answer to another question does not show.
+    let id = project(&window, "harbor-api");
+    window.rt.update(|app, _| {
+        app.want_pulls(|it| it.state = State::Merged);
+        app.want_pulls(|it| it.state = State::Open);
+        let query = PullQuery { which: Some(PullWhich::Merged), ..app.asked_pulls()[0].1.query.clone() };
+        let asked = PullsAsked { query, most: 50 };
+        app.pulls_known(id, asked, Ok(PullsFound { pulls: Vec::new(), more: false }));
+    });
+    window.settle();
+    assert_eq!(titles(&window), [NODE]);
+}
+
+#[test]
+fn a_search_shows_what_is_known_at_once_and_asks_when_the_user_stops_typing() {
+    let mut window = listed();
+    write(&mut window, "csv");
+    assert_eq!(titles(&window), [EXPORT]);
+    // What the forge finds in the texts comes to it.
+    let asked = window.rt.state.asked_pulls();
+    assert!(asked.iter().any(|it| it.1.query.words == "csv"));
+    let id = project(&window, "harbor");
+    let found = Pull {
+        number: 7,
+        title: "Quotes".into(),
+        url: "https://github.harbor.test/harbor-notes/harbor/pull/7".into(),
+        ..Pull::default()
+    };
+    window.rt.update(|app, _| {
+        app.look_at_pulls();
+        let (_, asked) = asked.into_iter().find(|it| it.0 == id && it.1.query.words == "csv").unwrap();
+        app.pulls_known(id, asked, Ok(PullsFound { pulls: vec![found], more: false }));
+    });
+    window.settle();
+    assert_eq!(titles(&window), [EXPORT, "Quotes"]);
+    assert!(window.shows(texts().in_description));
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(titles(&window).len(), 4);
+    write(&mut window, "label:bug");
+    assert_eq!(titles(&window), [FLAKY]);
+    window.press(Key::Escape);
+    write(&mut window, "#17");
+    assert_eq!(titles(&window), [NODE]);
+}
+
+#[test]
+fn the_page_opens_from_the_list_with_the_keyboard_in_its_search_and_leads_back() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    let before = window.rt.state.open;
+    window.click("/ways/pulls");
+    window.settle();
+    assert!(window.rt.state.board == Some(Board::Pulls) && window.shows(texts().loading_pulls));
+    window.press(Key::Text("notes".into()));
+    window.settle();
+    assert_eq!(window.rt.state.pull_list.wanted.words, "notes");
+    window.click("/ways/back");
+    window.settle();
+    assert!(window.rt.state.board.is_none() && window.rt.state.open == before);
+    // It shows again what it showed before.
+    window.click("/ways/pulls");
+    window.settle();
+    assert_eq!(window.rt.state.pull_list.search.text, "notes");
+}
+
+#[test]
+fn a_long_list_takes_its_filters_and_the_search_into_the_row_above_it() {
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pulls-many"));
+    window.settle();
+    let above = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    assert!(!above(&window, "/header/tools-above"));
+    window.rt.wheel(700.0, 400.0, -400.0);
+    window.settle();
+    assert!(above(&window, "/header/tools-above") && above(&window, "/header/filters"));
+    window.command('f');
+    window.settle();
+    window.press(Key::Text("csv".into()));
+    window.settle();
+    // The list is short now, so all goes back to its place, and the keyboard with it.
+    assert!(!above(&window, "/header/tools-above"));
+    window.press(Key::Text(" export".into()));
+    window.settle();
+    assert_eq!(window.rt.state.pull_list.search.text, "csv export");
+}
+
+#[test]
+fn what_the_page_shows_is_kept_under_a_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::sized((1280.0, 820.0), |app| {
+        *app = scene("harbor-pulls-page");
+        app.remember(folder.path()).unwrap();
+        app.show_pulls();
+    });
+    window.settle();
+    write(&mut window, "label:bug");
+    window.click("/pull-views-trigger");
+    window.settle();
+    window.click_text(texts().save_view);
+    window.settle();
+    window.press(Key::Text("Bugs".into()));
+    window.press(Key::Enter);
+    window.settle();
+    let wanted = |app: &App| app.pull_list.wanted.words.clone();
+    assert!(window.shows("Bugs") && window.rt.state.pull_list.views.kept.len() == 1);
+
+    // Something else is searched for, which the name says with a star.
+    window.rt.update(|app, _| app.want_pulls(|it| it.words.clear()));
+    window.settle();
+    assert!(window.shows("Bugs") && window.shows("*"));
+    window.click("/pull-views-trigger");
+    window.settle();
+    window.click("/view-Bugs");
+    window.settle();
+    assert!(wanted(&window.rt.state) == "label:bug" && !window.shows("*"));
+
+    window.rt.update(|app, _| app.save());
+    let mut later = App::new();
+    later.remember(folder.path()).unwrap();
+    assert_eq!(later.pull_list.views.kept[0].name, "Bugs");
+    assert_eq!(wanted(&later), "label:bug");
+
+    window.click("/pull-views-trigger");
+    window.settle();
+    window.click_text(texts().delete_view);
+    window.settle();
+    assert!(window.rt.state.pull_list.views.kept.is_empty() && window.shows(texts().views));
+}
+
+#[test]
+fn a_link_to_a_pull_request_of_a_project_opens_it_here_if_the_user_likes_that() {
+    let own = "https://github.harbor.test/harbor-notes/harbor/pull/41#issuecomment-1";
+    let foreign = "https://github.harbor.test/someone/else/pull/41";
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    // No project comes from there, and an issue is not a pull request.
+    for address in [foreign, "https://github.harbor.test/harbor-notes/harbor/issues/41"] {
+        window.rt.update(|app, tx| app.follow_address(address.into(), tx));
+        assert!(window.rt.state.board.is_none());
+    }
+    window.rt.update(|app, _| app.settings.opens_pulls = false);
+    window.rt.update(|app, tx| app.follow_address(own.into(), tx));
+    assert!(window.rt.state.board.is_none());
+    window.rt.update(|app, _| app.settings.opens_pulls = true);
+    window.rt.update(|app, tx| app.follow_address(own.into(), tx));
+    window.settle();
+    let id = project(&window, "harbor");
+    assert!(window.rt.state.board == Some(Board::Pulls));
+    assert_eq!(window.rt.state.pulls.viewing, Some((id, 41)));
+}
+
+#[test]
+fn a_project_leads_to_its_own_pull_requests() {
+    let mut window = Window::sized((1280.0, 820.0), |app| {
+        *app = scene("harbor-pulls-page");
+        let id = app.state.projects.values().find(|it| it.name == "harbor-api").unwrap().id;
+        app.show_pulls_of(id);
+    });
+    window.settle();
+    assert_eq!(titles(&window), [NODE]);
+    // The count on the button says that something is filtered.
+    let count =
+        |it: &ElementInfo| it.path.contains("/pulls-by-filters-trigger/") && it.text.as_deref() == Some("1");
+    assert!(window.rt.elements().iter().any(count));
+    let known = |list: &PullList, id| list.waiting(id).map(<[Pull]>::len);
+    let id = project(&window, "harbor-api");
+    assert_eq!(known(&window.rt.state.pull_list, id), Some(1));
+}

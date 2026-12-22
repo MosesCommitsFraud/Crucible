@@ -11,6 +11,7 @@ use crate::others::Thing;
 use crate::overview;
 use crate::said;
 use crate::sidebar::{MENU_LEAD, menu_item};
+use crate::way::Board;
 
 /// Between the page and the edges of its place, and how wide it gets.
 const SIDE: f32 = 30.0;
@@ -22,7 +23,7 @@ const PERIOD: usize = 1;
 const MACHINE: usize = 2;
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    if !app.settled.shown {
+    if app.board != Some(Board::Settled) {
         return None;
     }
     let (texts, page) = (look.texts, &app.settled);

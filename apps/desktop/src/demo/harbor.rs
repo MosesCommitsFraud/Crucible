@@ -7,11 +7,11 @@ use rune::{Mods, PointerPress, TextEdit, Tx};
 use super::{MINUTE, NOW, Scene, overview};
 use crate::app::{App, Setup};
 use crate::choice::Of;
-use crate::link::News;
+use crate::link::{News, PullsAsked, PullsFound};
 use crate::sidebar::Submenu;
 use crucible_client::Update;
 
-const HOUR: Time = 60 * MINUTE;
+pub const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
 /// What the thread that syncs edits has changed.
@@ -180,7 +180,8 @@ fn asks(app: &mut App, sign: &str) {
         pull(41, "Cache the bundle in CI", PullState::Draft),
         pull(38, "Keep the caret in place while syncing", PullState::Merged),
     ];
-    app.hear(News::Pulls(project, false, Ok(pulls)));
+    let asked = PullsAsked { query: PullQuery::open(), most: 50 };
+    app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls, more: false })));
     *app.draft_mut() = TextEdit::new(sign);
 }
 
@@ -711,6 +712,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
                 .map(str::to_owned)
                 .to_vec(),
             servers: vec!["origin".into()],
+            home: Some("github.harbor.test/harbor-notes/harbor".into()),
         }),
     );
     let overview = Overview { projects, threads, turns, requests, ..Overview::default() };
@@ -726,23 +728,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     for (title, number, state) in known {
         let thread = app.state.threads.values().find(|it| it.title == title).expect("it is listed").id;
         let url = format!("https://example.org/pull/{number}");
-        let pull = Pull {
-            number,
-            title: title.into(),
-            url,
-            state,
-            checks: Checks::default(),
-            ended: None,
-            base: "main".into(),
-            head: String::new(),
-            conflicts: false,
-            branch: String::new(),
-            author: String::new(),
-            updated: 0,
-            added: 0,
-            removed: 0,
-            review: None,
-        };
+        let pull = Pull { number, title: title.into(), url, state, base: "main".into(), ..Pull::default() };
         app.list.pulls.insert(thread, pull);
     }
     held

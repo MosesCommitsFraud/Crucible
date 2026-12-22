@@ -192,7 +192,7 @@ impl App {
     /// Shows what is mentioned somewhere.
     pub fn follow_link(&mut self, link: Link, tx: &mut Tx) {
         match link {
-            Link::Web(address) => drop(tx.open_url(&address)),
+            Link::Web(address) => self.follow_address(address, tx),
             Link::File(Place { path, line }) => {
                 let path = self.inside(&path);
                 self.open_file(&path, line, tx);

@@ -13,9 +13,10 @@ use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
-    Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
-    ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup, Writing, WritingNow,
+    Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
+    Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -25,6 +26,20 @@ use crate::preparing::Known;
 use crate::reason::own;
 use crate::said::Seeker;
 use crate::worktree::Tree;
+
+/// Which pull requests of a project are wanted, and how many at most.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PullsAsked {
+    pub query: PullQuery,
+    pub most: u16,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PullsFound {
+    pub pulls: Vec<Pull>,
+    /// There are more than were asked for.
+    pub more: bool,
+}
 
 /// What the window hears from the daemon.
 pub enum News {
@@ -84,8 +99,8 @@ pub enum News {
     /// The pull request of a thread's branch, if there is one the forge knows.
     /// And whether the forge says that there is none.
     Pull(ThreadId, Option<Pull>, bool),
-    /// Those of a project that wait, or with `true` those that ended.
-    Pulls(ProjectId, bool, Result<Vec<Pull>, Failure>),
+    /// What was asked for, and which there are.
+    Pulls(ProjectId, PullsAsked, Result<PullsFound, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     PullDiff(ProjectId, u64, Result<Changes, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
@@ -261,7 +276,7 @@ enum Wish {
     Restore(ThreadId, Kept),
     Outgoing(ThreadId, u64),
     Pull(ThreadId),
-    Pulls(ProjectId, bool),
+    Pulls(ProjectId, PullsAsked),
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64),
@@ -809,8 +824,9 @@ impl Link {
         self.wish(Wish::Pull(thread));
     }
 
-    pub fn pulls(&self, project: ProjectId, ended: bool) {
-        self.wish(Wish::Pulls(project, ended));
+    /// Answered with [`News::Pulls`].
+    pub fn pulls(&self, project: ProjectId, asked: PullsAsked) {
+        self.wish(Wish::Pulls(project, asked));
     }
 
     pub fn pull_detail(&self, project: ProjectId, number: u64) {
@@ -1304,18 +1320,23 @@ async fn serve(
                     tokio::spawn(async move {
                         // Without an answer it stays as it was.
                         if let Ok(Reply::Pull { pull, missing }) = client.call(Call::Pull { thread }).await {
-                            report(News::Pull(thread, pull, missing));
+                            report(News::Pull(thread, pull.map(|it| *it), missing));
                         }
                     });
                 }
-                Some(Wish::Pulls(project, ended)) => {
+                Some(Wish::Pulls(project, asked)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        report(News::Pulls(project, ended, match client.call(Call::Pulls { project, ended }).await {
-                            Ok(Reply::Pulls { pulls }) => Ok(pulls),
+                        // An old daemon only knows whether they ended.
+                        let ended = !matches!(asked.query.which, None | Some(PullWhich::Open));
+                        let search = Some(Box::new(asked.query.clone()));
+                        let call = Call::Pulls { project, ended, search, most: Some(asked.most) };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Pulls { pulls, more }) => Ok(PullsFound { pulls, more }),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
-                        }));
+                        };
+                        report(News::Pulls(project, asked, found));
                     });
                 }
                 Some(Wish::PullDetail(project, number)) => {
@@ -1691,7 +1712,7 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         report(News::Pulled(thread, match client.call(call).await {
-                            Ok(Reply::Pull { pull, .. }) => Ok(pull),
+                            Ok(Reply::Pull { pull, .. }) => Ok(pull.map(|it| *it)),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));

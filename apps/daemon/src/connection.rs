@@ -344,13 +344,10 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
                 continue;
             }
-            Call::Pulls { project, ended } => {
+            Call::Pulls { project, ended, search, most } => {
                 let engine = engine.clone();
-                looking.spawn(answer(
-                    message.id,
-                    &outgoing,
-                    async move { engine.pulls(project, ended).await },
-                ));
+                let look = async move { engine.pulls(project, ended, search, most).await };
+                looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::Tracking { project, fetch } => {

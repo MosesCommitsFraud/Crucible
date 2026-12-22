@@ -2,7 +2,7 @@
 //! THIRD_PARTY_NOTICES.md.
 
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, Icon, LoopSpec, Shadow, col, el, icon, row, text};
+use rune::{Color, El, Icon, LoopSpec, Shadow, TextStyle, col, el, icon, row, text};
 
 use crate::control::Tone;
 use crate::{Button, Kind, Look, Size};
@@ -115,6 +115,27 @@ pub fn alert_button(words: &str) -> Button<'_> {
     Button::new(words).kind(Kind::Outline).size(Size::Xs)
 }
 
+/// How wide the words get where there is nothing to show.
+pub const EMPTY: f32 = 384.0;
+
+/// Words of which each line stands in the middle, in up to `room` points.
+pub fn centered(words: &str, style: TextStyle, color: Color, room: f32) -> El {
+    let fits = |it: &str| rune::text::measure(it, &[], style, None).0 <= room;
+    let line = |it: &str| text(it.to_owned()).font(style).color(color).wrap();
+    if fits(words) {
+        return line(words);
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for word in words.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if fits(&format!("{line} {word}")) => line.extend([" ", word]),
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    let lines = lines.iter().enumerate().map(|(at, it)| line(it).key(format!("line-{at}")).a11y_hidden());
+    col().center().role("group").label(words.to_owned()).children(lines)
+}
+
 /// What a region shows that has nothing in it: a sign on three cards, what is missing and what may come.
 pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: Option<El>) -> El {
     let t = &look.theme.t;
@@ -132,8 +153,7 @@ pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: 
         .child(behind("left", -5.0, -10.0))
         .child(behind("right", 5.0, 10.0))
         .child(front);
-    let words = (!words.is_empty())
-        .then(|| text(words.to_owned()).key("said").font(font::UI).color(t.muted_foreground).wrap().center());
+    let words = (!words.is_empty()).then(|| centered(words, font::UI, t.muted_foreground, EMPTY).key("said"));
     col()
         .key("empty")
         .w_full()
@@ -145,12 +165,10 @@ pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: 
         .child(
             col()
                 .key("words")
-                .max_w(384.0)
+                .max_w(EMPTY)
                 .center()
                 .gap(4.0)
-                .child(
-                    text(title.to_owned()).key("title").font(font::TITLE).color(t.foreground).wrap().center(),
-                )
+                .child(centered(title, font::TITLE, t.foreground, EMPTY).key("title"))
                 .children(words),
         )
         .children(more)

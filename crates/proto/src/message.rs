@@ -16,6 +16,7 @@ use crate::model::{
     VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
+use crate::pulls::PullQuery;
 use crate::writing::{Writing, WritingNow};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,12 +118,18 @@ pub enum Call {
     Pull {
         thread: ThreadId,
     },
-    /// The pull requests of a project's repository that wait, or with `ended` those that do not any more, the newest
-    /// first.
+    /// The pull requests of a project's repository that wait, or with `ended` those that do not any more, what
+    /// changed last first.
     Pulls {
         project: ProjectId,
         #[serde(default)]
         ended: bool,
+        /// Those that fit this instead, whether they wait or not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<Box<PullQuery>>,
+        /// How many at most.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<u16>,
     },
     PullDetail {
         project: ProjectId,
@@ -855,7 +862,7 @@ pub enum Reply {
     /// with one, as it is after that.
     Pull {
         #[serde(default)]
-        pull: Option<Pull>,
+        pull: Option<Box<Pull>>,
         /// The forge knows the repository and says that there is none.
         #[serde(default)]
         missing: bool,
@@ -863,6 +870,9 @@ pub enum Reply {
     Pulls {
         #[serde(default)]
         pulls: Vec<Pull>,
+        /// The forge has more than were asked for.
+        #[serde(default)]
+        more: bool,
     },
     Names {
         #[serde(default)]
@@ -1362,7 +1372,13 @@ mod tests {
                 write: false,
             },
             Call::ReadyPull { thread, number: 7 },
-            Call::Pulls { project: ProjectId::new(), ended: true },
+            Call::Pulls { project: ProjectId::new(), ended: true, search: None, most: None },
+            Call::Pulls {
+                project: ProjectId::new(),
+                ended: false,
+                search: Some(Box::new(PullQuery { words: "csv".into(), ..PullQuery::open() })),
+                most: Some(50),
+            },
             Call::Names { project: ProjectId::new() },
             Call::Releases { project: ProjectId::new() },
             Call::Runs { project: ProjectId::new() },

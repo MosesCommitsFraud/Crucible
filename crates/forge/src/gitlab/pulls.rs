@@ -2,20 +2,24 @@
 
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason,
-    Remark, Reviewed, Verdict,
+    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
+    PullState, PullWhich, Reason, Remark, Reviewed, Time, Verdict, is_me,
 };
 use serde_json::{Value, json};
 
-use super::{ALL, GitLab, MOST};
+use super::{ALL, GitLab};
+use crate::me::me;
 use crate::patch::{self, File};
-use crate::read::{each, finished, instant, list, log, long, part, query, spoken, text};
+use crate::read::{each, finished, instant, label, list, log, long, part, query as query_of, spoken, text};
+
+/// How many GitLab gives at once, as [`ALL`] says it.
+const PAGE: usize = 100;
 
 /// What a list shows of each. Old versions know neither the counts of a pipeline nor the lines of all at once, so
 /// those are asked for apart.
 const FIELDS: &str = "iid title webUrl state draft mergedAt updatedAt sourceBranch targetBranch diffHeadSha conflicts \
     author { username } approved approvedBy(first: 1) { nodes { username } } \
-    reviewers(first: 20) { nodes { mergeRequestInteraction { reviewState } } } headPipeline { status }";
+    reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } } headPipeline { status }";
 
 const LINES: &str = "query($path: ID!, $numbers: [String!]) { project(fullPath: $path) { \
     mergeRequests(iids: $numbers, first: 100) { nodes { iid diffStatsSummary { additions deletions } } } } }";
@@ -45,27 +49,75 @@ impl GitLab {
         Ok(Some(pull))
     }
 
-    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
-        let ask = async |state: &str| -> Result<Vec<Pull>, Failure> {
-            let asked = format!(
-                "query($path: ID!) {{ project(fullPath: $path) {{ \
-                 mergeRequests(state: {state}, sort: UPDATED_DESC, first: {MOST}) {{ nodes {{ {FIELDS} }} }} }} }}"
-            );
-            let said = self.query(&asked, json!({})).await?;
-            Ok(list(&said["mergeRequests"]["nodes"]).iter().filter_map(pull).collect())
+    pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
+        let me = self.me().await;
+        let states: &[&str] = match query.which {
+            None => &["all"],
+            Some(PullWhich::Open) => &["opened"],
+            Some(PullWhich::Merged) => &["merged"],
+            Some(PullWhich::Closed) => &["closed"],
+            Some(PullWhich::Ended) => &["merged", "closed"],
         };
-        let mut all = if ended {
-            let (merged, closed) = tokio::join!(ask("merged"), ask("closed"));
-            let mut all = merged?;
-            all.extend(closed?);
-            all.sort_by_key(|it| std::cmp::Reverse(it.updated));
-            all.truncate(50);
-            all
-        } else {
-            ask("opened").await?
+        // One more tells whether there are more.
+        let (wanted, mut found) = (wanted(query, &me), Vec::new());
+        for state in states {
+            found.extend(self.numbers(&format!("state={state}&{wanted}"), most + 1).await?);
+        }
+        found.sort_by_key(|it| std::cmp::Reverse(it.1));
+        let more = found.len() > most;
+        found.truncate(most);
+        let mut all = Vec::new();
+        for some in found.chunks(PAGE) {
+            all.extend(self.listed(some, &me).await?);
+        }
+        all.sort_by_key(|it| std::cmp::Reverse(it.updated));
+        Ok((all, more))
+    }
+
+    /// The numbers of those that fit, and when they were updated. Only here GitLab looks for words in every version.
+    async fn numbers(&self, wanted: &str, most: usize) -> Result<Vec<(String, Time)>, Failure> {
+        let mut found = Vec::new();
+        for page in 1.. {
+            let path = format!("merge_requests?{wanted}&order_by=updated_at&{ALL}&page={page}");
+            let said = self.ask(&self.at(&path)).await?;
+            let some = list(&said);
+            let number = |it: &Value| {
+                Some((it["iid"].as_u64()?.to_string(), instant(&it["updated_at"]).unwrap_or_default()))
+            };
+            found.extend(some.iter().filter_map(number));
+            if some.len() < PAGE || found.len() >= most {
+                break;
+            }
+        }
+        found.truncate(most);
+        Ok(found)
+    }
+
+    async fn listed(&self, some: &[(String, Time)], me: &str) -> Result<Vec<Pull>, Failure> {
+        let asked = format!(
+            "query($path: ID!, $numbers: [String!]) {{ project(fullPath: $path) {{ visibility \
+             mergeRequests(iids: $numbers, first: {PAGE}) {{ nodes {{ {FIELDS} createdAt \
+             labels(first: 20) {{ nodes {{ title color description }} }} }} }} }} }}"
+        );
+        let numbers: Vec<&str> = some.iter().map(|it| it.0.as_str()).collect();
+        let said = self.query(&asked, json!({ "numbers": numbers })).await?;
+        let private = said["visibility"].as_str().is_some_and(|it| it != "public");
+        let read = |it: &Value| {
+            let mut pull = pull(it)?;
+            pull.created = instant(&it["createdAt"]).unwrap_or_default();
+            pull.labels = list(&it["labels"]["nodes"]).iter().filter_map(|it| label(it, "title")).collect();
+            pull.mine = !me.is_empty() && pull.author == me;
+            pull.asked = list(&it["reviewers"]["nodes"]).iter().any(|it| waits_for(it, me));
+            pull.private = private;
+            Some(pull)
         };
+        let mut all: Vec<Pull> = list(&said["mergeRequests"]["nodes"]).iter().filter_map(read).collect();
         self.count_lines(&mut all).await;
         Ok(all)
+    }
+
+    async fn me(&self) -> String {
+        me(&self.host, async { text(&self.ask("user").await.unwrap_or_default()["username"]) }).await
     }
 
     /// Worth knowing, but not worth failing for.
@@ -92,11 +144,19 @@ impl GitLab {
     pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
         let (paths, settings) = (["", "/discussions?per_page=100", "/approvals"], self.at(""));
         let paths = paths.map(|it| self.one(number, it));
-        let (said, talks, approvals, settings) =
-            tokio::join!(self.ask(&paths[0]), self.ask(&paths[1]), self.ask(&paths[2]), self.ask(&settings));
+        let me = self.me().await;
+        let one = [(number.to_string(), 0)];
+        let (said, talks, approvals, settings, listed) = tokio::join!(
+            self.ask(&paths[0]),
+            self.ask(&paths[1]),
+            self.ask(&paths[2]),
+            self.ask(&settings),
+            self.listed(&one, &me)
+        );
         let said = said?;
         let mut detail = detail(&said);
         // Without the rest it still says something.
+        detail.pull = listed.ok().and_then(|it| it.into_iter().next()).map(Box::new);
         let talks = talks.unwrap_or_default();
         detail.discussions = discussions(number, &talks);
         detail.remarks = remarks(&talks);
@@ -194,10 +254,12 @@ impl GitLab {
         let paths = paths.map(|it| self.at(&format!("{it}{ALL}")));
         let (people, labels, milestones) =
             tokio::join!(self.ask(&paths[0]), self.ask(&paths[1]), self.ask(&paths[2]));
+        let labels = labels.unwrap_or_default();
         Ok(PullOptions {
             people: each(&people?, "username"),
-            labels: labels.map(|it| each(&it, "name")).unwrap_or_default(),
+            labels: each(&labels, "name"),
             milestones: milestones.map(|it| each(&it, "title")).unwrap_or_default(),
+            tags: list(&labels).iter().filter_map(|it| label(it, "name")).collect(),
         })
     }
 
@@ -212,7 +274,7 @@ impl GitLab {
             PullFacet::Labels => json!({ (if change.on { "add_labels" } else { "remove_labels" }): name }),
             PullFacet::Milestone if free => json!({ "milestone_id": 0 }),
             PullFacet::Milestone => {
-                let wanted = query(&[("title", name), ("include_ancestors", "true")]);
+                let wanted = query_of(&[("title", name), ("include_ancestors", "true")]);
                 let found = self.ask(&self.at(&format!("milestones?{wanted}"))).await?;
                 json!({ "milestone_id": found[0]["id"].as_u64().ok_or(Reason::Unknown)? })
             }
@@ -231,7 +293,7 @@ impl GitLab {
             .filter_map(|it| it["id"].as_u64())
             .collect();
         if change.on {
-            let found = self.ask(&format!("users?{}", query(&[("username", change.name.trim())]))).await?;
+            let found = self.ask(&format!("users?{}", query_of(&[("username", change.name.trim())]))).await?;
             ids.push(found[0]["id"].as_u64().ok_or(Reason::Unknown)?);
         }
         Ok(json!({ field: ids }))
@@ -319,6 +381,37 @@ fn address(said: &Value) -> Option<String> {
     said.as_str().filter(|it| it.starts_with("https://") || it.starts_with("http://")).map(str::to_owned)
 }
 
+/// What is looked for, as the address takes it. What GitLab cannot look for is left to whoever asks.
+fn wanted(query: &PullQuery, me: &str) -> String {
+    let traits = &query.traits;
+    let login = |it: &str| if is_me(it) { me.to_owned() } else { it.trim_start_matches('@').to_owned() };
+    let mine = (query.role == Some(PullRole::Author)).then(|| me.to_owned());
+    let author = mine.or_else(|| traits.author.as_deref().map(login)).unwrap_or_default();
+    let reviewer = if query.role == Some(PullRole::Reviewer) { me } else { "" };
+    let draft = traits.draft.map_or("", |it| if it { "yes" } else { "no" });
+    // All of them have to be there, so a choice of several cannot be said.
+    let single = traits.labels.iter().filter(|it| it.len() == 1).flatten();
+    let labels = single.map(String::as_str).collect::<Vec<_>>().join(",");
+    let words = query.words.trim();
+    query_of(&[
+        ("search", words),
+        ("in", if words.is_empty() { "" } else { "title,description" }),
+        ("scope", "all"),
+        ("author_username", &author),
+        ("reviewer_username", reviewer),
+        ("wip", draft),
+        ("labels", &labels),
+        ("not%5Blabels%5D", &traits.without.join(",")),
+    ])
+}
+
+/// Whether a reviewer is the one who is signed in and has not answered yet.
+fn waits_for(reviewer: &Value, me: &str) -> bool {
+    let answered = ["REVIEWED", "REQUESTED_CHANGES", "APPROVED"];
+    let state = reviewer["mergeRequestInteraction"]["reviewState"].as_str().unwrap_or_default();
+    !me.is_empty() && reviewer["username"] == me && !answered.contains(&state)
+}
+
 fn pull(said: &Value) -> Option<Pull> {
     let ended = said["mergedAt"].as_str().is_some();
     let state = match (said["state"].as_str()?, said["draft"] == true) {
@@ -365,6 +458,7 @@ fn pull(said: &Value) -> Option<Pull> {
             (_, true) => Some(Reviewed::Approved),
             _ => None,
         },
+        ..Pull::default()
     })
 }
 

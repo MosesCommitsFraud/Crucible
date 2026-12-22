@@ -4,8 +4,8 @@
 
 use crucible_forge::{Forge, Forgejo, Remote, SignIn, Who};
 use crucible_proto::{
-    CheckState, Checks, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet, PullState,
-    Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet, PullQuery,
+    PullRole, PullState, PullWhich, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -92,6 +92,35 @@ async fn the_open_one_of_a_branch_comes_first_and_not_that_of_a_fork() {
     assert_eq!(pull.checks, Checks { passed: 1, failed: 1, pending: 1 });
     // Whoever refused it first agreed later.
     assert_eq!((pull.added, pull.removed, pull.review), (12, 3, Some(Reviewed::Approved)));
+}
+
+#[tokio::test]
+async fn a_list_says_what_the_user_has_to_do_and_looks_for_words_among_the_issues() {
+    let mut asked = pull(9, "Theirs", "closed", "team/app");
+    asked["user"]["login"] = "ben".into();
+    asked["requested_reviewers"] = json!([{ "login": "anna" }]);
+    let mut merged = pull(8, "Old", "closed", "team/app");
+    merged["merged"] = true.into();
+    merged["labels"][0]["color"] = "d73a4a".into();
+    merged["created_at"] = "2026-12-19T09:03:12Z".into();
+    let server = server(json!([
+        said("GET user", json!({ "login": "anna" })),
+        said("GET {P}/pulls?state=closed&sort=recentupdate&limit=50&page=1", json!([asked, merged])),
+        said("GET {P}/issues?type=pulls&state=open&q=dark%20mode&limit=50&page=1", json!([{ "number": 7 }])),
+        said("GET {P}/pulls/7", pull(7, "Fix", "open", "team/app")),
+    ]));
+    let of = async |query: PullQuery, most: usize| server.forgejo.pulls(&query, most).await.unwrap();
+    let (all, more) = of(PullQuery::ended(), 10).await;
+    let says: Vec<_> = all.iter().map(|it| (it.number, it.mine, it.asked)).collect();
+    assert_eq!((says, more), (vec![(9, false, true), (8, true, false)], false));
+    assert_eq!((all[1].labels[0].color, all[1].created), (Some(0xd7_3a_4a), 1_797_670_992_000));
+    assert!(of(PullQuery::ended(), 1).await.1);
+    let merged = PullQuery { which: Some(PullWhich::Merged), ..PullQuery::default() };
+    assert_eq!(of(merged, 10).await.0[0].number, 8);
+    let asked = PullQuery { role: Some(PullRole::Reviewer), ..PullQuery::ended() };
+    assert_eq!(of(asked, 10).await.0[0].number, 9);
+    let words = PullQuery { words: "dark mode".into(), ..PullQuery::open() };
+    assert_eq!(of(words, 10).await.0[0].number, 7);
 }
 
 #[tokio::test]

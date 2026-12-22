@@ -15,9 +15,9 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Discussing, Event,
     Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening,
-    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullState,
-    Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId,
-    ThreadState, Tidied, Time, Turn, TurnId, TurnState, Verdict, WorktreeSetup,
+    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery,
+    PullState, Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace,
+    ThreadId, ThreadState, Tidied, Time, Turn, TurnId, TurnState, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -466,11 +466,16 @@ impl Engine {
         // Git may take its time, so the engine does not wait for it.
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
+        // The address itself may hold a password.
+        let address = crucible_git::origin(&root).await.ok().flatten();
+        let home = address.and_then(|it| crucible_forge::Remote::read(&it));
+        let home = home.map(|it| format!("{}/{}", it.host, it.path));
         Ok(Reply::Repository {
             repository: found.map(|it| Repository {
                 branch: it.branch,
                 branches: it.branches,
                 servers: it.servers,
+                home,
             }),
         })
     }
@@ -718,9 +723,18 @@ impl Engine {
         Ok(seen(&place).await)
     }
 
-    pub async fn pulls(&self, project: ProjectId, ended: bool) -> Answered {
+    pub async fn pulls(
+        &self,
+        project: ProjectId,
+        ended: bool,
+        search: Option<Box<PullQuery>>,
+        most: Option<u16>,
+    ) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::Pulls { pulls: crate::forge::pulls(&root, ended).await? })
+        let usual = || if ended { PullQuery::ended() } else { PullQuery::open() };
+        let search = search.map_or_else(usual, |it| *it);
+        let (pulls, more) = crate::forge::pulls(&root, &search, most).await?;
+        Ok(Reply::Pulls { pulls, more })
     }
 
     /// Asks the server first with `fetch`. Without a server or a sign-in, what is known here still counts.
@@ -1571,7 +1585,10 @@ impl Engine {
                 let (number, place) = (number()?, place().await?);
                 Ok(crate::own::issue(number, &crate::issues::detail(&place, number).await?))
             }
-            crate::own::PULLS => Ok(crate::own::pulls(&crate::forge::pulls(&root, flag("ended")).await?)),
+            crate::own::PULLS => {
+                let which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
+                Ok(crate::own::pulls(&crate::forge::pulls(&root, &which, None).await?.0))
+            }
             crate::own::CHECK_LOG => {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
                 crate::forge::log(&root, url).await
@@ -3494,7 +3511,7 @@ async fn seen(place: &Place) -> Reply {
     use crate::forge::Seen;
     let seen = if place.folder.exists() { crate::forge::pull(&place.folder).await } else { Seen::Unknown };
     match seen {
-        Seen::Pull(pull) => Reply::Pull { pull: Some(*pull), missing: false },
+        Seen::Pull(pull) => Reply::Pull { pull: Some(pull), missing: false },
         Seen::Missing => Reply::Pull { pull: None, missing: true },
         Seen::Unknown => Reply::Pull { pull: None, missing: false },
     }

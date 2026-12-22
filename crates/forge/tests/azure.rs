@@ -9,7 +9,7 @@ use std::path::Path;
 use crucible_forge::Azure;
 use crucible_proto::{
     CheckState, Checks, Discussing, Guard, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit,
-    PullFacet, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
+    PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use server::{Server, said};
@@ -140,9 +140,41 @@ async fn those_that_ended_come_from_two_lists() {
         ),
     ])
     .await;
-    let pulls = server.azure.pulls(true).await.unwrap();
+    let (pulls, more) = server.azure.pulls(&PullQuery::ended(), 30).await.unwrap();
+    assert!(!more);
     let read: Vec<_> = pulls.iter().map(|it| (it.number, it.state)).collect();
     assert_eq!(read, [(8, PullState::Closed), (7, PullState::Merged)]);
+}
+
+#[tokio::test]
+async fn a_list_says_what_the_user_has_to_do_and_is_looked_through_here_for_words() {
+    let mut mine = pull(8, "Faster search", "active");
+    mine["createdBy"] = person("cleo");
+    mine["reviewers"] = json!([]);
+    let server = server(vec![
+        said(
+            "GET _apis/connectionData?api-version=7.1-preview.1",
+            json!({ "authenticatedUser": person("cleo") }),
+        ),
+        said(
+            "GET {R}/pullrequests?$top=50&searchCriteria.status=active",
+            all(json!([pull(7, "Fix the search", "active"), mine, pull(9, "Docs", "active")])),
+        ),
+        said(
+            "GET {R}/pullrequests?$top=50&searchCriteria.status=active&searchCriteria.creatorId=id-cleo",
+            all(json!([mine])),
+        ),
+    ])
+    .await;
+    let of = async |query: PullQuery, most: usize| {
+        let (pulls, more) = server.azure.pulls(&query, most).await.unwrap();
+        (pulls.iter().map(|it| (it.number, it.mine, it.asked)).collect::<Vec<_>>(), more)
+    };
+    let search = PullQuery { words: "SEARCH".into(), ..PullQuery::open() };
+    assert_eq!(of(search.clone(), 30).await, (vec![(7, false, true), (8, true, false)], false));
+    assert_eq!(of(search, 1).await, (vec![(7, false, true)], true));
+    let own = PullQuery { role: Some(PullRole::Author), ..PullQuery::open() };
+    assert_eq!(of(own, 30).await, (vec![(8, true, false)], false));
 }
 
 #[tokio::test]

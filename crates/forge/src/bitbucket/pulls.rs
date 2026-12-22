@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason,
-    Remark, Reviewed, Verdict,
+    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
+    PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 
-use super::{Bitbucket, name};
+use super::{Bitbucket, PAGE, PAGES, name};
+use crate::me::me;
 use crate::patch;
 use crate::read::{instant, list, long, part, query, spoken, text};
 
@@ -16,11 +17,14 @@ impl Bitbucket {
         self.at(&format!("pullrequests/{number}{rest}"))
     }
 
-    async fn listed(&self, states: &[&str], wanted: &str) -> Result<Vec<Value>, Failure> {
+    /// One page of them, counted from 1.
+    async fn listed(&self, states: &[&str], wanted: &str, page: usize) -> Result<Vec<Value>, Failure> {
         let states: String = states.iter().map(|it| format!("state={it}&")).collect();
         // Lists leave out who reviews it unless asked.
-        let end = query(&[("q", wanted), ("sort", "-updated_on"), ("fields", "+values.participants")]);
-        let path = self.at(&format!("pullrequests?{states}{end}&pagelen=50"));
+        let fields = "+values.participants,+values.reviewers";
+        let end = query(&[("q", wanted), ("sort", "-updated_on"), ("fields", fields)]);
+        let page = if page > 1 { format!("&page={page}") } else { String::new() };
+        let path = self.at(&format!("pullrequests?{states}{end}&pagelen={PAGE}{page}"));
         let mut said = self.ask(&path).await?;
         match said["values"].take() {
             Value::Array(all) => Ok(all),
@@ -29,9 +33,8 @@ impl Bitbucket {
     }
 
     pub async fn pull(&self, branch: &str) -> Result<Option<Pull>, Failure> {
-        let wanted =
-            format!("source.branch.name = \"{}\"", branch.replace('\\', "\\\\").replace('"', "\\\""));
-        let mut all = self.listed(&["OPEN", "MERGED", "DECLINED"], &wanted).await?;
+        let wanted = format!("source.branch.name = {}", quoted(branch));
+        let mut all = self.listed(&["OPEN", "MERGED", "DECLINED"], &wanted, 1).await?;
         // One from elsewhere may have a branch of the same name.
         let own = |it: &Value| {
             it["source"]["repository"]["full_name"] == it["destination"]["repository"]["full_name"]
@@ -50,9 +53,47 @@ impl Bitbucket {
         Ok(Some(pull))
     }
 
-    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
-        let states: &[&str] = if ended { &["MERGED", "DECLINED", "SUPERSEDED"] } else { &["OPEN"] };
-        Ok(self.listed(states, "").await?.iter().filter_map(read_pull).collect())
+    /// How the checks of each went would take a request for each, so the list says nothing about them.
+    pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
+        let states: &[&str] = match query.which {
+            None => &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"],
+            Some(PullWhich::Open) => &["OPEN"],
+            Some(PullWhich::Ended) => &["MERGED", "DECLINED", "SUPERSEDED"],
+            Some(PullWhich::Merged) => &["MERGED"],
+            Some(PullWhich::Closed) => &["DECLINED", "SUPERSEDED"],
+        };
+        let me = self.known_me().await;
+        // A token of the repository belongs to nobody.
+        if query.role.is_some() && me.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let role = query.role.map(|it| match it {
+            PullRole::Author => format!("author.uuid = {}", quoted(&me)),
+            PullRole::Reviewer => format!("reviewers.uuid = {}", quoted(&me)),
+        });
+        let words = query.words.split_whitespace().map(|it| {
+            let it = quoted(it);
+            format!("(title ~ {it} OR description ~ {it} OR source.branch.name ~ {it})")
+        });
+        let wanted: Vec<String> = role.into_iter().chain(words).collect();
+        let wanted = wanted.join(" AND ");
+        let mut found = Vec::new();
+        for page in 1..=PAGES {
+            let said = self.listed(states, &wanted, page).await?;
+            found.extend(said.iter().filter_map(|it| read_listed(it, &me)));
+            if said.len() < PAGE || found.len() > most {
+                let more = found.len() > most;
+                found.truncate(most);
+                return Ok((found, more));
+            }
+        }
+        Ok((found, true))
+    }
+
+    /// Who the key belongs to, by the name the server has for them.
+    async fn known_me(&self) -> String {
+        let asked = async { self.ask("user").await.map(|it| text(&it["uuid"])).unwrap_or_default() };
+        me(&self.base, asked).await
     }
 
     async fn checks(&self, number: u64) -> Result<Vec<Check>, Failure> {
@@ -97,6 +138,7 @@ impl Bitbucket {
             reviewers: list(&said["reviewers"]).iter().map(name).collect(),
             merge: Some(Box::new(merge_box(&said, &checks, conflicts))),
             checks,
+            pull: read_listed(&said, &self.known_me().await).map(Box::new),
             ..PullDetail::default()
         };
         detail.remarks = talk.iter().filter_map(remark).collect();
@@ -161,7 +203,7 @@ impl Bitbucket {
     pub async fn options(&self) -> Result<PullOptions, Failure> {
         let mut people: Vec<String> = self.people().await?.into_keys().collect();
         people.sort_by_key(|it| it.to_lowercase());
-        Ok(PullOptions { people, labels: Vec::new(), milestones: Vec::new() })
+        Ok(PullOptions { people, labels: Vec::new(), milestones: Vec::new(), tags: Vec::new() })
     }
 
     pub async fn edit(&self, number: u64, change: &PullEdit) -> Result<(), Failure> {
@@ -240,6 +282,22 @@ impl Bitbucket {
     }
 }
 
+/// Words as its language for questions wants them.
+fn quoted(words: &str) -> String {
+    format!("\"{}\"", words.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// With what only matters in a list.
+fn read_listed(said: &Value, me: &str) -> Option<Pull> {
+    let is_me = |it: &Value| !me.is_empty() && it["uuid"] == me;
+    Some(Pull {
+        created: instant(&said["created_on"]).unwrap_or_default(),
+        mine: is_me(&said["author"]),
+        asked: list(&said["reviewers"]).iter().any(is_me),
+        ..read_pull(said)?
+    })
+}
+
 fn read_pull(said: &Value) -> Option<Pull> {
     let end = |side: &str| text(&said[side]["branch"]["name"]);
     let state = match (said["state"].as_str()?, said["draft"] == true) {
@@ -265,6 +323,7 @@ fn read_pull(said: &Value) -> Option<Pull> {
         added: 0,
         removed: 0,
         review: reviewed(&said["participants"]),
+        ..Pull::default()
     })
 }
 

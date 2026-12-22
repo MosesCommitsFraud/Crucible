@@ -353,11 +353,11 @@ fn settled_threads_are_found_on_a_page_of_their_own() {
         // The way back leads to the page as it was, and from there to where one came from.
         window.rt.state.go_to_last();
         window.settle();
-        assert!(window.rt.state.settled.shown && listed(&window) == [two]);
+        assert!(window.rt.state.board.is_some() && listed(&window) == [two]);
         window.press(Key::Escape);
         window.click("/ways/back");
         window.settle();
-        assert!(!window.rt.state.settled.shown);
+        assert!(window.rt.state.board.is_none());
         assert_eq!(window.rt.state.problem, None);
     });
 }

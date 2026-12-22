@@ -1,7 +1,7 @@
-//! The pull requests of a project, on its page: a list, and below the chosen one what it says and how it went.
+//! One pull request on the page of the pull requests: what it says, how it went and what it changes.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, chips, icon_button, working};
+use crucible_kit::{Look, button, icon_button, working};
 use crucible_proto::{
     Changes, CheckState, Discussing, Discussion, Failure, LineRemark, MergeAct, MergeState, Merging,
     ProjectId, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId,
@@ -16,20 +16,13 @@ use crate::overview;
 use crate::project::{Listed, hint};
 use crate::pull::signs;
 use crate::reason;
+use crate::way::Board;
 
-/// What was asked for last, and the answer.
 #[derive(Default)]
 pub struct Pulls {
-    of: Option<ProjectId>,
-    /// Those that were merged or closed, instead of those that still wait.
-    pub ended: bool,
-    pub known: Option<Result<Vec<Pull>, Failure>>,
-    asking: bool,
-    /// The one that is unfolded.
-    pub open: Option<u64>,
-    pub detail: Option<(u64, Result<PullDetail, Failure>)>,
-    /// The one shown on a page of its own, and what of it.
-    pub viewing: Option<u64>,
+    /// The one in sight, and what of it.
+    pub viewing: Option<(ProjectId, u64)>,
+    pub detail: Option<Result<PullDetail, Failure>>,
     pub tab: PullTab,
     /// What it changes, and the user's comments on it.
     pub files: Review,
@@ -92,34 +85,25 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     file_history: None,
 };
 
-impl Pulls {
-    /// How many wait in the project, once they are known.
-    pub fn waiting(&self, project: ProjectId) -> Option<usize> {
-        let known = self.known.as_ref()?.as_ref().ok()?;
-        (self.of == Some(project) && !self.ended).then_some(known.len())
-    }
-}
-
 impl App {
-    /// Shows a pull request on a page of its own.
-    pub fn view_pull(&mut self, number: u64) {
-        if self.pulls.open != Some(number) {
-            self.unfold_pull(number);
+    /// Shows a pull request on the page.
+    pub fn view_pull(&mut self, project: ProjectId, number: u64) {
+        // Who and what one can choose of is the same in the whole project.
+        let options =
+            self.pulls.options.take().filter(|_| self.pulls.viewing.is_some_and(|it| it.0 == project));
+        let files = self.new_review();
+        self.pulls = Pulls { viewing: Some((project, number)), files, options, ..Pulls::default() };
+        if let Some(link) = &self.link {
+            link.pull_detail(project, number);
         }
-        self.pulls.viewing = Some(number);
-        self.pulls.tab = PullTab::Talk;
-        (self.pulls.files, self.pulls.files_asked, self.pulls.files_failed) =
-            (self.new_review(), false, None);
-        (self.pulls.verdict, self.pulls.summary, self.pulls.sent) =
-            (Verdict::Comment, TextEdit::new(""), None);
-        (self.pulls.answering, self.pulls.discussing, self.pulls.discussed) = (None, None, None);
-        (self.pulls.way, self.pulls.keep_branch, self.pulls.confirming) = (None, false, false);
-        (self.pulls.merging, self.pulls.merge_failed) = (None, None);
     }
 
-    /// The project whose pull requests are known.
-    pub fn pulls_project(&self) -> Option<ProjectId> {
-        self.pulls.of
+    /// The one in sight, as it was seen last.
+    pub fn viewed_pull(&self) -> Option<&Pull> {
+        let (project, number) = self.pulls.viewing?;
+        let detail = self.pulls.detail.as_ref().and_then(|it| it.as_ref().ok());
+        let own = detail.and_then(|it| it.pull.as_deref());
+        own.into_iter().chain(self.pull_list.pull(project, number)).max_by_key(|it| it.updated)
     }
 
     pub fn leave_pull(&mut self) {
@@ -131,14 +115,14 @@ impl App {
         if tab != PullTab::Files || self.pulls.files_asked {
             return;
         }
-        if let (Some(number), Some(project), Some(link)) = (self.pulls.viewing, self.pulls.of, &self.link) {
+        if let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) {
             link.pull_diff(project, number);
             self.pulls.files_asked = true;
         }
     }
 
     pub fn pull_diff_known(&mut self, project: ProjectId, number: u64, found: Result<Changes, Failure>) {
-        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+        if self.pulls.viewing != Some((project, number)) {
             return;
         }
         match found {
@@ -158,17 +142,8 @@ impl App {
 
     /// Sends the comments on the lines with the summary to GitHub, as of the commit that was looked at.
     pub fn send_review(&mut self) {
-        let Some(number) = self.pulls.viewing.filter(|_| self.can_send_review()) else { return };
-        let Some(pull) = self
-            .pulls
-            .known
-            .as_ref()
-            .and_then(|it| it.as_ref().ok())
-            .and_then(|all| all.iter().find(|it| it.number == number))
-        else {
-            return;
-        };
-        let (Some(project), Some(link)) = (self.pulls.of, &self.link) else { return };
+        let Some((project, number)) = self.pulls.viewing.filter(|_| self.can_send_review()) else { return };
+        let (Some(pull), Some(link)) = (self.viewed_pull(), &self.link) else { return };
         let remarks = self.pulls.files.comments().into_iter().map(|it| LineRemark {
             path: it.path,
             removed: it.removed,
@@ -182,7 +157,7 @@ impl App {
     }
 
     pub fn reviewed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
-        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+        if self.pulls.viewing != Some((project, number)) {
             return;
         }
         self.pulls.sending = false;
@@ -192,8 +167,8 @@ impl App {
             // What was said is there now.
             if let Some(link) = &self.link {
                 link.pull_detail(project, number);
-                link.pulls(project, self.pulls.ended);
             }
+            self.look_at_pulls();
         }
         self.pulls.sent = Some(done);
     }
@@ -214,10 +189,7 @@ impl App {
         if self.pulls.discussing.is_some() {
             return;
         }
-        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
-        else {
-            return;
-        };
+        let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
         link.discuss(project, number, discussion.clone(), act);
         (self.pulls.discussing, self.pulls.discussed) = (Some(discussion), None);
     }
@@ -237,7 +209,7 @@ impl App {
         discussion: &str,
         done: Result<(), Failure>,
     ) {
-        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+        if self.pulls.viewing != Some((project, number)) {
             return;
         }
         self.pulls.discussing = None;
@@ -264,7 +236,7 @@ impl App {
         }
         self.pulls.choosing = Some(facet);
         if self.pulls.options.as_ref().is_none_or(Result::is_err)
-            && let (Some(project), Some(link)) = (self.pulls.of, &self.link)
+            && let (Some((project, _)), Some(link)) = (self.pulls.viewing, &self.link)
         {
             self.pulls.options = None;
             link.pull_options(project);
@@ -272,7 +244,7 @@ impl App {
     }
 
     pub fn pull_options_known(&mut self, project: ProjectId, found: Result<PullOptions, Failure>) {
-        if self.pulls.of == Some(project) {
+        if self.pulls.viewing.is_some_and(|it| it.0 == project) {
             self.pulls.options = Some(found);
         }
     }
@@ -282,10 +254,7 @@ impl App {
         if self.pulls.editing {
             return;
         }
-        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
-        else {
-            return;
-        };
+        let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
         link.edit_pull(project, number, PullEdit { facet, name, on });
         (self.pulls.editing, self.pulls.edit_failed) = (true, None);
         // One milestone only, so the choice is made.
@@ -295,7 +264,7 @@ impl App {
     }
 
     pub fn pull_edited(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
-        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+        if self.pulls.viewing != Some((project, number)) {
             return;
         }
         self.pulls.editing = false;
@@ -314,12 +283,8 @@ impl App {
         if self.pulls.merging.is_some() {
             return;
         }
-        let (Some(project), Some(number), Some(link)) = (self.pulls.of, self.pulls.viewing, &self.link)
-        else {
-            return;
-        };
-        let known = self.pulls.known.as_ref().and_then(|it| it.as_ref().ok());
-        let Some(pull) = known.and_then(|it| it.iter().find(|it| it.number == number)) else { return };
+        let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
+        let Some(pull) = self.viewed_pull() else { return };
         link.merge_on_page(project, number, pull.head.clone(), act);
         (self.pulls.merging, self.pulls.merge_failed, self.pulls.confirming) = (Some(act), None, false);
     }
@@ -331,7 +296,7 @@ impl App {
         act: MergeAct,
         done: Result<(), Failure>,
     ) {
-        if self.pulls.of != Some(project) || self.pulls.viewing != Some(number) {
+        if self.pulls.viewing != Some((project, number)) {
             return;
         }
         self.pulls.merging = None;
@@ -340,15 +305,15 @@ impl App {
             return;
         }
         // A merged one is not among those that wait any more, and its page stays until the user leaves it.
-        if let MergeAct::Merge { .. } = act
-            && let Some(Ok(known)) = &mut self.pulls.known
-            && let Some(pull) = known.iter_mut().find(|it| it.number == number)
-        {
-            pull.state = PullState::Merged;
-            if let Some(link) = &self.link {
-                link.pull_detail(project, number);
+        if let MergeAct::Merge { .. } = act {
+            self.pull_list.change(project, number, |it| it.state = PullState::Merged);
+            let detail = self.pulls.detail.as_mut().and_then(|it| it.as_mut().ok());
+            if let Some(pull) = detail.and_then(|it| it.pull.as_mut()) {
+                pull.state = PullState::Merged;
             }
-            return;
+        }
+        if let Some(link) = &self.link {
+            link.pull_detail(project, number);
         }
         self.look_at_pulls();
     }
@@ -360,21 +325,12 @@ impl App {
     /// The comments on its changes go into the field of a new thread of the project. The user sends them.
     fn pull_comments_to_agent(&mut self, texts: &'static crucible_kit::Texts) {
         let comments = self.pulls.files.comments();
-        let Some(number) = self.pulls.viewing.filter(|_| !comments.is_empty()) else { return };
+        let Some((project, number)) = self.pulls.viewing.filter(|_| !comments.is_empty()) else { return };
         let asked = texts.pull_comments_for_agent.replacen("{}", &number.to_string(), 1);
         let written = format!("{asked}\n\n{}", crucible_diff::message(&comments, texts));
         self.pulls.files.set_comments(Vec::new());
-        let project = self.pulls.of;
-        self.pulls.viewing = None;
-        self.new_thread(project);
+        self.new_thread(Some(project));
         *self.draft_mut() = TextEdit::new(&written);
-    }
-
-    /// Shows the list of a project, wherever the window was.
-    /// Those of the project in front.
-    pub fn show_pulls(&mut self) {
-        self.new_thread(self.in_front());
-        self.list_on_page(Listed::Pulls);
     }
 
     pub fn show_issues(&mut self) {
@@ -384,66 +340,11 @@ impl App {
 
     pub fn list_on_page(&mut self, listed: Listed) {
         self.listed = Some(listed);
-        self.look_at_pulls();
         self.look_at_history();
         self.look_at_names();
         self.look_at_releases();
         self.look_at_runs();
         self.look_at_issues();
-    }
-
-    /// Those that wait in the project in sight, once they are known.
-    pub fn waiting_pulls(&self) -> &[Pull] {
-        let known = self.pulls.known.as_ref().and_then(|it| it.as_ref().ok());
-        let here = self.pulls.of.is_some() && self.pulls.of == self.project() && !self.pulls.ended;
-        known.filter(|_| here).map_or(&[], Vec::as_slice)
-    }
-
-    /// For the palette: asks for those that wait in the project in sight, unless they are known or asked for.
-    pub fn look_at_waiting_pulls(&mut self) {
-        let Some(project) = self.project() else { return };
-        let known = self.pulls.of == Some(project) && !self.pulls.ended && self.pulls.known.is_some();
-        if known || self.pulls.asking {
-            return;
-        }
-        if let Some(link) = &self.link {
-            self.pulls = Pulls { of: Some(project), ..Pulls::default() };
-            self.pulls.asking = true;
-            link.pulls(project, false);
-        }
-    }
-
-    /// Asks for the list if it is in sight. What is known of another project is gone then.
-    pub fn look_at_pulls(&mut self) {
-        let project = self.project();
-        if self.listed != Some(Listed::Pulls) || self.open.is_some() {
-            return;
-        }
-        if self.pulls.of != project {
-            self.pulls = Pulls { of: project, ended: self.pulls.ended, ..Pulls::default() };
-        }
-        if let (Some(project), Some(link)) = (project, &self.link)
-            && !self.pulls.asking
-        {
-            self.pulls.asking = true;
-            link.pulls(project, self.pulls.ended);
-            if let Some(number) = self.pulls.open {
-                link.pull_detail(project, number);
-            }
-        }
-    }
-
-    pub fn pulls_known(&mut self, project: ProjectId, ended: bool, result: Result<Vec<Pull>, Failure>) {
-        if self.pulls.of != Some(project) {
-            return;
-        }
-        self.pulls.asking = false;
-        if self.pulls.ended == ended {
-            self.pulls.known = Some(result);
-        } else {
-            // The other ones were asked for meanwhile.
-            self.look_at_pulls();
-        }
     }
 
     pub fn pull_detail_known(
@@ -452,8 +353,8 @@ impl App {
         number: u64,
         result: Result<PullDetail, Failure>,
     ) {
-        if self.pulls.of == Some(project) && self.pulls.open == Some(number) {
-            self.pulls.detail = Some((number, result));
+        if self.pulls.viewing == Some((project, number)) {
+            self.pulls.detail = Some(result);
         }
     }
 
@@ -463,7 +364,7 @@ impl App {
             self.pulls.log = None;
             return;
         }
-        if let (Some(project), Some(link)) = (self.pulls.of, &self.link) {
+        if let (Some((project, _)), Some(link)) = (self.pulls.viewing, &self.link) {
             link.check_log(project, url.clone());
             self.pulls.log = Some((url, None));
         }
@@ -477,178 +378,21 @@ impl App {
 
     /// Puts for a new thread of the project what failed into its field, for an agent to find out why. The user sends it.
     pub(crate) fn hand_over(&mut self, written: &str, tx: &mut Tx) {
-        let project = self.project().or(self.pulls.of);
-        self.pulls.viewing = None;
-        self.new_thread(project);
+        let viewing = self.pulls.viewing.filter(|_| self.board == Some(Board::Pulls));
+        self.new_thread(viewing.map(|it| it.0).or(self.project()));
         *self.draft_mut() = TextEdit::new(written);
         tx.focus_when_shown_in("composer", "input", false);
     }
 
-    fn turn_pulls(&mut self, ended: bool) {
-        if self.pulls.ended != ended {
-            self.pulls.ended = ended;
-            (self.pulls.known, self.pulls.open, self.pulls.detail) = (None, None, None);
-            self.look_at_pulls();
-        }
-    }
-
-    pub fn unfold_pull(&mut self, number: u64) {
-        self.pulls.detail = None;
-        self.pulls.open = (self.pulls.open != Some(number)).then_some(number);
-        if let (Some(number), Some(project), Some(link)) = (self.pulls.open, self.pulls.of, &self.link) {
-            link.pull_detail(project, number);
-        }
-    }
-
     /// The thread that works on the branch of a pull request, rather one that is not put away.
     fn thread_on(&self, branch: &str) -> Option<ThreadId> {
-        let project = self.pulls.of?;
+        let project = self.pulls.viewing?.0;
         let on = |it: &&crucible_proto::Thread| {
             it.project == Some(project) && it.branch.as_deref() == Some(branch)
         };
         let found = self.state.threads.values().filter(on);
         found.max_by_key(|it| (it.state == ThreadState::Active, it.updated)).map(|it| it.id)
     }
-}
-
-pub fn list(app: &App, look: &Look) -> El {
-    let texts = look.texts;
-    let pulls = &app.pulls;
-    let shown = pulls.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
-    let counted = |ended: bool| shown.filter(|_| pulls.ended == ended);
-    let options = [(texts.pulls_open, counted(false)), (texts.pulls_ended, counted(true))];
-    let state = chips(look, texts.pull_requests, &options, pulls.ended as usize, |at| {
-        move |app: &mut App| app.turn_pulls(at == 1)
-    })
-    .key("state");
-    let again =
-        icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(App::look_at_pulls);
-    let controls = row()
-        .key("controls")
-        .w_full()
-        .px(10.0)
-        .py(4.0)
-        .gap(8.0)
-        .center_y()
-        .child(state)
-        .child(spacer())
-        .children(pulls.asking.then(|| working(look, look.theme.muted)))
-        .child(again);
-    let rows = match &pulls.known {
-        None => Vec::new(),
-        Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
-        Some(Ok(all)) if all.is_empty() => {
-            vec![hint(if pulls.ended { texts.no_ended_pulls } else { texts.no_open_pulls }, look)]
-        }
-        Some(Ok(all)) => all.iter().map(|it| entry(app, it, look)).collect(),
-    };
-    col().key("pulls").w_full().gap(1.0).child(controls).children(rows)
-}
-
-fn entry(app: &App, pull: &Pull, look: &Look) -> El {
-    let number = pull.number;
-    let open = app.pulls.open == Some(number);
-    let line = line(app, pull, open, look).on_press(move |app: &mut App| app.unfold_pull(number));
-    col().key(format!("pull-{number}")).w_full().child(line).children(open.then(|| detail(app, pull, look)))
-}
-
-fn line(app: &App, pull: &Pull, open: bool, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let (glyph, color, mark, label) = signs(pull, look);
-    let small = |it: String| text(it).font(font::SMALL).color(theme.muted);
-    let mut about = vec![format!("#{}", pull.number)];
-    about.extend((!pull.author.is_empty()).then(|| pull.author.clone()));
-    about.extend((!pull.branch.is_empty()).then(|| format!("{} → {}", pull.branch, pull.base)));
-    let review = match pull.review {
-        Some(Reviewed::Approved) => Some((texts.review_approved, theme.added)),
-        Some(Reviewed::Refused) => Some((texts.review_refused, theme.error)),
-        Some(Reviewed::Needed) => Some((texts.review_needed, theme.attention)),
-        None => None,
-    };
-    let unmerged = matches!(pull.state, PullState::Open | PullState::Draft);
-    let conflicts = (pull.conflicts && unmerged)
-        .then(|| (texts.pull_conflicts.replacen("{}", &pull.base, 1), theme.error));
-    let review = review.filter(|_| unmerged).map(|(said, color)| (said.to_owned(), color));
-    let notes = conflicts
-        .into_iter()
-        .chain(review)
-        .enumerate()
-        .map(|(at, (said, color))| text(said).key(format!("note-{at}")).font(font::SMALL).color(color));
-    let words = col()
-        .key("words")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(pull.title.clone()).key("title").font(font::UI).color(theme.text).truncate())
-        .child(small(about.join(" · ")).key("about").truncate());
-    row()
-        .key("line")
-        .w_full()
-        .px(10.0)
-        .py(7.0)
-        .gap(10.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{label}: {}", pull.title))
-        .expanded(open)
-        .focusable(true)
-        .child(icon(glyph, size::ICON).color(color).a11y_hidden())
-        .child(words)
-        .children(notes)
-        .children(mark.map(|it| it.key("checks").a11y_hidden()))
-        .children(overview::span(pull.updated, app.now).map(|it| small(it).key("updated")))
-}
-
-fn detail(app: &App, pull: &Pull, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let url = pull.url.clone();
-    let browse = button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
-        drop(tx.open_url(&url));
-    });
-    let thread = app.thread_on(&pull.branch).map(|id| {
-        button(look, texts.go_to_thread, true, true, move |app: &mut App| app.go_to(id)).key("thread")
-    });
-    let size = [(pull.added, "+", theme.added), (pull.removed, "−", theme.removed)]
-        .map(|(n, sign, color)| text(format!("{sign}{n}")).key(sign).font(font::SMALL_MEDIUM).color(color));
-    let actions = row()
-        .key("actions")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .children(size)
-        .child(spacer())
-        .child({
-            let number = pull.number;
-            button(look, texts.pull_page, false, true, move |app: &mut App| app.view_pull(number)).key("page")
-        })
-        .child(browse.key("browse"))
-        .children(thread);
-    let parts = match app.pulls.detail.as_ref().filter(|it| it.0 == pull.number).map(|it| &it.1) {
-        None => vec![row().key("waiting").child(working(look, theme.muted))],
-        Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look).px(0.0)],
-        Some(Ok(detail)) => told(app, detail, look),
-    };
-    col()
-        .key("detail")
-        .w_full()
-        .ml(size::ICON + 20.0)
-        .pr(size::ICON + 30.0)
-        .pt(4.0)
-        .pb(16.0)
-        .gap(12.0)
-        .child(actions)
-        .children(parts)
-}
-
-fn told(app: &App, detail: &PullDetail, look: &Look) -> Vec<El> {
-    let mut parts = vec![body(detail, look)];
-    parts.extend(checks(app, detail, look));
-    parts.extend(remarks(app, detail, look));
-    parts
 }
 
 fn body(detail: &PullDetail, look: &Look) -> El {
@@ -662,6 +406,7 @@ fn body(detail: &PullDetail, look: &Look) -> El {
 
 fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
+    let (_, number) = app.pulls.viewing?;
     {
         if detail.checks.is_empty() {
             return None;
@@ -709,11 +454,7 @@ fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
                 .center_y()
                 .child(line.key("line").w(0.0).grow(1.0));
             let shown = app.pulls.log.as_ref().filter(|log| Some(&log.0) == it.url.as_ref());
-            let asked = texts.fix_check.replacen("{}", &it.name, 1).replacen(
-                "{}",
-                &detail_number(app).to_string(),
-                1,
-            );
+            let asked = texts.fix_check.replacen("{}", &it.name, 1).replacen("{}", &number.to_string(), 1);
             let log = shown.map(|(_, log)| log_view(log.as_ref(), asked, look));
             col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
         });
@@ -721,20 +462,11 @@ fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
     }
 }
 
-fn remarks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
-    if detail.remarks.is_empty() {
-        return None;
-    }
-    let remarks = detail.remarks.iter().enumerate();
-    let remarks = remarks.map(|(at, it)| remark(app, at, it, look)).collect();
-    Some(part("remarks", look.texts.remarks, remarks, look).gap(12.0))
-}
-
 /// A pull request on a page of its own: what was said, its checks and what it changes.
 /// A `low` window gets a smaller title.
 pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El> {
-    let number = app.pulls.viewing.filter(|_| app.open.is_none() && app.listed == Some(Listed::Pulls))?;
-    let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
+    let (_, number) = app.pulls.viewing.filter(|_| app.board == Some(Board::Pulls))?;
+    let pull = app.viewed_pull()?;
     let (theme, texts) = (&look.theme, look.texts);
     let back = row()
         .key("back")
@@ -822,7 +554,7 @@ pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El
         .children(branches)
         .child(stat)
         .child(actions);
-    let detail = app.pulls.detail.as_ref().filter(|it| it.0 == number).map(|it| &it.1);
+    let detail = app.pulls.detail.as_ref();
     let known = detail.and_then(|it| it.as_ref().ok());
     let counted = |n: usize| (n > 0).then(|| n.to_string());
     let files = app.pulls.files.files().len();
@@ -930,8 +662,7 @@ fn talk(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec
 /// What stands between the pull request and its merge, and the merge itself.
 fn merge_box(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let number = app.pulls.viewing?;
-    let pull = app.pulls.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.number == number)?;
+    let (pull, (_, number)) = (app.viewed_pull()?, app.pulls.viewing?);
     let merge = detail.merge.as_ref().filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))?;
     let busy = app.pulls.merging.is_some();
     let way = app.pulls.way.filter(|it| merge.ways.contains(it)).or(merge.ways.first().copied())?;
@@ -1331,10 +1062,6 @@ fn is_job(url: &str) -> bool {
     let pipeline = url.starts_with("https://bitbucket.org/") && url.contains("/pipelines/");
     let others = ["/-/jobs/", "/_build/results?"].iter().any(|it| url.contains(it));
     url.starts_with("https://") && (actions || pipeline || others)
-}
-
-fn detail_number(app: &App) -> u64 {
-    app.pulls.detail.as_ref().map_or(0, |it| it.0)
 }
 
 /// The end of a log, and a button that gives it to an agent.

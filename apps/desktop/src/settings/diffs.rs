@@ -1,4 +1,4 @@
-//! How changes are shown.
+//! How changes are shown, and where pull requests open.
 
 use crucible_kit::Look;
 use rune::{El, el, row};
@@ -65,5 +65,17 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         picture: Some(dots.child(dot("first", first)).child(dot("second", second))),
     };
     let colours = colours.build(app, look, layer, |app, at, _| app.settings.blue_orange = at == 1);
-    vec![group(look, "diffs", Some(texts.diffs), vec![layout, space, folded, colours])]
+    let links = setting(
+        look,
+        "links",
+        texts.pull_links,
+        Some(texts.pull_links_detail),
+        &[texts.off, texts.on],
+        (Some(now.opens_pulls.into()), Some(usual.opens_pulls.into())),
+        |app, at, _| app.settings.opens_pulls = at == 1,
+    );
+    vec![
+        group(look, "diffs", Some(texts.diffs), vec![layout, space, folded, colours]),
+        group(look, "pulls", Some(texts.pull_requests), vec![links]),
+    ]
 }

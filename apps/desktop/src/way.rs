@@ -4,14 +4,21 @@ use crucible_proto::{ProjectId, ThreadId};
 
 use crate::app::App;
 
+/// A page in place of the chat, about more than one project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Board {
+    /// All settled threads.
+    Settled,
+    Pulls,
+}
+
 /// What was in front of the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
     Thread(ThreadId),
     /// A new thread that is being written, in a project or in none.
     New(Option<ProjectId>),
-    /// The page of the settled threads.
-    Settled,
+    Board(Board),
 }
 
 /// How far back it goes.
@@ -27,10 +34,10 @@ pub struct Way {
 
 impl App {
     fn stop_here(&self) -> Stop {
-        match self.open {
-            Some(thread) => Stop::Thread(thread),
-            None if self.settled.shown => Stop::Settled,
-            None => Stop::New(self.project()),
+        match (self.open, self.board) {
+            (Some(thread), _) => Stop::Thread(thread),
+            (None, Some(board)) => Stop::Board(board),
+            (None, None) => Stop::New(self.project()),
         }
     }
 
@@ -38,7 +45,7 @@ impl App {
         match stop {
             Stop::Thread(it) => self.state.threads.contains_key(&it),
             Stop::New(project) => project.is_none_or(|it| self.state.projects.contains_key(&it)),
-            Stop::Settled => true,
+            Stop::Board(_) => true,
         }
     }
 
@@ -61,6 +68,22 @@ impl App {
     fn next_stop(&self, stops: &[Stop]) -> Option<usize> {
         let here = self.stop_here();
         stops.iter().rposition(|it| *it != here && self.is_there(*it))
+    }
+
+    /// Shows such a page with what it showed before.
+    pub fn show_board(&mut self, board: Board) {
+        self.new_thread(self.place());
+        self.board = Some(board);
+        self.look_at_pulls();
+    }
+
+    /// Back to where the user was before.
+    pub fn leave_board(&mut self) {
+        if self.can_go_to_last() {
+            self.go_to_last();
+        } else {
+            self.board = None;
+        }
     }
 
     pub fn can_go_to_last(&self) -> bool {
@@ -94,7 +117,7 @@ impl App {
             match stop {
                 Stop::Thread(thread) => self.go_to(thread),
                 Stop::New(project) => self.new_thread(project),
-                Stop::Settled => self.return_to_settled(),
+                Stop::Board(board) => self.show_board(board),
             }
             self.way.walks = false;
         } else {

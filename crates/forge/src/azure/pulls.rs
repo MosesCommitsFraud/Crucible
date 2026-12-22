@@ -1,15 +1,17 @@
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason,
-    Remark, Reviewed, Verdict,
+    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
+    PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 
 use super::Azure;
-use crate::read::{each, failed, instant, list, long, part, query, text};
+use crate::me::me;
+use crate::read::{each, failed, instant, label, list, long, part, query, text};
 
-/// More than anybody scrolls through. The rest is on the server.
-const MOST: &str = "50";
+/// How many come at once, and how often more are asked for.
+const PAGE: usize = 50;
+const PAGES: usize = 5;
 /// The rules of a branch that are about builds, about what other programs say, and about the ways to merge. All others
 /// wait for people.
 const BUILD: &str = "0609b952-1397-4640-95ec-e00a01b2c241";
@@ -25,14 +27,15 @@ impl Azure {
         self.git(&format!("pullrequests/{number}{rest}"))
     }
 
-    async fn listed(&self, wanted: &[(&str, &str)]) -> Result<Vec<Value>, Failure> {
-        self.all(&self.git(&format!("pullrequests?$top={MOST}&{}", query(wanted)))).await
+    async fn listed(&self, wanted: &[(&str, &str)], page: usize) -> Result<Vec<Value>, Failure> {
+        let skip = if page > 0 { format!("&$skip={}", page * PAGE) } else { String::new() };
+        self.all(&self.git(&format!("pullrequests?$top={PAGE}{skip}&{}", query(wanted)))).await
     }
 
     pub async fn pull(&self, branch: &str) -> Result<Option<Pull>, Failure> {
         let branch = format!("refs/heads/{branch}");
         let wanted = [("searchCriteria.status", "all"), ("searchCriteria.sourceRefName", branch.as_str())];
-        let mut all = self.listed(&wanted).await?;
+        let mut all = self.listed(&wanted, 0).await?;
         // One from elsewhere may have a branch of the same name.
         all.retain(|it| it["forkSource"].is_null());
         all.sort_by_key(|it| it["status"] != "active");
@@ -44,19 +47,70 @@ impl Azure {
         Ok(Some(pull))
     }
 
-    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
-        let ask = async |status: &str| self.listed(&[("searchCriteria.status", status)]).await;
-        let said = if ended {
-            let (merged, closed) = tokio::join!(ask("completed"), ask("abandoned"));
-            let mut all = merged?;
-            all.extend(closed?);
-            all
-        } else {
-            ask("active").await?
+    /// How the checks of each went would take a request for each, so the list says nothing about them.
+    pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
+        let me = self.known_me().await;
+        let ask = |status| self.some_pulls(status, query, &me, most);
+        let (mut found, more) = match query.which {
+            None => ask("all").await?,
+            Some(PullWhich::Open) => ask("active").await?,
+            Some(PullWhich::Merged) => ask("completed").await?,
+            Some(PullWhich::Closed) => ask("abandoned").await?,
+            Some(PullWhich::Ended) => {
+                let (merged, closed) = tokio::join!(ask("completed"), ask("abandoned"));
+                let ((mut all, more), (closed, others)) = (merged?, closed?);
+                all.extend(closed);
+                (all, more || others)
+            }
         };
-        let mut all: Vec<Pull> = said.iter().filter_map(|it| self.read_pull(it)).collect();
-        all.sort_by_key(|it| std::cmp::Reverse(it.updated));
-        Ok(all)
+        found.sort_by_key(|it| std::cmp::Reverse(it.updated));
+        let more = more || found.len() > most;
+        found.truncate(most);
+        Ok((found, more))
+    }
+
+    async fn some_pulls(
+        &self,
+        status: &str,
+        query: &PullQuery,
+        me: &str,
+        most: usize,
+    ) -> Result<(Vec<Pull>, bool), Failure> {
+        let mut wanted = vec![("searchCriteria.status", status)];
+        wanted.extend(query.role.map(|it| match it {
+            PullRole::Author => ("searchCriteria.creatorId", me),
+            PullRole::Reviewer => ("searchCriteria.reviewerId", me),
+        }));
+        if query.role.is_some() && me.is_empty() {
+            return Err(Reason::NoAzureLogin.into());
+        }
+        let mut found = Vec::new();
+        for page in 0..PAGES {
+            let said = self.listed(&wanted, page).await?;
+            let read =
+                said.iter().filter(|it| says(it, &query.words)).filter_map(|it| self.read_listed(it, me));
+            found.extend(read);
+            if said.len() < PAGE {
+                return Ok((found, false));
+            }
+            if found.len() > most {
+                break;
+            }
+        }
+        Ok((found, true))
+    }
+
+    /// With what only a list says.
+    fn read_listed(&self, said: &Value, me: &str) -> Option<Pull> {
+        let is_me = |it: &Value| !me.is_empty() && it["id"] == me;
+        Some(Pull {
+            created: instant(&said["creationDate"]).unwrap_or_default(),
+            labels: list(&said["labels"]).iter().filter_map(|it| label(it, "name")).collect(),
+            mine: is_me(&said["createdBy"]),
+            asked: list(&said["reviewers"]).iter().any(is_me),
+            private: said["repository"]["project"]["visibility"] == "private",
+            ..self.read_pull(said)?
+        })
     }
 
     fn read_pull(&self, said: &Value) -> Option<Pull> {
@@ -85,6 +139,7 @@ impl Azure {
             added: 0,
             removed: 0,
             review: reviewed(&said["reviewers"]),
+            ..Pull::default()
         })
     }
 
@@ -160,6 +215,9 @@ impl Azure {
             reviewers: each(&said["reviewers"], "displayName"),
             labels: each(&said["labels"], "name"),
             merge: Some(Box::new(merge_box(&said, &checks, rules))),
+            pull: self
+                .read_listed(&said, &self.known_me().await)
+                .map(|it| Box::new(Pull { checks: counted(&checks), ..it })),
             checks,
             ..PullDetail::default()
         };
@@ -247,6 +305,11 @@ impl Azure {
         self.send("PATCH", &self.one(number, ""), &asked).await.map(drop)
     }
 
+    /// [`Azure::me`], kept for a while, or nothing without a sign-in.
+    async fn known_me(&self) -> String {
+        me(&self.base, async { self.me().await.unwrap_or_default() }).await
+    }
+
     /// Who is signed in, by the number the server has for them.
     async fn me(&self) -> Result<String, Failure> {
         let said = self.ask("_apis/connectionData?api-version=7.1-preview.1").await?;
@@ -268,11 +331,13 @@ impl Azure {
 
     pub async fn options(&self) -> Result<PullOptions, Failure> {
         let tags = self.at("wit/tags");
-        let (people, tags) = tokio::join!(self.people(), self.ask(&tags));
+        let (people, tags) = tokio::join!(self.people(), self.all(&tags));
+        let tags: Vec<_> = tags.unwrap_or_default().iter().filter_map(|it| label(it, "name")).collect();
         Ok(PullOptions {
             people: people?.into_iter().map(|it| it.0).collect(),
-            labels: tags.map(|it| each(&it["value"], "name")).unwrap_or_default(),
+            labels: tags.iter().map(|it| it.name.clone()).collect(),
             milestones: Vec::new(),
+            tags,
         })
     }
 
@@ -374,6 +439,15 @@ impl Azure {
             |it: &Value| it["isEnabled"] != false && it["isBlocking"] == true && it["isDeleted"] != true;
         rules.iter().any(holds).then_some(Guard { pulls_only: true })
     }
+}
+
+/// Whether all these words are in it. The server cannot look for them itself.
+fn says(pull: &Value, words: &str) -> bool {
+    let number = pull["pullRequestId"].as_u64().unwrap_or_default();
+    let texts = ["title", "description", "sourceRefName"].map(|it| pull[it].as_str().unwrap_or_default());
+    let author = pull["createdBy"]["displayName"].as_str().unwrap_or_default();
+    let all = format!("#{number} {author} {}", texts.join(" ")).to_lowercase();
+    words.to_lowercase().split_whitespace().all(|it| all.contains(it))
 }
 
 /// What the rules of the branch say about the merge.

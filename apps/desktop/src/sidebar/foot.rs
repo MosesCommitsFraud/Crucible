@@ -40,8 +40,8 @@ fn ways(app: &App, look: &Look) -> El {
         button.child(dot.fill(color).a11y_hidden())
     };
     // Such a page leads back to where the user was.
-    if app.settled.shown {
-        let back = back(look).on_press(App::leave_settled);
+    if app.board.is_some() {
+        let back = back(look).on_press(App::leave_board);
         let notice = app.list.notice.as_ref().map(|it| notice(it, look));
         return row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice);
     }
@@ -60,7 +60,7 @@ fn ways(app: &App, look: &Look) -> El {
         .gap(4.0)
         .center_y()
         .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
-        .child(way(&icons::GIT_PULL_REQUEST_ARROW, texts.pull_requests, "pulls").on_press(App::show_pulls))
+        .child(way(&icons::GIT_PULL_REQUEST_ARROW, texts.pull_requests, "pulls").on_press(App::go_to_pulls))
         .child(way(&icons::CIRCLE_DOT, texts.issues, "issues").on_press(App::show_issues))
         .child(
             way(&icons::CHART_NO_AXES_COLUMN, texts.usage, "usage")

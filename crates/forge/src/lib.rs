@@ -11,6 +11,7 @@ mod jira;
 mod keys;
 mod known;
 mod linear;
+mod me;
 mod patch;
 mod read;
 mod remote;
@@ -22,8 +23,8 @@ use std::path::Path;
 
 use crucible_proto::{
     Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, LineRemark, MergeAct, Pull,
-    PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail, ReleaseDraft, Run, RunAct, RunDetail,
-    Verdict,
+    PullDetail, PullEdit, PullOptions, PullQuery, Reason, Release, ReleaseDetail, ReleaseDraft, Run, RunAct,
+    RunDetail, Verdict,
 };
 
 pub use azure::Azure;
@@ -77,9 +78,9 @@ impl Forge {
         pass!(self.pull(branch))
     }
 
-    /// Those that wait, or that do not any more, the ones updated last first.
-    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
-        pass!(self.pulls(ended))
+    /// Those that fit, the ones updated last first, and whether there are more than `most`.
+    pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
+        pass!(self.pulls(query, most))
     }
 
     pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {

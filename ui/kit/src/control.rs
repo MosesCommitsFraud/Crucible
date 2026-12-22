@@ -1,6 +1,7 @@
 //! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see THIRD_PARTY_NOTICES.md.
 
 use crucible_theme::{Tokens, font, icons, size};
+use rune::color::{extended_srgb_decode, extended_srgb_encode};
 use rune::{Color, Cursor, El, Icon, IntoPressHandler, Shadow, TextStyle, icon, row, text};
 
 use crate::{KeepsFocus, Look};
@@ -485,6 +486,16 @@ pub enum Tone {
     Label(Color),
 }
 
+/// The words of a label in its colour, which can still be read. Mixed as CSS does it.
+pub fn label_ink(look: &Look, color: Color) -> Color {
+    let (share, words) = (if look.theme.dark { 0.45 } else { 0.30 }, look.theme.t.foreground);
+    let mix = |a: f32, b: f32| {
+        let (a, b) = (extended_srgb_encode(a), extended_srgb_encode(b));
+        extended_srgb_decode(a + (b - a) * share)
+    };
+    Color { r: mix(words.r, color.r), g: mix(words.g, color.g), b: mix(words.b, color.b), a: 1.0 }
+}
+
 /// A word in a small box. `small` is for the sidebar and other narrow places.
 pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
     let theme = &look.theme;
@@ -503,8 +514,7 @@ pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
             (if theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background }, t.foreground, t.input)
         }
         Tone::Label(color) => {
-            let share = if theme.dark { 0.45 } else { 0.30 };
-            (color.alpha(if theme.dark { 0.12 } else { 0.08 }), t.foreground.mix(color, share), clear)
+            (color.alpha(if theme.dark { 0.12 } else { 0.08 }), label_ink(look, color), clear)
         }
     };
     let (high, style) =

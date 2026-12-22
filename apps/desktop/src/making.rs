@@ -128,12 +128,12 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     let others = app.others.all.iter().filter(|it| it.reach == Reach::Connected).enumerate();
     let others = others.map(|(at, it)| {
         let address = it.address.clone();
-        MenuItem::new(texts.project_on.replacen("{}", &it.address, 1)).key(format!("other-{at}")).on_select(
-            move |app: &mut App| {
+        MenuItem::new(texts.project_on.replacen("{}", &app.name_of(&Some(it.address.clone())), 1))
+            .key(format!("other-{at}"))
+            .on_select(move |app: &mut App| {
                 app.list.adding = None;
                 app.browse(address.clone(), String::new());
-            },
-        )
+            })
     });
     let menu = context_menu("add-project", el(), Some(at))
         .label(texts.add_project)

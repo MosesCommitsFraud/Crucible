@@ -55,9 +55,9 @@ fn heading(app: &App, project: &Project, folder: &Folder, look: &Look) -> El {
     let chevron = icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(t.sidebar_muted).rotate(turned);
     let name = text(project.name.clone()).key("name").font(font::UI_MEDIUM);
     // The name says which project it is, and this that it is not here.
-    let machine = app.machine_of(Thing::Project(id)).map(|it| {
-        let sign = icon(&icons::SERVER, 12.0).color(t.sidebar_muted);
-        row().key("machine").center_y().label(it.to_owned()).help(it.to_owned()).child(sign)
+    let machine = app.place_of(Thing::Project(id)).map(|it| {
+        let sign = icon(app.picture_of(&app.home_of(Thing::Project(id))), 12.0).color(t.sidebar_muted);
+        row().key("machine").center_y().label(it.clone()).help(it).child(sign)
     });
     let new = look.texts.new_thread_in.replacen("{}", &project.name, 1);
     let new = Button::sign(&icons::SQUARE_PEN, &new).kind(Kind::GhostMuted).size(Size::Xs).build(

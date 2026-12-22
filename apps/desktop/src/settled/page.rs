@@ -173,12 +173,12 @@ fn periods(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 fn machines(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let others = app.others.all.iter().map(|it| {
-        let address = it.address.to_string();
-        (&icons::SERVER, address.clone(), Machine::Other(address))
+        let home = Some(it.address.clone());
+        (app.picture_of(&home), app.name_of(&home), Machine::Other(it.address.to_string()))
     });
     let all: [(&'static Icon, String, Machine); 2] = [
         (&icons::MONITOR, texts.all_machines.to_owned(), Machine::Any),
-        (&icons::MONITOR, app.here.clone(), Machine::Here),
+        (app.picture_of(&None), app.name_of(&None), Machine::Here),
     ];
     let options = all.into_iter().chain(others).enumerate().map(|(at, (glyph, name, machine))| {
         let on = app.settled.machine == machine;
@@ -213,8 +213,7 @@ fn line(app: &App, hit: &Hit, look: &Look) -> El {
     let (id, item) = (thread.id, hit.said.map(|it| it.item));
     let project = overview::project(app, thread);
     let small = |said: String| text(said).font(font::TINY).color(t.muted_foreground);
-    let machine = (!app.others.all.is_empty())
-        .then(|| app.machine_of(Thing::Thread(id)).unwrap_or(&app.here).to_owned());
+    let machine = (!app.others.all.is_empty()).then(|| app.name_of(&app.home_of(Thing::Thread(id))));
     let branch = thread.branch.clone().map(|it| {
         let sign = icon(&icons::GIT_BRANCH, 12.0).color(t.muted_foreground).a11y_hidden();
         let name = small(it).font(font::TINY.mono()).truncate().shrink();

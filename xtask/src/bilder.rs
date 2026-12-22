@@ -53,6 +53,8 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-rename", "zeile-umbenennen"),
     ("harbor-rights", "menue-modus"),
     ("harbor-settings", "einstellungen-appearance"),
+    ("harbor-environments", "einstellungen-connections"),
+    ("harbor-access", "einstellungen-access"),
     ("harbor-settled", "erledigt"),
     ("harbor-skills", "menue-skills"),
     ("harbor-snooze", "zeile-schlummern"),

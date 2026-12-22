@@ -9,7 +9,7 @@ use super::lines::{LABEL, WIDE, bare, item, line, more, pressed, select, sign, s
 use crate::app::App;
 use crate::files::EditorKind;
 use crate::shortcuts::Shortcut;
-use crate::{handing, workspace};
+use crate::workspace;
 
 /// The sign of the computer is larger than the others, and its words begin where theirs do.
 const COMPUTER: f32 = 18.0;
@@ -17,8 +17,9 @@ const COMPUTER: f32 = 18.0;
 /// The computer, and whether the folder is that of the project or a worktree.
 pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let name = app.elsewhere().map_or_else(handing::here, |it| it.address.to_string());
-    let computer = icon(&icons::MONITOR, COMPUTER).key("sign").color(t.muted_foreground).a11y_hidden();
+    let home = app.elsewhere().map(|it| it.address.clone());
+    let name = app.name_of(&home);
+    let computer = icon(app.picture_of(&home), COMPUTER).key("sign").color(t.muted_foreground).a11y_hidden();
     let place =
         |glyph: &'static Icon| icon(glyph, size::ICON).key("place").color(t.muted_foreground).a11y_hidden();
     let line = |ink| {

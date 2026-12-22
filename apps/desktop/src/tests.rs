@@ -5,6 +5,7 @@
 mod chat;
 mod defaults;
 mod details;
+mod environments;
 mod field;
 mod frame;
 mod notices;
@@ -31,7 +32,6 @@ use std::time::{Duration, Instant};
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_chat::Part;
-use crucible_client::ssh::{Found, Host, Keys, Trouble};
 use crucible_client::{Client, Profile, Route, Update};
 use crucible_diff::{Comment, Source};
 use crucible_kit::Texts;
@@ -46,7 +46,7 @@ use crate::attach::plain;
 use crate::files::EditorKind;
 use crate::info::items::Item as Detail;
 use crate::link::{Link, News};
-use crate::others::{Reach, Thing};
+use crate::others::Thing;
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
 use crate::picker::Place;
 use crate::project::Listed;
@@ -780,7 +780,10 @@ fn a_plugin_of_claude_code_is_switched_off_and_on() {
 
 #[test]
 fn a_group_of_crucibles_tools_is_switched_off_and_on() {
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| {
+        *app = scene("environments");
+        app.page = Some(Page::Mcp);
+    });
     assert_eq!(window.rt.state.machine.groups_off.as_deref(), Some(&["models".to_owned()][..]));
     window.click("/own-tools/rows/agents/switch");
     window.settle();
@@ -792,7 +795,7 @@ fn a_group_of_crucibles_tools_is_switched_off_and_on() {
 #[test]
 fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2600.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 2600.0), |app| *app = scene("local-models"));
     window.settle();
     assert!(window.shows("qwen2.5-coder-14b-q4_k_m.gguf"));
     assert!(window.shows("main: server is listening on http://127.0.0.1:8080"));
@@ -831,7 +834,7 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
 
 #[test]
 fn a_model_is_downloaded_by_its_name() {
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("local-models"));
     window.settle();
     // While one is downloaded, it shows how far it is, and no other starts.
     assert!(window.shows("phi4:14b · pulling 6a0746a1ec1a · 43 %"));
@@ -850,7 +853,7 @@ fn a_model_is_downloaded_by_its_name() {
 
 #[test]
 fn a_model_is_deleted_only_after_a_yes() {
-    let mut window = Window::sized((1100.0, 1900.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 1900.0), |app| *app = scene("local-models"));
     window.settle();
     window.click("/model-1/line/delete");
     window.settle();
@@ -870,13 +873,16 @@ fn a_model_is_deleted_only_after_a_yes() {
 #[test]
 fn messages_between_agents_are_paused_and_go_on() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 1700.0), |app| {
+        *app = scene("environments");
+        app.page = Some(Page::Threads);
+    });
     assert!(window.shows(texts.agents_talk_detail));
-    window.click("/talk/line/switch");
+    window.click("/talk/switch");
     window.settle();
     assert!(window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
     assert!(window.shows(texts.agents_paused_detail));
-    window.click("/talk/line/switch");
+    window.click("/talk/switch");
     window.settle();
     assert!(!window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
 }
@@ -884,7 +890,7 @@ fn messages_between_agents_are_paused_and_go_on() {
 #[test]
 fn the_machine_shows_its_graphics_cards_and_local_models() {
     let texts = texts();
-    let window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    let window = Window::sized((1100.0, 1700.0), |app| *app = scene("local-models"));
     assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
     assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
     assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
@@ -4160,7 +4166,11 @@ fn a_project_on_another_computer_works_in_the_same_window() {
             // Without the computer its things are gone from the window, and only from there.
             window.rt.update(|app, _| app.page = Some(Page::Environments));
             window.settle();
-            window.click("/machine-0/line/remove");
+            window.click("/node-server");
+            window.settle();
+            window.click("/ends/more/environment-menu-server-trigger");
+            window.settle();
+            window.click("/remove");
             window.settle();
             assert!(window.shows(texts.remove_machine_why));
             window.click("/buttons/act");
@@ -4191,34 +4201,6 @@ fn a_provider_shows_its_mcp_servers_and_skills() {
 }
 
 #[test]
-fn another_computer_is_added_step_by_step() {
-    let texts = texts();
-    let mut window = Window::new(|app| *app = scene("machine-address"));
-    let host = Host::parse("anna@server").unwrap();
-    window.settle();
-    assert!(window.shows(texts.machine_address_wrong));
-    let found = |daemon: Option<&str>| Found { daemon: daemon.map(Into::into), ..Found::default() };
-    let hear = |window: &mut Window, news: News| {
-        window.rt.update(|app, _| app.hear(news));
-        window.settle();
-    };
-    // A key that changed is never passed over, and one that is not known is only confirmed by the user.
-    hear(&mut window, News::Looked(host.clone(), Err(Trouble::Changed)));
-    assert!(window.shows(texts.machine_key_changed) && !window.shows(texts.machine_trust));
-    let keys = Keys { lines: String::new(), prints: vec!["SHA256:abc (ED25519)".into()] };
-    hear(&mut window, News::Keys(host.clone(), Ok(keys)));
-    assert!(window.shows("SHA256:abc (ED25519)") && window.shows(texts.machine_trust));
-    hear(&mut window, News::Looked(host.clone(), Ok(found(None))));
-    assert!(window.shows(texts.machine_by_hand) && window.rt.state.others.all.is_empty());
-    // What is said about another address is too late.
-    hear(&mut window, News::Looked(Host::parse("other").unwrap(), Ok(found(Some("1.0.0")))));
-    assert!(window.rt.state.others.all.is_empty());
-    hear(&mut window, News::Looked(host, Ok(found(Some("1.0.0")))));
-    assert!(window.rt.state.others.joining.is_none());
-    assert_eq!(&*window.rt.state.others.all[0].address, "anna@server");
-}
-
-#[test]
 fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
     let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/place/open"));
     let mut window = Window::new(|app| {
@@ -4240,9 +4222,12 @@ fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
 
 #[test]
 fn how_many_subagents_work_at_once_is_chosen_for_the_computer() {
-    let mut window = Window::sized((1100.0, 1700.0), |app| *app = scene("environments"));
+    let mut window = Window::sized((1100.0, 1700.0), |app| {
+        *app = scene("environments");
+        app.page = Some(Page::Threads);
+    });
     window.settle();
-    window.click("/at-once/line/choice-trigger");
+    window.click("/at-once/choice-trigger");
     window.settle();
     window.click("/choice-option-3");
     window.settle();
@@ -4250,11 +4235,14 @@ fn how_many_subagents_work_at_once_is_chosen_for_the_computer() {
 }
 
 #[test]
-fn the_shell_of_the_terminals_is_chosen_where_the_computer_is() {
-    let mut window = Window::new(|app| *app = scene("environments"));
+fn the_shell_of_the_terminals_is_chosen() {
+    let mut window = Window::new(|app| {
+        *app = scene("environments");
+        app.page = Some(Page::General);
+    });
     window.settle();
     assert_eq!(window.rt.state.own_shell().as_deref(), Some("pwsh"));
-    window.click("/shell/line/choice-trigger");
+    window.click("/shell/choice-trigger");
     window.settle();
     // Shells only: an agent has a terminal of its own.
     let offered =
@@ -4263,7 +4251,7 @@ fn the_shell_of_the_terminals_is_chosen_where_the_computer_is() {
     window.click("/choice-option-system");
     window.settle();
     assert_eq!(window.rt.state.shell, None);
-    window.click("/shell/line/choice-trigger");
+    window.click("/shell/choice-trigger");
     window.settle();
     window.click("/choice-option-cmd");
     assert_eq!(window.rt.state.own_shell().as_deref(), Some("cmd"));
@@ -5787,7 +5775,11 @@ fn the_computer_says_what_it_brings_along() {
         window.rt.update(|app, _| app.show_page(Page::Environments));
         window.settle();
         assert_eq!(window.rt.state.page, Some(Page::Environments));
-        assert!(window.shows(&status.version) && window.shows(texts().connected));
+        assert!(window.shows(texts().connected));
+        window.rt.update(|app, _| app.show_page(Page::Access));
+        window.settle();
+        let version = window.rt.elements().into_iter().filter_map(|it| it.text);
+        assert!(version.into_iter().any(|it| it.starts_with(&status.version)));
     });
 }
 
@@ -5836,7 +5828,8 @@ fn settings_are_found_by_their_name() {
 fn every_line_the_search_of_the_settings_leads_to_exists() {
     for page in Page::ALL {
         let window = Window::sized((1280.0, 6000.0), |app| {
-            *app = scene("settings");
+            // The daemon has said everything that some of the lines wait for.
+            *app = scene("environments");
             app.writing_known(Default::default());
             app.show_page(page);
             for (_, line) in crate::settings::leads(app, texts()).iter().filter(|it| it.0 == page) {
@@ -6938,117 +6931,6 @@ fn the_gallery_shows_every_part_of_the_kit() {
         );
     }
     assert!(window.shows("Thinking") && window.shows("placeholder"));
-}
-
-#[test]
-fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
-    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("environments"));
-    window.settle();
-    let texts = texts();
-    // Only one that answers can be shut down.
-    let found = |window: &Window, end: &str| {
-        window
-            .rt
-            .elements()
-            .into_iter()
-            .filter(|it| it.path.ends_with(end))
-            .map(|it| it.path)
-            .collect::<Vec<_>>()
-    };
-    let downs = found(&window, "/shut-down");
-    assert_eq!(downs.len(), 1);
-    assert!(downs[0].contains("machine-0") && found(&window, "/restart").len() == 1);
-    window.click(&downs[0]);
-    window.settle();
-    assert!(window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
-    assert!(!window.shows(&(texts.turns_broken_off)(1)));
-    window.click(&found(&window, "/cancel")[0]);
-    window.settle();
-    assert!(!window.shows(&format!("{}: anna@server", texts.shut_down_machine)));
-    // An agent starts to work there. Shutting down now stops it, and the dialog says so.
-    let thread = *window
-        .rt
-        .state
-        .state
-        .threads
-        .keys()
-        .find(|it| {
-            window.rt.state.working_on("anna@server") == 0 && {
-                let homes = &window.rt.state.others.homes;
-                homes.of(crate::others::Thing::Thread(**it)).as_deref() == Some("anna@server")
-            }
-        })
-        .unwrap();
-    let turn = Turn {
-        at: None,
-        id: TurnId::new(),
-        thread,
-        state: TurnState::Running,
-        started: window.rt.state.now,
-        ended: None,
-        usage: None,
-        error: None,
-        on_its_own: false,
-        shared: false,
-        compacts: false,
-        using: None,
-    };
-    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(turn) });
-    window.rt.update(|app, _| app.hear(News::Other("anna@server".into(), event)));
-    assert_eq!(window.rt.state.working_on("anna@server"), 1);
-    window.settle();
-    window.click(&found(&window, "/restart")[0]);
-    window.settle();
-    assert!(window.shows(&format!("{}: anna@server", texts.restart_machine)));
-    assert!(window.shows(&(texts.turns_broken_off)(1)));
-}
-
-#[test]
-fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
-    let mut window = Window::sized((1000.0, 2500.0), |app| *app = scene("environments"));
-    window.settle();
-    let laptop = |window: &Window| {
-        window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap().reach.clone()
-    };
-    assert!(matches!(laptop(&window), Reach::Lost(_)));
-    // Only the one that sleeps can be woken.
-    let wakes: Vec<_> = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/wake")).collect();
-    assert_eq!(wakes.len(), 1);
-    assert!(wakes[0].path.contains("machine-1"));
-    let path = wakes[0].path.clone();
-    window.click(&path);
-    assert_eq!(laptop(&window), Reach::Connecting);
-    window.settle();
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/wake")));
-    // It falls asleep again before it was reached. Sending to it wakes it too.
-    let reason = "gone".to_owned();
-    window
-        .rt
-        .update(|app, _| app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason }))));
-    let other = window.rt.state.others.all.iter().find(|it| &*it.address == "laptop").unwrap();
-    assert!(App::wakeable(other).is_some());
-}
-
-#[test]
-fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
-    let mut window = Window::sized((1000.0, 1600.0), |app| *app = scene("environments"));
-    window.settle();
-    let texts = texts();
-    assert!(window.shows(&texts.load_cpu.replacen("{}", "12", 1)) && window.shows("Windows 11 Pro"));
-    assert!(window.shows(&texts.load_cpu.replacen("{}", "64", 1)) && window.shows("Linux (Debian 13)"));
-    // The server goes away. What it said last stays, with the address that wakes it.
-    let server: std::sync::Arc<str> = "anna@server".into();
-    let reason = "gone".to_owned();
-    window
-        .rt
-        .update(|app, _| app.hear(News::Other(server.clone(), Box::new(Update::Disconnected { reason }))));
-    window.rt.update(|app, _| app.hear(News::OtherLoad(server.clone(), Err(Reason::Unknown.into()))));
-    window.settle();
-    let woken = texts.woken_by.replacen("{}", "a8:a1:59:12:34:56", 1);
-    assert!(window.shows("Linux (Debian 13)") && window.shows(&woken));
-    assert!(!window.shows(&texts.load_cpu.replacen("{}", "64", 1)));
-    let other = window.rt.state.others.all.iter().find(|it| it.address == server).unwrap();
-    assert_eq!(other.load.as_ref().unwrap().wake, ["a8:a1:59:12:34:56"]);
 }
 
 #[test]

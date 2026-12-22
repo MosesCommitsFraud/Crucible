@@ -1158,87 +1158,35 @@ const OWN: &[Scene] = &[
         app.page = Some(Page::About);
     }),
     ("environments", |app| {
-        overview(app);
-        let status = Status {
-            version: "0.4.0".into(),
-            pid: 4100,
-            started: NOW - 200 * MINUTE,
-            threads: 7,
-            active_turns: 1,
-            open_requests: 0,
-            terminals: 2,
-            agents_paused: false,
-            tasks_at_once: 6,
-            held: 0,
-        };
-        app.hear(News::Machine(Ok((status, Vec::new()))));
-        let model = |name: &str, size: &str, loaded: Option<&str>| LocalModel {
-            name: name.into(),
-            size: size.into(),
-            loaded: loaded.map(Into::into),
-        };
-        let local = Local {
-            gpus: vec![Gpu {
-                name: "NVIDIA GeForce RTX 4090".into(),
-                used: 7_400,
-                total: 24_564,
-                busy: Some(12),
-            }],
-            consumers: vec![GpuConsumer { pid: 4242, name: "ollama.exe".into(), used: Some(6_100) }],
-            ollama: Some(Ollama {
-                version: Some("0.13.0".into()),
-                models: Ok(vec![
-                    model("qwen2.5-coder:7b", "4.7 GB", Some("100% GPU")),
-                    model("llama3.2:latest", "2.0 GB", None),
-                ]),
-            }),
-            llama_server: Some("b7120".into()),
-            pulling: Some(Box::new(crucible_proto::Pulling {
-                model: "phi4:14b".into(),
-                status: "pulling 6a0746a1ec1a".into(),
-                completed: 3_900_000_000,
-                total: 9_100_000_000,
-            })),
-            llama_running: Some(Box::new(crucible_proto::LlamaRunning {
-                start: crucible_proto::LlamaStart {
-                    model: "D:\\models\\qwen2.5-coder-14b-q4_k_m.gguf".into(),
-                    context: 16384,
-                    gpu_layers: 999,
-                    port: 8080,
-                    free_gpu: true,
-                    idle_minutes: Some(30),
-                },
-                pid: Some(5120),
-                ended: None,
-                log: vec![
-                    "load_tensors: offloaded 49/49 layers to GPU".into(),
-                    "llama_context: n_ctx = 16384".into(),
-                    "main: server is listening on http://127.0.0.1:8080".into(),
-                ],
-            })),
-        };
-        app.hear(News::Local(Ok(local)));
-        app.hear(News::ToolGroups(vec!["models".into()]));
-        app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
-        let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
-        app.programs = vec![
-            program("pwsh", "PowerShell 7", false),
-            program("cmd", "CMD", false),
-            program("claude", "Claude Code", true),
-        ];
-        app.shell = Some("pwsh".into());
-        machines(app);
-        app.hear(News::Load(Ok(crucible_proto::Load {
-            system: "Windows 11 Pro".into(),
-            cpu: 12,
-            memory_used: 9_800_000_000,
-            memory_total: 64_000_000_000,
-            disk_free: 410_000_000_000,
-            disk_total: 1_000_000_000_000,
-            up: 3 * 86_400 + 4_000,
-            wake: vec!["a8:a1:59:12:34:56".into()],
-        })));
+        brought(app);
         app.page = Some(Page::Environments);
+    }),
+    ("environments-list", |app| {
+        machines(app);
+        app.environments.kept.listed = true;
+        app.switch_environment(&"laptop".into(), false);
+        app.page = Some(Page::Environments);
+    }),
+    ("environments-picked", |app| {
+        machines(app);
+        app.environments.picked = Some(crate::environments::Node::Computer(Some("anna@server".into())));
+        app.page = Some(Page::Environments);
+    }),
+    ("environments-menu", |app| {
+        machines(app);
+        app.environments.kept.listed = true;
+        app.page = Some(Page::Environments);
+        let server: crate::handing::Home = Some("anna@server".into());
+        app.choose_shape(&server, Shape::Linux);
+        app.environments.menus.entry(server).or_default().open();
+    }),
+    ("access", |app| {
+        brought(app);
+        app.page = Some(Page::Access);
+    }),
+    ("local-models", |app| {
+        brought(app);
+        app.page = Some(Page::Local);
     }),
     ("vms", |app| {
         machines(app);
@@ -1373,7 +1321,7 @@ const OWN: &[Scene] = &[
         app.project = app.state.projects.values().find(|it| it.name == "api").map(|it| it.id);
     }),
     ("machine-address", |app| {
-        joining(app, Step::Asking(true));
+        joining(app, Step::Wrong);
     }),
     ("machine-key", |app| {
         let prints = vec![
@@ -1826,6 +1774,8 @@ fn machines(app: &mut App) {
         disk_total: 500_000_000_000,
         up: 41 * 86_400,
         wake: vec!["a8:a1:59:12:34:56".into()],
+        cpus: 8,
+        shape: Some(Shape::Server),
     };
     app.hear(News::OtherLoad(server, Ok(load.clone())));
     // The laptop said once how it is woken, before it went to sleep.
@@ -1838,10 +1788,101 @@ fn machines(app: &mut App) {
     app.hear(News::Other("laptop".into(), Box::new(Update::Disconnected { reason })));
 }
 
+/// Everything the daemon says about this computer, and two others.
+fn brought(app: &mut App) {
+    overview(app);
+    let status = Status {
+        version: "0.4.0".into(),
+        pid: 4100,
+        started: NOW - 200 * MINUTE,
+        threads: 7,
+        active_turns: 1,
+        open_requests: 0,
+        terminals: 2,
+        agents_paused: false,
+        tasks_at_once: 6,
+        held: 0,
+    };
+    app.hear(News::Machine(Ok((status, Vec::new()))));
+    let model = |name: &str, size: &str, loaded: Option<&str>| LocalModel {
+        name: name.into(),
+        size: size.into(),
+        loaded: loaded.map(Into::into),
+    };
+    let local = Local {
+        gpus: vec![Gpu {
+            name: "NVIDIA GeForce RTX 4090".into(),
+            used: 7_400,
+            total: 24_564,
+            busy: Some(12),
+        }],
+        consumers: vec![GpuConsumer { pid: 4242, name: "ollama.exe".into(), used: Some(6_100) }],
+        ollama: Some(Ollama {
+            version: Some("0.13.0".into()),
+            models: Ok(vec![
+                model("qwen2.5-coder:7b", "4.7 GB", Some("100% GPU")),
+                model("llama3.2:latest", "2.0 GB", None),
+            ]),
+        }),
+        llama_server: Some("b7120".into()),
+        pulling: Some(Box::new(crucible_proto::Pulling {
+            model: "phi4:14b".into(),
+            status: "pulling 6a0746a1ec1a".into(),
+            completed: 3_900_000_000,
+            total: 9_100_000_000,
+        })),
+        llama_running: Some(Box::new(crucible_proto::LlamaRunning {
+            start: crucible_proto::LlamaStart {
+                model: "D:\\models\\qwen2.5-coder-14b-q4_k_m.gguf".into(),
+                context: 16384,
+                gpu_layers: 999,
+                port: 8080,
+                free_gpu: true,
+                idle_minutes: Some(30),
+            },
+            pid: Some(5120),
+            ended: None,
+            log: vec![
+                "load_tensors: offloaded 49/49 layers to GPU".into(),
+                "llama_context: n_ctx = 16384".into(),
+                "main: server is listening on http://127.0.0.1:8080".into(),
+            ],
+        })),
+    };
+    app.hear(News::Local(Ok(local)));
+    app.hear(News::ToolGroups(vec!["models".into()]));
+    app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
+    let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
+    app.programs = vec![
+        program("pwsh", "PowerShell 7", false),
+        program("cmd", "CMD", false),
+        program("claude", "Claude Code", true),
+    ];
+    app.shell = Some("pwsh".into());
+    machines(app);
+    app.hear(News::Load(Ok(crucible_proto::Load {
+        system: "Windows 11 Pro".into(),
+        cpu: 12,
+        memory_used: 9_800_000_000,
+        memory_total: 64_000_000_000,
+        disk_free: 410_000_000_000,
+        disk_total: 1_000_000_000_000,
+        up: 3 * 86_400 + 4_000,
+        wake: vec!["a8:a1:59:12:34:56".into()],
+        cpus: 24,
+        shape: Some(Shape::Desktop),
+    })));
+}
+
 fn joining(app: &mut App, step: Step) {
     overview(app);
     app.page = Some(Page::Environments);
-    app.others.joining = Some(Joining { said: TextEdit::new("anna@server"), step });
+    app.others.joining = Some(Joining {
+        said: TextEdit::new("server"),
+        user: TextEdit::new("anna"),
+        step,
+        ..Joining::default()
+    });
 }
 
 fn show_usage(app: &mut App, topic: Topic) {
@@ -2757,6 +2798,7 @@ fn overview(app: &mut App) {
     app.clock = || NOW;
     app.now = NOW;
     app.here = "Werkbank".into();
+    app.user = Some("anna".into());
     app.connection = Connection::Connected;
     let project = |name: &str| Project {
         id: ProjectId::new(),

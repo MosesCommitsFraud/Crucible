@@ -140,8 +140,8 @@ impl App {
         }
     }
 
-    /// The name the other side shows for `home`.
-    pub fn name_of(&self, home: &Home) -> String {
+    /// The name the other side shows for `home`. What this window calls it means nothing there.
+    fn known_as(&self, home: &Home) -> String {
         match home {
             Some(address) => address.to_string(),
             None => self.here.clone(),
@@ -169,8 +169,13 @@ impl App {
             return;
         };
         let from = handing.from.clone();
-        let call =
-            Call::TakeOver { parcel, project, account, from: self.name_of(&from), story: story.text.clone() };
+        let call = Call::TakeOver {
+            parcel,
+            project,
+            account,
+            from: self.known_as(&from),
+            story: story.text.clone(),
+        };
         self.hand(&to, call);
     }
 
@@ -193,7 +198,7 @@ impl App {
                 Step::Checking { parcel, story }
             }
             (Step::Taking, Ok(Reply::TakenOver { thread: there })) => {
-                let to_name = self.name_of(&to);
+                let to_name = self.known_as(&to);
                 self.hand(&from, Call::HandedOver { thread, handover: id, to: to_name });
                 Step::Giving { thread: there }
             }
@@ -238,7 +243,7 @@ impl App {
                 Step::Opening { thread: there }
             }
             None => {
-                let to_name = self.name_of(&to);
+                let to_name = self.known_as(&to);
                 self.hand(&from, Call::HandedOver { thread, handover: id, to: to_name });
                 Step::Giving { thread: there }
             }
@@ -404,10 +409,7 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
         text(said.to_owned()).key(key.to_owned()).font(font::UI_MEDIUM).color(look.theme.text)
     };
     let places = app.reachable(&handing.from);
-    let names: Vec<String> = places
-        .iter()
-        .map(|it| it.as_deref().map_or_else(|| texts.this_machine.to_owned(), str::to_owned))
-        .collect();
+    let names: Vec<String> = places.iter().map(|it| app.name_of(it)).collect();
     let options: Vec<(&str, Option<usize>)> = names.iter().map(|it| (it.as_str(), None)).collect();
     let chosen = places.iter().position(|it| Some(it) == handing.to.as_ref()).unwrap_or(usize::MAX);
     let to = chips(look, texts.hand_over_to, &options, chosen, |at| {

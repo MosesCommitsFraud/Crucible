@@ -4,11 +4,13 @@
 use crucible_chat::Pace;
 use crucible_kit::{Look, ground};
 use crucible_proto::Terms;
-use rune::El;
-use rune_kit::NumberField;
+use crucible_proto::message::Status;
+use crucible_theme::{font, size};
+use rune::{El, text};
+use rune_kit::{NumberField, Select, SelectOption, Switch};
 
 use super::lines::{Pick, held, line_with, put_back};
-use super::{Settings, group, laters, scope, setting, starts, writing};
+use super::{Settings, group, laters, line, scope, setting, starts, writing};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -97,8 +99,13 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     if app.state.terms.settle > 0 {
         settling.extend([days(app, look), keep.row(app, look)]);
     }
-    let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect();
     let pace = pace(app, look, layer);
+    let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect::<Vec<_>>();
+    let mut between = rows(&background);
+    if let Some((status, _)) = &app.machine.known {
+        between.push(talk(status, look));
+        between.extend((status.tasks_at_once > 0).then(|| at_once(app, status, look, layer)));
+    }
     vec![
         scope::sentence(app, free, layer),
         starts::projects(app, look),
@@ -107,7 +114,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         group(look, "limits", Some(texts.usage_limits), rows(&limits)),
         group(look, "settling", Some(texts.settling), settling),
         group(look, "writing", Some(texts.text_generation), writing::titles(app, look, pace, layer)),
-        group(look, "background", Some(texts.background_work), rows(&background)),
+        group(look, "background", Some(texts.background_work), between),
         group(look, "behaviour", Some(texts.behaviour), own(app, look)),
     ]
 }
@@ -141,6 +148,46 @@ fn days(app: &App, look: &Look) -> El {
     line_with(look, texts.settle_days, Some(texts.settle_days_detail), reset)
         .key("days")
         .child(held(look, field))
+}
+
+/// How many subagents may work at once.
+fn at_once(app: &App, status: &Status, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    const CHOICES: [u32; 7] = [1, 2, 3, 4, 6, 8, 12];
+    let options = CHOICES.map(|it| SelectOption::new(it.to_string(), it.to_string())).to_vec();
+    let choice = Select::options("choice", options)
+        .label(texts.tasks_at_once)
+        .current(Some(&status.tasks_at_once.to_string()))
+        .open_state(&app.machine.at_once, |app: &mut App| &mut app.machine.at_once)
+        .on_choose(|app: &mut App, id, _| {
+            if let Ok(most) = id.parse() {
+                app.tasks_at_once(most);
+            }
+        })
+        .build(&look.theme.kit, layer);
+    line(look, texts.tasks_at_once, Some(texts.tasks_at_once_detail)).key("at-once").child(held(look, choice))
+}
+
+/// The switch that holds every message between agents.
+fn talk(status: &Status, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let paused = status.agents_paused;
+    let detail = if paused { texts.agents_paused_detail } else { texts.agents_talk_detail };
+    let waiting = (status.held > 0).then(|| {
+        text((texts.messages_waiting)(status.held as usize))
+            .key("waiting")
+            .font(font::SMALL)
+            .color(theme.attention)
+    });
+    let switch = Switch::new(!paused)
+        .key("switch")
+        .label(texts.agents_talk)
+        .hide_label()
+        .on_toggle(move |app: &mut App| app.pause_agents(!paused))
+        .build(&theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    line(look, texts.agents_talk, Some(detail)).key("talk").children(waiting).child(held(look, switch))
 }
 
 /// When what agents write is shown.

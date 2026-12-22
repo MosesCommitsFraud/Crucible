@@ -234,7 +234,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(screen) = &app.screen else { return };
     let (theme, texts) = (&look.theme, look.texts);
     let live = lock(&screen.live);
-    let place = screen.home.as_deref().unwrap_or(texts.this_machine);
+    let place = app.name_of(&screen.home);
     let title = format!("{}: {} ({place})", texts.vm_screen, screen.vm);
     let picture = match &live.ended {
         Some(said) => {

@@ -201,12 +201,13 @@ fn machine_choices(app: &App, look: &Look) -> Vec<Choice> {
         choice(look, glyph, name, on, move |page| (page.machine, page.project) = (machine.clone(), None))
     };
     let others = app.others.all.iter().map(|it| {
-        let address = it.address.to_string();
-        of(&icons::SERVER, address.clone(), Machine::Other(address))
+        let (home, address) = (Some(it.address.clone()), it.address.to_string());
+        let choice = of(app.picture_of(&home), app.name_of(&home), Machine::Other(address.clone()));
+        Choice { key: address, ..choice }
     });
     let all = [
         of(&icons::LAYERS, texts.all_servers.to_owned(), Machine::Any),
-        of(&icons::MONITOR, app.here.clone(), Machine::Here),
+        of(app.picture_of(&None), app.name_of(&None), Machine::Here),
     ];
     all.into_iter().chain(others).collect()
 }

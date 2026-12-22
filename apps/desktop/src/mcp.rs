@@ -203,11 +203,13 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         let said = crate::reason::said(failure, texts);
         add.push(text(said).key("failed").font(font::SMALL).color(theme.attention).wrap().px(14.0).py(10.0));
     }
-    vec![
+    let mut all = vec![
         head,
         group(look, "servers", Some(texts.mcp_set_servers), rows),
         group(look, "add", Some(texts.mcp_set_new), add),
-    ]
+    ];
+    all.extend(crate::own_tools::switches(app, look));
+    all
 }
 
 #[cfg(test)]

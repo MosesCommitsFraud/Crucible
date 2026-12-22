@@ -6,7 +6,7 @@ use rune::{El, Icon, TextEdit};
 
 use super::{chat, diffs, general, looks, projects, threads, trees};
 use crate::app::App;
-use crate::{about, agents, machine, shortcuts, usage};
+use crate::{about, access, agents, environments, local, machine, shortcuts, usage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -24,7 +24,10 @@ pub enum Page {
     SourceControl,
     Storage,
     Environments,
+    Access,
     About,
+    /// The graphics cards and models of this computer. The palette and the search lead there.
+    Local,
     /// Has the window to itself, without the list of the others.
     Usage,
 }
@@ -56,7 +59,7 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -70,6 +73,7 @@ impl Page {
         Self::SourceControl,
         Self::Storage,
         Self::Environments,
+        Self::Access,
         Self::About,
     ];
 
@@ -78,7 +82,7 @@ impl Page {
             Self::General | Self::Appearance | Self::Chat | Self::Diffs | Self::Shortcuts => Group::General,
             Self::Agents | Self::Mcp | Self::Threads | Self::Teams | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
-            Self::Environments => Group::Connections,
+            Self::Environments | Self::Access | Self::Local => Group::Connections,
             Self::About => Group::Program,
         }
     }
@@ -98,6 +102,8 @@ impl Page {
             Self::SourceControl => texts.source_control,
             Self::Storage => texts.worktrees,
             Self::Environments => texts.environments,
+            Self::Access => texts.remote_access,
+            Self::Local => texts.local_models,
             Self::About => texts.about_page,
             Self::Usage => texts.usage,
         }
@@ -118,6 +124,8 @@ impl Page {
             Self::SourceControl => &icons::GIT_BRANCH,
             Self::Storage => &icons::FOLDER_TREE,
             Self::Environments => &icons::SERVER,
+            Self::Access => &icons::SHIELD_CHECK,
+            Self::Local => &icons::CPU,
             Self::About => &icons::INFO_CIRCLE,
             Self::Usage => &icons::CHART_BAR,
         }
@@ -138,7 +146,9 @@ impl Page {
             Self::Projects => projects::page(app, look, layer),
             Self::SourceControl => machine::source_control(app, look, layer),
             Self::Storage => trees::page(app, look, room, layer),
-            Self::Environments => machine::environments(app, look, layer),
+            Self::Environments => environments::page(app, look, room, layer),
+            Self::Access => access::page(app, look, layer),
+            Self::Local => local::page(app, look, layer),
             Self::About => about::page(app, look),
             Self::Usage => usage::page(app, look, room, layer),
         }
@@ -174,7 +184,10 @@ impl App {
             self.ask_writing();
         }
         match page {
-            Page::Threads => self.sort_laters(),
+            Page::Threads => {
+                self.sort_laters();
+                self.ask_machine();
+            }
             Page::Storage => self.measure_storage(),
             Page::Agents => self.look_at_extensions(),
             Page::Usage => self.ask_spent(),
@@ -182,8 +195,11 @@ impl App {
                 self.ask_machine();
                 self.look_at_services();
             }
-            Page::Environments => self.ask_machine(),
-            Page::Mcp => self.look_at_mcp(),
+            Page::Environments | Page::Access | Page::Local => self.ask_machine(),
+            Page::Mcp => {
+                self.look_at_mcp();
+                self.ask_machine();
+            }
             Page::Teams => self.look_at_templates(),
             _ => {}
         }

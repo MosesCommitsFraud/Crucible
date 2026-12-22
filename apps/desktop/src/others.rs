@@ -6,22 +6,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crucible_client::ssh::{Found, Host, Keys, Trouble, program_for};
 use crucible_client::{Route, Update};
 use crucible_core::State;
-use crucible_kit::{Look, Texts, button, icon_button, working};
+use crucible_kit::{Look, button, working};
 use crucible_proto::{
     Account, Event, Failure, Folder, Overview, ProjectId, Terminal, TerminalId, TerminalPlace, Thread,
     ThreadId,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Dialog, TextInput};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, spacer, text};
+use rune_kit::Dialog;
 
 use crate::app::App;
-use crate::confirm::Confirm;
+use crate::environments::join;
 use crate::reason;
-use crate::settings::{group, led, line};
-use crate::storage::bytes;
-
-const FIELD: &str = "machine-address";
 
 /// Something that belongs to one computer. Their ids are unique everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +57,8 @@ impl Homes {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Reach {
+    /// The user does not want it now.
+    Off,
     #[default]
     Connecting,
     Connected,
@@ -83,20 +81,45 @@ pub struct Others {
     pub homes: Homes,
     pub joining: Option<Joining>,
     pub browsing: Option<Browsing>,
-    removing: Option<Arc<str>>,
+    pub removing: Option<Arc<str>>,
     /// The computer to shut down, and whether it starts again.
     pub powering: Option<(Arc<str>, bool)>,
 }
 
 /// A computer that is being added.
+#[derive(Default)]
 pub struct Joining {
+    /// Its name, or a whole address.
     pub said: TextEdit,
+    pub user: TextEdit,
+    pub port: TextEdit,
     pub step: Step,
+    /// The names the user's own SSH knows.
+    pub names: Vec<String>,
 }
 
+impl Joining {
+    /// What the three fields say together. What the name says itself counts more.
+    pub fn address(&self) -> String {
+        let said = self.said.text.trim();
+        let (way, last) = said.rsplit_once(',').map_or(("", said), |(way, last)| (way, last.trim()));
+        let user = Some(self.user.text.trim()).filter(|it| !it.is_empty() && !last.contains('@'));
+        let port = Some(self.port.text.trim()).filter(|it| !it.is_empty() && !last.contains(':'));
+        let mut address = if way.is_empty() { String::new() } else { format!("{way},") };
+        address.extend(user.map(|it| format!("{it}@")));
+        address.push_str(last);
+        address.extend(port.map(|it| format!(":{it}")));
+        address
+    }
+}
+
+#[derive(Default)]
 pub enum Step {
-    /// The user writes its address. With `true` that was none.
-    Asking(bool),
+    /// The user writes its address.
+    #[default]
+    Asking,
+    /// What was written is none.
+    Wrong,
     Looking,
     /// Its key has to be confirmed.
     Unknown(Keys),
@@ -114,7 +137,7 @@ pub struct Browsing {
 }
 
 impl Others {
-    fn get(&self, address: &str) -> Option<&Other> {
+    pub fn get(&self, address: &str) -> Option<&Other> {
         self.all.iter().find(|it| *it.address == *address)
     }
 
@@ -159,23 +182,42 @@ impl App {
             return;
         }
         let address: Arc<str> = address.into();
-        if let Some(link) = &self.link {
+        let off = self.is_off(&address);
+        if let Some(link) = self.link.as_ref().filter(|_| !off) {
             link.join(&address, route);
         }
-        let (reach, accounts) = (Reach::default(), Vec::new());
-        self.others.all.push(Other { address, reach, accounts, version: None, load: None });
+        let reach = if off { Reach::Off } else { Reach::default() };
+        self.others.all.push(Other { address, reach, accounts: Vec::new(), version: None, load: None });
     }
 
-    fn leave_machine(&mut self) {
+    pub fn reconnect(&mut self, address: &str) {
+        let Some(other) = self.others.get_mut(address).filter(|it| it.reach == Reach::Off) else { return };
+        other.reach = Reach::Connecting;
+        let Some((link, host)) = self.link.as_ref().zip(Host::parse(address)) else { return };
+        link.join(&other.address.clone(), host.route(link.known_hosts()));
+    }
+
+    pub fn leave_machine(&mut self) {
         let Some(address) = self.others.removing.take() else { return };
-        if let Some(link) = &self.link {
-            link.leave(&address);
-        }
-        self.take_over(Some(&address), Overview::default());
-        self.terminals_of(Some(&address), Vec::new());
-        self.others.homes.forget(&address);
-        self.heard_terminals.remove(&Some(address.clone()));
+        self.disconnect(&address);
         self.others.all.retain(|it| it.address != address);
+        // Added again it begins anew.
+        self.change_own(&Some(address), |it| *it = Default::default());
+    }
+
+    /// Ends the connection. What is there leaves the window and goes on there.
+    pub fn disconnect(&mut self, address: &Arc<str>) {
+        if let Some(link) = &self.link {
+            link.leave(address);
+        }
+        self.take_over(Some(address), Overview::default());
+        self.terminals_of(Some(address), Vec::new());
+        self.others.homes.forget(address);
+        self.heard_terminals.remove(&Some(address.clone()));
+        self.vms.known.remove(&Some(address.clone()));
+        if let Some(other) = self.others.get_mut(address) {
+            other.reach = Reach::Off;
+        }
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
             self.new_thread(None);
         }
@@ -217,7 +259,8 @@ impl App {
 
     /// What another computer's daemon says.
     pub fn hear_other(&mut self, address: &Arc<str>, update: Update) {
-        let Some(other) = self.others.get_mut(address) else { return };
+        // What was on its way when it was switched off comes too late.
+        let Some(other) = self.others.get_mut(address).filter(|it| it.reach != Reach::Off) else { return };
         match update {
             Update::Met { version, .. } => other.version = Some(version),
             Update::Broken(broken) => other.reach = Reach::Lost(broken.detail),
@@ -279,7 +322,7 @@ impl App {
             .count()
     }
 
-    fn power(&mut self) {
+    pub fn power(&mut self) {
         let Some((address, restart)) = self.others.powering.take() else { return };
         if let Some(link) = &self.link {
             link.power(&address, restart);
@@ -310,23 +353,25 @@ impl App {
         }
     }
 
-    fn add_machine(&mut self, tx: &mut Tx) {
+    pub fn add_machine(&mut self, tx: &mut Tx) {
         self.join_written(String::new(), tx);
     }
 
     /// Opens the question for the address with `said` written in it already.
     pub fn join_written(&mut self, said: String, tx: &mut Tx) {
+        let field = if said.is_empty() { join::NAME } else { join::USER };
         self.page = Some(crate::settings::Page::Environments);
-        self.others.joining = Some(Joining { said: TextEdit::new(said), step: Step::Asking(false) });
-        tx.focus_when_shown(FIELD, false);
+        let names = crucible_client::ssh::names();
+        self.others.joining = Some(Joining { said: TextEdit::new(said), names, ..Joining::default() });
+        tx.focus_when_shown(field, false);
     }
 
     /// The address that is being added, as long as nobody changed their mind.
     fn joins(&self) -> Option<Host> {
-        Host::parse(&self.others.joining.as_ref()?.said.text)
+        Host::parse(&self.others.joining.as_ref()?.address())
     }
 
-    fn look_at_machine(&mut self) {
+    pub fn look_at_machine(&mut self) {
         let host = self.joins();
         let (Some(joining), Some(link)) = (&mut self.others.joining, &self.link) else { return };
         joining.step = match host {
@@ -334,7 +379,7 @@ impl App {
                 link.look(host);
                 Step::Looking
             }
-            None => Step::Asking(true),
+            None => Step::Wrong,
         };
     }
 
@@ -370,7 +415,7 @@ impl App {
         }
     }
 
-    fn join_now(&mut self) {
+    pub fn join_now(&mut self) {
         if let Some(host) = self.joins() {
             self.others.joining = None;
             self.join(vec![host.to_string()]);
@@ -378,7 +423,7 @@ impl App {
     }
 
     /// The key is the one the user compared. What the computer brings along comes next.
-    fn trust_machine(&mut self) {
+    pub fn trust_machine(&mut self) {
         let (Some(host), Some(link)) = (self.joins(), &self.link) else { return };
         let Some(joining) = &mut self.others.joining else { return };
         if let Step::Unknown(keys) = std::mem::replace(&mut joining.step, Step::Looking) {
@@ -386,7 +431,7 @@ impl App {
         }
     }
 
-    fn install_there(&mut self) {
+    pub fn install_there(&mut self) {
         let (Some(host), Some(link)) = (self.joins(), &self.link) else { return };
         let Some(joining) = &mut self.others.joining else { return };
         if let Step::Found(found) = &joining.step
@@ -419,232 +464,8 @@ impl App {
     }
 }
 
-/// Whether a computer answers, in a few words.
-fn reached(other: &Other, texts: &Texts) -> String {
-    match &other.reach {
-        Reach::Connecting => texts.machine_connecting.to_owned(),
-        Reach::Connected => match &other.version {
-            Some(version) => format!("{} · {} {version}", texts.connected, texts.version),
-            None => texts.connected.to_owned(),
-        },
-        Reach::Lost(why) => format!("{}: {}", texts.machine_lost, why.lines().last().unwrap_or_default()),
-    }
-}
-
-/// Says that what is in front of the user cannot go on at the moment.
-pub fn missing(app: &App, texts: &Texts) -> Option<String> {
-    let other = app.elsewhere().filter(|it| it.reach != Reach::Connected)?;
-    Some(format!("{}: {}", other.address, reached(other, texts)))
-}
-
-pub fn settings(app: &App, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let known = app.others.all.iter().enumerate().map(|(at, it)| {
-        let address = it.address.clone();
-        let remove = icon_button(look, &icons::X, texts.remove_machine).key("remove").on_press(
-            move |app: &mut App| {
-                app.others.removing = Some(address.clone());
-            },
-        );
-        let color = if it.reach == Reach::Connected { theme.accent } else { theme.muted };
-        let sign = icon(&icons::SERVER, 18.0).key("sign").color(color).a11y_hidden();
-        let about = line(look, &it.address, Some(&reached(it, texts)));
-        let busy = (it.reach == Reach::Connecting).then(|| working(look, theme.muted));
-        let wake = App::wakeable(it).map(|_| {
-            let address = it.address.clone();
-            button(look, texts.wake_machine, false, true, move |app: &mut App| app.wake(&address))
-                .key("wake")
-                .help(texts.wake_machine_detail)
-        });
-        let power = |sign: &'static rune::Icon, says: &'static str, restart: bool| {
-            let address = it.address.clone();
-            icon_button(look, sign, says)
-                .key(if restart { "restart" } else { "shut-down" })
-                .on_press(move |app: &mut App| app.others.powering = Some((address.clone(), restart)))
-        };
-        let powers = (it.reach == Reach::Connected).then(|| {
-            [
-                power(&icons::REFRESH, texts.restart_machine, true),
-                power(&icons::POWER, texts.shut_down_machine, false),
-            ]
-        });
-        let row = led(
-            sign,
-            about.children(busy).children(wake).children(powers.into_iter().flatten()).child(remove),
-        )
-        .key(format!("machine-{at}"));
-        // How busy it was is no longer true while it cannot be reached. How it is woken still is.
-        let load = it.load.as_ref().and_then(|load| {
-            let below = el().key("none").size(18.0, 18.0);
-            let about = match App::wakeable(it) {
-                _ if it.reach == Reach::Connected => crate::machine::busy(load, look),
-                Some(cards) => {
-                    line(look, &load.system, Some(&texts.woken_by.replacen("{}", &cards.join(", "), 1)))
-                }
-                None => return None,
-            };
-            Some(led(below, about).key(format!("load-{at}")))
-        });
-        std::iter::once(row).chain(load)
-    });
-    let add = button(look, texts.add, false, app.link.is_some(), App::add_machine).key("more");
-    let add = line(look, texts.add_machine, Some(texts.add_machine_detail)).key("add").child(add);
-    group(look, "others", Some(texts.other_machines), known.flatten().chain([add]).collect())
-}
-
-pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
-    let texts = look.texts;
-    if let Some(joining) = &app.others.joining {
-        join(joining, look, layer);
-    }
-    if let Some(browsing) = &app.others.browsing {
-        browse(browsing, look, layer);
-    }
-    if let Some((address, restart)) = &app.others.powering {
-        let working = app.working_on(address);
-        let warning = (working > 0).then(|| {
-            text((texts.turns_broken_off)(working))
-                .key("working")
-                .font(font::UI)
-                .color(look.theme.error)
-                .wrap()
-        });
-        let says = if *restart { texts.restart_machine } else { texts.shut_down_machine };
-        Confirm {
-            key: "power-machine",
-            title: &format!("{says}: {address}"),
-            why: if *restart { texts.restart_why } else { texts.shut_down_why },
-            lines: warning.into_iter().collect(),
-            cancel: (texts.cancel, |app: &mut App| app.others.powering = None),
-            act: Some((says, App::power)),
-            harmless: working == 0,
-        }
-        .show(look, layer);
-    }
-    if let Some(address) = &app.others.removing {
-        Confirm {
-            key: "remove-machine",
-            title: &format!("{}: {address}", texts.remove_machine),
-            why: texts.remove_machine_why,
-            lines: Vec::new(),
-            cancel: (texts.cancel, |app: &mut App| app.others.removing = None),
-            act: Some((texts.remove, App::leave_machine)),
-            harmless: true,
-        }
-        .show(look, layer);
-    }
-}
-
-/// What a button says and does.
-type Act = (&'static str, fn(&mut App));
-
-/// What is said about the step, and what can be done now.
-fn step(step: &Step, look: &Look) -> (Vec<El>, Option<Act>) {
-    let (theme, texts) = (&look.theme, look.texts);
-    let said = |key: &str, it: &str| text(it.to_owned()).key(key).font(font::UI).color(theme.muted).wrap();
-    let busy = |it: &str| {
-        let wheel = working(look, theme.muted);
-        row()
-            .key("busy")
-            .gap(8.0)
-            .center_y()
-            .child(wheel)
-            .child(said("said", it))
-            .live_region(rune::LiveRegion::Polite)
-    };
-    let again: Option<Act> = Some((texts.check_again, App::look_at_machine));
-    match step {
-        Step::Asking(wrong) => {
-            let wrong = wrong.then(|| said("wrong", texts.machine_address_wrong).color(theme.error));
-            let how = said("how", texts.machine_how);
-            (vec![how].into_iter().chain(wrong).collect(), Some((texts.connect, App::look_at_machine)))
-        }
-        Step::Looking => (vec![busy(texts.machine_looking)], None),
-        Step::Installing => (vec![busy(texts.machine_installing)], None),
-        Step::Unknown(keys) => {
-            let prints = keys.prints.iter().enumerate().map(|(at, it)| {
-                let print = text(it.clone()).key(format!("print-{at}")).font(font::CODE).color(theme.text);
-                print.wrap().wrap_anywhere().selectable(true)
-            });
-            let all = vec![said("why", texts.machine_key_why)].into_iter().chain(prints).collect();
-            (all, Some((texts.machine_trust, App::trust_machine)))
-        }
-        Step::Found(found) => {
-            let free = found.free.map(|it| texts.machine_free.replacen("{}", &bytes(it, texts), 1));
-            let about = format!("{} {}", found.system, found.machine);
-            let about = std::iter::once(about).chain(free).collect::<Vec<_>>().join(" · ");
-            let mut all = vec![said("about", &about).color(theme.text)];
-            all.extend(found.root.then(|| said("root", texts.machine_root).color(theme.attention)));
-            all.extend(found.ends.then(|| said("ends", texts.machine_ends).color(theme.attention)));
-            if found.daemon.is_some() {
-                return (all, Some((texts.connect, App::join_now)));
-            }
-            if program_for(found).is_some() {
-                all.push(said("install", texts.machine_install_why));
-                return (all, Some((texts.machine_install, App::install_there)));
-            }
-            all.push(said("by-hand", texts.machine_by_hand));
-            (all, again)
-        }
-        Step::Failed(trouble) => {
-            let why = match trouble {
-                Trouble::NoSsh => texts.machine_no_ssh,
-                Trouble::Unknown => texts.machine_key_far,
-                Trouble::Changed => texts.machine_key_changed,
-                Trouble::Denied => texts.machine_denied,
-                Trouble::Other(said) => said,
-            };
-            (vec![said("trouble", why).color(theme.text).wrap_anywhere().role("alert")], again)
-        }
-    }
-}
-
-fn join(joining: &Joining, look: &Look, layer: &mut Vec<El>) {
-    let texts = look.texts;
-    let close = |app: &mut App| app.others.joining = None;
-    let field = TextInput::new(&joining.said)
-        .label(texts.machine_address)
-        .placeholder(texts.machine_address)
-        .width(None)
-        .on_edit(|app: &mut App| match &mut app.others.joining {
-            Some(joining) => {
-                // What was found out is about another address.
-                joining.step = Step::Asking(false);
-                &mut joining.said
-            }
-            None => &mut app.list.search,
-        })
-        .on_submit(|app: &mut App, _| app.look_at_machine())
-        .build(&look.theme.kit)
-        .key(FIELD);
-    let (said, act) = step(&joining.step, look);
-    let ready = !joining.said.text.trim().is_empty();
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(spacer())
-        .child(button(look, texts.cancel, false, true, close).key("cancel"))
-        .children(act.map(|(name, act)| button(look, name, true, ready, act).key("act")));
-    Dialog::new("join", texts.add_machine)
-        .layer_margin(size::DIALOG_MARGIN)
-        .open(true)
-        .width(480.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(
-            col()
-                .w_full()
-                .gap(16.0)
-                .child(field)
-                .child(col().key("step").w_full().gap(8.0).children(said))
-                .child(buttons),
-        )
-        .build(&look.theme.kit, layer);
-}
-
-fn browse(browsing: &Browsing, look: &Look, layer: &mut Vec<El>) {
+/// The folders of another computer.
+pub fn browse(name: &str, browsing: &Browsing, look: &Look, layer: &mut Vec<El>) {
     let (theme, texts) = (&look.theme, look.texts);
     let close = |app: &mut App| app.others.browsing = None;
     let entry = |key: String, sign, name: &str, path: String| {
@@ -694,7 +515,7 @@ fn browse(browsing: &Browsing, look: &Look, layer: &mut Vec<El>) {
     let place =
         text(path.to_owned()).key("path").font(font::UI_MEDIUM).color(theme.text).wrap().wrap_anywhere();
     let list = col().key("folders").w_full().h(300.0).gap(1.0).scroll(ScrollSpec::default()).children(rows);
-    Dialog::new("browse", texts.project_on.replacen("{}", &browsing.address, 1))
+    Dialog::new("browse", texts.project_on.replacen("{}", name, 1))
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(480.0)
@@ -714,6 +535,18 @@ fn below(path: &str, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fields_say_one_address() {
+        let of = |said: &str, user: &str, port: &str| {
+            let [said, user, port] = [said, user, port].map(TextEdit::new);
+            Joining { said, user, port, ..Joining::default() }.address()
+        };
+        assert_eq!(of("server", "", ""), "server");
+        assert_eq!(of(" server ", "anna", "2222"), "anna@server:2222");
+        assert_eq!(of("anna@server:22", "ben", "2222"), "anna@server:22");
+        assert_eq!(of("server,192.168.122.5", "dev", ""), "server,dev@192.168.122.5");
+    }
 
     #[test]
     fn paths_are_written_as_the_other_computer_does() {

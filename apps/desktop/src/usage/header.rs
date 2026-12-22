@@ -197,7 +197,7 @@ fn state(it: &Computer, look: &Look) -> (&'static str, bool) {
     let texts = look.texts;
     let counted = it.counted;
     match it.reach {
-        Some(Reach::Lost(_)) => (texts.unavailable, true),
+        Some(Reach::Lost(_) | Reach::Off) => (texts.unavailable, true),
         Some(Reach::Connecting) => (texts.machine_connecting, false),
         _ if counted.is_some_and(|it| it.failed.is_some()) => (texts.unavailable, true),
         _ if counted.is_none_or(|it| it.known.is_none()) => (texts.scanning, false),

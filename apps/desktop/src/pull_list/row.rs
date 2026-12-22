@@ -150,8 +150,11 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .child(small(author.to_owned()).key("name").truncate().shrink());
     let repository = small(order::place(&pull.url).1.to_owned()).key("repository").truncate().shrink();
     let machine = (!app.others.all.is_empty()).then(|| {
-        let name = app.machine_of(Thing::Project(project)).unwrap_or(&app.here);
-        small(name.to_owned()).key("machine").max_w(128.0).truncate().shrink()
+        small(app.name_of(&app.home_of(Thing::Project(project))))
+            .key("machine")
+            .max_w(128.0)
+            .truncate()
+            .shrink()
     });
     let about = row()
         .key("second")

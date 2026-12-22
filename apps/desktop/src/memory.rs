@@ -70,6 +70,8 @@ pub struct Kept {
     pub shell: Option<String>,
     /// The addresses of the other computers.
     pub machines: Vec<String>,
+    /// What the user calls the computers, and which are not in use.
+    pub environments: crate::environments::Kept,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     pub starred: BTreeSet<(String, String)>,

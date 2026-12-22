@@ -189,6 +189,8 @@ impl Spending {
 
 /// A computer the page can show, with what it said.
 struct Computer<'a> {
+    /// `None` for this one.
+    name: Option<String>,
     address: Option<&'a str>,
     accounts: &'a [Account],
     reach: Option<&'a Reach>,
@@ -197,7 +199,7 @@ struct Computer<'a> {
 
 impl Computer<'_> {
     fn name<'a>(&'a self, texts: &Texts) -> &'a str {
-        self.address.unwrap_or(texts.this_machine)
+        self.name.as_deref().unwrap_or(texts.this_machine)
     }
 
     fn home(&self) -> Home {
@@ -297,12 +299,14 @@ impl App {
 
     fn places(&self) -> impl Iterator<Item = Computer<'_>> {
         let here = Computer {
+            name: None,
             address: None,
             accounts: &self.accounts,
             reach: None,
             counted: Some(&self.spending.here),
         };
         std::iter::once(here).chain(self.others.all.iter().map(|it| Computer {
+            name: Some(self.name_of(&Some(it.address.clone()))),
             address: Some(&it.address),
             accounts: &it.accounts,
             reach: Some(&it.reach),

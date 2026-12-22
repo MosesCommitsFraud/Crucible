@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use crucible_proto::Load;
-use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, Networks, System};
+use crucible_proto::{Load, Shape};
+use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, Networks, Product, System};
 
 /// `data` is the folder of Crucible's data: its drive is the one that fills up.
 pub async fn now(data: &Path) -> Load {
@@ -12,6 +12,9 @@ pub async fn now(data: &Path) -> Load {
         disk_total: crucible_disk::total(data).unwrap_or_default(),
         system: System::long_os_version().or_else(|_| System::name()).unwrap_or_default(),
         up: System::uptime().unwrap_or_default(),
+        cpus: std::thread::available_parallelism()
+            .map_or(0, |it| u16::try_from(it.get()).unwrap_or(u16::MAX)),
+        shape: Some(shape()),
         ..Load::default()
     };
     let Ok(mut system) = System::new() else { return disk };
@@ -33,6 +36,31 @@ pub async fn now(data: &Path) -> Load {
         memory_total: system.total_memory(),
         wake: cards.unwrap_or_default(),
         ..disk
+    }
+}
+
+fn shape() -> Shape {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    if cfg!(target_os = "linux") {
+        return shape_of_linux(&read("/proc/version"), &read("/sys/class/dmi/id/chassis_type"));
+    }
+    match Product::name() {
+        Ok(name) if name.contains("MacBook") => Shape::Laptop,
+        Ok(name) if name.contains("Macmini") => Shape::Small,
+        _ => Shape::Desktop,
+    }
+}
+
+/// By what the kernel says about itself, and by the number that SMBIOS has for the case.
+fn shape_of_linux(kernel: &str, case: &str) -> Shape {
+    if kernel.to_lowercase().contains("microsoft") {
+        return Shape::Linux;
+    }
+    match case.trim() {
+        "3" | "4" | "5" | "6" | "7" | "13" => Shape::Desktop,
+        "8" | "9" | "10" | "14" | "31" | "32" => Shape::Laptop,
+        "35" => Shape::Small,
+        _ => Shape::Server,
     }
 }
 
@@ -66,11 +94,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn linux_says_what_kind_of_computer_it_is() {
+        assert_eq!(shape_of_linux("Linux version 6.6.87.2-microsoft-standard-WSL2", ""), Shape::Linux);
+        assert_eq!(shape_of_linux("Linux version 6.12.0", "10\n"), Shape::Laptop);
+        assert_eq!(shape_of_linux("Linux version 6.12.0", "3\n"), Shape::Desktop);
+        assert_eq!(shape_of_linux("Linux version 6.12.0", ""), Shape::Server);
+    }
+
     #[tokio::test]
     async fn the_load_says_what_it_can() {
         let load = now(&std::env::temp_dir()).await;
         assert!(load.memory_total > 0 && load.memory_used <= load.memory_total);
         assert!(load.disk_total > 0 && load.disk_free <= load.disk_total);
-        assert!(load.cpu <= 100);
+        assert!(load.cpu <= 100 && load.cpus > 0);
     }
 }

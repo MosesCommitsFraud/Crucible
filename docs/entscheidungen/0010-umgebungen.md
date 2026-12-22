@@ -71,6 +71,13 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Die Anbietersitzung zieht nicht mit. Am Ziel beginnt eine neue. Der Agent dort bekommt mit der ersten Nachricht einmal, was gesagt wurde, so wie der Nutzer es bestätigt hat. Der alte Verlauf und die Checkpoints bleiben am Ursprung.
 - Im Fenster: Ziel, Projekt und Konto wählen, dann zeigt eine Vorschau Branch, Commits und Dateien. Die Zusammenfassung für den Agenten dort lässt sich vor dem Übergeben kürzen. Der Thread zeigt dann „Geht auf … weiter“ und nimmt keine Nachricht mehr an. Eine abgebrochene Übergabe zeigt „Abschließen“, wenn beide Seiten zu sehen sind, und „Zurücknehmen“, solange die Quelle den Thread noch nicht abgegeben hat.
 
+## Die Seite „Umgebungen“
+
+- Karte und Liste zeigen dieses Fenster und jeden Rechner mit dem Weg dorthin. Verknüpfungen zwischen Rechnern gibt es nicht, weil kein Daemon einen anderen kennt.
+- Name, Symbol und „ausgeschaltet“ gehören dem Fenster. Ausgeschaltet trennt es die Verbindung und zeigt nichts von dem Rechner. Dort läuft alles weiter.
+- Beim Hinzufügen bietet das Fenster die Namen aus `~/.ssh/config` und `~/.ssh/known_hosts` an. Es fragt dafür keinen Rechner.
+- „Fernzugriff“ hat keinen Schalter für das Netz, denn der Daemon öffnet keinen Port. Die Seite nennt die Adresse für SSH.
+
 ## VMs
 
 **Entschieden** (Plan 7.9): libvirt, Bildschirm über VNC durch SSH, Rechte für Agenten je Maschine und VM standardmäßig aus.

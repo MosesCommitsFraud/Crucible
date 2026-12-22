@@ -397,7 +397,7 @@ Offene Freigaben aller Threads stehen gesammelt an einer Stelle, auch die von Su
 - Das Ergebnis weckt den Elternthread. Er muss nicht abfragen.
 - Standardgrenzen sind zwei Ebenen und sechs gleichzeitige Kinder je Thread. Zusätzlich gelten über den ganzen Aufgabenbaum höchstens sechs aktive Kinder, in der Teamvorlage drei Arbeiter. Konto und Rechner haben eigene konfigurierbare Obergrenzen. Vor dem Start einen Platz reservieren. Native Kinder mitzählen, wo beobachtbar. Bei verbindlichen Grenzen nur kontrollierbare Wege anbieten.
 
-Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread im selben Ordner, auf Wunsch in einem eigenen Worktree auf einem eigenen Branch und mit einem anderen Konto, auch eines anderen Anbieters (`list_accounts`). Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. Auf der Seite „Dieser Rechner“ legst du fest, wie viele Subagenten dort zugleich arbeiten, auf der Seite eines Kontos, wie viele mit diesem Konto. Ein Stopp am Elternthread stoppt alle Nachkommen. Die Seitenspalte eines Threads zeigt, von wem er seine Aufgabe hat und welche er vergab. Es fehlt noch eine andere Umgebung für das Kind (#24, nach #27).
+Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread im selben Ordner, auf Wunsch in einem eigenen Worktree auf einem eigenen Branch und mit einem anderen Konto, auch eines anderen Anbieters (`list_accounts`). Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. In den Einstellungen unter „Threads“ legst du fest, wie viele Subagenten dort zugleich arbeiten, auf der Seite eines Kontos, wie viele mit diesem Konto. Ein Stopp am Elternthread stoppt alle Nachkommen. Die Seitenspalte eines Threads zeigt, von wem er seine Aufgabe hat und welche er vergab. Es fehlt noch eine andere Umgebung für das Kind (#24, nach #27).
 
 ### 6.6 Agenten reden miteinander
 
@@ -678,7 +678,7 @@ Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branc
 
 - Mehrere Terminals je Thread als Tabs und geteilt, dazu freie Terminals je Projekt oder Maschine.
 - Der Daemon verarbeitet die Terminalausgabe und beantwortet Terminalanfragen auch ohne Fenster. Beim Verbinden liefert er Bildschirm, Cursor, Modi, Größe und Verlauf (Standard 5.000 Zeilen), danach nur neue Ausgabe. Genau ein Client hat die Eingabehoheit. Die PTY-Schnittstelle erlaubt später den Halter aus Abschnitt 3.
-- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Umgebungen“, siehe [0007](entscheidungen/0007-einstellungen.md).
+- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Allgemein“, siehe [0007](entscheidungen/0007-einstellungen.md).
 - Links auf Dateien und Zeilen öffnen in Crucible, erkannte lokale Ports als Vorschlag für den Browser.
 - Auswahl an den Agenten schicken.
 - Die CLI eines Anbieters lässt sich auch roh im Terminal starten.

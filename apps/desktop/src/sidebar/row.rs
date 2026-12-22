@@ -241,11 +241,11 @@ fn sign(app: &App, thread: &Thread, side: f32, look: &Look) -> El {
 /// The line below the title: where it works, or what the user wants there instead, and what belongs to it.
 fn about(app: &App, thread: &Thread, look: &Look) -> El {
     let t = &look.theme.t;
-    let machine = || match app.machine_of(Thing::Thread(thread.id)) {
-        Some(other) => (&icons::SERVER, other),
-        None => (&icons::MONITOR, app.here.as_str()),
+    let machine = || {
+        let home = app.home_of(Thing::Thread(thread.id));
+        (app.picture_of(&home), app.name_of(&home))
     };
-    let place = || match thread.branch.as_deref() {
+    let place = || match thread.branch.clone() {
         Some(branch) => (&icons::GIT_BRANCH, branch),
         None => machine(),
     };
@@ -253,7 +253,7 @@ fn about(app: &App, thread: &Thread, look: &Look) -> El {
         Below::Nothing | Below::Machine => machine(),
         Below::Branch => place(),
         Below::Step => match app.list.steps.get(&thread.id) {
-            Some(step) => (&icons::LIST_DETAILS, step.as_str()),
+            Some(step) => (&icons::LIST_DETAILS, step.clone()),
             None => place(),
         },
     };
@@ -286,7 +286,7 @@ fn about(app: &App, thread: &Thread, look: &Look) -> El {
         .gap(6.0)
         .center_y()
         .child(icon(glyph, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
-        .child(small(said.to_owned()).key("below").truncate().shrink())
+        .child(small(said).key("below").truncate().shrink())
         .child(spacer())
         .children(terminals)
         .children(helpers)

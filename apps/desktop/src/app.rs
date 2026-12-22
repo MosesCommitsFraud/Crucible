@@ -207,6 +207,10 @@ pub struct App {
     pub clock: fn() -> Time,
     /// The name of this computer.
     pub here: String,
+    /// Who is signed in on it.
+    pub user: Option<String>,
+    /// What the computers are called, and what their page shows.
+    pub environments: crate::environments::Environments,
     pub list: Sidebar,
     pub way: crate::way::Way,
     pub link: Option<Link>,
@@ -495,6 +499,8 @@ impl App {
             templated: HashMap::new(),
             clock,
             here: crate::handing::here(),
+            user: crate::access::user(),
+            environments: Default::default(),
             list: Sidebar::default(),
             way: crate::way::Way::default(),
             link: None,
@@ -730,6 +736,7 @@ impl App {
         self.start.wanted = !kept.started;
         self.memory = Some(memory);
         self.machines = kept.machines;
+        self.environments.kept = kept.environments;
         Ok(())
     }
 
@@ -764,6 +771,7 @@ impl App {
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
+            environments: self.environments.kept.clone(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
             usual: self.usual.clone(),

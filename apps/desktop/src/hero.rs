@@ -7,7 +7,7 @@ use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use crate::app::{App, Connection};
 use crate::banner::{note, warning};
 use crate::choice::{Of, choice};
-use crate::{others, sidebar};
+use crate::{environments, sidebar};
 
 /// From the middle of the page up to the top of the field.
 const RAISED: f32 = 80.0;
@@ -137,7 +137,7 @@ pub fn missing(app: &App, look: &Look) -> Option<El> {
     if app.open.is_some() || app.connection != Connection::Connected {
         return None;
     }
-    let said = others::missing(app, look.texts).or_else(|| {
+    let said = environments::missing(app, look.texts).or_else(|| {
         let problem = || app.accounts_here().iter().find_map(|it| it.problem.clone());
         app.account().is_none().then(|| problem().unwrap_or_else(|| look.texts.no_agent.to_owned()))
     })?;

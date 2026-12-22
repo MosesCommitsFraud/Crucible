@@ -139,6 +139,8 @@ enum Action {
     /// Told apart by something the page has no choice for.
     UsageBy(Cause),
     Environments,
+    Access,
+    Local,
     Back,
     Forward,
     Group,
@@ -272,6 +274,8 @@ impl App {
                 self.show_page(Page::Usage);
             }
             (Entry::Action(Action::Environments), _) => self.show_page(Page::Environments),
+            (Entry::Action(Action::Access), _) => self.show_page(Page::Access),
+            (Entry::Action(Action::Local), _) => self.show_page(Page::Local),
             (Entry::Action(Action::Back), _) => self.go_to_last(),
             (Entry::Action(Action::Forward), _) => self.go_to_next(),
             (Entry::Action(Action::Group), _) => {
@@ -408,6 +412,8 @@ fn actions(app: &App) -> Vec<Action> {
         Action::UsageBy(Cause::Project),
         Action::UsageBy(Cause::Thread),
         Action::Environments,
+        Action::Access,
+        Action::Local,
         Action::Group,
         Action::AddProject,
         Action::CloneProject,
@@ -443,6 +449,8 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::UsageBy(Cause::Project) => (&icons::CHART_BAR, texts.usage_by_project),
         Action::UsageBy(_) => (&icons::CHART_BAR, texts.usage_by_thread),
         Action::Environments => (&icons::SERVER, texts.environments),
+        Action::Access => (&icons::SHIELD_CHECK, texts.remote_access),
+        Action::Local => (&icons::CPU, texts.local_models),
         Action::Back => (&icons::ARROW_LEFT, texts.go_back),
         Action::Forward => (&icons::ARROW_RIGHT, texts.go_forward),
         Action::Group if other_grouping(app) == Grouping::Flat => (&icons::LIST_FILTER, texts.ungroup),

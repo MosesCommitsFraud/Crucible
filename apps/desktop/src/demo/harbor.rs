@@ -82,6 +82,15 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.page = Some(Page::Appearance);
     }),
+    ("harbor-environments", |app| {
+        seed(app);
+        app.page = Some(crate::settings::Page::Environments);
+    }),
+    ("harbor-access", |app| {
+        seed(app);
+        app.daemon.version = Some("0.1.13".into());
+        app.page = Some(crate::settings::Page::Access);
+    }),
     ("harbor-details", |app| {
         show(app, "Sync offline edits on reconnect");
         super::branches::all_details(app);

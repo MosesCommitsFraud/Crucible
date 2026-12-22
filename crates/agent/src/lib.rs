@@ -138,6 +138,8 @@ pub struct Setup {
     pub program: Option<String>,
     /// Where the program keeps its settings and conversations. Accounts with a folder of their own ignore it.
     pub home: Option<PathBuf>,
+    /// Keeps the login apart, while all else is shared with `home`. For programs that can do that.
+    pub shadow: Option<PathBuf>,
     /// Added when a session starts.
     pub arguments: Vec<String>,
     pub variables: Vec<(String, String)>,

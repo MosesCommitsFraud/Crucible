@@ -32,6 +32,7 @@ pub enum Part {
     Name,
     Program,
     Home,
+    Shadow,
     Arguments,
     /// The name of a variable, and what it is.
     Variable(usize),
@@ -52,6 +53,7 @@ pub struct Fields {
     name: TextEdit,
     program: TextEdit,
     home: TextEdit,
+    shadow: TextEdit,
     arguments: TextEdit,
     pub variables: Vec<Row>,
     /// Takes what is typed into a row that is gone.
@@ -95,6 +97,7 @@ impl Fields {
             name: TextEdit::new(if usual { String::new() } else { account.name.clone() }),
             program: TextEdit::new(setup.program),
             home: TextEdit::new(setup.home),
+            shadow: TextEdit::new(setup.shadow),
             arguments: TextEdit::new(setup.arguments),
             variables: setup.variables.into_iter().map(row).collect(),
             spare: TextEdit::default(),
@@ -106,6 +109,7 @@ impl Fields {
             Part::Name => &self.name,
             Part::Program => &self.program,
             Part::Home => &self.home,
+            Part::Shadow => &self.shadow,
             Part::Arguments => &self.arguments,
             Part::Variable(at) => self.variables.get(at).map_or(&self.spare, |it| &it.name),
             Part::Value(at) => self.variables.get(at).map_or(&self.spare, |it| &it.value),
@@ -117,6 +121,7 @@ impl Fields {
             Part::Name => &mut self.name,
             Part::Program => &mut self.program,
             Part::Home => &mut self.home,
+            Part::Shadow => &mut self.shadow,
             Part::Arguments => &mut self.arguments,
             Part::Variable(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.name),
             Part::Value(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.value),
@@ -125,7 +130,9 @@ impl Fields {
 
     fn focused(&self) -> bool {
         let rows = self.variables.iter().any(|it| it.name.focused || it.value.focused);
-        rows || [&self.name, &self.program, &self.home, &self.arguments].iter().any(|it| it.focused)
+        rows || [&self.name, &self.program, &self.home, &self.shadow, &self.arguments]
+            .iter()
+            .any(|it| it.focused)
     }
 
     /// What the daemon is to know. While a variable is wrong, all of them stay what they are.
@@ -141,6 +148,7 @@ impl Fields {
         AccountSetup {
             program: said(&self.program),
             home: said(&self.home),
+            shadow: said(&self.shadow),
             arguments: said(&self.arguments),
             variables: if wrong { known.variables.clone() } else { named.collect() },
             ..known.clone()

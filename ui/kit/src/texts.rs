@@ -3339,6 +3339,8 @@ texts! {
     claude_home: "CLAUDE_CONFIG_DIR-Pfad", "CLAUDE_CONFIG_DIR path";
     claude_home_detail: "Eigenes Claude-Home- und Konfigurationsverzeichnis. Hält .claude.json und .claude getrennt.", "Custom Claude home and config directory. Keeps .claude.json and .claude separate.";
     codex_home: "CODEX_HOME-Pfad", "CODEX_HOME path";
+    shadow_home: "Schatten-Home-Pfad", "Shadow home path";
+    shadow_home_detail: "Kontospezifisches Codex-Home. Hält auth.json getrennt und teilt den Zustand aus CODEX_HOME.", "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.";
     codex_home_detail: "Eigenes Codex-Home- und Konfigurationsverzeichnis.", "Custom Codex home and config directory.";
     arguments: "Startargumente", "Launch arguments";
     arguments_detail: "Zusätzliche CLI-Argumente, die beim Sitzungsstart übergeben werden.", "Additional CLI arguments passed on session start.";

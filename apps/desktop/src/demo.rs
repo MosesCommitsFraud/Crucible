@@ -1335,6 +1335,15 @@ const OWN: &[Scene] = &[
             Err(Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed")),
         );
     }),
+    ("browser-floating", |app| {
+        browsing(app, 1216);
+        app.float_browser();
+    }),
+    ("browser-floating-ways", |app| {
+        browsing(app, 1216);
+        app.float_browser();
+        app.floating.ways = true;
+    }),
     ("browser-empty", |app| {
         blank(app);
         let project = app.thread().and_then(|it| it.project);

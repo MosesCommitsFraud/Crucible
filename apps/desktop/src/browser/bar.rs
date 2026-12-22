@@ -64,6 +64,10 @@ pub(super) fn bar(
         .children(profile_sign(app, look))
         .child(address(app, page, look))
         .children(said_button(said, look))
+        .children(page.shows().then(|| {
+            let float = sign(&icons::PICTURE_IN_PICTURE_2, texts.browser_float);
+            float.build(look, App::float_browser).key("float")
+        }))
         .child(menu(app, page, shown, look, layer));
     col()
         .key("browser-head")

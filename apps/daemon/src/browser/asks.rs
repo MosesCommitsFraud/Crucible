@@ -7,6 +7,7 @@ use crucible_proto::{Asking, BrowserAnswer, BrowserAsk, Failure, GivenFile};
 use serde_json::{Value, json};
 
 use super::page::Reach;
+use super::stays::{Dialogs, asking};
 use super::{failed, text};
 
 /// What Chromium wants to hear the answer to.
@@ -20,7 +21,9 @@ enum Waits {
 
 /// The newest question is shown first: the others only go on after it.
 pub(super) struct Asks {
+    tab: String,
     reach: Reach,
+    dialogs: Dialogs,
     open: Vec<(BrowserAsk, Waits)>,
     last: u64,
     /// Where files go that come from another computer.
@@ -30,16 +33,20 @@ pub(super) struct Asks {
 }
 
 impl Asks {
-    pub fn new(reach: Reach, given: PathBuf, answers: bool) -> Self {
-        Self { reach, open: Vec::new(), last: 0, given, answers }
+    pub fn new((tab, reach): (String, Reach), given: PathBuf, answers: bool, dialogs: Dialogs) -> Self {
+        Self { tab, reach, dialogs, open: Vec::new(), last: 0, given, answers }
     }
 
-    pub async fn begin(&self) -> Result<(), Failure> {
+    pub async fn begin(&mut self) -> Result<(), Failure> {
         if self.answers {
             // Only what is a page of its own asks for a login that a person can give.
             let pages = json!([{ "urlPattern": "*", "resourceType": "Document" }]);
             self.reach.call("Fetch.enable", json!({ "handleAuthRequests": true, "patterns": pages })).await?;
             self.reach.call("Page.setInterceptFileChooserDialog", json!({ "enabled": true })).await?;
+            // One that opened while nobody watched is not told again.
+            if let Some(dialog) = self.dialogs.of(&self.tab) {
+                self.ask(dialog.text, dialog.what, Waits::Dialog);
+            }
         }
         Ok(())
     }
@@ -68,15 +75,12 @@ impl Asks {
                 return false;
             }
             "Page.javascriptDialogOpening" => {
-                let what = match params["type"].as_str() {
-                    Some("confirm") => Asking::Confirm,
-                    Some("prompt") => Asking::Prompt { written: text(&params["defaultPrompt"]) },
-                    Some("beforeunload") => Asking::Leave,
-                    _ => Asking::Alert,
-                };
-                self.ask(text(&params["message"]), what, Waits::Dialog);
+                self.dialogs.hear(&self.tab, &self.reach, event);
+                let (text, what) = asking(params);
+                self.ask(text, what, Waits::Dialog);
             }
             "Page.javascriptDialogClosed" => {
+                self.dialogs.over(&self.tab);
                 let before = self.open.len();
                 self.open.retain(|it| !matches!(it.1, Waits::Dialog));
                 return self.open.len() != before;
@@ -127,8 +131,11 @@ impl Asks {
     async fn pass(&self, waits: Waits, answer: BrowserAnswer) -> Result<(), Failure> {
         match waits {
             Waits::Dialog => {
-                let said = json!({ "accept": answer.accept, "promptText": answer.text });
-                self.reach.call("Page.handleJavaScriptDialog", said).await?;
+                // Whoever heard of it first has to answer.
+                if let Some(dialog) = self.dialogs.of(&self.tab) {
+                    dialog.answer(answer.accept, &answer.text).await?;
+                    self.dialogs.over(&self.tab);
+                }
             }
             Waits::Login(request) => {
                 let response = if answer.accept {

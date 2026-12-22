@@ -3,7 +3,7 @@
 use std::sync::PoisonError;
 
 use crucible_kit::{Button, Kind, Look, Size as High, button, icon_button};
-use crucible_proto::{BrowserInput, BrowserSaid, PointerButton};
+use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
@@ -27,36 +27,13 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .py(4.0)
             .wrap()
     });
-    let ended = match (&browsing.failed, &live.ended) {
-        (Some(_), _) if browsing.missing => Some(missing(browsing, look)),
-        (Some(failed), _) => Some(start::ended("failed", failed.clone(), look)),
-        (None, Some(ended)) if ended.is_empty() => {
-            Some(start::ended("ended", texts.browser_gone.to_owned(), look))
-        }
-        (None, Some(ended)) => Some(start::ended("ended", format!("{}: {ended}", texts.browser_gone), look)),
-        (None, None) => start::instead(app, page, look),
-    };
+    let ended = instead(app, page, live.ended.as_ref(), look);
     let sized = browsing.view.size.filter(|_| ended.is_none());
     let sized = sized.map(|it| devices::devices(app, it, look, layer));
     let name = if page.title.is_empty() { texts.browser_page.to_owned() } else { page.title.clone() };
     let console = browsing.console.then(|| console(&live.said, look));
-    let shown = ended.is_none();
-    let above = asks::above(browsing, live.ask.as_ref(), live.downloaded.first(), look);
-    let body = ended.unwrap_or_else(|| picture(browsing, name, look));
     drop(live);
-    let choices = if shown { asks::choices(browsing, look, layer) } else { None };
-    let pointer = if shown { pointer::pointer(browsing, look) } else { None };
-    // What the page asks lies above it, also where it did not come yet.
-    let body = col()
-        .key("page-place")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .clip_rounded(0.0)
-        .child(body)
-        .children(choices)
-        .children(pointer)
-        .children(above);
+    let body = place(app, ended, name, false, look, layer);
     col()
         .key("browser")
         .w_full()
@@ -69,6 +46,52 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(sized)
         .child(body)
         .children(console)
+}
+
+/// What there is to say or to do where no page can be shown.
+fn instead(app: &App, page: &BrowserPage, ended: Option<&String>, look: &Look) -> Option<El> {
+    let (browsing, texts) = (&app.browser, look.texts);
+    match (&browsing.failed, ended) {
+        (Some(_), _) if browsing.missing => Some(missing(browsing, look)),
+        (Some(failed), _) => Some(start::ended("failed", failed.clone(), look)),
+        (None, Some(ended)) if ended.is_empty() => {
+            Some(start::ended("ended", texts.browser_gone.to_owned(), look))
+        }
+        (None, Some(ended)) => Some(start::ended("ended", format!("{}: {ended}", texts.browser_gone), look)),
+        (None, None) => start::instead(app, page, look),
+    }
+}
+
+/// The page above the chat.
+pub fn floating(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let live = lock(&app.browser.live);
+    let ended = instead(app, &live.page, live.ended.as_ref(), look);
+    let title = &live.page.title;
+    let name = if title.is_empty() { look.texts.browser_page.to_owned() } else { title.clone() };
+    drop(live);
+    place(app, ended, name, true, look, layer).h_full()
+}
+
+/// What the page asks lies above it, also where it did not come yet.
+fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, layer: &mut Vec<El>) -> El {
+    let browsing = &app.browser;
+    let shown = ended.is_none();
+    let live = lock(&browsing.live);
+    let above = asks::above(browsing, live.ask.as_ref(), live.downloaded.first(), look);
+    drop(live);
+    let body = ended.unwrap_or_else(|| picture(browsing, name, floats, look));
+    let choices = if shown { asks::choices(browsing, look, layer) } else { None };
+    let pointer = if shown { pointer::pointer(browsing, look) } else { None };
+    col()
+        .key("page-place")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .clip_rounded(0.0)
+        .child(body)
+        .children(choices)
+        .children(pointer)
+        .children(above)
 }
 
 /// Who has the browser. Only where agents may use it is there something to take over from them.
@@ -175,7 +198,7 @@ fn missing(browsing: &Browsing, look: &Look) -> El {
 }
 
 /// The page itself, which takes the pointer and the keys.
-fn picture(browsing: &Browsing, name: String, look: &Look) -> El {
+fn picture(browsing: &Browsing, name: String, floats: bool, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let (wide, high) = browsing.pixels.size();
     let scale = browsing.size.2.max(0.5) / browsing.shown_at();
@@ -186,7 +209,7 @@ fn picture(browsing: &Browsing, name: String, look: &Look) -> El {
         .pixels_fit(&browsing.pixels, SurfaceFit::Fit)
         .a11y_hidden();
     let pictured = row().key("pictured").w_full().child(spacer()).child(picture).child(spacer());
-    let sized = browsing.view.size.is_some();
+    let sized = browsing.view.size.is_some() && !floats;
     let pictured = if sized { pictured.h_full().center_y() } else { pictured };
     // Around a page of its own size, so that its edges show.
     let around = if sized { theme.raised } else { theme.card };
@@ -205,8 +228,12 @@ fn picture(browsing: &Browsing, name: String, look: &Look) -> El {
         .role("image")
         .label(name)
         .focusable(true)
-        .on_layout_tx(|app: &mut App, [_, _, width, height], tx: &mut Tx| {
-            app.browser_laid_out(width, height, tx.scale());
+        .on_layout_tx(move |app: &mut App, [_, _, width, height], tx: &mut Tx| {
+            if floats {
+                app.browser_floated(width, tx.scale());
+            } else {
+                app.browser_laid_out(width, height, tx.scale());
+            }
         })
         .on_pointer_move_local(|app: &mut App, at: rune::PointerEvent, _: &mut Tx| {
             app.point_in_page(at.x, at.y);

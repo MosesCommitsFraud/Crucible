@@ -33,8 +33,8 @@ pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Re
 pub use model::*;
 pub use named::skills_in;
 pub use pages::{
-    Asking, BrowserAnswer, BrowserAsk, BrowserChoice, BrowserChoices, BrowserDownload, BrowserPointer,
-    FilePiece, GivenFile,
+    Asking, BrowserAnswer, BrowserAsk, BrowserChoice, BrowserChoices, BrowserColors, BrowserDownload,
+    BrowserPointer, BrowserWish, FilePiece, GivenFile,
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;

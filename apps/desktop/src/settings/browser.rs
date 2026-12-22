@@ -29,8 +29,12 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     // What a project cannot do differently is only shown there.
     let fixed = &Look { fixed: app.scope().map(|_| texts.set_for_all), ..look.clone() };
     let access = vec![may_browse(app, look, layer), logins(app, fixed)];
-    let mut browsing =
-        vec![profiles::row_of(app, look, layer), links(app, fixed, layer), engine(app, fixed, layer)];
+    let mut browsing = vec![
+        profiles::row_of(app, look, layer),
+        links(app, fixed, layer),
+        floats(app, fixed),
+        engine(app, fixed, layer),
+    ];
     if app.settings.browsing.engine == Engine::Own {
         browsing.push(search(app, fixed));
     }
@@ -131,6 +135,19 @@ fn links(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         picture: None,
     };
     links.build(app, look, layer, |app, at, _| app.settings.browsing.links_inside = at == 1)
+}
+
+fn floats(app: &App, look: &Look) -> El {
+    let texts = look.texts;
+    setting(
+        look,
+        "floats",
+        texts.browser_floats,
+        Some(texts.browser_floats_detail),
+        &[texts.off, texts.on],
+        (Some(app.settings.browsing.floats.into()), Some(1)),
+        |app, at, _| app.settings.browsing.floats = at == 1,
+    )
 }
 
 fn engine(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

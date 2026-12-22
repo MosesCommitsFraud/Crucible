@@ -12,6 +12,7 @@ mod defaults;
 mod details;
 mod environments;
 mod field;
+mod floating;
 mod forges;
 mod frame;
 mod hosts;

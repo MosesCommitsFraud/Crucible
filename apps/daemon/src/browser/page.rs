@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crucible_browser::{Browser, Event, Frame};
 use crucible_proto::{
-    BrowserDownload, BrowserInput, BrowserPage, BrowserPointer, BrowserSaid, BrowserSeen, Channel, Failure,
+    BrowserDownload, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserWish, Channel, Failure,
     FilePiece,
 };
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use super::asks::Asks;
 use super::hands::Hands;
+use super::stays::Dialogs;
 use super::{Watched, Watching, failed, is_bad, said, tabs, text, text_of};
 use crate::connection::Out;
 
@@ -83,11 +84,11 @@ impl Teller {
     }
 }
 
-/// An agent pointed at a place in a tab.
+/// What a window that watches a tab hears of an agent there.
 #[derive(Clone, Debug)]
-pub(super) struct Pointed {
+pub(super) struct Told {
     pub tab: String,
-    pub at: BrowserPointer,
+    pub seen: BrowserSeen,
 }
 
 /// What a page hears.
@@ -95,7 +96,7 @@ pub(super) struct Heard {
     pub events: mpsc::UnboundedReceiver<Event>,
     /// About the whole browser.
     pub all: mpsc::UnboundedReceiver<Event>,
-    pub pointed: broadcast::Receiver<Pointed>,
+    pub told: broadcast::Receiver<Told>,
     /// From the window.
     pub taken: mpsc::UnboundedReceiver<Vec<u8>>,
 }
@@ -125,6 +126,7 @@ impl Page {
         outgoing: mpsc::WeakSender<Out>,
         (downloads, given): (PathBuf, PathBuf),
         watching: Watching,
+        dialogs: Dialogs,
     ) -> Result<(Self, Hands), Failure> {
         let teller = Teller { channel: Channel(watched.channel), outgoing };
         let hands = Hands::new(reach.clone(), teller.clone(), (watched.width, watched.height, watched.scale));
@@ -136,7 +138,7 @@ impl Page {
         reach.call("Runtime.addBinding", json!({ "name": TITLE_TOLD })).await?;
         reach.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": TELL_TITLE })).await?;
         reach.call("Runtime.evaluate", json!({ "expression": TELL_TITLE })).await?;
-        let asks = Asks::new(reach.clone(), given, watched.answers);
+        let mut asks = Asks::new((watched.tab.clone(), reach.clone()), given, watched.answers, dialogs);
         asks.begin().await?;
         hands.begin().await?;
         let page = Self {
@@ -191,13 +193,19 @@ impl Page {
     }
 
     /// Passes pictures and changes of the page on until either side ends. Then an empty frame tells the window.
-    pub async fn show(mut self, hands: Hands, mut heard: Heard) {
+    pub async fn show(mut self, hands: Hands, mut heard: Heard, wish: Option<BrowserWish>) {
         let (hand, given) = mpsc::unbounded_channel();
         tokio::spawn(hands.work(given));
         if let Ok(all) = self.reach.call("Page.getFrameTree", json!({})).await {
             self.lost = text_of(&all["frameTree"]["frame"]["unreachableUrl"]);
         }
         let mut told = self.tell_page().await;
+        if let Some(asks) = self.asks.now() {
+            told = self.tell(BrowserSeen::Asks(Some(asks))).await;
+        }
+        if let Some(wish) = wish {
+            told = self.tell(BrowserSeen::Wish(wish)).await;
+        }
         while told.is_ok() {
             told = tokio::select! {
                 event = heard.events.recv() => match event {
@@ -208,8 +216,8 @@ impl Page {
                     Some(event) => self.hear_browser(&event).await,
                     None => Err(Over),
                 },
-                pointed = heard.pointed.recv() => match pointed {
-                    Ok(it) if it.tab == self.tab => self.tell(BrowserSeen::Agent(it.at)).await,
+                told = heard.told.recv() => match told {
+                    Ok(it) if it.tab == self.tab => self.tell(it.seen).await,
                     _ => Ok(()),
                 },
                 bytes = heard.taken.recv() => match bytes.as_deref().map(BrowserInput::decode) {

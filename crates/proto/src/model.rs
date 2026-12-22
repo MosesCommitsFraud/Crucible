@@ -15,7 +15,9 @@ use crate::hosts::HostKind;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
-use crate::pages::{BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserPointer, FilePiece};
+use crate::pages::{
+    BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserPointer, BrowserWish, FilePiece,
+};
 use crate::repos::Repos;
 use crate::trees::Trees;
 
@@ -458,6 +460,8 @@ pub enum BrowserSeen {
     Opened(String),
     /// An agent pointed there.
     Agent(BrowserPointer),
+    /// An agent wants the page to look like this.
+    Wish(BrowserWish),
 }
 
 /// `kind` and then `value` as JSON.
@@ -471,6 +475,13 @@ pub struct BrowserSaid {
     /// As the console names it: `warning`, `error` and so on.
     pub level: String,
     pub text: String,
+}
+
+impl BrowserPage {
+    /// Whether it is more than the empty page of a new tab.
+    pub fn shows(&self) -> bool {
+        !self.url.is_empty() && self.url != "about:blank"
+    }
 }
 
 impl BrowserSeen {
@@ -490,6 +501,7 @@ impl BrowserSeen {
             Self::Piece(FilePiece::Failed) => vec![9, 2],
             Self::Opened(tab) => framed(10, tab),
             Self::Agent(at) => framed(11, at),
+            Self::Wish(wish) => framed(12, wish),
         }
     }
 
@@ -512,6 +524,7 @@ impl BrowserSeen {
             })),
             (10, tab) => serde_json::from_slice(tab).ok().map(Self::Opened),
             (11, at) => serde_json::from_slice(at).ok().map(Self::Agent),
+            (12, wish) => serde_json::from_slice(wish).ok().map(Self::Wish),
             _ => None,
         }
     }

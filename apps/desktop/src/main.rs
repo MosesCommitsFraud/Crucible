@@ -35,6 +35,7 @@ mod environments;
 mod field;
 mod files;
 mod first;
+mod floating;
 #[cfg(debug_assertions)]
 mod gallery;
 mod handing;

@@ -52,7 +52,7 @@ fn frames(tree: &Value, found: &mut Vec<Value>) {
 }
 
 /// What a shortcut does to text, for a Chromium that does not know it by itself without a window.
-fn editing(key: &str, modifiers: u8) -> Option<&'static str> {
+pub(super) fn editing(key: &str, modifiers: u8) -> Option<&'static str> {
     let meta = match modifiers & !SHIFT {
         CTRL => false,
         META => true,

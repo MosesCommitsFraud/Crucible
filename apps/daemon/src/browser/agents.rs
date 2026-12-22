@@ -1,96 +1,25 @@
 //! What agents do in the browser of their project: the same browser the user sees beside the chat, so every
 //! step shows there. The tools are off until the user switches them on.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use crucible_proto::{BrowserPointer, Failure, FailureKind, OwnTool};
+use crucible_browser::Event;
+use crucible_proto::{
+    BrowserAct, BrowserPointer, BrowserSeen, BrowserTab, BrowserWish, Failure, FailureKind,
+};
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::page::Pointed;
+use super::page::{Reach, Told};
+use super::stays::{Dialog, Dialogs, stay};
+use super::tools::{
+    ACT, CLICK, CLOSE, CONSOLE, DIALOG, GO, OPEN, READ, SCRIPT, SHOT, TABS, TYPE, VIEW, WAIT,
+};
 use super::{Browsers, Place, address, failed, is_bad, tabs};
-
-pub const OPEN: &str = "browser_open";
-pub const TABS: &str = "browser_tabs";
-pub const READ: &str = "browser_read";
-pub const CLICK: &str = "browser_click";
-pub const TYPE: &str = "browser_type";
-pub const WAIT: &str = "browser_wait";
-pub const SCRIPT: &str = "browser_script";
-pub const SHOT: &str = "browser_screenshot";
-pub const CONSOLE: &str = "browser_console";
-
-pub const ALL: [&str; 9] = [OPEN, TABS, READ, CLICK, TYPE, WAIT, SCRIPT, SHOT, CONSOLE];
 
 /// At most so many lines of a console are told, the newest.
 const MOST_SAID: usize = 100;
-
-/// The tools, as the agent sees them.
-pub fn tools() -> Vec<OwnTool> {
-    let tab = json!({ "type": "string", "description": "The tab's id; the one used last if left out" });
-    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| OwnTool {
-        name: name.into(),
-        description: description.into(),
-        schema: json!({ "type": "object", "properties": properties, "required": required }),
-    };
-    vec![
-        tool(
-            OPEN,
-            "Open an address in a new tab of this project's browser, which runs on the computer this thread works \
-             on, so localhost is yours. The user sees the tab beside the chat. Waits until it has loaded.",
-            json!({ "url": { "type": "string", "description": "Such as localhost:3000 or https://example.com" } }),
-            &["url"],
-        ),
-        tool(TABS, "List the tabs of this project's browser.", json!({}), &[]),
-        tool(
-            READ,
-            "Read a tab: its title, address, text, and the elements that can be clicked or typed into, each \
-             with a number. Read again after the page changed: the numbers are only good until then.",
-            json!({ "tab": tab }),
-            &[],
-        ),
-        tool(
-            CLICK,
-            "Click an element of a tab by its number from browser_read, as the user would with the mouse.",
-            json!({ "element": { "type": "integer" }, "tab": tab }),
-            &["element"],
-        ),
-        tool(
-            TYPE,
-            "Type text into a tab, into the element of that number from browser_read if given, else where the \
-             keyboard is. With enter, press Enter after it.",
-            json!({ "text": { "type": "string" }, "element": { "type": "integer" }, "enter": { "type": "boolean" }, "tab": tab }),
-            &["text"],
-        ),
-        tool(
-            WAIT,
-            "Wait until a tab has loaded and, if given, shows the text. At most 30 seconds.",
-            json!({ "text": { "type": "string" }, "seconds": { "type": "integer" }, "tab": tab }),
-            &[],
-        ),
-        tool(
-            SCRIPT,
-            "Run JavaScript in a tab and get its value as JSON. A promise is waited for.",
-            json!({ "script": { "type": "string" }, "tab": tab }),
-            &["script"],
-        ),
-        tool(
-            SHOT,
-            "Take a picture of what a tab shows. Gives the path of a PNG file to look at.",
-            json!({ "tab": tab }),
-            &[],
-        ),
-        tool(
-            CONSOLE,
-            "What a tab's page wrote to its console since it loaded: warnings, errors, uncaught exceptions \
-             and requests that failed. Plain logs only where the browser kept them.",
-            json!({
-                "errors": { "type": "boolean", "description": "Only warnings and errors" },
-                "tab": tab,
-            }),
-            &[],
-        ),
-    ]
-}
 
 /// How long an agent waits while the user controls the browser.
 const HOLD: Duration = Duration::from_secs(60);
@@ -125,29 +54,42 @@ const OUTLINE: &str = r#"(() => {
   return JSON.stringify({ title: document.title, url: location.href, text, elements: lines });
 })()"#;
 
-fn text<'a>(arguments: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(arguments: &'a Value, key: &str) -> Option<&'a str> {
     arguments.get(key).and_then(Value::as_str)
 }
 
-fn invalid(said: &str) -> Failure {
+pub(super) fn invalid(said: &str) -> Failure {
     Failure::new(FailureKind::Invalid, said)
 }
 
-/// A tab an agent works in, attached for one call.
-struct Tab {
-    browser: std::sync::Arc<crucible_browser::Browser>,
+/// A tab an agent works in.
+pub(super) struct Tab {
+    reach: Reach,
     id: String,
-    session: String,
-    pointed: tokio::sync::broadcast::Sender<Pointed>,
+    told: tokio::sync::broadcast::Sender<Told>,
+    dialogs: Dialogs,
 }
 
 impl Tab {
-    async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
-        self.browser.call(Some(&self.session), method, params).await.map_err(failed)
+    /// Fails once a dialog opens: Chromium only answers after that is closed.
+    pub(super) async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
+        self.unless_asked(self.reach.call(method, params)).await
+    }
+
+    pub(super) async fn unless_asked<T>(
+        &self,
+        work: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            done = work => done,
+            () = self.dialogs.opened(&self.id) => {
+                Err(Failure::new(FailureKind::Conflict, "a dialog of the page is open"))
+            }
+        }
     }
 
     /// The value of a script, as JSON; a thrown error is the failure.
-    async fn run(&self, script: &str) -> Result<Value, Failure> {
+    pub(super) async fn run(&self, script: &str) -> Result<Value, Failure> {
         let ran = json!({ "expression": script, "returnByValue": true, "awaitPromise": true });
         let ran = self.call("Runtime.evaluate", ran).await?;
         if let Some(thrown) = ran.get("exceptionDetails") {
@@ -158,13 +100,16 @@ impl Tab {
     }
 
     /// Waits until the page has loaded and, if given, shows `wanted`.
-    async fn wait(&self, wanted: Option<&str>, longest: Duration) -> Result<bool, Failure> {
+    pub(super) async fn wait(&self, wanted: Option<&str>, longest: Duration) -> Result<bool, Failure> {
         let wanted = serde_json::to_string(wanted.unwrap_or_default()).unwrap_or_default();
         let check = format!(
             "document.readyState === 'complete' && !({EMPTY}) && (document.body ? document.body.innerText : '').includes({wanted})"
         );
         let until = tokio::time::Instant::now() + longest;
         loop {
+            if self.dialogs.of(&self.id).is_some() {
+                return Ok(false);
+            }
             // A page that is just being replaced cannot answer.
             if self.run(&check).await.ok() == Some(Value::Bool(true)) {
                 return Ok(true);
@@ -183,12 +128,16 @@ impl Tab {
         format!("Tab {}: \"{title}\" at {url}", self.id)
     }
 
+    /// Shows whoever watches where the agent points.
+    pub(super) fn point(&self, (x, y): (f64, f64), click: bool) {
+        let at = BrowserPointer { x: x as f32, y: y as f32, click };
+        let _ = self.told.send(Told { tab: self.id.clone(), seen: BrowserSeen::Agent(at) });
+    }
+
     async fn press(&self, x: f64, y: f64) -> Result<(), Failure> {
         for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
             if kind != "mouseReleased" {
-                let at = BrowserPointer { x: x as f32, y: y as f32, click: kind == "mousePressed" };
-                // Nobody may be watching.
-                let _ = self.pointed.send(Pointed { tab: self.id.clone(), at });
+                self.point((x, y), kind == "mousePressed");
             }
             let pointer = json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 });
             self.call("Input.dispatchMouseEvent", pointer).await?;
@@ -196,41 +145,109 @@ impl Tab {
         Ok(())
     }
 
-    /// Presses the middle of element `number` from the last `browser_read`.
-    async fn click(&self, number: u64) -> Result<(), Failure> {
-        let script = format!(
-            "(() => {{ const it = document.querySelector('[data-crucible=\"{number}\"]'); if (!it) return null; \
-             it.scrollIntoView({{ block: 'center', inline: 'center' }}); const place = it.getBoundingClientRect(); \
-             return [place.x + place.width / 2, place.y + place.height / 2]; }})()"
-        );
-        let place = self.run(&script).await?;
-        let Some([x, y]) =
-            place.as_array().and_then(|it| Some([it.first()?.as_f64()?, it.get(1)?.as_f64()?]))
-        else {
+    /// The element `number` from the last `browser_read`, as Chromium refers to it.
+    pub(super) async fn object(&self, number: u64) -> Result<Value, Failure> {
+        let find = json!({ "expression": format!("document.querySelector('[data-crucible=\"{number}\"]')") });
+        let found = self.call("Runtime.evaluate", find).await?;
+        let object = found["result"]["objectId"].clone();
+        if object.is_null() {
             return Err(invalid("there is no such element: read the page again"));
-        };
+        }
+        Ok(object)
+    }
+
+    /// What `function` gives, run on that element.
+    pub(super) async fn on(&self, number: u64, function: &str, arguments: Value) -> Result<Value, Failure> {
+        let object = self.object(number).await?;
+        let ran = json!({
+            "objectId": object, "functionDeclaration": function, "arguments": arguments,
+            "returnByValue": true, "userGesture": true,
+        });
+        Ok(self.call("Runtime.callFunctionOn", ran).await?["result"]["value"].clone())
+    }
+
+    /// The middle of that element, where it is now.
+    pub(super) async fn seen(&self, number: u64) -> Result<(f64, f64), Failure> {
+        const MIDDLE: &str = "function () {
+            const place = this.getBoundingClientRect();
+            return [place.x + place.width / 2, place.y + place.height / 2];
+        }";
+        let place = self.on(number, MIDDLE, json!([])).await?;
+        let place = place[0].as_f64().zip(place[1].as_f64());
+        place.ok_or_else(|| invalid("there is no such element: read the page again"))
+    }
+
+    /// The same, once it is scrolled to where it can be seen.
+    pub(super) async fn place(&self, number: u64) -> Result<(f64, f64), Failure> {
+        const SHOW: &str =
+            "function () { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }) }";
+        self.on(number, SHOW, json!([])).await?;
+        self.seen(number).await
+    }
+
+    async fn click(&self, number: u64) -> Result<(), Failure> {
+        let (x, y) = self.place(number).await?;
         self.press(x, y).await
     }
 
-    /// What the page wrote to its console so far, with its level. Chromium tells what it kept once asked.
+    /// What the page wrote to its console so far, with its level. Chromium tells what it kept to whoever comes
+    /// anew, so this does.
     async fn console(&self) -> Result<Vec<(String, String)>, Failure> {
-        let mut heard = self.browser.listen(&self.session);
-        self.call("Runtime.enable", json!({})).await?;
-        self.call("Log.enable", json!({})).await?;
+        let (anew, mut heard) = self.apart().await?;
         let mut said = Vec::new();
+        for method in ["Runtime.enable", "Log.enable"] {
+            anew.call(method, json!({})).await?;
+        }
         // What was kept comes at once; then it is quiet.
         while let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await {
             said.extend(super::said(&event));
         }
-        let _ = self.call("Log.disable", json!({})).await;
+        self.leave(anew).await;
         Ok(said)
     }
 
-    async fn end(self) {
-        let detach = json!({ "sessionId": self.session });
-        let _ = self.browser.call(None, "Target.detachFromTarget", detach).await;
-        self.browser.forget(&self.session);
+    /// Another way to the same tab, for one thing, and what Chromium tells there.
+    pub(super) async fn apart(&self) -> Result<(Reach, UnboundedReceiver<Event>), Failure> {
+        let browser = self.reach.browser.clone();
+        let session = attach(&browser, &self.id).await?;
+        let heard = browser.listen(&session);
+        Ok((Reach { browser, session }, heard))
     }
+
+    pub(super) async fn leave(&self, apart: Reach) {
+        let detached = json!({ "sessionId": apart.session });
+        let _ = apart.browser.call(None, "Target.detachFromTarget", detached).await;
+        apart.browser.forget(&apart.session);
+    }
+}
+
+impl Tab {
+    async fn answer(&self, arguments: &Value) -> Result<String, Failure> {
+        let dialog = self.dialogs.of(&self.id).ok_or_else(|| invalid("no dialog is open there"))?;
+        let accept = arguments["accept"].as_bool().ok_or_else(|| invalid("give accept"))?;
+        dialog.answer(accept, text(arguments, "text").unwrap_or_default()).await?;
+        self.dialogs.over(&self.id);
+        self.wait(None, Duration::from_secs(5)).await?;
+        let state = if self.dialogs.of(&self.id).is_none() { self.state().await } else { String::new() };
+        self.with_dialog(Ok(format!("Answered. {state}")))
+    }
+
+    /// Says so if a dialog opened with what was done. Whatever failed then only failed because of it.
+    fn with_dialog(&self, done: Result<String, Failure>) -> Result<String, Failure> {
+        match self.dialogs.of(&self.id).as_ref().map(Dialog::told) {
+            Some(asks) => Ok(format!(
+                "{} The page now shows a dialog and waits: {asks}. Answer it with browser_dialog.",
+                done.unwrap_or_else(|_| "Done.".into())
+            )),
+            None => done,
+        }
+    }
+}
+
+async fn attach(browser: &crucible_browser::Browser, tab: &str) -> Result<String, Failure> {
+    let attached = json!({ "targetId": tab, "flatten": true });
+    let attached = browser.call(None, "Target.attachToTarget", attached).await.map_err(failed)?;
+    Ok(attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned())
 }
 
 impl Browsers {
@@ -246,12 +263,37 @@ impl Browsers {
                 .or_else(|| all.last().map(|it| it.id.clone())),
         };
         let id = id.ok_or_else(|| invalid("there is no such tab: open one with browser_open"))?;
-        let attached = json!({ "targetId": id, "flatten": true });
-        let attached = browser.call(None, "Target.attachToTarget", attached).await.map_err(failed)?;
-        let session =
-            attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
+        let reach = self.reach(&browser, &id, &all).await?;
         self.used.lock().await.insert(place, id.clone());
-        Ok(Tab { browser, id, session, pointed: self.pointed.clone() })
+        Ok(Tab { reach, id, told: self.told.clone(), dialogs: self.dialogs.clone() })
+    }
+
+    /// The way to `tab`, the same each time.
+    async fn reach(
+        &self,
+        browser: &Arc<crucible_browser::Browser>,
+        tab: &str,
+        all: &[BrowserTab],
+    ) -> Result<Reach, Failure> {
+        let mut stays = self.stays.lock().await;
+        stays.retain(|id, it| {
+            let here = Arc::ptr_eq(&it.browser, browser);
+            let there = !it.browser.is_gone() && (!here || all.iter().any(|tab| tab.id == *id));
+            if !there {
+                it.browser.forget(&it.session);
+            }
+            there
+        });
+        if let Some(reach) = stays.get(tab) {
+            return Ok(reach.clone());
+        }
+        let session = attach(browser, tab).await?;
+        let reach = Reach { browser: browser.clone(), session };
+        let heard = browser.listen(&reach.session);
+        reach.call("Page.enable", json!({})).await?;
+        tokio::spawn(stay(tab.to_owned(), reach.clone(), self.dialogs.clone(), heard));
+        stays.insert(tab.to_owned(), reach.clone());
+        Ok(reach)
     }
 
     fn is_held(&self, place: Place) -> bool {
@@ -277,11 +319,12 @@ impl Browsers {
                 browser.call(None, "Target.createTarget", json!({ "url": url })).await.map_err(failed)?;
             let id = made["targetId"].as_str().ok_or_else(|| failed("no tab"))?.to_owned();
             let tab = self.tab(place, Some(&id)).await?;
-            let loaded = tab.wait(None, LOADING).await?;
-            let said = tab.state().await;
-            tab.end().await;
-            let note = if loaded { "" } else { " It has not finished loading yet." };
-            return Ok(format!("{said}.{note} Read it with browser_read."));
+            let done = async {
+                let loaded = tab.wait(None, LOADING).await?;
+                let note = if loaded { "" } else { " It has not finished loading yet." };
+                Ok(format!("{}.{note} Read it with browser_read.", tab.state().await))
+            };
+            return tab.with_dialog(done.await);
         }
         if name == TABS {
             let browser = self.of(place).await?;
@@ -290,13 +333,53 @@ impl Browsers {
             return Ok(lines.collect::<Vec<_>>().join("\n"));
         }
         let tab = self.tab(place, named).await?;
+        match name {
+            CLOSE => {
+                self.act(place, BrowserAct::Close { tab: tab.id }).await?;
+                return Ok("Closed.".into());
+            }
+            DIALOG => return tab.answer(arguments).await,
+            VIEW => {
+                let wish = super::acts::wish(arguments)?;
+                self.wish(&tab, wish).await?;
+                return Ok(format!("Done. {}.", tab.state().await));
+            }
+            _ => {}
+        }
+        if let Some(dialog) = tab.dialogs.of(&tab.id) {
+            let said = format!("the page stands still until browser_dialog answers it: {}", dialog.told());
+            return Err(Failure::new(FailureKind::Conflict, said));
+        }
         let done = self.use_tab(&tab, name, arguments).await;
-        tab.end().await;
-        done
+        tab.with_dialog(done)
+    }
+
+    /// The window shows it if one watches the tab. Else it is done here, and told to the next one.
+    async fn wish(&self, tab: &Tab, wish: BrowserWish) -> Result<(), Failure> {
+        if self.is_seen(&tab.id) {
+            let _ = tab.told.send(Told { tab: tab.id.clone(), seen: BrowserSeen::Wish(wish) });
+            // Until the window has asked for that size.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            return Ok(());
+        }
+        tab.look(&wish).await?;
+        let mut wishes = self.wishes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        wishes.entry(tab.id.clone()).or_default().add(wish);
+        Ok(())
     }
 
     async fn use_tab(&self, tab: &Tab, name: &str, arguments: &Value) -> Result<String, Failure> {
         match name {
+            GO => {
+                tab.go(arguments).await?;
+                let loaded = tab.wait(None, LOADING).await?;
+                let note = if loaded { "" } else { " It has not finished loading yet." };
+                Ok(format!("{}.{note}", tab.state().await))
+            }
+            ACT => {
+                let done = tab.act(arguments).await?;
+                Ok(format!("{done}. {}.", tab.state().await))
+            }
             READ => {
                 let read = tab.run(OUTLINE).await?;
                 let read: Value =
@@ -369,7 +452,7 @@ impl Browsers {
                 Ok(format!("{}\n{lines}", tab.state().await))
             }
             SHOT => {
-                let png = tab.browser.picture(&tab.session).await.map_err(failed)?;
+                let png = tab.reach.browser.picture(&tab.reach.session).await.map_err(failed)?;
                 std::fs::create_dir_all(&self.shots).map_err(failed)?;
                 let stamp =
                     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -458,5 +541,93 @@ mod tests {
         let asked = tokio::time::Instant::now();
         use_(TABS, json!({})).await.unwrap();
         assert!(asked.elapsed() >= Duration::from_millis(500));
+    }
+
+    /// Needs a Chromium, as the one above.
+    #[tokio::test]
+    #[ignore = "starts a Chromium"]
+    async fn an_agent_answers_dialogs_and_does_what_a_hand_does() {
+        let folder = tempfile::tempdir().unwrap();
+        let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("pictures"));
+        let use_ =
+            async |name: &str, arguments: Value| browsers.tool(Place::Project(None), name, &arguments).await;
+        let act = async |arguments: Value| use_(ACT, arguments).await;
+        let title = async || use_(SCRIPT, json!({ "script": "document.title" })).await.unwrap();
+        // A dialog does not hold the agent, and nothing else goes on before its answer.
+        let asks = "data:text/html,<title>Asks</title><button onclick=\"document.title = prompt('Name?', 'Ada')\">Ask</button>";
+        use_(OPEN, json!({ "url": asks })).await.unwrap();
+        use_(READ, json!({})).await.unwrap();
+        let begun = tokio::time::Instant::now();
+        let clicked = use_(CLICK, json!({ "element": 1 })).await.unwrap();
+        assert!(clicked.contains("(prompt) \"Name?\", filled in: \"Ada\""), "{clicked}");
+        assert!(begun.elapsed() < Duration::from_secs(5));
+        let read = use_(READ, json!({})).await.unwrap_err();
+        assert!(read.message.contains("stands still"), "{}", read.message);
+        let answered = use_(DIALOG, json!({ "accept": true, "text": "Grace" })).await.unwrap();
+        assert!(answered.contains("\"Grace\""), "{answered}");
+        assert!(use_(DIALOG, json!({ "accept": true })).await.is_err());
+        // Somewhere else, back, and there again.
+        let page = "data:text/html,<title>Page</title><body style='margin:0;height:4000px'>\
+                    <select onchange=\"document.title=value\"><option>One<option value=2>Two</select>\
+                    <input onkeydown=\"document.title=event.code\"><button onmouseover=\"document.title='Over'\">Here</button>\
+                    <input type=file onchange=\"document.title=files[0].name\">";
+        let went = use_(GO, json!({ "url": page })).await.unwrap();
+        assert!(went.contains("\"Page\""), "{went}");
+        let back = use_(GO, json!({ "to": "back" })).await.unwrap();
+        assert!(back.contains("\"Asks\""), "{back}");
+        use_(GO, json!({ "to": "forward" })).await.unwrap();
+        assert!(use_(GO, json!({ "to": "forward" })).await.is_err());
+        use_(READ, json!({})).await.unwrap();
+        assert!(
+            act(json!({ "do": "select", "element": 1, "values": ["Two"] })).await.unwrap().contains("Two")
+        );
+        assert_eq!(title().await, "\"2\"");
+        assert!(act(json!({ "do": "select", "element": 1, "values": ["Three"] })).await.is_err());
+        use_(CLICK, json!({ "element": 2 })).await.unwrap();
+        act(json!({ "do": "press", "key": "ArrowDown" })).await.unwrap();
+        assert_eq!(title().await, "\"ArrowDown\"");
+        act(json!({ "do": "hover", "element": 3 })).await.unwrap();
+        assert_eq!(title().await, "\"Over\"");
+        let file = folder.path().join("note.txt");
+        std::fs::write(&file, "hello").unwrap();
+        act(json!({ "do": "upload", "element": 4, "paths": [file] })).await.unwrap();
+        assert_eq!(title().await, "\"note.txt\"");
+        act(json!({ "do": "scroll", "down": 500 })).await.unwrap();
+        let down = use_(SCRIPT, json!({ "script": "scrollY > 100" })).await.unwrap();
+        assert_eq!(down, "true");
+        // One thing onto another, as browsers do it themselves.
+        let drags = "data:text/html,<title>Drags</title><p role=button draggable=true ondragstart=\"event.dataTransfer.setData('text','x')\">What</p>\
+                     <p role=button style='margin-top:200px' ondragover=\"event.preventDefault()\" ondrop=\"event.preventDefault();document.title='Dropped'\">Where</p>";
+        use_(GO, json!({ "url": drags })).await.unwrap();
+        use_(READ, json!({})).await.unwrap();
+        act(json!({ "do": "drag", "element": 1, "onto": 2 })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(title().await, "\"Dropped\"");
+        // Its size and colors stay until a window shows it, which then has them.
+        use_(VIEW, json!({ "width": 390, "height": 700, "colors": "dark" })).await.unwrap();
+        let look = "[innerWidth, innerHeight, matchMedia('(prefers-color-scheme: dark)').matches].join()";
+        assert_eq!(use_(SCRIPT, json!({ "script": look })).await.unwrap(), "\"390,700,true\"");
+        let tab = browsers.used.lock().await[&Place::Project(None)].clone();
+        let (outgoing, mut sent) = tokio::sync::mpsc::channel(64);
+        let (_input, taken) = tokio::sync::mpsc::unbounded_channel();
+        let watched = super::super::Watched {
+            tab: tab.clone(),
+            channel: 1,
+            width: 800,
+            height: 600,
+            scale: 1.0,
+            answers: true,
+        };
+        browsers.watch(Place::Project(None), watched, taken, outgoing.downgrade()).await.unwrap();
+        loop {
+            let sent = tokio::time::timeout(Duration::from_secs(10), sent.recv()).await.unwrap().unwrap();
+            let crate::connection::Out::Frame(frame) = sent else { continue };
+            if let Some(BrowserSeen::Wish(wish)) = BrowserSeen::decode(&frame.payload) {
+                assert_eq!(wish.size, Some((390, 700)));
+                break;
+            }
+        }
+        use_(CLOSE, json!({ "tab": tab })).await.unwrap();
+        assert!(!use_(TABS, json!({})).await.unwrap().contains("Drags"));
     }
 }

@@ -47,6 +47,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Dateien für eine Seite wählt der Nutzer auf seinem Rechner. Läuft der Browser woanders, reisen sie mit, zusammen höchstens 11 MB.
 - Einen Download legt der Browser auf seinem Rechner ab. Das Fenster fragt, wohin er soll, und holt ihn erst dann. Nicht geholte Downloads verschwinden nach einem Tag.
 - Ein kleiner Zeiger zeigt, wo ein Agent gerade drückt.
+- Zeigt das Panel den Browser nicht, kann er über dem Chat schweben: wenn ein Agent eine Seite öffnet (außer er sagt `background`), wenn sich das Panel über einer Seite schließt, oder über den Knopf in der Leiste. Die ersten beiden schaltet „Schwebende Vorschau automatisch anzeigen“ ab. Die Seite behält dabei ihre Größe und wird nur kleiner gezeichnet, und sie nimmt dort dieselben Eingaben. Wo und wie groß die Vorschau steht, gilt je Thread, bis das Fenster zugeht.
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
@@ -62,6 +63,10 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Die Werkzeuge sind eine eigene Gruppe „Browser“ der Werkzeuge von Crucible und aus, bis der Nutzer sie einschaltet. Sie klicken und tippen, und das im Profil des Projekts, also mit den Anmeldungen des Nutzers dort. Das Einschalten ist die Freigabe dafür. Der Schalter steht auf der Seite „Browser“ der Einstellungen, und ein Projekt kann es anders halten.
 - Agenten arbeiten im selben Browser, den der Nutzer neben dem Chat sieht. Jeder Schritt ist dort zu sehen, und der Nutzer kann jederzeit eingreifen.
 - `browser_read` gibt Titel, Adresse, Text und nummerierte Elemente. `browser_click` und `browser_type` nehmen diese Nummern und drücken wie mit der Maus. Die Nummern gelten bis zum nächsten Lesen.
+- `browser_go` führt einen offenen Tab woandershin, `browser_close` schließt ihn. `browser_act` kann, was eine Hand sonst noch tut: zeigen, eine Taste drücken, scrollen, in einem Menü wählen, ziehen und Dateien in ein Feld legen.
+- Ein Dialog der Seite hält den Agenten nicht auf. Er erfährt den Text und antwortet mit `browser_dialog`. Vorher tut kein Werkzeug etwas in diesem Tab. Schaut jemand zu, kann auch der Nutzer antworten. Eine Anmeldung beantwortet nur der Nutzer.
+- `browser_view` gibt einem Tab eine Größe und helle oder dunkle Farben. Zeigt ihn ein Fenster, ändert sich dort dieselbe Einstellung, die auch der Nutzer hat. Sonst gilt es, bis ein Fenster den Tab zeigt und sie übernimmt.
+- An Tabs, die Agenten benutzt haben, bleibt Crucible angeschlossen, damit ein Dialog auch dann wartet, wenn gerade kein Werkzeug läuft.
 - Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
 - `browser_console` gibt Warnungen, Fehler, nicht gefangene Ausnahmen und fehlgeschlagene Anfragen seit dem Laden. Chromium hebt sie auf, bis jemand fragt. Einfache Logs von vorher hebt es nicht immer auf.
 - Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.

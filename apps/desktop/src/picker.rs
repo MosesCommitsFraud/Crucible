@@ -538,7 +538,7 @@ fn line_key(line: usize) -> String {
 }
 
 /// The name of a model without that of its family, which the sign of the agent beside it says.
-fn short_name(name: &str) -> &str {
+pub fn short_name(name: &str) -> &str {
     let families = ["Claude ", "GPT-", "GPT ", "Gemini "];
     let short = families.iter().find_map(|it| name.strip_prefix(it)).map(str::trim);
     // Only a number is left of some, which names nothing.

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crucible_proto::{Answer, Command, Delivery, Question, Request, RequestId, RequestKind};
+use crucible_proto::{Answer, Command, Delivery, Question, Request, RequestId, RequestKind, ThreadId};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::MenuState;
 
@@ -42,9 +42,8 @@ impl App {
     }
 
     /// The permissions and plans that wait for a decision.
-    pub fn to_decide(&self) -> impl Iterator<Item = &Request> {
-        let all = self.open.into_iter().flat_map(|it| self.state.requests_of(it));
-        all.filter(|it| !matches!(it.kind, RequestKind::Question { .. }))
+    pub fn to_decide(&self, thread: ThreadId) -> impl Iterator<Item = &Request> {
+        self.state.requests_of(thread).filter(|it| !matches!(it.kind, RequestKind::Question { .. }))
     }
 
     /// The question that is shown: its place among all of the request.

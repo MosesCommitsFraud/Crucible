@@ -13,6 +13,9 @@ pub enum Own {
     Effort,
     Mode,
     Fork,
+    Side,
+    /// The same, as others call it.
+    Btw,
     Undo,
     Redo,
     Compact,
@@ -20,11 +23,13 @@ pub enum Own {
 }
 
 impl Own {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Model,
         Self::Effort,
         Self::Mode,
         Self::Fork,
+        Self::Side,
+        Self::Btw,
         Self::Undo,
         Self::Redo,
         Self::Compact,
@@ -37,6 +42,8 @@ impl Own {
             Self::Effort => "effort",
             Self::Mode => "permissions",
             Self::Fork => "fork",
+            Self::Side => "side",
+            Self::Btw => "btw",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Compact => "compact",
@@ -50,6 +57,8 @@ impl Own {
             Self::Effort => texts.slash_effort,
             Self::Mode => texts.slash_mode,
             Self::Fork => texts.slash_fork,
+            Self::Side => texts.slash_side,
+            Self::Btw => texts.slash_btw,
             Self::Undo => texts.slash_undo,
             Self::Redo => texts.slash_redo,
             Self::Compact => texts.slash_compact,
@@ -68,6 +77,7 @@ impl App {
             Own::Worktree => self.open.is_some_and(|it| self.has_other_place(it)),
             Own::Undo => self.takes_back().is_some(),
             Own::Redo => self.rewound().is_some(),
+            Own::Side | Own::Btw => self.can_ask_aside(),
             Own::Fork => self.forks() && !self.chat.asked().is_empty(),
             // Without a session there is nothing to shorten.
             Own::Compact => self.thread().is_some_and(|it| it.native.is_some()) && self.untrusted().is_none(),
@@ -97,7 +107,8 @@ impl App {
             }
             (Own::Redo, _) => self.bring_back(),
             (Own::Fork, _) => self.fork(None),
-            (Own::Worktree | Own::Compact, None) => {}
+            // Their question is written behind them.
+            (Own::Side | Own::Btw, _) | (Own::Worktree | Own::Compact, None) => {}
         }
     }
 }

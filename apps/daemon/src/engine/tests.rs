@@ -305,6 +305,7 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         queue: Vec::new(),
         from: None,
         rewound: None,
+        side: None,
         ahead: false,
         gone: None,
         came: None,

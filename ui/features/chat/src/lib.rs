@@ -39,8 +39,7 @@ pub use prose::prose;
 pub use rows::Calls;
 use rows::Row;
 pub use table::{Copied, copied};
-use view::TRANSCRIPT;
-pub use view::{After, gutter, transcript};
+pub use view::{After, Around, GUTTER, transcript};
 
 /// The open conversation and what the user opened and closed in it.
 #[derive(Default)]
@@ -65,6 +64,8 @@ pub struct Chat {
     /// The text that is being written, once one keeps an eye on it.
     writing: Option<pace::Writing>,
     marks: minimap::Marks,
+    /// The key of what scrolls it, where it is not the only one in the window.
+    place: Option<&'static str>,
 }
 
 /// A table with the ways to copy it. The button that opens `menu` is already there.
@@ -75,6 +76,15 @@ pub struct TableShown {
 }
 
 impl Chat {
+    /// One that can stand in the window beside another.
+    pub fn named(place: &'static str) -> Self {
+        Self { place: Some(place), ..Self::default() }
+    }
+
+    fn place(&self) -> &'static str {
+        self.place.unwrap_or("transcript")
+    }
+
     pub fn show(&mut self, thread: ThreadId, conversation: Conversation) {
         if self.thread() != Some(thread) {
             let sought = self.sought.take().filter(|it| it.0 == thread);
@@ -87,7 +97,7 @@ impl Chat {
     }
 
     pub fn clear(&mut self) {
-        *self = Self { calls: self.calls, ..Self::default() };
+        *self = Self { calls: self.calls, place: self.place, ..Self::default() };
     }
 
     /// Which steps are shown. Returns whether that is new.
@@ -154,7 +164,7 @@ impl Chat {
 
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
     pub fn arrive(&mut self, tx: &mut Tx) {
-        let here = self.thread();
+        let (here, place) = (self.thread(), self.place());
         let row =
             |item: ItemId| self.rows.iter().find(|it| it.holds(item)).map_or(item.to_string(), Row::key);
         if let Some((thread, item, there)) = &mut self.sought
@@ -162,7 +172,7 @@ impl Chat {
             && here == Some(*thread)
         {
             *there = true;
-            tx.scroll_center_in_instant(TRANSCRIPT, row(*item));
+            tx.scroll_center_in_instant(place, row(*item));
         }
     }
 

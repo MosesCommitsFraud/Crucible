@@ -1020,10 +1020,32 @@ fn nobody_goes_back_to_where_the_agent_cannot_go_on() {
 }
 
 #[test]
+fn a_side_chat_begins_while_the_agent_works() {
+    let (mut world, conversation) = talked(&["one", "two"]);
+    let thread = world.thread;
+    world.run(Command::Send {
+        thread,
+        text: "three".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    });
+    let running = world.state.active_turn(thread).unwrap().clone();
+    let mut conversation = conversation;
+    conversation.turns.push(running.clone());
+    let fork = |before| Command::Fork { id: ThreadId::new(), thread, before, branch: None, side: true };
+    let failure = world.input(within(fork(None), &conversation)).unwrap_err();
+    assert_eq!(failure.reason, Some(Reason::Running));
+    let made = world.input(within(fork(Some(running.id)), &conversation)).unwrap();
+    let Event::Thread(aside) = &made.events[0] else { panic!() };
+    assert_eq!((aside.side, aside.title.as_str(), aside.ahead), (Some(thread), "", true));
+    assert_eq!(aside.from.as_ref().unwrap().at, "two");
+}
+
+#[test]
 fn a_fork_says_the_same_and_costs_nothing() {
     let (mut world, conversation) = talked(&["one", "two"]);
     let thread = world.thread;
-    let fork = |before| Command::Fork { id: ThreadId::new(), thread, before, branch: None };
+    let fork = |before| Command::Fork { id: ThreadId::new(), thread, before, branch: None, side: false };
     let whole = world.input(within(fork(None), &conversation)).unwrap();
     let [Event::Thread(copy), rest @ ..] = &whole.events[..] else { panic!() };
     assert_eq!((copy.title.as_str(), copy.ahead), ("one (2)", false));
@@ -1042,7 +1064,7 @@ fn a_fork_says_the_same_and_costs_nothing() {
 
     let (id, branch) = (ThreadId::new(), Some("apart".to_owned()));
     let turn = conversation.turns[1].id;
-    let command = Command::Fork { id, thread, before: Some(turn), branch };
+    let command = Command::Fork { id, thread, before: Some(turn), branch, side: false };
     let apart = Input::InConversation { command, conversation, workdir: Some("/tree".into()) };
     world.input(apart).unwrap();
     let copy = &world.state.threads[&id];

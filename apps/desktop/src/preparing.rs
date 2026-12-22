@@ -2,12 +2,15 @@
 //! when it fails.
 
 use crucible_kit::{Look, button};
-use crucible_proto::{Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, TurnId, WorktreeSetup};
+use crucible_proto::{
+    Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, ThreadId, TurnId, WorktreeSetup,
+};
 use crucible_theme::{font, size};
 use rune::{Color, El, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea, TextInput};
 
 use crate::app::App;
+use crucible_chat::Chat;
 
 /// What the project's folder says about it.
 #[derive(Clone, Debug, Default)]
@@ -95,8 +98,20 @@ impl App {
 
     /// Sends the message again whose worktree could not be made ready, perhaps without making it ready.
     pub fn retry(&mut self, turn: TurnId, without: bool) {
-        let Some(thread) = self.open else { return };
-        let said = self.chat.items().iter().filter(|it| it.turn == turn).find_map(|it| match &it.kind {
+        if let Some(thread) = self.open {
+            self.retry_in(thread, turn, without, |app| &app.chat);
+        }
+    }
+
+    /// The same for a turn of the thread that is shown beside it.
+    pub fn retry_aside(&mut self, turn: TurnId, without: bool) {
+        if let Some(thread) = self.aside().map(|it| it.id) {
+            self.retry_in(thread, turn, without, |app| &app.aside.chat);
+        }
+    }
+
+    fn retry_in(&self, thread: ThreadId, turn: TurnId, without: bool, chat: fn(&App) -> &Chat) {
+        let said = chat(self).items().iter().filter(|it| it.turn == turn).find_map(|it| match &it.kind {
             ItemKind::User { text, attachments } => Some((text.clone(), attachments.clone())),
             _ => None,
         });

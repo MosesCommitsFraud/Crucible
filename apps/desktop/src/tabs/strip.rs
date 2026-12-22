@@ -13,7 +13,7 @@ use super::{Surface, Tab, page};
 use crate::app::App;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::menu_item;
-use crate::{header, sidebar};
+use crate::{aside, header, sidebar};
 
 const TAB: f32 = 24.0;
 /// The longest a tab gets.
@@ -156,6 +156,15 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
             name: texts.context.to_owned(),
             ..of("context-tab", Surface::Files)
         },
+        Tab::Thread(id) => {
+            let thread = app.state.threads.get(&id);
+            let side = thread.is_none_or(|it| app.is_side_chat(it));
+            Face {
+                sign: if side { &icons::MESSAGES_SQUARE } else { &icons::BOT },
+                name: thread.map_or(texts.side_chat, |it| aside::title(app, it, look)).to_owned(),
+                ..of(&format!("thread-{id}"), Surface::Side)
+            }
+        }
         Tab::Terminal(id) => {
             let active = app.group_of(tab).map_or(id, |it| it.active);
             let place = app.own_terminals().find(|it| it.id == active).map(|it| it.place);

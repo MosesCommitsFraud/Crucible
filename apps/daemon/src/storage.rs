@@ -356,6 +356,7 @@ mod tests {
             queue: Vec::new(),
             from: None,
             rewound: None,
+            side: None,
             ahead: false,
             gone: None,
             came: None,

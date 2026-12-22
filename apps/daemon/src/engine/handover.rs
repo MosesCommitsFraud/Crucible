@@ -164,6 +164,7 @@ impl Engine {
             native: None,
             from: None,
             rewound: None,
+            side: None,
             ahead: false,
             gone: None,
             came: Some(Came { id: parcel.handover, from, open: false, story }),

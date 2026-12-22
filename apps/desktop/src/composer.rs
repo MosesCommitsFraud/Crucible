@@ -1,6 +1,6 @@
 //! Where messages are written, with the model they go to.
 
-use crucible_chat::gutter;
+use crucible_chat::GUTTER;
 use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
@@ -20,8 +20,6 @@ const LINES: (usize, usize) = (2, 9);
 /// `question` is what the agent wants to know.
 /// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
 pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer: &mut Vec<El>) -> El {
-    let theme = &look.theme;
-    let t = &theme.t;
     let asks = question.is_some();
     let actions = row()
         .key("actions")
@@ -60,25 +58,29 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .child(input(app, look, layer)),
         )
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
+    let field = face(look, app.dropping).key(FIELD).child(field);
+    let side = if app.open.is_some() { GUTTER } else { size::PAGE_SIDE };
+    let wide = (width - 2.0 * side).min(look.chat);
+    layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
+    let place = app.open.is_none().then(|| strip::strip(app, look, width, layer));
+    col().key("composer").w_full().child(above(app, look, question, field)).children(place)
+}
+
+/// The box around what is written.
+pub fn face(look: &Look, takes_files: bool) -> El {
+    let (theme, t) = (&look.theme, &look.theme.t);
     // On a light ground a shadow lifts it, on a dark one the light on its upper edge.
     let relief = if theme.dark {
         Shadow { y: 1.0, color: Color::WHITE.alpha(0.03), inset: true, ..Shadow::default() }
     } else {
         Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() }
     };
-    let field = col()
-        .key(FIELD)
+    col()
         .w_full()
         .radius(size::MESSAGE_RADIUS)
         .fill(look.theme.composer)
-        .border(1.0, if app.dropping { t.primary } else { t.composer_edge })
+        .border(1.0, if takes_files { t.primary } else { t.composer_edge })
         .box_shadow(relief)
-        .child(field);
-    let side = if app.open.is_some() { gutter(width) } else { size::PAGE_SIDE };
-    let wide = (width - 2.0 * side).min(look.chat);
-    layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
-    let place = app.open.is_none().then(|| strip::strip(app, look, width, layer));
-    col().key("composer").w_full().child(above(app, look, question, field)).children(place)
 }
 
 fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -141,7 +143,7 @@ fn controls(app: &App, look: &Look) -> El {
     let working = app.open.is_some() && app.chat.working();
     let place = row().key("controls").center_y();
     if working && !app.can_send() {
-        return place.child(stop(look, size::SEND));
+        return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
     let (says, glyph): (_, &'static Icon) = if asleep {
@@ -153,16 +155,15 @@ fn controls(app: &App, look: &Look) -> El {
     } else {
         (texts.queue, &icons::LIST_PLUS)
     };
+    place.child(send(look, (says, glyph), app.can_send(), |app: &mut App| app.send()))
+}
+
+pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: fn(&mut App)) -> El {
     let t = &look.theme.t;
-    let (ink, fill) =
-        if app.can_send() { (t.primary_foreground, Some(t.primary)) } else { (t.muted_foreground, None) };
+    let (ink, fill) = if can { (t.primary_foreground, Some(t.primary)) } else { (t.muted_foreground, None) };
     let sign = icon(glyph, size::ICON).key("sign").color(ink).a11y_hidden();
     let face = round(says, size::SEND, fill, sign).key("send");
-    place.child(if app.can_send() {
-        face.on_press(|app: &mut App| app.send())
-    } else {
-        face.fill(t.foreground.alpha(0.12))
-    })
+    if can { face.on_press(act) } else { face.fill(t.foreground.alpha(0.12)) }
 }
 
 /// Leads from one question to the next and sends the answers in the end. Stopping stays possible.
@@ -191,14 +192,14 @@ fn answers(app: &App, look: &Look) -> El {
     } else {
         next.disabled(true).cursor(Cursor::Default).opacity(0.64)
     };
-    let stop = app.chat.working().then(|| stop(look, size::STEP));
+    let stop = app.chat.working().then(|| stop(look, size::STEP, |app: &mut App| app.stop()));
     row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
 }
 
-fn stop(look: &Look, side: f32) -> El {
+pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
     let square = el().key("sign").size(8.0, 8.0).radius(1.5).fill(Color::WHITE);
     let red = look.theme.t.destructive.alpha(0.9);
-    round(look.texts.stop, side, Some(red), square).key("stop").on_press(|app: &mut App| app.stop())
+    round(look.texts.stop, side, Some(red), square).key("stop").on_press(act)
 }
 
 /// The one round button. Without a `fill` it cannot be pressed.

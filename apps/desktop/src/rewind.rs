@@ -105,7 +105,7 @@ impl App {
         let said = before.map(|it| self.said(it)).unwrap_or_default();
         let (id, branch) = apart.map_or((ThreadId::new(), None), |(id, name)| (id, Some(name)));
         self.coming = Some(Coming { thread: id, turn: None, said });
-        self.run(Command::Fork { id, thread, before, branch });
+        self.run(Command::Fork { id, thread, before, branch, side: false });
     }
 
     /// Follows the daemon: the chat shows what is left, and the message is there to be changed.

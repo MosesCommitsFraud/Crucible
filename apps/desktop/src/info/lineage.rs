@@ -9,7 +9,6 @@ use rune_kit::{Menu, MenuItem, Placement, Switch};
 
 use super::lines::{NOTE, WIDE, bare, heading, line, name, pressed, section, sign};
 use crate::app::App;
-use crate::sidebar;
 
 /// The threads and the subagents around the open one. Those that are done are folded away.
 pub fn threads(app: &App, look: &Look) -> Option<El> {
@@ -17,26 +16,32 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
     let open = app.open?;
     let works =
         |thread: ThreadId| app.state.turns.values().any(|it| it.thread == thread && it.state.is_active());
-    let thread = |id: ThreadId, glyph: &'static Icon, key: String| {
-        let title = app.state.threads.get(&id).map_or(texts.new_thread, |it| sidebar::title_of(it, look));
+    // Those that belong to the open one can be shown beside it.
+    let thread = |id: ThreadId, of: Option<ThreadId>, glyph: &'static Icon, key: String| {
+        let known = app.state.threads.get(&id);
+        let title = known.map_or(texts.new_thread, |it| crate::aside::title(app, it, look));
         let mark = if works(id) { running(look) } else { sign(glyph, look) };
         let line = bare(mark).child(name(title, look).shrink());
-        pressed(line, texts.open_task.replacen("{}", title, 1), look)
-            .key(key)
-            .on_press(move |app: &mut App, _: &mut Tx| app.open(id))
+        pressed(line, texts.open_task.replacen("{}", title, 1), look).key(key).on_press(
+            move |app: &mut App, tx: &mut Tx| {
+                if of.is_some() { app.open_aside(id, tx.mods()) } else { app.open(id) }
+            },
+        )
     };
     let parent = app
         .tasks
         .get(&open)
-        .map(|it| thread(*it, &icons::CORNER_LEFT_UP, "from".into()).help(texts.task_given));
+        .map(|it| thread(*it, None, &icons::CORNER_LEFT_UP, "from".into()).help(texts.task_given));
+    let beside = app.thread().and_then(|it| it.side).filter(|it| app.state.threads.contains_key(it));
+    let beside = beside.map(|it| thread(it, None, &icons::CORNER_LEFT_UP, "beside".into()));
     let mut given: Vec<ThreadId> = app.tasks.iter().filter(|it| *it.1 == open).map(|it| *it.0).collect();
     given.sort();
     let (busy, done): (Vec<_>, Vec<_>) = given.into_iter().partition(|it| works(*it));
-    let task = |id: ThreadId| thread(id, &icons::BOT, format!("task-{id}"));
+    let task = |id: ThreadId| thread(id, Some(open), &icons::BOT, format!("task-{id}"));
     let agents = app.chat.agents(app.now);
     let (now, before): (Vec<_>, Vec<_>) = agents.iter().partition(|it| it.state == ToolState::Running);
     let count = busy.len() + now.len();
-    let mut lines: Vec<El> = parent.into_iter().collect();
+    let mut lines: Vec<El> = parent.into_iter().chain(beside).collect();
     lines.extend(busy.into_iter().map(task));
     lines.extend(now.iter().map(|it| agent(it, look)));
     let previous = done.len() + before.len();
@@ -59,6 +64,8 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
             lines.extend(before.iter().map(|it| agent(it, look)));
         }
     }
+    let sides = app.side_chats(open).into_iter();
+    lines.extend(sides.map(|it| thread(it, Some(open), &icons::MESSAGES_SQUARE, format!("side-{it}"))));
     if lines.is_empty() {
         return None;
     }

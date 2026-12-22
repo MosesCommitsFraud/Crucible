@@ -205,9 +205,9 @@ impl State {
                     free(self.thread(thread)?)?;
                     self.go_back(thread, turn, &conversation)
                 }
-                Command::Fork { id, thread, before, branch } => {
+                Command::Fork { id, thread, before, branch, side } => {
                     let place = workdir.zip(branch);
-                    self.fork(context, id, (thread, before), place, conversation)
+                    self.fork(context, id, (thread, before, side), place, conversation)
                 }
                 command => self.command(context, command),
             },
@@ -501,6 +501,7 @@ impl State {
                     native: None,
                     from: None,
                     rewound: None,
+                    side: None,
                     ahead: false,
                     gone: None,
                     came: None,
@@ -688,7 +689,7 @@ impl State {
         &self,
         context: Context,
         id: ThreadId,
-        (from, before): (ThreadId, Option<TurnId>),
+        (from, before, side): (ThreadId, Option<TurnId>, bool),
         place: Option<(String, String)>,
         mut conversation: Conversation,
     ) -> Decided {
@@ -716,7 +717,8 @@ impl State {
         let empty = conversation.turns.is_empty();
         decision.events.push(Event::Thread(Thread {
             id,
-            title: if empty { String::new() } else { numbered(&source.title) },
+            title: if empty || side { String::new() } else { numbered(&source.title) },
+            side: side.then_some(from),
             state: ThreadState::Active,
             pinned: false,
             watching: None,

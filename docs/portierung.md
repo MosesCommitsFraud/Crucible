@@ -102,7 +102,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [ ] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Bilder
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Threads, Rechner, Modelle und Projekte unter `@`)
 - [ ] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
-- [ ] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
+- [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 
 ### 5. Code
 

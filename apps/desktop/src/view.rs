@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, After, find_bar, gutter, minimap, transcript};
+use crucible_chat::{Access, After, Around, GUTTER, find_bar, minimap, transcript};
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, size};
@@ -219,7 +219,10 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     }
     let open = app.open.is_some();
     let asks = crate::question::panel(app, look, high);
-    crate::approval::menus(app, look, layer);
+    if let Some(thread) = app.open {
+        crate::approval::menus(app, look, thread, layer);
+    }
+    crate::aside::menus(app, look, layer);
     crate::table::menu(app, look, layer);
     let dock = col()
         .key("dock")
@@ -232,8 +235,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if open {
         let after: Option<After<App>> =
             if crate::queue::queue(app, look).is_empty() { None } else { Some(crate::queue::queue) };
-        let dock =
-            row().key("dock-place").w_full().px(gutter(width)).pb(20.0).justify_center().child(dock.shrink());
+        let dock = row().key("dock-place").w_full().px(GUTTER).pb(20.0).justify_center().child(dock.shrink());
         let dock = dock.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
             if app.dock.replace(high) == high {
                 tx.live_only();
@@ -242,7 +244,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
-            .child(transcript(&app.chat, look, app.now, width, CHAT, after))
+            .child(transcript(&app.chat, look, app.now, width, CHAT, Around { before: None, after }))
             .child(dock)
             .children(minimap(&app.chat, look, width, CHAT));
     }

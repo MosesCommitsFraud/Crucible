@@ -2988,6 +2988,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         queue: Vec::new(),
         from: None,
         rewound: None,
+        side: None,
         ahead: false,
         gone: None,
         came: None,

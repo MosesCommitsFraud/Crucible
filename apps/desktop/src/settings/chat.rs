@@ -10,10 +10,12 @@ use super::looks::fold::fold;
 use super::{Settings, group, setting};
 use crate::aloud::Aloud;
 use crate::app::App;
+use crate::aside::Beside;
 use crate::sending::{Follows, Sends};
 
 const SENDS: [Sends; 3] = [Sends::Enter, Sends::EnterInOneLine, Sends::WithControl];
 const FOLLOWS: [Follows; 2] = [Follows::Queue, Follows::Steer];
+const BESIDE: [Beside; 2] = [Beside::Panel, Beside::Main];
 const CALLS: [Calls; 4] = [Calls::All, Calls::Failed, Calls::None, Calls::Zen];
 const ALOUD: [Aloud; 3] = [Aloud::Status, Aloud::Messages, Aloud::Everything];
 
@@ -71,6 +73,22 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     };
     let follows = follows
         .build(app, look, layer, |app, at, _| app.settings.follows = FOLLOWS[at.min(FOLLOWS.len() - 1)]);
+    let detail = named(match now.beside {
+        Beside::Panel => texts.beside_panel_detail,
+        Beside::Main => texts.beside_main_detail,
+    });
+    let beside = Pick {
+        key: "opens",
+        name: texts.beside_in,
+        detail: Some(&detail),
+        choices: &[texts.beside_panel, texts.beside_main],
+        chosen: Some(now.beside as usize),
+        usual: usual.beside as usize,
+        wide: FIELD,
+        picture: None,
+    };
+    let beside =
+        beside.build(app, look, layer, |app, at, _| app.settings.beside = BESIDE[at.min(BESIDE.len() - 1)]);
     let calls = Pick {
         key: "calls",
         name: texts.tool_calls,
@@ -109,6 +127,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     vec![
         group(look, "composer", Some(texts.composer), vec![rich, sends, more]),
         group(look, "follow-ups", Some(texts.follow_ups), vec![follows]),
+        group(look, "beside", Some(texts.beside), vec![beside]),
         group(look, "activity", Some(texts.activity), vec![calls]),
         group(look, "screen-reader", Some(texts.screen_reader), vec![aloud, title]),
     ]

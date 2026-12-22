@@ -34,6 +34,8 @@ pub const SCENES: &[Scene] = &[
         diagram(app);
         app.enlarged_diagram = Some(SYNC_DRAWN.into());
     }),
+    ("harbor-side", |app| side_chat(app, false)),
+    ("harbor-side-asked", |app| side_chat(app, true)),
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
@@ -981,6 +983,48 @@ fn show(app: &mut App, title: &str) {
     app.hear(News::Conversation(id, conversation));
     super::branches::fill(app, title);
     *app.draft_mut() = TextEdit::new("");
+}
+
+/// A side chat in its tab, new or with a question in it.
+fn side_chat(app: &mut App, asked: bool) {
+    show(app, "Sync offline edits on reconnect");
+    let open = app.thread().expect("it is shown").clone();
+    let id = ThreadId::new();
+    let title = if asked { "What if the clocks differ?".into() } else { String::new() };
+    let aside = Thread { id, title, side: Some(open.id), created: NOW - 60_000, unread: false, ..open };
+    let mut conversation = Conversation { seq: 0, turns: Vec::new(), items: Vec::new() };
+    if asked {
+        let (turn, thread) = (TurnId::new(), id);
+        conversation.turns.push(Turn {
+            id: turn,
+            thread,
+            state: TurnState::Finished,
+            started: NOW - 50_000,
+            ended: Some(NOW - 41_000),
+            usage: None,
+            error: None,
+            on_its_own: false,
+            shared: false,
+            at: None,
+            compacts: false,
+            using: None,
+        });
+        let said = [
+            ItemKind::User { text: aside.title.clone(), attachments: Vec::new() },
+            ItemKind::Text { text: "The server decides: it stamps every write when it arrives, so a wrong clock on one device changes nothing.".into() },
+        ];
+        conversation.items.extend(said.map(|kind| Item {
+            id: ItemId::new(),
+            thread,
+            turn,
+            started: None,
+            ended: None,
+            kind,
+        }));
+    }
+    app.hear(Update::Event { seq: 9, event: Event::Thread(aside) }.into());
+    app.show_aside(id);
+    app.hear(News::Conversation(id, conversation));
 }
 
 /// Goes on by itself after the agent has answered.

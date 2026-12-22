@@ -8,6 +8,7 @@ use rune::{ColorScheme, Spring};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::aloud::Aloud;
+use crate::aside::Beside;
 use crate::notices::Wanted;
 use crate::overview::Below;
 use crate::quitting::Quits;
@@ -121,6 +122,8 @@ pub struct Settings {
     pub skills_in_slash: bool,
     /// What happens to a message for an agent that works.
     pub follows: Follows,
+    /// Where side chats and subagents open.
+    pub beside: Beside,
     /// Which of the agent's steps the chat shows.
     pub calls: crucible_chat::Calls,
     pub pace: crucible_chat::Pace,
@@ -209,6 +212,7 @@ impl Default for Settings {
             rich_text: true,
             skills_in_slash: true,
             follows: Follows::default(),
+            beside: Beside::default(),
             calls: crucible_chat::Calls::default(),
             pace: crucible_chat::Pace::default(),
             aloud: Aloud::default(),

@@ -9,10 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::app::App;
-use crate::confirm::Confirm;
 use crate::reason::own;
 
 mod adding;
+mod collections;
 mod draft;
 mod families;
 mod file;
@@ -22,9 +22,11 @@ mod panel;
 mod vscode;
 
 pub use adding::Adding;
+use collections::{Removing, Shown};
 use draft::Draft;
 use file::Theme;
 pub use mixer::lifted;
+pub use names::variants;
 pub use panel::{NAME, panel};
 
 /// Under which a theme that is kept has its number, beside what is in a file.
@@ -103,8 +105,8 @@ pub struct Themes {
     pub draft: Option<Draft>,
     /// While the user takes up others.
     pub adding: Option<Adding>,
-    /// The one it asks about before it goes.
-    pub deleting: Option<u32>,
+    pub removing: Option<Removing>,
+    shown: Shown,
 }
 
 impl Themes {
@@ -196,15 +198,6 @@ impl App {
         }
     }
 
-    fn delete_theme(&mut self) {
-        let Some(id) = self.themes.deleting.take() else { return };
-        self.themes.own.retain(|it| it.id != id);
-        for dark in [true, false] {
-            *self.settings.theme.of_mut(dark) = self.theme_of(dark);
-        }
-        self.themes.draft.take_if(|it| it.of == Some(id));
-    }
-
     pub fn export_theme(&mut self, id: u32, path: &Path, texts: &Texts) {
         let Some(it) = self.themes.find(id) else { return };
         let name = it.called(texts);
@@ -220,16 +213,7 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     if let Some(it) = &app.themes.adding {
         adding::dialog(app, it, look, layer);
     }
-    let Some(id) = app.themes.deleting else { return };
-    let texts = look.texts;
-    Confirm {
-        key: "delete-theme",
-        title: &texts.remove_theme_asked.replace("{}", &app.themes.name(Choice::Own(id), texts)),
-        why: texts.remove_theme_why,
-        lines: Vec::new(),
-        cancel: (texts.cancel, |app: &mut App| app.themes.deleting = None),
-        act: Some((texts.remove_theme, App::delete_theme)),
-        harmless: false,
+    if let Some(it) = &app.themes.removing {
+        collections::dialog(app, it, look, layer);
     }
-    .show(look, layer);
 }

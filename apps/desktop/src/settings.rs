@@ -28,7 +28,7 @@ mod threads;
 mod window;
 
 pub use lines::{Pick, choice, group, led, line, pick, setting};
-pub use looks::Folds;
+pub use looks::{Folds, small_balls};
 pub use pages::Page;
 #[cfg(test)]
 pub use search::leads;

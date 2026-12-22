@@ -1196,6 +1196,15 @@ texts! {
     edit_in_the_field: "Im Eingabefeld bearbeiten", "Edit in the composer";
     remove_queued: "Eingereihte Nachricht entfernen", "Remove queued message";
     remove_from_queue: "Aus der Warteschlange entfernen", "Remove from queue";
+    move_up: "Nach oben", "Move up";
+    move_down: "Nach unten", "Move down";
+    update_queued: "Nachricht in der Warteschlange aktualisieren", "Update queued message";
+    changing_queued: "Wird im Eingabefeld bearbeitet", "Editing in the composer";
+    cancel_queued: "Bearbeiten der eingereihten Nachricht abbrechen", "Cancel editing queued message";
+    answer_before_queued: "Beantworte die Frage, um Nachrichten in der Warteschlange zu bearbeiten", "Answer the question to edit queued messages";
+    not_queued: "Die Nachricht ist nicht mehr in der Warteschlange", "Queued message is no longer queued";
+    change_kept: "Deine nicht gespeicherte Änderung wurde im Eingabefeld behalten.", "Your unsaved edit was kept in the composer.";
+    change_dropped: "Deine nicht gespeicherte Änderung wurde verworfen.", "Your unsaved edit was discarded.";
     show_fewer: "Weniger anzeigen", "Show fewer";
     edit: "Bearbeiten", "Edit";
     remove: "Entfernen", "Remove";
@@ -2390,6 +2399,7 @@ texts! {
     key_stop: "Thread: Anhalten", "Thread: Stop";
     key_jump: "Thread: Springen zu", "Thread: Jump:";
     key_effort: "Eingabefeld: Aufwand", "Composer: Effort";
+    key_edit_queued: "Warteschlange: Letzte eingereihte Nachricht bearbeiten", "Queue: Edit Last Queued Message";
     key_stash: "Eingabefeld: Ablegen", "Composer: Stash";
     key_model: "Modellauswahl: Ein- und ausblenden", "Model Picker: Toggle";
     key_terminal_close: "Terminal: Schließen", "Terminal: Close";

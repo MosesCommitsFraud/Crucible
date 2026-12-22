@@ -121,6 +121,10 @@ fn notice(notice: &Notice, look: &Look) -> El {
         Notice::Restored(..) => (texts.restored.to_owned(), true),
         Notice::Discarded(..) => (texts.discarded.to_owned(), true),
         Notice::NotKept => (texts.turn_not_kept.to_owned(), false),
+        Notice::NotQueued { kept } => {
+            let then = if *kept { texts.change_kept } else { texts.change_dropped };
+            (format!("{}. {then}", texts.not_queued), false)
+        }
     };
     let said = if undo { format!("{said},") } else { said };
     let undo = undo.then(|| {

@@ -214,7 +214,7 @@ impl App {
                 if pane.is_none() && self.own_terminals().any(|it| it.id == *id) {
                     let mut followed = self.follow_terminal(*id);
                     for (_, command) in self.to_type.extract_if(.., |it| it.0 == *id) {
-                        followed.write(&command);
+                        followed.write_when_sized(&command);
                     }
                     *pane = Some(followed);
                 }

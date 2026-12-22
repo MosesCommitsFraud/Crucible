@@ -172,10 +172,12 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
         .on_key_preview(|app: &mut App, key: &KeyEvent, _| app.enter_aside(key));
     let works = app.state.active_turn(id).is_some();
     let model = model(app, look, thread);
-    let button = if works && !app.can_send_aside() {
+    let changing = app.changing(id).is_some();
+    let button = if works && !changing && !app.can_send_aside() {
         composer::stop(look, size::SEND, move |app: &mut App| app.stop_thread(id))
     } else {
         let says = match app.delivery_aside(false) {
+            _ if changing => (texts.update_queued, &icons::CHECK),
             _ if !works => (texts.send, &icons::ARROW_UP),
             Delivery::Steer => (texts.steer, &icons::CORNER_UP_RIGHT),
             Delivery::Queue => (texts.queue, &icons::LIST_PLUS),

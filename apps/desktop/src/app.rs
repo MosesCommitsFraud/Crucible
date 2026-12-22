@@ -14,9 +14,9 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
-    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Queued,
-    Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, TurnId, WorktreeSetup,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Reason,
+    Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState,
+    TurnId, WorktreeSetup,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
@@ -51,6 +51,7 @@ use crate::preparing::{Known, Preparing};
 use crate::project::Listed;
 use crate::pull;
 use crate::pulls::Pulls;
+use crate::queue::change::Change;
 use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::rewind::Coming;
@@ -127,6 +128,10 @@ pub enum Notice {
     Discarded(ThreadId, Vec<String>, Kept),
     /// The files before a turn were not kept.
     NotKept,
+    /// The message that was changed left the queue, and whether the new text stayed in the field.
+    NotQueued {
+        kept: bool,
+    },
 }
 
 /// How long it says that threads were put away.
@@ -139,7 +144,7 @@ impl Notice {
             Self::Archived(threads) => threads.iter().any(|it| it.0 == thread),
             Self::Settled(threads, _) | Self::Snoozed(threads, _) => threads.contains(&thread),
             Self::Restored(it, _) | Self::Discarded(it, ..) => *it == thread,
-            Self::WorktreeRemoved | Self::Moved | Self::NotKept => false,
+            Self::WorktreeRemoved | Self::Moved | Self::NotKept | Self::NotQueued { .. } => false,
         }
     }
 }
@@ -281,6 +286,8 @@ pub struct App {
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
+    /// The waiting messages that are in the field, by their threads.
+    pub changes: HashMap<ThreadId, Change>,
     /// What was typed but not sent, for each thread and for the new one.
     pub drafts: HashMap<Option<ThreadId>, TextEdit>,
     pub stash: Stash,
@@ -570,6 +577,7 @@ impl App {
             head: Head::default(),
             open: None,
             loading: None,
+            changes: HashMap::new(),
             drafts: HashMap::new(),
             stash: Stash::default(),
             aside: Aside::default(),
@@ -780,12 +788,13 @@ impl App {
     }
 
     pub fn kept(&self) -> memory::Kept {
-        let attached = self.attached.iter().filter(|it| !it.1.files.is_empty());
+        let threads = self.attached.keys().chain(self.drafts.keys());
+        let attached = threads.filter_map(|it| Some(((*it)?, self.own_files(*it).to_vec())));
         memory::Kept {
             draft: self.draft_of(None).unwrap_or_default(),
             drafts: self.drafts.keys().filter_map(|it| Some(((*it)?, self.draft_of(*it)?))).collect(),
             attached: self.attached.get(&None).map(|it| it.files.clone()).unwrap_or_default(),
-            attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
+            attached_to: attached.filter(|it| !it.1.is_empty()).collect(),
             stash: self.stash.kept.clone(),
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
@@ -1233,6 +1242,7 @@ impl App {
         }
         self.state.apply(&event);
         match &event {
+            Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
             Event::Project(_) => self.name_known(),
@@ -1476,6 +1486,7 @@ impl App {
     pub fn forget_draft(&mut self, thread: ThreadId) {
         self.drafts.remove(&Some(thread));
         self.attached.remove(&Some(thread));
+        self.changes.remove(&thread);
     }
 
     /// As a reminder. An open thread is read, so this is for the others.
@@ -1829,6 +1840,13 @@ impl App {
         if self.question().is_some() {
             return self.next_question();
         }
+        if let Some(thread) = self.open {
+            // The other way to send puts it into the turn at once.
+            let now = delivery == Delivery::Steer && self.delivery(false) != Delivery::Steer;
+            if self.finish_change(thread, now) {
+                return;
+            }
+        }
         if let Some(request) = self.asked().map(|it| it.id) {
             return self.refuse_in_words(request);
         }
@@ -1934,12 +1952,6 @@ impl App {
         }
     }
 
-    pub fn unqueue(&self, turn: TurnId) {
-        if let Some((thread, _)) = self.queued(turn) {
-            self.run(Command::Unqueue { thread, turn });
-        }
-    }
-
     /// Takes effect with the next turn.
     pub fn configure(&mut self, setup: Setup) {
         match self.open {
@@ -1957,24 +1969,6 @@ impl App {
         }
     }
 
-    /// Puts a waiting message into the running turn.
-    pub fn send_now(&mut self, turn: TurnId) {
-        if let Some((thread, Queued { text, attachments, .. })) = self.take_back(turn) {
-            self.run(Command::Send { thread, text, attachments, delivery: Delivery::Steer });
-        }
-    }
-
-    /// Puts a waiting message back where it was written, above what is there now.
-    pub fn edit_queued(&mut self, turn: TurnId) {
-        match self.take_back(turn) {
-            Some((thread, Queued { text, attachments, .. })) if self.open == Some(thread) => {
-                self.write_again(text, attachments);
-            }
-            Some((thread, it)) => self.write_aside(thread, it.text),
-            None => {}
-        }
-    }
-
     /// Puts a message into the draft, above what is there now.
     pub fn write_again(&mut self, mut text: String, attachments: Vec<Attachment>) {
         let written = self.written_text();
@@ -1986,19 +1980,6 @@ impl App {
         if !attachments.is_empty() {
             self.attached.entry(self.open).or_default().files.splice(..0, attachments);
         }
-    }
-
-    fn take_back(&self, turn: TurnId) -> Option<(ThreadId, Queued)> {
-        let (thread, waiting) = self.queued(turn)?;
-        let waiting = waiting.clone();
-        self.unqueue(turn);
-        Some((thread, waiting))
-    }
-
-    /// A message that waits in the open thread or in the one beside it.
-    fn queued(&self, turn: TurnId) -> Option<(ThreadId, &Queued)> {
-        let mut threads = self.thread().into_iter().chain(self.aside());
-        threads.find_map(|it| Some((it.id, it.queue.iter().find(|it| it.turn == turn)?)))
     }
 
     pub fn add_project(&mut self, root: &Path) {
@@ -2168,7 +2149,8 @@ impl App {
                     link.discard(thread, Some(before), paths, None);
                 }
             }
-            Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept) | None => {}
+            Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept | Notice::NotQueued { .. })
+            | None => {}
         }
     }
 

@@ -151,6 +151,7 @@ shortcuts! {
     CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
     Stop "thread.stop" Threads key_stop [];
+    EditQueued "thread.editQueuedMessage" Composer key_edit_queued [("alt+up", "composerFocus")];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
@@ -262,6 +263,7 @@ impl Shortcut {
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
+            Self::EditQueued => app.last_waiting().is_some(),
             Self::Model | Self::Effort | Self::Stash => app.page.is_none() && app.palette.is_none(),
             _ => true,
         }
@@ -353,6 +355,11 @@ impl Shortcut {
             }
             Self::NextProject => app.step_project(true, tx),
             Self::PreviousProject => app.step_project(false, tx),
+            Self::EditQueued => {
+                if let Some(turn) = app.last_waiting() {
+                    app.edit_queued(turn, tx);
+                }
+            }
             Self::NextMessage => app.chat.step_message(true, tx),
             Self::PreviousMessage => app.chat.step_message(false, tx),
             Self::Allow => app.decide(Answer::Allow),

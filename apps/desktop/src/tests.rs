@@ -21,6 +21,7 @@ mod projects;
 mod providers;
 mod pull;
 mod pulls;
+mod queue;
 mod repos;
 mod rows;
 mod speed;
@@ -2742,32 +2743,6 @@ fn another_agent_never_gets_a_mode_it_does_not_have() {
 }
 
 #[test]
-fn a_waiting_message_can_be_changed_and_removed() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.send("wait");
-        window.until(|app| app.open.is_some_and(|it| app.state.active_turn(it).is_some()));
-        window.until(|app| app.chat.working());
-        let queue = |app: &App| app.thread().map_or(0, |it| it.queue.len());
-        window.send("say later");
-        window.until(|app| queue(app) == 1);
-        assert!(window.shows("say later"));
-        window.click("/actions/edit");
-        window.until(|app| queue(app) == 0);
-        assert_eq!(window.rt.state.draft().text, "say later");
-        window.click("/controls/send");
-        window.until(|app| queue(app) == 1);
-        window.click("/actions/remove");
-        window.until(|app| queue(app) == 0);
-        assert_eq!(window.rt.state.draft().text, "");
-        window.click("/stop");
-        window.until(|app| !app.chat.working());
-        assert_eq!(window.rt.state.problem, None);
-    });
-}
-
-#[test]
 fn what_was_typed_is_there_again_after_a_restart() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("window.json");
@@ -4461,9 +4436,11 @@ fn a_waiting_message_gives_its_attachments_back() {
     let mut app = scene("attached");
     let waiting = app.thread().unwrap().queue.last().unwrap().clone();
     app.attached.clear();
-    app.edit_queued(waiting.turn);
+    let mut window = Window::new(|it| *it = app);
+    window.rt.update(|app, tx| app.edit_queued(waiting.turn, tx));
+    let app = &window.rt.state;
     assert_eq!(app.attached(), waiting.attachments);
-    assert!(app.draft().text.starts_with(&waiting.text));
+    assert_eq!(app.written_text(), waiting.text);
 }
 
 #[test]

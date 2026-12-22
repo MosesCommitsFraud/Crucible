@@ -26,6 +26,8 @@ pub struct Pane {
     send: Option<Send>,
     /// What was typed before there was a connection.
     early: Vec<Vec<u8>>,
+    /// What is typed once it is known how much room there is.
+    first: Vec<String>,
     /// Columns and rows there is room for.
     room: Option<(u16, u16)>,
     colors: Option<([u8; 3], [u8; 3])>,
@@ -136,6 +138,15 @@ impl Pane {
         self.input(text.as_bytes().to_owned());
     }
 
+    /// The same as soon as the size of the terminal is known. A shell writes its line anew when that changes, which
+    /// can take away what a command has said by then.
+    pub fn write_when_sized(&mut self, text: &str) {
+        match self.room {
+            Some(_) => self.write(text),
+            None => self.first.push(text.to_owned()),
+        }
+    }
+
     pub fn selected(&self) -> Option<String> {
         self.shared.with(|it| it.selected()).flatten()
     }
@@ -190,6 +201,9 @@ impl Pane {
         if self.room != Some((columns, rows)) {
             self.room = Some((columns, rows));
             self.pass(TerminalData::Size { columns, rows });
+            for text in std::mem::take(&mut self.first) {
+                self.write(&text);
+            }
         }
     }
 
@@ -237,5 +251,19 @@ mod tests {
         let [first, second] = typed;
         assert_eq!(*sent.borrow(), [TerminalData::Size { columns: 90, rows: 30 }, first, second]);
         pane.connect(|data| assert!(!matches!(data, TerminalData::Bytes(_)), "not twice"));
+    }
+
+    #[test]
+    fn a_command_waits_for_the_size() {
+        let mut pane = Pane::default();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        pane.connect(move |data| log.borrow_mut().push(data));
+        pane.write_when_sized("one");
+        assert!(sent.borrow().is_empty());
+        pane.fit(90, 30);
+        pane.fit(100, 30);
+        let size = |columns| TerminalData::Size { columns, rows: 30 };
+        assert_eq!(*sent.borrow(), [size(90), TerminalData::Bytes(b"one".to_vec()), size(100)]);
     }
 }

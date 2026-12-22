@@ -687,16 +687,11 @@ const OWN: &[Scene] = &[
         overview(app);
         app.modes = Some(app.setup().mode);
     }),
-    ("queued", |app| {
-        conversation(app, TurnState::Running);
-        let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into(), attachments: Vec::new() };
-        if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
-            thread.queue = vec![
-                waiting("Ergänze danach einen Eintrag im Changelog."),
-                waiting(
-                    "Und prüfe, ob andere Programme im Repository dasselbe Problem haben. Falls ja, liste sie nur auf.",
-                ),
-            ];
+    ("queued", queued),
+    ("queued-change", |app| {
+        queued(app);
+        if let Some(turn) = app.last_waiting() {
+            app.take_queued(turn);
         }
     }),
     ("context", |app| filled(app, Some(Part::Skills))),
@@ -2679,6 +2674,19 @@ fn filled(app: &mut App, open: Option<Part>) {
 }
 
 /// A turn that changed many files, some of them new.
+fn queued(app: &mut App) {
+    conversation(app, TurnState::Running);
+    let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into(), attachments: Vec::new() };
+    if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
+        thread.queue = vec![
+            waiting("Ergänze danach einen Eintrag im Changelog."),
+            waiting(
+                "Und prüfe, ob andere Programme im Repository dasselbe Problem haben. Falls ja, liste sie nur auf.",
+            ),
+        ];
+    }
+}
+
 fn changed_files(app: &mut App) {
     conversation(app, TurnState::Finished);
     let thread = app.open.expect("a conversation is open");

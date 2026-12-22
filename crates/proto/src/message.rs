@@ -1305,6 +1305,7 @@ reasons! {
     Closed Conflict "this request is no longer open",
     SessionEnded Conflict "the session that asked has ended",
     NothingRuns Conflict "nothing is running",
+    NotQueued Conflict "this message is no longer queued",
     NoWayBack Conflict "the agent cannot go on from this place",
     Running Conflict "stop the running turn first",
     Untrusted NotAllowed "trust this project first",

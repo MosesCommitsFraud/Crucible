@@ -1679,6 +1679,21 @@ pub enum Command {
         thread: ThreadId,
         turn: TurnId,
     },
+    /// Another text for a message that waits. It keeps its place.
+    ChangeQueued {
+        thread: ThreadId,
+        turn: TurnId,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
+    },
+    /// Puts a message that waits before another one, or last.
+    MoveQueued {
+        thread: ThreadId,
+        turn: TurnId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<TurnId>,
+    },
     Answer {
         thread: ThreadId,
         request: RequestId,

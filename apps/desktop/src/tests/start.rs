@@ -155,8 +155,8 @@ fn projects_come_with_their_conversations() {
         window.settle();
         window.click("/lines/others/head/fold");
         window.settle();
-        let last = format!("{}/check", roots[2].display());
-        window.click(&last);
+        // The folder is the key of its line. Its slashes are written differently in there.
+        window.click("c/check");
         window.settle();
         assert!(window.shows(&(texts().import_and_start)(2)));
         window.click("/buttons/start");

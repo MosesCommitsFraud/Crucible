@@ -17,6 +17,7 @@ use crate::sure::Sure;
 use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
 
+mod archive;
 mod browser;
 mod chat;
 mod diffs;
@@ -40,6 +41,7 @@ mod trees;
 mod window;
 mod writing;
 
+pub use archive::Archive;
 pub use browser::{Clearing, ProfilesWritten};
 pub use forges::Forges;
 pub use laters::Laters;

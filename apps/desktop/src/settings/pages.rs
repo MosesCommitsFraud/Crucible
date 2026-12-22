@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{browser, chat, diffs, general, looks, projects, providers, repos, threads, trees};
+use super::{archive, browser, chat, diffs, general, looks, projects, providers, repos, threads, trees};
 use crate::app::App;
 use crate::{about, access, environments, local, shortcuts, usage};
 
@@ -28,6 +28,7 @@ pub enum Page {
     Environments,
     Access,
     About,
+    Archive,
     /// The graphics cards and models of this computer. The palette and the search lead there.
     Local,
     /// Has the window to itself, without the list of the others.
@@ -61,7 +62,7 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -79,6 +80,7 @@ impl Page {
         Self::Environments,
         Self::Access,
         Self::About,
+        Self::Archive,
     ];
 
     pub(super) fn group(self) -> Group {
@@ -93,7 +95,7 @@ impl Page {
             | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
             Self::Environments | Self::Access | Self::Local => Group::Connections,
-            Self::About => Group::Program,
+            Self::About | Self::Archive => Group::Program,
         }
     }
 
@@ -117,6 +119,7 @@ impl Page {
             Self::Access => texts.remote_access,
             Self::Local => texts.local_models,
             Self::About => texts.about_page,
+            Self::Archive => texts.archive_page,
             Self::Usage => texts.usage,
         }
     }
@@ -141,6 +144,7 @@ impl Page {
             Self::Access => &icons::SHIELD_CHECK,
             Self::Local => &icons::CPU,
             Self::About => &icons::INFO_CIRCLE,
+            Self::Archive => &icons::ARCHIVE,
             Self::Usage => &icons::CHART_BAR,
         }
     }
@@ -172,6 +176,7 @@ impl Page {
             Self::Access => access::page(app, look, layer),
             Self::Local => local::page(app, look, layer),
             Self::About => about::page(app, look),
+            Self::Archive => archive::page(app, look, layer),
             Self::Usage => usage::page(app, look, room, layer),
         }
     }
@@ -202,6 +207,7 @@ impl App {
         self.binding = Default::default();
         self.picks.clear();
         self.popped = None;
+        self.archive = Default::default();
         if matches!(page, Page::Threads | Page::SourceControl | Page::Storage) {
             self.ask_writing();
         }

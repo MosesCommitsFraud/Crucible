@@ -469,6 +469,18 @@ const OWN: &[Scene] = &[
         app.list.snoozed = true;
         app.list.settled = true;
     }),
+    ("archive", |app| {
+        conversation(app, TurnState::Finished);
+        let now = app.now;
+        for (it, hours) in app.state.threads.values_mut().filter(|it| !it.pinned).zip([1, 5, 30, 90, 200]) {
+            (it.state, it.settled) = (ThreadState::Archived, Some(now - hours * 3_600_000));
+        }
+        app.show_page(Page::Archive);
+    }),
+    ("archive-empty", |app| {
+        conversation(app, TurnState::Finished);
+        app.show_page(Page::Archive);
+    }),
     ("archived", |app| {
         conversation(app, TurnState::Finished);
         let settled = app.state.threads.values_mut().find(|it| it.state == ThreadState::Settled);

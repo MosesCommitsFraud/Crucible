@@ -35,6 +35,15 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         )
     });
     let boring = nested(look, boring, two_lines.into_iter().collect());
+    let joined = setting(
+        look,
+        "joined",
+        texts.project_grouping,
+        Some(texts.project_grouping_detail),
+        &switch,
+        (Some(now.joins_projects.into()), Some(usual.joins_projects.into())),
+        |app, at, _| app.settings.joins_projects = at == 1,
+    );
     let order = pick(
         app,
         look,
@@ -57,7 +66,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.folds_working.into()), Some(usual.folds_working.into())),
         |app, at, _| app.settings.folds_working = at == 1,
     );
-    vec![links(app, look, layer), boring, order, working]
+    vec![links(app, look, layer), boring, joined, order, working]
 }
 
 /// Which of the links at the foot of the sidebar are there.

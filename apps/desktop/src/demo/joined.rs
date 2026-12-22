@@ -1,0 +1,61 @@
+//! One repository on two computers, which is one project.
+
+use crucible_proto::{ProjectId, Repository};
+
+use super::Scene;
+use crate::app::App;
+use crate::link::News;
+use crate::others::Thing;
+use crate::settings::Page;
+
+pub const SCENES: &[Scene] = &[
+    ("joined", |app| {
+        joined(app);
+    }),
+    ("joined-new", |app| {
+        let (here, _) = joined(app);
+        app.new_thread(Some(here));
+    }),
+    ("joined-run-on", |app| {
+        let (here, _) = joined(app);
+        app.new_thread(Some(here));
+        app.choosing_place = Some("run-on");
+    }),
+    ("joined-details", |app| {
+        let (here, _) = joined(app);
+        app.new_thread(Some(here));
+        app.details.folders = true;
+    }),
+    ("joined-settings", |app| {
+        let (here, _) = joined(app);
+        app.show_scope(Some(here));
+        app.page = Some(Page::Projects);
+    }),
+];
+
+/// The project here and the one on the server, once both were looked at.
+pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {
+    super::machines(app);
+    let all: Vec<_> = app.state.projects.keys().copied().collect();
+    let place = |away: bool| {
+        let found = all.iter().find(|it| app.home_of(Thing::Project(**it)).is_some() == away);
+        *found.expect("there is a project on both")
+    };
+    let (here, there) = (place(false), place(true));
+    // A pinned one would stand above all folders.
+    for thread in app.state.threads.values_mut().filter(|it| it.project == Some(there)) {
+        thread.pinned = false;
+    }
+    for id in all {
+        let home = [here, there].contains(&id).then(|| "github.com/example/crucible".to_owned());
+        let repository = Repository {
+            branch: Some("main".into()),
+            branches: vec!["main".into()],
+            servers: vec!["origin".into()],
+            home,
+            within: Some(String::new()),
+        };
+        app.hear(News::Repository(id, Some(repository)));
+    }
+    (here, there)
+}

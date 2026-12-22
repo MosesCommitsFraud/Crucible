@@ -223,7 +223,7 @@ impl App {
         if self.means(key, Shortcut::Pin, tx) {
             let item = palette.line.and_then(|it| items().nth(it));
             if let Some(End::Pin(project, pinned)) = item.map(|it| it.end) {
-                self.run(Command::PinProject { project, pinned: !pinned });
+                self.run_for_alike(project, |project| Command::PinProject { project, pinned: !pinned });
             }
             return true;
         }

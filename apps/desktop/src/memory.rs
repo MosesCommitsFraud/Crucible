@@ -12,6 +12,7 @@ use crucible_files::{Edit, Habits};
 use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
+use crate::alike::{Kin, Rule};
 use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
@@ -43,6 +44,9 @@ pub struct Kept {
     pub pins: Vec<ThreadId>,
     /// The projects whose threads the list shows, or none if it shows all.
     pub scope: Vec<ProjectId>,
+    /// What tells which projects are the same, and what the user decided about some of them.
+    pub kin: BTreeMap<ProjectId, Kin>,
+    pub rules: BTreeMap<ProjectId, Rule>,
     pub narrow: bool,
     /// How wide the list is, unless it is as wide as at first.
     pub wide: Option<f32>,

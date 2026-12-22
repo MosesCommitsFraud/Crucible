@@ -24,6 +24,7 @@ use rune_kit::MenuState;
 use crate::actions::Editing;
 use crate::against::Against;
 use crate::agents::Agents;
+use crate::alike::{Kin, Rule};
 use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
@@ -207,6 +208,11 @@ pub struct Sidebar {
     pub pulls: HashMap<ThreadId, Pull>,
     /// The thread that was last open in each project.
     pub last: HashMap<ProjectId, ThreadId>,
+    /// Which projects are the same is told by these, and by what the user decided for some of them.
+    pub kin: HashMap<ProjectId, Kin>,
+    pub rules: HashMap<ProjectId, Rule>,
+    /// Those that a daemon was asked about.
+    pub asked: HashSet<ProjectId>,
 }
 
 pub struct App {
@@ -808,6 +814,8 @@ impl App {
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
         self.list.only.projects = kept.scope;
+        self.list.kin = kept.kin.into_iter().collect();
+        self.list.rules = kept.rules.into_iter().collect();
         self.sidebar = !kept.narrow;
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
@@ -863,7 +871,9 @@ impl App {
             order: Some(self.list.order),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
-            scope: self.scoped().collect(),
+            scope: self.scoped(),
+            kin: self.list.kin.iter().map(|(id, it)| (*id, it.clone())).collect(),
+            rules: self.list.rules.iter().map(|(id, it)| (*id, *it)).collect(),
             narrow: !self.sidebar,
             wide: self.list.edge.wide,
             visits: self.visits.clone(),
@@ -1038,6 +1048,7 @@ impl App {
                 self.folder_known(address.as_deref(), &path, folder);
             }
             News::Repository(project, repository) => {
+                self.list.kin.insert(project, Kin::of(repository.as_ref()));
                 self.repositories.insert(project, repository);
                 self.settle_weighing();
             }
@@ -1246,6 +1257,7 @@ impl App {
                 self.look_up();
                 self.ask_care(false);
                 self.ask_hosts_of(None);
+                self.ask_kin();
                 self.refreshed(None);
             }
             Update::Met { version, built } => self.daemon.met(version, built),
@@ -1258,6 +1270,7 @@ impl App {
                 // Answers that were on their way are lost.
                 self.look_up();
                 self.ask_hosts_of(None);
+                self.ask_kin();
                 self.resumed(None);
             }
             Update::Terminals { terminals } => {
@@ -1322,7 +1335,10 @@ impl App {
             Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
-            Event::Project(_) => self.name_known(),
+            Event::Project(_) => {
+                self.name_known();
+                self.look_at_kin();
+            }
             _ => {}
         }
         if let Event::Turn(turn) = &event
@@ -1617,8 +1633,10 @@ impl App {
 
     /// The only project whose threads the list shows, or `None` if it shows those of several.
     pub fn place(&self) -> Option<ProjectId> {
-        let mut scoped = self.scoped();
-        scoped.next().filter(|_| scoped.next().is_none())
+        match self.scoped().as_slice() {
+            [one] => Some(self.starts_in(*one)),
+            _ => None,
+        }
     }
 
     /// The project of the open thread, or the one a new thread is written for.
@@ -1633,11 +1651,11 @@ impl App {
 
     /// Goes to the next project of the list or to the one before. After the last it starts again.
     pub fn step_project(&mut self, down: bool, tx: &mut Tx) {
-        let all: Vec<_> = overview::projects(self).into_iter().map(|it| it.id).collect();
+        let all: Vec<_> = overview::groups(self).into_iter().map(|it| it.id).collect();
         if all.is_empty() {
             return;
         }
-        let here = self.in_front();
+        let here = self.in_front().map(|it| self.first_of(it));
         let step = if down { 1 } else { all.len() - 1 };
         let at = all.iter().position(|it| Some(*it) == here).unwrap_or(if down { all.len() - 1 } else { 0 });
         self.go_to_project(all[(at + step) % all.len()], tx);
@@ -1653,17 +1671,20 @@ impl App {
     /// last open in the project comes back, or its page.
     pub fn show_project(&mut self, project: ProjectId) {
         (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
-        self.list.closed.remove(&project);
-        if !self.list.only.has_project(Some(project)) {
+        self.fold_project(project, false);
+        if !self.limits().has_project(Some(project)) {
             self.limit_to(vec![project]);
         }
-        if self.thread().is_some_and(|it| it.project == Some(project)) {
+        let same = |it: Option<ProjectId>| it.is_some_and(|it| self.is_same(it, project));
+        if self.thread().is_some_and(|it| same(it.project)) {
             return;
         }
-        let last = self.list.last.get(&project).and_then(|it| self.state.threads.get(it));
+        let last = self.list.last.get(&self.first_of(project)).and_then(|it| self.state.threads.get(it));
         match last.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id) {
             Some(thread) => self.open(thread),
-            None if self.open.is_some() || self.project() != Some(project) => self.new_thread(Some(project)),
+            None if self.open.is_some() || !same(self.project()) => {
+                self.new_thread(Some(self.starts_in(project)));
+            }
             None => self.board = None,
         }
     }
@@ -1679,7 +1700,7 @@ impl App {
         self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
         if let Some(project) = project {
-            self.list.last.insert(project, thread);
+            self.list.last.insert(self.first_of(project), thread);
         }
         self.widen(project);
         self.info = false;
@@ -1704,7 +1725,7 @@ impl App {
 
     /// A list that is limited to projects shows all of them again rather than hide where the user is.
     fn widen(&mut self, project: Option<ProjectId>) {
-        if !self.list.only.has_project(project) {
+        if !self.limits().has_project(project) {
             self.limit_to(Vec::new());
         }
     }
@@ -2164,8 +2185,9 @@ impl App {
         let rests = |it: &&Thread| {
             !it.unread && !it.pinned && matches!(overview::status(self, it), overview::Status::Idle(_))
         };
-        let all = overview::all_of(self, Some(project), Shelf::Active);
-        all.into_iter().filter(rests).map(|it| it.id).collect()
+        let all = self.alike(project).into_iter();
+        let all = all.flat_map(|it| overview::all_of(self, Some(it.id), Shelf::Active));
+        all.filter(rests).map(|it| it.id).collect()
     }
 
     /// Whether the open thread neither works nor is put away already.

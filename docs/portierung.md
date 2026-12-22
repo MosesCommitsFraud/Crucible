@@ -49,6 +49,7 @@ Name, Logo und Icon bleiben die von Crucible. Die Marken von T3 Code werden nich
 | Labs von T3 Code: Workflows, Broadcast, Simlock, Gruppen von Threads, eigene Fenster und andere | dort selbst noch Versuche |
 | Cursor Origin, GitCafe, TanStack Source, Anmeldung über eine GitHub-App | Dienste ohne offene Schnittstelle oder mit eigenen Schlüsseln, die Crucible nicht hat |
 | Eigene Bilder für Entwicklungs- und Nightly-Ausgaben | solche Ausgaben gibt es von Crucible nicht |
+| Schalter für ein WSL-Backend | Crucible richtet auf einem Rechner nichts von selbst ein und startet unter Windows keinen zweiten Daemon in WSL. Ein Linux in WSL, das per SSH erreichbar ist, lässt sich wie jeder andere Rechner hinzufügen. |
 
 **Was Crucible schon mehr kann**, etwa Projektleiste, Teams, Actions, Releases, Posteingang und die Steuerung lokaler Modelle, bleibt im Daemon erhalten. In der neuen Oberfläche bekommt es erst nach der Portierung wieder einen Platz.
 
@@ -159,6 +160,7 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 
 - [x] Umgebungen als Karte und Liste mit eigenem Namen und Symbol, zum Ausschalten, und die Seite „Fernzugriff“. Weggelassen, weil der Daemon keinen Port öffnet und keinen anderen Daemon kennt: Netzwerkzugriff, Tailscale, Links zum Koppeln, autorisierte Clients, die MCP-Adresse und Verknüpfungen zwischen Rechnern.
 - [x] Neue Threads in Projekten, die es auf mehreren Rechnern gibt, starten auf dem mit dem meisten Platz, wenn du es einschaltest. Entschieden wird beim Öffnen des Threads, nicht noch einmal beim Senden. Weggelassen: Pull Requests über die Anmeldung eines anderen Rechners lesen. Jeder Rechner fragt nur mit seiner eigenen.
+- [x] Dasselbe Repository auf mehreren Rechnern oder in mehreren Ordnern ist ein Projekt: ein Ordner in der Seitenleiste, ein Eintrag im Filter, in der Projektwahl und in der Befehlspalette. Unter dem Eingabefeld wählst du den Rechner. Abschalten geht für alle oder je Checkout auf der Seite des Projekts. Weggelassen: ein Projekt von dort auf einen weiteren Rechner klonen. In den Einstellungen steht weiter jeder Checkout für sich, weil Crucible Einstellungen je Projekt speichert.
 - [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
 - [x] Die Seite „Maschinen“: Server, die der Daemon per SSH aufweckt, prüft und herunterfährt, mit ihren VMs und Bildschirmen. Weggelassen: der Bildschirm in einem eigenen Fenster.
 - [x] Maschinen für Agenten freigeben, je Maschine einzeln: sehen, Befehle ausführen, ein- und ausschalten, Maus und Tastatur. Weggelassen: Bilder von VMs ohne VNC-Server, die DevBench über `virsh screenshot` macht.

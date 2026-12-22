@@ -54,7 +54,8 @@ impl App {
             (Row::Project(moved), Row::Project(target)) => moved != target,
             (Row::Thread(moved), Row::Pins) => thread(moved).is_some_and(|it| !it.pinned),
             (Row::Thread(moved), Row::Top(project)) => {
-                thread(moved).is_some_and(|it| it.pinned && it.project == Some(project))
+                let own = |it: &Thread| it.project.is_some_and(|it| self.is_same(it, project));
+                thread(moved).is_some_and(|it| it.pinned && own(it))
             }
             (Row::Thread(moved), Row::Thread(target)) if moved != target => {
                 let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
@@ -70,8 +71,10 @@ impl App {
         }
         match (moved, target) {
             (Row::Project(moved), Row::Project(target)) => {
-                let all: Vec<_> = overview::projects(self).iter().map(|it| it.id).collect();
-                self.list.projects = put(&all, moved, Some(target), below);
+                let all: Vec<_> = overview::groups(self).iter().map(|it| it.id).collect();
+                // Those that are one go together, also if they are apart one day.
+                let order = put(&all, moved, Some(target), below).into_iter();
+                self.list.projects = order.flat_map(|it| self.alike(it)).map(|it| it.id).collect();
                 self.list.order = Order::Own;
             }
             (Row::Thread(moved), _) => {

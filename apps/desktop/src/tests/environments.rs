@@ -246,6 +246,7 @@ fn shared() -> (App, ProjectId, ProjectId) {
             branches: vec!["main".into()],
             servers: Vec::new(),
             home: Some(home.into()),
+            within: None,
         };
         app.repositories.insert(id, Some(repository));
     }

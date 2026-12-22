@@ -188,7 +188,7 @@ fn weight(thread: &Thread, now: Time) -> f32 {
 fn projects(app: &App, query: &Query, texts: &Texts) -> Kind {
     let items = overview::offered(app).into_iter().map(|it| {
         let folder = it.root.rsplit(['/', '\\']).next().unwrap_or_default();
-        places::project(it).also(&[folder])
+        places::project(app, it).also(&[folder])
     });
     Kind::new(texts.projects, items.collect(), query)
 }

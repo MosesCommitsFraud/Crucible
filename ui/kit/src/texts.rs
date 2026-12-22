@@ -302,6 +302,17 @@ texts! {
     row_sample_copy: "Die Onboarding-Texte prüfen", "Review the onboarding copy";
     row_sample_editor: "Den Editor auf die neue API umstellen", "Upgrade the editor to the new API";
     row_sample_jumps: "Herausfinden, warum die Seitenleiste springt, wenn das Fenster in der geteilten Ansicht skaliert wird", "Find out why the sidebar jumps when the window is resized in split view";
+    project_grouping: "Projektgruppierung", "Project grouping";
+    project_grouping_detail: "Gleiche Repositorys aus verschiedenen Umgebungen zusammenfassen.", "Combine matching repositories across environments.";
+    checkouts: "Checkouts", "Checkouts";
+    checkouts_about: "Die Gruppierungsregel bestimmt, wie jeder Checkout Projektgruppen in der Seitenleiste beitritt. Eine Änderung kann einen Checkout in ein anderes Projekt verschieben.", "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.";
+    grouping_rule: "Gruppierungsregel für {path} auf {environment}", "Grouping rule for {path} on {environment}";
+    rule_default: "Standard ({})", "Default ({})";
+    rule_usual: "Globalen Standard verwenden", "Use global default";
+    by_repository: "Nach Repository gruppieren", "Group by repository";
+    by_repository_path: "Nach Repository-Pfad gruppieren", "Group by repository path";
+    keep_separate: "Getrennt halten", "Keep separate";
+    run_on: "Ausführen auf", "Run on";
     project_order: "Projektreihenfolge", "Project order";
     project_order_detail: "Reihenfolge der Projekte in der Projektauswahl der Seitenleiste und in der Befehlspalette.", "Order of projects in the sidebar project picker and command palette.";
     last_message: "Letzte eigene Nachricht", "Last user message";

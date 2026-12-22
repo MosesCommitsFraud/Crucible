@@ -75,7 +75,7 @@ impl App {
         let fits = |name: &str| name.to_lowercase().contains(&search.to_lowercase());
         match shown.of {
             Of::Projects => {
-                let known = overview::offered(self).into_iter().filter(|it| fits(&it.name));
+                let known = overview::offered(self).into_iter().filter(|it| fits(&self.title_of(it)));
                 let add = search.is_empty().then_some(Choice::AddProject);
                 known.map(|it| Choice::Project(it.id)).chain(add).collect()
             }
@@ -101,7 +101,7 @@ impl App {
         let of = self.choosing.take().map(|it| it.of);
         self.write(tx);
         match choice {
-            Choice::Project(project) => self.choose_project(Some(project)),
+            Choice::Project(project) => self.choose_project(Some(self.starts_in(project))),
             Choice::AddProject => self.add_project_from(tx),
             Choice::Branch(branch) if self.starts_apart() => {
                 (self.base, self.on_branch) = (Some(branch), None);
@@ -162,7 +162,7 @@ fn new_name(typed: &str) -> String {
 
 fn is_chosen(app: &App, choice: &Choice) -> bool {
     match choice {
-        Choice::Project(id) => app.project() == Some(*id),
+        Choice::Project(id) => app.project().is_some_and(|it| app.is_same(it, *id)),
         Choice::Branch(name) if app.open.is_none() => app.start_branch() == Some(name),
         Choice::Branch(name) => app.repository_in_front().and_then(|it| it.branch.as_ref()) == Some(name),
         Choice::Language(it) => {
@@ -287,7 +287,7 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
             let project = app.state.projects.get(id);
             (
                 project.map(|it| emblem(app, it, look, 16.0)),
-                project.map(|it| it.name.clone()).unwrap_or_default(),
+                project.map(|it| app.title_of(it)).unwrap_or_default(),
             )
         }
         Choice::AddProject => {

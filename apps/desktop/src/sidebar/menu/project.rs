@@ -18,7 +18,7 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
     let new =
         item(look, &icons::SQUARE_PEN, texts.new_thread, "new").on_select_tx(move |app: &mut App, tx| {
             app.close_menu();
-            app.new_thread(Some(id));
+            app.new_thread(Some(app.starts_in(id)));
             app.write(tx);
         });
     let copy =

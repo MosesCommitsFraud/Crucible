@@ -47,7 +47,7 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         .key("lines")
         .w_full()
         .gap(6.0)
-        .children(project.map(|it| line("project", emblem(app, it, look, 12.0), it.name.clone(), false)))
+        .children(project.map(|it| line("project", emblem(app, it, look, 12.0), app.title_of(it), false)))
         .child(line("machine", sign(machine), of, false))
         .children(branch.map(|it| line("branch", sign(&icons::GIT_BRANCH), it, true)))
         .children(folder.flatten().map(|it| line("folder", sign(&icons::FOLDER_GIT_2), it.to_owned(), true)))

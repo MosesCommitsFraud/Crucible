@@ -27,6 +27,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::General, "list/rows/ways", texts.ways_shown),
         (Page::General, "list/rows/folders/grouping", texts.boring_sidebar),
         (Page::General, "list/rows/folders/nested/inner/two-lines", texts.two_lines),
+        (Page::General, "list/rows/joined", texts.project_grouping),
         (Page::General, "list/rows/order", texts.project_order),
         (Page::General, "list/rows/working", texts.working_section),
         (Page::General, "sure/rows/unpin", texts.asks_unpin),

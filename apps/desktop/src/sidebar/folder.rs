@@ -19,9 +19,9 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
     let folder = overview::folder(app, id);
     let heading = sortable(app, Row::Top(id), heading(app, project, &folder, look), look);
     let more = more(app, id, &folder, look);
-    let empty = folder.shown.is_empty() && folder.hidden.is_empty() && !app.list.closed.contains(&id);
+    let empty = folder.shown.is_empty() && folder.hidden.is_empty() && !app.is_folded(id);
     let empty = empty.then(|| {
-        let said = look.texts.no_threads_in.replacen("{}", &project.name, 1);
+        let said = look.texts.no_threads_in.replacen("{}", &app.title_of(project), 1);
         super::hint(&said, look).key("none").pl(36.0)
     });
     let threads = list::on_demand(folder.shown, thread::high(app), look, |app, it, look| {
@@ -40,11 +40,12 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
 
 fn heading(app: &App, project: &Project, folder: &Folder, look: &Look) -> El {
     let (t, id) = (&look.theme.t, project.id);
-    let open = !app.list.closed.contains(&id);
+    let open = !app.is_folded(id);
+    let title = app.title_of(project);
     let dot = state::dot(app, &folder.hidden, look);
     let label = match dot {
-        Some((_, said)) => format!("{}, {said}", project.name),
-        None => project.name.clone(),
+        Some((_, said)) => format!("{title}, {said}"),
+        None => title.clone(),
     };
     let dot = dot.map(|(color, _)| el().key("dot").size(6.0, 6.0).radius(3.0).fill(color).a11y_hidden());
     let count = (!open && !folder.hidden.is_empty()).then(|| {
@@ -53,17 +54,18 @@ fn heading(app: &App, project: &Project, folder: &Folder, look: &Look) -> El {
     });
     let turned = if open { 0.0 } else { -FRAC_PI_2 };
     let chevron = icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(t.sidebar_muted).rotate(turned);
-    let name = text(project.name.clone()).key("name").font(font::UI_MEDIUM);
-    // The name says which project it is, and this that it is not here.
-    let machine = app.place_of(Thing::Project(id)).map(|it| {
+    let name = text(title.clone()).key("name").font(font::UI_MEDIUM);
+    // The name says which project it is, and this that all of it is on another computer.
+    let machine = (app.places_of(id).len() == 1).then_some(id);
+    let machine = machine.and_then(|_| app.place_of(Thing::Project(id))).map(|it| {
         let sign = icon(app.picture_of(&app.home_of(Thing::Project(id))), 12.0).color(t.sidebar_muted);
         row().key("machine").center_y().label(it.clone()).help(it).child(sign)
     });
-    let new = look.texts.new_thread_in.replacen("{}", &project.name, 1);
+    let new = look.texts.new_thread_in.replacen("{}", &title, 1);
     let new = Button::sign(&icons::SQUARE_PEN, &new).kind(Kind::GhostMuted).size(Size::Xs).build(
         look,
         move |app: &mut App, tx: &mut Tx| {
-            app.new_thread(Some(id));
+            app.new_thread(Some(app.starts_in(id)));
             app.write(tx);
         },
     );
@@ -117,7 +119,7 @@ fn heading(app: &App, project: &Project, folder: &Folder, look: &Look) -> El {
 
 /// Shows what a long folder holds back, and hides it again.
 fn more(app: &App, id: ProjectId, folder: &Folder, look: &Look) -> Option<El> {
-    if app.list.closed.contains(&id) || !folder.long {
+    if app.is_folded(id) || !folder.long {
         return None;
     }
     let whole = app.list.whole_folders.contains(&id);
@@ -134,11 +136,18 @@ fn more(app: &App, id: ProjectId, folder: &Folder, look: &Look) -> Option<El> {
 }
 
 impl App {
+    /// One that was folded while it stood alone stays so among those it is one with.
+    pub fn is_folded(&self, project: ProjectId) -> bool {
+        let closed = &self.list.closed;
+        !closed.is_empty() && self.alike(project).iter().any(|it| closed.contains(&it.id))
+    }
+
     pub fn fold_project(&mut self, project: ProjectId, folds: bool) {
         if folds {
             self.list.closed.insert(project);
         } else {
-            self.list.closed.remove(&project);
+            let alike: Vec<_> = self.alike(project).into_iter().map(|it| it.id).collect();
+            self.list.closed.retain(|it| !alike.contains(it));
         }
     }
 }

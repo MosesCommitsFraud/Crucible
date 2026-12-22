@@ -47,6 +47,7 @@ mod branches;
 mod harbor;
 mod hosts;
 mod issues;
+pub mod joined;
 mod providers;
 mod pull;
 mod pulls;
@@ -158,10 +159,11 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 9] = [
+    const PARTS: [&[Scene]; 10] = [
         OWN,
         harbor::SCENES,
         hosts::SCENES,
+        joined::SCENES,
         issues::SCENES,
         providers::SCENES,
         pull::SCENES,
@@ -3034,6 +3036,7 @@ fn overview(app: &mut App) {
                 .to_vec(),
             servers: vec!["origin".into()],
             home: Some("github.com/example/crucible".into()),
+            within: Some(String::new()),
         }),
     );
     app.hear(News::from(Update::Snapshot {

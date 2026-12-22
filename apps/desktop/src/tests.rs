@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod adding;
+mod alike;
 mod archive;
 mod arranging;
 mod aside;
@@ -728,7 +729,7 @@ fn the_list_is_limited_to_projects_that_are_chosen() {
     window.rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
     window.settle();
     assert!(window.rt.state.list.scope.is_some());
-    assert_eq!((window.rt.state.place(), window.rt.state.scoped().count()), (None, 2));
+    assert_eq!((window.rt.state.place(), window.rt.state.scoped().len()), (None, 2));
     assert!(has(&window, format!("/{crucible}/heading")) && has(&window, format!("/{website}/heading")));
     window.press(Key::Escape);
     window.settle();
@@ -738,7 +739,7 @@ fn the_list_is_limited_to_projects_that_are_chosen() {
     window.rt.update(|app, _| app.limit_to(vec![website]));
     window.rt.update(|app, _| app.open(asking.unwrap()));
     window.settle();
-    assert_eq!(window.rt.state.scoped().count(), 0);
+    assert_eq!(window.rt.state.scoped().len(), 0);
 }
 
 #[test]

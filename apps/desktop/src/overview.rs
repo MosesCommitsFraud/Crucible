@@ -141,7 +141,7 @@ fn written(app: &App, thread: &Thread) -> Time {
 /// where they lie. What waits for the user is there whichever
 /// agent the list is limited to, but not from a project it leaves out.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
-    let only = &app.list.only;
+    let only = app.limits();
     let wanted = |it: &&Thread| {
         !app.is_side_chat(it) && only.has_project(it.project) && (only.has(it) || status(app, it).waits())
     };
@@ -162,10 +162,11 @@ pub fn pinned_active(app: &App) -> Vec<&Thread> {
     threads
 }
 
-/// Those in the folder of a project. The pinned ones stand above all of them.
+/// Those in the folder of a project and of all that are one with it. The pinned ones stand above all of them.
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
+    let alike: Vec<_> = app.alike(project).into_iter().map(|it| it.id).collect();
     let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| it.project == Some(project) && !it.pinned);
+    threads.retain(|it| it.project.is_some_and(|it| alike.contains(&it)) && !it.pinned);
     threads
 }
 
@@ -184,7 +185,7 @@ pub struct Folder<'a> {
 pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
     let threads = of_project(app, project);
     let long = threads.len() > PREVIEW;
-    let first = if app.list.closed.contains(&project) {
+    let first = if app.is_folded(project) {
         0
     } else if app.list.whole_folders.contains(&project) {
         threads.len()
@@ -286,20 +287,32 @@ pub fn projects(app: &App) -> Vec<&Project> {
     projects
 }
 
+/// The same with one for all that are the same repository, where the first of them stands.
+pub fn groups(app: &App) -> Vec<&Project> {
+    let mut groups: Vec<&Project> = Vec::new();
+    for project in projects(app) {
+        let first = app.first_of(project.id);
+        if !groups.iter().any(|it| it.id == first) {
+            groups.extend(app.state.projects.get(&first));
+        }
+    }
+    groups
+}
+
 /// Those that one can choose from, the pinned ones first.
 pub fn offered(app: &App) -> Vec<&Project> {
-    let mut projects = projects(app);
-    projects.retain(|it| !it.archived);
-    projects.sort_by_key(|it| !it.pinned);
-    projects
+    let mut groups = groups(app);
+    groups.retain(|it| app.alike(it.id).iter().any(|it| !it.archived));
+    groups.sort_by_key(|it| !app.is_pinned(it.id));
+    groups
 }
 
 /// Those that have something to list. One without threads is there while the list is limited to it, or while a
 /// thread is written for it.
 pub fn shown_projects(app: &App) -> Vec<&Project> {
-    let chosen = &app.list.only.projects;
-    let written = app.open.is_none().then(|| app.project()).flatten();
-    let mut projects = projects(app);
+    let chosen = app.scoped();
+    let written = app.open.is_none().then(|| app.project()).flatten().map(|it| app.first_of(it));
+    let mut projects = groups(app);
     projects.retain(|it| {
         let named = chosen.contains(&it.id) || (chosen.is_empty() && written == Some(it.id));
         named || !of_project(app, it.id).is_empty()
@@ -310,7 +323,8 @@ pub fn shown_projects(app: &App) -> Vec<&Project> {
 /// What is [`found`] within the limits of the list.
 pub fn matching<'a>(app: &'a App, search: &str) -> Vec<&'a Thread> {
     let mut threads = found(app, search);
-    threads.retain(|it| app.list.only.has(it));
+    let only = app.limits();
+    threads.retain(|it| only.has(it));
     threads
 }
 

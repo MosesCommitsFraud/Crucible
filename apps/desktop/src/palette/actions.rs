@@ -49,7 +49,7 @@ fn starting(app: &App, texts: &Texts) -> Vec<Item> {
                 app.new_thread(Some(id));
                 app.write(tx);
             });
-            new.naming(texts.new_thread_in, &project.name).also(&[texts.new_thread])
+            new.naming(texts.new_thread_in, &app.title_of(project)).also(&[texts.new_thread])
         }
         None => Item::act("new", &icons::SQUARE_PEN, texts.new_thread, |app, _, tx| {
             app.new_thread(None);

@@ -56,6 +56,8 @@ pub struct Repository {
     pub branches: Vec<String>,
     /// The servers some of them were seen on.
     pub servers: Vec<String>,
+    /// The folder in it that was asked about, empty if that is all of it.
+    pub within: String,
 }
 
 /// More branches than this are of no help to anyone who looks for one.
@@ -86,7 +88,9 @@ pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
         }
     }
     let servers = text(&run(folder, ["remote"]).await?.stdout).lines().map(str::to_owned).collect();
-    Ok(Some(Repository { branch, branches, servers }))
+    let within = text(&run(folder, ["rev-parse", "--show-prefix"]).await?.stdout);
+    let within = within.trim_end_matches('/').to_owned();
+    Ok(Some(Repository { branch, branches, servers, within }))
 }
 
 /// Checks out one of the [`Repository::branches`]. One of a server gets a branch here that follows it, unless

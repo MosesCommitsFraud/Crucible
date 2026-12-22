@@ -20,7 +20,7 @@ impl Engine {
 
     pub async fn publish(&self, thread: ThreadId, asked: Publish) -> Answered {
         named(&asked)?;
-        let (place, _held) = self.resting(thread).await?;
+        let (place, _held) = self.held(thread).await?;
         put(&place.folder, asked).await
     }
 
@@ -32,7 +32,7 @@ impl Engine {
 
     /// Takes the commits that the server has beyond the thread's branch, if nothing here is in their way.
     pub async fn catch_up(&self, thread: ThreadId) -> Answered {
-        let (place, held) = self.resting(thread).await?;
+        let (place, held) = self.held(thread).await?;
         let taken = crucible_git::catch_up(&place.folder).await.map_err(refused)?;
         drop(held);
         match self.outgoing(thread, false).await? {

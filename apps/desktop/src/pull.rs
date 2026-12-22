@@ -35,6 +35,7 @@ impl App {
             self.pull = pull.map(|it| (thread, it));
             self.no_pull = missing.then_some(thread);
             self.offer_pull();
+            self.look_into_pull();
         }
     }
 
@@ -110,10 +111,9 @@ impl<'a> Side<'a> {
         self.pull.filter(|it| matches!(it.state, PullState::Open | PullState::Draft))
     }
 
-    /// Nothing half done is committed.
+    /// Also while an agent works.
     pub fn can_commit(self) -> bool {
-        let rests = self.app.open.is_some_and(|it| self.app.state.active_turn(it).is_none());
-        rests && self.leaving.is_some_and(|it| !it.busy())
+        self.app.open.is_some() && self.leaving.is_some_and(|it| !it.busy())
     }
 }
 

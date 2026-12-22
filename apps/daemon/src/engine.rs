@@ -263,6 +263,14 @@ enum Message {
         project: Option<ProjectId>,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
+    /// Whether there is a worktree on that branch, where it goes on then. `home` says that the folder of the
+    /// project is on it.
+    Join {
+        thread: ThreadId,
+        branch: String,
+        home: bool,
+        reply: oneshot::Sender<Result<bool, Failure>>,
+    },
     /// It can go on in its new place.
     Arrive {
         thread: ThreadId,
@@ -679,6 +687,7 @@ impl Engine {
                 branch: it.branch,
                 branches: it.branches,
                 servers: it.servers,
+                usual: it.usual,
                 home,
                 within: Some(it.within),
                 address,
@@ -985,7 +994,17 @@ impl Engine {
         Ok(Reply::Restored { before })
     }
 
-    /// The thread's folder while nobody works in it. Until the guards are dropped, messages for it wait.
+    /// The thread's folder, also while an agent works in it. Until the guards are dropped, messages for it wait.
+    async fn held(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
+        let found = self.place(thread, None).await?;
+        let mut guards = Vec::new();
+        for keeping in found.allowed()? {
+            guards.push(keeping.lock_owned().await);
+        }
+        Ok((found, guards))
+    }
+
+    /// The same while nobody works in it.
     async fn resting(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
         let place = async || self.place(thread, None).await;
         let busy = || Failure::from(Reason::Running);
@@ -2206,6 +2225,30 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn switch_thread(&self, thread: ThreadId, branch: String, create: bool) -> Answered {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        if !create {
+            let root = place.repository.as_ref();
+            let home = match root {
+                Some(root) => crucible_git::branch(root).await.is_ok_and(|it| it.as_ref() == Some(&branch)),
+                None => false,
+            };
+            let join = |reply| Message::Join { thread, branch: branch.clone(), home, reply };
+            if self.ask(join).await? {
+                return Ok(Reply::Done);
+            }
+        }
+        let (place, _held) = self.held(thread).await?;
+        let was = crucible_git::branch(&place.folder).await.map_err(refused)?;
+        crucible_git::switch(&place.folder, &branch, create).await.map_err(refused)?;
+        // One of a server has a name of its own here.
+        let now = crucible_git::branch(&place.folder).await.map_err(refused)?;
+        if let Some((was, branch)) = was.zip(now) {
+            let _ = self.inbox.send(Message::Branched { thread, was, branch }).await;
+        }
+        Ok(Reply::Done)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
@@ -3192,6 +3235,9 @@ impl Worker {
                 let moved = self.step(None, Input::Moved { thread, project, workdir, branch });
                 let _ = reply.send(moved.map(drop));
             }
+            Message::Join { thread, branch, home, reply } => {
+                let _ = reply.send(self.join(thread, &branch, home));
+            }
             Message::MoveTo { thread, project, reply } => {
                 let _ = reply.send(self.move_to(thread, project));
             }
@@ -3544,6 +3590,31 @@ impl Worker {
         let keeping = self.keeping.entry(id).or_default().clone();
         self.close(id);
         Ok(Departure { from, root, tree, placing, keeping })
+    }
+
+    /// Lets a thread go on where its new branch is checked out already, if it is anywhere.
+    fn join(&mut self, id: ThreadId, branch: &str, home: bool) -> Result<bool, Failure> {
+        let thread = self.state.threads.get(&id).ok_or(Failure::from(Reason::NoThread))?;
+        let project = thread.project;
+        let there = |it: &&crucible_proto::Thread| {
+            it.project == project
+                && it.branch.as_deref() == Some(branch)
+                && it.workdir != thread.workdir
+                && it.gone.is_none()
+                && Path::new(&it.workdir).exists()
+        };
+        let (workdir, branch) = if let Some(it) = self.state.threads.values().find(there) {
+            (it.workdir.clone(), it.branch.clone())
+        } else if let Some(root) = project.and_then(|it| self.state.projects.get(&it)).filter(|_| home) {
+            (root.root.clone(), None)
+        } else {
+            return Ok(false);
+        };
+        if self.state.active_turn(id).is_some() {
+            return Err(Reason::Running.into());
+        }
+        self.close(id);
+        self.step(None, Input::Moved { thread: id, project, workdir, branch }).map(|_| true)
     }
 
     /// Lets a thread go on in another project. Its files stay, even those of a worktree of its own.

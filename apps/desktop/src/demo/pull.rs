@@ -236,6 +236,24 @@ fn beside(app: &mut App) {
     slept(app);
 }
 
+/// The pull request of the open thread as it is while its checks fail.
+pub fn fails(app: &mut App) {
+    let (thread, mut pull) = app.pull.clone().expect("it has one");
+    let project = app.project().expect("it has a project");
+    let checks: Vec<_> = [
+        ("typecheck", CheckState::Passed),
+        ("test (windows)", CheckState::Failed),
+        ("test (linux)", CheckState::Passed),
+        ("bundle size", CheckState::Pending),
+    ]
+    .map(|(name, state)| check(name, state))
+    .into();
+    pull.checks = Checks { passed: 2, failed: 1, pending: 1 };
+    let number = pull.number;
+    app.pulled(thread, Some(pull), false);
+    app.hear(News::PullDetail(project, number, Ok(PullDetail { checks, ..PullDetail::default() })));
+}
+
 /// What is known of the one that is in sight then.
 fn slept(app: &mut App) {
     let (project, number) = viewed(app);

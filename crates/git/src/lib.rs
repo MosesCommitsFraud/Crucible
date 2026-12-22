@@ -60,6 +60,8 @@ pub struct Repository {
     pub branches: Vec<String>,
     /// The servers some of them were seen on.
     pub servers: Vec<String>,
+    /// The branch that `origin` has as its usual one.
+    pub usual: Option<String>,
     /// The folder in it that was asked about, empty if that is all of it.
     pub within: String,
 }
@@ -91,10 +93,12 @@ pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
             branches.push(name);
         }
     }
+    let usual = |line| str::strip_prefix(line, "refs/remotes/origin/HEAD\trefs/remotes/origin/");
+    let usual = names.lines().find_map(usual).map(str::to_owned);
     let servers = text(&run(folder, ["remote"]).await?.stdout).lines().map(str::to_owned).collect();
     let within = text(&run(folder, ["rev-parse", "--show-prefix"]).await?.stdout);
     let within = within.trim_end_matches('/').to_owned();
-    Ok(Some(Repository { branch, branches, servers, within }))
+    Ok(Some(Repository { branch, branches, servers, usual, within }))
 }
 
 /// Checks out one of the [`Repository::branches`]. One of a server gets a branch here that follows it, unless

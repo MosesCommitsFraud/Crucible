@@ -1237,6 +1237,7 @@ impl App {
             News::Initialized(project, result) => self.initialized(project, result),
             News::Underway(thread, way) => self.underway(thread, way),
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
+            News::Switched(thread, result) => self.switched(thread, result),
             News::Relocated(thread, result) => self.relocated(thread, result),
             News::Rehomed(result) => self.rehomed(result),
             News::Stands(thread, path, found) => self.folder_seen(thread, path, found),

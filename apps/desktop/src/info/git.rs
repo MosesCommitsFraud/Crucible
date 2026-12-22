@@ -1,42 +1,45 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
 use crucible_kit::{Look, Texts, duration, working};
-use crucible_proto::{Command, Commit, Pull, PullState, Underway};
+use crucible_proto::{Commit, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
-use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuState, Placement};
 
 use super::items::Item;
 use super::lines::{
-    LABEL, NOTE, WIDE, bare, closed_more, faint, ink, item, line, more, pressed, select, sign, signed, split,
-    title, waiting,
+    NOTE, WIDE, bare, closed_more, faint, item, line, more, pressed, select, sign, signed, split, title,
+    waiting,
 };
 use crate::app::App;
 use crate::beyond::Side;
 use crate::choice::{Of, choice};
 use crate::commit::{Act, Did, Doing, Onward, Step};
-use crate::pull_page::asks;
 use crate::tabs::Tab;
-use crate::{commit, pull, workspace};
+use crate::{commit, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
 /// The branch and its pull request.
 pub fn about_branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let pull = app.side(None).pull.map(|it| pull_request(app.side(None), it, look));
-    branch(app, look, layer).into_iter().chain(pull).collect()
+    let branch = branch(app, look, layer);
+    let side = app.side(None);
+    let pull = side.pull.map(|it| super::pull::row_of(side, it, look, layer));
+    branch.into_iter().chain(pull).collect()
 }
 
-/// What Git can do, and what was changed.
-pub fn steps(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+/// What Git can do, and what was changed. The short one only says what is under way.
+pub fn steps(app: &App, short: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let wants = |item| app.settings.details.has(item);
     let mut lines = Vec::new();
-    if wants(Item::GitActions) {
+    let side = app.side(None);
+    let says = side.leaving.is_some_and(|it| it.doing.is_some() || it.did.is_some());
+    if wants(Item::GitActions) && (!short || says) {
         match app.lacks_repository() {
             // A folder that only holds repositories is not asked to become one.
             Some(_) if app.reaches_beyond() => {}
             Some(makes) => lines.push(begins(makes, look)),
-            None => lines.extend(actions(app.side(None), look, layer)),
+            None => lines.extend(actions(side, look, layer)),
         }
     }
     if wants(Item::Changes) {
@@ -45,10 +48,12 @@ pub fn steps(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     lines
 }
 
-/// The branch. Where the thread works in the folder of the project, or none is open yet, another one can be taken.
+/// The branch, instead of which another one can be taken once the others are known.
 fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    if let Some(own) = app.thread().and_then(|it| it.branch.as_deref()) {
+    let found = app.repository_in_front();
+    let own = app.thread().and_then(|it| it.branch.as_deref());
+    if let Some(own) = own.filter(|_| found.is_none()) {
         let (name, said) = (own.to_owned(), texts.branch_is.replacen("{}", own, 1));
         return Some(
             pressed(line(&icons::GIT_BRANCH, own, look), said, look)
@@ -58,12 +63,14 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
                 .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone())),
         );
     }
-    let found = app.repository_in_front()?;
+    let found = found?;
     if app.origin.is_some() && app.open.is_none() {
         return None;
     }
     let said = match app.open {
-        Some(_) => found.branch.clone().unwrap_or_else(|| texts.select_ref.to_owned()),
+        Some(_) => {
+            own.map(str::to_owned).or(found.branch.clone()).unwrap_or_else(|| texts.select_ref.to_owned())
+        }
         None => workspace::branch_words(app, look),
     };
     if app.open.is_none() && app.shared_tree().is_some() {
@@ -74,163 +81,6 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let trigger =
         select(line(&icons::GIT_BRANCH, &said, look), label, open, look).help(said).role("combobox");
     Some(row().key("branch").w_full().child(choice(app, Of::Beside, trigger, look, layer).grow(1.0)))
-}
-
-/// What an open pull request needs next.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Next {
-    Resolve,
-    Ready,
-    Fix,
-    Merge,
-}
-
-impl Next {
-    /// Nothing is left to do while checks run.
-    fn of(pull: &Pull) -> Option<Self> {
-        match pull.state {
-            PullState::Draft | PullState::Open if pull.conflicts => Some(Self::Resolve),
-            PullState::Draft => Some(Self::Ready),
-            PullState::Open if pull.checks.failed > 0 => Some(Self::Fix),
-            PullState::Open => (pull.checks.pending == 0).then_some(Self::Merge),
-            _ => None,
-        }
-    }
-}
-
-/// What a press beside the pull request does next with it.
-fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
-    let texts = look.texts;
-    let free = side.leaving.is_some_and(|it| !it.busy());
-    let act = Next::of(pull)?;
-    let (said, help) = match act {
-        Next::Resolve => (texts.resolve, texts.resolve_here),
-        Next::Ready => (texts.make_ready, ""),
-        Next::Fix => (texts.fix_it, texts.fix_checks_here),
-        Next::Merge => (texts.merge, ""),
-    };
-    let red = act == Next::Fix;
-    let tint = look.theme.t.destructive;
-    let (rest, over) = if red { (tint.alpha(0.08), tint.alpha(0.08)) } else { (faint(look), faint(look)) };
-    let ink = if red { look.theme.error } else { ink(look) };
-    let face = row().h(20.0).px(6.0).center().radius(size::SMALL_ROW_RADIUS).fill(rest);
-    let face = face.group_fill(over.alpha(over.a * 1.5));
-    // It is hit a little above and below what is seen of it.
-    let pill = row()
-        .key("next")
-        .h(size::TARGET)
-        .my((20.0 - size::TARGET) / 2.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{said}: #{}", pull.number))
-        .focusable(true)
-        .hover_group()
-        .child(face.child(text(said).font(font::SMALL_MEDIUM).color(ink)));
-    let pill = if help.is_empty() { pill } else { pill.help(help) };
-    let asks = matches!(act, Next::Resolve | Next::Fix);
-    let within = side.within.map(str::to_owned);
-    (free || asks).then(|| {
-        pill.on_press(move |app: &mut App, tx: &mut Tx| {
-            let within = within.as_deref();
-            match act {
-                Next::Ready => app.at(within, App::ready_pull),
-                Next::Merge => app.at(within, App::start_merge),
-                Next::Resolve => app.ask_about_own_pull(within, asks::conflicts, tx),
-                Next::Fix => app.ask_about_own_pull(within, asks::findings, tx),
-            }
-        })
-    })
-}
-
-/// That the agent is woken by what happens to it, and the way to end that.
-fn watched(app: &App, pull: &Pull, look: &Look) -> Option<El> {
-    let open = matches!(pull.state, PullState::Open | PullState::Draft);
-    let thread = app.thread().filter(|it| open && it.watching.is_some())?.id;
-    let (ink, texts) = (look.theme.t.muted_foreground, look.texts);
-    let sign = |glyph, rest, over| {
-        let sign = icon(glyph, 14.0).color(ink).a11y_hidden();
-        row().pin(Some(5.0), None, None, Some(3.0)).group_opacity(rest, over).child(sign)
-    };
-    let eye = row()
-        .key("watched")
-        .size(20.0, size::TARGET)
-        .my((20.0 - size::TARGET) / 2.0)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(texts.stop_watching.replacen("{}", &pull.number.to_string(), 1))
-        .help(texts.is_watched)
-        .focusable(true)
-        .hover_group()
-        .child(sign(&icons::EYE, 1.0, 0.0))
-        .child(sign(&icons::EYE_OFF, 0.0, 1.0));
-    Some(eye.on_press(move |app: &mut App| app.run(Command::Watch { thread, on: false })))
-}
-
-/// Its title, which leads to it, and below that how it stands.
-pub fn pull_request(side: Side<'_>, pull: &Pull, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let (glyph, color, _, label) = pull::signs(pull, look);
-    let own = side.within.is_none();
-    let help = if own && side.app.settings.opens_pulls { "" } else { texts.pull_open_in_browser };
-    let help = format!("{}\n{help}", pull.title).trim_end().to_owned();
-    let title = text(pull.title.clone()).key("title").font(LABEL.lh(18.0)).color(ink(look));
-    let head = row()
-        .key("head")
-        .w_full()
-        .min_h(size::DETAIL)
-        .px(11.0)
-        .pt(7.0)
-        .pb(1.0)
-        .gap(10.0)
-        .items_start()
-        .radius(size::CONTROL_RADIUS)
-        .hover_fill(faint(look))
-        .cursor(Cursor::Pointer)
-        .role("link")
-        .label(format!("{label}: {}", pull.title))
-        .help(help)
-        .focusable(true)
-        .child(row().h(18.0).center_y().child(icon(glyph, size::ICON).color(color).a11y_hidden()))
-        .child(title.wrap().max_lines(2).grow(1.0).shrink().min_w(0.0).a11y_hidden());
-    let url = pull.url.clone();
-    // The pages are about the project's own repository.
-    let head = head.on_press(
-        move |app: &mut App, tx: &mut Tx| {
-            if own { app.follow_own_pull(tx) } else { drop(tx.open_url(&url)) }
-        },
-    );
-    let checks = pull.checks;
-    let tone = |state| pull::tone(state, look);
-    let checked = if checks.failed > 0 {
-        Some((&icons::CIRCLE_X, look.theme.error))
-    } else if checks.pending > 0 {
-        Some((&icons::CIRCLE_DOT, look.theme.attention))
-    } else {
-        (checks.passed > 0).then(|| (&icons::CIRCLE_CHECK, tone(PullState::Open)))
-    };
-    let number = text(format!("#{}", pull.number)).key("number").font(font::SMALL).color(t.muted_foreground);
-    let state = row()
-        .key("state")
-        .w_full()
-        .h(20.0)
-        .pl(36.0)
-        .pr(10.0)
-        .gap(16.0)
-        .center_y()
-        .child(number.a11y_hidden())
-        .children(checked.map(|(glyph, color)| {
-            let failed = (checks.failed > 0).then(|| {
-                let said = texts.checks_out.replacen("{}", &checks.failed.to_string(), 1);
-                text(said).font(font::SMALL_MEDIUM).color(t.muted_foreground)
-            });
-            let sign = icon(glyph, 14.0).color(color);
-            row().key("checks").gap(4.0).center_y().child(sign).children(failed).a11y_hidden()
-        }))
-        .child(spacer())
-        .children(own.then(|| watched(side.app, pull, look)).flatten())
-        .children(next(side, pull, look));
-    col().key("pull").w_full().pb(6.0).child(head).child(state)
 }
 
 /// Does something with the repository that is looked at.
@@ -361,14 +211,7 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let detached = found.branch.is_none();
     let (ahead, server) = (!found.commits.is_empty(), found.remote.is_some());
     let behind = found.behind > 0;
-    // Nothing half done is committed, and what names an agent as its author stays here.
-    let halted = if leaving.busy() {
-        Some(texts.git_busy.to_owned())
-    } else if found.uncommitted && !side.can_commit() {
-        Some(texts.because_running.to_owned())
-    } else {
-        None
-    };
+    let halted = if leaving.busy() { Some(texts.git_busy.to_owned()) } else { None };
     let kept = commit::kept(leaving, texts);
     let asked = side.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
     let onward = match (server && !behind && kept.is_none(), asked || found.onto.is_none()) {

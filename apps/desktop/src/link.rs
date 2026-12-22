@@ -106,6 +106,8 @@ pub enum News {
     Within(String, Box<News>),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
+    /// It is on another branch now.
+    Switched(ThreadId, Result<(), Failure>),
     Relocated(ThreadId, Result<(), Failure>),
     /// A project goes on in another folder, or not.
     Rehomed(Result<(), Failure>),
@@ -410,6 +412,7 @@ enum Wish {
     MoveThreadTo(ThreadId, Option<ProjectId>),
     MoveProject(ProjectId, String),
     Stands(ThreadId, String),
+    SwitchThread(ThreadId, String, bool),
     LoadToCopy(ThreadId),
     DrawPage(ThreadId, crate::html::Asked),
     /// Makes the thread's worktree usable as it is, and then runs this.
@@ -551,6 +554,7 @@ impl Wish {
             | Self::MoveThread(it, ..)
             | Self::MoveThreadTo(it, _)
             | Self::Stands(it, _)
+            | Self::SwitchThread(it, ..)
             | Self::LoadToCopy(it)
             | Self::DrawPage(it, _)
             | Self::Worth(it, _)
@@ -1099,6 +1103,11 @@ impl Link {
     /// Answered with [`News::Stands`].
     pub fn stands(&self, thread: ThreadId, path: String) {
         self.wish(Wish::Stands(thread, path));
+    }
+
+    /// To a branch, wherever that is checked out.
+    pub fn switch_thread(&self, thread: ThreadId, branch: String, create: bool) {
+        self.wish(Wish::SwitchThread(thread, branch, create));
     }
 
     pub fn load_to_copy(&self, thread: ThreadId) {
@@ -3024,6 +3033,13 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Stands(thread, path, found));
+                    });
+                }
+                Some(Wish::SwitchThread(thread, branch, create)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let moved = client.call(Call::SwitchThread { thread, branch, create }).await;
+                        report(News::Switched(thread, moved.map(drop).map_err(Failure::from)));
                     });
                 }
                 Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread }, &report, move |it| match it {

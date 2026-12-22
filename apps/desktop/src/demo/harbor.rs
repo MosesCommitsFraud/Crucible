@@ -293,6 +293,16 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.details.git.open();
     }),
+    ("harbor-details-checks", |app| {
+        show(app, "Fix the flaky checkout test");
+        super::pull::fails(app);
+        app.details.own.list();
+    }),
+    ("harbor-details-resolve", |app| {
+        show(app, "Fix the flaky checkout test");
+        super::pull::fails(app);
+        app.pull.as_mut().expect("it has one").1.conflicts = true;
+    }),
     ("harbor-details-open", |app| {
         show(app, "Sync offline edits on reconnect");
         app.editor_menu.open();
@@ -302,7 +312,7 @@ pub const SCENES: &[Scene] = &[
         app.action_menu.open();
     }),
     ("harbor-details-branch", |app| {
-        show(app, "Speed up zsh startup");
+        show(app, "Sync offline edits on reconnect");
         app.offer(Of::Beside, &mut Tx::default());
     }),
     ("harbor-writing", |app| writing(app, Page::Threads, |_| {})),
@@ -1109,12 +1119,17 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     }
     app.project = Some(projects[0].id);
     for (at, project) in projects.iter().enumerate() {
-        let own: &[&str] = if at == 0 { &["feat/offline-sync", "fix/flaky-checkout-test"] } else { &[] };
+        let own: &[&str] = if at == 0 {
+            &["feat/csv-export", "feat/editor-dark-mode", "feat/offline-sync", "fix/flaky-checkout-test"]
+        } else {
+            &[]
+        };
         let branches = ["main"].iter().chain(own).chain(&["origin/main"]).map(|it| (*it).to_owned());
         let found = Repository {
             branch: Some("main".into()),
             branches: branches.collect(),
             servers: vec!["origin".into()],
+            usual: Some("main".into()),
             home: (at == 0).then(|| "github.harbor.test/harbor-notes/harbor".into()),
             within: None,
             address: None,

@@ -1274,6 +1274,7 @@ texts! {
     ref_current: "aktuell", "current";
     ref_worktree: "Worktree", "worktree";
     ref_remote: "Remote", "remote";
+    ref_usual: "Standard", "default";
     workspace: "Arbeitsbereich", "Workspace";
     current_checkout: "Aktueller Checkout", "Current checkout";
     local_checkout: "Lokaler Checkout", "Local checkout";
@@ -2407,6 +2408,14 @@ texts! {
     publish_next: "Weiter", "Next";
     done_publishing: "Fertig", "Done";
     checks_out: "{} fehlgeschlagen", "{} failed";
+    checks_run: "{} laufen", "{} running";
+    every_check_passed: "Alle Checks wurden bestanden", "All checks have passed";
+    open_checks: "Checks öffnen: {}", "Open checks: {}";
+    resolve: "Auflösen", "Resolve";
+    resolve_here: "Die Konflikte in diesem Thread auflösen", "Resolve the conflicts in this thread";
+    fix_checks_here: "Die fehlgeschlagenen Checks in diesem Thread beheben", "Fix the failing checks in this thread";
+    in_composer: "Zum Eingabefeld hinzugefügt", "Added to the composer";
+    in_composer_detail: "Die Aufgabe steht im Eingabefeld. Lies sie durch und sende sie dann.", "The task is in the composer. Read it over, then send.";
     changes_here: "Lokal", "Uncommitted";
     make_ready: "Als bereit markieren", "Ready";
     servers: "Server", "Servers";
@@ -2807,9 +2816,6 @@ texts! {
     chosen_by_itself: "Automatisch", "Automatic";
     stop_watching: "#{} nicht mehr beobachten", "Stop watching #{}";
     is_watched: "Wird beobachtet: Der Agent meldet sich, wenn Prüfungen fertig sind, jemand kommentiert oder der Branch kollidiert. Klicke, um das zu beenden.", "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts. Click to stop.";
-    resolve: "Lösen", "Resolve";
-    resolve_here: "Die Konflikte in diesem Thread lösen", "Resolve the conflicts in this thread";
-    fix_checks_here: "Die fehlgeschlagenen Prüfungen in diesem Thread beheben", "Fix the failing checks in this thread";
     applies_for: "Einstellungen gelten für", "Applying settings for";
     scope: "Projekt der Einstellungen", "Project scope";
     scope_environments: "Umgebungsbereich", "Environment scope";

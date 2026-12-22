@@ -28,7 +28,7 @@ fn does(
 pub fn share(app: &App, thread: &Thread, texts: &Texts) -> Option<Item> {
     let (id, branch) = (thread.id, app.tree_to_share(thread)?);
     let item = Item::act("new-on-branch", &icons::MESSAGE_SQUARE_PLUS, "", move |app, _, tx| {
-        app.start_in_tree_of(id, tx);
+        app.new_thread_beside(id, tx);
     });
     Some(item.naming(texts.new_thread_on, branch).also(&[texts.new_thread, "worktree"]))
 }

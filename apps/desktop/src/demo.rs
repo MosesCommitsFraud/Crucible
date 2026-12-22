@@ -3185,6 +3185,7 @@ fn overview(app: &mut App) {
                 .map(str::to_owned)
                 .to_vec(),
             servers: vec!["origin".into()],
+            usual: Some("main".into()),
             home: Some("github.com/example/crucible".into()),
             within: Some(String::new()),
             address: None,

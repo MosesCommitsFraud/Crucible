@@ -307,10 +307,16 @@ impl State {
                     ..known.clone()
                 })))
             }
-            Input::Branched { thread, was, branch } => match &self.thread(thread)?.branch {
-                Some(now) if *now == was => self.change(thread, |it| it.branch = Some(branch)),
-                _ => Ok(Decision::default()),
-            },
+            Input::Branched { thread, was, branch } => {
+                // Others may work in the same worktree.
+                let folder = &self.thread(thread)?.workdir;
+                let there = self
+                    .threads
+                    .values()
+                    .filter(|it| it.workdir == *folder && it.branch.as_ref() == Some(&was));
+                let renamed = there.map(|it| Thread { branch: Some(branch.clone()), ..it.clone() });
+                Ok(Decision { events: renamed.map(Event::Thread).collect(), ..Decision::default() })
+            }
             Input::RanOn { thread, branch } => match self.thread(thread)? {
                 it if it.ran_on != branch => self.change(thread, |it| it.ran_on = branch),
                 _ => Ok(Decision::default()),

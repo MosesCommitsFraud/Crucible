@@ -22,6 +22,31 @@ impl App {
         self.state.threads.get(&self.beside?).filter(|it| it.gone.is_none())
     }
 
+    /// A thread that has the project's worktree on this branch.
+    pub fn tree_on(&self, branch: &str) -> Option<ThreadId> {
+        let project = self.in_front()?;
+        let there = self.state.threads.values().filter(|it| {
+            it.project == Some(project)
+                && it.branch.as_deref() == Some(branch)
+                && it.gone.is_none()
+                && it.state != ThreadState::Archived
+        });
+        there.max_by_key(|it| it.updated).map(|it| it.id)
+    }
+
+    /// Begins another thread where this one works.
+    pub fn new_thread_beside(&mut self, thread: ThreadId, tx: &mut Tx) {
+        let Some(known) = self.state.threads.get(&thread) else { return };
+        let (project, apart) = (known.project, known.branch.is_some());
+        self.new_thread(project);
+        if apart {
+            self.share_tree_of(thread);
+        } else {
+            (self.apart, self.wished) = (false, true);
+        }
+        self.write(tx);
+    }
+
     /// The one that was worked in last in a worktree of this project, besides the one that is chosen.
     pub fn previous_tree(&self) -> Option<&Thread> {
         let project = self.project()?;
@@ -52,15 +77,6 @@ impl App {
     /// The branch another thread can go on with, in the worktree this one has for it.
     pub fn tree_to_share<'a>(&self, thread: &'a Thread) -> Option<&'a str> {
         thread.branch.as_deref().filter(|_| thread.project.is_some() && thread.gone.is_none())
-    }
-
-    /// Begins a new thread in the worktree of this one.
-    pub fn start_in_tree_of(&mut self, thread: ThreadId, tx: &mut Tx) {
-        if let Some(project) = self.state.threads.get(&thread).and_then(|it| it.project) {
-            self.new_thread(Some(project));
-            self.share_tree_of(thread);
-            self.write(tx);
-        }
     }
 
     /// Nothing is chosen any more for where a new thread begins.
@@ -300,7 +316,7 @@ pub fn branch(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
         return None;
     }
     let said = branch_words(app, look);
-    if app.thread().is_some_and(|it| it.branch.is_some()) {
+    if app.thread().is_some_and(|it| it.branch.is_some()) && app.repository_in_front().is_none() {
         return Some(own_branch(&said, short, look));
     }
     if app.shared_tree().is_some() {

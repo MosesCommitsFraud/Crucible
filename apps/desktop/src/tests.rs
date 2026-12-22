@@ -10,6 +10,7 @@ mod aside;
 mod beneath;
 mod bookmarks;
 mod browser;
+mod card;
 mod chat;
 mod chores;
 mod cite;
@@ -6471,7 +6472,7 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let said =
         format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
     assert!(label.contains(&said), "{label}");
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/pull/state/checks")));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/state/own-checks-trigger/checks")));
     // What is said about another thread, and what was said once another one is open, is not shown.
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();

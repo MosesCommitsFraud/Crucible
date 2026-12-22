@@ -43,7 +43,7 @@ impl Engine {
         let way = self.ways.begin(thread);
         let written = if part.write && part.message.trim().is_empty() {
             // The next turn does not wait for the words, only for the commit.
-            let folder = self.resting(thread).await?.0.folder;
+            let folder = self.held(thread).await?.0.folder;
             way.writes(true);
             Some(self.commit_message(thread, &folder, part.paths.as_deref()).await?)
         } else {
@@ -51,7 +51,7 @@ impl Engine {
         };
         way.writes(false);
         let message = written.as_deref().unwrap_or(&part.message);
-        let (place, _held) = self.resting(thread).await?;
+        let (place, _held) = self.held(thread).await?;
         let folder = &place.folder;
         if part.apart {
             let (was, branch) = go_apart(folder, message).await.map_err(refused)?;

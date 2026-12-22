@@ -6,8 +6,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, Icon, Tx, col, icon, row, text}
 
 use super::preview::{ball, sample};
 use crate::app::App;
-use crate::reason::own;
-use crate::themes::{Choice, NAME, Own, lifted};
+use crate::themes::{Adding, Choice, NAME, Own, json, lifted};
 
 const BETWEEN: f32 = 8.0;
 /// No card is narrower where there is room for it.
@@ -30,13 +29,7 @@ pub fn head(look: &Look) -> El {
     let add = Button::new(texts.add_theme)
         .size(Size::Xs)
         .glyph(&icons::PLUS)
-        .build(look, |_: &mut App, tx: &mut Tx| {
-            tx.open_file(file(), |app: &mut App, chosen, _| match chosen {
-                Ok(Some(path)) => app.import_theme(&path),
-                Ok(None) => {}
-                Err(error) => app.problem = Some(own(&error)),
-            });
-        })
+        .build(look, |app: &mut App| app.themes.adding = Some(Adding::default()))
         .key("add");
     row()
         .key("head")
@@ -50,10 +43,6 @@ pub fn head(look: &Look) -> El {
         .flex_wrap()
         .child(words)
         .child(row().key("buttons").gap(8.0).child(make).child(add))
-}
-
-fn file() -> FileDialogOptions {
-    FileDialogOptions { filters: vec![("JSON".into(), vec!["json".into()])], ..Default::default() }
 }
 
 pub fn cards(app: &App, look: &Look, room: f32) -> El {
@@ -122,7 +111,7 @@ fn card(app: &App, look: &Look, choice: Choice, own: Option<&Own>) -> El {
         let export = act(&icons::UPLOAD, texts.export_named, texts.export_theme, Kind::Ghost)
             .key("export")
             .on_press(move |_: &mut App, tx: &mut Tx| {
-                let options = FileDialogOptions { file_name: file_name.clone(), ..file() };
+                let options = FileDialogOptions { file_name: file_name.clone(), ..json() };
                 tx.save_file(options, move |app: &mut App, chosen, _| match chosen {
                     Ok(Some(path)) => app.export_theme(id, &path, texts),
                     Ok(None) => {}

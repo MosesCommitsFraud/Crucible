@@ -7,10 +7,14 @@ use crucible_theme::{Both, Colors, Eight, Named, Role, Tone};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::storage;
+
 /// The format of the files. A newer one may mean something else.
-const VERSION: u64 = 1;
+pub const VERSION: u64 = 1;
 /// The longest name, in characters.
 pub const NAME: usize = 48;
+/// No file with a theme is anywhere near as large, in bytes.
+pub const LARGEST: u64 = 256 * 1024;
 /// Names a file may not take as its own, since elsewhere they mean a theme that comes with the program.
 const TAKEN: [&str; 8] = ["system", "light", "dark", "grove", "ocean", "ember", "iris", "orchid"];
 
@@ -34,9 +38,16 @@ pub struct Theme {
     pub managed: bool,
 }
 
-/// Why a file holds no theme.
+/// Why a file gives no theme.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fault {
+    Unreadable,
+    /// It is this large, and was not read.
+    Large(u64),
+    /// It is for VS Code and has no colour for the ground.
+    NoGround,
+    /// There are too many copies of this one.
+    Copies(String),
     NotJson,
     NotAnObject,
     Version,
@@ -55,6 +66,13 @@ pub enum Fault {
 impl Fault {
     pub fn said(&self, texts: &Texts) -> String {
         match self {
+            Self::Unreadable => texts.theme_unreadable.into(),
+            Self::Large(it) => {
+                let [size, limit] = [*it, LARGEST].map(|it| bytes(it, texts));
+                texts.theme_too_large.replacen("{}", &size, 1).replacen("{}", &limit, 1)
+            }
+            Self::NoGround => texts.theme_without_ground.into(),
+            Self::Copies(it) => texts.theme_too_many_copies.replace("{}", it),
             Self::NotJson => texts.theme_not_json.into(),
             Self::NotAnObject => texts.theme_not_an_object.into(),
             Self::Version => texts.theme_version.replace("{}", &VERSION.to_string()),
@@ -153,6 +171,13 @@ impl Theme {
         }
     }
 
+    /// The same under another name, if it may have that.
+    pub fn renamed(&self, name: &str) -> Option<Self> {
+        let name = label(name)?;
+        let key = key(&name);
+        (!is_taken(&key)).then(|| Self { key, name, collection: None, ..self.clone() })
+    }
+
     /// As a file for somebody else.
     pub fn file(&self) -> serde_json::Result<String> {
         Ok(serde_json::to_string_pretty(&self.written())? + "\n")
@@ -221,6 +246,13 @@ fn appearance(value: &Value) -> Option<bool> {
         "dark" => Some(true),
         "light" => Some(false),
         _ => None,
+    }
+}
+
+fn bytes(count: u64, texts: &Texts) -> String {
+    match count.div_ceil(1024) {
+        it @ ..1000 => format!("{it} KB"),
+        _ => storage::bytes(count, texts),
     }
 }
 

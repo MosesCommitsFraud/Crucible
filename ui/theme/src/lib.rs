@@ -13,6 +13,7 @@ mod oklch;
 mod palette;
 mod roles;
 mod tokens;
+mod vscode;
 
 use rune::{Color, Family, Shadow, TextStyle};
 use rune_kit::diff::DiffLook;
@@ -29,6 +30,7 @@ pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
 use palette::{CODE, TERMINAL};
 pub use roles::{Colors, Role};
 pub use tokens::Tokens;
+pub use vscode::vscode_tone;
 
 /// What projects are told apart by, in a dark window and in a light one.
 const NAMES: [(u32, u32); 18] = [

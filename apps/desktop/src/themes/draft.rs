@@ -253,7 +253,6 @@ impl App {
         let half = |dark| *self.themes.half(from, dark).unwrap_or(Named::default().colors(dark));
         let colors = Both { dark: half(true), light: half(false) };
         self.themes.draft = Some(Draft::new(of, name, dark, colors, managed));
-        self.themes.fault = None;
     }
 
     pub fn close_draft(&mut self) {

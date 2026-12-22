@@ -26,6 +26,21 @@ impl From<Rgb> for Srgb {
 }
 
 impl Srgb {
+    /// Parts from 0 to 1 of a screen with stronger colours, as near as this one comes to them.
+    pub fn of_p3(color: [f64; 3]) -> Self {
+        let [r, g, b] =
+            color.map(|it| if it <= 0.04045 { it / 12.92 } else { ((it + 0.055) / 1.055).powf(2.4) });
+        let linear = [
+            1.2249401762805 * r - 0.2249401762805 * g,
+            -0.042056961239 * r + 1.042056961239 * g,
+            -0.0196375547643 * r - 0.0786360655012 * g + 1.0982736202656 * b,
+        ];
+        Self(linear.map(|it| {
+            let it = it.clamp(0.0, 1.0);
+            (if it <= 0.0031308 { it * 12.92 } else { 1.055 * it.powf(1.0 / 2.4) - 0.055 }) * 255.0
+        }))
+    }
+
     pub fn rounded(self) -> Rgb {
         Rgb::from(self.0.map(|it| it.clamp(0.0, 255.0).round() as u8))
     }

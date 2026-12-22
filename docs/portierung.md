@@ -86,7 +86,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Farben, Schriften, Radien, Schatten und Maße
 - [ ] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
-- [ ] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
+- [x] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
 
 ### 3. Fenster und Seitenleiste
 

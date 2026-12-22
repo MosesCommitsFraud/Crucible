@@ -7,6 +7,7 @@ mod frame;
 mod notices;
 mod rows;
 mod speed;
+mod theme_adding;
 mod theme_editor;
 mod themes;
 mod usage;

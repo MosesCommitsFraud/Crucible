@@ -7,6 +7,8 @@ use crucible_proto::{
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 
+mod long;
+
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
 use crate::named::names_any;
@@ -44,7 +46,7 @@ impl<S: 'static> Rows<'_, S> {
                     size::MESSAGE_RADIUS,
                 ])
                 .fill(theme.t.message)
-                .child(self.parts(state, id, said))
+                .child(self.folded(id, said, widest - 24.0, self.parts(state, id, said)))
         });
         let words = cited_quotes(said);
         let copy = (!words.is_empty()).then(|| {

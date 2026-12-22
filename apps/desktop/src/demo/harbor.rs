@@ -474,6 +474,7 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("harbor-steered", steered),
+    ("harbor-long", long),
     ("harbor-held", |app| {
         show(app, "Sync offline edits on reconnect");
         app.draft_mut().insert("The banner should look like this.");
@@ -1395,6 +1396,18 @@ fn named(app: &mut App, sign: &str) {
     let kind = ItemKind::User { text: text.into(), attachments: Vec::new() };
     let more = Item { id: ItemId::new(), turn, kind, ..asked };
     app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
+}
+
+/// Asked for with much text, which the timeline folds.
+fn long(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let line =
+        |at| format!("{at}. The border of a note has to keep its contrast, also while it is selected.");
+    let text = (1..=24).map(line).collect::<Vec<_>>().join("\n");
+    let kind = ItemKind::User { text, attachments: Vec::new() };
+    let more = Item { id: ItemId::new(), kind, started: Some(NOW), ended: Some(NOW), ..last };
+    app.hear(Update::Event { seq: 90, event: Event::Item(more) }.into());
 }
 
 /// Two messages into a turn under way, of which the agent has read the first one.

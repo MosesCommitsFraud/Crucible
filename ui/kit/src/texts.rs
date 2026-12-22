@@ -1371,6 +1371,7 @@ texts! {
     tasks_done: "Aufgaben {}", "Tasks {}";
     open_diff: "Diff öffnen", "Open diff";
     show_whole: "Ganz anzeigen", "Show all";
+    show_whole_message: "Vollständige Nachricht anzeigen", "Show full message";
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy response";
     key_cite: "Chat: Auswahl zitieren", "Chat: Cite Selection";
@@ -1673,6 +1674,10 @@ texts! {
     kind_task: "Hintergrundaufgabe", "background task";
     resume_thread: "Thread fortsetzen", "Resume thread";
     steer: "Nachricht zum Umlenken senden", "Steer message";
+    steer_or_queue: "Klicken zum Umlenken, {modifier}-Klick zum Einreihen", "Click to steer, {modifier}-click to queue";
+    steer_or_queue_by: "Klicken zum Umlenken, {modifier}-Klick oder {shortcut} zum Einreihen", "Click to steer, {modifier}-click or {shortcut} to queue";
+    queue_or_steer: "Klicken zum Einreihen, {modifier}-Klick zum Umlenken", "Click to queue, {modifier}-click to steer";
+    queue_or_steer_by: "Klicken zum Einreihen, {modifier}-Klick oder {shortcut} zum Umlenken", "Click to queue, {modifier}-click or {shortcut} to steer";
     stop: "Generierung stoppen", "Stop generation";
     stop_background: "Stoppen", "Stop";
     goes_on: "Läuft · ", "Running · ";

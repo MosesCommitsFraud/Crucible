@@ -26,9 +26,11 @@ use crate::storage::refused;
 mod about;
 mod acts;
 mod list;
+mod take;
 
 pub use acts::act_on_pull;
 pub use list::pulls;
+pub use take::take;
 
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);

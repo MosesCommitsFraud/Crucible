@@ -28,6 +28,9 @@ pub fn folder_words(app: &App, look: &Look) -> &'static str {
 
 /// What the button for the branch says.
 pub fn branch_words(app: &App, look: &Look) -> String {
+    if let Some(branch) = app.on_branch.as_ref().filter(|_| app.apart) {
+        return branch.clone();
+    }
     match app.start_branch() {
         Some(branch) if app.apart => look.texts.from_ref.replace("{}", branch),
         Some(branch) => branch.clone(),

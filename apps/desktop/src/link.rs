@@ -13,10 +13,10 @@ use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
     Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssuePlace, IssueSource,
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named,
-    Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, PullQuery,
-    PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said,
-    Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched,
-    Verdict, WorktreeSetup, Writing, WritingNow,
+    Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail, PullEdit, PullOptions,
+    PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct,
+    RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId,
+    Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -116,7 +116,12 @@ pub enum News {
     /// What was asked for, and which there are.
     Pulls(ProjectId, PullsAsked, Result<PullsFound, Failure>),
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
-    PullDiff(ProjectId, u64, Result<Changes, Failure>),
+    /// Of the whole, or of one of its commits.
+    PullDiff(ProjectId, u64, Option<String>, Result<Changes, Failure>),
+    /// What was done from the page of a pull request.
+    PullActed(ProjectId, u64, PullAct, Result<(), Failure>),
+    /// What its branch is called here.
+    PullTaken(ProjectId, u64, Result<String, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
     Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
     Blame(ProjectId, String, Result<(Vec<crucible_proto::Blamed>, bool), Failure>),
@@ -298,7 +303,9 @@ enum Wish {
     Pulls(ProjectId, PullsAsked),
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
-    PullDiff(ProjectId, u64),
+    PullDiff(ProjectId, u64, Option<String>),
+    PullAct(ProjectId, u64, PullAct),
+    TakePull(ProjectId, u64, bool),
     History(ProjectId, Option<String>),
     Steps(ProjectId),
     Blame(ProjectId, String),
@@ -430,7 +437,9 @@ impl Wish {
             | Self::Pulls(it, _)
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
-            | Self::PullDiff(it, _)
+            | Self::PullDiff(it, ..)
+            | Self::PullAct(it, ..)
+            | Self::TakePull(it, ..)
             | Self::History(it, _)
             | Self::CommitDiff(it, _, _)
             | Self::Names(it)
@@ -940,8 +949,18 @@ impl Link {
     }
 
     /// Answered with [`News::PullDiff`].
-    pub fn pull_diff(&self, project: ProjectId, number: u64) {
-        self.wish(Wish::PullDiff(project, number));
+    pub fn pull_diff(&self, project: ProjectId, number: u64, commit: Option<String>) {
+        self.wish(Wish::PullDiff(project, number, commit));
+    }
+
+    /// Answered with [`News::PullActed`].
+    pub fn act_on_page(&self, project: ProjectId, number: u64, act: PullAct) {
+        self.wish(Wish::PullAct(project, number, act));
+    }
+
+    /// Answered with [`News::PullTaken`].
+    pub fn take_pull(&self, project: ProjectId, number: u64, switch: bool) {
+        self.wish(Wish::TakePull(project, number, switch));
     }
 
     /// Answered with [`News::Tracking`]. With `fetch` the server is asked first.
@@ -1516,15 +1535,39 @@ async fn serve(
                         report(News::CommitDiff(project, id, since, found));
                     });
                 }
-                Some(Wish::PullDiff(project, number)) => {
+                Some(Wish::PullAct(project, number, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::PullDiff { project, number, commit: None }).await {
+                        let call = Call::ActOnPull { project, number, act: act.clone() };
+                        let done = match client.call(call).await {
+                            Ok(Reply::Done) => Ok(()),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullActed(project, number, act, done));
+                    });
+                }
+                Some(Wish::TakePull(project, number, switch)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let taken = match client.call(Call::TakePull { project, number, switch }).await {
+                            Ok(Reply::PullBranch { branch }) => Ok(branch),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullTaken(project, number, taken));
+                    });
+                }
+                Some(Wish::PullDiff(project, number, commit)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::PullDiff { project, number, commit: commit.clone() };
+                        let found = match client.call(call).await {
                             Ok(Reply::Changes { changes: Some(changes) }) => Ok(changes),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::PullDiff(project, number, found));
+                        report(News::PullDiff(project, number, commit, found));
                     });
                 }
                 Some(Wish::Tracking(project, fetch)) => {

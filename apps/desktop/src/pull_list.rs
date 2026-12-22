@@ -19,11 +19,11 @@ use crate::settled::Machine;
 use crate::views::{Said, Viewed, Views};
 use crate::way::Board;
 
-mod filters;
-mod order;
+pub mod filters;
+pub mod order;
 mod page;
 mod query;
-mod row;
+pub mod row;
 
 use order::{Entry, Group, Part, Sort};
 pub use order::{State, place};

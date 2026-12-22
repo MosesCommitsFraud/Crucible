@@ -1,0 +1,234 @@
+//! One of the pull requests in [`pulls`](super::pulls), on each of its tabs.
+
+use crucible_proto::*;
+
+use super::harbor::HOUR;
+use super::pulls::{all, listed};
+use super::{MINUTE, NOW, Scene};
+use crate::app::App;
+use crate::link::News;
+use crate::pulls::{PullTab, Pulls};
+
+const COMMIT: &str = "1b0c6653813448b4f38ce64e9f8f1b7515da59a6";
+const PATCH: &str = "diff --git a/.node-version b/.node-version\nindex 2bd5a0a..a45fd52 100644\n--- a/.node-version\n\
+    +++ b/.node-version\n@@ -1 +1 @@\n-22\n+24\n";
+const JOB: &str = "https://github.harbor.test/harbor-notes/harbor-api/actions/runs/7/job/70";
+const LOG: &str = "── Set up job\nCurrent runner version: 2.330.0\n── Install\nadded 312 packages in 9s\n\
+    ── Check types\n> harbor-api@2.4.0 typecheck\n> tsc --noEmit\n\n\
+    src/server.ts(41,7): error TS2322: Type 'string' is not assignable to type 'number'.\n\
+    src/images/build.ts(12,15): error TS2339: Property 'node' does not exist on type 'BuildOptions'.\n\n\
+    Found 2 errors in 2 files.\n##[error]Process completed with exit code 2.\n";
+
+pub const SCENES: &[Scene] = &[
+    ("harbor-pull", |app| upgrade(app, PullTab::Summary)),
+    ("harbor-pull-checks", |app| {
+        upgrade(app, PullTab::Summary);
+        app.pulls.turn("checks");
+    }),
+    ("harbor-pull-timeline", |app| upgrade(app, PullTab::Timeline)),
+    ("harbor-pull-timeline-open", |app| {
+        upgrade(app, PullTab::Timeline);
+        app.pulls.turn("comments-c1");
+    }),
+    ("harbor-pull-code", |app| upgrade(app, PullTab::Code)),
+    ("harbor-pull-check", |app| {
+        upgrade(app, PullTab::Checks);
+        with_detail(app, |detail| detail.checks[0].url = Some("https://ci.harbor.test/7".into()));
+    }),
+    ("harbor-pull-log", |app| {
+        upgrade(app, PullTab::Checks);
+        app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
+    }),
+    ("harbor-pull-page", flaky),
+    ("harbor-pull-large", |app| {
+        flaky(app);
+        app.pulls.large = true;
+    }),
+    ("harbor-pull-menu", |app| {
+        flaky(app);
+        app.pulls.menus[crate::pull_page::MORE].open();
+    }),
+    ("harbor-pull-comment", |app| {
+        flaky(app);
+        app.pulls.composing = true;
+    }),
+    ("harbor-pull-review", |app| {
+        upgrade(app, PullTab::Code);
+        app.pulls.files.set_comments(vec![super::remark_on_line()]);
+        (app.pulls.composing, app.pulls.reviews) = (true, true);
+    }),
+    ("harbor-pull-labels", |app| {
+        upgrade(app, PullTab::Summary);
+        app.choose_facet(PullFacet::Labels);
+        let tag = |name: &str, color| Label { name: name.into(), color: Some(color), about: String::new() };
+        let tags = vec![tag("api", 0x000e_8a16), tag("bug", 0xd7_3a_4a), tag("good first issue", 0x70_57_ff)];
+        let labels = tags.iter().map(|it| it.name.clone()).collect();
+        let options = PullOptions { labels, tags, ..PullOptions::default() };
+        let project = viewed(app).0;
+        app.pull_options_known(project, Ok(options));
+    }),
+    ("harbor-pull-talks", |app| {
+        upgrade(app, PullTab::Summary);
+        with_detail(app, talks);
+    }),
+    ("harbor-pull-talks-timeline", |app| {
+        upgrade(app, PullTab::Timeline);
+        with_detail(app, talks);
+    }),
+    ("harbor-pull-editing", |app| {
+        flaky(app);
+        let body = app.pulls.known().expect("it is there").body.clone();
+        app.write_on_pull(crate::pulls::Field::Body, &body);
+    }),
+    ("harbor-pull-moved", |app| {
+        upgrade(app, PullTab::Code);
+        app.pulls.seen = Some("5eadbee1".into());
+    }),
+    ("harbor-pull-loading", |app| {
+        listed(app);
+        view(app, 17);
+    }),
+    ("harbor-pull-failed", |app| {
+        listed(app);
+        view(app, 17);
+        let (project, number) = viewed(app);
+        app.pull_detail_known(project, number, Err(Reason::NoForgeLogin.into()));
+    }),
+];
+
+fn viewed(app: &App) -> (ProjectId, u64) {
+    app.pulls.viewing.expect("it is in sight")
+}
+
+fn view(app: &mut App, number: u64) {
+    let pull = all().into_iter().find(|it| it.number == number).expect("it is listed");
+    let project = app.state.projects.values().find(|it| pull.url.split('/').nth(4) == Some(&it.name));
+    let project = project.expect("it has a project").id;
+    app.view_pull(project, number);
+}
+
+fn with_detail(app: &mut App, change: impl FnOnce(&mut PullDetail)) {
+    let Pulls { detail: Some(Ok(detail)), .. } = &mut app.pulls else { panic!("it is there") };
+    change(detail);
+}
+
+fn remark(id: &str, author: &str, at: Time, body: &str) -> Remark {
+    Remark {
+        id: id.into(),
+        author: author.into(),
+        at,
+        body: body.into(),
+        url: Some(format!("https://github.harbor.test/{id}")),
+        can_react: true,
+        ..Remark::default()
+    }
+}
+
+fn check(name: &str, state: CheckState) -> Check {
+    Check { name: name.into(), state, url: Some(JOB.into()), exact: None }
+}
+
+fn merge() -> Option<Box<MergeBox>> {
+    let ways = vec![Merging::Squash, Merging::Merge, Merging::Rebase];
+    Some(Box::new(MergeBox { state: MergeState::Clean, ways, ..MergeBox::default() }))
+}
+
+const CAN: PullCan = PullCan {
+    comment: true,
+    edit: true,
+    close: true,
+    reopen: true,
+    draft: true,
+    rerun: true,
+    delete_branch: true,
+    commits: true,
+};
+
+/// Somebody else's, which failed a check and a review.
+fn upgrade(app: &mut App, tab: PullTab) {
+    listed(app);
+    view(app, 17);
+    let (project, number) = viewed(app);
+    let refused = Remark {
+        review: Some(Reviewed::Refused),
+        reviews: true,
+        ..remark("r1", "mia-lindqvist", NOW - 4 * HOUR, "Please update the image build too.")
+    };
+    let said =
+        remark("c1", "mia-lindqvist", NOW - 5 * HOUR, "The image build still uses Node 22, see the log.");
+    let detail = PullDetail {
+        body: "Moves the service and the CI images to Node 24.".into(),
+        checks: vec![
+            check("typecheck", CheckState::Failed),
+            check("test", CheckState::Passed),
+            check("bundle size", CheckState::Passed),
+        ],
+        remarks: vec![said, refused],
+        labels: vec!["api".into()],
+        merge: merge(),
+        files: 1,
+        commits: vec![PullCommit {
+            id: COMMIT.into(),
+            title: "Upgrade to Node 24".into(),
+            author: "sam-okafor".into(),
+            at: NOW - 30 * HOUR,
+            added: 0,
+            removed: 0,
+        }],
+        can: PullCan { edit: false, ..CAN },
+        ..PullDetail::default()
+    };
+    app.hear(News::PullDetail(project, number, Ok(detail)));
+    app.show_pull_tab(tab);
+    if tab == PullTab::Code {
+        app.pulls.files.set_split(false);
+        app.pull_diff_known(project, number, None, Ok(Changes { patch: PATCH.into(), ..Changes::default() }));
+    }
+}
+
+/// The user's own, which is ready.
+fn flaky(app: &mut App) {
+    listed(app);
+    view(app, 41);
+    let (project, number) = viewed(app);
+    let approved = Remark {
+        review: Some(Reviewed::Approved),
+        reviews: true,
+        ..remark("r2", "sam-okafor", NOW - 51 * MINUTE, "Works here as well.")
+    };
+    let said = remark("c2", "sam-okafor", NOW - HOUR, "Nice find. This one failed for me twice last week.");
+    let detail = PullDetail {
+        body: "The test slept for 50 ms while its time limit was 45 ms.\n\n- Removes the sleep\n- Runs 200 times in a \
+               row without a failure\n\nCloses #37"
+            .into(),
+        checks: ["typecheck", "test", "bundle size"].map(|it| check(it, CheckState::Passed)).into(),
+        remarks: vec![said, approved],
+        labels: vec!["bug".into()],
+        merge: merge(),
+        files: 1,
+        can: CAN,
+        ..PullDetail::default()
+    };
+    app.hear(News::PullDetail(project, number, Ok(detail)));
+}
+
+/// Talks about lines, one of them settled, and reactions.
+fn talks(detail: &mut PullDetail) {
+    let on = |it: Remark| Remark { on: Some(("ci/image.yml".into(), 12)), reviews: true, ..it };
+    let first = on(remark("t1", "mia-lindqvist", NOW - 6 * HOUR, "This one still says `node:22`."));
+    let answer = Remark { can_edit: true, ..on(remark("t2", "alex-rivera", NOW - 5 * HOUR, "Good catch.")) };
+    let settled = on(remark("t3", "mia-lindqvist", NOW - 7 * HOUR, "Is this file used at all?"));
+    let talk = |id: &str, settled, remarks| Discussion {
+        id: id.into(),
+        path: "ci/image.yml".into(),
+        line: 12,
+        settled,
+        outdated: settled,
+        remarks,
+    };
+    detail.discussions = vec![talk("d1", false, vec![first, answer]), talk("d2", true, vec![settled])];
+    detail.remarks[0].reactions = vec![
+        Reaction { kind: ReactionKind::ThumbsUp, count: 2, mine: true },
+        Reaction { kind: ReactionKind::Eyes, count: 1, mine: false },
+    ];
+}

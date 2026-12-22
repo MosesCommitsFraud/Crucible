@@ -271,6 +271,14 @@ pub enum Call {
         number: u64,
         act: PullAct,
     },
+    /// Brings the branch of a pull request here to be worked on, and with `switch` checks it out in the project's
+    /// folder. Answered with [`Reply::PullBranch`].
+    TakePull {
+        project: ProjectId,
+        number: u64,
+        #[serde(default)]
+        switch: bool,
+    },
     /// The newest commits of what is checked out in the project's folder. Answered with [`Reply::History`].
     History {
         project: ProjectId,
@@ -1015,6 +1023,10 @@ pub enum Reply {
         cut: bool,
     },
     PullDetail(Box<PullDetail>),
+    /// What the branch of a pull request is called here.
+    PullBranch {
+        branch: String,
+    },
     PullOptions(PullOptions),
     /// The end of it, where the failure is.
     CheckLog {
@@ -1540,6 +1552,7 @@ mod tests {
                 number: 7,
                 act: PullAct::React { remark: "IC_1".into(), kind: crate::ReactionKind::Heart, on: true },
             },
+            Call::TakePull { project: ProjectId::new(), number: 7, switch: true },
             Call::MergeOnPage {
                 project: ProjectId::new(),
                 number: 7,

@@ -132,6 +132,8 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     send: |_, _| {},
     thread: false,
     file_history: Some(|app, path| app.history_of_file(Some(path.to_owned()))),
+    start: None,
+    can_comment: true,
 };
 
 impl App {

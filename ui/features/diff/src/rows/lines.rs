@@ -247,7 +247,7 @@ fn half<S: 'static>(
         .child(number)
         .child(body)
         .children(keyed.then(ring))
-        .child(plus)
+        .children(access.can_comment.then_some(plus))
 }
 
 /// Solid where something is new, and in stripes where something is gone.

@@ -1,0 +1,90 @@
+//! Numbers of issues and pull requests in what was written, made into links.
+
+use std::borrow::Cow;
+
+/// GitHub leads from the address of an issue to the pull request if the number is one.
+/// `page` is the pull request that the words belong to. Others than GitHub write other addresses.
+pub fn linked<'a>(said: &'a str, page: &str) -> Cow<'a, str> {
+    let Some((repository, _)) = page.split_once("/pull/") else { return said.into() };
+    if !said.contains('#') {
+        return said.into();
+    }
+    let mut out = String::with_capacity(said.len() + 80);
+    let mut fence = None;
+    for line in said.split_inclusive('\n') {
+        let start = line.trim_start();
+        let mark = ["```", "~~~"].into_iter().find(|it| start.starts_with(it));
+        match (fence, mark) {
+            (None, Some(_)) => fence = mark,
+            (Some(open), Some(it)) if open == it => fence = None,
+            (None, None) => {
+                of_line(line, repository, &mut out);
+                continue;
+            }
+            _ => {}
+        }
+        out.push_str(line);
+    }
+    out.into()
+}
+
+fn of_line(line: &str, repository: &str, out: &mut String) {
+    // Within code and within the words or the address of a link they stay as they are.
+    let (mut code, mut brackets) = (false, 0_u32);
+    let mut before = ' ';
+    let mut rest = line;
+    while let Some(it) = rest.chars().next() {
+        let free = !code && brackets == 0 && (before.is_whitespace() || "(,;:".contains(before));
+        if it == '#' && free {
+            let (number, after) =
+                rest[1..].split_at(rest[1..].bytes().take_while(u8::is_ascii_digit).count());
+            if !number.is_empty()
+                && !after.starts_with(|it: char| it.is_alphanumeric() || it == '_' || it == '-')
+            {
+                out.push_str(&format!("[#{number}]({repository}/issues/{number})"));
+                (rest, before) = (after, '0');
+                continue;
+            }
+        }
+        match it {
+            '`' => code = !code,
+            '[' => brackets += 1,
+            ']' => brackets = brackets.saturating_sub(1),
+            _ => {}
+        }
+        // The address after the words of a link.
+        if it == '(' && before == ']' {
+            let end = rest.find(')').map_or(rest.len(), |it| it + 1);
+            out.push_str(&rest[..end]);
+            (rest, before) = (&rest[end..], ')');
+            continue;
+        }
+        out.push(it);
+        before = it;
+        rest = &rest[it.len_utf8()..];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::linked;
+
+    const PAGE: &str = "https://github.com/a/b/pull/7";
+
+    #[test]
+    fn a_number_becomes_a_link() {
+        assert_eq!(linked("Closes #37.", PAGE), "Closes [#37](https://github.com/a/b/issues/37).");
+        assert_eq!(linked("(#1, #2)", PAGE).matches("/issues/").count(), 2);
+        assert_eq!(linked("ä #4", PAGE), "ä [#4](https://github.com/a/b/issues/4)");
+    }
+
+    #[test]
+    fn code_links_headings_and_other_words_stay() {
+        for said in
+            ["`#3`", "```\n#3\n```\n", "[see #3](https://a.b/#4)", "# 3 things", "#3a", "a#3", "ä#3", "#"]
+        {
+            assert_eq!(linked(said, PAGE), said);
+        }
+        assert_eq!(linked("#3", "https://gitlab.com/a/b/-/merge_requests/7"), "#3");
+    }
+}

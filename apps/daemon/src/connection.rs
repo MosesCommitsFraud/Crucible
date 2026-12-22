@@ -515,6 +515,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::TakePull { project, number, switch } => {
+                let engine = engine.clone();
+                let take = async move { engine.take_pull(project, number, switch).await };
+                looking.spawn(answer(message.id, &outgoing, take));
+                continue;
+            }
             Call::Blame { project, file } => {
                 let engine = engine.clone();
                 let look = async move { engine.blame(project, &file).await };

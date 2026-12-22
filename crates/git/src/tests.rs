@@ -1021,6 +1021,49 @@ async fn a_commit_that_is_missing_comes_from_the_server() {
 }
 
 #[tokio::test]
+async fn the_branch_of_a_pull_request_is_brought_here() {
+    let folder = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["root", "server", "other"].map(|it| folder.path().join(it));
+    for folder in [&root, &server, &other] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    repository_in(&other).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    for folder in [&root, &other] {
+        say(folder, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    }
+    let push = async |words: &str, to: &str| {
+        std::fs::write(other.join("file"), words).unwrap();
+        say(&other, &["commit", "--quiet", "--all", "--message", words]).await;
+        say(&other, &["push", "--quiet", "--force", "origin", to]).await;
+        say(&other, &["rev-parse", "HEAD"]).await
+    };
+    let at = async |name: &str| say(&root, &["rev-parse", name]).await;
+    let first = push("begun", "HEAD:refs/heads/fix/it").await;
+    take_branch(&root, "refs/heads/fix/it", "fix/it").await.unwrap();
+    assert_eq!(at("refs/heads/fix/it").await, first);
+    assert_eq!(at("fix/it@{upstream}").await, first);
+    // It goes on with the server, but not over what was added here.
+    let second = push("two", "HEAD:refs/heads/fix/it").await;
+    take_branch(&root, "refs/heads/fix/it", "fix/it").await.unwrap();
+    assert_eq!(at("refs/heads/fix/it").await, second);
+    switch(&root, "fix/it", false).await.unwrap();
+    std::fs::write(root.join("file"), "mine").unwrap();
+    say(&root, &["commit", "--quiet", "--all", "--message", "mine"]).await;
+    let mine = at("HEAD").await;
+    push("three", "HEAD:refs/heads/fix/it").await;
+    take_branch(&root, "refs/heads/fix/it", "fix/it").await.unwrap();
+    assert_eq!((at("HEAD").await, at("refs/heads/fix/it").await), (mine.clone(), mine));
+    // One of another repository gets a name of its own.
+    let foreign = push("four", "HEAD:refs/pull/7/head").await;
+    take_branch(&root, "refs/pull/7/head", "pull/7").await.unwrap();
+    assert_eq!(at("refs/heads/pull/7").await, foreign);
+    assert!(take_branch(&root, "refs/heads/none", "none").await.is_err());
+    assert!(take_branch(&root, "refs/heads/fix/it", "--all").await.is_err());
+}
+
+#[tokio::test]
 async fn another_branch_is_checked_out() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server] = ["project", "server"].map(|it| dir.path().join(it));

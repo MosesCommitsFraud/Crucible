@@ -43,6 +43,7 @@ use crate::worktree::{Tree, Unsaved};
 mod branches;
 mod harbor;
 mod providers;
+mod pull;
 mod pulls;
 mod usage;
 
@@ -151,7 +152,8 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 5] = [OWN, harbor::SCENES, providers::SCENES, pulls::SCENES, usage::SCENES];
+    const PARTS: [&[Scene]; 6] =
+        [OWN, harbor::SCENES, providers::SCENES, pull::SCENES, pulls::SCENES, usage::SCENES];
     const COUNT: usize = {
         let (mut count, mut at) = (0, 0);
         while at < PARTS.len() {
@@ -580,7 +582,7 @@ const OWN: &[Scene] = &[
     }),
     ("palette-pulls", |app| {
         overview(app);
-        some_pulls(app, None);
+        some_pulls(app);
         looking_for(app, "pull");
     }),
     ("finding", |app| {
@@ -1516,7 +1518,7 @@ const OWN: &[Scene] = &[
     }),
     ("pulls", |app| {
         overview(app);
-        some_pulls(app, None);
+        some_pulls(app);
     }),
     ("sync", |app| {
         overview(app);
@@ -1581,29 +1583,6 @@ const OWN: &[Scene] = &[
         overview(app);
         stand(app, true);
     }),
-    ("pulls-log", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-        app.pulls.tab = crate::pulls::PullTab::Checks;
-        app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
-    }),
-    ("pull-page", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-    }),
-    ("pull-labels", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-        app.choose_facet(PullFacet::Labels);
-        let project = app.pulls.viewing.expect("it is in sight").0;
-        let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
-        app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
-    }),
-    ("pull-merge", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-        app.pulls.confirming = true;
-    }),
     ("history", |app| {
         overview(app);
         history(app);
@@ -1662,25 +1641,6 @@ const OWN: &[Scene] = &[
             ),
         ];
         app.blame_known(project, "src/log.rs", Ok((chunks, false)));
-    }),
-    ("pull-files", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-        app.pulls.tab = crate::pulls::PullTab::Files;
-        if let Some((project, _)) = app.pulls.viewing {
-            app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
-        }
-    }),
-    ("pull-review", |app| {
-        overview(app);
-        some_pulls(app, Some(42));
-        app.pulls.tab = crate::pulls::PullTab::Files;
-        if let Some((project, _)) = app.pulls.viewing {
-            app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
-        }
-        app.pulls.files.set_comments(vec![remark_on_line()]);
-        app.pulls.summary = TextEdit::new("Flushing on every line is fine, but say why in the code.");
-        app.pulls.verdict = crucible_proto::Verdict::RequestChanges;
     }),
     ("pull-next", pushed),
     ("pull-writing", |app| {
@@ -2172,20 +2132,8 @@ pub fn remark_on_line() -> crucible_diff::Comment {
     }
 }
 
-/// The address of a job of GitHub Actions, and the end of what it wrote.
+/// The address of a job of GitHub Actions.
 const JOB: &str = "https://github.com/example/fetchd/actions/runs/101/job/202";
-const LOG: &str = "── Run cargo test
-test log::tests::the_last_lines_are_written ... FAILED
-
----- log::tests::the_last_lines_are_written stdout ----
-thread 'log::tests::the_last_lines_are_written' panicked at src/log.rs:88:9:
-assertion `left == right` failed
-  left: 2
- right: 3
-
-test result: FAILED. 41 passed; 1 failed; 0 ignored
-error: test failed, to rerun pass `--lib`
-##[error]Process completed with exit code 101.";
 
 /// Id, title, author, minutes ago and the branches and tags at it, the newest first.
 pub const HISTORY: [(&str, &str, &str, Time, &[&str]); 5] = [
@@ -2473,7 +2421,7 @@ fn stand(app: &mut App, open: bool) {
     app.stand.files.set_habits(Habits { rendered: true, ..Habits::default() });
 }
 
-fn some_pulls(app: &mut App, open: Option<u64>) {
+fn some_pulls(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.show_pulls_of(project);
     let like = |number: u64, title: &str, branch: &str| Pull {
@@ -2508,67 +2456,6 @@ fn some_pulls(app: &mut App, open: Option<u64>) {
     for (project, asked) in app.asked_pulls() {
         app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: all.clone(), more: false })));
     }
-    let Some(number) = open else { return };
-    app.view_pull(project, number);
-    let check = |name: &str, state| Check {
-        name: name.into(),
-        state,
-        url: Some("https://example.org/1".into()),
-        exact: None,
-    };
-    let remark = |author: &str, body: &str, hours_ago, review| Remark {
-        author: author.into(),
-        at: hours(hours_ago),
-        body: body.into(),
-        review,
-        ..Remark::default()
-    };
-    let detail = PullDetail {
-        body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),
-        checks: vec![
-            Check { url: Some(JOB.into()), ..check("Daemon and CLI (windows-latest)", CheckState::Failed) },
-            check("Daemon and CLI (macos-latest)", CheckState::Passed),
-            check("Rules", CheckState::Passed),
-        ],
-        remarks: vec![
-            remark("bob", "Does this also hold if the disk is full?", 5, None),
-            Remark { on: Some(("src/log.rs".into(), 42)), ..remark("bob", "Flush before the lock goes.", 4, None) },
-            remark("cleo", "", 2, Some(Reviewed::Approved)),
-        ],
-        discussions: vec![
-            Discussion {
-                id: "T1".into(),
-                path: "src/log.rs".into(),
-                line: 42,
-                settled: false,
-                outdated: false,
-                remarks: vec![
-                    Remark { on: Some(("src/log.rs".into(), 42)), ..remark("bob", "Flush before the lock goes.", 4, None) },
-                    Remark { on: Some(("src/log.rs".into(), 42)), ..remark("ana", "Good catch, I will move it up.", 3, None) },
-                ],
-            },
-            Discussion {
-                id: "T2".into(),
-                path: "src/main.rs".into(),
-                line: 7,
-                settled: true,
-                outdated: true,
-                remarks: vec![Remark { on: Some(("src/main.rs".into(), 7)), ..remark("cleo", "Name it `flush_on_exit`.", 6, None) }],
-            },
-        ],
-        reviewers: vec!["bob".into()],
-        assignees: Vec::new(),
-        labels: vec!["bug".into()],
-        milestone: Some("v0.5".into()),
-        merge: Some(Box::new(MergeBox {
-            state: MergeState::Clean,
-            ways: vec![Merging::Squash, Merging::Merge, Merging::Rebase],
-            can_auto: true,
-            ..MergeBox::default()
-        })),
-        ..PullDetail::default()
-    };
-    app.hear(News::PullDetail(project, number, Ok(detail)));
 }
 
 fn outgoing(signed: bool) -> Outgoing {

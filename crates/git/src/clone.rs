@@ -92,6 +92,19 @@ async fn copy(
     Ok(())
 }
 
+/// How long a server may take to say whether it has a repository.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Whether the repository at `address` could be copied: it is there, and the user may read it.
+pub async fn reach(address: &str) -> Result<()> {
+    let address = address.trim();
+    ensure!(!address.is_empty(), "there is no address");
+    // Outside of any repository, or the address could be the name of a remote there.
+    let folder = std::env::temp_dir();
+    let asked = run(&folder, ["ls-remote", "--quiet", "--", address, "HEAD"]);
+    done(tokio::time::timeout(PATIENCE, asked).await.context("the server takes too long")??)
+}
+
 /// Makes `folder` with an empty repository in it.
 pub async fn create(folder: &Path) -> Result<()> {
     made_in(folder)?;
@@ -174,6 +187,8 @@ mod tests {
 
         let other = dir.path().join("other");
         let missing = dir.path().join("missing");
+        reach(address).await.unwrap();
+        assert!(reach(missing.to_str().unwrap()).await.is_err() && reach(" ").await.is_err());
         let failed = clone(missing.to_str().unwrap(), &other, |_| {}, never()).await.unwrap_err();
         assert!(failed.to_string().contains("git: fatal:"), "{failed:#}");
         assert!(!other.exists());

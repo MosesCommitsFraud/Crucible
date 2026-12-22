@@ -41,7 +41,11 @@ texts! {
     directories: "Verzeichnisse", "Directories";
     clone_where: "Ziel zum Klonen auswählen", "Select where to clone";
     clone_address_first: "Gib eine Git-Klon-URL ein und drücke Enter, um fortzufahren.", "Enter a Git clone URL and press Enter to continue.";
-    clone_host_first: "Gib {hint} ein und drücke Enter, um fortzufahren.", "Enter {hint} and press Enter to continue.";
+    clone_host_first: "Gib {hint} ein und drücke Enter, um das Repository nachzuschlagen.", "Enter {hint} and press Enter to look it up.";
+    look_up: "Suchen", "Lookup";
+    not_reached: "Repository-Suche fehlgeschlagen", "Repository lookup failed";
+    name_incomplete: "Repository-Name unvollständig", "Repository name incomplete";
+    whole_name_first: "Gib den vollständigen Namen im Format {} ein.", "Enter the full {} name.";
     clone_target_first: "Wähle einen Zielpfad und drücke Enter zum Klonen.", "Choose a destination path and press Enter to clone.";
     host_address: "{host}-Repository eingeben ({hint})", "Enter {host} repository ({hint})";
     add_existing: "Vorhandenes Projekt hinzufügen", "Add existing project";

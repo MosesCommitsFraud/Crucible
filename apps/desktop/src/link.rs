@@ -96,6 +96,8 @@ pub enum News {
     Forwarded(Arc<str>, u16, Result<Forward, Refusal>),
     /// For the path that was asked for.
     Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
+    /// Whether the repository at this address could be cloned.
+    Reached(String, Result<(), Failure>),
     /// The last is whether there is one without a commit yet.
     Repository(ProjectId, Option<Repository>, bool),
     ProjectFolders(ProjectId, Listed),
@@ -369,6 +371,7 @@ enum Wish {
     Forward(Arc<str>, Host, u16),
     /// The folders at a path of a computer, `None` for this one.
     Folder(Option<Arc<str>>, String),
+    Reach(String),
     RestoreDatabase(Option<Time>),
     Run(Command),
     Open(ThreadId),
@@ -789,6 +792,11 @@ impl Link {
 
     pub fn install(&self, host: Host, program: PathBuf) {
         self.wish(Wish::Install(host, program));
+    }
+
+    /// Answered with [`News::Reached`].
+    pub fn reach(&self, address: String) {
+        self.wish(Wish::Reach(address));
     }
 
     /// Answered with [`News::Folder`].
@@ -1792,6 +1800,13 @@ async fn serve(
                     tokio::spawn(async move {
                         let forward = Forward::open(move |port| host.dial(&known, port), port).await;
                         report(News::Forwarded(address, port, forward));
+                    });
+                }
+                Some(Wish::Reach(address)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let reached = client.call(Call::ReachRepository { address: address.clone() }).await;
+                        report(News::Reached(address, reached.map(drop).map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Folder(address, path)) => {

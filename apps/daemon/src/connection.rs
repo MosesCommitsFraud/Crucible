@@ -752,6 +752,13 @@ async fn read(
                 continue;
             }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
+            Call::ReachRepository { address } => {
+                later(message.id, &outgoing, async move {
+                    let reached = crucible_git::reach(&address).await;
+                    reached.map(|()| Reply::Done).map_err(crate::storage::refused)
+                });
+                continue;
+            }
             Call::Folder { path } => {
                 later(message.id, &outgoing, async move {
                     let home = std::env::home_dir();

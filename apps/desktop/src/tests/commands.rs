@@ -1,6 +1,8 @@
 //! Commands of the palette that are nowhere else, or do the same as keys.
 
 use super::*;
+use crate::link::News;
+use crate::palette::View;
 
 fn choose(window: &mut Window, name: &str) {
     window.command('k');
@@ -101,4 +103,41 @@ fn a_new_project_gets_a_private_repository_if_its_box_is_ticked() {
     assert_eq!(hosted(&window).unwrap().host.kind, HostKind::Gitlab);
     window.press(Key::Enter);
     assert_eq!(hosted(&window), None);
+}
+
+#[test]
+fn a_server_is_asked_for_a_repository_before_it_is_cloned() {
+    const ADDRESS: &str = "https://github.com/team/tool.git";
+    let mut window = Window::new(|app| {
+        *app = scene("harbor");
+        app.language = rune::system_languages().first().cloned();
+    });
+    let texts = texts();
+    let begin = |window: &mut Window, typed: &'static str| {
+        window.rt.update(move |app, tx| {
+            app.open_palette(Some(View::Address(Some(HostKind::Github))), tx);
+            app.palette.as_mut().unwrap().search = TextEdit::new(typed);
+        });
+        window.settle();
+    };
+    let view = |window: &Window| window.rt.state.palette.as_ref().and_then(|it| it.view());
+    begin(&mut window, "team/");
+    window.click_text(texts.look_up);
+    window.settle();
+    assert!(window.shows(texts.name_incomplete) && !window.shows(texts.not_reached));
+    begin(&mut window, "team/tool");
+    let answer = |window: &mut Window, result: Result<(), Failure>| {
+        window.rt.update(move |app, _| {
+            app.palette.as_mut().unwrap().adding.reaching = Some(ADDRESS.into());
+            app.hear(News::Reached("https://github.com/other/tool.git".into(), Ok(())));
+            assert!(!app.can_submit(), "it waits for this one");
+            app.hear(News::Reached(ADDRESS.into(), result));
+        });
+        window.settle();
+    };
+    answer(&mut window, Err(Reason::Unknown.into()));
+    assert!(window.shows(texts.not_reached));
+    assert_eq!(view(&window), Some(View::Address(Some(HostKind::Github))));
+    answer(&mut window, Ok(()));
+    assert_eq!(view(&window), Some(View::Target));
 }

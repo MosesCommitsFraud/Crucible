@@ -18,6 +18,9 @@ struct Server {
 /// The project's own address.
 const P: &str = "projects/team%2Fapp";
 
+/// Who is signed in. The name is remembered for the server, so it is the same in all tests.
+const ME: &str = "ben";
+
 fn server(answers: Value) -> Server {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("answers.json"), answers.to_string()).unwrap();
@@ -87,20 +90,20 @@ async fn a_branch_without_one_and_a_project_nobody_may_see_differ() {
 #[tokio::test]
 async fn a_list_is_narrowed_by_the_server_and_says_what_the_user_has_to_do() {
     let mut mine = node(7, "opened");
-    mine["author"]["username"] = "me".into();
+    mine["author"]["username"] = ME.into();
     mine["createdAt"] = "2026-12-19T09:03:12Z".into();
     mine["labels"] = json!({ "nodes": [{ "title": "bug", "color": "#d73a4a", "description": null }] });
     let mut theirs = node(8, "opened");
     let waits = json!({ "reviewState": "UNREVIEWED" });
-    theirs["reviewers"]["nodes"] = json!([{ "username": "me", "mergeRequestInteraction": waits }]);
+    theirs["reviewers"]["nodes"] = json!([{ "username": ME, "mergeRequestInteraction": waits }]);
     let all = json!({ "visibility": "private", "mergeRequests": { "nodes": [mine, theirs] } });
     let all = json!({ "data": { "project": all } });
     let row =
         |number: u64, day: u64| json!({ "iid": number, "updated_at": format!("2026-12-{day}T09:00:00Z") });
     let wanted = "GET {P}/merge_requests?state=opened&search=dark&in=title%2Cdescription&scope=all&\
-                  author_username=me&wip=no&labels=bug&not%5Blabels%5D=old&order_by=updated_at&per_page=100&page=1";
+                  author_username=ben&wip=no&labels=bug&not%5Blabels%5D=old&order_by=updated_at&per_page=100&page=1";
     let server = server(json!([
-        said("GET user", json!({ "username": "me" })),
+        said("GET user", json!({ "username": ME })),
         said(wanted, json!([row(9, 21), row(8, 20), row(7, 19)])),
         { "asked": "POST graphql", "with": "visibility", "said": all },
     ]));
@@ -452,7 +455,7 @@ async fn commits_and_what_one_may_do_are_told() {
         json!({ "permissions": { "project_access": null, "group_access": { "access_level": 30 } } });
     let change = json!({ "old_path": "a.rs", "new_path": "a.rs", "diff": "@@ -1 +1 @@\n-a\n+b\n" });
     let server = server(json!([
-        said("GET user", json!({ "username": "ben" })),
+        said("GET user", json!({ "username": ME })),
         said("GET {P}/merge_requests/7", request),
         said("GET {P}/merge_requests/7/discussions?per_page=100", talks()),
         // The newest comes first.

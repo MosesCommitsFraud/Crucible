@@ -16,6 +16,8 @@ pub(crate) const TABLE: &str = "table-to-copy";
 pub(crate) const SKILL: &str = "skill:";
 /// The same for a key that is kept in a file, which leads nowhere.
 pub(crate) const KEY: &str = "key:";
+pub(crate) const MACHINE: &str = "machine:";
+pub(crate) const MODEL: &str = "model:";
 
 /// Who wrote a text, since only the user names files with `@` and skills with `$`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

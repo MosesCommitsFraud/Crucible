@@ -555,6 +555,8 @@ pub const SCENES: &[Scene] = &[
     ("harbor-commands", |app| asks(app, "/")),
     ("harbor-files", |app| asks(app, "@")),
     ("harbor-threads", |app| asks(app, "@note")),
+    ("harbor-names", |app| named(app, "Compare it with @op")),
+    ("harbor-name-machine", |app| named(app, "@h")),
     ("harbor-skills", |app| asks(app, "$")),
     ("harbor-pulls", |app| asks(app, "#")),
 ];
@@ -1354,6 +1356,25 @@ fn quoted(app: &mut App) {
     let more = Item { id: ItemId::new(), thread, turn, kind, ..asked };
     app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
     app.rewrite(format!("And what about {quote} on a slow line?"));
+}
+
+/// A message with a computer, a model and a project in it, all of which can be named again.
+fn named(app: &mut App, sign: &str) {
+    asks(app, sign);
+    let agents = machine::AgentAccess { run: true, ..machine::AgentAccess::default() };
+    let machine = |id: &str, name: &str| machine::MachineNow {
+        machine: machine::Machine { id: id.into(), name: name.into(), agents, ..machine::Machine::default() },
+        ..machine::MachineNow::default()
+    };
+    app.hosts.known.insert(None, vec![machine("hetzner", "Hetzner"), machine("nas", "NAS")]);
+    let asked = app.chat.items().iter().find(|it| matches!(it.kind, ItemKind::User { .. }));
+    let asked = asked.expect("it was asked").clone();
+    let turn = app.chat.items().last().expect("it was answered").turn;
+    let text = "Build it on [Hetzner](machine:hetzner) and have [Opus 5.6](model:claude/claude-opus-5-6) \
+                review it against @C:/code/harbor-api/ first.";
+    let kind = ItemKind::User { text: text.into(), attachments: Vec::new() };
+    let more = Item { id: ItemId::new(), turn, kind, ..asked };
+    app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
 }
 
 /// Two messages into a turn under way, of which the agent has read the first one.

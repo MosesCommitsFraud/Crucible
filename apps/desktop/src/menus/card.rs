@@ -7,7 +7,7 @@ use rune::{Align, Cursor, El, Icon, ScrollSpec, Side, Tx, col, icon, row, text};
 
 use super::{Offer, Sign, Word};
 use crate::app::App;
-use crate::pull;
+use crate::{emblem, pull};
 
 /// How far the card stands in from the sides of the field.
 pub const INSET: f32 = 22.0;
@@ -128,6 +128,23 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
             let detail = if side { texts.side_chat } else { texts.thread };
             let title = thread.map(|it| it.title.clone()).unwrap_or_default();
             (Some(sign), "", title, detail.to_owned())
+        }
+        Offer::Machine(id) => {
+            let sign = icon(&icons::SERVER, size::ICON).key("sign").color(t.muted_foreground).a11y_hidden();
+            let name = app.machine_named(id).map(|it| it.name.clone()).unwrap_or_default();
+            (Some(sign), "", name, texts.kind_machine.to_owned())
+        }
+        Offer::Model(account, model) => {
+            let found = app.model_named(account, model);
+            let sign = found.map(|it| emblem::agent(&it.0.provider, look, size::ICON));
+            let (name, detail) = found.map(|it| (it.1.name.clone(), it.0.name.clone())).unwrap_or_default();
+            (sign, "", name, detail)
+        }
+        Offer::Project(id) => {
+            let project = app.state.projects.get(id);
+            let sign = icon(&icons::FOLDER, size::ICON).key("sign").color(t.muted_foreground).a11y_hidden();
+            let (name, root) = project.map(|it| (it.name.clone(), it.root.clone())).unwrap_or_default();
+            (Some(sign), "", name, root)
         }
         Offer::Pull(number) => {
             let pull = app.menus.pulls.known.iter().find(|it| it.number == *number);

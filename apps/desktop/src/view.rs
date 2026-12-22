@@ -48,6 +48,7 @@ pub const CHAT: Access<App> = Access {
     retry: App::retry,
     open_agent: |app, item, _| app.open_helper(item),
     skills: App::known_skills,
+    logo: App::logo_of,
     copy_table: App::offer_table,
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     page: App::page,

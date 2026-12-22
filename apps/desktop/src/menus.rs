@@ -2,12 +2,14 @@
 //! pull requests after a number sign.
 
 mod card;
+mod named;
 mod own;
 mod search;
 
 use crucible_kit::Texts;
 use crucible_proto::{
-    Failure, NamedThread, ProjectId, Pull, PullQuery, Skill, TerminalPlace, ThreadId, ThreadState,
+    Failure, NamedMachine, NamedModel, NamedThread, ProjectId, Pull, PullQuery, Skill, TerminalPlace,
+    ThreadId, ThreadState,
 };
 use rune::{Key, KeyEvent, Tx};
 
@@ -54,6 +56,11 @@ pub enum Offer {
     Folder(String),
     Pull(u64),
     Thread(ThreadId),
+    /// One that the agent may use, by its id.
+    Machine(String),
+    /// By the account that runs it and its id.
+    Model(String, String),
+    Project(ProjectId),
 }
 
 /// What can be offered, and where the keyboard is in it.
@@ -198,7 +205,10 @@ impl App {
         let Some(link) = &self.link else { return };
         match sign {
             Sign::Command | Sign::Skill => self.look_at_skills(),
-            Sign::File => self.look_at_namable(),
+            Sign::File => {
+                self.look_at_namable();
+                self.ask_hosts_of(self.home_here().as_deref());
+            }
             Sign::Pull => {
                 let Some(project) = self.named_project() else { return };
                 if self.menus.pulls.awaited == 0 {
@@ -246,6 +256,9 @@ impl App {
             Sign::Skill => self.skills_like(&word),
             Sign::File => {
                 let mut all = self.threads_like(&word);
+                all.extend(self.machines_like(&word));
+                all.extend(self.models_like(&word));
+                all.extend(self.projects_like(&word));
                 all.extend(self.namable_files().into_iter().flat_map(|it| search::files(it, &word, MOST)));
                 all
             }
@@ -375,8 +388,26 @@ impl App {
                     NamedThread { thread: *id, title }.written() + " "
                 }
             }
+            Offer::Machine(id) => {
+                let name = self.machine_named(id).map_or_else(|| id.clone(), |it| it.name.clone());
+                NamedMachine { id: id.clone(), name }.written() + " "
+            }
+            Offer::Model(account, model) => {
+                let name = self.model_named(account, model).map(|it| it.1.name.clone());
+                let name = name.unwrap_or_else(|| model.clone());
+                if self.question().is_some() {
+                    name + " "
+                } else {
+                    NamedModel { account: account.clone(), model: model.clone(), name }.written() + " "
+                }
+            }
+            Offer::Project(id) => {
+                let root =
+                    self.state.projects.get(id).map(|it| it.root.replace('\\', "/")).unwrap_or_default();
+                chips::file(&format!("{}/", root.trim_end_matches('/'))) + " "
+            }
         };
-        let chip = matches!(offer, Offer::Skill(_) | Offer::File(_) | Offer::Folder(_) | Offer::Thread(_));
+        let chip = !matches!(offer, Offer::Own(_) | Offer::Command(_) | Offer::Pull(_));
         // An answer is given in plain words.
         let chip = chip && self.question().is_none();
         let draft = self.draft_mut();

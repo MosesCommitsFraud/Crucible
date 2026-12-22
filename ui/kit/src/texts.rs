@@ -3114,6 +3114,7 @@ texts! {
     limit_week: "Woche", "Weekly";
     limit_old: "Neu begonnen, seitdem nicht gemeldet", "Started over, not reported since";
     thread: "Thread", "Thread";
+    kind_machine: "Rechner", "Machine";
     price_unknown: "Ohne Preis", "Unpriced";
     usual_model: "Standardmodell", "Default model";
     deleted_threads: "Gelöschte Threads", "Deleted threads";

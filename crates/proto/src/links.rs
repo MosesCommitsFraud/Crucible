@@ -102,9 +102,49 @@ pub fn threads_in(text: &str) -> Vec<(Range<usize>, NamedThread)> {
     found(text, "thread", |title, id| Some(NamedThread { thread: id.parse().ok()?, title }))
 }
 
-/// With the bare titles.
-pub(crate) fn threads_by_title(text: &str) -> String {
-    instead(text, threads_in(text), |it| it.title.clone())
+/// A computer that the agent may use, which a message names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedMachine {
+    pub id: String,
+    pub name: String,
+}
+
+impl NamedMachine {
+    pub fn written(&self) -> String {
+        written(&self.name, "machine", &self.id)
+    }
+}
+
+pub fn machines_in(text: &str) -> Vec<(Range<usize>, NamedMachine)> {
+    found(text, "machine", |name, id| (!id.is_empty()).then(|| NamedMachine { id: id.into(), name }))
+}
+
+/// A model that a message names, with the account that runs it: `[its name](model:<account>/<id>)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedModel {
+    pub account: String,
+    pub model: String,
+    pub name: String,
+}
+
+impl NamedModel {
+    pub fn written(&self) -> String {
+        written(&self.name, "model", &format!("{}/{}", self.account, self.model))
+    }
+}
+
+pub fn models_in(text: &str) -> Vec<(Range<usize>, NamedModel)> {
+    found(text, "model", |name, id| {
+        let (account, model) = id.split_once('/').filter(|(_, it)| !it.is_empty())?;
+        Some(NamedModel { account: account.into(), model: model.into(), name })
+    })
+}
+
+/// With the bare names of all that is named.
+pub(crate) fn by_name(text: &str) -> String {
+    let text = instead(text, threads_in(text), |it| it.title.clone());
+    let text = instead(&text, machines_in(&text), |it| it.name.clone());
+    instead(&text, models_in(&text), |it| it.name.clone())
 }
 
 #[cfg(test)]
@@ -117,6 +157,21 @@ mod tests {
         let text = format!("As in {}, but [here](thread:no)", named.written());
         let found = threads_in(&text);
         assert_eq!(found, [(6..6 + named.written().len(), named)]);
-        assert_eq!(threads_by_title(&text), "As in Fix [a] \\ (b), but [here](thread:no)");
+        assert_eq!(by_name(&text), "As in Fix [a] \\ (b), but [here](thread:no)");
+    }
+
+    #[test]
+    fn computers_and_models_are_read_as_they_were_written() {
+        let machine = NamedMachine { id: "atlas".into(), name: "Atlas".into() };
+        let model = NamedModel {
+            account: "opencode".into(),
+            model: "anthropic/opus[1m]".into(),
+            name: "Opus".into(),
+        };
+        let text = format!("Run it on {} with {}", machine.written(), model.written());
+        assert_eq!(machines_in(&text)[0].1, machine);
+        assert_eq!(models_in(&text)[0].1, model);
+        assert_eq!(by_name(&text), "Run it on Atlas with Opus");
+        assert!(models_in("[a](model:b) [a](model:b/)").is_empty());
     }
 }

@@ -2630,6 +2630,9 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     let nobody = serde_json::json!({ "title": "Elsewhere", "task": "crucible", "account": "nobody" });
     let refused = soon(app.client.call(using(&token, "task_start", nobody))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
+    let model = serde_json::json!({ "title": "Odd", "task": "crucible", "model": "none" });
+    let refused = soon(app.client.call(using(&token, "task_start", model))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
     let unknown = serde_json::json!({ "title": "Odd", "task": "crucible", "kind": "huge" });
     let refused = soon(app.client.call(using(&token, "task_start", unknown))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");

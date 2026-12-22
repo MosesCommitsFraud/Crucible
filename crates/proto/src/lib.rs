@@ -44,7 +44,7 @@ pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use hosts::{HostAccount, HostChoice, HostKind, HostSeen, HostSign, account_on};
 pub use ids::{CommandId, HandoverId, ItemId, ProfileId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 pub use issues::*;
-pub use links::{NamedThread, threads_in};
+pub use links::{NamedMachine, NamedModel, NamedThread, machines_in, models_in, threads_in};
 pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Reply, ServerMessage};
 pub use model::*;
 pub use named::skills_in;

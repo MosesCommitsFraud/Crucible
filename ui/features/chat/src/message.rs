@@ -1,13 +1,16 @@
 //! What the user and the agent said, and what can be done with it.
 
 use crucible_kit::{Button, Kind, Size, clock};
-use crucible_proto::{Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, file_quotes_apart, quotes_in};
+use crucible_proto::{
+    Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, file_quotes_apart, models_in, quotes_in,
+};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
 use crate::named::names_any;
+use crate::prose::Names;
 use crate::view::Rows;
 
 /// How much of the column a message of the user may take.
@@ -161,7 +164,10 @@ impl<S: 'static> Rows<'_, S> {
         let skills: Vec<_> = skills.map(|it| (it.name.clone(), it.detail.clone())).collect();
         if is_marked(said) || names_any(said, &skills) {
             let style = theme.markdown().text(theme.text);
-            let shown = self.written(key, said, false, style, Some(skills), found);
+            let accounts = models_in(said).into_iter().map(|it| it.1.account);
+            let logos = accounts.filter_map(|it| Some(((self.access.logo)(state, &it)?, it)));
+            let names = Names { skills, logos: logos.map(|(logo, it)| (it, logo)).collect() };
+            let shown = self.written(key, said, false, style, Some(names), found);
             return shown.hard_breaks(true).build(&theme.kit);
         }
         let found = found.map(|(words, current)| {

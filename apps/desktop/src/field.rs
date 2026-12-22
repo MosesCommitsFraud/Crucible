@@ -22,7 +22,7 @@ pub const EDGE: f32 = 1.0;
 /// What is written, with its Markdown drawn as it will look or as it was typed.
 pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let edit = app.draft();
-    let field = plain(edit, look);
+    let field = plain(app, edit, look);
     if !app.settings.rich_text || edit.text.len() > MOST {
         return field;
     }
@@ -45,8 +45,9 @@ fn names(edit: &TextEdit) -> impl Iterator<Item = Span> {
 }
 
 /// What is written as it was typed, with chips for files and skills.
-pub fn plain(edit: &TextEdit, look: &Look) -> El {
+pub fn plain(app: &App, edit: &TextEdit, look: &Look) -> El {
     let t = &look.theme.t;
+    let logos = chips::logos(app, edit);
     text_input(edit, look.theme.fonts.prompt)
         .key("input")
         .w_full()
@@ -56,7 +57,7 @@ pub fn plain(edit: &TextEdit, look: &Look) -> El {
         .caret(t.foreground, look.theme.kit.selection())
         .pill_style({
             let look = look.clone();
-            move |id| chips::look(id, &look)
+            move |id| chips::look(id, &logos, &look)
         })
         .pill_image({
             let dark = look.theme.dark;

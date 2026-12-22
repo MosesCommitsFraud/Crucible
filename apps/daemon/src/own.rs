@@ -32,6 +32,8 @@ pub struct TaskWish {
     pub worktree: bool,
     /// Another account than the parent's, by its id.
     pub account: Option<String>,
+    /// One of that account's models.
+    pub model: Option<String>,
     /// One of [`KINDS`].
     pub kind: Option<String>,
 }
@@ -409,7 +411,8 @@ pub fn tools() -> Vec<OwnTool> {
                           two deep and six at once. With worktree it works in a folder of its own on a new branch \
                           that starts at yours, so that it changes none of your files. With account it runs with \
                           another account, even another agent, from list_accounts, with that account's usual model. \
-                          With kind and no account it runs with the first model the user put in the class that \
+                          With model it runs with that model of the account, or of yours if none is given. \
+                          With kind and neither of both it runs with the first model the user put in the class that \
                           kind calls for: cheap for search, light and normal, medium for hard. Without either it \
                           keeps your model. Explaining a task that is quicker done than said costs more than \
                           doing it yourself."
@@ -421,6 +424,7 @@ pub fn tools() -> Vec<OwnTool> {
                     "task": { "type": "string", "description": "What to do, with all it needs to know" },
                     "worktree": { "type": "boolean", "description": "A folder and a branch of its own" },
                     "account": { "type": "string", "description": "The id of an account, from list_accounts" },
+                    "model": { "type": "string", "description": "The id of a model of that account" },
                     "kind": {
                         "type": "string",
                         "enum": ["search", "light", "normal", "hard"],

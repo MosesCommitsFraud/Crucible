@@ -1,5 +1,6 @@
 //! The agents' accounts: which there are, signing in, and more of the same agent. Their page is in the settings.
 
+pub mod adding;
 pub mod care;
 pub mod coloring;
 pub mod extensions;
@@ -54,8 +55,8 @@ pub struct Agents {
     pub checking: bool,
     /// The agent that gets another account. Signing in starts as soon as that is there.
     pub adding: Option<String>,
-    /// The agent that is chosen in the dialog for another account.
-    pub choosing: Option<String>,
+    /// The account that is written down in the dialog for another one.
+    pub draft: Option<adding::Draft>,
     /// Whose details are shown.
     pub listed: Option<String>,
     /// What its models are looked through for.
@@ -143,7 +144,13 @@ impl App {
     /// Its name can wait until after signing in.
     pub fn add_account(&mut self, provider: &str, tx: &mut Tx) {
         if let Some(link) = &self.link {
-            link.accounts(Call::AddAccount { provider: provider.to_owned(), name: String::new() });
+            link.accounts(Call::AddAccount {
+                provider: provider.to_owned(),
+                name: String::new(),
+                account: String::new(),
+                setup: None,
+                acp: None,
+            });
             self.agents.adding = Some(provider.to_owned());
             tx.focus_when_shown_in(KEY, SCREEN, false);
         }

@@ -100,7 +100,7 @@ fn steps(publishing: &Publishing, look: &Look) -> El {
             publishing.step = ALL[at];
         }
     });
-    steps::steps(&names, publishing.step as usize, back.map(|it| it as fn(&mut App, usize)), look)
+    steps::steps(&names, publishing.step as usize, true, back.map(|it| it as fn(&mut App, usize)), look)
 }
 
 fn label(said: &str, look: &Look) -> El {

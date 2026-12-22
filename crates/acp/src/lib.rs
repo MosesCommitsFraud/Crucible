@@ -1,6 +1,7 @@
 //! Agents that speak the [Agent Client Protocol](https://agentclientprotocol.com) over their own input and
 //! output. What differs between them is an [`Agent`].
 
+mod added;
 mod agent;
 mod antigravity;
 mod fx;
@@ -15,6 +16,7 @@ pub mod rights;
 pub mod tools;
 mod translate;
 
+pub use added::Added;
 pub use agent::{Agent, Done, Lacking, News, Reply, Steering, Told, Whose, Wish};
 pub use antigravity::KIND as ANTIGRAVITY;
 pub use fx::KIND as FX;

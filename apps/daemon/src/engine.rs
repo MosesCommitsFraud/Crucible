@@ -16,14 +16,14 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command, CommandId,
-    Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
-    IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
-    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId,
-    PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind,
-    SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied,
-    Time, ToolClass, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
-    told_quotes,
+    Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
+    CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId,
+    HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark,
+    Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project,
+    ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository,
+    RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace,
+    ThreadId, ThreadState, Tidied, Time, ToolClass, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep,
+    Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -37,7 +37,7 @@ use crate::backups;
 use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
-use crate::logins::Logins;
+use crate::logins::{Logins, New};
 use crate::said;
 use crate::setup;
 use crate::storage::{Owners, Rest, own, refused, remember};
@@ -146,10 +146,13 @@ enum Message {
         thread: ThreadId,
         reply: oneshot::Sender<Answered>,
     },
+    AcpAdded {
+        reply: oneshot::Sender<Result<Vec<String>, Failure>>,
+    },
     AddAccount {
-        provider: String,
-        name: String,
-        reply: oneshot::Sender<Answered>,
+        new: New,
+        setup: Option<Box<AccountSetup>>,
+        reply: oneshot::Sender<Result<Option<Arc<dyn Provider>>, Failure>>,
     },
     RenameAccount {
         account: String,
@@ -587,6 +590,7 @@ pub struct Engine {
     guides: Arc<guides::Guides>,
     /// Another repository of the project that this is about, by its path.
     within: Option<String>,
+    registry: Arc<crate::registry::Registry>,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -689,8 +693,36 @@ impl Engine {
         if folder.is_dir() { Ok(folder) } else { Err(Failure::from(Reason::NoFolder)) }
     }
 
-    pub async fn add_account(&self, provider: String, name: String) -> Answered {
-        self.ask(|reply| Message::AddAccount { provider, name, reply }).await
+    /// With `acp` it is an agent that is not known, which is fetched first if it is not here.
+    pub async fn add_account(
+        &self,
+        mut new: New,
+        setup: Option<Box<AccountSetup>>,
+        acp: Option<AcpSource>,
+    ) -> Answered {
+        if let Some(source) = acp {
+            // The user has the program elsewhere.
+            let own = setup.as_ref().is_some_and(|it| !it.program.trim().is_empty());
+            new.acp = Some(crate::logins::Acp::of(source, &self.registry, !own).await?);
+        }
+        if let Some(provider) = self.ask(|reply| Message::AddAccount { new, setup, reply }).await? {
+            self.look_with_secrets(provider).await?;
+        }
+        self.accounts().await
+    }
+
+    pub async fn acp_agents(&self, query: &str) -> Answered {
+        let mut agents = self.registry.search(query).await?;
+        let added = self.ask(|reply| Message::AcpAdded { reply }).await?;
+        for it in &mut agents {
+            it.added = added.contains(&it.id);
+        }
+        Ok(Reply::AcpAgents { agents })
+    }
+
+    pub async fn fetch_acp(&self, agent: &str) -> Answered {
+        self.registry.start(agent, true).await?;
+        Ok(Reply::AcpAgents { agents: vec![self.registry.listed(agent).await?] })
     }
 
     pub async fn rename_account(&self, account: String, name: String) -> Answered {
@@ -755,10 +787,7 @@ impl Engine {
     pub async fn set_up_account(&self, account: String, setup: AccountSetup) -> Answered {
         let provider = self.ask(|reply| Message::SetUpAccount { account, setup, reply }).await?;
         if let Some(provider) = provider {
-            let mut new = self.read_secrets().await?;
-            new.retain(|it| !Arc::ptr_eq(it, &provider));
-            new.push(provider);
-            self.look_at(new).await?;
+            self.look_with_secrets(provider).await?;
         }
         self.accounts().await
     }
@@ -2283,6 +2312,7 @@ struct Worker {
     logins: Logins,
     tuning: Tuning,
     secrets: crate::secrets::Secrets,
+    registry: Arc<crate::registry::Registry>,
     /// Those whose program is being replaced.
     held: HashSet<String>,
     sessions: HashMap<ThreadId, Open>,
@@ -2401,6 +2431,7 @@ pub fn start(
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
     let secrets = crate::secrets::Secrets::open(profile);
+    let registry = Arc::new(crate::registry::Registry::new(profile));
     let tuning = Tuning::open(profile, &providers, &secrets)?;
     let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
     let browsers = crate::browser::Browsers::new(
@@ -2459,6 +2490,7 @@ pub fn start(
         choices: crate::writing::Choices::open(profile),
         generators: crate::generators::Generators::open(profile, &secrets),
         secrets: secrets.clone(),
+        registry: registry.clone(),
         setups: crate::setups::Setups::open(profile),
         services: crate::services::Services::open(profile),
         templates: crate::templates::Templates::open(profile),
@@ -2518,6 +2550,7 @@ pub fn start(
         guides,
         secrets,
         within: None,
+        registry,
     };
     engine.look_after_secrets();
     Ok((engine, stopped))
@@ -2575,9 +2608,11 @@ impl Worker {
             Message::Providers { reply } => {
                 let _ = reply.send(Ok(self.providers.clone()));
             }
-            Message::AddAccount { provider, name, reply } => {
-                let added = self.logins.add(&mut self.providers, &provider, &name);
-                let _ = reply.send(added.map(|()| self.accounts()));
+            Message::AcpAdded { reply } => {
+                let _ = reply.send(Ok(self.logins.agents()));
+            }
+            Message::AddAccount { new, setup, reply } => {
+                let _ = reply.send(self.add_account(new, setup));
             }
             Message::RenameAccount { account, name, reply } => {
                 let renamed = self.rename_account(&account, name.trim());
@@ -3118,6 +3153,21 @@ impl Worker {
         }
         let usual = self.providers.get(account).is_some_and(|it| it.account().name == name);
         self.tuning.rename(account, if usual { "" } else { name })
+    }
+
+    /// Returns the provider if it has to be looked at again.
+    fn add_account(
+        &mut self,
+        new: New,
+        setup: Option<Box<AccountSetup>>,
+    ) -> Result<Option<Arc<dyn Provider>>, Failure> {
+        let id = self.logins.add(&mut self.providers, new)?;
+        let Some(setup) = setup else { return Ok(None) };
+        let done = self.set_up_account(&id, *setup);
+        if done.is_err() {
+            self.logins.remove(&mut self.providers, &id)?;
+        }
+        done
     }
 
     /// Returns the provider if it has to be looked at again.
@@ -4352,6 +4402,7 @@ impl Worker {
             secrets: self.secrets.clone(),
             guides: self.guides.clone(),
             within: None,
+            registry: self.registry.clone(),
         }
     }
 

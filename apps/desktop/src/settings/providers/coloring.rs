@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, ground};
 use crucible_proto::Account;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextStyle, Tx, col, row};
+use rune::{Color, Cursor, El, TextStyle, Tx, col, row};
 use rune_kit::headless::{ColorPicker, ColorPickerLabel};
 use rune_kit::{Placement, Popover, TextInput};
 
@@ -15,31 +15,32 @@ const WIDE: f32 = 224.0;
 const SQUARE: f32 = 144.0;
 
 pub fn button(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
+    pick(app, &account.id, &account.name, color(account), look, layer)
+}
+
+/// The same for the account `id`, which may not be there yet.
+pub fn pick(app: &App, id: &str, name: &str, given: Option<Color>, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let given = color(account);
-    let mixing = app.agents.coloring.as_ref().filter(|it| it.account == account.id);
+    let mixing = app.agents.coloring.as_ref().filter(|it| it.account == id);
     let said = if given.is_some() { texts.change_accent } else { texts.add_accent };
-    let said = said.replacen("{}", &account.name, 1);
-    let id = account.id.clone();
+    let said = said.replacen("{}", name, 1);
+    let (of, id) = (id.to_owned(), id.to_owned());
     let button = Button::sign(&icons::PLUS, &said).kind(Kind::GhostMuted).size(Size::Sm);
     let button = button.build(look, move |app: &mut App| app.toggle_coloring(&id)).key("accent");
     let button = match given.map(|it| mixing.map_or(it, |it| it.hsv.to_color())) {
         // The color itself is all there is to see.
-        Some(color) => {
-            let id = account.id.clone();
-            row()
-                .key("accent")
-                .size(28.0, 28.0)
-                .radius(size::CONTROL_RADIUS)
-                .fill(color)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(said.clone())
-                .help(said)
-                .focusable(true)
-                .focus_ring(2.0, 1.0, look.focus)
-                .on_press(move |app: &mut App| app.toggle_coloring(&id))
-        }
+        Some(color) => row()
+            .key("accent")
+            .size(28.0, 28.0)
+            .radius(size::CONTROL_RADIUS)
+            .fill(color)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(said.clone())
+            .help(said)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, look.focus)
+            .on_press(move |app: &mut App| app.toggle_coloring(&of)),
         None => button,
     };
     if look.fixed.is_some() {

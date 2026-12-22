@@ -79,10 +79,16 @@ impl Options {
         }
     }
 
-    pub fn models(&self) -> Option<Vec<Model>> {
+    /// How long the current one can think is under `thinking`.
+    pub fn models(&self, thinking: Option<&str>) -> Option<Vec<Model>> {
+        let now = self.now("model");
         let model = |it: &Value| {
             let id = it["value"].as_str()?;
-            Some(Model::new(id, it["name"].as_str().unwrap_or(id)))
+            let mut model = Model::new(id, it["name"].as_str().unwrap_or(id));
+            if let Some(thinking) = thinking.filter(|_| now == Some(id)) {
+                model.efforts = self.values(thinking);
+            }
+            Some(model)
         };
         let models: Vec<Model> = values(self.find("model")?).filter_map(model).collect();
         (!models.is_empty()).then_some(models)
@@ -113,7 +119,10 @@ mod tests {
         assert_eq!(options.change("mode", "auto", Some("s")), (MODE, change));
         let change = json!({ "sessionId": "s", "configId": "effort", "value": "high" });
         assert_eq!(options.change("thought_level", "high", Some("s")), ("session/set_config_option", change));
-        assert_eq!(options.models(), Some(vec![Model::new("a", "A")]));
+        assert_eq!(
+            options.models(Some("effort")),
+            Some(vec![Model { efforts: Vec::new(), ..Model::new("a", "A") }])
+        );
 
         // One that is there both ways is set as an option.
         options.read(&json!({ "configOptions": [{ "id": "mode", "currentValue": "auto" }] }));

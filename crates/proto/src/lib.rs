@@ -1,6 +1,7 @@
 //! Wire protocol between the Crucible daemon and its clients: frames, the handshake, messages and the
 //! data model they carry. This crate does no input or output.
 
+pub mod acp;
 pub mod action;
 pub mod blob;
 pub mod defaults;
@@ -25,6 +26,7 @@ pub mod terminal;
 pub mod trees;
 pub mod writing;
 
+pub use acp::*;
 pub use action::{ActionSign, ProjectAction};
 pub use blob::Blob;
 pub use defaults::{Chosen, Day, Defaults, Later, Start, Videos};

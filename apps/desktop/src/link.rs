@@ -12,14 +12,15 @@ use crucible_files::{Change, Save};
 use crucible_proto::Prices;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation, Cookies,
-    Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue, IssueAct,
-    IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark,
-    Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
-    Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
-    Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, SecretReference,
-    SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, TerminalData, TerminalId,
-    TerminalPlace, ThreadId, Time, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    Account, AcpListed, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation,
+    Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue,
+    IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
+    ProjectId, Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich,
+    Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said,
+    SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, TerminalData,
+    TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
+    WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -151,6 +152,9 @@ pub enum News {
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     /// To what was asked with that number.
     Generators(u64, Result<Option<Box<WritingNow>>, Failure>),
+    /// What the registry of agents has, or the one that was fetched.
+    Registry(u64, Result<Vec<AcpListed>, Failure>),
+    AccountAdded(Result<Vec<Account>, Failure>),
     /// What Git says about itself, and the servers.
     Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
@@ -351,6 +355,8 @@ enum Wish {
     CheckSecret(SecretReference),
     Services(Call),
     Generators(u64, Call),
+    Registry(u64, Call),
+    AddAccount(Call),
     Forges,
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
@@ -909,6 +915,16 @@ impl Link {
     /// One of the calls about services with a token, answered with [`News::Services`].
     pub fn services(&self, call: Call) {
         self.wish(Wish::Services(call));
+    }
+
+    /// One of the calls about the registry of agents, answered with [`News::Registry`] and the same number.
+    pub fn registry(&self, number: u64, call: Call) {
+        self.wish(Wish::Registry(number, call));
+    }
+
+    /// Answered with [`News::AccountAdded`].
+    pub fn add_account(&self, call: Call) {
+        self.wish(Wish::AddAccount(call));
     }
 
     /// One of the calls about services that only write, answered with [`News::Generators`] and the same number.
@@ -2531,6 +2547,29 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Generators(number, answer));
+                    });
+                }
+                Some(Wish::Registry(number, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Registry(
+                            number,
+                            match client.call(call).await {
+                                Ok(Reply::AcpAgents { agents }) => Ok(agents),
+                                Ok(_) => Err(Reason::Unknown.into()),
+                                Err(error) => Err(error.into()),
+                            },
+                        ));
+                    });
+                }
+                Some(Wish::AddAccount(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::AccountAdded(match client.call(call).await {
+                            Ok(Reply::Accounts { accounts }) => Ok(accounts),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::Forges) => {

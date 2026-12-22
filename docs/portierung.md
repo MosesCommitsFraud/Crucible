@@ -141,6 +141,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] OpenCode ab Version 2 über HTTP: Fragen, Abzweigen, Steuern und Aufwand je Modell. Version 1 läuft weiter über ACP und kann das nicht.
 - [x] `crates/acp` für beliebige Agenten über ACP, darauf fx und Kiro. Beide sind nur mit aufgezeichneten Sitzungen geprüft, nicht mit dem echten Programm.
+- [x] Agenten aus der ACP-Registry und eigene, die der Nutzer mit Befehl oder ID einträgt, im Dialog mit drei Schritten. Crucible lädt das Programm, vergleicht seine Prüfsumme, wo die Registry eine nennt, und legt es in den eigenen Datenordner. Geprüft nur mit nachgestellten Archiven und Agenten. Es fehlen die Symbole der Agenten aus dem Netz, das Aktualisieren von selbst und Variablen schon im Dialog.
 - [x] Antigravity über `agy acp`, nur gegen nachgestellte Nachrichten geprüft. Meldet es einen Fehler des Servers, steht er wie bei ihm selbst als Antwort im Chat: Die Ursache liegt nur in seiner eigenen Datenbank.
 - [x] Pi über seinen RPC-Modus. Rückfragen vor Werkzeugen und die Werkzeuge von Crucible bringt eine kleine Erweiterung mit, die Crucible beim Start mitgibt. Geprüft mit aufgezeichneten Sitzungen und die Erweiterung in Node, nicht mit dem echten Programm.
 - [x] Muse Code über `muse serve`, geprüft mit vier aufgezeichneten Sitzungen, nicht mit dem echten Programm. Abzweigen kann es nicht.

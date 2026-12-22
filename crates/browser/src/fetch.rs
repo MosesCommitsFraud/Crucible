@@ -106,7 +106,7 @@ pub async fn fetch(folder: &Path) -> Result<PathBuf> {
 }
 
 /// The SHA-256 of a file, in small letters.
-fn hash(file: &Path) -> Result<String> {
+pub fn hash(file: &Path) -> Result<String> {
     use std::io::Read;
     let (mut hasher, mut file, mut chunk) = (Sha256::new(), std::fs::File::open(file)?, vec![0; 1 << 16]);
     loop {
@@ -119,9 +119,11 @@ fn hash(file: &Path) -> Result<String> {
     Ok(hasher.finalize().iter().map(|it| format!("{it:02x}")).collect())
 }
 
-async fn unpack(archive: &Path, into: &Path) -> Result<()> {
+/// Unpacks an archive, which has to be called after what it is.
+pub async fn unpack(archive: &Path, into: &Path) -> Result<()> {
     // The `tar` of Windows and macOS reads zip archives; GNU tar does not.
-    let tries: Vec<(&str, Vec<std::ffi::OsString>)> = if cfg!(target_os = "linux") {
+    let zip = archive.extension().is_some_and(|it| it == "zip");
+    let tries: Vec<(&str, Vec<std::ffi::OsString>)> = if zip && cfg!(target_os = "linux") {
         vec![
             ("unzip", vec!["-q".into(), archive.into(), "-d".into(), into.into()]),
             ("python3", vec!["-m".into(), "zipfile".into(), "-e".into(), archive.into(), into.into()]),

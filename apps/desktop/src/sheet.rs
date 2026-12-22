@@ -94,7 +94,17 @@ impl Sheet<'_> {
     }
 
     /// Like [`Sheet::bare`], but `steps` stand below what it is about, and what it holds lies on a ground of its own.
-    pub fn guided(mut self, steps: El, look: &Look, layer: &mut Vec<El>) {
+    pub fn guided(self, steps: El, look: &Look, layer: &mut Vec<El>) {
+        self.stepwise(steps, None, look, layer);
+    }
+
+    /// The same, and a sign at its corner closes it.
+    pub fn guided_closable(self, steps: El, look: &Look, layer: &mut Vec<El>) {
+        let close = self.sign(look);
+        self.stepwise(steps, Some(close), look, layer);
+    }
+
+    fn stepwise(mut self, steps: El, close: Option<El>, look: &Look, layer: &mut Vec<El>) {
         let theme = &look.theme;
         let (fill, edge) = if theme.dark {
             (Color::WHITE.alpha(0.02), Color::WHITE.alpha(0.05))
@@ -113,7 +123,7 @@ impl Sheet<'_> {
         let buttons =
             row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().children(buttons);
         let content = col().w_full().shrink().min_h(0.0).child(self.head(true, look).child(steps));
-        let content = content.children(body).child(buttons);
+        let content = content.children(body).child(buttons).children(close);
         over(self.frame(Dialog::new(self.key, self.title)).child(content), look, layer);
     }
 

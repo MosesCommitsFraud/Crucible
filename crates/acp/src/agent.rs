@@ -130,6 +130,16 @@ pub trait Agent: Send + 'static {
         None
     }
 
+    /// How it signs in where it wants no session without that.
+    fn unlocks(&self, _hello: &Value) -> Option<String> {
+        None
+    }
+
+    /// Whether it may offer to sign in by a command.
+    fn commands(&self) -> bool {
+        false
+    }
+
     /// `_meta` of every session.
     fn session(&self, _hello: &Value) -> Value {
         Value::Null

@@ -21,8 +21,9 @@ pub static KIND: Kind = Kind {
     modes: &[Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
     sign_in: &["login"],
     sign_out: &[],
-    agent: || Box::new(Grok::default()),
+    agent: |_| Box::new(Grok::default()),
     look,
+    more: None,
 };
 
 const KEY: &str = "XAI_API_KEY";

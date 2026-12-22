@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, i
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
-use super::{agreed, checkouts, group, line, scope, starts, tracked};
+use super::{agreed, checkouts, group, line, lines, scope, starts, tracked};
 use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::emblem::emblem;
@@ -148,22 +148,7 @@ fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence:
 
 /// Where the other settings of the project are.
 fn hint(look: &Look) -> El {
-    let t = &look.theme.t;
-    let said =
-        text(look.texts.other_pages).font(font::UI).color(t.muted_foreground).wrap().grow(1.0).shrink();
-    let sign = icon(&icons::INFO, size::ICON).color(t.info).a11y_hidden();
-    let around = row()
-        .w_full()
-        .px(15.0)
-        .py(13.0)
-        .gap(8.0)
-        .center_y()
-        .radius(size::CARD_RADIUS)
-        .fill(t.info.alpha(0.04))
-        .border(1.0, t.info.alpha(0.32))
-        .child(sign)
-        .child(said);
-    row().key("hint").w_full().pb(APART).child(around)
+    row().key("hint").w_full().pb(APART).child(lines::hint(look, look.texts.other_pages))
 }
 
 fn name(app: &App, look: &Look) -> El {

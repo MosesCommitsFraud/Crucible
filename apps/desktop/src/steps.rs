@@ -8,11 +8,12 @@ use crate::app::App;
 
 const NUMBER: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
 
-/// Each is named, with what was chosen in it once it is past. `back` goes to one of those that are past, if that is
-/// possible now.
+/// Each is named. What was chosen in one that is past is told, and stands behind its name with `shown`. `back` goes to
+/// one of those that are past, if that is possible now.
 pub fn steps(
     all: &[(&str, Option<String>)],
     now: usize,
+    shown: bool,
     back: Option<fn(&mut App, usize)>,
     look: &Look,
 ) -> El {
@@ -36,7 +37,8 @@ pub fn steps(
             number.fill(fill).border(1.0, edge).child(text((at + 1).to_string()).font(NUMBER).color(ink))
         };
         let chosen = chosen.as_ref().filter(|_| past);
-        let said = chosen.map_or_else(|| (*named).to_owned(), |it| format!("{named}: {it}"));
+        let said =
+            chosen.filter(|_| shown).map_or_else(|| (*named).to_owned(), |it| format!("{named}: {it}"));
         let ink = if here { t.foreground } else { t.muted_foreground };
         let label = texts.step_of.replacen("{}", named, 1).replacen("{}", &(at + 1).to_string(), 1);
         let label = chosen.iter().fold(label, |label, it| format!("{label}, {it}"));

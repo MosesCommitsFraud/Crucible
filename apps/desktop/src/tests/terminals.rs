@@ -335,3 +335,13 @@ fn files_and_addresses_in_a_terminal_open_with_the_command_key() {
     assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
     assert!(window.rt.state.tab == Tab::Files);
 }
+
+#[test]
+fn a_command_of_an_answer_runs_in_a_terminal() {
+    with_thread(|window| {
+        window.rt.update(|app, tx| app.run_in_terminal("echo a-b-c", tx));
+        until_there(window, 1);
+        // Once as it is written, and once as what it says.
+        window.until(|app| pane(app).is_some_and(|it| it.text().matches("a-b-c").count() >= 2));
+    });
+}

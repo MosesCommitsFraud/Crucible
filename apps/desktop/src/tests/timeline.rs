@@ -76,3 +76,23 @@ fn what_goes_on_in_the_background_is_listed_at_the_end() {
     window.settle();
     assert!(window.shows(texts().goes_on.trim()) && !window.shows(&count));
 }
+
+#[test]
+fn a_diagram_is_drawn_and_shows_its_code_when_asked() {
+    let mut window = Window::sized((1280.0, 1100.0), |app| *app = scene("harbor-diagram"));
+    window.settle();
+    let labelled = |window: &Window, name: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.label.as_deref() == Some(name))
+    };
+    assert!(labelled(&window, texts().expand_diagram) && !window.shows("flowchart LR"));
+    window.press_on("the button", |it| it.label.as_deref() == Some(texts().show_code));
+    window.settle();
+    assert!(!labelled(&window, texts().expand_diagram) && window.shows("flowchart LR"));
+    window.press_on("the button", |it| it.label.as_deref() == Some(texts().show_diagram));
+    window.settle();
+    window.press_on("the diagram", |it| it.label.as_deref() == Some(texts().expand_diagram));
+    window.settle();
+    assert!(window.rt.state.enlarged_diagram.is_some());
+    window.press(Key::Escape);
+    assert!(window.rt.state.enlarged_diagram.is_none());
+}

@@ -164,6 +164,7 @@ impl App {
 
     pub fn terminal_failed(&mut self, id: TerminalId) {
         self.opening.retain(|it| *it != id);
+        self.to_type.retain(|it| it.0 != id);
         self.agents.signing.take_if(|it| it.terminal == id);
         self.look_at_terminal();
     }
@@ -226,7 +227,11 @@ impl App {
             }
             for (id, pane) in places.iter_mut().flatten() {
                 if pane.is_none() && self.own_terminals().any(|it| it.id == *id) {
-                    *pane = Some(self.follow_terminal(*id));
+                    let mut followed = self.follow_terminal(*id);
+                    for (_, command) in self.to_type.extract_if(.., |it| it.0 == *id) {
+                        followed.write(&command);
+                    }
+                    *pane = Some(followed);
                 }
             }
         }
@@ -250,6 +255,14 @@ impl App {
         }
     }
 
+    /// Runs it in a shell of its own, which stays open after it.
+    pub fn run_in_terminal(&mut self, command: &str, tx: &mut Tx) {
+        let Some(place) = self.terminal_place() else { return };
+        if let Some(id) = self.start_in(place, None, None, Spot::Below, tx) {
+            self.to_type.push((id, format!("{command}\r")));
+        }
+    }
+
     /// With a program, one of the project's actions or the user's own shell.
     pub fn start_in(
         &mut self,
@@ -258,12 +271,12 @@ impl App {
         action: Option<String>,
         spot: Spot,
         tx: &mut Tx,
-    ) {
+    ) -> Option<TerminalId> {
         let room = self.group(spot).and_then(|it| self.seen.pane(it.active)?.room());
-        let Some(id) = self.ask_for_terminal(place, program, action, room.unwrap_or(ROOM)) else { return };
-        let Some(rack) = self.rack_mut() else { return };
-        rack.add(id, spot);
+        let id = self.ask_for_terminal(place, program, action, room.unwrap_or(ROOM))?;
+        self.rack_mut()?.add(id, spot);
         self.type_in(id, tx);
+        Some(id)
     }
 
     fn ask_for_terminal(

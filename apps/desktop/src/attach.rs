@@ -254,6 +254,21 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
         .build(&look.theme.kit, layer);
 }
 
+pub fn diagram_dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
+    let Some(source) = &app.enlarged_diagram else { return };
+    let space = [width - AROUND.0, height - AROUND.1].map(|it| it.max(120.0));
+    let Some(drawn) = crucible_chat::diagram(&look.theme, source, space) else { return };
+    Dialog::new("diagram", look.texts.diagram)
+        .layer_margin(size::DIALOG_MARGIN)
+        .open(true)
+        .width(drawn.size[0].clamp(320.0, space[0]) + 40.0)
+        .fit()
+        .body_padded(true)
+        .on_close(|app: &mut App| app.enlarged_diagram = None)
+        .child(row().w_full().justify_center().child(drawn.el))
+        .build(&look.theme.kit, layer);
+}
+
 /// How large an image is beside what is written.
 const TILE: f32 = 64.0;
 

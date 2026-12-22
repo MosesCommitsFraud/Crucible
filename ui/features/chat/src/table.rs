@@ -123,7 +123,7 @@ fn width(text: &str) -> usize {
     text.chars().map(letter).sum()
 }
 
-fn longest_run(text: &str) -> usize {
+pub(crate) fn longest_run(text: &str) -> usize {
     text.split(|it| it != '`').map(str::len).max().unwrap_or(0)
 }
 

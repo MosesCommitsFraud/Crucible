@@ -9,6 +9,8 @@ use crate::{Review, head, scope};
 
 /// With less room than this only one of two branches is named.
 pub(crate) const ROOMY: f32 = 320.0;
+/// With less than this, nothing leads to that name.
+pub(crate) const TIGHT: f32 = 240.0;
 const HIGH: f32 = 28.0;
 
 pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {

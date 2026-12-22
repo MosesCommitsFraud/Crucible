@@ -15,10 +15,10 @@ use crate::model::{
     Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
     Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
-    Outgoing, Overview, Parcel, Plugin, Prices, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
-    ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
-    Touched, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail, PullEdit,
+    PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
+    Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal,
+    TerminalPlace, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -97,6 +97,16 @@ pub enum Call {
     /// Whether the project is in a Git repository, and on which branch.
     Repository {
         project: ProjectId,
+    },
+    /// The repositories that belong to the project besides its own folder. Answered with [`Reply::ProjectFolders`].
+    ProjectFolders {
+        project: ProjectId,
+    },
+    /// Asks the same about another repository of the thread's project: what changed, and to commit, push and open
+    /// pull requests there. `repository` is the path of one of [`Reply::ProjectFolders`].
+    Within {
+        repository: String,
+        ask: Box<Call>,
     },
     /// Makes a repository of the project's folder. Answered with [`Reply::Repository`].
     InitRepository {
@@ -1078,6 +1088,15 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fresh: bool,
     },
+    ProjectFolders {
+        folders: Vec<ProjectFolder>,
+        /// A list of folders that an editor keeps in the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        /// What that list names besides.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        offered: Vec<TrackedFolder>,
+    },
     /// `None` without a Git repository, while the thread's worktree does not exist, or if the turn's start or end
     /// was not kept.
     Changes {
@@ -1878,6 +1897,8 @@ mod tests {
             Call::Uncommitted { thread },
             Call::Underway { thread },
             Call::InitRepository { project: ProjectId::new() },
+            Call::ProjectFolders { project: ProjectId::new() },
+            Call::Within { repository: "/srv/ada/docs".into(), ask: Box::new(Call::Push { thread }) },
             Call::CommitPart {
                 thread,
                 message: "Add a file".into(),

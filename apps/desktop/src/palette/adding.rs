@@ -31,7 +31,7 @@ pub struct Adding {
 }
 
 /// The folder of a path that is being written, and what stands of the name in it.
-fn split(typed: &str) -> (&str, &str) {
+pub fn split(typed: &str) -> (&str, &str) {
     typed.split_at(typed.rfind(['/', '\\']).map_or(0, |it| it + 1))
 }
 

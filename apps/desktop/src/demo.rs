@@ -52,6 +52,7 @@ mod providers;
 mod pull;
 mod pulls;
 mod tools;
+mod tracked;
 mod usage;
 
 pub type Scene = (&'static str, fn(&mut App));
@@ -464,6 +465,16 @@ const OWN: &[Scene] = &[
         setup(app, true);
         app.page = Some(Page::Projects);
         app.show_scope(app.project());
+    }),
+    ("settings-repositories", tracked::settings),
+    ("track-folder", tracked::adding),
+    ("repositories", |app| tracked::beside(app, true)),
+    ("repositories-folded", |app| tracked::beside(app, false)),
+    ("repositories-changes", tracked::changes),
+    ("repositories-commit", |app| {
+        tracked::beside(app, true);
+        let path = app.beyond.unfolded().expect("one is").to_owned();
+        app.at(Some(&path), |app| app.start_commit(&mut Tx::default()));
     }),
     ("branch-off", |app| {
         conversation(app, TurnState::Finished);
@@ -3027,6 +3038,7 @@ fn overview(app: &mut App) {
         setup: None,
         folder: None,
         keep_builds: name == "website",
+        tracked: Vec::new(),
         actions: vec![
             ProjectAction {
                 name: "Test".into(),

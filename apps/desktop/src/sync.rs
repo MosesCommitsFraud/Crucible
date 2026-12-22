@@ -47,7 +47,7 @@ impl App {
     pub fn ask_for_news(&mut self, thread: ThreadId) {
         let now = (self.clock)();
         let due = self.wants_news(self.fetched.get(&thread).copied()).is_some_and(|it| it <= now);
-        if let Some(link) = self.link.as_ref().filter(|_| due) {
+        if let Some(link) = self.link.as_ref().filter(|_| due && !self.is_beyond()) {
             self.fetched.insert(thread, now);
             self.leaving_asked += 1;
             link.outgoing(thread, self.leaving_asked, true);

@@ -29,6 +29,7 @@ use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
 use crate::beginnings::Beginnings;
+use crate::beyond::Beyond;
 use crate::bookmarks::Bookmarks;
 use crate::branch;
 use crate::broken::Breakage;
@@ -74,6 +75,7 @@ use crate::tabs::lists::Lists;
 use crate::tabs::{Eager, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
+use crate::tracked::Tracked;
 use crate::usage::Spending;
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
@@ -403,6 +405,7 @@ pub struct App {
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
     pub beginnings: Beginnings,
+    pub tracked: Tracked,
     /// What a new thread starts with.
     pub setup: Setup,
     /// What the window's own buttons take at the right, where a still imitates another system.
@@ -544,6 +547,7 @@ pub struct App {
     /// How often that was asked, and the newest question it answers.
     pub leaving_asked: u64,
     pub leaving_known: u64,
+    pub beyond: Beyond,
     /// What the changes of threads are compared to, where the user chose that.
     pub compared_to: HashMap<ThreadId, String>,
     pub against: Against,
@@ -714,6 +718,7 @@ impl App {
             choosing: None,
             repositories: HashMap::new(),
             beginnings: Beginnings::default(),
+            tracked: Tracked::default(),
             setup: Setup::default(),
             buttons: None,
             lights: None,
@@ -800,6 +805,7 @@ impl App {
             leaving: None,
             leaving_asked: 0,
             leaving_known: 0,
+            beyond: Beyond::default(),
             fetched: HashMap::new(),
             compared_to: HashMap::new(),
             against: Against::default(),
@@ -923,6 +929,7 @@ impl App {
         self.memory = Some(memory);
         self.machines = kept.machines;
         self.compared_to = kept.bases.into_iter().collect();
+        self.beyond.pins = kept.repositories;
         self.environments.kept = kept.environments;
         Ok(())
     }
@@ -989,8 +996,13 @@ impl App {
                 let there = self.compared_to.iter().filter(|it| self.state.threads.contains_key(it.0));
                 there.map(|(thread, base)| (*thread, base.clone())).collect()
             },
+            repositories: {
+                let there = self.beyond.pins.iter().filter(|it| self.state.threads.contains_key(it.0));
+                there.map(|(thread, all)| (*thread, all.clone())).collect()
+            },
             comments: {
-                let open = self.open.map(|it| (it, self.review.comments()));
+                let open = || self.review.comments().into_iter().chain(self.comments_beyond()).collect();
+                let open = self.open.map(|it| (it, open()));
                 let others = self.comments.iter().map(|(thread, it)| (*thread, it.clone()));
                 others.chain(open).filter(|it| !it.1.is_empty()).collect()
             },
@@ -1031,11 +1043,15 @@ impl App {
         self.seek_in_pull(tx);
         let forgot = self.forget_notice(now, tx)
             | self.keep_did(now, tx)
+            | self.keep_beyond(now, tx)
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
             | self.keep_typed(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
-        let forgot = reviews.into_iter().fold(forgot, |forgot, it| it.poll(tx.clock()) | forgot);
+        let forgot = reviews
+            .into_iter()
+            .chain(self.beyond.review())
+            .fold(forgot, |forgot, it| it.poll(tx.clock()) | forgot);
         match self.memory.as_mut().map(|it| it.pause(now)) {
             Some(Some(pause)) => tx.wake_after(Duration::from_millis(pause)),
             Some(None) => self.save(),
@@ -1047,7 +1063,7 @@ impl App {
             || self.aside.chat.working()
             || self.thread().is_some_and(|it| !it.background.is_empty());
         let pulling = self.pulling();
-        let leaves = self.leaving.as_ref().is_some_and(Leaving::busy);
+        let leaves = self.leaving.as_ref().is_some_and(Leaving::busy) || self.beyond.busy();
         let busy = !self.clones.is_empty() || pulling || leaves || self.installing();
         let pace = if busy || overview::working(self).next().is_some() {
             1000
@@ -1113,13 +1129,14 @@ impl App {
     }
 
     pub fn hear(&mut self, news: News) {
-        self.keep_writing(|app| app.learn(news));
+        self.keep_writing(|app| app.learn_here(news));
         self.offer_changes();
         self.replace_daemon();
     }
 
-    fn learn(&mut self, news: News) {
+    pub fn learn(&mut self, news: News) {
         match news {
+            News::Within(within, news) => self.learn_beyond(&within, *news),
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             // Only a window can copy, see above.
@@ -1132,9 +1149,11 @@ impl App {
             News::Renewed(address, result) => self.renewed(&address, result),
             News::Keys(host, keys) => self.keys_known(&host, keys),
             News::Folder(address, path, folder) => {
+                self.tracked_folder_known(&path, &folder);
                 self.folder_known(address.as_deref(), &path, folder);
             }
             News::Repository(project, repository, fresh) => self.repository_known(project, repository, fresh),
+            News::ProjectFolders(project, listed) => self.tracked_known(project, listed),
             News::Initialized(project, result) => self.initialized(project, result),
             News::Underway(thread, way) => self.underway(thread, way),
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
@@ -1432,9 +1451,13 @@ impl App {
             Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
-            Event::Project(_) => {
+            Event::Project(it) => {
                 self.name_known();
                 self.look_at_kin();
+                let shown = self.thread().is_some_and(|thread| thread.project == Some(it.id));
+                if shown || self.scope() == Some(it.id) {
+                    self.look_at_tracked(it.id);
+                }
             }
             _ => {}
         }
@@ -1520,6 +1543,9 @@ impl App {
 
     pub fn look_at_changes(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
+        if self.is_beyond() {
+            return self.at(None, Self::look_at_changes);
+        }
         let Some(span) = self.span(thread) else { return self.review.show(None) };
         match &mut self.looking {
             Some(looking) if looking.thread == thread => looking.again = true,
@@ -1539,6 +1565,7 @@ impl App {
                 link.outgoing(thread, self.leaving_asked, false);
                 // What the server has now may take a while, so that is a question of its own.
                 self.ask_for_news(thread);
+                self.look_beyond();
             }
         }
     }
@@ -1569,7 +1596,8 @@ impl App {
 
     /// Every view of changes looks alike.
     pub fn split_changes(&mut self, split: bool) {
-        for it in [&mut self.review, &mut self.pulls.files, &mut self.history.files] {
+        let all = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
+        for it in all.into_iter().chain(self.beyond.review()) {
             it.set_split(split);
         }
     }
@@ -1592,7 +1620,7 @@ impl App {
     pub fn looks_beside(&self) -> bool {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
         let something = match self.panel.shown {
-            Tab::Changes => self.review.can_find(),
+            Tab::Changes => self.shown_review().can_find(),
             Tab::New
             | Tab::Context
             | Tab::Browser
@@ -1614,7 +1642,7 @@ impl App {
 
     pub fn find_beside(&mut self, tx: &mut Tx) {
         match self.panel.shown {
-            Tab::Changes => self.review.find(tx),
+            Tab::Changes => self.shown_review_mut().find(tx),
             Tab::Files | Tab::File(_) => self.files.find(tx),
             Tab::New
             | Tab::Context
@@ -1884,6 +1912,7 @@ impl App {
         self.leave_head();
         self.leave_bookmark();
         self.save_files();
+        self.leave_looked();
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
             self.viewed.insert(thread, self.review.viewed().to_vec());
@@ -1895,7 +1924,9 @@ impl App {
         self.pictures.forget();
         self.forget_pages();
         self.review.clear();
+        self.settle_front();
         self.leaving = None;
+        self.beyond.clear();
         self.put_panel_away();
         self.inspected = Inspected::default();
         self.files.clear();
@@ -2152,6 +2183,7 @@ impl App {
 
     /// All comments on the changes as one message. If the agent still works, it waits like any other.
     pub fn send_comments(&mut self, texts: &'static Texts) {
+        self.leave_looked();
         let comments = self.review.comments();
         let Some(thread) = self.open.filter(|_| !comments.is_empty() && self.untrusted().is_none()) else {
             return;

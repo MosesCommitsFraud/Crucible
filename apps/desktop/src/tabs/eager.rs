@@ -90,6 +90,7 @@ impl App {
         if self.eager.acted || there || covers || !changes.is_some_and(is_worth_it) {
             return;
         }
+        self.leave_looked();
         self.review.set_source(Source::Thread);
         self.show_beside(Tab::Changes);
         self.eager.acted = false;

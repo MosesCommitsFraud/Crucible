@@ -2,14 +2,14 @@
 
 use crucible_proto::{Compared, Logged, Reply, ThreadId};
 
-use super::{Answered, Engine, Message, PREFIX, refused};
+use super::{Answered, Engine, PREFIX, refused};
 
 /// Nobody looks through more commits than this in a menu.
 const MOST: usize = 100;
 
 impl Engine {
     pub async fn compared(&self, thread: ThreadId, against: Option<&str>) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let folder = &place.folder;
         if !folder.exists() || crucible_git::repository(folder).await.map_err(refused)?.is_none() {
             return Ok(Reply::Compared { compared: None });

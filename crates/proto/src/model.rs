@@ -52,6 +52,9 @@ pub struct Project {
     /// What it is recognised by, if the user chose something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
+    /// Folders from elsewhere whose repositories belong to it. Those in its own folder are found without this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked: Vec<TrackedFolder>,
     /// Comes first where one chooses a project.
     #[serde(default)]
     pub pinned: bool,
@@ -65,6 +68,46 @@ impl Project {
     pub fn has_own_actions(&self) -> bool {
         self.own_actions || !self.actions.is_empty()
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackedFolder {
+    pub path: String,
+    pub name: String,
+}
+
+impl TrackedFolder {
+    /// More than these are not kept.
+    pub const MOST: usize = 128;
+
+    pub fn are_usable(all: &[Self]) -> bool {
+        let fits = |it: &Self| {
+            let name = it.name.trim();
+            !it.path.trim().is_empty() && !name.is_empty() && name.chars().count() <= 128
+        };
+        all.len() <= Self::MOST
+            && all.iter().all(fits)
+            && all.iter().enumerate().all(|(at, it)| all[..at].iter().all(|other| other.path != it.path))
+    }
+}
+
+/// One of the folders that belong to a project, as it is right now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectFolder {
+    pub path: String,
+    pub name: String,
+    /// It lies in the project's folder. The others were added.
+    #[serde(default)]
+    pub found: bool,
+    pub state: FolderState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderState {
+    Git,
+    Plain,
+    Missing,
 }
 
 /// A picture that the user chose for a project. Colours have the names of `crucible_theme::HUES`.
@@ -1803,6 +1846,11 @@ pub enum Command {
     KeepBuilds {
         project: ProjectId,
         keep: bool,
+    },
+    /// Replaces all of [`Project::tracked`].
+    TrackFolders {
+        project: ProjectId,
+        folders: Vec<TrackedFolder>,
     },
     /// Shows and changes the issues of this team or project, or without one those of the repository.
     TakeIssues {

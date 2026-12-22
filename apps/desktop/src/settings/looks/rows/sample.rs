@@ -179,6 +179,7 @@ pub fn projects() -> [Project; 2] {
         trusted: false,
         folder: None,
         keep_builds: false,
+        tracked: Vec::new(),
         actions: Vec::new(),
         own_actions: false,
         setup: None,

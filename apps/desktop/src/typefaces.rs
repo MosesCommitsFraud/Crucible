@@ -96,9 +96,9 @@ impl App {
     /// Long lines of code go on in the next one from now on, or no longer.
     pub fn wrap_lines(&mut self, wrap: bool) {
         self.settings.wrap = wrap;
-        for it in
-            [&mut self.review, &mut self.history.files, &mut self.pulls.files, &mut self.typefaces.changes]
-        {
+        let all =
+            [&mut self.review, &mut self.history.files, &mut self.pulls.files, &mut self.typefaces.changes];
+        for it in all.into_iter().chain(self.beyond.review()) {
             it.set_wrap(wrap);
         }
     }

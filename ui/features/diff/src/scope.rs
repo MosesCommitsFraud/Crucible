@@ -74,9 +74,10 @@ pub(crate) fn scope<S: 'static>(
         .size(Size::Xs)
         .after(&icons::CHEVRON_DOWN)
         .face(look)
-        .min_w(0.0)
-        .shrink()
         .max_w(200.0);
+    // Only what stands before a commit's ID may be cut: other choices are short.
+    let narrows = matches!(review.source, Source::Commit(_));
+    let trigger = if narrows { trigger.min_w(0.0).shrink() } else { trigger };
     let item = |source: Source, key: &str| {
         MenuItem::new(name(&source))
             .key(key)
@@ -141,16 +142,11 @@ pub(crate) fn scope<S: 'static>(
         Some(_) => {}
     }
     let menu = menu.item(MenuItem::new(texts.commits).key("choose-commit").submenu_entries(commits));
-    // Without room for all of it, its name is cut rather than what stands after it.
-    let menu = menu.build(&look.theme.kit, layer).min_w(0.0).shrink();
-    row()
-        .key("scope")
-        .min_w(0.0)
-        .shrink()
-        .gap(8.0)
-        .center_y()
-        .child(menu)
-        .children(commit(app, review, look, scopes))
+    let menu = menu.build(&look.theme.kit, layer);
+    let scope = row().key("scope").gap(8.0).center_y();
+    let (menu, scope) =
+        if narrows { (menu.min_w(0.0).shrink(), scope.min_w(0.0).shrink()) } else { (menu, scope) };
+    scope.child(menu).children(commit(app, review, look, scopes))
 }
 
 /// The link to the page of a commit, at the end of its line. A menu has no room for a second thing to press in a line,

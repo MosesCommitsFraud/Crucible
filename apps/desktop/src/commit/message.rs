@@ -10,6 +10,7 @@ use rune_kit::{Checkbox, TextArea};
 
 use super::{Committing, Leaving, Onward, notes};
 use crate::app::App;
+use crate::others::below;
 use crate::sheet::Sheet;
 
 const FIELD: &str = "commit-message";
@@ -29,7 +30,7 @@ impl App {
         let Some(leaving) = &mut self.leaving else { return };
         let kept = leaving.kept.take().unwrap_or_default();
         leaving.commit = Some(Committing { files: None, choosing: false, ..kept });
-        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+        if let (Some(thread), Some(link)) = (self.spot(), &self.link) {
             link.uncommitted(thread);
         }
         tx.focus_when_shown(FIELD, false);
@@ -131,7 +132,9 @@ fn about(app: &App, leaving: &Leaving, committing: &Committing, look: &Look) -> 
     let t = &theme.t;
     let name = |said: &str| text(said.to_owned()).font(font::UI).color(t.muted_foreground);
     let value = |said: &str| text(said.to_owned()).font(font::UI_MEDIUM).color(t.foreground);
-    let folder = app.project().and_then(|it| app.state.projects.get(&it)).map_or("", |it| &it.name);
+    let other = app.front().map(|it| it.rsplit(['/', '\\']).next().unwrap_or(it));
+    let project = app.project().and_then(|it| app.state.projects.get(&it)).map(|it| it.name.as_str());
+    let folder = other.or(project).unwrap_or_default();
     let branch = leaving.found.branch.as_deref().unwrap_or(texts.detached);
     let usual = leaving
         .is_usual()
@@ -265,7 +268,8 @@ fn file(app: &App, file: &Touched, committing: &Committing, look: &Look) -> El {
         .child(path.truncate().shrink())
         .child(said);
     let open = if app.own_folder().is_some() {
-        let path = file.path.clone();
+        // Another repository lies somewhere else than the thread works.
+        let path = app.front().map_or_else(|| file.path.clone(), |it| below(it, &file.path));
         open.cursor(Cursor::Pointer)
             .role("button")
             .label(texts.open_named_in_editor.replacen("{}", &file.path, 1))

@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use crucible_diff::{Aside, Comment};
 use crucible_files::{Edit, Habits};
-use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
+use crucible_proto::{Attachment, ProjectId, ThreadId, Time, TrackedFolder};
 use serde::{Deserialize, Serialize};
 
 use crate::alike::{Kin, Rule};
@@ -108,6 +108,8 @@ pub struct Kept {
     pub viewed: BTreeMap<ThreadId, Vec<u64>>,
     /// The branches chosen to compare changes to.
     pub bases: BTreeMap<ThreadId, String>,
+    /// The other repositories of the project that the user added to a thread.
+    pub repositories: BTreeMap<ThreadId, Vec<TrackedFolder>>,
     /// What was typed into files and not saved.
     pub edits: BTreeMap<ThreadId, BTreeMap<String, Edit>>,
 }

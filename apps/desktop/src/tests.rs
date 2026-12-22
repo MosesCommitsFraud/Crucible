@@ -3123,6 +3123,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         trusted: true,
         folder: None,
         keep_builds: false,
+        tracked: Vec::new(),
         actions: Vec::new(),
         own_actions: false,
         setup: None,

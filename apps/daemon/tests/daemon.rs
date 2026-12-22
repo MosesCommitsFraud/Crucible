@@ -1334,6 +1334,89 @@ async fn a_folder_without_git_becomes_a_repository_for_the_first_commit() {
 }
 
 #[tokio::test]
+async fn other_repositories_of_a_project_are_worked_with_too() {
+    let (dir, profile) = profile();
+    let place = |name: &str| dir.path().join(name);
+    for name in ["project/app", "docs", "notes", "strange"] {
+        let folder = place(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        if name != "notes" {
+            git(&folder, &["init", "--quiet", "--initial-branch", "main"]);
+            for (key, value) in
+                [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+            {
+                git(&folder, &["config", key, value]);
+            }
+            git(&folder, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+            std::fs::write(folder.join("one"), "1\n").unwrap();
+        }
+    }
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (project, folder) = (ProjectId::new(), place("project").to_string_lossy().into_owned());
+    app.thread = ThreadId::new();
+    let thread = app.thread;
+    let Command::CreateThread { account, model, effort, mode, .. } = create(thread) else { unreachable!() };
+    let make = Command::CreateThread {
+        id: thread,
+        project: Some(project),
+        account,
+        workdir: folder.clone(),
+        branch: None,
+        base: None,
+        beside: None,
+        remote: None,
+        origin: None,
+        model,
+        effort,
+        mode,
+    };
+    let track = |names: &[&str]| {
+        let folder = |it: &&str| place(it).to_string_lossy().into_owned();
+        let folders = names.iter().map(|it| TrackedFolder { path: folder(it), name: (*it).to_owned() });
+        Command::TrackFolders { project, folders: folders.collect() }
+    };
+    let add = Command::AddProject { id: project, name: "p".into(), root: folder };
+    for command in [add, Command::TrustProject { project, trusted: true }, make, track(&["docs", "notes"])] {
+        soon(app.client.run(command)).await.unwrap();
+    }
+    assert!(soon(app.client.run(track(&["docs", "docs"]))).await.is_err());
+    let folders = match soon(app.client.call(Call::ProjectFolders { project })).await.unwrap() {
+        Reply::ProjectFolders { folders, file: None, offered } if offered.is_empty() => folders,
+        other => panic!("{other:?}"),
+    };
+    let said: Vec<_> = folders.iter().map(|it| (it.name.as_str(), it.found, it.state)).collect();
+    use crucible_proto::FolderState::{Git, Plain};
+    assert_eq!(said, [("docs", false, Git), ("notes", false, Plain), ("app", true, Git)]);
+    let within = |path: &str, ask: Call| Call::Within { repository: path.to_owned(), ask: Box::new(ask) };
+    for it in folders.iter().filter(|it| it.state == Git) {
+        let commit = Call::Commit { thread, message: "Second".into(), write: false };
+        match soon(app.client.call(within(&it.path, commit))).await.unwrap() {
+            Reply::Outgoing { outgoing: Some(it) } => assert!(!it.uncommitted),
+            other => panic!("{other:?}"),
+        }
+        let span = Span::Uncommitted;
+        let look = Call::Changes { thread, span, ignore_space: false, against: None };
+        match soon(app.client.call(within(&it.path, look))).await.unwrap() {
+            Reply::Changes { changes: Some(it) } => assert_eq!(it.patch, ""),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(git(Path::new(&it.path), &["log", "--format=%s"]).trim(), "Second\nfirst");
+    }
+    // Nothing else is reached that way, and nothing else is done there.
+    let strange = place("strange").to_string_lossy().into_owned();
+    let push = within(&strange, Call::Push { thread });
+    let restore = within(&folders[0].path, Call::Restore { thread, to: Kept::Committed });
+    for (call, reason) in [(push, Reason::NoFolder), (restore, Reason::NotOffered)] {
+        match soon(app.client.call(call)).await {
+            Err(ClientError::Refused(it)) => assert_eq!(it.reason, Some(reason)),
+            other => panic!("{other:?}"),
+        }
+    }
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn what_cannot_be_published_leaves_no_server_behind() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");
@@ -1441,7 +1524,11 @@ async fn work_is_committed_at_rest_and_pushed() {
     let path = go.to_string_lossy().replace('\\', "/");
     std::fs::write(
         &hook,
-        format!("#!/bin/sh\necho 'testing the push' >&2\nwhile [ ! -e '{path}' ]; do sleep 0.05; done\n"),
+        // It gives up by itself, since nothing would end the test that failed meanwhile.
+        format!(
+            "#!/bin/sh\necho 'testing the push' >&2\nn=0\n\
+             while [ ! -e '{path}' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\n"
+        ),
     )
     .unwrap();
     #[cfg(unix)]
@@ -1456,13 +1543,14 @@ async fn work_is_committed_at_rest_and_pushed() {
             other => panic!("{other:?}"),
         };
         let start = std::time::Instant::now();
-        while way().await.said.is_none() || way().await.hook.is_none() {
-            assert!(start.elapsed() < Duration::from_secs(20));
+        while way().await.hook.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(15), "{:?}", way().await);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let way = way().await;
         assert_eq!(way.hook.map(|it| it.0).as_deref(), Some("pre-push"));
-        assert_eq!(way.said.as_deref(), Some("testing the push"));
+        // Some versions of Git hold back what this hook says until it ends.
+        assert!(way.said.is_none_or(|it| it == "testing the push"));
         std::fs::write(&go, "").unwrap();
     };
     let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);

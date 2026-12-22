@@ -16,8 +16,8 @@ const SERVER: f32 = 32.0;
 /// More lines than this nobody looks through. The search finds the rest.
 const MOST: usize = 100;
 
-/// `None` where nothing is compared to a branch.
-pub fn bar(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// `None` where nothing is compared to a branch. `shared` says that a repository is chosen beside it.
+pub fn bar(app: &App, look: &Look, shared: bool, layer: &mut Vec<El>) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     if app.review.source() != &crucible_diff::Source::Thread {
         return None;
@@ -40,6 +40,8 @@ pub fn bar(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .size(Size::Xs)
         .after(&icons::CHEVRON_DOWN)
         .face(look)
+        .min_w(36.0)
+        .shrink()
         .max_w(192.0)
         .label(texts.change_base.replacen("{}", base, 1))
         .expanded(app.against.choosing.is_some())
@@ -64,12 +66,12 @@ pub fn bar(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             .shrink()
             .gap(8.0)
             .center_y()
-            .child(head)
-            .child(popover.build(&look.theme.kit, layer)),
+            .children((!shared || !app.review.names_neither()).then_some(head))
+            .child(popover.build(&look.theme.kit, layer).min_w(36.0).shrink()),
     )
 }
 
-fn head_and_arrow(head: &str, ink: Color) -> El {
+pub(crate) fn head_and_arrow(head: &str, ink: Color) -> El {
     row()
         .key("head")
         .min_w(48.0)

@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, i
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
-use super::{agreed, checkouts, group, line, scope, starts};
+use super::{agreed, checkouts, group, line, scope, starts, tracked};
 use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::emblem::emblem;
@@ -133,6 +133,7 @@ fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence:
         group(look, "about-project", None, about),
         group(look, "new-threads", Some(texts.new_threads), threads),
         group(look, "own-actions", Some(texts.actions), actions(app, Some(project), look)),
+        tracked::section(app, project, look),
         group(
             look,
             "worktrees",

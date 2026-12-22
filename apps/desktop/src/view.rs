@@ -6,9 +6,9 @@ use crucible_proto::Project;
 use crucible_theme::{Theme, Tokens, Wishes, font, size};
 use rune::{Color, Cx, Edge, El, SystemContrast, Titlebar, col, el, row, text};
 
-use crate::against;
 use crate::app::App;
 use crate::attach;
+use crate::beyond;
 use crate::header::header;
 use crate::sliding::{Drawn, Slide};
 use crate::{
@@ -57,7 +57,7 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: App::open_file,
     send: App::send_comments,
     thread: true,
-    scopes: Some(crucible_diff::Scopes { offers: App::offered_changes, against: against::bar }),
+    scopes: Some(crucible_diff::Scopes { offers: App::offered_changes, against: beyond::changes::bar }),
     file_history: None,
     start: None,
     can_comment: true,
@@ -159,6 +159,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     environments::dialogs(app, &look, &mut layer);
     crate::hosts::dialogs(app, &look, &mut layer);
     actions::view::dialog(app, &look, &mut layer);
+    settings::tracked::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     settings::picture_dialog(app, &look, &mut layer);
     settings::rows_dialog(app, &look, &mut layer);

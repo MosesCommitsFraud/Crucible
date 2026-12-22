@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts, duration, working};
 use crucible_proto::{Commit, Pull, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
 use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{Menu, Placement};
+use rune_kit::{Menu, MenuState, Placement};
 
 use super::items::Item;
 use super::lines::{
@@ -12,6 +12,7 @@ use super::lines::{
     title, waiting,
 };
 use crate::app::App;
+use crate::beyond::Side;
 use crate::choice::{Of, choice};
 use crate::commit::{Act, Did, Doing, Onward, Step};
 use crate::tabs::Tab;
@@ -21,7 +22,7 @@ const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
 /// The branch and its pull request.
 pub fn about_branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let pull = app.shown_pull().map(|it| pull_request(app, it, look));
+    let pull = app.side(None).pull.map(|it| pull_request(app.side(None), it, look));
     branch(app, look, layer).into_iter().chain(pull).collect()
 }
 
@@ -30,7 +31,12 @@ pub fn steps(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let wants = |item| app.settings.details.has(item);
     let mut lines = Vec::new();
     if wants(Item::GitActions) {
-        lines.extend(actions(app, look, layer));
+        match app.lacks_repository() {
+            // A folder that only holds repositories is not asked to become one.
+            Some(_) if app.reaches_beyond() => {}
+            Some(makes) => lines.push(begins(makes, look)),
+            None => lines.extend(actions(app.side(None), look, layer)),
+        }
     }
     if wants(Item::Changes) {
         lines.extend(changes(app, look));
@@ -70,9 +76,9 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 }
 
 /// What a press beside the pull request does next with it.
-fn next(app: &App, pull: &Pull, look: &Look) -> Option<El> {
+fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
     let texts = look.texts;
-    let free = app.leaving.as_ref().is_some_and(|it| !it.busy());
+    let free = side.leaving.is_some_and(|it| !it.busy());
     let ready = pull.state == PullState::Open && !pull.conflicts && pull.checks.failed == 0;
     let said = match pull.state {
         PullState::Draft => texts.make_ready,
@@ -95,14 +101,17 @@ fn next(app: &App, pull: &Pull, look: &Look) -> Option<El> {
         .hover_group()
         .child(face.child(text(said).font(font::SMALL_MEDIUM).color(ink(look))));
     let draft = pull.state == PullState::Draft;
-    free.then(|| pill.on_press(move |app: &mut App| if draft { app.ready_pull() } else { app.start_merge() }))
+    free.then(|| {
+        pill.on_press(in_it(side, move |app| if draft { app.ready_pull() } else { app.start_merge() }))
+    })
 }
 
 /// Its title, which leads to it, and below that how it stands.
-fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
+pub fn pull_request(side: Side<'_>, pull: &Pull, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let (glyph, color, _, label) = pull::signs(pull, look);
-    let help = if app.settings.opens_pulls { "" } else { texts.pull_open_in_browser };
+    let own = side.within.is_none();
+    let help = if own && side.app.settings.opens_pulls { "" } else { texts.pull_open_in_browser };
     let help = format!("{}\n{help}", pull.title).trim_end().to_owned();
     let title = text(pull.title.clone()).key("title").font(LABEL.lh(18.0)).color(ink(look));
     let head = row()
@@ -122,8 +131,14 @@ fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
         .help(help)
         .focusable(true)
         .child(row().h(18.0).center_y().child(icon(glyph, size::ICON).color(color).a11y_hidden()))
-        .child(title.wrap().max_lines(2).grow(1.0).shrink().min_w(0.0).a11y_hidden())
-        .on_press(App::follow_own_pull);
+        .child(title.wrap().max_lines(2).grow(1.0).shrink().min_w(0.0).a11y_hidden());
+    let url = pull.url.clone();
+    // The pages are about the project's own repository.
+    let head = head.on_press(
+        move |app: &mut App, tx: &mut Tx| {
+            if own { app.follow_own_pull(tx) } else { drop(tx.open_url(&url)) }
+        },
+    );
     let checks = pull.checks;
     let tone = |state| pull::tone(state, look);
     let checked = if checks.failed > 0 {
@@ -152,8 +167,14 @@ fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
             row().key("checks").gap(4.0).center_y().child(sign).children(failed).a11y_hidden()
         }))
         .child(spacer())
-        .children(next(app, pull, look));
+        .children(next(side, pull, look));
     col().key("pull").w_full().pb(6.0).child(head).child(state)
+}
+
+/// Does something with the repository that is looked at.
+fn in_it(side: Side<'_>, act: impl Fn(&mut App) + 'static) -> impl Fn(&mut App) + 'static {
+    let within = side.within.map(str::to_owned);
+    move |app| app.at(within.as_deref(), &act)
 }
 
 impl Act {
@@ -267,14 +288,11 @@ fn did(did: &Did, look: &Look) -> El {
 }
 
 /// What comes next, with every step in a menu.
-fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    if let Some(makes) = app.lacks_repository() {
-        return Some(begins(makes, look));
-    }
-    let leaving = app.leaving.as_ref()?;
+    let leaving = side.leaving?;
     let found = &leaving.found;
-    if let Some(row) = leaving.doing.and_then(|it| doing(app, it, &leaving.way, look)) {
+    if let Some(row) = leaving.doing.and_then(|it| doing(side.app, it, &leaving.way, look)) {
         return Some(row);
     }
     // Without a branch nothing goes to a server, but it can be committed.
@@ -284,19 +302,19 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     // Nothing half done is committed, and what names an agent as its author stays here.
     let halted = if leaving.busy() {
         Some(texts.git_busy.to_owned())
-    } else if found.uncommitted && !app.can_commit() {
+    } else if found.uncommitted && !side.can_commit() {
         Some(texts.because_running.to_owned())
     } else {
         None
     };
     let kept = commit::kept(leaving, texts);
-    let asked = app.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
+    let asked = side.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
     let onward = match (server && !behind && kept.is_none(), asked || found.onto.is_none()) {
         (false, _) => Onward::Stay,
         (true, true) => Onward::Push,
         (true, false) => Onward::Open,
     };
-    let can_open = app.can_open_pull() && !found.uncommitted && !behind;
+    let can_open = side.can_open_pull() && !found.uncommitted && !behind;
     let (act, why) = if detached {
         (Act::Commit(Onward::Stay), Some(texts.git_needs_branch.to_owned()))
     } else if found.uncommitted {
@@ -323,7 +341,7 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let face = line(sign_of, said, look);
     let main = match &why {
         _ if leaving.did.is_some() => did(&leaving.did.as_ref()?.0, look),
-        None => pressed(face, said.to_owned(), look).on_press(move |app: &mut App| app.take_step(act)),
+        None => pressed(face, said.to_owned(), look).on_press(in_it(side, move |app| app.take_step(act))),
         Some(why) => waiting(face, said.to_owned(), why),
     };
 
@@ -346,11 +364,15 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         let menu = closed_more(look).opacity(0.64);
         return Some(split("git", main, menu, false, look));
     }
-    let open = app.details.git.is_open();
+    let (state, change): (_, fn(&mut App) -> &mut MenuState) = match side.within {
+        None => (&side.app.details.git, |app| &mut app.details.git),
+        Some(_) => (&side.app.beyond.steps, |app| &mut app.beyond.steps),
+    };
+    let open = state.is_open();
     let menu = Menu::new("git-actions")
         .label(texts.git_options)
         .trigger(more(texts.git_options, open, look))
-        .open_state(&app.details.git, |app: &mut App| &mut app.details.git)
+        .open_state(state, change)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(WIDE)
@@ -360,8 +382,13 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         let item = item(name, sign(act.sign(github), look)).key(key);
         menu.item(match why {
             Some(why) => item.aria_disabled(true).help(why),
-            None if act == Act::Commit(Onward::Stay) => item.on_select_tx(App::start_commit),
-            None => item.on_select(move |app: &mut App| app.take_step(act)),
+            None if act == Act::Commit(Onward::Stay) => {
+                let within = side.within.map(str::to_owned);
+                item.on_select_tx(move |app: &mut App, tx: &mut Tx| {
+                    app.at(within.as_deref(), |app| app.start_commit(tx));
+                })
+            }
+            None => item.on_select(in_it(side, move |app| app.take_step(act))),
         })
     });
     let menu = note.into_iter().fold(menu, |menu, said| {

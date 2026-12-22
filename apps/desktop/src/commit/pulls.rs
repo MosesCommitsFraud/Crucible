@@ -51,7 +51,7 @@ impl App {
         if !self.can_open_pull() {
             return;
         }
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+        if let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving)
             && !leaving.busy()
         {
             link.open_pull(thread, title, body, draft, true);
@@ -77,7 +77,7 @@ impl App {
         let since = (self.clock)();
         let Some(pull) = self.unmerged_pull().filter(|it| !it.conflicts) else { return };
         let (number, head) = (pull.number, pull.head.clone());
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+        if let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving)
             && let Some(how) = leaving.merging.filter(|_| !leaving.busy())
         {
             link.merge_pull(thread, number, head, how);
@@ -89,7 +89,7 @@ impl App {
     pub fn ready_pull(&mut self) {
         let since = (self.clock)();
         let Some(number) = self.unmerged_pull().map(|it| it.number) else { return };
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+        if let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving)
             && !leaving.busy()
         {
             link.ready_pull(thread, number);

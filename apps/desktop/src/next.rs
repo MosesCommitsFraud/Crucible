@@ -25,7 +25,7 @@ impl App {
         if self.chat.todos().iter().any(|it| it.mark != Mark::Done) {
             return Some(texts.next_tasks);
         }
-        let found = &self.leaving.as_ref().filter(|_| self.chat.has_edited())?.found;
+        let found = &self.side(None).leaving.filter(|_| self.chat.has_edited())?.found;
         // On a branch of its own, the work is meant to be merged.
         let apart = self.thread()?.branch.is_some() && found.remote.is_some();
         match (found.uncommitted, found.commits.is_empty()) {

@@ -45,6 +45,7 @@ mod sidebar;
 mod starts;
 mod threads;
 mod tools;
+pub mod tracked;
 mod trees;
 mod veil;
 mod window;

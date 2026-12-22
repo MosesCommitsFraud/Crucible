@@ -157,7 +157,17 @@ async fn read(
             // As when they were answered in turn: nothing looks at a folder while it is put back or removed.
             while looking.join_next().await.is_some() {}
         }
-        let result = match message.call {
+        let (engine, call) = match message.call {
+            Call::Within { repository, ask } if is_within(&ask) => (engine.within(repository), *ask),
+            call => (engine.clone(), call),
+        };
+        let result = match call {
+            Call::Within { .. } => Err(Reason::NotOffered.into()),
+            Call::ProjectFolders { project } => {
+                let look = async move { engine.project_folders(project).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::Commit { thread, message: text, write } => {
                 let engine = engine.clone();
                 let part = Part { message: text, write, paths: None, apart: false };
@@ -1142,6 +1152,26 @@ fn answer(
 }
 
 /// Whether a call puts a folder back to an earlier state, moves it or takes it away.
+/// What can be asked about any repository of a project. The rest is about a thread's own folder.
+fn is_within(call: &Call) -> bool {
+    matches!(
+        call,
+        Call::Changes { .. }
+            | Call::Compared { .. }
+            | Call::Outgoing { .. }
+            | Call::Uncommitted { .. }
+            | Call::Commit { .. }
+            | Call::CommitPart { .. }
+            | Call::Push { .. }
+            | Call::Publish { .. }
+            | Call::CatchUp { .. }
+            | Call::Pull { .. }
+            | Call::OpenPull { .. }
+            | Call::ReadyPull { .. }
+            | Call::MergePull { .. }
+    )
+}
+
 fn changes_a_folder(call: &Call) -> bool {
     use Call::{Discard, MoveThread, RemoveLeftover, RemoveWorktree, Restore};
     matches!(

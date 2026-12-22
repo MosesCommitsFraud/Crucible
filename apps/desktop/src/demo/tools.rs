@@ -41,6 +41,13 @@ pub const SCENES: &[Scene] = &[
         app.machine.leaves = vec![leave("start_thread"), leave("send_message")];
     }),
     ("mcp-signs", |app| signs(app)),
+    ("mcp-sign-in-wanted", |app| {
+        super::conversation(app, TurnState::Finished);
+        let last = app.chat.items().last().cloned().expect("something was said");
+        let kind = ItemKind::Notice { text: crucible_proto::sign_in_wanted("notes") };
+        let notice = Item { id: crucible_proto::ItemId::new(), kind, ..last };
+        app.hear(News::from(Update::Event { seq: 4, event: Event::Item(notice) }));
+    }),
     ("mcp-sign-in", |app| {
         signs(app);
         let which: Which = ("notes".into(), None);

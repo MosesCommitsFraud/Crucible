@@ -51,6 +51,9 @@ pub const CHAT: Access<App> = Access {
     page_lane: |app, room| app.settings.page_lane(room),
     enlarge_page: |app, page| app.enlarged_page = Some(crate::html::Enlarged { page, zoom: 100 }),
     run: App::run_in_terminal,
+    // The settings are those of this computer.
+    can_sign_in: |app| app.elsewhere().is_none(),
+    sign_in: App::sign_in_from_chat,
 };
 
 pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
@@ -243,7 +246,9 @@ fn chat(
     app.roomy.set(info::fits(wide) && info::has_height(room));
     let column = app.roomy.get() && info::is_there(app) && info::shown(app);
     let width = if column { info::lane(wide, look.chat) } else { wide };
-    let body = main(app, look, width, rest, layer);
+    let page = page(app, look, width, layer);
+    let talks = page.is_none();
+    let body = page.unwrap_or_else(|| main(app, look, width, rest, layer));
     let head = header(app, look, lights, buttons, layer);
     let body = if column {
         let info = info::column(app, look, wide, room, layer);
@@ -271,7 +276,7 @@ fn chat(
         .child(head)
         .child(body)
         .children(slide.below("drawer-place", below, terminals::drawer(app, look, below)))
-        .children(crate::trouble::banner(app, look, width))
+        .children(crate::trouble::banner(app, look, width, talks))
         .children(floating)
         .children(attach::drop_here(app, look, (wide, rest)));
     slide.beside_it(whole, wide)
@@ -306,10 +311,27 @@ fn bar(app: &App) -> (f32, bool) {
 }
 
 /// `high` is how high the window is.
-fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
+/// What is there instead of a conversation or a new one.
+fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<El> {
     if start::shown(app) {
-        return start::page(app, look, width);
+        return Some(start::page(app, look, width));
     }
+    if app.open.is_some() {
+        return None;
+    }
+    let page = crate::settled::page(app, look, layer)
+        .or_else(|| crate::inbox::page(app, look))
+        .or_else(|| crate::pull_list::page(app, look, width, layer))
+        .or_else(|| crate::issue_list::page(app, look, width, layer))
+        .or_else(|| crate::releases::page(app, look))
+        .or_else(|| crate::stand::page(app, look, width, layer))
+        .or_else(|| crate::history::page(app, look, layer));
+    #[cfg(debug_assertions)]
+    let page = page.or_else(|| crate::gallery::page(app, look));
+    page.or_else(|| project::page(app, look, layer)).or_else(|| crate::first::page(app, look))
+}
+
+fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
     let open = app.open.is_some();
     let asks = crate::question::panel(app, look, high);
     if let Some(thread) = app.open {
@@ -342,37 +364,6 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
             .child(transcript(&app.chat, look, app.now, width, CHAT, Around { before: None, after }))
             .child(dock)
             .children(minimap(&app.chat, look, width, CHAT));
-    }
-    if let Some(page) = crate::settled::page(app, look, layer) {
-        return page;
-    }
-    if let Some(page) = crate::inbox::page(app, look) {
-        return page;
-    }
-    if let Some(page) = crate::pull_list::page(app, look, width, layer) {
-        return page;
-    }
-    if let Some(page) = crate::issue_list::page(app, look, width, layer) {
-        return page;
-    }
-    if let Some(page) = crate::releases::page(app, look) {
-        return page;
-    }
-    if let Some(page) = crate::stand::page(app, look, width, layer) {
-        return page;
-    }
-    if let Some(page) = crate::history::page(app, look, layer) {
-        return page;
-    }
-    #[cfg(debug_assertions)]
-    if let Some(page) = crate::gallery::page(app, look) {
-        return page;
-    }
-    if let Some(page) = project::page(app, look, layer) {
-        return page;
-    }
-    if let Some(page) = crate::first::page(app, look) {
-        return page;
     }
     hero::page(app, look, dock, width, high, layer)
 }

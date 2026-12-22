@@ -2,8 +2,8 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{COMPACTED, FRESH, Item, ItemId, ItemKind, Time};
-use crucible_theme::{icons, size};
-use rune::{El, GrowthSpec, ScrollSpec, Tx, col, row};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
 use crate::rows::Row;
 use crate::{Access, Chat};
@@ -157,7 +157,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Steps(ids) => self.steps(state, shown.key(), ids),
             Row::Todo(id) => self.step(state, *id, false),
             Row::Task(id, children) => self.task(*id, children),
-            Row::Notice(id) => self.notice(*id),
+            Row::Notice(id) => self.notice(state, *id),
             Row::Page(id) => self.page(state, *id, self.wide),
             Row::Compacts(turn) => self.compacts(*turn),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own),
@@ -168,7 +168,7 @@ impl<S: 'static> Rows<'_, S> {
         }
     }
 
-    fn notice(&self, id: ItemId) -> El {
+    fn notice(&self, state: &S, id: ItemId) -> El {
         let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
         if text == COMPACTED {
             return self.compacted(self.look.texts.compacted, None);
@@ -176,7 +176,31 @@ impl<S: 'static> Rows<'_, S> {
         if text == FRESH {
             return self.line(Some(&icons::ERASER), self.look.texts.new_session);
         }
+        if let Some(server) = crucible_proto::wants_sign_in(text) {
+            let said = self.look.texts.server_wants_sign_in.replacen("{}", server, 1);
+            let line = self.line(Some(&icons::INFO), &said);
+            let act = (self.access.can_sign_in)(state).then(|| self.sign_in(server));
+            return line.children(act);
+        }
         let omitted = crucible_proto::omitted_in(text).map(self.look.texts.messages_omitted);
         self.line(Some(&icons::INFO), omitted.as_deref().unwrap_or(text))
+    }
+
+    fn sign_in(&self, server: &str) -> El {
+        let (look, act) = (self.look, self.access.sign_in);
+        let (words, server) = (look.texts, server.to_owned());
+        let said = text(words.sign_in).font(font::UI_MEDIUM).color(look.theme.t.foreground);
+        row()
+            .key("sign-in")
+            .h(size::TARGET)
+            .my(-1.0)
+            .center_y()
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(words.sign_in_to.replacen("{}", &server, 1))
+            .focusable(true)
+            .focus_ring(2.0, 2.0, look.focus)
+            .child(said)
+            .on_press(move |state: &mut S| act(state, &server))
     }
 }

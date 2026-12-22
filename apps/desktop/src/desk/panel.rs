@@ -64,7 +64,7 @@ pub fn split(
         .child(page);
     // The list, which says what went wrong otherwise, is out of sight then.
     if alone {
-        return panel.children(crate::trouble::banner(app, look, wide));
+        return panel.children(crate::trouble::banner(app, look, wide, false));
     }
     // The line between both takes one point of it.
     let room = room - 1.0;

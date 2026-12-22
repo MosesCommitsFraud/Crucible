@@ -788,6 +788,19 @@ pub fn omitted_in(notice: &str) -> Option<usize> {
 
 const OMITTED: &str = " earlier messages were not imported.";
 
+/// What the notice says where the agent cannot use an MCP server before the user signs in there.
+pub fn sign_in_wanted(server: &str) -> String {
+    format!("{SERVER}{server}{SIGN_IN}")
+}
+
+/// The server such a notice is about.
+pub fn wants_sign_in(notice: &str) -> Option<&str> {
+    notice.strip_prefix(SERVER)?.strip_suffix(SIGN_IN)
+}
+
+const SERVER: &str = "MCP server ";
+const SIGN_IN: &str = " needs a sign-in";
+
 /// What the notice says where a turn began in a new session, see [`Delivery::Fresh`].
 pub const FRESH: &str = "New session";
 
@@ -1210,6 +1223,9 @@ pub struct Install {
     /// `None` if it is not installed.
     #[serde(default)]
     pub place: Option<String>,
+    /// It is there and does not start, because npm left out a part of it. Installing it again helps.
+    #[serde(default)]
+    pub broken: bool,
     #[serde(default)]
     pub way: Way,
     /// Crucible can update it, or install it if it is missing.

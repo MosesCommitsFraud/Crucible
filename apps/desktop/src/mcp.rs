@@ -324,6 +324,7 @@ impl App {
                 }
                 (state.list, state.failed) = (Some(list), None);
                 self.look_at_signs(false);
+                self.sign_in_wanted();
             }
             Err(failure) => {
                 match asked {

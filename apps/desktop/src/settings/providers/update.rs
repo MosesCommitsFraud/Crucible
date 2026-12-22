@@ -15,7 +15,12 @@ use crate::confirm::Confirm;
 /// The program, if it could be another one than now.
 fn due<'a>(app: &'a App, account: &Account) -> Option<&'a Install> {
     let found = care::install(app, account).filter(|_| !account.off())?;
-    (found.outdated || found.running.is_some() || found.place.is_none()).then_some(found)
+    (found.outdated || found.running.is_some() || found.place.is_none() || lacks(found)).then_some(found)
+}
+
+/// It is there, but not all of it. A newer version would bring the rest.
+fn lacks(found: &Install) -> bool {
+    found.broken && found.runs && !found.outdated
 }
 
 fn named(version: &str) -> String {
@@ -29,6 +34,7 @@ fn named(version: &str) -> String {
 fn what(it: &Install, look: &Look) -> String {
     match &it.newest {
         _ if it.place.is_none() => look.texts.install_named.replacen("{}", &it.name, 1),
+        _ if lacks(it) => look.texts.reinstall_detail.to_owned(),
         Some(newest) => look.texts.update_brings.replacen("{}", &named(newest), 1),
         None => look.texts.update_brings_newest.to_owned(),
     }
@@ -54,17 +60,21 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
                 .child(spinner),
         );
     }
-    let said = format!("{}: {}", texts.update_available, account.name);
-    let trigger =
-        Button::sign(&icons::CIRCLE_ARROW_UP, texts.update_available).said(&said).kind(Kind::GhostMuted);
-    let trigger = trigger.size(Size::Xs).on(open);
+    let (glyph, name) = if lacks(found) {
+        (&icons::ALERT_TRIANGLE, texts.reinstall_needed)
+    } else {
+        (&icons::CIRCLE_ARROW_UP, texts.update_available)
+    };
+    let said = format!("{name}: {}", account.name);
+    let trigger = Button::sign(glyph, name).said(&said).kind(Kind::GhostMuted).size(Size::Xs).on(open);
+    let trigger = if lacks(found) { trigger.ink(t.warning) } else { trigger };
     let trigger = trigger.build(look, move |app: &mut App| {
         let shown = &mut app.agents.care.shown;
         *shown = if shown.as_ref() == Some(&place) { None } else { Some(place.clone()) };
     });
     let mut popover = Popover::new(format!("update-{}-{list}", account.id))
         .trigger(trigger.key("update").my(if list { -2.0 } else { 0.0 }))
-        .label(texts.update_available)
+        .label(name)
         .open(open)
         .placement(Placement::BottomEnd)
         .padding(16.0)
@@ -72,7 +82,7 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
         .on_close(|app: &mut App| app.agents.care.shown = None);
     if open {
         const TITLE: TextStyle = TextStyle { line_height: 17.5, ..font::HEADING };
-        let title = text(texts.update_available).key("title").font(TITLE).color(t.foreground);
+        let title = text(name).key("title").font(TITLE).color(t.foreground);
         let detail = text(what(found, look)).key("detail").font(font::SMALL).color(t.muted_foreground);
         let about = col().key("about").w_full().gap(2.0).child(title).child(detail.wrap().wrap_anywhere());
         let act = act(app, account, true, look);
@@ -140,6 +150,7 @@ pub fn act(app: &App, account: &Account, wide: bool, look: &Look) -> Option<El> 
         Some(_) if missing => texts.is_installing,
         Some(_) => texts.is_updating,
         None if missing => texts.install,
+        None if lacks(found) => texts.reinstall,
         None => texts.update_now,
     };
     let button = match running {
@@ -173,7 +184,11 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         return;
     };
     let missing = found.place.is_none();
-    let title = if missing { texts.install_asked } else { texts.update_asked };
+    let (title, act) = match () {
+        () if missing => (texts.install_asked, texts.install),
+        () if lacks(found) => (texts.reinstall_asked, texts.reinstall),
+        () => (texts.update_asked, texts.update),
+    };
     let line = found.line.as_ref().map(|it| {
         text(it.clone()).key("line").font(font::CODE).color(look.theme.t.foreground).wrap().wrap_anywhere()
     });
@@ -183,7 +198,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         why: if missing { texts.install_why } else { texts.update_why },
         lines: line.into_iter().collect(),
         cancel: (texts.cancel, |app: &mut App| app.agents.care.asking = None),
-        act: Some((if missing { texts.install } else { texts.update }, App::install_program)),
+        act: Some((act, App::install_program)),
         harmless: true,
     }
     .show(look, layer);

@@ -8,7 +8,6 @@ use super::window::faint;
 use super::{Picker, Place, Wish, accounts_for, can_work, place_of};
 use crate::app::App;
 use crate::emblem::account_sign;
-use crate::settings::Page;
 use crate::usage;
 
 pub const WIDTH: f32 = 44.0;
@@ -72,9 +71,9 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         .child(el().key("line").w_full().h(1.0).fill(faint(t.border, 0.7)))
         .children(accounts);
     let plus = icon(&icons::PLUS, 20.0).color(t.muted_foreground).group_color(t.foreground).a11y_hidden();
-    let add = press(tile("add", texts.add_provider, plus, look), |app: &mut App| {
+    let add = press(tile("add", texts.add_provider, plus, look), |app: &mut App, tx: &mut Tx| {
         app.picker = None;
-        app.show_page(Page::Agents);
+        app.choose_provider(tx);
     });
     col()
         .key("rail")
@@ -88,7 +87,8 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         .focus_group_axis(FocusGroupAxis::Vertical)
         .focus_group_active(key_of(&picker.place))
         .child(places)
-        .child(row().key("foot").padding(4.0).pt(0.0).child(add))
+        // Those of another computer are added in its own window.
+        .children(app.elsewhere().is_none().then(|| row().key("foot").padding(4.0).pt(0.0).child(add)))
 }
 
 fn tile(key: &str, label: &str, sign: El, look: &Look) -> El {

@@ -4094,6 +4094,19 @@ texts! {
     update_brings: "Update verfügbar: installiere {}.", "Update available: install {}.";
     update_brings_newest: "Update verfügbar: installiere die neueste Anbieterversion.", "Update available: install the latest provider version.";
     update_now: "Jetzt aktualisieren", "Update now";
+    reinstall_needed: "Neuinstallation erforderlich", "Reinstall needed";
+    reinstall_detail: "Dieser Installation fehlen Dateien, die zum Starten benötigt werden. Installiere sie erneut, um das Problem zu beheben.", "This installation is missing files it needs to start. Reinstall it to fix it.";
+    reinstall: "Neu installieren", "Reinstall";
+    reinstall_asked: "{} neu installieren?", "Reinstall {}?";
+    is_unauthenticated: "{} ist nicht authentifiziert", "{} is unauthenticated";
+    provider_status: "Anbieterstatus von {}", "{} provider status";
+    provider_unavailable: "Der Anbieter {} ist nicht verfügbar.", "{} provider is unavailable.";
+    setup_installs: "Öffne die Anbietereinrichtung, um {} in dieser Umgebung zu installieren.", "Open provider setup to install {} on this environment.";
+    setup_signs_in: "Öffne die Anbietereinrichtung, um dich anzumelden.", "Open provider setup to sign in.";
+    open_provider_setup: "Anbietereinrichtung öffnen", "Open provider setup";
+    refresh_provider: "Aktualisieren", "Refresh";
+    refreshing_provider: "Wird aktualisiert...", "Refreshing...";
+    dismiss_provider_note: "Anbieterhinweis schließen", "Dismiss provider note";
     update_by_hand: "oder manuell aktualisieren mit", "or, update manually using";
     copy_command: "Befehl kopieren", "Copy command";
     install_asked: "{} installieren?", "Install {}?";
@@ -4125,6 +4138,7 @@ texts! {
     checking_secret: "Geheimnis wird geprüft", "Checking the secret";
     secret_read: "Geheimnis aufgelöst", "Secret resolved";
     check_named: "{} prüfen", "Check {}";
+    server_wants_sign_in: "Der MCP-Server {} braucht eine Anmeldung", "MCP server {} needs a sign-in";
     mcp_sign_in_to: "Bei {} anmelden", "Sign in to {}";
     mcp_sign_out_of: "Von {} abmelden", "Sign out of {}";
     mcp_sign_in_why: "Erlaube den Zugriff in deinem Browser. Danach öffnet sich eine Seite, die vielleicht nicht lädt: Kopiere ihre Adresse und füge sie hier ein.", "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.";

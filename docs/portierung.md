@@ -208,6 +208,19 @@ Bewusst weggelassen:
 - [x] Bitbucket in der Cloud mit einem Token, das du in den Einstellungen unter Versionsverwaltung eingibst: Pull Requests und Pipelines. Geprüft gegen einen nachgestellten Server, die Formen der Antworten auch an einem öffentlichen Projekt. Der Server im eigenen Haus fehlt.
 - [x] Issues aus Linear oder Jira Cloud statt aus dem Repository, je Projekt gewählt, mit einem Schlüssel oder Token aus den Einstellungen. Lesen, anlegen, kommentieren, schließen und wieder öffnen. Geprüft gegen nachgestellte Server, die Anfragen an Linear auch gegen dessen Schema. Labels, zugewiesene Personen und Vorlagen fehlen.
 - [x] 1Password: geheime Variablen eines Anbieters und die Schlüssel der Dienste für kurze Texte liest der Daemon über `op`, statt sie zu speichern. Geprüft nur gegen einen Ersatz für `op`. Es fehlen die Tokens der Versionsverwaltung, von Linear und Jira, die Werte von MCP-Servern, Passwörter von Maschinen und die Karte, mit der ein Agent um ein Geheimnis bittet.
+- [x] Hinweise zu Anbietern im Chat: Über der Unterhaltung steht, wenn der Agent des Threads fehlt, abgemeldet ist oder nicht startet, mit dem Weg zu seiner Einrichtung. Braucht ein MCP-Server eine Anmeldung, sagt es der Thread und meldet dich von dort an. Das Pluszeichen der Modellauswahl öffnet gleich den Dialog für einen neuen Anbieter. Fehlt einer Installation ein Teil, bietet Crucible an, sie neu zu installieren.
+
+Bei den Anbietern weggelassen:
+
+| Teil der Vorlage | Warum er fehlt |
+|---|---|
+| „Continue with ChatGPT“, die Wahl eines ChatGPT-Kontos, „Manage usage“ und „Copy request for admin“ am Limit eines Workspace | Das ist eine Anmeldung für Partner von OpenAI: Die App ist dort selbst als Client eingetragen, und nur für so angemeldete Nutzer meldet OpenAI diese Limits. Crucible ist nicht eingetragen. Codex meldet sich mit seinem eigenen Zugang an. |
+| Codex und Antigravity als eigene Kopie der App | Crucible installiert und aktualisiert das normale CLI, das auch im Terminal gilt. |
+| Warnung vor Versionen, die als kaputt oder zu alt bekannt sind | Dafür müsste jemand laufend eine Liste im Netz pflegen. Crucible sagt nur, wenn eine Version neuer oder älter ist als die geprüfte. |
+| Anmeldeart, Google-Projekt und Gemini-Schlüssel für Antigravity, Anmeldelink kopieren und Code einfügen | Die Anmeldung läuft im Terminal des Programms, das danach selbst fragt. Schlüssel gehen als Variablen des Anbieters. |
+| Adresse und Passwort eines laufenden OpenCode-Servers | Crucible startet den Server selbst, weil Rechte und Werkzeuge eines Threads beim Start mitgehen. |
+| Sitzungen eines ACP-Agenten auflisten, übernehmen und löschen | Dieser Teil von ACP ist freiwillig. Er ist noch nicht gebaut, weil hier kein Agent zum Prüfen da ist. |
+| Eigene Optionen an eigenen Modellen | Crucible kennt Aufwand, Tempo, Nachdenken und Kontext, andere Optionen könnte es an kein CLI weitergeben. |
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
 

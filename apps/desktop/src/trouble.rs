@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Look, Size};
 use crucible_proto::TurnState;
 use crucible_theme::{font, icons, size};
-use rune::{El, icon, row, text};
+use rune::{El, col, icon, row, text};
 
 use crate::app::App;
 use crate::reason::said;
@@ -31,8 +31,21 @@ impl App {
     }
 }
 
-/// On a page `width` wide that begins below the bar.
-pub fn banner(app: &App, look: &Look, width: f32) -> Option<El> {
+/// On a page `width` wide that begins below the bar. What is wrong with the agent comes first, where the conversation
+/// `is_there`.
+pub fn banner(app: &App, look: &Look, width: f32, is_there: bool) -> Option<El> {
+    let note = is_there.then(|| crate::agents::note::note(app, look)).flatten();
+    let all: Vec<_> = [note, failed(app, look)].into_iter().flatten().collect();
+    // Solid, as the conversation goes on behind it.
+    let ground = |it: El| {
+        let ground = row().max_w(WIDEST.min(width - 2.0 * SIDE)).min_w(0.0).radius(12.0);
+        ground.fill(look.theme.t.background).child(it)
+    };
+    let lane = col().key("problem-place").w(width).gap(12.0).items_center();
+    (!all.is_empty()).then(|| lane.absolute(0.0, size::HEADER + 12.0).children(all.into_iter().map(ground)))
+}
+
+fn failed(app: &App, look: &Look) -> Option<El> {
     let t = &look.theme.t;
     let words = app.trouble(look)?;
     let away = Button::sign(&icons::X, look.texts.dismiss_error)
@@ -64,9 +77,5 @@ pub fn banner(app: &App, look: &Look, width: f32) -> Option<El> {
         .child(row().h(24.0).center_y().child(sign))
         .child(row().min_h(24.0).min_w(0.0).shrink().center_y().child(words))
         .child(away);
-    let place = row().key("problem-place").w(width).justify_center().absolute(0.0, size::HEADER + 12.0);
-    // Solid, as the conversation goes on behind it.
-    let ground =
-        row().max_w(WIDEST.min(width - 2.0 * SIDE)).min_w(0.0).shrink().radius(12.0).fill(t.background);
-    Some(place.child(ground.child(card)))
+    Some(card)
 }

@@ -198,3 +198,28 @@ fn an_answer_for_a_dialog_that_is_gone_changes_nothing() {
     assert!(app.set_up.signs.open.is_none());
     assert_eq!(app.set_up.signs.known.get(&which), Some(&McpSign::In));
 }
+
+#[test]
+fn a_server_that_wants_a_sign_in_gets_it_from_the_conversation() {
+    let mut window = Window::new(|app| *app = scene("mcp-sign-in-wanted"));
+    window.settle();
+    assert!(window.shows("MCP server notes needs a sign-in"));
+    window.click("/sign-in");
+    // One that is not set up in Crucible belongs to the agent, whose program signs in.
+    assert!(window.rt.state.set_up.signs.wanted.is_some() && window.rt.state.agents.signing.is_none());
+    window.rt.update(|app, _| app.mcp_known(Ok(Vec::new())));
+    window.settle();
+    assert!(window.rt.state.set_up.signs.wanted.is_none());
+    let signing = window.rt.state.agents.signing.as_ref().and_then(|it| it.server.clone());
+    assert_eq!(signing.as_deref(), Some("notes"));
+    window.rt.update(|app, _| app.agents.signing = None);
+    window.settle();
+    window.click("/sign-in");
+    let notes = McpSetup {
+        name: "notes".into(),
+        url: Some("https://notes.example.com/mcp".into()),
+        ..McpSetup::default()
+    };
+    window.rt.update(|app, _| app.mcp_known(Ok(vec![notes])));
+    assert!(window.rt.state.agents.signing.is_none(), "Crucible does that itself");
+}

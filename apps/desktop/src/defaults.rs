@@ -38,6 +38,7 @@ impl App {
             Wish::Fallback => self.state.defaults.fallback.as_ref(),
             Wish::Writer => self.writing.as_ref()?.writing.writer.as_ref(),
             Wish::ForgeWriter => self.writing.as_ref()?.writing.forge_writer.as_ref(),
+            Wish::GuideWriter => self.writing.as_ref()?.writing.guide_writer.as_ref(),
         }
     }
 
@@ -49,6 +50,7 @@ impl App {
             Wish::Fallback => self.set_defaults(|it| it.fallback = chosen),
             Wish::Writer => self.set_writing(|it| it.writer = chosen),
             Wish::ForgeWriter => self.set_writing(|it| it.forge_writer = chosen),
+            Wish::GuideWriter => self.set_writing(|it| it.guide_writer = chosen),
         }
     }
 

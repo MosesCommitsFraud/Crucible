@@ -561,6 +561,7 @@ pub struct App {
     pub said: crate::writing::Said,
     /// The services that only write, and what is open about them.
     pub generators: crate::generators::Generators,
+    pub guides: crate::guides::Guides,
     /// Threads that get a new title.
     pub retitling: HashSet<ThreadId>,
     /// MCP servers set up in Crucible.
@@ -808,6 +809,7 @@ impl App {
             spending: Spending::default(),
             machine: Machine::default(),
             writing: None,
+            guides: Default::default(),
             said: Default::default(),
             generators: Default::default(),
             secrets: Default::default(),
@@ -1065,6 +1067,7 @@ impl App {
         self.keep_issues(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);
+        self.keep_guides(now, tx);
         self.recall_load(now, tx);
         self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
@@ -1173,7 +1176,9 @@ impl App {
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::Hosts(home, asked, said) => self.hosts_said(home, asked, said),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
-            News::Writing(now) => self.writing_known(now),
+            News::Writing(now) => self.writing_known(*now),
+            News::Guide(url, now) => self.guide_known(url, *now),
+            News::GuideBegun(project, number, begun) => self.guide_begun(project, number, begun),
             News::Retitled(thread, failed) => {
                 self.retitling.remove(&thread);
                 if let Some(failure) = failed {

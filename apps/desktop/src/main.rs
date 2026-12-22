@@ -46,6 +46,7 @@ mod floating;
 #[cfg(debug_assertions)]
 mod gallery;
 mod generators;
+mod guides;
 mod handing;
 mod header;
 mod hero;
@@ -202,7 +203,10 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {
-        return app.choose_by_key(key, false, tx) || app.action_key(key, tx) || app.surface_letter(key, tx);
+        return app.choose_by_key(key, false, tx)
+            || app.action_key(key, tx)
+            || app.surface_letter(key, tx)
+            || app.guide_key(key, tx);
     }
     true
 }
@@ -216,17 +220,20 @@ fn hear_clicks(window: AppHandle<App>) {
     rune_notify::on_click(move |click| {
         let notice = click.id.strip_prefix(NOTICE).map(str::to_owned);
         let thread = click.id.parse::<ThreadId>().ok();
-        if notice.is_none() && thread.is_none() {
+        let guide = click.id.strip_prefix(GUIDE).and_then(|it| it.split_once('/'));
+        let guide = guide.and_then(|it| Some((it.0.parse().ok()?, it.1.parse().ok()?)));
+        if notice.is_none() && thread.is_none() && guide.is_none() {
             return;
         }
         match click.activation_token() {
             Some(token) => window.activate(token),
             None => window.open(),
         }
-        window.update(move |app, tx| match (&notice, thread) {
-            (Some(id), _) => app.open_told_notice(id, tx),
-            (None, Some(thread)) => app.open_told(thread),
-            (None, None) => {}
+        window.update(move |app, tx| match (&notice, thread, guide) {
+            (Some(id), ..) => app.open_told_notice(id, tx),
+            (_, Some(thread), _) => app.open_told(thread),
+            (.., Some((project, number))) => app.open_guide(project, number),
+            _ => {}
         });
     });
 }
@@ -238,6 +245,13 @@ fn tell(say: Say) {
             let languages = rune::system_languages();
             let what = why.text(settings::spoken(languages.first().map(String::as_str)));
             rune_notify::post(&Notification::new(thread.to_string(), what).body(title));
+        }
+        Say::Guide { run, failed } => {
+            let languages = rune::system_languages();
+            let texts = settings::spoken(languages.first().map(String::as_str));
+            let (title, about) = run.said(failed, texts);
+            let id = format!("{GUIDE}{}/{}", run.project, run.number);
+            rune_notify::post(&Notification::new(id, title).body(about));
         }
         Say::Play(sound) => sound.play(),
         Say::Forget(threads) => {
@@ -262,6 +276,7 @@ fn herald(heard: inbox::Heard) {
 
 /// Marks a notification about the forge, apart from those about threads.
 const NOTICE: &str = "inbox:";
+const GUIDE: &str = "guide:";
 
 /// What the window's own buttons are called where the window draws them itself.
 fn caption(label: rune::Label<'_>) -> Option<String> {

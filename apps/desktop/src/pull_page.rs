@@ -5,6 +5,7 @@ pub mod asks;
 mod checks;
 mod code;
 mod compose;
+mod guide;
 mod head;
 mod log;
 mod people;
@@ -42,6 +43,7 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
     };
     let body = match (app.pulls.tab, detail) {
         (PullTab::Code, _) => code::code(app, look, layer),
+        (PullTab::Guide, _) => guide::guide(app, pull, look, wide),
         (_, None) => ghosts(look),
         (_, Some(Err(failure))) => unavailable(On::Pull, failure, look),
         (PullTab::Summary, Some(Ok(detail))) => summary::summary(app, pull, detail, look, layer),
@@ -58,10 +60,19 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
 
 fn tabs(app: &App, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
     let texts = look.texts;
-    let names = [texts.pull_summary, texts.pull_timeline, texts.pull_code, texts.checks];
-    let at = PullTab::ALL.iter().position(|it| *it == app.pulls.tab);
+    let mut all = PullTab::ALL.to_vec();
+    all.retain(|it| *it != PullTab::Guide || app.guides_on());
+    let name = |it: &PullTab| match it {
+        PullTab::Summary => texts.pull_summary,
+        PullTab::Timeline => texts.pull_timeline,
+        PullTab::Code => texts.pull_code,
+        PullTab::Guide => texts.pull_guide,
+        PullTab::Checks => texts.checks,
+    };
+    let names: Vec<&str> = all.iter().map(name).collect();
+    let at = all.iter().position(|it| *it == app.pulls.tab);
     let tabs = Segments::new("pull-tab", texts.pull_tabs, &names, at)
-        .build(look, |app: &mut App, at, _: &mut Tx| app.show_pull_tab(PullTab::ALL[at]));
+        .build(look, move |app: &mut App, at, _: &mut Tx| app.show_pull_tab(all[at]));
     let beside = match (app.pulls.tab, detail) {
         (PullTab::Summary, Some(detail)) if wide >= 480.0 => Some(standing(&detail.checks, look)),
         (PullTab::Timeline, Some(detail)) => {

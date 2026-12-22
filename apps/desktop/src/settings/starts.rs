@@ -184,6 +184,7 @@ pub(super) fn fields(app: &App, wish: Wish, name: &str, look: &Look, layer: &mut
         Wish::Fallback => ("fallback-model", "fallback-told"),
         Wish::Writer => ("writer-model-field", "writer-told"),
         Wish::ForgeWriter => ("forge-writer-field", "forge-writer-told"),
+        Wish::GuideWriter => ("guide-writer-field", "guide-writer-told"),
         Wish::Message | Wish::Start => ("start-model-field", "start-told"),
     };
     let nobody = wish == Wish::Fallback || wish.writes() && app.writer(wish).is_none();

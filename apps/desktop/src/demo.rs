@@ -3117,6 +3117,7 @@ fn overview(app: &mut App) {
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
             writes: true,
+            studies: id != "opencode",
         },
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
         limits: Vec::new(),

@@ -64,7 +64,9 @@ pub async fn answer(
     // One that cannot say it has none to switch off, or is about to fail anyway.
     let listed = tokio::time::timeout(PATIENCE, run(command(list), NAME, "")).await;
     let servers = listed.ok().and_then(Result::ok).map(|it| servers(&it.output)).unwrap_or_default();
-    let files = Files::new(&question.folder);
+    // What it studies stays as it is.
+    let around = question.folder.parent().filter(|_| question.purpose.studies());
+    let files = Files::new(around.unwrap_or(&question.folder));
     std::fs::write(&files.shape, question.shape.to_string()).context("the shape cannot be written")?;
     let said =
         run(command(arguments(question, version, &servers, &files)), NAME, &question.prompt.text).await?;
@@ -122,6 +124,7 @@ fn source(purpose: Purpose) -> &'static str {
         Purpose::Branch => "branch_name",
         Purpose::Commit => "commit_message",
         Purpose::Pull => "pr_content",
+        Purpose::Guide => "review_guide",
     }
 }
 

@@ -98,11 +98,13 @@ pub enum PullTab {
     Summary,
     Timeline,
     Code,
+    /// Only while the user wants guides.
+    Guide,
     Checks,
 }
 
 impl PullTab {
-    pub const ALL: [Self; 4] = [Self::Summary, Self::Timeline, Self::Code, Self::Checks];
+    pub const ALL: [Self; 5] = [Self::Summary, Self::Timeline, Self::Code, Self::Guide, Self::Checks];
 }
 
 /// What is only done after a second press.
@@ -153,6 +155,9 @@ impl App {
         if let Some(link) = &self.link {
             link.pull_detail(project, number);
         }
+        (self.guides.listed, self.guides.details) = (false, false);
+        self.guides.open.clear();
+        self.look_at_guide();
     }
 
     /// Who reads the changes of others wants to see all of them.
@@ -219,6 +224,9 @@ impl App {
             Err(failure) if self.pulls.known().is_some() => self.problem = Some(failure),
             result => self.pulls.detail = Some(result),
         }
+        if self.guide_now().is_none() {
+            self.look_at_guide();
+        }
         self.look_at_check();
     }
 
@@ -226,6 +234,13 @@ impl App {
         (self.pulls.tab, self.pulls.scrolled) = (tab, false);
         match tab {
             PullTab::Code if !self.pulls.files_asked => self.look_at_pull_files(),
+            PullTab::Guide => {
+                if !self.pulls.files_asked {
+                    self.look_at_pull_files();
+                }
+                self.look_at_guide();
+                self.cut_guide();
+            }
             PullTab::Checks => self.look_at_check(),
             _ => {}
         }
@@ -292,6 +307,7 @@ impl App {
                     if commit.is_some() { &mut self.pulls.commit_files } else { &mut self.pulls.files };
                 files.show(Some(changes));
                 self.pulls.files_failed = None;
+                self.cut_guide();
             }
             Err(failure) => self.pulls.files_failed = Some(failure),
         }

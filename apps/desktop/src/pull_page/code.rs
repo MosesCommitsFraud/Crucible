@@ -13,7 +13,7 @@ use crate::overview;
 use crate::reason;
 use crate::views::GAP;
 
-const FILES: Access<App> = Access {
+pub(super) const FILES: Access<App> = Access {
     read: |app| &app.pulls.files,
     write: |app| &mut app.pulls.files,
     choose: |_, _| {},
@@ -29,6 +29,7 @@ const FILES: Access<App> = Access {
     start: Some(scope),
     scopes: None,
     can_comment: true,
+    piece: None,
 };
 
 /// A comment stands on a line of the whole, so none are written here.

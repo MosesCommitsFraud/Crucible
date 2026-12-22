@@ -78,7 +78,7 @@ pub(crate) fn sums(look: &Look, added: usize, removed: usize) -> El {
 }
 
 /// The same, as they stand in front of a [`check`].
-fn small_sums(look: &Look, added: usize, removed: usize) -> El {
+pub(crate) fn small_sums(look: &Look, added: usize, removed: usize) -> El {
     let mono = rune::TextStyle { size: 11.0, line_height: 16.0, ..look.theme.fonts.code };
     let sum =
         |key: &'static str, words: String, ink| text(words).key(key).font(mono).color(ink).a11y_hidden();
@@ -273,7 +273,7 @@ pub(crate) fn menu<S: 'static>(
                 MenuItem::new(texts.comment).key("comment").icon(&icons::MESSAGE_CIRCLE).on_select_tx(
                     move |state: &mut S, tx: &mut Tx| {
                         close(state);
-                        write(state).comment_at(file, at, tx);
+                        write(state).comment_at(None, file, at, tx);
                     },
                 ),
             );

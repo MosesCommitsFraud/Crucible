@@ -8,6 +8,7 @@ use crucible_proto::{Account, Answer, Clearing, Delivery, Mode, Project, Termina
 
 use super::*;
 
+mod guides;
 mod writing;
 
 /// Counts the sessions of the scripted provider and says what the test wants about their background work.

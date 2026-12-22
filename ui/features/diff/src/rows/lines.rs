@@ -118,7 +118,7 @@ pub(crate) fn line<S: 'static>(
         (picked(diff, row_), keyed(diff, row_), review.copied_side(), version.finish()),
         (row_.file, row_.old_line, row_.new_line),
     );
-    rune::memo(format!("line-{}", row_.index), version, || {
+    rune::memo(format!("line-{}-{}", review.serial, row_.index), version, || {
         let ([old, new], same) = sides(diff, row_);
         let part = |cell: Option<Cell>, side: Side, found: &Vec<_>| match cell {
             Some(it) => half(review, row_, it, side, found.clone(), digits, look, paper, access),
@@ -181,7 +181,7 @@ fn half<S: 'static>(
         .children(bar(cell.kind, cell.picked, own, shades.picked.bar))
         .child(text(at.line.to_string()).key("n").font(paper.font).color(ink))
         .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
-            (access.write)(state).pull_number(row_, at, drag, &own_paper, tx);
+            access.shown_mut(state).pull_number(row_, at, drag, &own_paper, tx);
         });
     let number = if paper.wrap || paper.split { number } else { number.sticky_left(0.0) };
     let marked = code::Marked {
@@ -203,7 +203,7 @@ fn half<S: 'static>(
         .min_w(0.0)
         .px(paper.ch)
         .on_hover_change(move |state: &mut S, inside, tx: &mut Tx| {
-            if !(inside && (access.write)(state).copy_from(side)) {
+            if !(inside && access.shown_mut(state).copy_from(side)) {
                 tx.live_only();
             }
         })
@@ -227,11 +227,13 @@ fn half<S: 'static>(
         .label(texts.comment_lines)
         .group_opacity(0.0, 1.0)
         .child(icon(&icons::PLUS, 14.0).color(shades.ground))
-        .on_press(move |state: &mut S, tx: &mut Tx| (access.write)(state).comment_at(file, at, tx));
+        .on_press(move |state: &mut S, tx: &mut Tx| {
+            (access.write)(state).comment_at(access.piece, file, at, tx)
+        });
     let keyed = keyed(&review.diff, row_).is_some_and(|it| it == side || !paper.split);
     let ring =
         || el().key("ring").absolute(0.0, 0.0).w_full().h_full().border(1.0, paper.focus).a11y_hidden();
-    row()
+    let line = row()
         .min_h(paper.high)
         .min_w(0.0)
         .items_start()
@@ -241,13 +243,17 @@ fn half<S: 'static>(
         .role("listitem")
         .focus_selected(cell.picked)
         .label(format!("{what} {}: {}", at.line, cell.text))
-        .on_secondary_press(move |state: &mut S, press: PointerPress, _: &mut Tx| {
-            (access.write)(state).offer_line(row_, at, press);
-        })
         .child(number)
         .child(body)
         .children(keyed.then(ring))
-        .children(access.can_comment.then_some(plus))
+        .children(access.can_comment.then_some(plus));
+    // What the menu offers is for the changes as a whole.
+    if access.piece.is_some() {
+        return line;
+    }
+    line.on_secondary_press(move |state: &mut S, press: PointerPress, _: &mut Tx| {
+        (access.write)(state).offer_line(row_, at, press);
+    })
 }
 
 /// Solid where something is new, and in stripes where something is gone.

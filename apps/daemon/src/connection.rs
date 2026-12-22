@@ -563,6 +563,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::WriteGuide { project, number } => {
+                let engine = engine.clone();
+                let begin = async move { engine.write_guide(project, number).await };
+                looking.spawn(answer(message.id, &outgoing, begin));
+                continue;
+            }
             Call::ActOnPull { project, number, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.act_on_pull(project, number, act).await };
@@ -704,6 +710,7 @@ async fn read(
             Call::AccountTasks => engine.account_tasks(None).await,
             Call::ModelClasses => engine.model_classes(None).await,
             Call::Writing => engine.writing(None).await,
+            Call::Guide { url } => Ok(engine.guide(&url)),
             Call::SetWriting { writing } => engine.writing(Some(writing)).await,
             // These ask the service first.
             Call::KeepGenerator { generator } => {

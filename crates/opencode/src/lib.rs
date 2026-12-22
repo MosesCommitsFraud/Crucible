@@ -234,6 +234,7 @@ fn undetected(installed: bool) -> Account {
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Full],
             efforts: Vec::new(),
             writes: false,
+            studies: false,
         },
         models: Vec::new(),
         limits: Vec::new(),

@@ -253,12 +253,13 @@ impl Worker {
         let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
         let writer = pick(writing.writer.as_ref());
         let forge_writer = pick(writing.forge_writer.as_ref().or(writing.writer.as_ref()));
+        let guide_writer = self.guide_writer(None);
         let generators = self.generators.shown();
-        Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer, generators })))
+        Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer, guide_writer, generators })))
     }
 
     /// The accounts, without those whose program is being replaced, and the services that only write.
-    fn writers(&self, project: Option<ProjectId>) -> Vec<Account> {
+    pub(super) fn writers(&self, project: Option<ProjectId>) -> Vec<Account> {
         let mut accounts = self.accounts_in(project);
         accounts.retain(|it| !self.held.contains(&it.provider));
         accounts.extend(self.generators.accounts());

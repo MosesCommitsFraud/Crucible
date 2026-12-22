@@ -37,11 +37,13 @@ pub enum Wish {
     Writer,
     /// The same for commits, pull requests and branches.
     ForgeWriter,
+    /// Guides through pull requests.
+    GuideWriter,
 }
 
 impl Wish {
     pub fn writes(self) -> bool {
-        matches!(self, Self::Writer | Self::ForgeWriter)
+        matches!(self, Self::Writer | Self::ForgeWriter | Self::GuideWriter)
     }
 }
 
@@ -444,7 +446,10 @@ pub fn can_work(app: &App, wish: Wish, account: &Account) -> bool {
         Some(thread) => account.id == thread.account,
         // The same login twice would only list every model twice.
         None => {
-            let can = account.capabilities.writes || !wish.writes();
+            let can = match wish {
+                Wish::GuideWriter => account.capabilities.studies,
+                _ => account.capabilities.writes || !wish.writes(),
+            };
             can && account.problem.is_none()
                 && account.same_as.is_none()
                 && !account.off_in(place_of(app, wish))

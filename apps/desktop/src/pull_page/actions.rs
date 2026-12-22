@@ -190,6 +190,7 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
     let menu = match detail {
         Some(detail) => {
             let menu = agent_items(app, menu, pull, detail, look, item);
+            let menu = guide_item(app, look).into_iter().fold(menu, Menu::item);
             let menu = merge_items(app, menu, pull, detail, look);
             facet_items(menu, look)
         }
@@ -238,6 +239,19 @@ fn agent_items(
     }
     let fix = if app.pull_beside_chat() { texts.fix_findings_here } else { texts.fix_findings };
     menu.item(hand(item(&icons::HAMMER, fix), Start::Work, asks::findings))
+}
+
+fn guide_item(app: &App, look: &Look) -> Option<MenuItem> {
+    let texts = look.texts;
+    let running = app.is_guiding();
+    let there = app.guide_now().is_some_and(|it| it.guide.is_some());
+    let name = match there {
+        _ if running => texts.guide_is_written,
+        true => texts.rewrite_guide,
+        false => texts.write_guide,
+    };
+    let item = MenuItem::new(name).key("guide").lead(sign(look, &icons::SCROLL_TEXT)).disabled(running);
+    app.guides_on().then(|| item.on_select(App::write_guide))
 }
 
 /// What a second press confirms.

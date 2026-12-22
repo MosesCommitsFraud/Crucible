@@ -76,6 +76,7 @@ impl Provider for Scripted {
                 modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::Full],
                 efforts: Vec::new(),
                 writes: false,
+                studies: false,
             },
             models: Vec::new(),
             limits: Vec::new(),

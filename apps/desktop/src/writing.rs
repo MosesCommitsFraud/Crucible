@@ -13,10 +13,11 @@ pub enum Say {
     Style,
     Prefix,
     Naming,
+    Guides,
 }
 
 impl Say {
-    const ALL: [Self; 4] = [Self::Titles, Self::Style, Self::Prefix, Self::Naming];
+    const ALL: [Self; 5] = [Self::Titles, Self::Style, Self::Prefix, Self::Naming, Self::Guides];
 
     pub fn of(self, writing: &mut Writing) -> &mut String {
         match self {
@@ -24,13 +25,14 @@ impl Say {
             Self::Style => &mut writing.style_words,
             Self::Prefix => &mut writing.prefix,
             Self::Naming => &mut writing.naming_words,
+            Self::Guides => &mut writing.guide_words,
         }
     }
 
     /// The same of a project, if it can say it differently.
     pub fn of_project(self, own: &mut OwnNaming) -> Option<&mut Option<String>> {
         match self {
-            Self::Titles | Self::Style => None,
+            Self::Titles | Self::Style | Self::Guides => None,
             Self::Prefix => Some(&mut own.prefix),
             Self::Naming => Some(&mut own.naming_words),
         }
@@ -39,7 +41,7 @@ impl Say {
 
 /// The fields for that, as far as they are typed.
 #[derive(Default)]
-pub struct Said([TextEdit; 4]);
+pub struct Said([TextEdit; 5]);
 
 impl Said {
     pub fn get(&self, say: Say) -> &TextEdit {
@@ -63,10 +65,12 @@ impl App {
         now.writing = next.clone();
         now.writer = next.writer.clone().or(now.writer.take());
         now.forge_writer = next.forge_writer.clone().or(next.writer.clone()).or(now.forge_writer.take());
+        now.guide_writer = next.guide_writer.clone().or(now.guide_writer.take());
         if let Some(link) = &self.link {
             link.writing(Some(next));
         }
         self.read_said();
+        self.leave_guides();
     }
 
     /// As it is for the project whose settings are shown, or for all.
@@ -96,6 +100,10 @@ impl App {
         self.generators.accounts = now.generators.iter().map(Generator::account).collect();
         self.writing = Some(now);
         self.read_said();
+        if self.guide_now().is_none() {
+            self.look_at_guide();
+        }
+        self.leave_guides();
     }
 
     /// It may have changed in another window, and who writes depends on what is left of the limits.
@@ -163,6 +171,7 @@ impl App {
         match wish {
             Wish::Writer => now.writer.as_ref(),
             Wish::ForgeWriter => now.forge_writer.as_ref(),
+            Wish::GuideWriter => now.guide_writer.as_ref(),
             Wish::Message | Wish::Start | Wish::Fallback => None,
         }
     }

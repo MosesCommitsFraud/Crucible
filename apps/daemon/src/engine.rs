@@ -402,6 +402,11 @@ enum Message {
         wanted: Result<Box<crucible_proto::Generator>, String>,
         reply: oneshot::Sender<Result<crucible_proto::Generator, Failure>>,
     },
+    /// What is needed to write a guide through a pull request.
+    Guiding {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<guides::Guiding, Failure>>,
+    },
     /// What is needed to write the title of a thread anew.
     Retitling {
         thread: ThreadId,
@@ -574,6 +579,7 @@ pub struct Engine {
     found: Found,
     ways: underway::Ways,
     secrets: crate::secrets::Secrets,
+    guides: Arc<guides::Guides>,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -2304,6 +2310,7 @@ struct Worker {
     templates: crate::templates::Templates,
     found: Found,
     ways: underway::Ways,
+    guides: Arc<guides::Guides>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -2383,8 +2390,10 @@ pub fn start(
     let machines = crate::machines::Machines::open(profile);
     let found = Found::default();
     let ways = underway::Ways::default();
+    let guides = Arc::new(guides::Guides::open(profile));
     let mut worker = Worker {
         found: found.clone(),
+        guides: guides.clone(),
         ways: ways.clone(),
         browsers: browsers.clone(),
         machines: machines.clone(),
@@ -2482,6 +2491,7 @@ pub fn start(
         machines,
         found,
         ways,
+        guides,
         secrets,
     };
     engine.look_after_secrets();
@@ -2837,6 +2847,9 @@ impl Worker {
                     Ok(wanted) => self.generators.complete(*wanted, taken),
                     Err(id) => self.generators.get(&id),
                 });
+            }
+            Message::Guiding { project, reply } => {
+                let _ = reply.send(self.guiding(project));
             }
             Message::Retitling { thread, reply } => {
                 let _ = reply.send(self.retitling(thread));
@@ -4303,6 +4316,7 @@ impl Worker {
             found: self.found.clone(),
             ways: self.ways.clone(),
             secrets: self.secrets.clone(),
+            guides: self.guides.clone(),
         }
     }
 
@@ -4782,6 +4796,7 @@ mod scripts;
 mod secrets;
 mod underway;
 pub use commit::Part;
+mod guides;
 mod handover;
 mod past;
 #[cfg(test)]

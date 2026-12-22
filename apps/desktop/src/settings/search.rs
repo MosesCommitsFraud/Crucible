@@ -159,6 +159,12 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::About, "app/rows/welcome", texts.welcome_page),
         (Page::About, "legal/rows/licenses", texts.work_of_others),
     ];
+    // These are there once guides are on, and lead to the switch before.
+    let guides = |line: &str| match line {
+        _ if !app.guides_on() => "commits/rows/guides",
+        "guide-writer" => "commits/rows/guide-writer",
+        _ => "commits/rows/guide-words",
+    };
     // Not every daemon writes.
     let written = [
         (Page::Threads, "writing/rows/writer-model", texts.writer_model),
@@ -166,6 +172,9 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "commits/rows/style", texts.commit_style),
         (Page::SourceControl, "commits/rows/more/templates", texts.follows_templates),
         (Page::SourceControl, "commits/rows/more/forge-writer", texts.forge_writer),
+        (Page::SourceControl, "commits/rows/guides", texts.review_guides),
+        (Page::SourceControl, guides("guide-writer"), texts.guide_writer),
+        (Page::SourceControl, guides("guide-words"), texts.guide_words),
         (Page::Storage, "branches/rows/naming", texts.branch_naming),
         (Page::Agents, "generators", texts.generators),
         (Page::Archive, "archive", texts.archived_threads),

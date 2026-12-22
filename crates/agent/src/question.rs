@@ -1,4 +1,4 @@
-//! One question to a provider's own program, apart from every session: it gets no tools and leaves no conversation
+//! One question to a provider's own program, apart from every session: it can change nothing and leaves no conversation
 //! behind. Short texts are written this way, such as the title of a thread.
 
 use std::path::PathBuf;
@@ -20,6 +20,20 @@ pub enum Purpose {
     Branch,
     Commit,
     Pull,
+    /// A guide through the changes that are checked out where the program runs.
+    Guide,
+}
+
+impl Purpose {
+    /// Whether the program may look around with tools, which are sure to change nothing.
+    pub fn studies(self) -> bool {
+        self == Self::Guide
+    }
+
+    /// How long an answer may take. Whoever asks gives up then.
+    pub fn patience(self) -> Duration {
+        Duration::from_secs(if self.studies() { 15 * 60 } else { 180 })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,14 +42,13 @@ pub struct Question {
     pub prompt: Prompt,
     /// The JSON Schema of the answer.
     pub shape: Value,
-    /// Where the program runs. It has to be there, and holds nothing the program could read.
+    /// Where the program runs. It has to be there, and holds nothing the program could read, unless it is to
+    /// [study](Purpose::studies) that. The folder around it is ours then, too.
     pub folder: PathBuf,
     pub model: String,
     pub effort: Option<String>,
 }
 
-/// How long an answer may take. Whoever asks gives up then.
-pub const PATIENCE: Duration = Duration::from_secs(180);
 /// The most a program may print.
 const LONGEST: u64 = 16 * 1024 * 1024;
 

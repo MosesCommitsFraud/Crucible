@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use crucible_kit::{Button, Kind, Look, Size};
+use crucible_proto::{ProjectId, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
     Color, El, Icon, LiveRegion, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon, row, text,
@@ -11,6 +12,7 @@ use rune::{
 use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 
 use crate::app::App;
+use crate::guides::Run;
 use crate::notices::{Told, Why};
 
 pub type Toasts = ToastStack<Toast>;
@@ -19,6 +21,7 @@ pub type Toasts = ToastStack<Toast>;
 pub enum Toast {
     Thread(Told),
     Words { title: String, about: Option<String>, tone: Tone },
+    Guide { run: Run, tone: Tone },
 }
 
 /// How something ended that no thread is about.
@@ -62,6 +65,14 @@ impl App {
         let secs = (tone == Tone::Good).then_some(STAYS);
         let options = Toast::Words { title: title.clone(), about, tone };
         self.toasts.step(ToastEvent::Shown { key: title, options, secs, now });
+    }
+
+    /// Says what came of a guide that the user does not look at.
+    pub fn say_of_guide(&mut self, run: Run, tone: Tone) {
+        let now = self.seconds();
+        let key = format!("guide-{}-{}", run.project, run.number);
+        let secs = (tone == Tone::Good).then_some(STAYS);
+        self.toasts.step(ToastEvent::Shown { key, options: Toast::Guide { run, tone }, secs, now });
     }
 
     fn close_toast(&mut self, id: u64) {
@@ -198,10 +209,21 @@ fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
         .child(close)
 }
 
+/// Where its button goes.
+#[derive(Clone, Copy)]
+enum Leads {
+    Thread(ThreadId),
+    Guide(ProjectId, u64),
+}
+
 /// What one says, and how high it is with that.
 fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
     let (texts, t) = (look.texts, &look.theme.t);
-    let (said, name, (glyph, ink), thread) = match &entry.options {
+    let of = |tone: Tone| match tone {
+        Tone::Good => (&icons::CIRCLE_CHECK, t.success),
+        Tone::Warning => (&icons::ALERT_TRIANGLE, t.warning),
+    };
+    let (said, name, (glyph, ink), leads) = match &entry.options {
         Toast::Thread(Told { thread, title, why }) => {
             // The one that was just written has no name yet, and needs none here.
             let name = match title.as_str() {
@@ -209,33 +231,38 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
                 "" => texts.new_thread,
                 title => title,
             };
-            (why.text(texts), name, sign(*why, look), Some(*thread))
+            let leads = (texts.open_thread, Leads::Thread(*thread));
+            (why.text(texts), name.to_owned(), sign(*why, look), Some(leads))
         }
         Toast::Words { title, about, tone } => {
-            let sign = match tone {
-                Tone::Good => (&icons::CIRCLE_CHECK, t.success),
-                Tone::Warning => (&icons::ALERT_TRIANGLE, t.warning),
-            };
-            (title.as_str(), about.as_deref().unwrap_or_default(), sign, None)
+            (title.as_str(), about.clone().unwrap_or_default(), of(*tone), None)
+        }
+        Toast::Guide { run, tone } => {
+            let (said, name) = run.said(*tone == Tone::Warning, texts);
+            (said, name, of(*tone), Some((texts.open_guide, Leads::Guide(run.project, run.number))))
         }
     };
     let id = entry.id;
-    let act = thread.map(|thread| {
-        let open = move |app: &mut App, _: &mut Tx| {
-            app.close_toast(id);
-            app.open_told(thread);
-        };
-        Button::new(texts.open_thread).kind(Kind::Main).size(Size::Xs).build(look, open).key("open")
-    });
     /// Around the words of the button.
     const BUTTON: f32 = 16.0 + 2.0;
-    let button = || rune::text::measure(texts.open_thread, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON;
-    let taken = if act.is_some() { button() } else { 0.0 };
+    let taken = leads
+        .as_ref()
+        .map_or(0.0, |it| rune::text::measure(it.0, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON);
+    let act = leads.map(|(words, leads)| {
+        let open = move |app: &mut App, _: &mut Tx| {
+            app.close_toast(id);
+            match leads {
+                Leads::Thread(thread) => app.open_told(thread),
+                Leads::Guide(project, number) => app.open_guide(project, number),
+            }
+        };
+        Button::new(words).kind(Kind::Main).size(Size::Xs).build(look, open).key("open")
+    });
     let [left, top, right] = PAD;
     let words = width - 2.0 * EDGE - left - right - 6.0 - taken;
     let lines =
         |it: &str, style: TextStyle, room: f32| rune::text::measure(it, &[], style, Some(room)).1.ceil();
-    let about = if name.is_empty() { 0.0 } else { 2.0 + lines(name, ABOUT, words) };
+    let about = if name.is_empty() { 0.0 } else { 2.0 + lines(&name, ABOUT, words) };
     let high = lines(said, TITLE, words - 24.0) + about;
     let head = row()
         .key("head")
@@ -243,9 +270,8 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
         .gap(8.0)
         .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(ink).a11y_hidden()))
         .child(text(said.to_owned()).key("title").font(TITLE).color(t.foreground).wrap().shrink());
-    let about = (!name.is_empty()).then(|| {
-        text(name.to_owned()).key("about").font(ABOUT).color(t.muted_foreground).wrap().wrap_anywhere()
-    });
+    let about = (!name.is_empty())
+        .then(|| text(name).key("about").font(ABOUT).color(t.muted_foreground).wrap().wrap_anywhere());
     let said = col().key("said").w(words).gap(2.0).child(head).children(about);
     let content = row()
         .key("content")

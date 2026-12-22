@@ -24,7 +24,7 @@ pub enum Tells {
 const TELLS: [Tells; 4] = [Tells::Off, Tells::System, Tells::Sound, Tells::Both];
 
 impl Tells {
-    fn shows(self) -> bool {
+    pub fn shows(self) -> bool {
         matches!(self, Self::System | Self::Both)
     }
 
@@ -120,6 +120,11 @@ pub struct Told {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Say {
     Show(Told),
+    /// A guide through a pull request is ready, or was not written.
+    Guide {
+        run: crate::guides::Run,
+        failed: bool,
+    },
     Play(Sound),
     /// The user is back and sees for themself.
     Forget(Vec<ThreadId>),

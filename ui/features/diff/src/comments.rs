@@ -130,20 +130,37 @@ impl Review {
 
     /// Puts every comment below its lines again.
     pub(crate) fn annotate(&mut self) {
+        let found = self.placed(&self.diff);
+        self.diff.set_annotations(found);
+        for it in 0..self.pieces.len() {
+            let diff = &self.pieces[it].review.diff;
+            let mut found = self.placed(diff);
+            // An excerpt has only some of the lines.
+            found.retain(|it| diff.line_text(it.file, it.at).is_some());
+            self.pieces[it].review.diff.set_annotations(found);
+        }
+    }
+
+    fn placed(&self, diff: &DiffState) -> Vec<Annotation> {
         let edited = self.writing.as_ref().and_then(|it| it.place);
         let comments = self.comments.iter().enumerate().filter(|it| Some(it.0) != edited);
         let mut found: Vec<_> =
-            comments.filter_map(|(place, it)| it.annotation(&self.diff, &place.to_string())).collect();
-        found.extend(self.writing.as_ref().and_then(|it| it.comment.annotation(&self.diff, WRITING)));
-        self.diff.set_annotations(found);
+            comments.filter_map(|(place, it)| it.annotation(diff, &place.to_string())).collect();
+        found.extend(self.writing.as_ref().and_then(|it| it.comment.annotation(diff, WRITING)));
+        found
     }
 
-    pub(crate) fn comment_on(&mut self, lines: LineRange, tx: &mut Tx) {
+    /// The lines are those of a piece, if one is given.
+    pub(crate) fn comment_on(&mut self, piece: Option<usize>, lines: LineRange, tx: &mut Tx) {
         // Whatever was written elsewhere counts.
         self.finish();
-        if let Some(comment) = Comment::on(&self.diff, lines) {
+        let diff = match piece.and_then(|it| self.pieces.get_mut(it)) {
+            Some(it) => &mut it.review.diff,
+            None => &mut self.diff,
+        };
+        if let Some(comment) = Comment::on(diff, lines) {
+            diff.set_selection(None);
             self.writing = Some(Writing { comment, place: None, field: TextEdit::new("") });
-            self.diff.set_selection(None);
             self.annotate();
             tx.focus_when_shown(FIELD, false);
         }
@@ -184,8 +201,10 @@ impl Review {
     }
 }
 
-/// What was said about the lines of a row, and the field for what is being written there.
+/// What was said about the lines of a row, and the field for what is being written there. `all` has the comments, and
+/// `review` the row.
 pub(crate) fn notes<S: 'static>(
+    all: &Review,
     review: &Review,
     row_: DiffRowMeta,
     look: &Look,
@@ -195,7 +214,7 @@ pub(crate) fn notes<S: 'static>(
     let of = |side: Side, number: Option<u32>| {
         let at = LineRef::new(side, number?);
         let own = review.diff.annotations().iter().filter(|it| it.file == row_.file && it.at == at);
-        let notes = own.map(|it| note(review, &it.id, look, access)).collect::<Vec<_>>();
+        let notes = own.map(|it| note(all, &it.id, look, access)).collect::<Vec<_>>();
         (!notes.is_empty()).then(|| col().key(if side == Side::Old { "old" } else { "new" }).children(notes))
     };
     let (old, new) = (of(Side::Old, row_.old_line), of(Side::New, row_.new_line));
@@ -366,7 +385,7 @@ mod tests {
     }
 
     fn write(review: &mut Review, lines: LineRange, text: &str) {
-        review.comment_on(lines, &mut Tx::default());
+        review.comment_on(None, lines, &mut Tx::default());
         *review.field() = TextEdit::new(text);
     }
 

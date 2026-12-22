@@ -6,7 +6,7 @@ use rune_kit::{FileNode, MenuEntry, MenuItem, context_menu};
 
 use crate::Browser;
 use crate::bar::entries;
-use crate::habits::is_markdown;
+use crate::habits::Reads;
 use crate::view::{Access, Programs};
 
 /// The name of a new file while the user is writing it.
@@ -164,10 +164,10 @@ fn about<S: 'static>(
         })
     };
     let mut all = Vec::new();
-    if !browser.tree.is_branch(path) && is_markdown(path) {
+    if !browser.tree.is_branch(path) && Reads::of(path).is_some() {
         all.push(item(texts.open_preview, "preview", |state, path, access, tx| {
-            (access.write)(state).habits.rendered = true;
             (access.open)(state, path, None, tx);
+            (access.write)(state).render(true);
         }));
     }
     if let Some(programs) = programs {

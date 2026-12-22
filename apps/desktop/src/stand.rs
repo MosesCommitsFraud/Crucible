@@ -55,6 +55,7 @@ const FILES: Access<App> = Access {
             .then(|| app.pictures.held(&format!("{commit}:{path}"), bytes))
             .flatten()
     },
+    enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     quote: |_, _, _| {},
     said,
     writable: false,

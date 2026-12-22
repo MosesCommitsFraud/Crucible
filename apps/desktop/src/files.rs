@@ -49,6 +49,7 @@ const FILES: Access<App> = Access {
         let path = Path::new(&app.thread()?.workdir).join(path);
         if is_image(&path) { app.pictures.large(&path, version) } else { None }
     },
+    enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     quote: |app, Quote { path, lines: (first, last), text }, tx| {
         let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };
         app.quote(&format!("`{path}:{lines}`\n"), &text, tx);

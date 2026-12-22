@@ -1,12 +1,11 @@
 //! Text with Markdown, as both sides write it.
 
-use crucible_kit::{Button, Kind, Link, Look, Place, Size, is_web};
+use crucible_kit::{Button, Kind, Link, Look, Place, Size, diagram, is_web};
 use crucible_theme::{file_icon, icons, language_icon};
 use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
 use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecorations};
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
-use crate::diagram::diagram;
 use crate::named::{self, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;

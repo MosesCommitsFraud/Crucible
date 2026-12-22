@@ -14,6 +14,8 @@ pub struct Habits {
     pub wide: Option<f32>,
     /// Markdown is shown as it reads, and not as text.
     pub rendered: bool,
+    /// Tables and diagrams are shown as the text they are written in.
+    pub as_text: bool,
 }
 
 impl Browser {
@@ -25,13 +27,49 @@ impl Browser {
         self.habits = habits;
     }
 
-    /// Whether the open file is shown as it reads.
+    /// Whether the open file is shown as it reads. Where a line is gone to, the text is.
     pub(crate) fn is_rendered(&self) -> bool {
-        self.habits.rendered && self.open.as_deref().is_some_and(is_markdown)
+        let chosen = match self.reads() {
+            Some(Reads::Markdown) => self.habits.rendered,
+            Some(Reads::Table(_) | Reads::Diagram) => !self.habits.as_text,
+            None => false,
+        };
+        chosen && !self.at_line
+    }
+
+    /// Shows the open file as it reads, or its text.
+    pub(crate) fn render(&mut self, on: bool) {
+        match self.reads() {
+            Some(Reads::Markdown) => self.habits.rendered = on,
+            Some(_) => self.habits.as_text = !on,
+            None => {}
+        }
+        self.at_line = false;
+    }
+
+    pub(crate) fn reads(&self) -> Option<Reads> {
+        Reads::of(self.open.as_deref()?)
     }
 }
 
-pub(crate) fn is_markdown(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-    [".md", ".markdown", ".mdx"].iter().any(|it| name.ends_with(it))
+/// What a file can be shown as besides its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reads {
+    Markdown,
+    Diagram,
+    /// What stands between two of its fields, unless the file says otherwise.
+    Table(char),
+}
+
+impl Reads {
+    pub fn of(path: &str) -> Option<Self> {
+        let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+        Some(match name.rsplit_once('.')?.1 {
+            "md" | "mdx" | "markdown" | "mdown" | "mkd" => Self::Markdown,
+            "mmd" | "mermaid" => Self::Diagram,
+            "csv" => Self::Table(','),
+            "tsv" => Self::Table('\t'),
+            _ => return None,
+        })
+    }
 }

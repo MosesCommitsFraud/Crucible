@@ -9,6 +9,7 @@ mod habits;
 mod manage;
 mod page;
 mod saving;
+mod table;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,6 +69,10 @@ pub struct Browser {
     texts: BTreeMap<String, Text>,
     /// Why the open one is not shown.
     other: Option<Other>,
+    /// The file was opened at one of its lines.
+    at_line: bool,
+    /// The open one as a table.
+    table: table::Kept,
     /// The line to go to as soon as the file is there.
     line: Option<usize>,
     menu: MenuState,
@@ -206,7 +211,7 @@ impl Browser {
         (self.open, self.folder) = (Some(path.to_owned()), None);
         self.trail = path.to_owned();
         self.close_menus();
-        self.line = line;
+        (self.line, self.at_line) = (line, line.is_some());
         self.tree.reveal(path, tx);
         self.go_to_line();
         self.look();

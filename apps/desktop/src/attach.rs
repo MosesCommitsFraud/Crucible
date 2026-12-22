@@ -257,7 +257,7 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
 pub fn diagram_dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
     let Some(source) = &app.enlarged_diagram else { return };
     let space = [width - AROUND.0, height - AROUND.1].map(|it| it.max(120.0));
-    let Some(drawn) = crucible_chat::diagram(&look.theme, source, space) else { return };
+    let Some(drawn) = crucible_kit::diagram(&look.theme, source, space) else { return };
     Dialog::new("diagram", look.texts.diagram)
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)

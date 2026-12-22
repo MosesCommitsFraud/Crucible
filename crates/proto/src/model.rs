@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Blob;
+use crate::action::ProjectAction;
 use crate::defaults::Defaults;
 use crate::hosts::HostKind;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
@@ -671,23 +672,6 @@ pub const COMPACTED: &str = "The conversation was compacted.";
 
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
-
-/// A command that the user keeps for a project, such as its tests.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectAction {
-    /// No other one of the project has it.
-    pub name: String,
-    pub command: String,
-}
-
-impl ProjectAction {
-    pub fn are_usable(all: &[Self]) -> bool {
-        all.iter().enumerate().all(|(index, it)| {
-            let empty = it.name.trim().is_empty() || it.command.trim().is_empty();
-            !empty && all[..index].iter().all(|other| other.name != it.name)
-        })
-    }
-}
 
 /// What the daemon does on its own, and after how many days. Zero is never.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

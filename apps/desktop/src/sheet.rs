@@ -35,7 +35,18 @@ impl Sheet<'_> {
     }
 
     /// Like [`Sheet::fill`], but its buttons stand below everything else without a band. They are smaller then.
-    pub fn bare(mut self, look: &Look, layer: &mut Vec<El>) {
+    pub fn bare(self, look: &Look, layer: &mut Vec<El>) {
+        let dialog = Dialog::new(self.key, self.title);
+        self.show_bare(dialog, look, layer);
+    }
+
+    /// The same, but a press beside it does not close it.
+    pub fn kept(self, look: &Look, layer: &mut Vec<El>) {
+        let dialog = Dialog::new(self.key, self.title).click_outside(false);
+        self.show_bare(dialog, look, layer);
+    }
+
+    fn show_bare(mut self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let buttons = row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().flex_wrap();
         let buttons = buttons.children(std::mem::take(&mut self.buttons));
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(4.0));
@@ -44,7 +55,7 @@ impl Sheet<'_> {
         let part =
             |it| col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(it);
         let content = col().w_full().shrink().min_h(0.0).child(head).children(body.map(part)).child(buttons);
-        self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
+        self.frame(dialog).child(content).build(&look.theme.kit, layer);
     }
 
     /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.

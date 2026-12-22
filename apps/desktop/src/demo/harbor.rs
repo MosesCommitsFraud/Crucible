@@ -867,7 +867,11 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         folder: None,
         keep_builds: false,
         actions: (name == "harbor")
-            .then(|| ProjectAction { name: "Dev server".into(), command: "pnpm dev".into() })
+            .then(|| ProjectAction {
+                name: "Dev server".into(),
+                command: "pnpm dev".into(),
+                ..ProjectAction::default()
+            })
             .into_iter()
             .collect(),
     };

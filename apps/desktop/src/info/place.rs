@@ -3,9 +3,10 @@
 use crucible_kit::Look;
 use crucible_theme::{icons, programs, size};
 use rune::{El, Icon, Key, KeyEvent, Tx, icon, row, spacer, text};
-use rune_kit::{Menu, MenuItem, Placement, Popover};
+use rune_kit::{Menu, MenuEntry, MenuItem, Placement, Popover};
 
 use super::lines::{LABEL, WIDE, bare, item, line, more, pressed, select, sign, signed, split, title};
+use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::files::EditorKind;
 use crate::shortcuts::Shortcut;
@@ -138,10 +139,10 @@ pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let Some(first) = app.actions().first() else {
         return pressed(line(&icons::PLUS, texts.add_action, look), texts.add_action.into(), look)
             .key("act")
-            .on_press(|app: &mut App, tx: &mut Tx| app.edit_own_actions(true, tx));
+            .on_press(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx));
     };
     let said = texts.run_script.replacen("{}", &first.name, 1);
-    let face = bare(sign(&icons::PLAY, look)).child(title(&first.name, look).truncate().shrink());
+    let face = bare(sign(glyph(first.sign), look)).child(title(&first.name, look).truncate().shrink());
     let main = pressed(face, said, look)
         .help(first.command.clone())
         .on_press(|app: &mut App, tx: &mut Tx| app.run_action(0, tx));
@@ -156,14 +157,25 @@ pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .max_width(WIDE);
     let menu = app.actions().iter().enumerate().fold(menu, |menu, (at, it)| {
         let run = move |app: &mut App, tx: &mut Tx| app.run_action(at, tx);
-        let item = item(&it.name, sign(&icons::PLAY, look)).key(format!("action-{at}"));
+        let item = item(&it.name, sign(glyph(it.sign), look)).key(format!("action-{at}"));
+        let item = match said_keys(at, it, texts) {
+            Some(keys) => item.shortcut(keys),
+            None => item,
+        };
         menu.item(item.on_select_tx(run))
     });
-    let edit = item(texts.edit_actions, sign(&icons::SETTINGS, look)).key("edit");
+    let edited = app.actions().iter().enumerate().map(|(at, it)| {
+        let item = item(&it.name, sign(glyph(it.sign), look)).key(format!("edit-{at}"));
+        MenuEntry::item(
+            item.on_select_tx(move |app: &mut App, tx: &mut Tx| app.edit_own_action(Some(at), tx)),
+        )
+    });
+    let edit =
+        item(texts.edit_actions, sign(&icons::SETTINGS, look)).key("edit").submenu_entries(edited.collect());
     let add = item(texts.add_action, sign(&icons::PLUS, look)).key("add");
     let menu = menu
-        .item(edit.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(false, tx)))
-        .item(add.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(true, tx)))
+        .item(edit)
+        .item(add.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx)))
         .build(&look.theme.kit, layer);
     split("act", main, menu, open, look)
 }

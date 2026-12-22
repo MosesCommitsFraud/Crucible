@@ -6,6 +6,7 @@ use crucible_theme::icons;
 use super::View;
 use super::items::Item;
 use super::{places, thread};
+use crate::actions::view::glyph;
 use crate::app::App;
 use crate::overview::{Grouping, Only};
 use crate::picker::efforts_of;
@@ -251,7 +252,7 @@ fn going(app: &App, texts: &Texts) -> Vec<Item> {
 /// The scripts of the project.
 fn own(app: &App) -> impl Iterator<Item = Item> {
     app.actions().iter().enumerate().map(|(at, it)| {
-        let run = Item::act(format!("script-{at}"), &icons::TERMINAL, &*it.name, move |app, _, tx| {
+        let run = Item::act(format!("script-{at}"), glyph(it.sign), &*it.name, move |app, _, tx| {
             app.run_action(at, tx);
         });
         run.about(&*it.command).also(&[&*it.command])

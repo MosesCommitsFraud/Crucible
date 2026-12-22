@@ -1,30 +1,106 @@
 //! Commands that the user keeps for a project, such as its tests. They run in a terminal of the thread at hand.
 
-use crucible_kit::{Look, button, icon_button};
-use crucible_proto::{Project, ProjectAction, ProjectId};
-use crucible_theme::{font, icons};
-use rune::{El, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
-use rune_kit::{Dialog, TextInput};
+pub mod view;
+
+use crucible_kit::Texts;
+use crucible_proto::{ActionSign, Project, ProjectAction, ProjectId};
+use rune::{Chord, Key, KeyEvent, KeyPlatform, Keybind, TextEdit, Tx};
 
 use crate::app::App;
+use crate::shortcuts;
 use crate::terminals::Spot;
 
-/// The actions of a project while the user changes them.
+/// One action of a project while the user writes it.
 pub struct Editing {
     pub project: ProjectId,
-    /// Their names and commands.
-    pub rows: Vec<(TextEdit, TextEdit)>,
+    /// Which one it was. A new one was none.
+    pub at: Option<usize>,
+    pub name: TextEdit,
+    pub command: TextEdit,
+    pub page: TextEdit,
+    /// Its keys, as they are called in the user's language.
+    pub keys: TextEdit,
+    /// What has no field to write in. Its words are those from before.
+    pub rest: ProjectAction,
+    pub picking: bool,
+    /// The user is asked whether it may go.
+    pub leaving: bool,
+    problem: Option<Problem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Problem {
+    NoName,
+    NoCommand,
+    SameName,
+}
+
+impl Problem {
+    fn said(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::NoName => texts.action_no_name,
+            Self::NoCommand => texts.action_no_command,
+            Self::SameName => texts.action_same_name,
+        }
+    }
 }
 
 impl Editing {
-    fn read(&self) -> Vec<ProjectAction> {
-        let said = |it: &TextEdit| it.text.trim().to_owned();
-        let all = self.rows.iter().map(|it| ProjectAction { name: said(&it.0), command: said(&it.1) });
-        all.filter(|it| !it.name.is_empty() || !it.command.is_empty()).collect()
+    fn new(project: ProjectId, at: Option<usize>, action: ProjectAction, texts: &Texts) -> Self {
+        Self {
+            project,
+            at,
+            name: TextEdit::new(&action.name),
+            command: TextEdit::new(&action.command),
+            page: TextEdit::new(&action.page),
+            keys: TextEdit::new(said(&action.keys, texts).unwrap_or_default()),
+            rest: action,
+            picking: false,
+            leaving: false,
+            problem: None,
+        }
     }
 
-    fn can_save(&self) -> bool {
-        ProjectAction::are_usable(&self.read())
+    fn read(&self) -> Result<ProjectAction, Problem> {
+        let said = |it: &TextEdit| it.text.trim().to_owned();
+        let (name, command, page) = (said(&self.name), said(&self.command), said(&self.page));
+        if name.is_empty() {
+            return Err(Problem::NoName);
+        }
+        if command.is_empty() {
+            return Err(Problem::NoCommand);
+        }
+        let rest = self.rest.clone();
+        Ok(ProjectAction {
+            opens_page: rest.opens_page && !page.is_empty(),
+            first: rest.first && rest.on_worktree,
+            name,
+            command,
+            page,
+            ..rest
+        })
+    }
+
+    pub fn pick(&mut self, sign: ActionSign) {
+        (self.rest.sign, self.picking) = (sign, false);
+    }
+
+    /// Takes the keys that are meant for the action. Tab goes on, and Escape alone closes.
+    fn record(&mut self, key: &KeyEvent, texts: &Texts, tx: &Tx) -> bool {
+        let held = key.mods;
+        let alone = !(held.cmd || held.ctrl || held.alt || held.shift || held.logo);
+        match key.key {
+            Key::Tab => return false,
+            Key::Escape if alone => return false,
+            Key::Backspace | Key::Delete if alone => self.rest.keys.clear(),
+            _ => {
+                if let Some(keys) = shortcuts::pressed(key, tx) {
+                    self.rest.keys = keys.to_string();
+                }
+            }
+        }
+        self.keys.replace_text(said(&self.rest.keys, texts).unwrap_or_default());
+        true
     }
 }
 
@@ -39,116 +115,87 @@ impl App {
     }
 
     pub fn run_action(&mut self, index: usize, tx: &mut Tx) {
-        let Some(name) = self.actions().get(index).map(|it| it.name.clone()) else { return };
-        if let Some(place) = self.terminal_place() {
-            self.start_in(place, None, Some(name), Spot::Below, tx);
+        let Some(action) = self.actions().get(index).cloned() else { return };
+        let Some(place) = self.terminal_place() else { return };
+        self.start_in(place, None, Some(action.name), Spot::Below, tx);
+        // Only a thread has a browser.
+        if action.opens_page && self.open.is_some() {
+            let whole = action.page.contains("://");
+            let url = if whole { action.page } else { format!("http://{}", action.page) };
+            self.open_in_browser(url, tx);
         }
     }
 
-    /// The first nine have keys of their own. Those with Cmd or Ctrl belong to the threads.
     pub fn action_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        let digit = (1..=9).position(|it| Keybind::new(&action_keys(it)).matches_tx(key, tx));
-        let Some(index) = digit.filter(|it| *it < self.actions().len()) else { return false };
+        let keys = |at: usize, it: &ProjectAction| keys(at, it).is_some_and(|it| it.matches_tx(key, tx));
+        let all = self.actions().iter().enumerate();
+        let Some(index) = all.clone().find(|(at, it)| keys(*at, it)).map(|it| it.0) else { return false };
         self.run_action(index, tx);
         true
     }
 
-    pub fn edit_actions(&mut self, project: ProjectId, tx: &mut Tx) {
+    /// Without `at` it is a new one.
+    pub fn edit_action(&mut self, project: ProjectId, at: Option<usize>, tx: &mut Tx) {
         let Some(known) = self.state.projects.get(&project) else { return };
-        let mut rows: Vec<_> =
-            known.actions.iter().map(|it| (TextEdit::new(&it.name), TextEdit::new(&it.command))).collect();
-        if rows.is_empty() {
-            rows.push(Default::default());
-            tx.focus_when_shown("name-0", false);
-        }
-        self.editing = Some(Editing { project, rows });
+        let action = at.and_then(|it| known.actions.get(it)).cloned();
+        let texts = self.texts(self.language.as_deref());
+        self.editing =
+            Some(Editing::new(project, at.filter(|_| action.is_some()), action.unwrap_or_default(), texts));
+        tx.focus_when_shown(view::NAME, false);
     }
 
-    /// From the thread at hand, `more` for another one.
-    pub fn edit_own_actions(&mut self, more: bool, tx: &mut Tx) {
-        let Some(project) = self.acts_in().map(|it| it.id) else { return };
-        self.edit_actions(project, tx);
-        if let Some(editing) = self.editing.as_mut().filter(|it| more && !it.read().is_empty()) {
-            tx.focus_when_shown(format!("name-{}", editing.rows.len()), false);
-            editing.rows.push(Default::default());
+    /// The same for the project at hand.
+    pub fn edit_own_action(&mut self, at: Option<usize>, tx: &mut Tx) {
+        if let Some(project) = self.acts_in().map(|it| it.id) {
+            self.edit_action(project, at, tx);
         }
     }
 
-    fn save_actions(&mut self) {
-        if let Some(editing) = self.editing.take_if(|it| it.can_save()) {
-            self.set_actions(editing.project, editing.read());
+    pub fn save_action(&mut self) {
+        let Some(editing) = &mut self.editing else { return };
+        let Some(project) = self.state.projects.get(&editing.project) else { return };
+        let mut all = project.actions.clone();
+        let read = editing.read().and_then(|it| {
+            let same = |(at, other): (usize, &ProjectAction)| Some(at) != editing.at && other.name == it.name;
+            if all.iter().enumerate().any(same) { Err(Problem::SameName) } else { Ok(it) }
+        });
+        match (read, editing.at.and_then(|it| all.get_mut(it))) {
+            (Err(problem), _) => return editing.problem = Some(problem),
+            (Ok(action), Some(known)) => *known = action,
+            (Ok(action), None) => all.push(action),
+        }
+        let project = editing.project;
+        self.editing = None;
+        self.set_actions(project, all);
+    }
+
+    /// The user agreed to it.
+    pub fn delete_action(&mut self) {
+        let Some(editing) = self.editing.take() else { return };
+        let Some(project) = self.state.projects.get(&editing.project) else { return };
+        let mut all = project.actions.clone();
+        if let Some(at) = editing.at.filter(|it| *it < all.len()) {
+            all.remove(at);
+            self.set_actions(editing.project, all);
         }
     }
 }
 
-pub fn action_keys(number: usize) -> String {
-    let held = if cfg!(target_os = "macos") { "ctrl" } else { "alt" };
-    format!("{held}+{number}")
+/// The keys the user gave it. Without any, the first nine have some by their place. Those with Cmd or Ctrl and a
+/// number belong to the threads.
+fn keys(at: usize, action: &ProjectAction) -> Option<Keybind> {
+    if !action.keys.is_empty() {
+        return action.keys.parse::<Chord>().ok().map(Into::into);
+    }
+    let held = if KeyPlatform::current() == KeyPlatform::Mac { "ctrl" } else { "alt" };
+    (at < 9).then(|| Keybind::new(&format!("{held}+{}", at + 1)))
 }
 
-pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
-    let Some(editing) = &app.editing else { return };
-    let (theme, texts) = (&look.theme, look.texts);
-    let field = |index: usize, command: bool, edit: &TextEdit| {
-        let (label, key) =
-            if command { (texts.action_command, "command") } else { (texts.action_name, "name") };
-        TextInput::new(edit)
-            .label(label)
-            .placeholder(label)
-            .width(None)
-            .on_edit(move |app: &mut App| match app.editing.as_mut().and_then(|it| it.rows.get_mut(index)) {
-                Some(row) if command => &mut row.1,
-                Some(row) => &mut row.0,
-                None => &mut app.list.search,
-            })
-            .on_submit(|app: &mut App, _| app.save_actions())
-            .build(&theme.kit)
-            .key(format!("{key}-{index}"))
-    };
-    let rows = editing.rows.iter().enumerate().map(|(index, (name, command))| {
-        let remove =
-            icon_button(look, &icons::X, texts.delete).key("remove").on_press(move |app: &mut App| {
-                if let Some(editing) = app.editing.as_mut().filter(|it| index < it.rows.len()) {
-                    editing.rows.remove(index);
-                }
-            });
-        row()
-            .key(format!("action-{index}"))
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .child(row().w(150.0).child(field(index, false, name)))
-            .child(row().grow(1.0).min_w(0.0).child(field(index, true, command)))
-            .child(remove)
-    });
-    let add = button(look, texts.add_action, false, true, |app: &mut App, tx: &mut Tx| {
-        if let Some(editing) = &mut app.editing {
-            tx.focus_when_shown(format!("name-{}", editing.rows.len()), false);
-            editing.rows.push(Default::default());
-        }
-    });
-    let close = |app: &mut App| app.editing = None;
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(add.key("add"))
-        .child(spacer())
-        .child(button(look, texts.cancel, false, true, close).key("cancel"))
-        .child(button(look, texts.save, true, editing.can_save(), App::save_actions).key("act"));
-    let body = col()
-        .w_full()
-        .gap(16.0)
-        .child(text(texts.actions_detail).key("why").font(font::UI).color(theme.muted).wrap())
-        .child(col().key("list").w_full().max_h(280.0).gap(8.0).scroll(ScrollSpec::default()).children(rows))
-        .child(buttons);
-    Dialog::new("actions", texts.project_actions)
-        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
-        .open(true)
-        .width(620.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body)
-        .build(&theme.kit, layer);
+/// The same in the user's language.
+pub fn said_keys(at: usize, action: &ProjectAction, texts: &Texts) -> Option<String> {
+    shortcuts::said_of(&keys(at, action)?, texts)
+}
+
+fn said(keys: &str, texts: &Texts) -> Option<String> {
+    shortcuts::said_of(&keys.parse::<Chord>().ok()?.into(), texts)
 }

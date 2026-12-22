@@ -176,6 +176,18 @@ pub async fn run(
     step.run(folder, &[(PROJECT, repository)], stop).await
 }
 
+/// Runs an action of the project before the agent begins. Shows it as a step.
+pub async fn action(
+    repository: &Path,
+    folder: &Path,
+    line: &str,
+    report: &Report,
+    stop: &Notify,
+) -> Result<()> {
+    let step = Step { id: ItemId::new(), name: "setup", line, report };
+    step.run(folder, &[(PROJECT, repository)], stop).await
+}
+
 /// Gets the repositories that belong into this one, as the user wants it. Shows it as a step.
 pub async fn submodules(folder: &Path, which: Submodules, report: &Report, stop: &Notify) -> Result<()> {
     let line = match which {

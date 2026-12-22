@@ -34,10 +34,18 @@ const STATE: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 /// In a narrower window the state of a thread is only a dot.
 const WORDS: f32 = 768.0;
 
+/// Where the palette stands, and what it lies on.
+pub struct Frame {
+    pub surface: El,
+    pub wide: f32,
+    pub high: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
 /// `room` is the size of the window, and `bar` how high its own buttons reach where it has any.
-pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
-    let Some(palette) = &app.palette else { return };
-    let (t, texts, glass) = (&look.theme.t, look.texts, &look.theme.glass);
+pub fn frame(look: &Look, room: (f32, f32), bar: f32) -> Frame {
+    let (t, glass) = (&look.theme.t, &look.theme.glass);
     let above_bar = if bar > 0.0 { bar + 8.0 } else { 0.0 };
     let (above, below) = if room.0 >= 640.0 {
         let above = (room.1 * 0.25).min(room.1 * 0.9 - HEIGHT).max(room.1 * 0.1);
@@ -57,6 +65,13 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
         .backdrop_blur(glass.sigma)
         .border(1.0, edge);
     let surface = look.theme.kit.elevation.overlay.iter().fold(surface, |it, shade| it.box_shadow(*shade));
+    Frame { surface, wide, high, above, below }
+}
+
+pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
+    let Some(palette) = &app.palette else { return };
+    let (t, texts) = (&look.theme.t, look.texts);
+    let Frame { surface, wide, high, above, below } = frame(look, room, bar);
     // Whatever is cut at the round corners has no shadow of its own.
     let inside = col()
         .key("inside")

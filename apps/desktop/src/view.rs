@@ -163,6 +163,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     sidebar::menus(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);
     palette::palette(app, &look, cx.window_size(), bar, &mut layer);
+    crate::recent::list(app, &look, cx.window_size(), bar, &mut layer);
     environments::dialogs(app, &look, &mut layer);
     crate::hosts::dialogs(app, &look, &mut layer);
     actions::view::dialog(app, &look, &mut layer);

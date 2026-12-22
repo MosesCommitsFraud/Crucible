@@ -528,6 +528,7 @@ pub struct App {
     pub relocating: Option<crate::moving::project::Relocating>,
     /// Threads whose folder is becoming this project.
     pub becoming: Vec<(ThreadId, ProjectId)>,
+    pub recents: crate::recent::Recents,
     /// A thread on its way to another computer.
     pub handing: Option<crate::handing::Handing>,
     /// The virtual machines of each computer.
@@ -807,6 +808,7 @@ impl App {
             moving: None,
             relocating: None,
             becoming: Vec::new(),
+            recents: crate::recent::Recents::default(),
             handing: None,
             vms: Default::default(),
             screen: None,
@@ -1069,6 +1071,7 @@ impl App {
             | self.keep_beyond(now, tx)
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
+            | self.keep_recent(now, tx)
             | self.keep_typed(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews
@@ -1709,6 +1712,7 @@ impl App {
             self.forget_unseen();
         } else {
             self.stop_quitting();
+            self.recents.cancel();
         }
     }
 
@@ -1798,6 +1802,15 @@ impl App {
         let agent = account.map_or(texts.agents, |it| it.name.as_str());
         if let Some(written) = crucible_chat::written(items, texts.you_said, agent) {
             tx.copy(written);
+        }
+    }
+
+    /// Whether it counts as read. It says so only once it is at rest.
+    pub fn turn_read(&mut self, thread: ThreadId) {
+        if self.state.threads.get(&thread).is_some_and(|it| it.unread) {
+            self.run(Command::MarkRead { thread });
+        } else {
+            self.mark_unread(thread);
         }
     }
 

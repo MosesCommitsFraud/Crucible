@@ -52,6 +52,7 @@ impl App {
 
     /// Is called before something else is opened.
     pub fn note_stop(&mut self) {
+        self.recents.visited(self.open);
         if self.way.walks {
             return;
         }

@@ -11,7 +11,7 @@ mod places;
 pub mod rank;
 mod search;
 mod thread;
-mod view;
+pub mod view;
 
 use crucible_kit::Texts;
 use crucible_proto::{Command, HostKind, ProjectId, Said, ThreadId};

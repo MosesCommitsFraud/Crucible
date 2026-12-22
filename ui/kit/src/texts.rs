@@ -2788,6 +2788,7 @@ texts! {
     title_words_detail: "Werden an den Prompt für neue und neu erzeugte Titel angehängt.", "Appended to the prompt for new and regenerated thread titles.";
     title_words_hint: "Nur wenige Wörter. Das Hauptthema zuerst.", "Keep titles to a few words. Lead with the main subject.";
     new_title: "Titel neu erzeugen", "Regenerate title";
+    new_titles: "Titel neu erzeugen", "Regenerate titles";
     new_title_comes: "Wird neu erzeugt …", "Regenerating…";
     commits_and_pulls: "Commits und Pull Requests", "Commits & pull requests";
     commit_style: "Stil von Commits und Pull Requests", "Commit and pull request writing";
@@ -2988,6 +2989,10 @@ texts! {
     key_pin: "Thread: Anheften", "Thread: Pin";
     key_previous_thread: "Thread: Voriger", "Thread: Previous";
     key_retitle: "Thread: Titel neu erzeugen", "Thread: Regenerate Title";
+    key_next_recent: "Letzte Threads: Nächster", "Recent Threads: Next";
+    key_previous_recent: "Letzte Threads: Vorheriger", "Recent Threads: Previous";
+    key_turn_read: "Thread: Zwischen gelesen und ungelesen wechseln", "Thread: Toggle Read/Unread";
+    release_to_open: "Loslassen zum Öffnen", "Release to open";
     key_copy_thread: "Thread: Kopieren", "Thread: Copy Reference";
     key_reopen_closed: "Geschlossenen Tab wieder öffnen", "Reopen Closed Tab";
     key_undo: "Thread: Rückgängig", "Thread: Undo";

@@ -213,6 +213,27 @@ fn a_thread_gets_a_new_title_from_its_menu() {
         window.settle();
         window.click("/retitle");
         window.until(|app| app.state.threads[&id].title == "Keep an Idea" && app.retitling.is_empty());
+        // Or from that of all that are marked.
+        window.rt.update(|app, _| app.new_thread(app.project()));
+        window.settle();
+        window.send("say done");
+        window.until(|app| app.open.is_some_and(|it| it != id) && !app.chat.working());
+        let other = window.rt.state.open.unwrap();
+        window.until(|app| app.state.threads.get(&other).is_some_and(|it| it.title == "Keep an Idea"));
+        for thread in [id, other] {
+            window.rt.update(|app, _| app.run(Command::Rename { thread, title: "Mine".into() }));
+        }
+        window.until(|app| app.state.threads.values().all(|it| it.title == "Mine"));
+        window.settle();
+        for thread in [id, other] {
+            window.click_holding(&format!("/{thread}"), Mods::CMD);
+        }
+        window.rt.update(|app, _| app.list.menu = Some((id, rune::PointerPress { x: 60.0, y: 200.0 })));
+        window.settle();
+        assert!(window.shows(&format!("{} (2)", texts().new_titles)));
+        window.click("/retitle");
+        window.until(|app| app.state.threads.values().all(|it| it.title == "Keep an Idea"));
+        window.until(|app| app.retitling.is_empty());
         assert_eq!(window.rt.state.problem, None);
     });
 }

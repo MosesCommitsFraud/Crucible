@@ -48,11 +48,14 @@ impl Piece {
         let file = files.iter().find(|it| it.path() == cut.path).or_else(|| files.iter().find(named));
         let count = |it: &FileDiff| it.hunks.iter().map(|it| it.lines.len()).sum::<usize>();
         let total = file.map_or(0, count);
-        let found = file.and_then(|it| match cut.lines {
+        let mut found = file.and_then(|it| match cut.lines {
             Some((from, to)) => lines(it, cut.removed, from, to),
             None => Some(it.clone()),
         });
         let shown = found.as_ref().map_or(0, count);
+        if let Some(file) = found.as_mut().filter(|it| cut.lines.is_some() && unfolds(it)) {
+            level(file);
+        }
         review.set_files(found.into_iter().collect());
         Self { cut, review, total, shown }
     }
@@ -90,6 +93,40 @@ fn lines(file: &FileDiff, removed: bool, from: u32, to: u32) -> Option<FileDiff>
     cut.hunks.retain(|it| !it.lines.is_empty());
     // Pairs of lines and the words that differ in them are found anew.
     diff::parse(&cut.patch()).into_iter().next()
+}
+
+/// Whether there can be unchanged lines around it, and no others.
+fn unfolds(file: &FileDiff) -> bool {
+    let whole = matches!(file.status, FileStatus::Added | FileStatus::Deleted);
+    !whole && file.hunks.iter().filter(|it| !it.lines.is_empty()).count() <= 1
+}
+
+/// Changes above the excerpt that are not shown move its lines. An empty hunk at the top makes up for them, or what
+/// is unfolded above it would be other lines.
+fn level(file: &mut FileDiff) {
+    let Some(hunk) = file.hunks.first() else { return };
+    let first = |start: u32, count: u32| if count == 0 { start + 1 } else { start };
+    let (old, new) = (first(hunk.old_start, hunk.old_count), first(hunk.new_start, hunk.new_count));
+    if old == new {
+        return;
+    }
+    let (old_count, new_count) = (old.saturating_sub(new), new.saturating_sub(old));
+    let mut empty = hunk.clone();
+    empty.lines.clear();
+    empty.section.clear();
+    (empty.old_start, empty.old_count) = (old_count.min(1), old_count);
+    (empty.new_start, empty.new_count) = (new_count.min(1), new_count);
+    file.hunks.insert(0, empty);
+}
+
+/// Whether the lines that the changes show are those of this text.
+fn fits(file: &FileDiff, text: &str) -> bool {
+    let plain = |it: &str| it.trim_end_matches(['\r', '\n']).to_owned();
+    let all: Vec<&str> = text.split('\n').collect();
+    let mut lines = file.hunks.iter().flat_map(|it| &it.lines);
+    lines.all(|it| {
+        it.new.is_none_or(|at| all.get(at as usize - 1).is_some_and(|line| plain(line) == plain(&it.text)))
+    })
 }
 
 /// Leaves only these lines of a hunk.
@@ -134,6 +171,22 @@ impl Review {
         self.pieces = pieces.collect();
     }
 
+    /// Gives the pieces of a file all of its text, so that the lines around theirs can be unfolded.
+    pub fn unfold(&mut self, path: &str, text: &str) {
+        let mut given = false;
+        for piece in self.pieces.iter_mut().filter(|it| it.cut.path == path) {
+            let (diff, whole) = (&mut piece.review.diff, piece.cut.lines.is_none());
+            let fits = diff.files().first().is_some_and(|it| (whole || unfolds(it)) && fits(it, text));
+            if fits && diff.attached_text(0).is_none() {
+                given |= diff.attach_file_text(0, text);
+            }
+        }
+        // There may be comments on lines that were not there until now.
+        if given {
+            self.annotate();
+        }
+    }
+
     /// Whether a piece has something to show.
     pub fn has_piece(&self, piece: usize) -> bool {
         self.pieces.get(piece).is_some_and(|it| it.shown > 0 || !it.review.diff.files().is_empty())
@@ -146,9 +199,11 @@ impl Review {
     }
 }
 
-pub(crate) fn is_excerpt<S>(state: &S, access: Access<S>) -> bool {
+/// Whether it is an excerpt of whose file only the changes are known. What is around it may have changed as well.
+pub(crate) fn is_alone<S>(state: &S, access: Access<S>) -> bool {
     let pieces = &(access.read)(state).pieces;
-    access.piece.and_then(|it| pieces.get(it)).is_some_and(|it| it.cut.lines.is_some())
+    let piece = access.piece.and_then(|it| pieces.get(it));
+    piece.is_some_and(|it| it.cut.lines.is_some() && !it.review.diff.can_expand(0))
 }
 
 /// What is said below this row, if it is a line with marks.
@@ -306,6 +361,34 @@ mod tests {
         assert_eq!(numbers(&review, 2)[..5], both);
         assert_eq!((review.pieces[0].shown, review.pieces[0].total), (4, 11));
         assert!(review.has_piece(0) && !review.has_piece(3));
+    }
+
+    #[test]
+    fn what_is_around_an_excerpt_unfolds_with_the_text_of_its_file() {
+        // The first change adds two lines, so the second one is two lines further down.
+        let new = |at: usize| match at {
+            10 => "a".into(),
+            11..=14 => ["B", "C", "D", "E"][at - 11].to_owned(),
+            15 => "d".into(),
+            42..=44 => ["e", "f", "g"][at - 42].to_owned(),
+            _ => format!("line {at}"),
+        };
+        let text: String = (1..=50).map(|it| new(it) + "\n").collect();
+        let mut review = shown(vec![cut(false, 42, 43), cut(false, 13, 44), cut(false, 11, 12)]);
+        review.unfold("one", "something else\n");
+        assert!(!review.pieces[0].review.diff.can_expand(0));
+        review.unfold("one", &text);
+        let can = |it: usize| review.pieces[it].review.diff.can_expand(0);
+        // There is a change between the lines of the second, so those above it are not all the same.
+        assert_eq!([can(0), can(1), can(2)], [true, false, true]);
+        let diff = &mut review.pieces[0].review.diff;
+        assert_eq!((diff.hidden(0, 0), diff.hidden(0, 1), diff.hidden(0, 2)), (Some(0), Some(39), Some(7)));
+        diff.expand(0, 1, diff::Expand::Up);
+        assert_eq!(diff.hidden(0, 1), Some(19));
+        let said = |side, line| diff.line_text(0, LineRef::new(side, line)).map(str::to_owned);
+        assert_eq!(said(Side::New, 41).as_deref(), Some("line 41"));
+        assert_eq!(said(Side::Old, 39).as_deref(), Some("line 41"));
+        assert_eq!(said(Side::New, 44).as_deref(), Some("g"));
     }
 
     #[test]

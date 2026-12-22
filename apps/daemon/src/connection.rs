@@ -620,9 +620,9 @@ async fn read(
                 ));
                 continue;
             }
-            Call::FileAt { project, commit, path } => {
+            Call::FileAt { project, commit, path, pull } => {
                 let engine = engine.clone();
-                let look = async move { engine.file_at(project, commit, path).await };
+                let look = async move { engine.file_at(project, commit, path, pull).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }

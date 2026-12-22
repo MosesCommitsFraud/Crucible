@@ -114,7 +114,7 @@ async fn fetch(repository: &Path, remote: &str, what: &str) -> Result<()> {
 }
 
 /// The whole name of the commit, which is fetched if it is not here.
-async fn find(repository: &Path, remote: &str, head: &str, sources: &[String]) -> Result<String> {
+pub async fn find(repository: &Path, remote: &str, head: &str, sources: &[String]) -> Result<String> {
     let head = head.to_lowercase();
     ensure!(
         (7..=64).contains(&head.len()) && head.bytes().all(|it| it.is_ascii_hexdigit()),

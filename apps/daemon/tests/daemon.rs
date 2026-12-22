@@ -1778,6 +1778,7 @@ async fn the_files_of_a_tag_are_read_without_checking_it_out() {
         project,
         commit: commit.into(),
         path: path.into(),
+        pull: None,
     }))
     .await
     .unwrap()

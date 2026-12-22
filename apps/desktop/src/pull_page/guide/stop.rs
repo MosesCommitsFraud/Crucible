@@ -186,11 +186,7 @@ fn files(app: &App, stop: &Stop, look: &Look, wide: f32) -> Option<El> {
             .child(spacer())
             .children(note)
             .children(sums)
-            .on_press(move |app: &mut App| {
-                if !app.guides.open.remove(&path) {
-                    app.guides.open.insert(path.clone());
-                }
-            });
+            .on_press(move |app: &mut App| app.turn_guide_file(&path));
         let edge = [if at > 0 { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0];
         let body = open.then(|| {
             let body = col().key("body").w_full().border_sides([1.0, 0.0, 0.0, 0.0], line(look));

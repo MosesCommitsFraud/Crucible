@@ -135,10 +135,7 @@ impl Guiding {
         // The name of a folder is what Git knows a checkout by.
         let folder = around.join(around.file_name().unwrap_or_default());
         let number = pull.number;
-        let kept = match Forge::of(root).await {
-            Some(it) => it.pull_ref(number),
-            None => Some(format!("refs/pull/{number}/head")),
-        };
+        let kept = kept(root, number).await;
         let sources: Vec<String> = [format!("refs/heads/{}", pull.branch)].into_iter().chain(kept).collect();
         let wanted = Wanted { remote: &remote, onto: &pull.base, head: &pull.head, sources: &sources };
         let study = Study::new(root, &folder, wanted).await?;
@@ -146,6 +143,30 @@ impl Guiding {
         study.clear().await;
         written
     }
+}
+
+/// Under which name the server has the commits of a pull request, if it has one.
+async fn kept(root: &Path, number: u64) -> Option<String> {
+    match Forge::of(root).await {
+        Some(it) => it.pull_ref(number),
+        None => Some(format!("refs/pull/{number}/head")),
+    }
+}
+
+/// The whole name of a commit of a pull request, which comes from whichever server has it.
+pub(super) async fn fetched(root: &Path, number: u64, commit: &str) -> Option<String> {
+    let sources: Vec<String> = kept(root, number).await.into_iter().collect();
+    let mut problem = None;
+    for (remote, _) in crucible_git::remotes(root).await.ok()? {
+        match crucible_git::find(root, &remote, commit, &sources).await {
+            Ok(found) => return Some(found),
+            Err(error) => problem = Some(error),
+        }
+    }
+    if let Some(error) = problem {
+        log::info!("the commit {commit} of the pull request {number} did not come: {error:#}");
+    }
+    None
 }
 
 /// Whether the pull request at `url` belongs to the repository at `address`. A fork has its own server and the other.

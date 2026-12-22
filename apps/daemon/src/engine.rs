@@ -1239,13 +1239,22 @@ impl Engine {
         Ok(Reply::FilesAt { commit: Some(commit), files: Files { paths, cut } })
     }
 
-    pub async fn file_at(&self, project: ProjectId, commit: String, path: String) -> Answered {
+    pub async fn file_at(
+        &self,
+        project: ProjectId,
+        commit: String,
+        path: String,
+        pull: Option<u64>,
+    ) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let internal = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
         // Only what a commit is, not a name that may have moved since.
-        let Some(id) =
-            crucible_git::resolve(&root, &commit).await.map_err(internal)?.filter(|it| *it == commit)
-        else {
+        let here = crucible_git::resolve(&root, &commit).await.map_err(internal)?.filter(|it| *it == commit);
+        let found = match (here, pull) {
+            (None, Some(number)) => guides::fetched(&root, number, &commit).await,
+            (here, _) => here,
+        };
+        let Some(id) = found else {
             return Ok(Reply::FileAt { content: None, data: None });
         };
         let Some(bytes) = crucible_git::file_at(&root, &id, &path).await.map_err(internal)? else {

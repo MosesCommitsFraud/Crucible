@@ -46,7 +46,7 @@ pub use remotes::{add_remote, remotes};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
-pub use study::{Differing, Part, Study, Wanted};
+pub use study::{Differing, Part, Study, Wanted, find};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
 pub use sync::{Tracking, bring, catch_up, fetch, forward, server_tip, sync, take_branch, tracking};
 pub use template::pull_template;

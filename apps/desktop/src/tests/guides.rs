@@ -96,11 +96,39 @@ fn a_question_about_a_stop_goes_to_an_agent_with_what_the_guide_says_there() {
 }
 
 #[test]
-fn an_old_guide_says_so_and_shows_no_lines_that_may_have_moved() {
+fn an_old_guide_says_so_and_shows_its_lines_in_the_changes_as_they_are_now() {
     let texts = texts();
     let window = shown("harbor-pull-guide-old");
     assert!(window.shows(texts.guide_is_old) && window.shows(TITLES[1]));
-    assert_eq!(count(&window, "/excerpt-0/lines/open"), 1);
+    assert_eq!((count(&window, "/excerpt-0/lines/open"), count(&window, "/excerpt-0/lines/header")), (0, 1));
+}
+
+#[test]
+fn what_is_around_an_excerpt_unfolds() {
+    const LINE: &str = "import { run } from \"../run\";";
+    let mut window = shown("harbor-pull-guide");
+    let hidden = count(&window, "/body/words");
+    assert!(hidden > 0 && !window.shows(LINE));
+    window.click("/excerpt-0/lines/rows/changes/rows/df0.g0/body/words");
+    window.settle();
+    assert!(window.shows(LINE));
+    // Another stop and back again, and it is folded and can be unfolded.
+    window.rt.update(|app, _| {
+        app.go_to_stop(0);
+        app.go_to_stop(1);
+    });
+    window.settle();
+    assert_eq!(count(&window, "/body/words"), hidden);
+    // Without the file there is nothing that could be pressed.
+    let mut without = Window::sized((1280.0, 1400.0), |app| {
+        *app = scene("harbor-pull-guide");
+        app.guides = Default::default();
+        let url = app.viewed_pull().expect("it is known").url.clone();
+        app.guide_known(url, GuideNow { guide: Some(written()), run: None });
+        app.go_to_stop(1);
+    });
+    without.settle();
+    assert!(count(&without, "/excerpt-0/lines/header") == 1 && count(&without, "/body/words") == 0);
 }
 
 #[test]

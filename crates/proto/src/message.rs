@@ -376,6 +376,9 @@ pub enum Call {
         project: ProjectId,
         commit: String,
         path: String,
+        /// The pull request that the commit is of. It is fetched if it is not here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<u64>,
     },
     /// What a pull request changes. Answered with [`Reply::Changes`].
     PullDiff {
@@ -2024,7 +2027,12 @@ mod tests {
             Call::DeleteRelease { project: ProjectId::new(), tag: "v1".into() },
             Call::ReleaseNotes { project: ProjectId::new(), tag: "v2".into(), target: "main".into() },
             Call::FilesAt { project: ProjectId::new(), at: "v1".into() },
-            Call::FileAt { project: ProjectId::new(), commit: "abc".into(), path: "a b".into() },
+            Call::FileAt {
+                project: ProjectId::new(),
+                commit: "abc".into(),
+                path: "a b".into(),
+                pull: Some(7),
+            },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullOptions { project: ProjectId::new() },
             Call::EditPull {

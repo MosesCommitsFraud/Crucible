@@ -252,6 +252,11 @@ impl Translator {
                     .map(|it| Background {
                         id: text(&it["task_id"]).into(),
                         title: text(&it["description"]).lines().next().unwrap_or_default().into(),
+                        class: match text(&it["task_type"]) {
+                            "local_bash" => ToolClass::Command,
+                            "local_agent" | "remote_agent" | "in_process_teammate" => ToolClass::Task,
+                            _ => ToolClass::Other,
+                        },
                         since: 0,
                     })
                     .collect();

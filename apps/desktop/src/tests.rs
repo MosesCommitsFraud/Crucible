@@ -18,6 +18,7 @@ mod theme_collections;
 mod theme_editor;
 mod theme_search;
 mod themes;
+mod timeline;
 mod usage;
 mod writing;
 

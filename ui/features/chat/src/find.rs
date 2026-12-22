@@ -3,9 +3,11 @@
 use crucible_kit::Look;
 use crucible_proto::{ItemId, ItemKind};
 use rune::{El, TextEdit, Tx};
+use rune_kit::markdown::{self, Dialect};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
-use rune_kit::{Case, FindBar, FindBarAppearance, markdown};
+use rune_kit::{Case, FindBar, FindBarAppearance};
 
+use crate::named::{self, Writer};
 use crate::{Access, Chat};
 
 const FIELD: &str = "chat-find-field";
@@ -31,10 +33,14 @@ impl Chat {
         let words = FoldSearcher::new(Fold::default(), &finding.field.text);
         let mut scratch = FoldScratch::default();
         let query = &finding.field.text;
+        let shown = named::transform(Writer::Agent, false);
         // An answer counts where its shown text has the words, so every hit is marked.
         let mut has = |kind: &ItemKind| match kind {
             ItemKind::User { text, .. } => !words.find(text, &mut scratch).is_empty(),
-            ItemKind::Text { text } => !markdown::find(text, query, Case::Insensitive).is_empty(),
+            ItemKind::Text { text } => {
+                !markdown::find_with_transform(text, query, Case::Insensitive, Dialect::new(), &shown)
+                    .is_empty()
+            }
             _ => false,
         };
         let hits = self.items().iter().filter(|it| !words.is_empty() && has(&it.kind));

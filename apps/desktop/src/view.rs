@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crucible_chat::{Access, After, find_bar, gutter, transcript};
+use crucible_chat::{Access, After, find_bar, gutter, minimap, transcript};
 use crucible_diff::review;
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
@@ -35,6 +35,8 @@ pub const CHAT: Access<App> = Access {
     enlarge: |app, image| app.enlarged = Some(image),
     follow: App::follow_link,
     retry: App::retry,
+    skills: App::known_skills,
+    copy_table: App::offer_table,
 };
 
 const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
@@ -228,6 +230,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     let open = app.open.is_some();
     let asks = crate::question::panel(app, look, high);
     crate::approval::menus(app, look, layer);
+    crate::table::menu(app, look, layer);
     let dock = col()
         .key("dock")
         .w_full()
@@ -250,7 +253,8 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         return body
             .children(find_bar(&app.chat, look, CHAT))
             .child(transcript(&app.chat, look, app.now, width, CHAT, after))
-            .child(dock);
+            .child(dock)
+            .children(minimap(&app.chat, look, width, CHAT));
     }
     if let Some(page) = crate::settled::page(app, look, layer) {
         return page;

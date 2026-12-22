@@ -4,7 +4,7 @@
 use crucible_proto::*;
 use rune::{Mods, PointerPress, TextEdit, Tx};
 
-use super::{MINUTE, NOW, Scene, overview};
+use super::{MINUTE, NOW, Scene, overview, picture, plain};
 use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
@@ -30,6 +30,9 @@ pub const SCENES: &[Scene] = &[
     ("harbor-plan", |app| show(app, "Cache search results")),
     ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
+    ("harbor-background", |app| background(app, 1)),
+    ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-sent", sent),
     ("harbor-new", |app| seed(app)),
     ("harbor-empty", |app| {
         seed(app);
@@ -180,9 +183,8 @@ fn writes(app: &mut App, words: &str) {
     app.draft_mut().focused = true;
 }
 
-/// What the agent can do and which files there are, with a sign that asks for some of it.
-fn asks(app: &mut App, sign: &str) {
-    show(app, "Sync offline edits on reconnect");
+/// What the agent of the open thread can do.
+fn skills(app: &mut App) {
     let skill = |name: &str, detail: &str, source| Skill {
         name: name.into(),
         detail: detail.into(),
@@ -200,8 +202,14 @@ fn asks(app: &mut App, sign: &str) {
         skill("release-notes", "Write release notes from the merged pull requests.", own),
     ];
     let of = app.thread().map(|it| (it.account.clone(), it.project)).expect("a thread is open");
-    let project = of.1.expect("it belongs to a project");
     app.skills.insert(of, skills);
+}
+
+/// What the agent can do and which files there are, with a sign that asks for some of it.
+fn asks(app: &mut App, sign: &str) {
+    show(app, "Sync offline edits on reconnect");
+    skills(app);
+    let project = app.thread().and_then(|it| it.project).expect("it belongs to a project");
     let files = [
         ".gitignore",
         "README.md",
@@ -842,6 +850,59 @@ fn show(app: &mut App, title: &str) {
     app.hear(News::Conversation(id, conversation));
     super::branches::fill(app, title);
     *app.draft_mut() = TextEdit::new("");
+}
+
+/// Goes on by itself after the agent has answered.
+fn background(app: &mut App, count: usize) {
+    show(app, "Sync offline edits on reconnect");
+    let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
+    let task = |(id, title, class, since): (&str, &str, ToolClass, Time)| Background {
+        id: id.into(),
+        title: title.into(),
+        class,
+        since: NOW - since,
+    };
+    let tasks = [
+        ("b1", "npm run test -- --watch", ToolClass::Command, 291_000),
+        ("b2", "Review the queue for races", ToolClass::Task, 64_000),
+        ("b3", "npm run dev", ToolClass::Command, 720_000),
+    ];
+    thread.background = tasks.into_iter().take(count).map(task).collect();
+}
+
+/// Messages with images, files and names of files and skills.
+fn sent(app: &mut App) {
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    let images = [
+        picture("before.png", (960, 600)),
+        picture("after.png", (600, 600)),
+        picture("phone.png", (360, 640)),
+    ];
+    app.pictures.start(std::sync::Arc::new(|| {}));
+    for image in &images {
+        let _ = app.pictures.get(&image.path).map(|it| it.wait().is_ok());
+    }
+    let plan = plain(std::path::Path::new("docs/checkout-plan.pdf"));
+    let [one, two, three] = images;
+    let mut messages = [
+        ("$review what @tests/checkout.test.ts waits for.", vec![one.clone(), two, three]),
+        ("", vec![one, plan]),
+    ]
+    .into_iter();
+    for item in &mut conversation.items {
+        if let ItemKind::User { text, attachments } = &mut item.kind
+            && let Some((said, files)) = messages.next()
+        {
+            (*text, *attachments) = (said.into(), files);
+        }
+    }
+    app.open(id);
+    app.hear(News::Conversation(id, conversation));
+    app.draft_mut().clear();
+    skills(app);
 }
 
 fn titled(app: &App, title: &str) -> Option<ThreadId> {

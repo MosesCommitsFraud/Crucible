@@ -2672,6 +2672,7 @@ fn work(app: &mut App) {
         let task = |id: &str, title: &str, since| Background {
             id: id.into(),
             title: title.into(),
+            class: ToolClass::Command,
             since: NOW - since,
         };
         thread.background =

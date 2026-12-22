@@ -48,43 +48,53 @@ pub fn transcript<S: 'static>(
         .scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).far = far)
         // The text does not break off hard above where the user writes.
-        .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            rows,
-            60.0,
-            move |state: &S, index| {
-                read(state).rows.get(index).map_or_else(|| "after".into(), Row::key).into()
-            },
-            move |state: &S, index| {
-                let chat = read(state);
-                let Some(shown) = chat.rows.get(index) else {
-                    let after = after.map(|it| it(state, &look)).unwrap_or_default();
-                    let after = col().w_full().max_w(look.chat).shrink().gap(6.0).children(after);
-                    return row().w_full().px(side).pb(END).justify_center().child(after);
-                };
-                let next = chat.rows.get(index + 1);
-                let closes = match next {
-                    Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
-                    None => !chat.working(),
-                };
-                let mut content = Rows { chat, look: &look, wide, now, access }.row(state, shown, closes);
-                // What was gone to from elsewhere is marked as a whole. A search marks its words.
-                let is_sought = |it: &ItemId| chat.sought.is_some_and(|sought| sought.1 == *it);
-                if !chat.finds_words() && matches!(shown, Row::User(it) | Row::Answer(it) if is_sought(it)) {
-                    let mark = look.theme.found.bg.alpha(0.3);
-                    content = content.fill(mark).radius(size::MESSAGE_RADIUS);
-                }
-                let first = if index == 0 { END } else { 0.0 };
-                let last = if next.is_none() && after.is_none() { END } else { 0.0 };
-                let (above, below) = space(shown, next, closes);
-                row()
-                    .w_full()
-                    .px(side)
-                    .pt(first + above)
-                    .pb(below + last)
-                    .justify_center()
-                    .child(content.w_full().max_w(look.chat).shrink())
-            },
-        ));
+        .child(
+            col()
+                .key("rows")
+                .w_full()
+                .growth(GrowthSpec::default())
+                .virtual_rows(
+                    rows,
+                    60.0,
+                    move |state: &S, index| {
+                        read(state).rows.get(index).map_or_else(|| "after".into(), Row::key).into()
+                    },
+                    move |state: &S, index| {
+                        let chat = read(state);
+                        let Some(shown) = chat.rows.get(index) else {
+                            let after = after.map(|it| it(state, &look)).unwrap_or_default();
+                            let after = col().w_full().max_w(look.chat).shrink().gap(6.0).children(after);
+                            return row().w_full().px(side).pb(END).justify_center().child(after);
+                        };
+                        let next = chat.rows.get(index + 1);
+                        let closes = match next {
+                            Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
+                            None => !chat.working(),
+                        };
+                        let mut content =
+                            Rows { chat, look: &look, wide, now, access }.row(state, shown, closes);
+                        // What was gone to from elsewhere is marked as a whole. A search marks its words.
+                        let is_sought = |it: &ItemId| chat.sought.is_some_and(|sought| sought.1 == *it);
+                        if !chat.finds_words()
+                            && matches!(shown, Row::User(it) | Row::Answer(it) if is_sought(it))
+                        {
+                            let mark = look.theme.found.bg.alpha(0.3);
+                            content = content.fill(mark).radius(size::MESSAGE_RADIUS);
+                        }
+                        let first = if index == 0 { END } else { 0.0 };
+                        let last = if next.is_none() && after.is_none() { END } else { 0.0 };
+                        let (above, below) = space(shown, next, closes);
+                        row()
+                            .w_full()
+                            .px(side)
+                            .pt(first + above)
+                            .pb(below + last)
+                            .justify_center()
+                            .child(content.w_full().max_w(look.chat).shrink())
+                    },
+                )
+                .on_visible_rows(move |state: &mut S, rows| write(state).sees(rows)),
+        );
     col().key("talk").w_full().grow(1.0).min_h(0.0).child(talk).children(at_end)
 }
 

@@ -383,7 +383,12 @@ impl Translator {
                 continue;
             }
             let title = if tool.title.is_empty() { &tool.name } else { &tool.title };
-            self.beyond.push(Background { id: name.clone(), title: title.clone(), since: 0 });
+            self.beyond.push(Background {
+                id: name.clone(),
+                title: title.clone(),
+                class: tool.class,
+                since: 0,
+            });
             tool.state = ToolState::Done;
             step.events.push(ProviderEvent::Item { id: call.id, kind: ItemKind::Tool(tool.clone()) });
         }

@@ -90,8 +90,10 @@ fn no_ssh(error: &std::io::Error) -> Failure {
 impl Machines {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let all: Vec<Machine> =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let all: Vec<Machine> = crate::private::read(&path)
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .unwrap_or_default();
         // The file may have been written by hand.
         let all = all.into_iter().filter(|it| it.wrong().is_none()).collect();
         Self { path: Some(path), inner: Arc::new(Mutex::new(Inner { all, known: HashMap::new() })) }

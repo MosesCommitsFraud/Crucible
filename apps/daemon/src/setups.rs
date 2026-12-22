@@ -20,8 +20,10 @@ pub struct Setups {
 impl Setups {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let all: Vec<McpSetup> =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let all: Vec<McpSetup> = crate::private::read(&path)
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .unwrap_or_default();
         Self { path: Some(path), all: all.into_iter().map(with_headers).collect() }
     }
 

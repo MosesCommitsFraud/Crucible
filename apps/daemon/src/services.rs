@@ -32,8 +32,10 @@ pub struct Services {
 impl Services {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let all: Vec<Kept> =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let all: Vec<Kept> = crate::private::read(&path)
+            .ok()
+            .and_then(|it| serde_json::from_slice(&it).ok())
+            .unwrap_or_default();
         let services = Self { path: Some(path), all };
         services.tell();
         services

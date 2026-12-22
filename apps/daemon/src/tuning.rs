@@ -36,7 +36,7 @@ impl Tuning {
     /// Also tells the `providers` what they need of it.
     pub fn open(profile: &Profile, providers: &Providers) -> Result<Self> {
         let path = profile.data().join(FILE);
-        let kept: Kept = match std::fs::read(&path) {
+        let kept: Kept = match crate::private::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).context("providers.json cannot be read")?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Kept::default(),
             Err(error) => return Err(error).context("providers.json cannot be read"),

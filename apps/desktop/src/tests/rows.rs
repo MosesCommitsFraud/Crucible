@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::deleting::{Deleting, Doom};
+use crate::overview::Order;
 
 const HOUR: Time = 3_600_000;
 
@@ -386,4 +387,55 @@ fn the_filters_of_the_settled_threads_leave_what_they_name() {
     window.click(&format!("/rows/{project}"));
     window.settle();
     assert_eq!(listed(&window), 1);
+}
+
+#[test]
+fn projects_go_by_what_was_written_last_until_they_are_dragged() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    let names = |window: &Window| -> Vec<String> {
+        overview::projects(&window.rt.state).iter().map(|it| it.name.clone()).collect()
+    };
+    let first = names(&window);
+    // Whoever writes in the last one brings it to the top.
+    let last = overview::projects(&window.rt.state).last().unwrap().id;
+    let thread = overview::of_project(&window.rt.state, last)[0].id;
+    let now = window.rt.state.now;
+    let turn = window.rt.state.state.turns.values().next().unwrap().clone();
+    window.rt.update(move |app, _| {
+        app.state.turns.insert(thread, Turn { thread, started: now, ..turn });
+    });
+    window.settle();
+    assert_eq!(names(&window)[0], *first.last().unwrap());
+
+    let shown = names(&window);
+    let [one, two] = [0, 1].map(|it| overview::projects(&window.rt.state)[it].id);
+    window.drag(&format!("/{one}/heading"), &format!("/{two}"), 0.9);
+    assert_eq!(window.rt.state.list.order, Order::Own);
+    assert_eq!(names(&window)[..3], [shown[1].clone(), shown[0].clone(), shown[2].clone()]);
+    window.rt.state.order_projects(Order::Written);
+    assert_eq!(names(&window), shown);
+}
+
+#[test]
+fn what_works_is_folded_away_where_the_list_has_no_folders() {
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("harbor-flat"));
+    window.settle();
+    let works = titled(&window.rt.state, "Dark mode").id;
+    let row = format!("/working/rows/{works}");
+    let shown = |window: &Window| window.rt.elements().iter().any(|it| !it.exiting && it.path.contains(&row));
+    assert!(!shown(&window));
+    window.click("/working/heading");
+    window.settle();
+    assert!(shown(&window));
+    window.click("/working/heading");
+    window.settle();
+    assert!(!shown(&window));
+    // The open one stays in sight.
+    window.rt.update(move |app, _| app.open(works));
+    window.settle();
+    assert!(shown(&window));
+
+    window.rt.update(|app, _| app.settings.folds_working = false);
+    window.settle();
+    assert!(!shown(&window) && overview::inbox(&window.rt.state).0.iter().any(|it| it.id == works));
 }

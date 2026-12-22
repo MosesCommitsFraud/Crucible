@@ -21,6 +21,7 @@ mod lines;
 mod looks;
 mod pages;
 mod search;
+mod sidebar;
 mod window;
 
 pub use lines::{choice, group, led, line, pick, setting};
@@ -109,6 +110,8 @@ pub struct Settings {
     pub limits_left: bool,
     /// A new thread whose agent has used up its limit starts with another one that can work.
     pub switch_on_limit: bool,
+    /// Threads that work are folded away where the sidebar is one list.
+    pub folds_working: bool,
     /// The editor that folders were opened in last.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<crate::files::EditorKind>,
@@ -178,6 +181,7 @@ impl Default for Settings {
             folds_files: true,
             blue_orange: false,
             limits_left: false,
+            folds_working: true,
             switch_on_limit: false,
             editor: None,
         }

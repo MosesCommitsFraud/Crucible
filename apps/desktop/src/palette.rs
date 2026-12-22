@@ -411,7 +411,7 @@ fn actions(app: &App) -> Vec<Action> {
 }
 
 fn other_grouping(app: &App) -> Grouping {
-    if app.list.grouping == Grouping::Project { Grouping::Status } else { Grouping::Project }
+    if app.list.grouping == Grouping::Project { Grouping::Flat } else { Grouping::Project }
 }
 
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
@@ -434,9 +434,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Environments => (&icons::SERVER, texts.environments),
         Action::Back => (&icons::ARROW_LEFT, texts.go_back),
         Action::Forward => (&icons::ARROW_RIGHT, texts.go_forward),
-        Action::Group if other_grouping(app) == Grouping::Status => {
-            (&icons::LIST_FILTER, texts.group_by_status)
-        }
+        Action::Group if other_grouping(app) == Grouping::Flat => (&icons::LIST_FILTER, texts.ungroup),
         Action::Group => (&icons::LIST_FILTER, texts.group_by_project),
         Action::AllAgents => (&icons::ROBOT, texts.all_agents),
         Action::OpenPull => (&icons::GIT_PULL_REQUEST, texts.open_pull),

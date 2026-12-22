@@ -73,26 +73,15 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     }
     let mut list = Vec::new();
     match app.list.grouping {
-        Grouping::Status => {
-            let [waiting, working, resting] = overview::by_status(app);
-            for (key, name, threads) in [
-                ("needs-you", texts.needs_you, waiting),
-                ("works", texts.works, working),
-                ("rests", texts.rests, resting),
-            ] {
-                if !threads.is_empty() {
-                    let heading = heading(name, threads.len(), look);
-                    list.push(group(key, Some(heading), cards(threads, look)));
-                }
+        Grouping::Flat => {
+            list.extend(pinned(app, look));
+            let (waiting, _) = overview::inbox(app);
+            if !waiting.is_empty() {
+                list.push(group("inbox", None, cards(waiting, look)));
             }
         }
         Grouping::Project => {
-            let pinned = overview::pinned_active(app);
-            if !pinned.is_empty() {
-                list.push(group("pinned", None, cards(pinned, look)));
-            } else if app.drags_to(Row::Pins) {
-                list.push(pin_here(app, look));
-            }
+            list.extend(pinned(app, look));
             list.extend(overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
@@ -106,6 +95,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     }
     // They rest at the bottom, as long as there is room above them.
     list.push(spacer().key("rest"));
+    list.extend(working(app, look));
     list.extend(
         [Shelf::Snoozed, Shelf::Settled, Shelf::Archived]
             .map(|it| shelf(app, it, look))
@@ -113,6 +103,15 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             .flatten(),
     );
     list
+}
+
+/// What stands above everything else.
+fn pinned(app: &App, look: &Look) -> Option<El> {
+    let pinned = overview::pinned_active(app);
+    if pinned.is_empty() {
+        return app.drags_to(Row::Pins).then(|| pin_here(app, look));
+    }
+    Some(group("pinned", None, cards(pinned, look)))
 }
 
 /// Takes the first thread that is pinned by dragging it.
@@ -157,6 +156,34 @@ fn nothing(look: &Look, said: &str) -> El {
     col().w_full().px(8.0).py(24.0).gap(8.0).items_center().child(said.color(color.alpha(0.6)))
 }
 
+/// What works on its own where the list has no folders. The open thread is there either way, so that one sees where
+/// one is.
+fn working(app: &App, look: &Look) -> Option<El> {
+    if app.list.grouping != Grouping::Flat {
+        return None;
+    }
+    let (open, (_, mut threads)) = (app.list.working, overview::inbox(app));
+    let count = threads.len();
+    threads.retain(|it| open || app.open == Some(it.id));
+    let heading = folding(look.texts.in_work, count, open, look)
+        .on_press(|app: &mut App| app.list.working = !app.list.working);
+    (count > 0).then(|| group("working", Some(heading), cards(threads, look)))
+}
+
+/// A heading that shows and hides what is below it.
+fn folding(name: &str, count: usize, open: bool, look: &Look) -> El {
+    let turned = if open { 0.0 } else { -FRAC_PI_2 };
+    let sign = icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(look.theme.t.sidebar_muted);
+    heading(name, count, look)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(name.to_owned())
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(RING.0, RING.1, look.focus)
+        .child(sign.rotate(turned).a11y_hidden())
+}
+
 /// What was put away, with a heading that shows and hides it.
 fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     let (list, texts) = (&app.list, look.texts);
@@ -170,21 +197,11 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     if threads.is_empty() {
         return None;
     }
-    let turned = if open { 0.0 } else { -FRAC_PI_2 };
-    let muted = look.theme.t.sidebar_muted;
-    let heading = heading(name, threads.len(), look)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(name)
-        .expanded(open)
-        .focusable(true)
-        .focus_ring(RING.0, RING.1, look.focus)
-        .child(icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(muted).rotate(turned).a11y_hidden())
-        .on_press(move |app: &mut App| match shelf {
-            Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
-            Shelf::Archived => app.list.archived = !app.list.archived,
-            _ => app.list.settled = !app.list.settled,
-        });
+    let heading = folding(name, threads.len(), open, look).on_press(move |app: &mut App| match shelf {
+        Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
+        Shelf::Archived => app.list.archived = !app.list.archived,
+        _ => app.list.settled = !app.list.settled,
+    });
     if !open {
         return Some(group(key, Some(heading), None));
     }

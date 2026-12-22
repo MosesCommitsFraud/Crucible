@@ -162,7 +162,8 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
             look,
         ));
     let face = col().h(high(app)).pl(NESTED).pr(10.0).justify_center().gap(2.0);
-    surface(app, thread, face, look).child(first).children(about(app, thread, look))
+    let second = (app.settings.below != Below::Nothing).then(|| about(app, thread, look));
+    surface(app, thread, face, look).child(first).children(second)
 }
 
 /// With its project, for a place that does not say it.
@@ -191,7 +192,7 @@ pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
     surface(app, thread, face, look)
         .child(first)
         .child(row().key("second").w_full().h(20.0).mt(6.0).child(title(app, thread, look)))
-        .children(about(app, thread, look).map(|it| it.mt(2.0)))
+        .child(about(app, thread, look).mt(2.0))
 }
 
 /// One line for what was put away or found.
@@ -238,11 +239,8 @@ fn sign(app: &App, thread: &Thread, side: f32, look: &Look) -> El {
 }
 
 /// The line below the title: where it works, or what the user wants there instead, and what belongs to it.
-fn about(app: &App, thread: &Thread, look: &Look) -> Option<El> {
+fn about(app: &App, thread: &Thread, look: &Look) -> El {
     let t = &look.theme.t;
-    if app.settings.below == Below::Nothing {
-        return None;
-    }
     let machine = || match app.machine_of(Thing::Thread(thread.id)) {
         Some(other) => (&icons::SERVER, other),
         None => (&icons::MONITOR, app.here.as_str()),
@@ -281,21 +279,19 @@ fn about(app: &App, thread: &Thread, look: &Look) -> Option<El> {
     });
     let agent =
         app.account_of(thread).map(|it| emblem::agent_in(&it.provider, t.secondary_label, 14.0).opacity(0.6));
-    Some(
-        row()
-            .key("about")
-            .w_full()
-            .h(16.0)
-            .gap(6.0)
-            .center_y()
-            .child(icon(glyph, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
-            .child(small(said.to_owned()).key("below").truncate().shrink())
-            .child(spacer())
-            .children(terminals)
-            .children(helpers)
-            .children(pull)
-            .children(agent),
-    )
+    row()
+        .key("about")
+        .w_full()
+        .h(16.0)
+        .gap(6.0)
+        .center_y()
+        .child(icon(glyph, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
+        .child(small(said.to_owned()).key("below").truncate().shrink())
+        .child(spacer())
+        .children(terminals)
+        .children(helpers)
+        .children(pull)
+        .children(agent)
 }
 
 /// The field for another name, in the place of the title. The rest of the row stays as it was.

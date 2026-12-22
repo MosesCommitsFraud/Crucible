@@ -43,7 +43,7 @@ use crate::memory::{self, Memory};
 use crate::mention::Mentions;
 use crate::notices::Teller;
 use crate::others::{Others, Thing};
-use crate::overview::{self, Grouping, Only, Shelf};
+use crate::overview::{self, Grouping, Only, Order, Shelf};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
@@ -145,6 +145,7 @@ pub struct Sidebar {
     pub pointed: Option<ThreadId>,
     pub hits: Hits,
     pub grouping: Grouping,
+    pub order: Order,
     /// The menu that limits it to projects.
     pub scope: Option<Scope>,
     pub only: Only,
@@ -163,6 +164,8 @@ pub struct Sidebar {
     pub dragged: Option<Row>,
     /// A thread was opened and the list has not gone to it yet.
     pub reveal: bool,
+    /// Which of the shelves at the bottom are open.
+    pub working: bool,
     pub snoozed: bool,
     pub settled: bool,
     pub archived: bool,
@@ -601,6 +604,9 @@ impl App {
         }
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
+        // Whoever had dragged them before there was a choice keeps that order.
+        let dragged = if kept.projects.is_empty() { Order::default() } else { Order::Own };
+        self.list.order = kept.order.unwrap_or(dragged);
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
         self.list.only.projects = kept.scope;
@@ -635,6 +641,7 @@ impl App {
             attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
+            order: Some(self.list.order),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
             scope: self.scoped().collect(),

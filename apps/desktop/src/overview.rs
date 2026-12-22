@@ -1,5 +1,8 @@
 //! Which threads the sidebar shows, in what order and in which state.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use crucible_kit::Texts;
 use crucible_proto::{
     Project, ProjectId, Request, RequestKind, Thread, ThreadId, ThreadState, Time, Turn, TurnState,
@@ -33,7 +36,26 @@ impl Status {
 pub enum Grouping {
     #[default]
     Project,
-    Status,
+    /// One list for all projects. It took the place of groups by state.
+    #[serde(alias = "status")]
+    Flat,
+}
+
+/// What the projects go by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// Where the user last wrote something comes first.
+    #[default]
+    Written,
+    /// The newest first.
+    Made,
+    /// As the user dragged them.
+    Own,
+}
+
+impl Order {
+    pub const ALL: [Self; 3] = [Self::Written, Self::Made, Self::Own];
 }
 
 /// What stands below the title of a thread.
@@ -119,13 +141,25 @@ pub fn woke(app: &App, thread: &Thread) -> bool {
     thread.state == ThreadState::Active && thread.snoozed_until.is_some_and(|it| it <= app.now)
 }
 
-/// Pinned ones first, as the user put them, then by their last work. What waits for the user is there whichever
+/// When the user last wrote in it.
+fn written(app: &App, thread: &Thread) -> Time {
+    app.state.turns.get(&thread.id).map(|it| it.started).or(thread.id.made()).unwrap_or(thread.updated)
+}
+
+/// Pinned ones first, as the user put them, then those the user last wrote in, or by when they were or will be put
+/// where they lie. What waits for the user is there whichever
 /// agent the list is limited to, but not from a project it leaves out.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let only = &app.list.only;
     let wanted = |it: &&Thread| only.has_project(it.project) && (only.has(it) || status(app, it).waits());
     let all = app.state.threads.values().filter(wanted);
-    sorted(app, all.filter(|it| shelf(app, it) == shelf_).collect())
+    let all = all.filter(|it| shelf(app, it) == shelf_).collect();
+    match shelf_ {
+        Shelf::Active => sorted_by(app, all, |it| Reverse(written(app, it))),
+        Shelf::Snoozed => sorted_by(app, all, |it| it.snoozed_until),
+        Shelf::Settled => sorted_by(app, all, |it| Reverse(it.settled.unwrap_or(it.updated))),
+        Shelf::Archived => sorted(app, all),
+    }
 }
 
 /// Those that stand above all projects.
@@ -185,18 +219,14 @@ pub fn all_of(app: &App, project: Option<ProjectId>, shelf_: Shelf) -> Vec<&Thre
     sorted(app, app.state.threads.values().filter(of).collect())
 }
 
-/// What needs the user, what works and what rests.
-pub fn by_status(app: &App) -> [Vec<&Thread>; 3] {
-    let mut groups = [Vec::new(), Vec::new(), Vec::new()];
-    for thread in threads(app, Shelf::Active) {
-        let group = match status(app, thread) {
-            Status::Permission | Status::Question | Status::Plan | Status::Failed => 0,
-            Status::Working(_) => 1,
-            Status::Idle(_) => 2,
-        };
-        groups[group].push(thread);
-    }
-    groups
+/// All that is not pinned, whatever its project: what the user can go on with, the newest first, and what works on
+/// its own and is folded away until it needs the user.
+pub fn inbox(app: &App) -> (Vec<&Thread>, Vec<&Thread>) {
+    let mut threads = threads(app, Shelf::Active);
+    threads.retain(|it| !it.pinned);
+    let works = |it: &&Thread| app.settings.folds_working && matches!(status(app, it), Status::Working(_));
+    let (working, waiting): (Vec<_>, Vec<_>) = threads.into_iter().partition(works);
+    (sorted(app, waiting), working)
 }
 
 /// Everything, also archived threads, whose title, project or branch has all of the words.
@@ -219,19 +249,44 @@ pub fn working(app: &App) -> impl Iterator<Item = ThreadId> {
     app.state.threads.keys().copied().filter(|it| app.state.active_turn(*it).is_some())
 }
 
-fn sorted<'a>(app: &App, mut threads: Vec<&'a Thread>) -> Vec<&'a Thread> {
+/// Pinned ones first, then by their last work.
+fn sorted<'a>(app: &App, threads: Vec<&'a Thread>) -> Vec<&'a Thread> {
+    sorted_by(app, threads, |it| Reverse(it.updated))
+}
+
+fn sorted_by<'a, K: Ord>(
+    app: &App,
+    mut threads: Vec<&'a Thread>,
+    key: impl Fn(&Thread) -> K,
+) -> Vec<&'a Thread> {
     let place = |it: &Thread| app.list.pins.iter().position(|id| *id == it.id).unwrap_or(usize::MAX);
-    threads.sort_by_cached_key(|it| {
-        (!it.pinned, if it.pinned { place(it) } else { 0 }, std::cmp::Reverse(it.updated))
-    });
+    threads.sort_by_cached_key(|it| (!it.pinned, if it.pinned { place(it) } else { 0 }, key(it)));
     threads
 }
 
-/// As the user put them, then those that were added since.
+/// In the order that was chosen.
 pub fn projects(app: &App) -> Vec<&Project> {
     let mut projects: Vec<_> = app.state.projects.values().collect();
-    let place = |it: &Project| app.list.projects.iter().position(|id| *id == it.id).unwrap_or(usize::MAX);
-    projects.sort_by_key(|it| place(it));
+    let time = match app.list.order {
+        Order::Own => {
+            // Those that were added since come last.
+            let own = &app.list.projects;
+            let place = |it: &Project| own.iter().position(|id| *id == it.id).unwrap_or(usize::MAX);
+            projects.sort_by_key(|it| place(it));
+            return projects;
+        }
+        Order::Written => |app: &App, it: &Thread| written(app, it),
+        Order::Made => |_: &App, it: &Thread| it.id.made().unwrap_or_default(),
+    };
+    let mut newest: HashMap<ProjectId, Time> = HashMap::new();
+    for thread in app.state.threads.values().filter(|it| it.state != ThreadState::Archived) {
+        if let Some(project) = thread.project {
+            let newest = newest.entry(project).or_default();
+            *newest = time(app, thread).max(*newest);
+        }
+    }
+    let newest = |it: &Project| newest.get(&it.id).copied().or(it.id.made()).unwrap_or_default();
+    projects.sort_by(|one, other| newest(other).cmp(&newest(one)).then_with(|| one.name.cmp(&other.name)));
     projects
 }
 
@@ -266,8 +321,12 @@ pub fn listed(app: &App) -> Vec<&Thread> {
     if !search.is_empty() {
         return matching(app, search);
     }
-    let mut list = match app.list.grouping {
-        Grouping::Status => by_status(app).concat(),
+    let mut list: Vec<_> = match app.list.grouping {
+        Grouping::Flat => {
+            let (waiting, working) = inbox(app);
+            let working = working.into_iter().filter(|it| app.list.working || app.open == Some(it.id));
+            pinned_active(app).into_iter().chain(waiting).chain(working).collect()
+        }
         Grouping::Project => {
             let folders = shown_projects(app).into_iter().flat_map(|it| folder(app, it.id).shown);
             pinned_active(app).into_iter().chain(folders).chain(without_project(app)).collect()

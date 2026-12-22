@@ -12,7 +12,7 @@ use crucible_files::Edit;
 use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
-use crate::overview::Grouping;
+use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 
@@ -32,6 +32,7 @@ pub struct Kept {
     pub attached_to: BTreeMap<ThreadId, Vec<Attachment>>,
     pub grouping: Grouping,
     pub closed: BTreeSet<ProjectId>,
+    pub order: Option<Order>,
     /// In the order the user dragged them to.
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,

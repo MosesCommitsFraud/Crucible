@@ -4,7 +4,7 @@ use crucible_chat::Calls;
 use crucible_proto::*;
 use rune::{Key, Mods};
 
-use super::{Window, scene, texts};
+use super::{Window, scene, speak, texts};
 use crate::aloud::Aloud;
 use crate::app::App;
 use crate::sending::{Enter, Follows, Sends};
@@ -69,6 +69,7 @@ fn a_screen_reader_hears_what_is_new() {
     let texts = texts();
     let mut app = scene("working");
     app.language = rune::system_languages().into_iter().next();
+    speak(&mut app);
     app.clock = || 0;
     let thread = app.open.unwrap();
     app.state.threads.get_mut(&thread).unwrap().queue.clear();

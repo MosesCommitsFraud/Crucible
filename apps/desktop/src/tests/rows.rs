@@ -499,6 +499,8 @@ fn the_card_beside_a_row_says_what_is_the_matter_with_its_thread() {
     assert!(window.shows(texts().on_other_branch) && !window.shows(texts().error_occurred));
     let line = |window: &Window, key: &str| there(window, &format!("lines/{key}"));
     assert!(line(&window, "drifted") && !line(&window, "terminals"));
+    let high = |end: &str| window.rect("the card", |it| it.path.ends_with(end))[3];
+    assert_eq!(high("/thread-card-card"), high("/thread-card-card/#0"), "nothing is empty below a sentence");
 
     window.rt.update(move |app, _| {
         let known = app.state.turns.values().next().expect("somebody worked").clone();

@@ -51,7 +51,7 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     });
     let warns = |key: &str, said: &str, ink: Color| {
         let sign = row().size(16.0, 16.0).center().child(icon(&icons::ALERT_CIRCLE, 12.0).color(ink));
-        let said = text(said.to_owned()).font(CLOSE).color(ink).wrap().w(0.0).grow(1.0);
+        let said = text(said.to_owned()).font(CLOSE).color(ink).wrap().min_w(0.0).shrink();
         row().key(key.to_owned()).w_full().gap(6.0).items_start().child(sign.a11y_hidden()).child(said)
     };
     let drifted = drifted.then(|| warns("drifted", texts.on_other_branch, t.warning));

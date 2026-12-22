@@ -384,6 +384,17 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");
     }),
+    ("harbor-hover-warns", |app| {
+        one_terminal(app);
+        let open = app.open.expect("it is shown");
+        let project = app.thread().and_then(|it| it.project).expect("it belongs to a project");
+        let root = app.state.projects[&project].root.clone();
+        let thread = app.state.threads.get_mut(&open).expect("it is shown");
+        (thread.branch, thread.workdir, thread.ran_on) = (None, root, Some("feat/offline-sync".into()));
+        let turn = app.state.turns.get_mut(&open).expect("it worked");
+        turn.state = TurnState::Failed;
+        app.list.pointed = Some(open);
+    }),
     ("harbor-colors", |app| {
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");

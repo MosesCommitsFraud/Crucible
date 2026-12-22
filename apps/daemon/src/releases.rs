@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crucible_forge::Forge;
 use crucible_proto::{Failure, Reason, Release, ReleaseDetail, ReleaseDraft};
 use serde_json::Value;
 
@@ -11,6 +12,9 @@ use crate::forge::{act, ask, instant};
 const MOST: &str = "50";
 
 pub async fn list(folder: &Path) -> Result<Vec<Release>, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.releases().await;
+    }
     let fields = "tagName,name,isDraft,isPrerelease,isLatest,publishedAt,createdAt";
     let said = ask(folder, &["release", "list", "--limit", MOST, "--json", fields]).await?;
     Ok(said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect())
@@ -34,6 +38,9 @@ fn read(said: &Value) -> Option<Release> {
 
 pub async fn detail(folder: &Path, tag: &str) -> Result<ReleaseDetail, Failure> {
     let tag = named(tag)?;
+    if let Some(it) = Forge::of(folder).await {
+        return it.release(tag).await;
+    }
     let said = ask(folder, &["release", "view", tag, "--json", "body,url,author,targetCommitish"]).await?;
     let text = |it: &Value| it.as_str().unwrap_or_default().to_owned();
     Ok(ReleaseDetail {
@@ -47,6 +54,9 @@ pub async fn detail(folder: &Path, tag: &str) -> Result<ReleaseDetail, Failure> 
 /// Makes it, or changes the one that had the tag `was`.
 pub async fn save(folder: &Path, was: Option<&str>, release: &ReleaseDraft) -> Result<(), Failure> {
     let tag = named(&release.tag)?;
+    if let Some(it) = Forge::of(folder).await {
+        return it.save_release(was, release).await;
+    }
     let flag = |name: &str, on: bool| format!("--{name}={on}");
     let (draft, prerelease) = (flag("draft", release.draft), flag("prerelease", release.prerelease));
     let mut arguments = match was {
@@ -64,11 +74,17 @@ pub async fn save(folder: &Path, was: Option<&str>, release: &ReleaseDraft) -> R
 /// The tag stays, since other things may point to it.
 pub async fn delete(folder: &Path, tag: &str) -> Result<(), Failure> {
     let tag = named(tag)?;
+    if let Some(it) = Forge::of(folder).await {
+        return it.delete_release(tag).await;
+    }
     act(folder, &["release", "delete", tag, "--yes"], "").await.map_err(|error| refused(&error))
 }
 
 /// What the forge writes about the pull requests since the release before.
 pub async fn notes(folder: &Path, tag: &str, target: &str) -> Result<(String, String), Failure> {
+    if Forge::of(folder).await.is_some() {
+        return Err(Reason::NotOffered.into());
+    }
     let tag = format!("tag_name={}", named(tag)?);
     let mut arguments =
         vec!["api", "repos/{owner}/{repo}/releases/generate-notes", "--method", "POST", "-f", &tag];

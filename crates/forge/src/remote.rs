@@ -1,0 +1,68 @@
+//! Where a repository is on a server, read from its address.
+
+/// `owner/name` on GitHub and Forgejo. GitLab puts groups in groups, so there may be more parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    /// With the port, if a page of it has one.
+    pub host: String,
+    pub path: String,
+}
+
+impl Remote {
+    /// Takes what Git takes: `https://host/path.git`, `ssh://git@host:22/path` and `git@host:path`.
+    pub fn read(address: &str) -> Option<Self> {
+        let address = address.trim();
+        let (host, path) = match address.split_once("://") {
+            Some((scheme, rest)) => {
+                let (host, path) = rest.split_once('/')?;
+                let host = host.rsplit('@').next()?;
+                match scheme {
+                    "https" | "http" => (host, path),
+                    // The port is that of the shell, not of the pages.
+                    "ssh" | "git+ssh" => (host.split(':').next()?, path),
+                    _ => return None,
+                }
+            }
+            None => {
+                let (host, path) = address.split_once(':')?;
+                // `C:\work` is a folder.
+                if host.len() < 2 || host.contains(['/', '\\']) || path.starts_with('\\') {
+                    return None;
+                }
+                (host.rsplit('@').next()?, path)
+            }
+        };
+        let path = path.trim_matches('/');
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        let host = host.to_lowercase();
+        // Where a firewall lets only pages through, GitLab also takes the shell under this name.
+        let host = if host == "altssh.gitlab.com" { "gitlab.com".into() } else { host };
+        (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned() })
+    }
+
+    /// The host without its port.
+    pub fn name(&self) -> &str {
+        self.host.split(':').next().unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_read_as_git_takes_it() {
+        let read = |it: &str| Remote::read(it).map(|it| (it.host, it.path));
+        let work = Some(("git.work.org".to_owned(), "team/app/core".to_owned()));
+        assert_eq!(read("git@git.work.org:team/app/core.git"), work);
+        assert_eq!(read("ssh://git@git.work.org:2222/team/app/core.git"), work);
+        assert_eq!(read("https://me:secret@Git.Work.org/team/app/core/"), work);
+        assert_eq!(read("https://git.work.org:8443/a/b").unwrap().0, "git.work.org:8443");
+        assert_eq!(read("ssh://git@altssh.gitlab.com:443/a/b.git").unwrap().0, "gitlab.com");
+        for none in
+            ["C:\\work\\app", "C:/work/app", "/work/app", "../app", "file:///work/app", "https://a.b/c"]
+        {
+            assert_eq!(read(none), None, "{none}");
+        }
+    }
+}

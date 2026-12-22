@@ -132,7 +132,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Rückfragen von MCP-Servern bei Claude Code und Codex, als Fragen oder als Freigabe. Eine Seite, die der Nutzer öffnen soll, lehnt Crucible noch ab.
 - [x] Schickst du Claude Code eine Nachricht, während ein langer Befehl oder ein Subagent läuft, geht der nach drei Sekunden in den Hintergrund, und Claude liest sie.
 - [ ] CLIs aus der App installieren, anmelden und aktualisieren. Der Daemon kann es (`crates/install`), die Knöpfe kommen mit den Einstellungen.
-- [ ] Weitere Hoster nach GitHub (GitLab, Forgejo, Bitbucket, Azure DevOps), Linear, Jira und 1Password
+- [x] GitLab über `glab`, auch auf eigenen Servern: Merge Requests, Issues, Pipelines und Releases. Nur gegen ein nachgestelltes `glab` geprüft. Es fehlen der Posteingang und die Notizen für ein Release, Entwürfe und Vorabversionen kennt GitLab nicht.
+- [ ] Weitere Hoster nach GitHub und GitLab (Forgejo, Bitbucket, Azure DevOps), Linear, Jira und 1Password
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
 

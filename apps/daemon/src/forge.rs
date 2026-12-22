@@ -1,4 +1,5 @@
-//! What the forge knows about a branch, asked through its own program. Only GitHub, through `gh`, for now.
+//! What the forge knows about a branch, asked through its own program: GitHub through `gh` here, the others in
+//! `crucible_forge`.
 //!
 //! `gh` brings its own sign-in, so Crucible keeps no token. Without the program, without a sign-in or without a pull
 //! request the answer is the same: there is none to show.
@@ -10,6 +11,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
+use crucible_forge::Forge;
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard, LineRemark,
     MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState,
@@ -18,6 +20,8 @@ use crucible_proto::{
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+use crate::storage::refused;
 
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -39,6 +43,14 @@ pub enum Seen {
 
 /// The pull request of the branch checked out in `folder`.
 pub async fn pull(folder: &Path) -> Seen {
+    if let Some(it) = Forge::of(folder).await {
+        let Ok(Some(branch)) = crucible_git::branch(folder).await else { return Seen::Unknown };
+        return match it.pull(&branch).await {
+            Ok(Some(pull)) => Seen::Pull(Box::new(pull)),
+            Ok(None) => Seen::Missing,
+            Err(_) => Seen::Unknown,
+        };
+    }
     let Ok(output) = gh(folder, &["pr", "view", "--json", FIELDS], "").await else { return Seen::Unknown };
     if !output.status.success() {
         return missing(&String::from_utf8_lossy(&output.stderr));
@@ -56,6 +68,9 @@ fn missing(said: &str) -> Seen {
 
 /// Those of the repository of `folder` that wait, or that do not any more.
 pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.pulls(ended).await;
+    }
     // Asking for both in one go would show only open ones where there are many.
     let search = if ended { "is:closed sort:updated-desc" } else { "is:open sort:updated-desc" };
     let all = ["pr", "list", "--state", "all", "--search", search, "--limit", MOST, "--json", FIELDS];
@@ -64,6 +79,9 @@ pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
 }
 
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.pull_detail(number).await;
+    }
     let fields = "body,statusCheckRollup,comments,reviews,reviewRequests,assignees,labels,milestone";
     let mut detail = read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?);
     // Remarks on lines come from elsewhere. Without them the rest still says something.
@@ -141,6 +159,9 @@ fn merge_box(said: &Value) -> Option<MergeBox> {
 /// or brings its branch up to date. A branch that other pull requests go into is not deleted, since they would be
 /// closed with it.
 pub async fn merge_on_page(folder: &Path, number: u64, head: &str, what: MergeAct) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.merge(number, head, what).await;
+    }
     let failed = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
     let name = number.to_string();
     let way = match what {
@@ -237,6 +258,9 @@ fn discussions(said: &Value) -> Vec<Discussion> {
 /// Who may be asked or assigned, and the labels and open milestones of the repository. What cannot be asked stays
 /// empty, since the rest still helps.
 pub async fn options(folder: &Path) -> Result<PullOptions, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.options().await;
+    }
     let list = |said: &Value, field: &str| -> Vec<String> {
         let all = said.as_array().map_or(&[][..], Vec::as_slice).iter();
         all.filter_map(|it| it[field].as_str()).map(str::to_owned).collect()
@@ -253,6 +277,9 @@ pub async fn options(folder: &Path) -> Result<PullOptions, Failure> {
 
 /// Gives the pull request a reviewer, an assignee, a label or a milestone, or takes it away.
 pub async fn edit(folder: &Path, number: u64, change: &PullEdit) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.edit(number, change).await;
+    }
     act(folder, &["pr", "edit", &number.to_string(), &edit_flag(change)?], "")
         .await
         .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))
@@ -281,6 +308,9 @@ fn edit_flag(change: &PullEdit) -> Result<String, Failure> {
 
 /// Answers a discussion on lines, or settles or reopens it.
 pub async fn discuss(folder: &Path, discussion: &str, act: &Discussing) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.discuss(discussion, act).await;
+    }
     let id = format!("id={discussion}");
     // Raw, so that `gh` reads no file for a text that starts with `@`.
     let mut asked = vec!["api", "graphql", "-f", &id];
@@ -346,6 +376,9 @@ pub async fn guard(folder: &Path, branch: &str) -> Option<Guard> {
 }
 
 async fn ask_guard(folder: &Path, branch: &str) -> Option<Guard> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.guard(branch).await;
+    }
     if branch.is_empty() || branch.starts_with('-') || branch.contains(['?', '#', ' ']) {
         return None;
     }
@@ -388,6 +421,9 @@ pub async fn review(
     body: &str,
     remarks: &[LineRemark],
 ) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.review(number, head, verdict, body, remarks).await;
+    }
     let input = review_input(head, verdict, body, remarks).to_string();
     let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}/reviews");
     let output = gh(folder, &["api", "--method", "POST", &path, "--input", "-"], &input)
@@ -433,6 +469,9 @@ const MOST_PATCH: usize = 4_000_000;
 
 /// What a pull request changes, as Git writes it. A very large one ends after a whole file.
 pub async fn diff(folder: &Path, number: u64) -> Result<Changes, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.diff(number).await;
+    }
     let output = gh(folder, &["pr", "diff", &number.to_string(), "--color", "never"], "")
         .await
         .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
@@ -457,6 +496,9 @@ const LOG_LINES: usize = 400;
 
 /// The failed steps of a job of GitHub Actions, or all of it if none failed.
 pub async fn log(folder: &Path, url: &str) -> Result<String, Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.log(url).await;
+    }
     let job = job(url).ok_or(Reason::NoLog)?;
     let mut said = String::new();
     for which in ["--log-failed", "--log"] {
@@ -544,19 +586,32 @@ pub async fn open(
     title: &str,
     body: &str,
     draft: bool,
-) -> Result<()> {
+) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.open(branch, onto, title, body, draft).await;
+    }
     let mut arguments =
         vec!["pr", "create", "--head", branch, "--base", onto, "--title", title, "--body-file", "-"];
     arguments.extend(draft.then_some("--draft"));
-    act(folder, &arguments, body).await
+    act(folder, &arguments, body).await.map_err(refused)
 }
 
-pub async fn ready(folder: &Path, number: u64) -> Result<()> {
-    act(folder, &["pr", "ready", &number.to_string()], "").await
+pub async fn ready(folder: &Path, number: u64) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.ready(number).await;
+    }
+    act(folder, &["pr", "ready", &number.to_string()], "").await.map_err(refused)
 }
 
 /// Merges it only if `head` is still its last commit. The forge keeps that rule, so nothing comes in between.
-pub async fn merge(folder: &Path, number: u64, head: &str, how: Merging) -> Result<()> {
+pub async fn merge(folder: &Path, number: u64, head: &str, how: Merging) -> Result<(), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return it.merge(number, head, MergeAct::Merge { how, delete: false }).await;
+    }
+    merge_seen(folder, number, head, how).await.map_err(refused)
+}
+
+async fn merge_seen(folder: &Path, number: u64, head: &str, how: Merging) -> Result<()> {
     ensure!(!head.is_empty(), "the last commit of the pull request is not known");
     let Seen::Pull(pull) = pull(folder).await else { bail!("the pull request was not found") };
     ensure!(pull.number == number, "the branch has another pull request now");

@@ -1323,9 +1323,10 @@ fn discussion(app: &App, discussion: &Discussion, look: &Look) -> El {
         .children(failed)
 }
 
-/// Whether the address leads to a job of GitHub Actions, which has a log.
+/// Whether the address leads to a job of GitHub Actions or of a pipeline on GitLab, which have a log.
 fn is_job(url: &str) -> bool {
-    url.starts_with("https://") && url.contains("/actions/runs/") && url.contains("/job/")
+    let actions = url.contains("/actions/runs/") && url.contains("/job/");
+    url.starts_with("https://") && (actions || url.contains("/-/jobs/"))
 }
 
 fn detail_number(app: &App) -> u64 {

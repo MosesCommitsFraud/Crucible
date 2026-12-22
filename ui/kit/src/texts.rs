@@ -285,7 +285,11 @@ texts! {
     discussion_reopen: "Wieder öffnen", "Unresolve";
     because_no_forge_program: "Für Pull Requests braucht Crucible die GitHub CLI (gh). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the GitHub CLI (gh) for pull requests. Settings, Source control says how to install it.";
     because_no_forge_login: "Melde dich zuerst mit „gh auth login“ im Terminal bei GitHub an.", "Sign in to GitHub with “gh auth login” in a terminal first.";
-    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub.", "This project has no server on GitHub.";
+    because_no_gitlab_program: "Für Projekte auf GitLab braucht Crucible die GitLab CLI (glab). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the GitLab CLI (glab) for projects on GitLab. Settings, Source control says how to install it.";
+    because_no_gitlab_login: "Melde dich zuerst mit „glab auth login“ im Terminal bei GitLab an.", "Sign in to GitLab with “glab auth login” in a terminal first.";
+    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub oder GitLab.", "This project has no server on GitHub or GitLab.";
+    because_not_offered: "Der Server dieses Projekts bietet das nicht an.", "The server of this project does not offer that.";
+    because_pull_moved: "Der Pull Request hat sich inzwischen geändert. Lade ihn neu und sieh ihn dir noch einmal an.", "The pull request has changed since. Load it again and take another look.";
     create_pull: "PR erstellen", "Create PR";
     pull_title: "Titel", "Title";
     pull_body: "Beschreibung", "Description";
@@ -297,7 +301,7 @@ texts! {
     merge_blocked: "Nötige Reviews oder Checks fehlen noch.", "Required reviews or checks are still missing.";
     merge_behind: "Der Branch liegt hinter {} zurück und muss erst aktualisiert werden.", "The branch is behind {} and has to be updated first.";
     merge_draft: "Ein Entwurf wird erst gemergt, wenn er bereit ist.", "A draft is merged once it is ready.";
-    merge_unknown: "GitHub prüft noch, ob er gemergt werden kann.", "GitHub is still checking whether it can be merged.";
+    merge_unknown: "Der Server prüft noch, ob er gemergt werden kann.", "The server is still checking whether it can be merged.";
     merge_queued: "Wartet in der Merge-Queue.", "Waiting in the merge queue.";
     merge_auto_on: "Wird von selbst gemergt ({}), sobald nichts mehr im Weg steht.", "Will be merged by itself ({}) once nothing stands in the way.";
     merge_auto: "Automatisch mergen", "Merge automatically";
@@ -430,7 +434,7 @@ texts! {
     browser_own_profile: "Eigener Browser dieses Threads, ohne deine Anmeldungen. Ein anderer Agent hat ihn gestartet.", "This thread's own browser, without your logins. Another agent started it.";
     tools_model_control_detail: "Modelle von Ollama laden und entladen, llama-server starten und stoppen. Aus, bis du es einschaltest.", "Load and unload models of Ollama, start and stop llama-server. Off until you switch it on.";
     tools_forge: "Issues und Pull Requests", "Issues and pull requests";
-    tools_forge_detail: "Issues und Pull Requests des Projekts auf GitHub lesen, mit Kommentaren und Checks.", "Read the issues and pull requests of the project on GitHub, with comments and checks.";
+    tools_forge_detail: "Issues und Pull Requests des Projekts lesen, mit Kommentaren und Checks.", "Read the issues and pull requests of the project, with comments and checks.";
     tools_vms_detail: "Die virtuellen Maschinen dieses Rechners lesen.", "Read the virtual machines of this computer.";
     agents_talk_detail: "Agenten schreiben sich über Crucible und geben einander Aufgaben.", "Agents write to each other through Crucible and give each other tasks.";
     agents_paused_detail: "Angehalten. Was sie sich schreiben, wartet, bis du sie weitermachen lässt.", "Paused. What they write waits until you let them go on.";
@@ -903,8 +907,8 @@ texts! {
     shortcuts: "Tastenkürzel", "Keybindings";
     large_refused: "Über 100 MB, GitHub nimmt das nicht an:", "Over 100 MB, which GitHub refuses:";
     large_warned: "Über 50 MB, GitHub warnt davor:", "Over 50 MB, which GitHub warns about:";
-    guarded_pulls_only: "„{}“ nimmt auf GitHub Änderungen nur über einen Pull Request an. Ein Push dorthin wird abgelehnt.", "“{}” takes changes on GitHub only through a pull request. A push to it is refused.";
-    guarded_protected: "„{}“ ist auf GitHub geschützt. Ein Push dorthin kann abgelehnt werden.", "“{}” is protected on GitHub. A push to it may be refused.";
+    guarded_pulls_only: "„{}“ nimmt auf dem Server Änderungen nur über einen Pull Request an. Ein Push dorthin wird abgelehnt.", "“{}” takes changes on the server only through a pull request. A push to it is refused.";
+    guarded_protected: "„{}“ ist auf dem Server geschützt. Ein Push dorthin kann abgelehnt werden.", "“{}” is protected on the server. A push to it may be refused.";
     guarded_branch_off: "In eigenem Branch weiterarbeiten", "Go on in a branch of its own";
     large_in_commits: "Ein Commit, der noch nicht gepusht ist, enthält eine Datei über 100 MB. GitHub lehnt den Push ab, auch wenn ein späterer Commit sie löscht:", "A commit that is not pushed yet holds a file over 100 MB. GitHub refuses the push even if a later commit deletes it:";
     ready: "Bereit", "Ready";
@@ -1429,6 +1433,7 @@ texts! {
     programs: "Programme", "Programs";
     git_detail: "Commits, Branches und Worktrees gehen über das installierte Git, mit deinen Hooks, Einstellungen und Anmeldungen.", "Commits, branches and worktrees go through the installed Git, with your hooks, settings and sign-ins.";
     gh_detail: "Das Programm von GitHub für Issues und Pull Requests. Agenten nutzen es im Thread.", "GitHub's own program for issues and pull requests. Agents use it in a thread.";
+    glab_detail: "Das Programm von GitLab für Issues, Merge Requests und Pipelines.", "GitLab's own program for issues, merge requests and pipelines.";
     not_installed: "Nicht gefunden", "Not found";
     issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
     hosting_unknown: "Issues fehlen noch", "Issues are still missing";
@@ -1466,7 +1471,7 @@ texts! {
     review_request_changes: "Änderungen nötig", "Request changes";
     review_summary: "Zusammenfassung des Reviews", "Summary of the review";
     review_send: "Review abschicken", "Send review";
-    review_sent: "Das Review ist auf GitHub.", "The review is on GitHub.";
+    review_sent: "Das Review ist abgeschickt.", "The review is sent.";
     review_kind: "Art des Reviews", "Kind of review";
     review_to_agent: "An einen Agenten geben", "Give to an agent";
     pull_files: "Dateien", "Files";
@@ -1475,10 +1480,10 @@ texts! {
     log_empty: "Der Job hat nichts geschrieben.", "The job wrote nothing.";
     fix_with_agent: "An einen Agenten geben", "Give to an agent";
     fix_with_agent_why: "Schreibt den Fehler mit Log in einen neuen Thread. Du schickst ihn selbst ab.", "Writes the failure with its log into a new thread. You send it yourself.";
-    watch_pull: "Rückmeldungen von GitHub an den Agenten", "Pass GitHub feedback to the agent";
-    unwatch_pull: "Rückmeldungen von GitHub nicht mehr weitergeben", "Stop passing GitHub feedback to the agent";
+    watch_pull: "Rückmeldungen zum Pull Request an den Agenten", "Pass feedback on the pull request to the agent";
+    unwatch_pull: "Rückmeldungen zum Pull Request nicht mehr weitergeben", "Stop passing feedback on the pull request to the agent";
     fix_check: "Der Check „{}“ des Pull Requests #{} schlägt fehl. Finde im Log die Ursache und behebe sie.", "The check “{}” of pull request #{} fails. Find the cause in the log and fix it.";
-    because_no_log: "Nur Checks von GitHub Actions haben hier ein Log.", "Only checks of GitHub Actions have a log here.";
+    because_no_log: "Dieser Check hat hier kein Log.", "This check has no log here.";
     about_crucible: "Über Crucible", "About Crucible";
     system: "System", "System";
     about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";

@@ -388,6 +388,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-forge"
+version = "0.0.1"
+dependencies = [
+ "crucible-git",
+ "crucible-proto",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "crucible-git"
 version = "0.0.1"
 dependencies = [
@@ -542,6 +553,7 @@ dependencies = [
  "crucible-codex",
  "crucible-core",
  "crucible-disk",
+ "crucible-forge",
  "crucible-git",
  "crucible-install",
  "crucible-muse",

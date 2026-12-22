@@ -1,0 +1,180 @@
+//! Pull requests, issues, pipelines and releases on servers other than GitHub, each through its own program.
+//!
+//! What a server calls a merge request is a pull request here, as everywhere in Crucible.
+
+mod gitlab;
+mod known;
+mod patch;
+mod read;
+mod remote;
+mod run;
+
+use std::path::Path;
+
+use crucible_proto::{
+    Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, LineRemark, MergeAct, Pull,
+    PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail, ReleaseDraft, Run, RunAct, RunDetail,
+    Verdict,
+};
+
+pub use gitlab::GitLab;
+pub use remote::Remote;
+
+/// The server a project is on.
+pub enum Forge {
+    GitLab(GitLab),
+}
+
+/// Passes a call on to the server in question.
+macro_rules! pass {
+    ($self:ident.$($call:tt)+) => {
+        match $self {
+            Self::GitLab(it) => it.$($call)+.await,
+        }
+    };
+}
+
+impl Forge {
+    /// `None` for GitHub, for a server nobody knows and for a folder without one.
+    pub async fn of(folder: &Path) -> Option<Self> {
+        let address = crucible_git::origin(folder).await.ok()??;
+        let remote = Remote::read(&address)?;
+        match known::kind(&remote).await? {
+            known::Kind::GitLab => Some(Self::GitLab(GitLab::new(folder, &remote))),
+        }
+    }
+
+    /// The pull request of a branch: the open one, or else the last there was.
+    pub async fn pull(&self, branch: &str) -> Result<Option<Pull>, Failure> {
+        pass!(self.pull(branch))
+    }
+
+    /// Those that wait, or that do not any more, the ones updated last first.
+    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
+        pass!(self.pulls(ended))
+    }
+
+    pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
+        pass!(self.pull_detail(number))
+    }
+
+    /// What it changes, as Git writes it.
+    pub async fn diff(&self, number: u64) -> Result<Changes, Failure> {
+        pass!(self.diff(number))
+    }
+
+    /// Opens one for `branch`, which is on the server already.
+    pub async fn open(
+        &self,
+        branch: &str,
+        onto: &str,
+        title: &str,
+        body: &str,
+        draft: bool,
+    ) -> Result<(), Failure> {
+        pass!(self.open(branch, onto, title, body, draft))
+    }
+
+    pub async fn ready(&self, number: u64) -> Result<(), Failure> {
+        pass!(self.ready(number))
+    }
+
+    /// Only while `head` is its last commit, so that nothing is merged that nobody saw.
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+        if head.is_empty() && matches!(act, MergeAct::Merge { .. } | MergeAct::Auto(_)) {
+            return Err(Reason::Unknown.into());
+        }
+        pass!(self.merge(number, head, act))
+    }
+
+    pub async fn options(&self) -> Result<PullOptions, Failure> {
+        pass!(self.options())
+    }
+
+    pub async fn edit(&self, number: u64, change: &PullEdit) -> Result<(), Failure> {
+        pass!(self.edit(number, change))
+    }
+
+    pub async fn discuss(&self, discussion: &str, act: &Discussing) -> Result<(), Failure> {
+        pass!(self.discuss(discussion, act))
+    }
+
+    pub async fn review(
+        &self,
+        number: u64,
+        head: &str,
+        verdict: Verdict,
+        body: &str,
+        remarks: &[LineRemark],
+    ) -> Result<(), Failure> {
+        pass!(self.review(number, head, verdict, body, remarks))
+    }
+
+    /// Whether the server guards the branch, and how.
+    pub async fn guard(&self, branch: &str) -> Option<Guard> {
+        pass!(self.guard(branch))
+    }
+
+    /// The log of the check at this address.
+    pub async fn log(&self, url: &str) -> Result<String, Failure> {
+        pass!(self.log(url))
+    }
+
+    pub async fn issues(&self, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
+        pass!(self.issues(closed, search))
+    }
+
+    pub async fn issue(&self, number: u64) -> Result<IssueDetail, Failure> {
+        pass!(self.issue(number))
+    }
+
+    /// Makes one, and says its number.
+    pub async fn create_issue(&self, title: &str, body: &str) -> Result<u64, Failure> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Reason::Unknown.into());
+        }
+        pass!(self.create_issue(title, body))
+    }
+
+    pub async fn change_issue(&self, number: u64, act: &IssueAct) -> Result<(), Failure> {
+        let empty = match act {
+            IssueAct::Comment { body } => body.trim().is_empty(),
+            IssueAct::Rename { title } => title.trim().is_empty(),
+            IssueAct::Close { .. } | IssueAct::Reopen => false,
+        };
+        if empty {
+            return Err(Reason::Unknown.into());
+        }
+        pass!(self.change_issue(number, act))
+    }
+
+    pub async fn runs(&self) -> Result<Vec<Run>, Failure> {
+        pass!(self.runs())
+    }
+
+    pub async fn run(&self, run: u64) -> Result<RunDetail, Failure> {
+        pass!(self.run(run))
+    }
+
+    pub async fn act_on_run(&self, run: u64, act: RunAct) -> Result<(), Failure> {
+        pass!(self.act_on_run(run, act))
+    }
+
+    pub async fn releases(&self) -> Result<Vec<Release>, Failure> {
+        pass!(self.releases())
+    }
+
+    pub async fn release(&self, tag: &str) -> Result<ReleaseDetail, Failure> {
+        pass!(self.release(tag))
+    }
+
+    /// Makes one, or changes the one that has the tag `was`.
+    pub async fn save_release(&self, was: Option<&str>, release: &ReleaseDraft) -> Result<(), Failure> {
+        pass!(self.save_release(was, release))
+    }
+
+    pub async fn delete_release(&self, tag: &str) -> Result<(), Failure> {
+        pass!(self.delete_release(tag))
+    }
+}

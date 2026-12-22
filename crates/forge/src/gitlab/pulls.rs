@@ -1,0 +1,550 @@
+//! Merge requests, which are called pull requests here.
+
+use crucible_proto::{
+    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
+    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason,
+    Remark, Reviewed, Verdict,
+};
+use serde_json::{Value, json};
+
+use super::{ALL, GitLab, MOST};
+use crate::patch::{self, File};
+use crate::read::{each, instant, list, log, long, part, query, text};
+
+/// What a list shows of each. Old versions know neither the counts of a pipeline nor the lines of all at once, so
+/// those are asked for apart.
+const FIELDS: &str = "iid title webUrl state draft mergedAt updatedAt sourceBranch targetBranch diffHeadSha conflicts \
+    author { username } approved approvedBy(first: 1) { nodes { username } } \
+    reviewers(first: 20) { nodes { mergeRequestInteraction { reviewState } } } headPipeline { status }";
+
+const LINES: &str = "query($path: ID!, $numbers: [String!]) { project(fullPath: $path) { \
+    mergeRequests(iids: $numbers, first: 100) { nodes { iid diffStatsSummary { additions deletions } } } } }";
+
+const JOBS: &str = "query($path: ID!, $number: String!) { project(fullPath: $path) { mergeRequest(iid: $number) { \
+    headPipeline { passed: jobs(retried: false, statuses: [SUCCESS, SKIPPED, MANUAL]) { count } \
+    failed: jobs(retried: false, statuses: [FAILED, CANCELED]) { count } all: jobs(retried: false) { count } } } } }";
+
+impl GitLab {
+    pub async fn pull(&self, branch: &str) -> Result<Option<Pull>, Failure> {
+        let asked = format!(
+            "query($path: ID!, $branch: String!) {{ project(fullPath: $path) {{ \
+             mergeRequests(sourceBranches: [$branch], sort: UPDATED_DESC, first: 20) {{ nodes {{ {FIELDS} }} }} }} }}"
+        );
+        let said = self.query(&asked, json!({ "branch": branch })).await?;
+        let mut all: Vec<Pull> = list(&said["mergeRequests"]["nodes"]).iter().filter_map(pull).collect();
+        all.sort_by_key(|it| !matches!(it.state, PullState::Open | PullState::Draft));
+        let Some(mut pull) = all.into_iter().next() else { return Ok(None) };
+        // Without them its pipeline counts as one check.
+        let number = json!({ "number": pull.number.to_string() });
+        if pull.checks != Checks::default()
+            && let Ok(said) = self.query(JOBS, number).await
+        {
+            pull.checks = counted(&said["mergeRequest"]["headPipeline"]).unwrap_or(pull.checks);
+        }
+        self.count_lines(std::slice::from_mut(&mut pull)).await;
+        Ok(Some(pull))
+    }
+
+    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
+        let ask = async |state: &str| -> Result<Vec<Pull>, Failure> {
+            let asked = format!(
+                "query($path: ID!) {{ project(fullPath: $path) {{ \
+                 mergeRequests(state: {state}, sort: UPDATED_DESC, first: {MOST}) {{ nodes {{ {FIELDS} }} }} }} }}"
+            );
+            let said = self.query(&asked, json!({})).await?;
+            Ok(list(&said["mergeRequests"]["nodes"]).iter().filter_map(pull).collect())
+        };
+        let mut all = if ended {
+            let (merged, closed) = tokio::join!(ask("merged"), ask("closed"));
+            let mut all = merged?;
+            all.extend(closed?);
+            all.sort_by_key(|it| std::cmp::Reverse(it.updated));
+            all.truncate(50);
+            all
+        } else {
+            ask("opened").await?
+        };
+        self.count_lines(&mut all).await;
+        Ok(all)
+    }
+
+    /// Worth knowing, but not worth failing for.
+    async fn count_lines(&self, pulls: &mut [Pull]) {
+        let numbers: Vec<String> = pulls.iter().map(|it| it.number.to_string()).collect();
+        if numbers.is_empty() {
+            return;
+        }
+        let Ok(said) = self.query(LINES, json!({ "numbers": numbers })).await else { return };
+        for it in list(&said["mergeRequests"]["nodes"]) {
+            let number = it["iid"].as_str().and_then(|it| it.parse().ok());
+            if let Some(pull) = pulls.iter_mut().find(|it| number == Some(it.number)) {
+                let lines = &it["diffStatsSummary"];
+                pull.added = lines["additions"].as_u64().unwrap_or_default();
+                pull.removed = lines["deletions"].as_u64().unwrap_or_default();
+            }
+        }
+    }
+
+    fn one(&self, number: u64, rest: &str) -> String {
+        self.at(&format!("merge_requests/{number}{rest}"))
+    }
+
+    pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
+        let (paths, settings) = (["", "/discussions?per_page=100", "/approvals"], self.at(""));
+        let paths = paths.map(|it| self.one(number, it));
+        let (said, talks, approvals, settings) =
+            tokio::join!(self.ask(&paths[0]), self.ask(&paths[1]), self.ask(&paths[2]), self.ask(&settings));
+        let said = said?;
+        let mut detail = detail(&said);
+        // Without the rest it still says something.
+        let talks = talks.unwrap_or_default();
+        detail.discussions = discussions(number, &talks);
+        detail.remarks = remarks(&talks);
+        detail.remarks.extend(detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned()));
+        detail.remarks.extend(approved(&approvals.unwrap_or_default()));
+        detail.remarks.sort_by_key(|it| it.at);
+        detail.merge = settings.ok().map(|it| Box::new(merge_box(&said, &it)));
+        let pipeline = &said["head_pipeline"];
+        if let Some(id) = pipeline["id"].as_u64() {
+            // The one of a fork ran in the fork.
+            let project = pipeline["project_id"].as_u64();
+            let project = project.map_or_else(|| self.at(""), |it| format!("projects/{it}"));
+            detail.checks = match self.ask(&format!("{project}/pipelines/{id}/jobs?{ALL}")).await {
+                Ok(jobs) => list(&jobs).iter().filter_map(job).collect(),
+                Err(_) => vec![Check {
+                    name: "Pipeline".into(),
+                    state: outcome(&text(&pipeline["status"])),
+                    url: address(&pipeline["web_url"]),
+                }],
+            };
+            detail.checks.sort_by_key(|it| it.state);
+        }
+        Ok(detail)
+    }
+
+    pub async fn diff(&self, number: u64) -> Result<Changes, Failure> {
+        Ok(patch::bounded(self.patch(number).await?))
+    }
+
+    async fn patch(&self, number: u64) -> Result<String, Failure> {
+        // Since GitLab 16.4. Before that each file is told apart.
+        if let Ok(patch) = self.say("GET", &self.one(number, "/raw_diffs"), None).await {
+            return Ok(patch);
+        }
+        let said = self.ask(&self.one(number, "/changes?access_raw_diffs=true")).await?;
+        let mut patch = String::new();
+        for it in list(&said["changes"]) {
+            let word = |name: &str| it[name].as_str().unwrap_or_default();
+            let (made, deleted) = (it["new_file"] == true, it["deleted_file"] == true);
+            let mode = word(if deleted { "a_mode" } else { "b_mode" });
+            let (old, new, sections) = (word("old_path"), word("new_path"), word("diff"));
+            File { old, new, made, deleted, mode, sections }.write(&mut patch);
+        }
+        Ok(patch)
+    }
+
+    pub async fn open(
+        &self,
+        branch: &str,
+        onto: &str,
+        title: &str,
+        body: &str,
+        draft: bool,
+    ) -> Result<(), Failure> {
+        let title = if draft { format!("Draft: {title}") } else { title.to_owned() };
+        let asked = json!({
+            "source_branch": branch, "target_branch": onto, "title": title, "description": body,
+        });
+        self.send("POST", &self.at("merge_requests"), &asked).await.map(drop)
+    }
+
+    /// Whether it is a draft is only in its title.
+    pub async fn ready(&self, number: u64) -> Result<(), Failure> {
+        let said = self.ask(&self.one(number, "")).await?;
+        let title = said["title"].as_str().unwrap_or_default();
+        let title = json!({ "title": finished(title) });
+        self.send("PUT", &self.one(number, ""), &title).await.map(drop)
+    }
+
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+        let (how, delete, later) = match act {
+            MergeAct::StopAuto => {
+                let path = self.one(number, "/cancel_merge_when_pipeline_succeeds");
+                return self.say("POST", &path, None).await.map(drop);
+            }
+            MergeAct::Update => return self.say("PUT", &self.one(number, "/rebase"), None).await.map(drop),
+            MergeAct::Merge { how, delete } => (how, delete, false),
+            MergeAct::Auto(how) => (how, false, true),
+        };
+        let mut asked = json!({ "sha": head, "squash": how == Merging::Squash });
+        // Otherwise it stays with what the merge request itself says.
+        if delete {
+            asked["should_remove_source_branch"] = true.into();
+        }
+        if later {
+            // The first name is that of GitLab 17.11 and later.
+            asked["auto_merge"] = true.into();
+            asked["merge_when_pipeline_succeeds"] = true.into();
+        }
+        self.send("PUT", &self.one(number, "/merge"), &asked).await.map(drop)
+    }
+
+    pub async fn options(&self) -> Result<PullOptions, Failure> {
+        let paths = ["users?", "labels?", "milestones?state=active&include_ancestors=true&"];
+        let paths = paths.map(|it| self.at(&format!("{it}{ALL}")));
+        let (people, labels, milestones) =
+            tokio::join!(self.ask(&paths[0]), self.ask(&paths[1]), self.ask(&paths[2]));
+        Ok(PullOptions {
+            people: each(&people?, "username"),
+            labels: labels.map(|it| each(&it, "name")).unwrap_or_default(),
+            milestones: milestones.map(|it| each(&it, "title")).unwrap_or_default(),
+        })
+    }
+
+    pub async fn edit(&self, number: u64, change: &PullEdit) -> Result<(), Failure> {
+        let name = change.name.trim();
+        let free = change.facet == PullFacet::Milestone && !change.on;
+        // GitLab takes a comma between two labels.
+        if !free && (name.is_empty() || name.contains(['\n', '\r', ','])) {
+            return Err(Reason::Unknown.into());
+        }
+        let asked = match change.facet {
+            PullFacet::Labels => json!({ (if change.on { "add_labels" } else { "remove_labels" }): name }),
+            PullFacet::Milestone if free => json!({ "milestone_id": 0 }),
+            PullFacet::Milestone => {
+                let wanted = query(&[("title", name), ("include_ancestors", "true")]);
+                let found = self.ask(&self.at(&format!("milestones?{wanted}"))).await?;
+                json!({ "milestone_id": found[0]["id"].as_u64().ok_or(Reason::Unknown)? })
+            }
+            PullFacet::Reviewers => self.people(number, "reviewers", "reviewer_ids", change).await?,
+            PullFacet::Assignees => self.people(number, "assignees", "assignee_ids", change).await?,
+        };
+        self.send("PUT", &self.one(number, ""), &asked).await.map(drop)
+    }
+
+    /// GitLab takes all of them at once, by their numbers.
+    async fn people(&self, number: u64, now: &str, field: &str, change: &PullEdit) -> Result<Value, Failure> {
+        let said = self.ask(&self.one(number, "")).await?;
+        let mut ids: Vec<u64> = list(&said[now])
+            .iter()
+            .filter(|it| it["username"] != change.name.trim())
+            .filter_map(|it| it["id"].as_u64())
+            .collect();
+        if change.on {
+            let found = self.ask(&format!("users?{}", query(&[("username", change.name.trim())]))).await?;
+            ids.push(found[0]["id"].as_u64().ok_or(Reason::Unknown)?);
+        }
+        Ok(json!({ field: ids }))
+    }
+
+    /// Its name here is the number of the merge request and GitLab's own name.
+    pub async fn discuss(&self, discussion: &str, act: &Discussing) -> Result<(), Failure> {
+        let (number, id) = discussion.split_once('/').ok_or(Reason::Unknown)?;
+        let number = number.parse().map_err(|_| Failure::from(Reason::Unknown))?;
+        let path = self.one(number, &format!("/discussions/{}", part(id)));
+        let settle = |settled: bool| json!({ "resolved": settled });
+        match act {
+            Discussing::Answer(body) => {
+                self.send("POST", &format!("{path}/notes"), &json!({ "body": body })).await
+            }
+            Discussing::Settle => self.send("PUT", &path, &settle(true)).await,
+            Discussing::Reopen => self.send("PUT", &path, &settle(false)).await,
+        }
+        .map(drop)
+    }
+
+    /// GitLab has no review as a whole, so its parts are sent one after the other. Approving comes last, so that a
+    /// review that was sent only in part never approves.
+    pub async fn review(
+        &self,
+        number: u64,
+        head: &str,
+        verdict: Verdict,
+        body: &str,
+        remarks: &[LineRemark],
+    ) -> Result<(), Failure> {
+        let said = self.ask(&self.one(number, "")).await?;
+        let refs = &said["diff_refs"];
+        if refs["head_sha"] != head {
+            return Err(Reason::PullMoved.into());
+        }
+        let patch = if remarks.is_empty() { String::new() } else { self.patch(number).await? };
+        // Before anything is sent, so that nothing is sent in part because of a line that is not there.
+        let placed: Option<Vec<Value>> = remarks.iter().map(|it| place(&patch, refs, it)).collect();
+        let placed = placed.ok_or(Reason::PullMoved)?;
+        if verdict == Verdict::RequestChanges {
+            // It counts only for somebody who was asked for a review.
+            let me = text(&self.ask("user").await?["username"]);
+            let wanted = json!({ "number": number.to_string(), "people": [me] });
+            self.query(JOIN, wanted).await?;
+            self.query(REFUSE, json!({ "number": number.to_string() })).await?;
+        }
+        for remark in &placed {
+            self.send("POST", &self.one(number, "/discussions"), remark).await?;
+        }
+        if !body.trim().is_empty() {
+            self.send("POST", &self.one(number, "/notes"), &json!({ "body": body })).await?;
+        }
+        if verdict == Verdict::Approve {
+            self.send("POST", &self.one(number, "/approve"), &json!({ "sha": head })).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn guard(&self, branch: &str) -> Option<Guard> {
+        let said = self.ask(&self.at(&format!("repository/branches/{}", part(branch)))).await.ok()?;
+        (said["protected"] == true).then(|| Guard { pulls_only: said["can_push"] == false })
+    }
+
+    pub async fn log(&self, url: &str) -> Result<String, Failure> {
+        let (project, job) = job_at(url, &self.host).ok_or(Reason::NoLog)?;
+        let said = self.say("GET", &format!("projects/{}/jobs/{job}/trace", part(project)), None).await?;
+        Ok(log(&said.lines().filter_map(traced).collect::<Vec<_>>().join("\n")))
+    }
+}
+
+const JOIN: &str = "mutation($path: ID!, $number: String!, $people: [String!]!) { mergeRequestSetReviewers(input: \
+    { projectPath: $path, iid: $number, reviewerUsernames: $people, operationMode: APPEND }) { errors } }";
+
+const REFUSE: &str = "mutation($path: ID!, $number: String!) { \
+    mergeRequestRequestChanges(input: { projectPath: $path, iid: $number }) { errors } }";
+
+fn address(said: &Value) -> Option<String> {
+    said.as_str().filter(|it| it.starts_with("https://") || it.starts_with("http://")).map(str::to_owned)
+}
+
+fn pull(said: &Value) -> Option<Pull> {
+    let ended = said["mergedAt"].as_str().is_some();
+    let state = match (said["state"].as_str()?, said["draft"] == true) {
+        ("merged", _) => PullState::Merged,
+        ("closed", _) => PullState::Closed,
+        (_, true) => PullState::Draft,
+        _ => PullState::Open,
+    };
+    let checks = match said["headPipeline"]["status"].as_str().map(outcome) {
+        Some(CheckState::Passed) => Checks { passed: 1, ..Checks::default() },
+        Some(CheckState::Pending) => Checks { pending: 1, ..Checks::default() },
+        Some(CheckState::Failed) => Checks { failed: 1, ..Checks::default() },
+        None => Checks::default(),
+    };
+    let refused = list(&said["reviewers"]["nodes"])
+        .iter()
+        .any(|it| it["mergeRequestInteraction"]["reviewState"] == "REQUESTED_CHANGES");
+    let approved = !list(&said["approvedBy"]["nodes"]).is_empty();
+    Some(Pull {
+        number: said["iid"].as_str()?.parse().ok()?,
+        title: text(&said["title"]),
+        url: address(&said["webUrl"])?,
+        state,
+        checks,
+        // Not every version says when it was closed.
+        ended: match state {
+            PullState::Merged | PullState::Closed => {
+                instant(&said[if ended { "mergedAt" } else { "updatedAt" }])
+            }
+            _ => None,
+        },
+        base: text(&said["targetBranch"]),
+        head: text(&said["diffHeadSha"]),
+        conflicts: said["conflicts"] == true,
+        branch: text(&said["sourceBranch"]),
+        author: text(&said["author"]["username"]),
+        updated: instant(&said["updatedAt"]).unwrap_or_default(),
+        added: 0,
+        removed: 0,
+        // Without any approval it may mean that none is needed.
+        review: match (refused, approved) {
+            (true, _) => Some(Reviewed::Refused),
+            (_, true) if said["approved"] == false => Some(Reviewed::Needed),
+            (_, true) => Some(Reviewed::Approved),
+            _ => None,
+        },
+    })
+}
+
+fn counted(pipeline: &Value) -> Option<Checks> {
+    let count = |name: &str| pipeline[name]["count"].as_u64().and_then(|it| u32::try_from(it).ok());
+    let (passed, failed) = (count("passed")?, count("failed")?);
+    Some(Checks { passed, failed, pending: count("all")?.saturating_sub(passed + failed) })
+}
+
+/// How GitLab says that a pipeline or a job stands. One that waits for a click holds nothing up.
+fn outcome(said: &str) -> CheckState {
+    match said.to_ascii_lowercase().as_str() {
+        "success" | "skipped" | "manual" => CheckState::Passed,
+        "failed" | "canceled" | "canceling" => CheckState::Failed,
+        _ => CheckState::Pending,
+    }
+}
+
+fn job(said: &Value) -> Option<Check> {
+    let state = match outcome(said["status"].as_str()?) {
+        // It may fail, so nothing is wrong.
+        CheckState::Failed if said["allow_failure"] == true => CheckState::Passed,
+        state => state,
+    };
+    let name = format!("{} / {}", said["stage"].as_str()?, said["name"].as_str()?);
+    Some(Check { name, state, url: address(&said["web_url"]) })
+}
+
+fn detail(said: &Value) -> PullDetail {
+    PullDetail {
+        body: long(&said["description"]),
+        reviewers: each(&said["reviewers"], "username"),
+        assignees: each(&said["assignees"], "username"),
+        labels: list(&said["labels"]).iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        milestone: said["milestone"]["title"].as_str().map(str::to_owned),
+        ..PullDetail::default()
+    }
+}
+
+fn remark(said: &Value, on: Option<(String, u32)>) -> Option<Remark> {
+    let body = long(&said["body"]);
+    // GitLab writes down as a remark what happened, too.
+    let wanted = said["system"] != true && !body.trim().is_empty();
+    let (author, at) = (text(&said["author"]["username"]), instant(&said["created_at"]).unwrap_or_default());
+    wanted.then_some(Remark { author, at, body, review: None, on })
+}
+
+/// The remarks that are not about lines.
+fn remarks(talks: &Value) -> Vec<Remark> {
+    let apart = list(talks).iter().filter(|it| place_of(it).is_none());
+    apart.flat_map(|it| list(&it["notes"]).iter().filter_map(|it| remark(it, None))).collect()
+}
+
+fn place_of(talk: &Value) -> Option<(String, u32)> {
+    let place = &talk["notes"][0]["position"];
+    let line = |side: &str| place[side].as_u64().and_then(|it| u32::try_from(it).ok());
+    match line("new_line") {
+        Some(line) => Some((text(&place["new_path"]), line)),
+        None => Some((text(&place["old_path"]), line("old_line")?)),
+    }
+}
+
+fn discussions(number: u64, talks: &Value) -> Vec<Discussion> {
+    let read = |it: &Value| {
+        let (path, line) = place_of(it)?;
+        let notes = list(&it["notes"]);
+        let remarks: Vec<_> = notes.iter().filter_map(|it| remark(it, Some((path.clone(), line)))).collect();
+        (!remarks.is_empty()).then_some(Discussion {
+            id: format!("{number}/{}", it["id"].as_str()?),
+            path,
+            line,
+            settled: notes.iter().filter(|it| it["resolvable"] == true).all(|it| it["resolved"] == true),
+            // GitLab moves a talk along with its line, and says nothing where it cannot.
+            outdated: false,
+            remarks,
+        })
+    };
+    let mut all: Vec<_> = list(talks).iter().filter_map(read).collect();
+    all.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    all
+}
+
+fn approved(said: &Value) -> Vec<Remark> {
+    let approval = |it: &Value| Remark {
+        author: text(&it["user"]["username"]),
+        // Older versions do not say when.
+        at: instant(&it["approved_at"]).or_else(|| instant(&said["updated_at"])).unwrap_or_default(),
+        body: String::new(),
+        review: Some(Reviewed::Approved),
+        on: None,
+    };
+    list(&said["approved_by"]).iter().map(approval).collect()
+}
+
+fn merge_box(said: &Value, settings: &Value) -> MergeBox {
+    let word = |it: &Value| it.as_str().unwrap_or_default().to_owned();
+    let pipeline = word(&said["head_pipeline"]["status"]);
+    let (runs, fails) = match outcome(&pipeline) {
+        _ if pipeline.is_empty() => (false, false),
+        state => (state == CheckState::Pending, state == CheckState::Failed),
+    };
+    let state = match (word(&said["detailed_merge_status"]).as_str(), word(&said["merge_status"]).as_str()) {
+        _ if said["has_conflicts"] == true => MergeState::Conflicts,
+        ("mergeable", _) | ("", "can_be_merged") if runs || fails => MergeState::Unstable,
+        ("mergeable", _) | ("", "can_be_merged") => MergeState::Clean,
+        ("conflict", _) | ("", "cannot_be_merged") => MergeState::Conflicts,
+        ("draft_status", _) => MergeState::Draft,
+        ("need_rebase", _) => MergeState::Behind,
+        ("" | "checking" | "unchecked" | "preparing" | "approvals_syncing", _) => MergeState::Unknown,
+        _ => MergeState::Blocked,
+    };
+    // How the commits get in is up to the project, only whether they become one is up to the user.
+    let plain = if settings["merge_method"] == "merge" { Merging::Merge } else { Merging::Rebase };
+    let ways = match word(&settings["squash_option"]).as_str() {
+        "always" => vec![Merging::Squash],
+        "never" => vec![plain],
+        "default_on" => vec![Merging::Squash, plain],
+        _ => vec![plain, Merging::Squash],
+    };
+    let may = said["user"]["can_merge"] == true;
+    let waits = said["merge_when_pipeline_succeeds"] == true;
+    MergeBox {
+        state,
+        ways,
+        auto: waits.then(|| if said["squash"] == true { Merging::Squash } else { plain }),
+        can_auto: may && !waits && (runs || state == MergeState::Blocked),
+        can_update: state == MergeState::Behind,
+        queued: false,
+        deletes_branch: said["force_remove_source_branch"] == true
+            || said["should_remove_source_branch"] == true,
+        foreign: said["source_project_id"] != said["target_project_id"],
+    }
+}
+
+/// The title without the words that make a draft of it.
+fn finished(title: &str) -> &str {
+    let mut title = title.trim();
+    loop {
+        let starts = |it: &&str| title.get(..it.len()).is_some_and(|start| start.eq_ignore_ascii_case(it));
+        match ["Draft:", "[Draft]", "(Draft)", "WIP:", "[WIP]"].iter().find(|it| starts(it)) {
+            Some(it) => title = title[it.len()..].trim_start(),
+            None => return title,
+        }
+    }
+}
+
+/// A remark on lines, as of the commits that `refs` names. GitLab wants to know the last of them on both sides.
+fn place(patch: &str, refs: &Value, remark: &LineRemark) -> Option<Value> {
+    let line = patch::line(patch, &remark.path, remark.removed, remark.to)?;
+    let mut position = json!({
+        "position_type": "text",
+        "base_sha": refs["base_sha"], "head_sha": refs["head_sha"], "start_sha": refs["start_sha"],
+        "old_path": line.old_path, "new_path": line.new_path,
+    });
+    for (side, line) in [("old_line", line.old), ("new_line", line.new)] {
+        if let Some(line) = line {
+            position[side] = line.into();
+        }
+    }
+    let lines = remark.to.saturating_sub(remark.from) + 1;
+    // The remark hangs on one line, so it says itself how far it goes, as a suggestion does.
+    let body = if lines > 1 {
+        format!("L{}-L{}: {}", remark.from, remark.to, remark.text)
+    } else {
+        remark.text.clone()
+    };
+    Some(json!({ "body": body, "position": position }))
+}
+
+/// The project and the number of the job in the address of a check.
+fn job_at<'a>(url: &'a str, host: &str) -> Option<(&'a str, &'a str)> {
+    let rest = url.split_once("://")?.1.strip_prefix(host)?.strip_prefix('/')?;
+    let (project, rest) = rest.split_once("/-/jobs/")?;
+    let job = rest.split(['/', '?', '#']).next()?;
+    (!job.is_empty() && job.bytes().all(|it| it.is_ascii_digit())).then_some((project, job))
+}
+
+/// A line of a log without its time and without the marks that fold it.
+fn traced(line: &str) -> Option<&str> {
+    // Since GitLab 17.1, `2026-12-20T09:03:12.250000Z 01O ` stands before each, or `01O+` if it goes on.
+    let line = match line.split_once(' ') {
+        Some((time, rest)) if time.ends_with('Z') && time.contains('T') => rest.get(4..).unwrap_or_default(),
+        _ => line,
+    };
+    let folds = line.contains("section_start:") || line.contains("section_end:");
+    let shown = if folds { line.rsplit('\r').next().unwrap_or_default() } else { line };
+    let empty = shown.trim_start_matches("\u{1b}[0K").trim().is_empty();
+    (!(folds && (empty || shown.contains("section_")))).then_some(shown)
+}

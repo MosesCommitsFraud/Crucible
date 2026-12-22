@@ -12,6 +12,7 @@ Stand 20.12.2026. Anlass: Ein Thread arbeitet meist auf einem Branch, und zu dem
 **Abgeleitet:**
 
 - Der Daemon fragt GitHubs eigenes Programm `gh` (`gh pr view --json …`) im Ordner des Threads. `gh` bringt seine eigene Anmeldung mit, also speichert Crucible kein Token und fragt nach keinem.
+- Für GitLab fragt er ebenso `glab` (`crates/forge`). Welcher Server es ist, sagt die Adresse von `origin`: der Name des Servers, sonst ob `glab` dort angemeldet ist. Für alles andere fragt er `gh`.
 - `gh` darf nie auf eine Eingabe warten. Es läuft ohne Eingabe, ohne Rückfragen (`GH_PROMPT_DISABLED`) und unter Windows ohne eigenes Fenster. Nach 20 Sekunden gilt es als stumm.
 - Fehlt `gh`, ist es nicht angemeldet oder hat der Branch keinen Pull Request, ist die Antwort dieselbe: Es gibt keinen zu zeigen. Ob `gh` installiert ist, sagen die Einstellungen unter Versionsverwaltung.
 - Die Abfrage geht an einen Server. Das Fenster fragt deshalb nur für den offenen Thread: beim Öffnen, nach einem Push und danach einmal je Minute.

@@ -16,7 +16,7 @@ pub use rules::Shortcuts;
 use crate::app::App;
 use crate::choice::Of;
 use crate::palette::View;
-use crate::picker::Wish;
+use crate::picker::{Wish, efforts_of};
 use crate::settings::Page;
 use crate::tabs::Tab;
 use crate::terminals::Spot;
@@ -158,6 +158,16 @@ shortcuts! {
     Branches "composer.branch" Composer key_branches [("mod+shift+g", NO_SHELL)];
     Mode "composer.mode" Composer key_mode [("mod+shift+a", NO_SHELL)];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
+    LessEffort "composer.decreaseEffort" Composer key_less_effort
+        [("ctrl+shift+,", "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)")];
+    MoreEffort "composer.increaseEffort" Composer key_more_effort
+        [("ctrl+shift+.", "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)")];
+    SendBehind "composer.sendBackground" Composer key_send_behind
+        [("mod+enter", "composerFocus && draftThreadRoute"), ("mod+alt+enter", "composerFocus && draftThreadRoute")];
+    SendAndNew "composer.sendAndNewThread" Composer key_send_and_new
+        [("mod+alt+enter", "composerFocus && !draftThreadRoute")];
+    SendAndNext "composer.sendAndNextThread" Composer key_send_and_next
+        [("mod+enter", "composerFocus && !draftThreadRoute && !turnRunning")];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
     CloseTerminal "terminal.close" Terminal key_terminal_close [("mod+w", SHELL)];
@@ -242,7 +252,7 @@ impl Shortcut {
         })
     }
 
-    fn works(self, app: &App) -> bool {
+    pub fn works(self, app: &App) -> bool {
         match self {
             Self::Changes | Self::Files | Self::GoToFile | Self::FindContents | Self::Info => {
                 app.open.is_some()
@@ -269,6 +279,12 @@ impl Shortcut {
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
             Self::EditQueued => app.last_waiting().is_some(),
+            Self::SendBehind => app.open.is_none() && app.can_send(),
+            Self::SendAndNew => app.sends_and_goes(),
+            Self::SendAndNext => app.sends_and_goes() && !app.chat.working(),
+            Self::LessEffort | Self::MoreEffort => {
+                app.page.is_none() && app.palette.is_none() && !efforts_of(app).is_empty()
+            }
             Self::Model | Self::Effort | Self::Mode | Self::Stash => {
                 app.page.is_none() && app.palette.is_none()
             }
@@ -279,7 +295,7 @@ impl Shortcut {
         }
     }
 
-    fn run(self, app: &mut App, tx: &mut Tx) {
+    pub fn run(self, app: &mut App, tx: &mut Tx) {
         match self {
             Self::Palette => app.toggle_palette(tx),
             Self::GoToFile => app.go_to_file(tx),
@@ -347,6 +363,8 @@ impl Shortcut {
             Self::Model if app.picker.is_some() => app.picker = None,
             Self::Model => app.pick(tx),
             Self::Effort => app.pick_effort(tx),
+            Self::LessEffort => app.step_effort(false),
+            Self::MoreEffort => app.step_effort(true),
             Self::Mode => app.toggle_modes(tx),
             Self::Workspace => app.toggle_folders(tx),
             Self::Branches => app.toggle_choice(Of::Branches, tx),
@@ -354,6 +372,9 @@ impl Shortcut {
                 app.share_tree();
                 app.write(tx);
             }
+            Self::SendBehind => app.send_behind(tx),
+            Self::SendAndNew => app.send_and_new(tx),
+            Self::SendAndNext => app.send_and_next(),
             Self::Stash => app.stash_draft(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),

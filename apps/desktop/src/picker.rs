@@ -245,6 +245,16 @@ impl App {
         self.point(line);
     }
 
+    /// One step up or down from the chosen effort. What the agent takes by itself counts as the middle.
+    pub fn step_effort(&mut self, up: bool) {
+        let efforts: Vec<_> = efforts_of(self).into_iter().flatten().collect();
+        let Some(last) = efforts.len().checked_sub(1) else { return };
+        let chosen = self.setup().effort;
+        let at = chosen.and_then(|it| efforts.iter().position(|known| *known == it)).unwrap_or(last / 2);
+        let next = if up { (at + 1).min(last) } else { at.saturating_sub(1) };
+        self.choose_effort(Some(efforts[next].clone()));
+    }
+
     fn choose_effort(&mut self, effort: Option<String>) {
         // Where every model has its own, the choice only means something together with the model.
         let bound = current(self).filter(|it| effort.is_some() && !it.efforts.is_empty());

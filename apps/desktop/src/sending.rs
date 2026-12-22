@@ -1,11 +1,13 @@
 //! Which keys send a message, and whether it reaches the agent while it works.
 
 use crucible_proto::{Delivery, TurnId};
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::field::keys;
+use crate::notices::{Told, Why};
+use crate::shortcuts::Shortcut;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,7 +110,59 @@ impl App {
         true
     }
 
-    pub fn enter_key(&mut self, key: &KeyEvent) -> bool {
+    /// Whether a message can be sent here and the thread be left with it. An answer or a changed message is not one.
+    pub fn sends_and_goes(&self) -> bool {
+        let Some(open) = self.open else { return false };
+        self.asked().is_none() && self.changing(open).is_none() && self.can_send()
+    }
+
+    /// Starts the thread that is written, and stays where the next one is.
+    pub fn send_behind(&mut self, tx: &mut Tx) {
+        let (setup, base) = (self.setup.clone(), self.base.clone());
+        let chosen = (self.apart, self.wished);
+        self.send_as(Delivery::Queue);
+        let Some(thread) = self.open else { return };
+        self.new_thread(self.place());
+        (self.setup, self.base) = (setup, base);
+        (self.apart, self.wished) = chosen;
+        self.show_toast(Told { thread, title: String::new(), why: Why::Started });
+        self.write(tx);
+    }
+
+    pub fn send_and_new(&mut self, tx: &mut Tx) {
+        self.send_as(self.delivery(false));
+        self.new_thread(self.place());
+        self.write(tx);
+    }
+
+    pub fn send_and_next(&mut self) {
+        let Some(thread) = self.open else { return };
+        self.send_as(Delivery::Queue);
+        self.move_on(&[thread]);
+    }
+
+    /// Whether these keys send a message and lead on to somewhere else. Where the control key is what sends, they
+    /// take Shift as well.
+    fn goes_on(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let mut asked = key.clone();
+        if self.needs_control() && (key.mods.ctrl || key.mods.cmd) && !key.mods.alt {
+            if !key.mods.shift {
+                return false;
+            }
+            asked.mods.shift = false;
+        }
+        let all = [Shortcut::SendBehind, Shortcut::SendAndNew, Shortcut::SendAndNext];
+        let Some(it) = all.into_iter().find(|it| it.works(self) && self.means(&asked, *it, tx)) else {
+            return false;
+        };
+        it.run(self, tx);
+        true
+    }
+
+    pub fn enter_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.goes_on(key, tx) {
+            return true;
+        }
         if key.key != Key::Enter {
             return false;
         }

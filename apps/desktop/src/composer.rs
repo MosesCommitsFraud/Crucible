@@ -118,7 +118,7 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
                 || app.markdown_key(key)
-                || app.enter_key(key)
+                || app.enter_key(key, tx)
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)
 }

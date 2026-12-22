@@ -4305,9 +4305,6 @@ fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
     });
     window.settle();
     assert!(window.rt.state.elsewhere().is_some() && !there(&window));
-    window.rt.update(|app, _| app.attach_files(&["notes.txt".into()]));
-    let problem = window.rt.state.problem.take();
-    assert_eq!(problem.and_then(|it| it.reason), Some(Reason::OtherMachine));
     window.rt.update(|app, _| {
         app.open = app.state.threads.keys().copied().find(|it| app.machine_of(Thing::Thread(*it)).is_none())
     });

@@ -253,7 +253,8 @@ fn chat(
         .child(body)
         .children(slide.below("drawer-place", below, terminals::drawer(app, look, below)))
         .children(crate::trouble::banner(app, look, width))
-        .children(floating);
+        .children(floating)
+        .children(attach::drop_here(app, look, (wide, rest)));
     slide.beside_it(whole, wide)
 }
 

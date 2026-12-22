@@ -1,5 +1,7 @@
 //! The field that messages are written in.
 
+use rune::ClipboardContent;
+
 use super::*;
 
 const INPUT: &str = "/line/text/input";
@@ -151,4 +153,27 @@ fn a_thread_is_named_by_its_title() {
     window.rt.update(|app, tx| app.open_named(None, tx));
     window.settle();
     assert!(window.shows(texts().thread_gone));
+}
+
+#[test]
+fn a_long_paste_becomes_a_file() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let long = "a line\n".repeat(5_000);
+        for name in ["pasted-text.txt", "pasted-text-2.txt"] {
+            window.rt.update(|app, _| assert!(app.paste(&ClipboardContent::new(&*long))));
+            window.until(|app| app.attached().iter().any(|it| it.name == name));
+        }
+        let app = &window.rt.state;
+        assert!(app.draft().text.is_empty());
+        assert!(app.attached().iter().all(|it| !it.image));
+        assert_eq!(std::fs::read_to_string(&app.attached()[0].path).unwrap(), long);
+        window.rt.update(|app, _| {
+            app.pastes_text = true;
+            assert!(!app.paste(&ClipboardContent::new(&*long)), "the field takes it");
+            assert!(!app.pastes_text);
+        });
+        assert_eq!(window.rt.state.attached().len(), 2);
+    });
 }

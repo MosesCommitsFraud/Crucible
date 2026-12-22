@@ -195,9 +195,13 @@ async fn read(
                 );
                 continue;
             }
-            Call::Attach { name, data, whole } => {
+            Call::Attach { name, data, whole, file } => {
                 let attachments = attachments.clone();
-                later(message.id, &outgoing, async move { attachments.keep(name, data.0, whole).await });
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { attachments.keep(name, data.0, whole, file).await },
+                );
                 continue;
             }
             Call::Files { thread } => {

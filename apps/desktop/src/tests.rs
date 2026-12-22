@@ -9,6 +9,7 @@ mod aside;
 mod bookmarks;
 mod browser;
 mod chat;
+mod chores;
 mod context;
 mod defaults;
 mod details;

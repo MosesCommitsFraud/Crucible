@@ -126,7 +126,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Seiten der Einstellungen: Allgemein, Darstellung, Chat, Diffs und Pull Requests, Tastenkürzel, Tools, Threads, Projekte, Versionsverwaltung, Worktrees, Archiv, Umgebungen, Fernzugriff, Maschinen. Threads, Versionsverwaltung und Worktrees auch je Projekt.
 - [ ] Rest der Seiten Anbieter, Browser, Geräte und Info
-- [ ] Hintergrundaktivität: wie oft Git nachsieht und was bei Akkubetrieb ruht
+- [x] Hintergrundaktivität: wie oft Git nachsieht und was bei Akkubetrieb ruht (weggelassen: eigene Abstände für das Nachsehen beim Strom, Pause bei stromsparenden Clients)
 - [x] Frei belegbare Tastenkürzel (die Befehle der Teile, die noch fehlen, kommen mit diesen)
 - [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen (offen: die Befehle der Teile, die noch fehlen)
 - [x] Benachrichtigungen, auch nur dann, wenn ein Thread dich braucht

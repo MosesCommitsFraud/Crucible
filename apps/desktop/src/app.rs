@@ -411,6 +411,7 @@ pub struct App {
     pub folds: crate::settings::Folds,
     /// What is written into the field for the days until a thread settles.
     pub settle_days: rune_kit::NumberFieldState,
+    pub tuning: crate::settings::Tuning,
     /// The fields for how many days something is kept.
     pub days: std::collections::HashMap<crate::trees::After, rune_kit::NumberFieldState>,
     pub draft_days: Option<crate::trees::Draft>,
@@ -491,7 +492,7 @@ pub struct App {
     pub compared_to: HashMap<ThreadId, String>,
     pub against: Against,
     /// When the servers of the threads were last asked what is new there.
-    fetched: HashMap<ThreadId, Time>,
+    pub(crate) fetched: HashMap<ThreadId, Time>,
     /// The pull request of a thread's branch, as the forge said last.
     pub pull: Option<(ThreadId, Pull)>,
     /// The forge says that this thread's branch has none.
@@ -684,6 +685,7 @@ impl App {
             typefaces: crate::typefaces::Choosing::default(),
             folds: crate::settings::Folds::default(),
             settle_days: rune_kit::NumberFieldState::empty(),
+            tuning: Default::default(),
             days: Default::default(),
             draft_days: None,
             trees_folder: TextEdit::new(""),
@@ -973,6 +975,7 @@ impl App {
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
         self.keep_issues(now, tx);
+        self.keep_news(now, tx);
         self.keep_lists(now, tx);
         self.recall_load(now, tx);
         self.watch_hosts(now, tx);
@@ -1422,12 +1425,7 @@ impl App {
                 self.leaving_asked += 1;
                 link.outgoing(thread, self.leaving_asked, false);
                 // What the server has now may take a while, so that is a question of its own.
-                let now = (self.clock)();
-                if self.fetched.get(&thread).is_none_or(|it| now.saturating_sub(*it) > crate::sync::FRESH) {
-                    self.fetched.insert(thread, now);
-                    self.leaving_asked += 1;
-                    link.outgoing(thread, self.leaving_asked, true);
-                }
+                self.ask_for_news(thread);
             }
         }
     }

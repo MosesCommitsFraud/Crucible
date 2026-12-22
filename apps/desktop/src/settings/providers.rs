@@ -8,15 +8,16 @@ mod models;
 mod update;
 mod variables;
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Account, Upkeep};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{ControlSize, NumberField, Switch};
+use rune_kit::{ControlSize, Switch};
 
 pub use adding::dialogs;
 
 use super::lines::{held, line_with, put_back};
+use super::seconds::Seconds;
 use super::{group, scope, setting};
 use crate::agents::{chosen, listed, same_login};
 use crate::app::App;
@@ -301,32 +302,18 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
 
 /// How the daemon looks after the programs by itself.
 fn upkeep(app: &App, now: Upkeep, look: &Look) -> El {
-    /// As long as anybody could want, a day.
-    const LONGEST: f64 = 86_400.0;
     let (texts, usual) = (look.texts, Upkeep::default());
     let reset = (now.every != usual.every)
         .then(|| put_back(look, move |app, _| app.set_upkeep(|it| it.every = usual.every)));
-    let field = NumberField::new(&app.agents.care.every)
-        .controlled_value(Some(now.every.into()))
-        .label(texts.checks_every)
-        .range(0.0..=LONGEST)
-        .step(30.0)
-        .integer()
-        .allow_empty(false)
-        .on_edit(|app: &mut App| &mut app.agents.care.every)
-        .on_commit(|app: &mut App, seconds| {
-            let every = seconds.map_or(0, |it| it as u32);
-            if app.agents.care.upkeep.is_some_and(|it| seconds.is_some() && it.every != every) {
-                app.set_upkeep(|it| it.every = every);
-            }
-        })
-        .build(&look.theme.kit)
-        .key("field")
-        .size(128.0, 28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
-    let unit = text(texts.seconds).key("unit").font(font::SMALL).color(look.theme.t.muted_foreground);
-    let field = row().key("every-field").gap(8.0).center_y().child(field).child(unit);
+    let field = Seconds {
+        name: texts.checks_every,
+        now: now.every,
+        step: 30,
+        typed: &app.agents.care.every,
+        place: |app| &mut app.agents.care.every,
+        set: |app, it| app.set_upkeep(|now| now.every = it),
+    };
+    let field = field.build(look);
     let every = line_with(look, texts.checks_every, Some(texts.checks_every_detail), reset)
         .key("every")
         .child(held(look, field));

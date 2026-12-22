@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crucible_agent::Events;
 use crucible_agent::scripted::Scripted;
 use crucible_core::Decision;
-use crucible_proto::{Account, Answer, Clearing, Delivery, Mode, Project, TerminalId, Thread};
+use crucible_proto::{Account, Answer, Clearing, Delivery, Mode, Project, TerminalId, Terms, Thread};
 
 use super::*;
 
@@ -506,6 +506,10 @@ async fn a_project_takes_what_is_new_on_its_server_only_if_the_user_wants_it() {
     let attachments = Attachments::new(profile.attachments());
     let (engine, stopped) =
         start(opened(store), Providers::new(), &profile, attachments, Terminals::new(), None).unwrap();
+    // The screen may be locked while this runs.
+    let chores = Chores { locked: false, saving: false, ..Chores::default() };
+    let terms = Command::SetTerms { terms: Terms { chores, ..Terms::default() } };
+    engine.run(CommandId::new(), terms).await.unwrap();
     let behind = async || {
         let Reply::Tracking { tracking } = engine.tracking(project.id, true).await.unwrap() else { panic!() };
         tracking.unwrap().behind

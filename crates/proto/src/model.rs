@@ -708,6 +708,59 @@ const OMITTED: &str = " earlier messages were not imported.";
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
+/// How much is done without anybody having asked for it: asking servers what is new, and looking at the agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Chores {
+    /// What the rest was at first. With `Performance` a window counts also while nobody works in it.
+    pub way: ChoresWay,
+    /// After how many seconds a server is asked for new commits again, or never with 0.
+    pub fetch: u32,
+    /// Nothing is done while the computer is locked.
+    pub locked: bool,
+    /// Nor while it saves power.
+    pub saving: bool,
+    /// Nor while it runs on its battery.
+    pub battery: bool,
+}
+
+impl Default for Chores {
+    fn default() -> Self {
+        ChoresWay::default().chores()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChoresWay {
+    #[default]
+    Balanced,
+    Performance,
+    Saver,
+}
+
+impl ChoresWay {
+    pub const ALL: [Self; 3] = [Self::Balanced, Self::Performance, Self::Saver];
+
+    pub fn chores(self) -> Chores {
+        let usual = Chores { way: self, fetch: 30, locked: true, saving: true, battery: false };
+        match self {
+            Self::Balanced => usual,
+            Self::Performance => Chores { fetch: 15, saving: false, ..usual },
+            Self::Saver => Chores { fetch: 0, battery: true, ..usual },
+        }
+    }
+
+    /// The [`Upkeep::every`] that goes with it.
+    pub fn every(self) -> u32 {
+        match self {
+            Self::Balanced => 300,
+            Self::Performance => 60,
+            Self::Saver => 900,
+        }
+    }
+}
+
 /// What the daemon does on its own, and after how many days. Zero is never.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -731,6 +784,7 @@ pub struct Terms {
     pub carry_on: bool,
     /// The computer does not go to sleep while an agent works.
     pub awake: bool,
+    pub chores: Chores,
 }
 
 impl Default for Terms {
@@ -745,6 +799,7 @@ impl Default for Terms {
             put_off: false,
             carry_on: true,
             awake: true,
+            chores: Chores::default(),
         }
     }
 }

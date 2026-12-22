@@ -54,9 +54,9 @@ impl Sheet<'_> {
     }
 
     fn sign(&self, look: &Look) -> El {
-        const SIGN: f32 = 32.0;
         let close = Button::sign(&icons::X, look.texts.close).kind(Kind::GhostMuted).build(look, self.back);
-        close.key("close").absolute(self.width - SIGN - 9.0, 9.0)
+        // Where the window is too narrow for the dialog, the corner is further left.
+        row().key("corner").absolute(0.0, 9.0).w_full().pr(13.0).justify_end().child(close.key("close"))
     }
 
     fn low(mut self, dialog: Dialog, close: Option<El>, look: &Look, layer: &mut Vec<El>) {

@@ -13,8 +13,9 @@ const LEAST: f32 = 208.0;
 const HIGH: f32 = 384.0;
 /// What is around the samples in the dialog.
 const AROUND: f32 = 2.0 * (24.0 + 16.0 + 1.0);
-/// What the width is dragged by, half of it beside the samples.
-const EDGE: f32 = 12.0;
+/// What the width is dragged by, and how much of it lies on the samples.
+const EDGE: f32 = 24.0;
+const INSIDE: f32 = 4.0;
 
 pub fn preview(app: &App, look: &Look) -> El {
     let (t, texts, arranging) = (&look.theme.t, look.texts, &app.arranging);
@@ -95,11 +96,11 @@ fn edge(wide: f32, look: &Look) -> El {
     };
     row()
         .key("edge")
-        .absolute(wide - EDGE / 2.0, 0.0)
+        .absolute(wide - INSIDE, 0.0)
         .w(EDGE)
         .h_full()
         .py(8.0)
-        .justify_center()
+        .pl(INSIDE + 1.0)
         .cursor(Cursor::ResizeColumn)
         .hover_group()
         .role("separator")

@@ -1085,6 +1085,7 @@ impl App {
 
     pub fn kept(&self) -> memory::Kept {
         let threads = self.attached.keys().chain(self.drafts.keys());
+        let threads = threads.filter(|it| it.is_none_or(|it| !self.asks.names(it)));
         let attached = threads.filter_map(|it| Some(((*it)?, self.own_files(*it).to_vec())));
         memory::Kept {
             draft: String::new(),
@@ -2373,7 +2374,6 @@ impl App {
             None => (self.free || self.project().is_some()) && self.account().is_some(),
         };
         let written = match self.asked() {
-            // Files are no answer.
             Some(_) if self.question().is_some() => self.is_answered(),
             _ => self.written() || self.attaching(),
         };

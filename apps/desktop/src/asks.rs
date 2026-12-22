@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crucible_proto::{Answer, Command, Delivery, Question, Request, RequestId, RequestKind, ThreadId};
+use crucible_proto::{
+    Answer, Attachment, Command, Delivery, Question, Request, RequestId, RequestKind, ThreadId,
+};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::MenuState;
 
@@ -16,6 +18,8 @@ const SEEN: Duration = Duration::from_millis(200);
 pub struct Asks {
     /// The user's own words for each question.
     own: HashMap<(RequestId, usize), TextEdit>,
+    /// Under which name the files for each question are kept among those of the messages.
+    files: HashMap<(RequestId, usize), ThreadId>,
     /// When the next question comes by itself.
     goes_on: Option<Instant>,
     /// What else there is to answer to each permission, or to do with a plan.
@@ -29,6 +33,11 @@ pub struct Asks {
 }
 
 impl Asks {
+    /// Whether this is no thread but the name for the files of a question.
+    pub fn names(&self, it: ThreadId) -> bool {
+        self.files.values().any(|name| *name == it)
+    }
+
     pub fn menu(&self, id: RequestId) -> &MenuState {
         self.menus.get(&id).unwrap_or(&self.closed)
     }
@@ -36,6 +45,13 @@ impl Asks {
     pub fn menu_mut(&mut self, id: RequestId) -> &mut MenuState {
         self.menus.entry(id).or_default()
     }
+}
+
+/// How an agent is told of a file in an answer.
+fn told(file: &Attachment) -> String {
+    let kind = if file.image { "image" } else { "file" };
+    let quoted = |it: &str| serde_json::Value::from(it).to_string();
+    format!("Attached {kind} {}: {}", quoted(&file.name), quoted(&file.path))
 }
 
 impl App {
@@ -67,18 +83,45 @@ impl App {
         Some(self.asks.own.entry((id, at)).or_insert_with(|| TextEdit::new("")))
     }
 
-    /// Own words count more than what is chosen.
+    /// To what the files belong that are attached now: to the question that is shown, or to the message.
+    pub fn takes_files(&self) -> Option<ThreadId> {
+        let question = self.question().and_then(|(id, at, _)| self.asks.files.get(&(id, at)));
+        question.copied().or(self.open)
+    }
+
+    /// The same before the first one comes.
+    pub fn take_files(&mut self) -> Option<ThreadId> {
+        if let Some((id, at, _)) = self.question() {
+            self.asks.files.entry((id, at)).or_insert_with(ThreadId::new);
+        }
+        self.takes_files()
+    }
+
+    fn files_for(&self, id: RequestId, at: usize) -> Option<&crate::attach::Attached> {
+        self.attached.get(&Some(*self.asks.files.get(&(id, at))?))
+    }
+
+    /// Own words count more than what is chosen. Files go along by their paths, as no agent takes them otherwise.
     fn answer_to(&self, id: RequestId, at: usize) -> Option<Vec<String>> {
         let own = self.asks.own.get(&(id, at)).map(|it| it.text.trim()).filter(|it| !it.is_empty());
-        let chosen = || self.chat.chosen(id, at).to_vec();
-        Some(own.map_or_else(chosen, |it| vec![it.to_owned()])).filter(|it| !it.is_empty())
+        let files = self.files_for(id, at).map(|it| it.files.as_slice()).unwrap_or_default();
+        let files: Vec<_> = files.iter().map(told).collect();
+        let files = Some(files.join("\n")).filter(|it| !it.is_empty());
+        let answer = match (own, files) {
+            (Some(own), Some(files)) => vec![format!("{own}\n\n{files}")],
+            (Some(own), None) => vec![own.to_owned()],
+            (None, files) => self.chat.chosen(id, at).iter().cloned().chain(files).collect(),
+        };
+        Some(answer).filter(|it| !it.is_empty())
     }
 
     /// Whether the question that is shown has its answer, and before the answers are sent every one.
     pub fn is_answered(&self) -> bool {
         self.question().is_some_and(|(id, at, all)| {
             let last = at + 1 == all.len();
-            (if last { 0..all.len() } else { at..at + 1 }).all(|it| self.answer_to(id, it).is_some())
+            let ready = |at| self.files_for(id, at).is_none_or(|it| it.pending == 0);
+            (if last { 0..all.len() } else { at..at + 1 })
+                .all(|it| ready(it) && self.answer_to(id, it).is_some())
         })
     }
 
@@ -163,6 +206,16 @@ impl App {
         let open = &self.state.requests;
         self.chat.keep_choices(open.values());
         self.asks.own.retain(|it, _| open.contains_key(&it.0));
+        // What is still on its way there comes under that name.
+        let attached = &mut self.attached;
+        self.asks.files.retain(|it, name| {
+            let stays =
+                open.contains_key(&it.0) || attached.get(&Some(*name)).is_some_and(|it| it.pending > 0);
+            if !stays {
+                attached.remove(&Some(*name));
+            }
+            stays
+        });
         self.asks.menus.retain(|it, _| open.contains_key(it));
         self.asks.unfolded.retain(|it| open.contains_key(it));
         self.wishes.keep(|it| open.contains_key(it));
@@ -189,12 +242,12 @@ impl App {
         }
     }
 
-    /// Words instead of a button: a refusal with what to do instead.
     /// Whether what is written goes to the agent with the refusal, not as a message after it.
     pub fn refuses_with_words(&self) -> bool {
         self.account().is_some_and(|it| it.provider == "claude") && self.attached().is_empty()
     }
 
+    /// Words instead of a button: a refusal with what to do instead.
     pub fn refuse_in_words(&mut self, request: RequestId) {
         let Some(thread) = self.open else { return };
         let words = self.take_draft(self.open);

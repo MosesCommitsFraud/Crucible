@@ -511,6 +511,10 @@ pub struct App {
     pub drawn: Cell<f32>,
     /// How wide the window was then.
     pub wide: Cell<f32>,
+    /// What stood in the window then.
+    pub slid: Cell<crate::sliding::Drawn>,
+    /// The sides of the small window in the settings are closed.
+    pub sample_shut: bool,
     /// Whether the window is dark right now.
     pub dark: Cell<bool>,
     /// Whether there was room for the infos beside the chat.
@@ -706,6 +710,8 @@ impl App {
             page: None,
             drawn: Cell::new(1.0),
             wide: Cell::new(0.0),
+            slid: Cell::default(),
+            sample_shut: false,
             dark: Cell::new(false),
             roomy: Cell::new(false),
             problem: None,

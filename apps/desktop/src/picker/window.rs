@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
-use super::options::{Group, reasoning, speeds};
+use super::options::{Group, bars, reasoning, speeds};
 use super::{Picker, Wish, column, current, models, picked, rail, short_name, strength};
 use crate::app::App;
 use crate::composer::control;
@@ -41,14 +41,17 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         .as_ref()
         .filter(|_| level > 0)
         .map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
+    let bars = group.as_ref().and_then(|it| bars(&it.choices, level));
     let said = effort.as_ref().map(|it| {
-        if worded {
-            // A word space after the name, less than the gap between the parts of a button.
-            let ink = if open { t.foreground } else { t.muted_foreground };
+        // A word space after the name, less than the gap between the parts of a button.
+        let ink = if open { t.foreground } else { t.muted_foreground };
+        // The highest are above the scale, so they keep their names.
+        let named = bars.is_none_or(|it| it.0 > it.1) || !app.settings.effort_bars;
+        if worded && named {
             text(it.clone()).key("effort").font(font::UI_MEDIUM).color(ink).ml(-2.0)
         } else {
-            let most = group.as_ref().map_or(0, |it| it.choices.len() - 1);
-            strength(level, most, look).key("effort-sign")
+            let (level, most) = bars.unwrap_or((level, group.as_ref().map_or(0, |it| it.choices.len() - 1)));
+            strength(level.min(most), most, ink).key("effort-sign").ml(-2.0)
         }
     });
     let mut label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();

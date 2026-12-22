@@ -43,8 +43,9 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Appearance, "interface/rows/glass", texts.glass),
         (Page::Appearance, "interface/rows/chat-width", texts.chat_width),
         (Page::Appearance, "interface/rows/size", texts.size),
-        (Page::Appearance, "interface/rows/motion", texts.motion),
+        (Page::Appearance, "interface/rows/effort", texts.effort_display),
         (Page::Appearance, "interface/rows/math", texts.math),
+        (Page::Appearance, "interface/rows/more/slides", texts.slides),
         (Page::Appearance, "type/rows/font", texts.font_interface),
         (Page::Appearance, "type/rows/prompt-font", texts.font_prompt),
         (Page::Appearance, "type/rows/code-font", texts.font_code),
@@ -198,6 +199,7 @@ impl App {
 
     /// Opens what a line is behind, if it is behind anything.
     pub fn unfold_setting(&mut self, line: &str) {
+        self.folds.interface |= line.starts_with("interface/rows/more/");
         self.folds.fonts |= line.starts_with("type/rows/more/");
         self.folds.writing |= line.starts_with("writing/rows/more/");
         self.folds.commits |= line.starts_with("commits/rows/more/");

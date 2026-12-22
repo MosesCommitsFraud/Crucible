@@ -37,7 +37,8 @@ pub fn width(app: &App) -> f32 {
     if shown(app) { wide(app) } else { 0.0 }
 }
 
-fn wide(app: &App) -> f32 {
+/// How much it takes while it is there.
+pub fn wide(app: &App) -> f32 {
     let edge = &app.list.edge;
     let most = (app.wide.get().floor() - REST).max(LEAST);
     edge.dragged.or(edge.wide).unwrap_or(size::SIDEBAR).clamp(LEAST, most)

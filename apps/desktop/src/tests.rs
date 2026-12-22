@@ -24,6 +24,7 @@ mod pulls;
 mod queue;
 mod repos;
 mod rows;
+mod sliding;
 mod speed;
 mod stash;
 mod terminals;
@@ -3571,7 +3572,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     window.settle();
     window.click("/scheme/light");
     window.choose("chat-width", 1);
-    window.choose("motion", 1);
+    window.choose("effort", 1);
     window.click("/type/rows/more/head");
     window.settle();
     window.click("/ligatures/choice");
@@ -3584,7 +3585,7 @@ fn settings_take_effect_at_once_and_are_kept() {
             brightness: Brightness::Light,
             theme: crate::themes::both(Named::Ocean),
             chat_width: ChatWidth::Wide,
-            lively: true,
+            effort_bars: true,
             ligatures: true,
             ..Settings::default()
         }
@@ -5680,6 +5681,9 @@ fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
     assert!(places.windows(2).all(|it| it[0] < it[1]), "{places:?}");
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/group-General/heading")));
 
+    window.rt.update(|app, _| app.folds.interface = true);
+    window.settle();
+
     // Only what differs from the usual offers to be put back.
     let offered = |window: &Window, line: &str| {
         window
@@ -5688,13 +5692,13 @@ fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
             .iter()
             .any(|it| !it.exiting && it.path.ends_with(&format!("/{line}/about/named/reset")))
     };
-    assert!(offered(&window, "size") && offered(&window, "chat-width") && offered(&window, "motion"));
+    assert!(offered(&window, "size") && offered(&window, "chat-width") && offered(&window, "more/slides"));
     assert!(!offered(&window, "brightness") && !offered(&window, "ligatures"));
     window.click("/size/about/named/reset");
-    window.click("/motion/about/named/reset");
+    window.click("/more/slides/about/named/reset");
     window.settle();
     let settings = window.rt.state.settings;
-    assert_eq!((settings.size, settings.lively, settings.chat_width), (100, false, ChatWidth::Wide));
+    assert_eq!((settings.size, settings.slides, settings.chat_width), (100, 0, ChatWidth::Wide));
     assert!(!offered(&window, "size") && offered(&window, "chat-width"));
 }
 

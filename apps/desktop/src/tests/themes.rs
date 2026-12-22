@@ -114,7 +114,7 @@ fn fonts_are_set_one_by_one_where_the_user_wants_it() {
         window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/type/rows/{line}")))
     };
     assert!(has(&window, "code-font") && !has(&window, "terminal-font") && !has(&window, "more/apart"));
-    window.click("/more/head");
+    window.click("/type/rows/more/head");
     window.click("/apart/choice");
     window.settle();
     assert!(has(&window, "prompt-font") && has(&window, "terminal-font"));

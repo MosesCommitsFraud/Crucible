@@ -4,9 +4,11 @@ use crucible_kit::Look;
 use rune::El;
 
 use super::amount::Amount;
+use super::fold::fold;
 use crate::app::App;
 use crate::settings::lines::{Pick, setting};
 use crate::settings::{CONTRAST, ChatWidth, GLASS, SIZES, Settings, pick};
+use crate::sliding::{LONGEST, sample};
 
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
@@ -60,15 +62,30 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             app.fit_window(tx);
         },
     );
-    let motion = pick(
-        app,
-        look,
-        layer,
-        "motion",
-        (texts.motion, Some(texts.motion_detail)),
-        (&[texts.calm, texts.lively], Some(now.lively.into()), usual.lively.into()),
-        |app, at, _| app.settings.lively = at == 1,
-    );
+    let effort = Pick {
+        key: "effort",
+        name: texts.effort_display,
+        detail: Some(texts.effort_display_detail),
+        choices: &[texts.as_word, texts.as_bars],
+        chosen: Some(now.effort_bars.into()),
+        usual: usual.effort_bars.into(),
+        wide: 160.0,
+        picture: None,
+    };
+    let effort = effort.build(app, look, layer, |app, at, _| app.settings.effort_bars = at == 1);
+    let slides = Amount {
+        key: "slides",
+        name: texts.slides,
+        detail: texts.slides_detail,
+        unit: " ms",
+        now: now.slides,
+        usual: usual.slides,
+        range: (0, LONGEST),
+        step: 25,
+        place: |app| &mut app.settings.slides,
+    };
+    let more = vec![slides.row(look, Some(sample(app, look)))];
+    let more = fold(app, look, more, |it| &mut it.interface);
     let formulas = setting(
         look,
         "math",
@@ -78,5 +95,5 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.math.into()), Some(usual.math.into())),
         |app, at, _| app.settings.math = at == 1,
     );
-    vec![contrast.row(look, None), glass.row(look, None), width, size, motion, formulas]
+    vec![contrast.row(look, None), glass.row(look, None), width, size, effort, formulas, more]
 }

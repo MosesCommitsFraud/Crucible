@@ -1742,10 +1742,13 @@ texts! {
     math_detail: "LaTeX-Formeln wie $x^2$ oder \\[x^2\\] in Nachrichten und Markdown-Vorschauen setzen. Im Eingabefeld bleibt der TeX-Quelltext bearbeitbar.", "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.";
     chat_width: "Chatbreite", "Chat width";
     wide: "Breit", "Wide";
-    motion: "Bewegung", "Motion";
-    motion_detail: "Ist im System weniger Bewegung eingestellt, gilt das immer.", "If the system is set to reduce motion, that always applies.";
-    calm: "Ruhig", "Calm";
-    lively: "Lebendig", "Lively";
+    slides: "Panel-Animationen", "Panel animations";
+    slides_detail: "Lege fest, wie schnell sich Panels öffnen und schließen.", "Set how fast panels open and close.";
+    slides_again: "Vorschau der Panel-Animation erneut abspielen", "Replay panel animation preview";
+    effort_display: "Aufwandsanzeige", "Effort display";
+    effort_display_detail: "Den Denkaufwand im Eingabefeld als Namen, etwa Hoch, oder als Balken anzeigen.", "Show reasoning effort in the composer as its name, such as High, or as bars.";
+    as_word: "Wort", "Word";
+    as_bars: "Balken", "Bars";
 
     comment: "Kommentieren", "Comment";
     comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";

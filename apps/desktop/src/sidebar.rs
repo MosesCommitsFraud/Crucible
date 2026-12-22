@@ -17,7 +17,7 @@ mod row;
 mod scope;
 mod state;
 
-pub use edge::{Edge, edge, shown, width};
+pub use edge::{Edge, edge, shown, wide, width};
 pub use head::{signs, toggle};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
 pub use row::titled as title_of;

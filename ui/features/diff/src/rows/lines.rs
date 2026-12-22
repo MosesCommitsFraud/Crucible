@@ -15,7 +15,7 @@ use crate::view::Access;
 /// The coloured edge of a line that is new or gone.
 const BAR: f32 = 4.0;
 /// Below the last line of a file.
-const END: f32 = 8.0;
+pub(crate) const END: f32 = 8.0;
 
 /// One side of a line, as it is drawn.
 #[derive(Clone)]
@@ -79,7 +79,7 @@ fn sides(diff: &DiffState, row: DiffRowMeta) -> ([Option<Cell<'_>>; 2], bool) {
 }
 
 /// Whether the file goes on below this row.
-fn last(diff: &DiffState, row: DiffRowMeta) -> bool {
+pub(crate) fn last(diff: &DiffState, row: DiffRowMeta) -> bool {
     diff.row_meta(row.index + 1).is_none_or(|it| it.file != row.file)
 }
 

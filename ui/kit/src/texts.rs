@@ -635,6 +635,9 @@ texts! {
     facet_none: "Keine", "None";
     facet_change: "{} ändern", "Change {}";
     facet_nothing: "Nichts zur Auswahl", "Nothing to choose from";
+    talks_elsewhere: "Gespräche außerhalb der gezeigten Änderungen", "Conversations not on the current diff";
+    discussion_open: "Offen", "Open";
+    discussion_line: "Zeile {}", "Line {}";
     discussion_outdated: "veraltet", "outdated";
     discussion_answer: "Antworten", "Reply";
     discussion_answer_field: "Antwort", "Reply";
@@ -4211,6 +4214,8 @@ texts! {
     #counts
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
+    settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
+    discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     linked_from: ("Mit 1 Thread verknüpft", "Mit {n} Threads verknüpft"), ("Linked from 1 thread", "Linked from {n} threads");
     linked_count: ("1 verknüpft", "{n} verknüpft"), ("1 linked", "{n} linked");
     pulls_open_count: ("1 offen", "{n} offen"), ("1 open", "{n} open");

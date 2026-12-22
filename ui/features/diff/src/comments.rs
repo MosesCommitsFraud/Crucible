@@ -13,6 +13,8 @@ use crate::view::Access;
 
 const FIELD: &str = "comment-field";
 const WRITING: &str = "writing";
+/// Before what a talk is known by, so that it is not taken for the place of a comment.
+const TALK: &str = "talk-";
 
 /// What the user thinks of some lines. Says everything the agent needs, because the changes may have moved on
 /// until it is sent.
@@ -65,6 +67,25 @@ impl Comment {
         let file = diff.files().iter().position(|it| it.path() == self.path)?;
         let side = if self.removed { Side::Old } else { Side::New };
         Some(Annotation::new(file, LineRef::new(side, self.to), id))
+    }
+}
+
+/// Something that others talk about below a line. What it looks like is up to whoever shows the changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Talk {
+    pub id: String,
+    pub path: String,
+    /// The line was removed, so its number is that from before.
+    pub removed: bool,
+    pub line: u32,
+}
+
+impl Talk {
+    fn annotation(&self, diff: &DiffState) -> Option<Annotation> {
+        let file = diff.files().iter().position(|it| it.path() == self.path)?;
+        let at = LineRef::new(if self.removed { Side::Old } else { Side::New }, self.line);
+        diff.line_text(file, at)?;
+        Some(Annotation::new(file, at, format!("{TALK}{}", self.id)))
     }
 }
 
@@ -128,9 +149,22 @@ impl Review {
         self.annotate();
     }
 
+    pub fn set_talks(&mut self, talks: Vec<Talk>) {
+        if self.talks != talks {
+            self.talks = talks;
+            self.annotate();
+        }
+    }
+
+    /// Whether the line of this talk is among the changes.
+    pub fn places(&self, talk: &str) -> bool {
+        self.talks.iter().any(|it| it.id == talk && it.annotation(&self.diff).is_some())
+    }
+
     /// Puts every comment below its lines again.
     pub(crate) fn annotate(&mut self) {
-        let found = self.placed(&self.diff);
+        let mut found: Vec<_> = self.talks.iter().filter_map(|it| it.annotation(&self.diff)).collect();
+        found.extend(self.placed(&self.diff));
         self.diff.set_annotations(found);
         for it in 0..self.pieces.len() {
             let diff = &self.pieces[it].review.diff;
@@ -201,10 +235,10 @@ impl Review {
     }
 }
 
-/// What was said about the lines of a row, and the field for what is being written there. `all` has the comments, and
-/// `review` the row.
+/// What was said about the lines of a row, and the field for what is being written there. `review` has the row, and
+/// the comments belong to the whole.
 pub(crate) fn notes<S: 'static>(
-    all: &Review,
+    state: &S,
     review: &Review,
     row_: DiffRowMeta,
     look: &Look,
@@ -214,7 +248,11 @@ pub(crate) fn notes<S: 'static>(
     let of = |side: Side, number: Option<u32>| {
         let at = LineRef::new(side, number?);
         let own = review.diff.annotations().iter().filter(|it| it.file == row_.file && it.at == at);
-        let notes = own.map(|it| note(all, &it.id, look, access)).collect::<Vec<_>>();
+        let own = own.map(|it| match (it.id.strip_prefix(TALK), access.talk) {
+            (Some(id), Some(talk)) => talk(state, id, look),
+            _ => note((access.read)(state), &it.id, look, access),
+        });
+        let notes = own.collect::<Vec<_>>();
         (!notes.is_empty()).then(|| col().key(if side == Side::Old { "old" } else { "new" }).children(notes))
     };
     let (old, new) = (of(Side::Old, row_.old_line), of(Side::New, row_.new_line));

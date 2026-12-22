@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use crucible_diff::Review;
+use crucible_diff::{Review, Talk};
 use crucible_kit::{Look, button, working};
 use crucible_proto::{
-    Changes, Discussing, Failure, LineRemark, LinkKey, LinkedItem, MergeAct, Merging, ProjectId, Pull,
-    PullAct, PullDetail, PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
+    Changes, Discussing, Discussion, Failure, LineRemark, LinkKey, LinkedItem, MergeAct, Merging, ProjectId,
+    Pull, PullAct, PullDetail, PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
 };
 use crucible_theme::{font, size};
 use rune::{Color, El, LinkPaint, Span, TextEdit, Tx, col, row, text};
@@ -16,6 +16,7 @@ use crate::app::App;
 use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::asks::About;
+use crate::pull_page::inline;
 use crate::reason;
 
 /// How long a press waits for the second one that confirms it, and how long it says that something was copied.
@@ -234,7 +235,21 @@ impl App {
         if self.guide_now().is_none() {
             self.look_at_guide();
         }
+        self.place_talks();
         self.look_at_check();
+    }
+
+    /// The talks stand below their lines in the changes, too.
+    pub fn place_talks(&mut self) {
+        let Some(known) = self.pulls.known() else { return };
+        let talk = |it: &Discussion| Talk {
+            id: it.id.clone(),
+            path: it.path.clone(),
+            removed: it.removed,
+            line: it.line,
+        };
+        let talks = known.discussions.iter().map(talk).collect();
+        self.pulls.files.set_talks(talks);
     }
 
     pub fn show_pull_tab(&mut self, tab: PullTab) {
@@ -395,6 +410,11 @@ impl App {
         }
         let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
         link.discuss(project, number, discussion.clone(), act);
+        // Whoever settles it there still sees it.
+        let part = inline::part(&discussion);
+        if !self.pulls.desk.is_open(&part, false) {
+            self.pulls.desk.turn(&part);
+        }
         self.pulls.discussing = Some(discussion);
     }
 

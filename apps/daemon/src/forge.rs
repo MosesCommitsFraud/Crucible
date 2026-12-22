@@ -235,7 +235,7 @@ fn in_path(name: &str) -> String {
 /// The discussions on lines of a pull request, with all that is said in them.
 const DISCUSSIONS: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
-    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine \
+    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide \
     comments(first: 100) { nodes { author { __typename login } body createdAt id url viewerCanUpdate viewerCanReact \
     reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }";
 
@@ -264,6 +264,7 @@ fn discussions(said: &Value) -> Vec<Discussion> {
             id: it["id"].as_str()?.to_owned(),
             path,
             line,
+            removed: it["diffSide"] == "LEFT",
             settled: it["isResolved"].as_bool().unwrap_or(false),
             outdated: it["isOutdated"].as_bool().unwrap_or(false),
             remarks,
@@ -1006,7 +1007,7 @@ mod tests {
     fn discussions_on_lines_hold_their_answers_and_whether_they_are_settled() {
         let said = |login: &str, body: &str, at: &str| json!({ "author": { "login": login }, "body": body, "createdAt": at });
         let said = json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
-            { "id": "T2", "isResolved": true, "isOutdated": true, "path": "src/b.rs", "line": null, "originalLine": 3,
+            { "id": "T2", "isResolved": true, "isOutdated": true, "path": "src/b.rs", "line": null, "originalLine": 3, "diffSide": "LEFT",
               "comments": { "nodes": [said("ana", "Gone since", "1970-01-01T00:00:08Z")] } },
             { "id": "T1", "isResolved": false, "isOutdated": false, "path": "src/a.rs", "line": 12,
               "comments": { "nodes": [said("ana", "Rename it", "1970-01-01T00:00:07Z"), said("bob", "Done", "1970-01-01T00:00:09Z")] } },
@@ -1016,6 +1017,7 @@ mod tests {
         let found = discussions(&said);
         let ids: Vec<_> = found.iter().map(|it| (it.id.as_str(), it.line, it.settled, it.outdated)).collect();
         assert_eq!(ids, [("T1", 12, false, false), ("T2", 3, true, true)]);
+        assert_eq!((found[0].removed, found[1].removed), (false, true));
         let answers: Vec<_> = found[0].remarks.iter().map(|it| (it.author.as_str(), it.at)).collect();
         assert_eq!(answers, [("ana", 7_000), ("bob", 9_000)]);
         assert_eq!(found[0].remarks[1].on, Some(("src/a.rs".to_owned(), 12)));

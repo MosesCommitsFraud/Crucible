@@ -634,6 +634,7 @@ fn discussion(number: u64, talk: &Value) -> Option<Discussion> {
         id: format!("{number}/{}", talk["id"].as_u64()?),
         path,
         line,
+        removed: talk["threadContext"]["rightFileEnd"]["line"].is_null(),
         settled,
         outdated: false,
         remarks,

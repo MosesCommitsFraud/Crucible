@@ -664,6 +664,7 @@ fn discussions(number: u64, talks: &Value) -> Vec<Discussion> {
             id: format!("{number}/{}", it["id"].as_str()?),
             path,
             line,
+            removed: it["notes"][0]["position"]["new_line"].is_null(),
             settled: notes.iter().filter(|it| it["resolvable"] == true).all(|it| it["resolved"] == true),
             // GitLab moves a talk along with its line, and says nothing where it cannot.
             outdated: false,

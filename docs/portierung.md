@@ -157,7 +157,7 @@ Bewusst weggelassen:
 ### 6. Pull Requests, Issues, Nutzung
 
 - [x] Pull Requests aller Projekte auf einer Seite, mit Suche, Filtern, gespeicherten Ansichten, Links aus Gesprächen und Schnellaktionen mit Shift (offen: Bilder der Verfasser, mehrere in einem Zug schließen)
-- [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“ (offen: Diskussionen im Code). Weggelassen: Stapel von Pull Requests, denn kein Vergleichsbild zeigt einen.
+- [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“. Weggelassen: Stapel von Pull Requests, denn kein Vergleichsbild zeigt einen.
 - [x] Review-Leitfäden (Beta): Ein Coding-Agent liest den Pull Request in einem eigenen Checkout, ohne etwas ändern zu können, und schreibt einen Rundgang mit Halten, Auszügen, Notizen und Fragen. An- und abschalten, Modell und Anweisungen stehen in den Einstellungen unter Versionskontrolle. Claude Code und Codex können sie schreiben. Offen: eigene Werte je Projekt, Werkzeuge für Agenten, um Leitfäden zu lesen und zu schreiben, gestapelte Pull Requests im Auftrag, ausgelassene Zeilen in einem Auszug aufklappen, Code zu einem veralteten Leitfaden zeigen und den Fortschritt über einen Neustart behalten.
 - [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“. Threads lassen sich mit Issues und Pull Requests verknüpfen. Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
 - [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat, dazu „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören

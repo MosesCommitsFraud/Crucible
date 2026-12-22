@@ -25,7 +25,7 @@ use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
 
 use comments::Writing;
-pub use comments::{Comment, message};
+pub use comments::{Comment, Talk, message};
 use find::Finding;
 pub use kinds::Kinds;
 use passing::Passing;
@@ -151,6 +151,8 @@ pub struct Review {
     /// A test the user went to, which stays while the others are left out.
     asked: Option<String>,
     comments: Vec<Comment>,
+    /// What others said about lines.
+    talks: Vec<Talk>,
     writing: Option<Writing>,
     finding: Option<Finding>,
     /// What the user has seen, and what each file that is shown is now.

@@ -136,6 +136,8 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     start: None,
     can_comment: true,
     piece: None,
+    talk: None,
+    above: None,
 };
 
 impl App {

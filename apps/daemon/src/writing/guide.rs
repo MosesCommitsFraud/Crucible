@@ -163,6 +163,7 @@ mod tests {
             settled,
             id: String::new(),
             line: 1,
+            removed: false,
             outdated: false,
             remarks: vec![Remark { author: "ada".into(), body: body.into(), ..Remark::default() }],
         };

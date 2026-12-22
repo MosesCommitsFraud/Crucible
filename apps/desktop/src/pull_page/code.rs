@@ -7,7 +7,7 @@ use crucible_theme::icons;
 use rune::{El, Tx, col, icon, row};
 use rune_kit::{Menu, MenuItem};
 
-use super::{SIDE, actions, small};
+use super::{SIDE, actions, inline, small};
 use crate::app::App;
 use crate::overview;
 use crate::reason;
@@ -30,6 +30,8 @@ pub(super) const FILES: Access<App> = Access {
     scopes: None,
     can_comment: true,
     piece: None,
+    talk: Some(inline::talk),
+    above: Some(inline::elsewhere),
 };
 
 /// A comment stands on a line of the whole, so none are written here.

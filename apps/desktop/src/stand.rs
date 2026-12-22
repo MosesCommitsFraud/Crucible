@@ -34,6 +34,7 @@ const FILES: Access<App> = Access {
     read: |app| &app.stand.files,
     write: |app| &mut app.stand.files,
     open: App::open_stand_file,
+    folder: |app, path, tx| app.stand.files.go_to_folder(path, tx),
     search: |_| {},
     project: |app| {
         let project = app.stand.of.and_then(|it| app.state.projects.get(&it));

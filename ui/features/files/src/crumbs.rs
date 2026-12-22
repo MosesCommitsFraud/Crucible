@@ -92,6 +92,11 @@ impl Browser {
         self.close_menus();
     }
 
+    /// The folder that was gone to.
+    pub fn gone_to(&self) -> Option<&str> {
+        self.folder.as_deref()
+    }
+
     pub(crate) fn close_menus(&mut self) {
         let count = crumbs("", &self.trail).len();
         self.menus = Menus { all: (0..count).map(|_| MenuState::new()).collect(), inside: None };
@@ -151,7 +156,7 @@ pub(crate) fn way<S: 'static>(
                     if file {
                         (access.open)(state, &path, None, tx);
                     } else {
-                        (access.write)(state).go_to_folder(&path, tx);
+                        (access.folder)(state, &path, tx);
                     }
                 })
         };

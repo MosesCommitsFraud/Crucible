@@ -155,6 +155,7 @@ shortcuts! {
     CloseRight "rightPanel.close" Navigation key_close_right [("mod+w", NO_SHELL)];
     NewRight "rightPanel.new" Navigation key_new_right [("mod+t", "rightPanelOpen && !terminalFocus")];
     RightPanel "rightPanel.toggle" Navigation key_right [("mod+alt+b", "")];
+    ReopenClosed "view.reopenClosed" Navigation key_reopen_closed [("mod+shift+t", "")];
     MaximizeRight "rightPanel.toggleMaximized" Navigation key_maximize_right [("mod+alt+e", "")];
     Settings "settings.toggle" Navigation key_settings [("mod+comma", "")];
     Sidebar "sidebar.toggle" Navigation key_sidebar [("mod+b", "")];
@@ -311,6 +312,7 @@ impl Shortcut {
                 app.shown_terminal().is_some()
             }
             Self::Settle => app.can_settle(),
+            Self::ReopenClosed => !app.closed_tabs.is_empty() && app.palette.is_none(),
             Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
             Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
@@ -331,7 +333,7 @@ impl Shortcut {
                     || app.looks_at_chat()
                     || matches!(app.board, Some(Board::Pulls | Board::Issues))
             }
-            Self::Save => app.beside() && app.panel.shown == Tab::Files,
+            Self::Save => app.beside() && app.panel.shown.is_files(),
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
@@ -422,10 +424,11 @@ impl Shortcut {
             Self::RightPanel => app.toggle_beside(),
             Self::CloseRight => app.close_shown(),
             Self::NewRight => app.ask_for_surface(),
+            Self::ReopenClosed => app.reopen_closed(tx),
             Self::MaximizeRight => app.toggle_maximized(),
             Self::Changes => app.toggle_tab(Tab::Changes),
             Self::Files => app.toggle_tab(Tab::Files),
-            Self::Browser => app.toggle_tab(Tab::Browser),
+            Self::Browser => app.toggle_browser(),
             Self::Terminal => app.toggle_terminal(tx),
             Self::NewTerminal => {
                 let spot = app.terminals_at_hand().unwrap_or(Spot::Below);
@@ -622,9 +625,9 @@ impl App {
             "isMac" => KeyPlatform::current() == KeyPlatform::Mac,
             "terminalFocus" => self.in_terminal(),
             "terminalOpen" => self.shows_terminal(),
-            "previewOpen" => beside && self.panel.shown == Tab::Browser,
+            "previewOpen" => beside && self.panel.shown.is_browser(),
             "previewFocus" => tx.focus_within("browser"),
-            "filesOpen" => beside && self.panel.shown == Tab::Files,
+            "filesOpen" => beside && self.panel.shown.is_files(),
             "rightPanelOpen" => beside,
             "composerFocus" => tx.focus_within("composer"),
             "composerEmpty" => self.draft().text.trim().is_empty(),

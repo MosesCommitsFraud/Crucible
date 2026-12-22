@@ -3542,4 +3542,5 @@ fn browsing(app: &mut App, width: u32) {
         ..Default::default()
     };
     app.browser = crate::browser::Browsing::still((None, (project, None, None)), tabs, page, pixels);
+    app.look_into_browser();
 }

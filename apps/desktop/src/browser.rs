@@ -2,7 +2,7 @@
 //! for each project. The tab shows its pictures and sends back what the user does there, so `localhost` is always
 //! where the agent runs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use crucible_proto::{
 };
 use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
 use rune_kit::MenuState;
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::link::Whose;
@@ -25,6 +26,7 @@ mod asks;
 mod bar;
 mod devices;
 mod find;
+mod pages;
 mod pane;
 mod pointer;
 pub mod size;
@@ -47,7 +49,7 @@ const MOST_SAID: usize = 200;
 pub const ZOOMS: [u16; 17] = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
 /// How the page of a tab is looked at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
     /// In percent, one of [`ZOOMS`].
     pub zoom: u16,
@@ -119,6 +121,12 @@ pub struct Browsing {
     pub shown: Option<String>,
     /// The browser told its tabs.
     listed: bool,
+    /// The tab that is shown while the browser did not name it yet.
+    fresh: Option<String>,
+    /// Those the user closed, until the browser did it.
+    closing: HashSet<String>,
+    /// How the tab is looked at that opens next.
+    pub next: Option<View>,
     pub failed: Option<String>,
     /// The computer has no Chromium, and one can be downloaded.
     pub missing: bool,
@@ -175,6 +183,9 @@ impl Default for Browsing {
             tabs: Vec::new(),
             shown: None,
             listed: false,
+            fresh: None,
+            closing: HashSet::new(),
+            next: None,
             failed: None,
             missing: false,
             installing: false,
@@ -231,7 +242,18 @@ impl Browsing {
         let live = Arc::new(Mutex::new(Live { page, ..Live::default() }));
         let (wide, high) = pixels.size();
         let (size, room) = ((wide, high, 1.0), (wide as f32, high as f32, 1.0));
-        Self { place: Some(place), tabs, shown, address, live, pixels, size, room, ..Self::default() }
+        Self {
+            place: Some(place),
+            tabs,
+            shown,
+            listed: true,
+            address,
+            live,
+            pixels,
+            size,
+            room,
+            ..Self::default()
+        }
     }
 
     pub fn start(&mut self, waker: Waker) {
@@ -401,7 +423,7 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
 
 impl App {
     /// Where the browser of the open thread runs.
-    fn browser_place(&self) -> Option<(Home, Whose)> {
+    pub(crate) fn browser_place(&self) -> Option<(Home, Whose)> {
         let thread = self.thread()?;
         // Started by another agent, it has an empty one of its own, unless the user shares the logins.
         let shared =
@@ -412,7 +434,7 @@ impl App {
     }
 
     /// The profile that is used beside the open thread.
-    fn profile_beside(&self) -> Cookies {
+    pub(crate) fn profile_beside(&self) -> Cookies {
         let chosen = self.thread().and_then(|it| self.profiles.get(&it.id)).copied();
         chosen.unwrap_or_else(|| self.usual_profile())
     }
@@ -443,7 +465,7 @@ impl App {
     /// The browser that is shown is another one from now on.
     pub fn browse_anew(&mut self) {
         self.browser.place = None;
-        if self.beside() && self.panel.shown == crate::tabs::Tab::Browser {
+        if self.beside() && self.panel.shown.is_browser() {
             self.open_browser();
         }
     }
@@ -487,15 +509,26 @@ impl App {
             }
         };
         (browsing.failed, browsing.missing, browsing.installing) = (None, false, false);
-        let wanted = match (opened, &browsing.shown) {
-            (Some(opened), _) => Some(opened),
-            (None, Some(shown)) if tabs.iter().any(|it| it.id == *shown) => None,
-            (None, _) => tabs.last().map(|it| it.id.clone()),
+        browsing.take_tabs(tabs);
+        let begun = !std::mem::replace(&mut browsing.listed, true);
+        let ours = self.browser_place() == self.browser.place;
+        let browsing = &mut self.browser;
+        let asked = match self.panel.shown {
+            crate::tabs::Tab::Page(id) if ours => browsing.tabs.iter().find(|it| it.id == id.text()),
+            _ => None,
         };
-        (browsing.tabs, browsing.listed) = (tabs, true);
+        let wanted = match (&opened, &browsing.shown) {
+            (Some(opened), _) => Some(opened.clone()),
+            (None, Some(_)) => None,
+            (None, None) => asked.or(browsing.tabs.last()).map(|it| it.id.clone()),
+        };
+        if let Some((tab, view)) = opened.zip(browsing.next.take_if(|_| wanted.is_some())) {
+            browsing.views.insert(tab, view);
+        }
         if let Some(tab) = wanted {
             self.show_browser_tab(tab);
         }
+        self.follow_pages(begun);
     }
 
     fn show_browser_tab(&mut self, tab: String) {
@@ -517,6 +550,7 @@ impl App {
             }
         };
         link.browser_tab(home.as_deref(), project, &tab, browsing.size, sink);
+        self.turn_to_page(&tab);
     }
 
     /// The link started it.
@@ -547,7 +581,11 @@ impl App {
         // The empty tab waits for an address.
         let url = if page.url == "about:blank" { String::new() } else { page.url };
         if let Some(tabs) = tabs {
-            self.browser.tabs = tabs;
+            self.browser.take_tabs(tabs);
+            if let Some(tab) = self.browser.tabs.last().filter(|_| self.browser.shown.is_none()) {
+                self.show_browser_tab(tab.id.clone());
+            }
+            self.follow_pages(false);
         }
         if !self.browser.editing && self.browser.address.text != url {
             self.browser.address = TextEdit::new(url);
@@ -605,17 +643,8 @@ impl App {
     /// Opens `url` in a new tab of the open thread's browser, beside the chat. On the computer the thread works
     /// on, so `localhost` is where its programs listen.
     pub fn open_in_browser(&mut self, url: String, tx: &mut Tx) {
-        self.show_tab(crate::tabs::Tab::Browser, tx);
+        self.show_tab(self.page_tab(), tx);
         self.act_on_browser(BrowserAct::Open { url });
-    }
-
-    fn close_browser_tab(&mut self, tab: String) {
-        if self.browser.shown.as_ref() == Some(&tab) {
-            self.browser.shown = None;
-            self.browser.screening = Arc::default();
-        }
-        self.browser.views.remove(&tab);
-        self.act_on_browser(BrowserAct::Close { tab });
     }
 
     fn go_to_address(&mut self, tx: &mut Tx) {

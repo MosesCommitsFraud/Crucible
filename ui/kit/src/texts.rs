@@ -331,6 +331,7 @@ texts! {
     now: "jetzt", "now";
     more: "Weitere Aktionen", "More actions";
     copy_path: "Pfad kopieren", "Copy path";
+    duplicate_page: "Duplizieren", "Duplicate";
     path_copied: "Kopiert", "Copied";
     pin: "Anheften", "Pin";
     unpin: "Loslösen", "Unpin";
@@ -2742,6 +2743,7 @@ texts! {
     key_previous_thread: "Thread: Voriger", "Thread: Previous";
     key_retitle: "Thread: Titel neu erzeugen", "Thread: Regenerate Title";
     key_copy_thread: "Thread: Kopieren", "Thread: Copy Reference";
+    key_reopen_closed: "Geschlossenen Tab wieder öffnen", "Reopen Closed Tab";
     key_undo: "Thread: Rückgängig", "Thread: Undo";
     key_settle: "Thread: Erledigen", "Thread: Settle";
     key_stop: "Thread: Anhalten", "Thread: Stop";
@@ -3319,8 +3321,6 @@ texts! {
     browser_zoom_reset: "Zoom zurücksetzen", "Reset zoom";
     browser_shared: "Agenten können diesen Browser auch benutzen.", "Agents can use this browser too.";
     browser_new_tab: "Neuer Tab", "New tab";
-    browser_close_tab: "Tab schließen", "Close tab";
-    browser_tabs: "Tabs des Browsers", "Tabs of the browser";
     browser_starting: "Starte den Browser …", "Starting the browser …";
     browser_gone: "Der Tab ist nicht mehr da", "The tab is gone";
     browser_page: "Seite", "Page";

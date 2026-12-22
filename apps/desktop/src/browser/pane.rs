@@ -1,11 +1,11 @@
-//! The browser beside the chat: its bar, its tabs, the page and the page's console.
+//! The browser beside the chat: its bar, the page and the page's console.
 
 use std::sync::PoisonError;
 
-use crucible_kit::{Button, Kind, Look, Size as High, button, icon_button};
+use crucible_kit::{Button, Look, Size as High, button, icon_button};
 use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, PointerButton};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
+use crucible_theme::{font, icons};
+use rune::{El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
 use super::{Browsing, PAGE, asks, bar, devices, find, lock, pointer, start};
 use crate::app::App;
@@ -43,7 +43,6 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(head)
         .children(own)
         .children(control(app, look))
-        .children(tabs(browsing, look))
         .children(sized)
         .children(finding)
         .child(body)
@@ -121,62 +120,6 @@ fn control(app: &App, look: &Look) -> Option<El> {
         .child(said.role("status"))
         .child(act.build(look, App::hold_browser).key("control"));
     Some(bar::lined(bar, 33.0, t.border).key("control-lined"))
-}
-
-fn tabs(browsing: &Browsing, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    if browsing.tabs.len() < 2 {
-        return None;
-    }
-    let tabs = browsing.tabs.iter().enumerate().map(|(at, tab)| {
-        let chosen = browsing.shown.as_ref() == Some(&tab.id);
-        let name = if tab.title.is_empty() { tab.url.clone() } else { tab.title.clone() };
-        let (id, closing) = (tab.id.clone(), tab.id.clone());
-        let close = row()
-            .key("close")
-            .size(size::TARGET, size::TARGET)
-            .center()
-            .radius(4.0)
-            .hover_fill(theme.line)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(format!("{}: {name}", texts.browser_close_tab))
-            .help(texts.browser_close_tab)
-            .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
-            .on_press(move |app: &mut App| app.close_browser_tab(closing.clone()));
-        let tab = row()
-            .key(format!("browser-tab-{at}"))
-            .h(size::ROW)
-            .pl(10.0)
-            .pr(2.0)
-            .gap(6.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .cursor(Cursor::Pointer)
-            .role("tab")
-            .label(name.clone())
-            .a11y_selected(chosen)
-            .focusable(true)
-            .on_press(move |app: &mut App| app.show_browser_tab(id.clone()))
-            .child(text(name).font(font::SMALL).color(theme.text).truncate().max_w(180.0))
-            .child(close);
-        if chosen { crucible_kit::raised(look, tab) } else { tab.hover_fill(theme.raised) }
-    });
-    let new = bar::sign(&icons::PLUS, texts.browser_new_tab).kind(Kind::GhostMuted);
-    Some(
-        row()
-            .key("browser-tabs")
-            .w_full()
-            .px(8.0)
-            .py(4.0)
-            .gap(4.0)
-            .center_y()
-            .scroll_x()
-            .role("tablist")
-            .label(texts.browser_tabs)
-            .children(tabs)
-            .child(new.build(look, App::new_browser_tab).key("new-tab")),
-    )
 }
 
 /// There is no Chromium, but one can be downloaded.

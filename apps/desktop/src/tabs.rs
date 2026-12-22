@@ -1,7 +1,9 @@
 //! What is beside the chat: tabs of the open thread and its project, one of which is shown.
 
+pub mod closed;
 mod eager;
 pub mod lists;
+mod name;
 mod page;
 mod panel;
 mod place;
@@ -14,6 +16,7 @@ use rune::{PointerPress, Tx};
 use rune_kit::MenuState;
 
 pub use eager::Eager;
+pub use name::Name;
 pub use panel::{Panel, Tab};
 pub use place::{Place, body, place, sheet, width};
 pub use surface::Surface;
@@ -77,10 +80,10 @@ impl App {
         }
         match self.panel.shown {
             Tab::Changes => self.look_at_changes(),
-            Tab::Files => self.look_at_files(),
-            Tab::Browser => {
+            Tab::Files | Tab::File(_) => self.look_into_files(),
+            Tab::Browser | Tab::Page(_) => {
                 self.close_float();
-                self.open_browser();
+                self.look_into_browser();
             }
             Tab::Pulls => self.look_at_pulls_beside(),
             Tab::Issues => self.look_at_issues_beside(),
@@ -154,7 +157,7 @@ impl App {
     pub fn open_surface(&mut self, surface: Surface, tx: &mut Tx) {
         match surface {
             Surface::Terminal => self.open_terminal(None, Spot::Beside, tx),
-            Surface::Browser => self.show_beside(Tab::Browser),
+            Surface::Browser => self.add_page(),
             Surface::Files => self.show_beside(Tab::Files),
             Surface::Changes => self.show_beside(Tab::Changes),
             Surface::Pull => self.open_own_pull(),
@@ -261,6 +264,8 @@ impl App {
     /// Those with terminals go once these have ended.
     pub fn let_go(&mut self, tabs: &[Tab]) {
         let gone: Vec<_> = tabs.iter().filter(|it| self.group_of(**it).is_none()).copied().collect();
+        self.remember_closed(&gone);
+        self.end_pages(&gone);
         self.drop_tabs(&gone);
     }
 

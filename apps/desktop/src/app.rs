@@ -302,6 +302,8 @@ pub struct App {
     pub panels: BTreeMap<ThreadId, Panel>,
     /// How wide it is where it is as wide in every thread.
     pub panels_wide: Option<f32>,
+    /// The tabs that were closed last.
+    pub closed_tabs: crate::tabs::closed::Closed,
     /// Where the user was in the threads that were open.
     pub bookmarks: Bookmarks,
     pub eager: Eager,
@@ -647,6 +649,7 @@ impl App {
             panel: Panel::default(),
             panels: BTreeMap::new(),
             panels_wide: None,
+            closed_tabs: Vec::new(),
             bookmarks: Bookmarks::default(),
             eager: Eager::default(),
             strip: Strip::default(),
@@ -883,6 +886,7 @@ impl App {
         self.racks = kept.terminals;
         self.panels = kept.panels;
         self.panels_wide = kept.panels_wide;
+        self.closed_tabs = kept.closed_tabs;
         self.review.set_split(kept.split);
         self.review.set_aside(kept.aside);
         self.files.set_habits(kept.files);
@@ -948,6 +952,7 @@ impl App {
                 others.chain(open).filter(|it| self.state.threads.contains_key(&it.0)).collect()
             },
             panels_wide: self.panels_wide,
+            closed_tabs: self.closed_tabs.clone(),
             split: self.review.is_split(),
             aside: self.review.aside(),
             files: self.files.habits(),
@@ -1577,8 +1582,14 @@ impl App {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
         let something = match self.panel.shown {
             Tab::Changes => self.review.can_find(),
-            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) | Tab::Pull(..) | Tab::Issue(..) => false,
-            Tab::Files | Tab::Pulls | Tab::Issues => true,
+            Tab::New
+            | Tab::Context
+            | Tab::Browser
+            | Tab::Page(_)
+            | Tab::Thread(_)
+            | Tab::Pull(..)
+            | Tab::Issue(..) => false,
+            Tab::Files | Tab::File(_) | Tab::Pulls | Tab::Issues => true,
             Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
         self.panel.open && something && self.open.is_some() && self.page.is_none() && self.palette.is_none()
@@ -1592,8 +1603,14 @@ impl App {
     pub fn find_beside(&mut self, tx: &mut Tx) {
         match self.panel.shown {
             Tab::Changes => self.review.find(tx),
-            Tab::Files => self.files.find(tx),
-            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) | Tab::Pull(..) | Tab::Issue(..) => {}
+            Tab::Files | Tab::File(_) => self.files.find(tx),
+            Tab::New
+            | Tab::Context
+            | Tab::Browser
+            | Tab::Page(_)
+            | Tab::Thread(_)
+            | Tab::Pull(..)
+            | Tab::Issue(..) => {}
             Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, true),
             Tab::Issues => tx.focus_when_shown(ISSUES_BESIDE, true),
             Tab::Terminal(_) => self.find_in_terminal(tx),

@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use crucible_proto::{BrowserAct, Item, ItemKind, ThreadId, ToolState};
 
 use crate::app::App;
-use crate::tabs::Tab;
 
 pub mod frame;
 pub mod view;
@@ -35,7 +34,7 @@ pub struct Floating {
 impl App {
     /// The one of the open thread, unless the panel shows the browser.
     pub fn float(&self) -> Option<Float> {
-        let docked = self.beside() && self.panel.shown == Tab::Browser;
+        let docked = self.beside() && self.panel.shown.is_browser();
         self.open.filter(|_| !docked).and_then(|it| self.floating.threads.get(&it)).copied()
     }
 
@@ -62,12 +61,12 @@ impl App {
 
     pub fn dock_float(&mut self) {
         self.close_float();
-        self.show_beside(Tab::Browser);
+        self.show_beside(self.page_tab());
     }
 
     /// The panel closed over the browser, which goes on above the chat if it shows a page.
     pub fn leave_floating(&mut self) {
-        if self.settings.browsing.floats && self.panel.shown == Tab::Browser && self.browser.has_page() {
+        if self.settings.browsing.floats && self.panel.shown.is_browser() && self.browser.has_page() {
             self.open.map(|it| self.floating.threads.entry(it).or_default());
         }
     }

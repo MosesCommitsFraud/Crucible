@@ -37,10 +37,24 @@ pub struct Writing {
 }
 
 impl App {
-    pub fn outgoing(&mut self, thread: ThreadId, found: Option<Outgoing>) {
-        if self.open != Some(thread) {
-            return;
+    /// The answers may arrive in another order than they were asked for. An older one would take away the message
+    /// that is being written.
+    pub fn outgoing_answered(&mut self, thread: ThreadId, asked: u64, found: Option<Outgoing>) {
+        if self.open == Some(thread) && asked > self.leaving_known {
+            self.leaving_known = asked;
+            self.show_outgoing(found);
         }
+    }
+
+    /// After a commit or a push. What was asked until now may tell of the time before it.
+    pub fn outgoing(&mut self, thread: ThreadId, found: Option<Outgoing>) {
+        if self.open == Some(thread) {
+            self.leaving_known = self.leaving_asked;
+            self.show_outgoing(found);
+        }
+    }
+
+    fn show_outgoing(&mut self, found: Option<Outgoing>) {
         self.review.offer(found.as_ref().map_or(&[], |it| &it.commits));
         match found {
             Some(found) => {

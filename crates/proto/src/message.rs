@@ -17,6 +17,7 @@ use crate::model::{
     Touched, Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
+use crate::profiles::Cookies;
 use crate::pulls::PullQuery;
 use crate::writing::{Writing, WritingNow};
 
@@ -737,7 +738,14 @@ pub enum Call {
         /// shares the logins with it.
         #[serde(default)]
         thread: Option<ThreadId>,
+        /// The logins it has. `None` for the ones agents use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<Cookies>,
         act: BrowserAct,
+    },
+    /// Ends the browsers with a profile and deletes everything they kept. Answered with [`Reply::Done`].
+    ClearProfile {
+        profile: Cookies,
     },
     /// Passes the pictures of a tab through `channel`, each a [`BrowserSeen`], and takes what the user does there
     /// as [`BrowserInput`]. An empty frame there says the tab went away. Ended with [`Call::UnwatchScreen`].
@@ -746,6 +754,8 @@ pub enum Call {
         project: Option<ProjectId>,
         #[serde(default)]
         thread: Option<ThreadId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<Cookies>,
         tab: String,
         channel: u32,
         width: u32,
@@ -1649,11 +1659,13 @@ mod tests {
             Call::Browse {
                 project: None,
                 thread: None,
+                profile: Some(Cookies::Incognito),
                 act: BrowserAct::Open { url: "http://localhost:3000".into() },
             },
             Call::WatchBrowser {
                 project: None,
                 thread: Some(ThreadId::new()),
+                profile: None,
                 tab: "A1".into(),
                 channel: 5,
                 width: 800,

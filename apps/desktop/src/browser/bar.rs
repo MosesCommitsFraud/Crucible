@@ -1,7 +1,7 @@
 //! The bar above a page: where it is, and what can be done with it. After DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, icon_button};
-use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Tone, badge, icon_button};
+use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, Cookies};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, Curve, Easing, El, Icon, LoopSpec, Shadow, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, TextInput};
@@ -61,6 +61,7 @@ pub(super) fn bar(
         .gap(4.0)
         .center_y()
         .child(steps)
+        .children(profile_sign(app, look))
         .child(address(app, page, look))
         .children(said_button(said, look))
         .child(menu(app, page, shown, look, layer));
@@ -69,6 +70,14 @@ pub(super) fn bar(
         .w_full()
         .child(lined(row, HIGH, t.border.alpha(t.border.a * 0.6)))
         .child(progress(page.loading, look))
+}
+
+/// The profile, if it is not the usual one.
+fn profile_sign(app: &App, look: &Look) -> Option<El> {
+    let profile = app.profile_beside();
+    let name = app.profile_name(profile, look.texts);
+    (profile != app.usual_profile())
+        .then(|| badge(look, Tone::Outline, &name, false).key("profile").max_w(112.0).min_w(0.0).help(&name))
 }
 
 fn address(app: &App, page: &BrowserPage, look: &Look) -> El {
@@ -216,6 +225,7 @@ fn menu(app: &App, page: &BrowserPage, shown: bool, look: &Look, layer: &mut Vec
         .separator()
         .custom(zoom(view, look))
         .separator()
+        .item(profiles(app, look))
         .item(
             entry("cookies", texts.browser_clear_cookies, shown)
                 .on_select(send(BrowserInput::Forget { cookies: true })),
@@ -225,6 +235,28 @@ fn menu(app: &App, page: &BrowserPage, shown: bool, look: &Look, layer: &mut Vec
                 .on_select(send(BrowserInput::Forget { cookies: false })),
         )
         .build(&theme.kit, layer)
+}
+
+/// Which logins the page is seen with.
+fn profiles(app: &App, look: &Look) -> MenuItem {
+    let texts = look.texts;
+    let now = app.profile_beside();
+    let own = app.browser.place.as_ref().is_some_and(|(_, whose)| whose.1.is_some());
+    let made = app.state.defaults.profiles.iter().map(|it| Cookies::Named(it.id));
+    let all = std::iter::once(Cookies::Usual).chain(made).chain([Cookies::Incognito]);
+    let all = all.enumerate().map(|(at, profile)| {
+        let item = MenuItem::new(app.profile_name(profile, texts)).key(format!("profile-{at}"));
+        MenuEntry::item(item.radio(profile == now).on_select(move |app: &mut App| {
+            app.browser.menu.close();
+            app.browse_as(profile);
+        }))
+    });
+    // A thread's own browser has no logins, and none can be given to it.
+    MenuItem::new(texts.browser_profile.replace("{name}", &app.profile_name(now, texts)))
+        .key("profiles")
+        .aria_disabled(own)
+        .submenu(all.collect(), app.browser.profiles)
+        .on_submenu(|app: &mut App, open| app.browser.profiles = open)
 }
 
 /// Changes the zoom without closing the menu.

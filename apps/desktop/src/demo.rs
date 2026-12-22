@@ -286,6 +286,14 @@ const OWN: &[Scene] = &[
         app.settings.browsing.size = crate::browser::size::Size::of(7);
         app.folds.browser = true;
     }),
+    ("settings-browser-profiles", |app| {
+        overview(app);
+        app.machine.groups_off = Some(vec!["browser-logins".into()]);
+        app.show_page(Page::Browser);
+        let profile = |name: &str| crucible_proto::BrowserProfile { id: ProfileId::new(), name: name.into() };
+        app.state.defaults.profiles = vec![profile("Work"), profile("Shop, signed in as a customer")];
+        app.state.defaults.profile = Some(app.state.defaults.profiles[0].id);
+    }),
     ("settings-diffs", |app| {
         overview(app);
         app.page = Some(Page::Diffs);
@@ -3144,5 +3152,5 @@ fn browsing(app: &mut App, width: u32) {
         back: true,
         ..Default::default()
     };
-    app.browser = crate::browser::Browsing::still((None, (project, None)), tabs, page, pixels);
+    app.browser = crate::browser::Browsing::still((None, (project, None, None)), tabs, page, pixels);
 }

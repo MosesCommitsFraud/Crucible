@@ -2,6 +2,7 @@
 //! agents may use it.
 
 use crucible_kit::Link;
+use crucible_proto::Cookies;
 use rune::{Key, Mods};
 
 use super::{Window, scene};
@@ -84,4 +85,59 @@ fn links_open_where_the_user_likes() {
     window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
     window.rt.update(|app, tx| app.follow_link(Link::Web("mailto:me@example.com".into()), tx));
     assert_eq!(window.rt.take_url_requests(), ["mailto:me@example.com"]);
+}
+
+#[test]
+fn a_profile_is_made_named_used_and_removed() {
+    let mut window = page();
+    let made = |window: &Window| window.rt.state.state.defaults.profiles.clone();
+    for _ in 0..2 {
+        window.click("/browsing/rows/profiles/head/add-profile-trigger");
+        window.settle();
+        window.click("/blank");
+        window.settle();
+    }
+    let profiles = made(&window);
+    assert_eq!(
+        profiles.iter().map(|it| it.name.as_str()).collect::<Vec<_>>(),
+        ["New profile", "New profile 2"]
+    );
+    let (id, second) = (profiles[0].id, profiles[1].id);
+    window.click(&format!("/profile-{id}/said/name/held/field"));
+    window.command('a');
+    window.press(Key::Text("Work".into()));
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(made(&window)[0].name, "Work");
+    window.click(&format!("/profile-{id}/profile-{id}-menu-trigger"));
+    window.settle();
+    window.click("/use");
+    window.settle();
+    assert_eq!(window.rt.state.usual_profile(), Cookies::Named(id));
+    // Beside the open thread it can be another one.
+    let beside = |window: &mut Window, which: Cookies| {
+        window.rt.update(move |app, _| app.browse_as(which));
+        window.settle();
+    };
+    beside(&mut window, Cookies::Named(second));
+    let place = |window: &Window| window.rt.state.browser.place.clone().unwrap().1.2;
+    assert_eq!(place(&window), Some(Cookies::Named(second)));
+    // It only goes once what it kept is deleted.
+    let remove = |window: &mut Window, done: bool| {
+        window.click(&format!("/profile-{second}/profile-{second}-menu-trigger"));
+        window.settle();
+        window.click("/remove");
+        window.settle();
+        window.click("/act");
+        window.settle();
+        assert_eq!(made(window).len(), 2);
+        window.rt.update(move |app, _| app.profile_cleared(Cookies::Named(second), done));
+    };
+    remove(&mut window, false);
+    assert!(made(&window).len() == 2 && window.rt.state.problem.is_some());
+    remove(&mut window, true);
+    window.settle();
+    assert_eq!(made(&window).len(), 1);
+    // What is shown falls back to the usual one.
+    assert!(place(&window).is_none());
 }

@@ -75,7 +75,7 @@ pub struct Event {
 
 /// A running Chromium with a profile of its own, which goes with it.
 pub struct Browser {
-    child: Child,
+    child: Mutex<Child>,
     socket: Arc<Mutex<Socket>>,
     waiting: Waiting,
     events: mpsc::Receiver<Event>,
@@ -201,7 +201,7 @@ impl Browser {
             answered.lock().await.clear();
         });
         Ok(Self {
-            child,
+            child: Mutex::new(child),
             socket: Arc::new(Mutex::new(socket)),
             waiting,
             events,
@@ -283,10 +283,11 @@ impl Browser {
     }
 
     /// Ends Chromium and waits for it.
-    pub async fn close(mut self) {
+    pub async fn close(&self) {
         let _ = self.call(None, "Browser.close", json!({})).await;
-        if tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await.is_err() {
-            let _ = self.child.kill().await;
+        let mut child = self.child.lock().await;
+        if tokio::time::timeout(Duration::from_secs(5), child.wait()).await.is_err() {
+            let _ = child.kill().await;
         }
     }
 }

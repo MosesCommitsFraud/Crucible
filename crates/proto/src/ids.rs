@@ -53,4 +53,6 @@ ids! {
     RequestId
     /// One move of a thread to another computer. Both sides keep it, so they can be matched up afterwards.
     HandoverId
+    /// A profile of the browser the user made.
+    ProfileId
 }

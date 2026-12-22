@@ -15,6 +15,9 @@ use crate::browser::size::{Side, Size};
 use crate::browser::wishes::{Engine, Search, Wishes};
 use crate::browser::{DeviceMenu, ZOOMS, device_name, side_field, turn_button};
 
+mod profiles;
+pub use profiles::{Clearing, Written as ProfilesWritten};
+
 /// The group of tools that agents use the browser with, and the one that lends them the user's logins there.
 const BROWSER: &str = "browser";
 const LOGINS: &str = "browser-logins";
@@ -26,7 +29,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     // What a project cannot do differently is only shown there.
     let fixed = &Look { fixed: app.scope().map(|_| texts.set_for_all), ..look.clone() };
     let access = vec![may_browse(app, look, layer), logins(app, fixed)];
-    let mut browsing = vec![links(app, fixed, layer), engine(app, fixed, layer)];
+    let mut browsing =
+        vec![profiles::row_of(app, look, layer), links(app, fixed, layer), engine(app, fixed, layer)];
     if app.settings.browsing.engine == Engine::Own {
         browsing.push(search(app, fixed));
     }

@@ -15,11 +15,11 @@ use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit, Content,
-    Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Keep, Kept, LargeFile,
-    LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction,
-    ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, Section, Server, Skill,
-    Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId, TurnState,
-    Upkeep, Verdict, WorktreeSetup,
+    Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Keep, Kept,
+    LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing,
+    ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, Section,
+    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId,
+    TurnState, Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -215,6 +215,10 @@ enum Message {
     GroupsOff {
         thread: ThreadId,
         reply: oneshot::Sender<Answered>,
+    },
+    /// The profile that browsers use unless another one is meant.
+    UsualProfile {
+        reply: oneshot::Sender<Result<Cookies, Failure>>,
     },
     /// The thread that gave a thread its task, if one did.
     GivenBy {
@@ -1622,7 +1626,7 @@ impl Engine {
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
                 let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
-                let place = self.browser_place(project, Some(thread)).await;
+                let place = self.browser_place(project, Some(thread), None).await;
                 self.browsers.tool(place, name, &arguments).await
             }
             crate::own::RENAME => {
@@ -1863,16 +1867,21 @@ impl Engine {
     }
 
     /// Whose browser `thread` of `project` uses. A thread another agent started gets one of its own, without the
-    /// user's logins, unless the user shares them.
+    /// user's logins, unless the user shares them. `profile` is `None` for the one agents use.
     pub async fn browser_place(
         &self,
         project: Option<ProjectId>,
         thread: Option<ThreadId>,
+        profile: Option<Cookies>,
     ) -> crate::browser::Place {
-        let Some(thread) = thread else { return crate::browser::Place::Project(project) };
+        let profile = match profile {
+            Some(profile) => profile,
+            None => self.ask(|reply| Message::UsualProfile { reply }).await.unwrap_or_default(),
+        };
+        let Some(thread) = thread else { return crate::browser::Place::Project(project).with(profile) };
         let given = self.ask(|reply| Message::GivenBy { thread, reply }).await.ok().flatten().is_some();
         let shared = self.groups_off().await.is_ok_and(|off| !off.iter().any(|it| it == crate::own::LOGINS));
-        crate::browser::Place::of(project, thread, given, shared)
+        crate::browser::Place::of(project, thread, given, shared).with(profile)
     }
 
     /// The groups that are off, unless a project says something else.
@@ -2568,6 +2577,9 @@ impl Worker {
                 let own = project.and_then(|it| self.state.defaults.projects.get(&it));
                 let off = crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser));
                 let _ = reply.send(Ok(Reply::ToolGroups { off }));
+            }
+            Message::UsualProfile { reply } => {
+                let _ = reply.send(Ok(self.state.defaults.usual_profile()));
             }
             Message::GivenBy { thread, reply } => {
                 let _ = reply.send(Ok(self.tasks.parent_of(thread)));

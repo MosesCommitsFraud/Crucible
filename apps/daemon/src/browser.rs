@@ -9,8 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, Frame, fetch};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Failure,
-    FailureKind, PointerButton, ProjectId, Reply, ThreadId,
+    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Cookies, Failure,
+    FailureKind, PointerButton, ProfileId, ProjectId, Reply, ThreadId,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -35,6 +35,9 @@ const TIDY: Duration = Duration::from_secs(60);
 pub enum Place {
     Project(Option<ProjectId>),
     Own(ThreadId),
+    /// The same for all projects.
+    Named(ProfileId),
+    Incognito,
 }
 
 impl Place {
@@ -42,6 +45,23 @@ impl Place {
     /// the logins.
     pub fn of(project: Option<ProjectId>, thread: ThreadId, given: bool, shared: bool) -> Self {
         if given && !shared { Self::Own(thread) } else { Self::Project(project) }
+    }
+
+    /// The same with another profile. A browser of a thread's own has none to change.
+    pub fn with(self, profile: Cookies) -> Self {
+        match (self, profile) {
+            (Self::Project(_), Cookies::Named(id)) => Self::Named(id),
+            (Self::Project(_), Cookies::Incognito) => Self::Incognito,
+            _ => self,
+        }
+    }
+
+    fn has(self, profile: Cookies) -> bool {
+        match profile {
+            Cookies::Usual => matches!(self, Self::Project(_)),
+            Cookies::Incognito => self == Self::Incognito,
+            Cookies::Named(id) => self == Self::Named(id),
+        }
     }
 }
 
@@ -77,6 +97,24 @@ impl Drop for Watching {
         let mut used = self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let it = used.entry(self.place).or_insert((Instant::now(), 0));
         *it = (Instant::now(), it.1.saturating_sub(1));
+    }
+}
+
+/// Where the profiles the user made are, beside those of the projects.
+const PROFILES: &str = "profiles";
+/// Where a Chromium that Crucible downloaded is.
+const PROGRAM: &str = "program";
+
+/// Deletes a folder, also if a program that just ended still holds a file in it for a moment.
+async fn empty(folder: &std::path::Path) -> std::io::Result<()> {
+    let mut left = 30;
+    loop {
+        match std::fs::remove_dir_all(folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if left > 0 => left -= 1,
+            done => return done,
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
@@ -129,7 +167,7 @@ impl Browsers {
             let stopped = self.running.lock().await.remove(&place);
             self.used_at().remove(&place);
             self.used.lock().await.remove(&place);
-            if let Some(browser) = stopped.and_then(Arc::into_inner) {
+            if let Some(browser) = stopped {
                 browser.close().await;
             }
         }
@@ -158,12 +196,13 @@ impl Browsers {
                     "no Chromium, Chrome or Edge is installed on this computer",
                 )
             })?;
-        // A thread's own browser gets a profile of its own that goes with it.
+        // The others get a folder that goes with them.
         let folder = match place {
             Place::Project(project) => {
                 Some(self.folder.join(project.map_or_else(|| "none".to_owned(), |it| it.to_string())))
             }
-            Place::Own(_) => None,
+            Place::Named(id) => Some(self.folder.join(PROFILES).join(id.to_string())),
+            Place::Own(_) | Place::Incognito => None,
         };
         let browser = Browser::launch_in(&program, DRAWN, folder.as_deref()).await.map_err(failed)?;
         let browser = Arc::new(browser);
@@ -175,7 +214,36 @@ impl Browsers {
 
     /// Where a downloaded Chromium goes.
     fn program(&self) -> PathBuf {
-        self.folder.join("program")
+        self.folder.join(PROGRAM)
+    }
+
+    /// Ends the browsers with `profile` and deletes everything they kept.
+    pub async fn clear(&self, profile: Cookies) -> Result<(), Failure> {
+        // Held to the end, so that none of them starts again before.
+        let mut running = self.running.lock().await;
+        let places: Vec<_> = running.keys().filter(|it| it.has(profile)).copied().collect();
+        for place in places {
+            if let Some(browser) = running.remove(&place) {
+                browser.close().await;
+            }
+            self.used.lock().await.remove(&place);
+            self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&place);
+        }
+        let folders: Vec<_> = match profile {
+            Cookies::Incognito => Vec::new(),
+            Cookies::Named(id) => vec![self.folder.join(PROFILES).join(id.to_string())],
+            Cookies::Usual => std::fs::read_dir(&self.folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|it| it.file_name() != PROFILES && it.file_name() != PROGRAM)
+                .map(|it| it.path())
+                .collect(),
+        };
+        for folder in folders {
+            empty(&folder).await.map_err(failed)?;
+        }
+        Ok(())
     }
 
     pub async fn act(&self, place: Place, act: BrowserAct) -> Result<Reply, Failure> {
@@ -693,6 +761,37 @@ mod tests {
         assert_eq!(Place::of(project, thread, false, false), Place::Project(project));
         assert_eq!(Place::of(project, thread, true, false), Place::Own(thread));
         assert_eq!(Place::of(project, thread, true, true), Place::Project(project));
+    }
+
+    #[test]
+    fn a_profile_is_the_same_in_all_projects() {
+        let (id, place) = (ProfileId::new(), Place::Project(Some(ProjectId::new())));
+        assert_eq!(place.with(Cookies::Usual), place);
+        assert_eq!(place.with(Cookies::Named(id)), Place::Project(None).with(Cookies::Named(id)));
+        assert_eq!(place.with(Cookies::Incognito), Place::Incognito);
+        let own = Place::Own(ThreadId::new());
+        assert_eq!(own.with(Cookies::Named(id)), own);
+    }
+
+    #[tokio::test]
+    async fn what_a_profile_kept_can_be_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("shots"));
+        let (work, home) = (ProfileId::new(), ProfileId::new());
+        let of = |name: &str| folder.path().join("browser").join(name);
+        let kept = [format!("profiles/{work}"), format!("profiles/{home}"), "none".into(), "program".into()];
+        for it in &kept {
+            std::fs::create_dir_all(of(it)).unwrap();
+            std::fs::write(of(it).join("Cookies"), b"x").unwrap();
+        }
+        let there = || kept.each_ref().map(|it| of(it).exists());
+        browsers.clear(Cookies::Named(work)).await.unwrap();
+        assert_eq!(there(), [false, true, true, true]);
+        browsers.clear(Cookies::Usual).await.unwrap();
+        assert_eq!(there(), [false, true, false, true]);
+        // There is nothing left of it, which is fine.
+        browsers.clear(Cookies::Named(work)).await.unwrap();
+        browsers.clear(Cookies::Incognito).await.unwrap();
     }
 
     #[tokio::test]

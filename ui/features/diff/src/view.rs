@@ -206,8 +206,7 @@ pub(crate) fn lined<S: 'static>(state: &S, look: &Look, access: Access<S>) -> Di
                     }
                 }
             }
-            // What is above an excerpt may have changed as well.
-            DiffRowKind::Gap(_) if pieces::is_excerpt(state, access) => col(),
+            DiffRowKind::Gap(_) if pieces::is_alone(state, access) => col(),
             DiffRowKind::Gap(gap) => gaps::gap(review, row.file, gap, &rows, &paper, access),
             _ => el,
         }

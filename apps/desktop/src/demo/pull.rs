@@ -343,6 +343,17 @@ const BUILD: &str = "diff --git a/src/images/build.ts b/src/images/build.ts\n---
     diff --git a/docs/build.md b/docs/build.md\n--- a/docs/build.md\n+++ b/docs/build.md\n@@ -3,3 +3,3 @@\n \n\
     -The images use Node 22.\n+The images use the version in `.node-version`.\n \n";
 
+/// The changed file as a whole.
+fn build_file() -> String {
+    let above = "import { join } from \"node:path\";\n\nimport { log } from \"../log\";\n\
+                 import { run } from \"../run\";\n\nconst PATIENCE = 600_000;\n// What an image is made of.\n";
+    let changed = BUILD.lines().skip_while(|it| !it.starts_with("@@")).skip(1);
+    let changed = changed.take_while(|it| !it.starts_with("diff")).filter(|it| !it.starts_with('-'));
+    let changed = changed.map(|it| format!("{}\n", it.get(1..).unwrap_or_default()));
+    let below = "\nexport function folder(tag: string) {\n  return join(\"images\", tag);\n}\n";
+    format!("{above}{}{below}", changed.collect::<String>())
+}
+
 fn address(app: &App) -> String {
     app.viewed_pull().expect("it is known").url.clone()
 }
@@ -421,6 +432,7 @@ fn guided(app: &mut App, written: bool) {
     app.pull_diff_known(project, number, None, Ok(Changes { patch, ..Changes::default() }));
     let guide = written.then(|| told(&head));
     app.hear(News::Guide(address(app), Box::new(GuideNow { guide, run: None })));
+    app.hear(News::PullFile(head, "src/images/build.ts".into(), build_file()));
     if written {
         app.go_to_stop(1);
     }

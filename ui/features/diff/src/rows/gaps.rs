@@ -3,7 +3,7 @@
 use crucible_kit::Look;
 use crucible_theme::{font, icons};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, text};
-use rune_kit::diff::Expand;
+use rune_kit::diff::{DiffState, Expand};
 
 use super::{EDGE, Paper};
 use crate::Review;
@@ -29,13 +29,17 @@ pub(crate) fn gap<S: 'static>(
     let (shades, texts, diff) = (&paper.shades, look.texts, &review.diff);
     let hidden = diff.hidden(file, gap).unwrap_or(0);
     let hunks = diff.files().get(file).map_or(0, |it| it.hunks.len());
+    // Above it is nothing, or an empty hunk that only counts lines.
+    let first = move |diff: &DiffState| {
+        gap == 0 || diff.files().get(file).is_some_and(|it| it.hunks[gap - 1].lines.is_empty())
+    };
     let words = (texts.unchanged_lines)(hidden as usize);
     let some = hidden.min(FEW) as usize;
     let above = || (Expand::Up, &icons::LINES_ABOVE, (texts.lines_above)(some));
     let below = || (Expand::Down, &icons::LINES_BELOW, (texts.lines_below)(some));
     let ways: Vec<Way> = match gap {
         _ if !diff.can_expand(file) => Vec::new(),
-        0 => vec![above()],
+        _ if first(diff) => vec![above()],
         _ if gap == hunks => vec![below()],
         _ if hidden <= FEW => vec![(Expand::All, &icons::LINES_ALL, texts.lines_all.to_owned())],
         _ => vec![below(), above()],
@@ -70,6 +74,8 @@ pub(crate) fn gap<S: 'static>(
                 let diff = &mut access.shown_mut(state).diff;
                 if tx.mods().shift {
                     diff.expand(file, gap, Expand::All);
+                } else if first(diff) {
+                    diff.expand(file, gap, Expand::Up);
                 } else {
                     diff.request_expand_around(file, gap);
                 }

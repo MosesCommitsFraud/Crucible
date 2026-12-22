@@ -1,7 +1,7 @@
 //! Guides through pull requests, with an agent that answers from a script.
 
 use crucible_agent::question::{Purpose, Question};
-use crucible_proto::{GuideNow, GuideRun, Pull, PullDetail, Writing};
+use crucible_proto::{GuideNow, GuideRun, OwnWriting, Pull, PullDetail, Writing};
 use serde_json::json;
 
 use super::writing::Place;
@@ -82,6 +82,35 @@ async fn an_agent_writes_a_guide_in_a_checkout_that_is_gone_afterwards() {
     assert!(asked[0].prompt.text.contains("preferences for guides:\nShort."));
     assert!(!asked[0].folder.exists());
     assert_eq!(git(&root, &["for-each-ref"]), refs);
+}
+
+#[tokio::test]
+async fn a_file_of_a_pull_request_is_read_from_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, detail) = changed(dir.path());
+    let head = detail.pull.unwrap().head;
+    assert_eq!(crucible_git::resolve(&root, &head).await.unwrap(), None);
+    let refs = git(&root, &["for-each-ref"]);
+    assert_eq!(super::super::guides::fetched(&root, 7, &head).await.as_ref(), Some(&head));
+    let text = crucible_git::file_at(&root, &head, "log.rs").await.unwrap().unwrap();
+    assert_eq!(text, b"one\ntwo\nthree\n");
+    assert_eq!(git(&root, &["for-each-ref"]), refs);
+    assert_eq!(super::super::guides::fetched(&root, 7, &"0".repeat(40)).await, None);
+}
+
+#[tokio::test]
+async fn a_project_has_guides_written_as_it_says() {
+    let place = Place::new(Duration::ZERO, tour).await;
+    let (root, detail) = changed(place.dir.path());
+    let project = ProjectId::new();
+    let own = OwnWriting { guide_words: Some("Long.".into()), ..OwnWriting::default() };
+    let on = Writing { guides: true, guide_words: "Short.".into(), ..Writing::default() };
+    place.engine.writing(Some(Writing { projects: [(project, own)].into(), ..on })).await.unwrap();
+    let guiding = place.engine.ask(|reply| Message::Guiding { project, reply }).await.unwrap();
+    place.engine.begin_guide(root, guiding, detail.clone()).await.unwrap();
+    ended(&place, &detail).await;
+    let asked = place.asked();
+    assert!(asked[0].prompt.text.contains("preferences for guides:\nLong."));
 }
 
 #[tokio::test]

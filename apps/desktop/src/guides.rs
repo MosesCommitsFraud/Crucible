@@ -34,6 +34,8 @@ pub struct Guides {
     pub open: HashSet<String>,
     /// What the agent said when it failed.
     pub details: bool,
+    /// The commit whose files are read, with those that were asked for and what is in them.
+    read: (String, HashMap<String, Option<String>>),
 }
 
 /// Where the user is in a guide.
@@ -223,12 +225,53 @@ impl App {
         }
     }
 
-    /// Shows what the stop in sight is about. Its lines are those of one commit, so there is nothing to show of another.
+    /// Shows what the stop in sight is about, in the changes as they are now. A guide from before the last push says
+    /// that it is one.
     pub fn cut_guide(&mut self) {
-        let seen = self.pulls.seen.as_deref();
-        let guide = self.guide().filter(|it| Some(it.head.as_str()) == seen);
-        let cuts = guide.and_then(|it| it.stops.get(self.tour().at)).map(cuts).unwrap_or_default();
+        let cuts = self.guide().and_then(|it| it.stops.get(self.tour().at)).map(cuts).unwrap_or_default();
         self.pulls.files.set_pieces(cuts);
+        self.read_guide_files();
+    }
+
+    /// Reads the files that the stop shows, so that the lines around the excerpts can be unfolded.
+    fn read_guide_files(&mut self) {
+        let Some(head) = self.pulls.seen.clone().filter(|_| self.pulls.tab == PullTab::Guide) else { return };
+        if self.pulls.files.totals().is_none() {
+            return;
+        }
+        if self.guides.read.0 != head {
+            self.guides.read = (head.clone(), HashMap::new());
+        }
+        let stop = self.guide().and_then(|it| it.stops.get(self.tour().at));
+        let shown = stop.into_iter().flat_map(|it| &it.excerpts).map(|it| &it.path);
+        let paths: BTreeSet<String> = shown.chain(&self.guides.open).cloned().collect();
+        for path in paths {
+            match self.guides.read.1.get(&path) {
+                Some(Some(text)) => self.pulls.files.unfold(&path, text),
+                Some(None) => {}
+                None => {
+                    if let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) {
+                        link.pull_file(project, number, head.clone(), path.clone());
+                        self.guides.read.1.insert(path, None);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn pull_file_known(&mut self, commit: &str, path: String, text: String) {
+        if self.guides.read.0 == commit {
+            self.pulls.files.unfold(&path, &text);
+            self.guides.read.1.insert(path, Some(text));
+        }
+    }
+
+    /// Opens a file of the stop in sight below its name, or closes it.
+    pub fn turn_guide_file(&mut self, path: &str) {
+        if !self.guides.open.remove(path) {
+            self.guides.open.insert(path.to_owned());
+            self.read_guide_files();
+        }
     }
 
     /// Goes to a stop. Whoever goes on has read the one before.

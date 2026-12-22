@@ -9,7 +9,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{ControlSize, Switch};
 
 use super::super::lines::{List, held};
-use super::trackers::{field, wrong};
+use super::trackers::{field, token, wrong};
 use super::{account, coded, linked};
 use crate::app::App;
 use crate::rules::Logins;
@@ -17,11 +17,11 @@ use crate::services::{GITHUB, Slot};
 
 pub fn details(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
     let accounts = seen.there().then(|| accounts(app, seen, look, layer));
-    col().w_full().gap(24.0).child(token(app, look)).children(accounts)
+    col().w_full().gap(24.0).child(token_form(app, look, layer)).children(accounts)
 }
 
 /// A token goes before everything else, so that nobody has to sign in to `gh`.
-fn token(app: &App, look: &Look) -> El {
+fn token_form(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let form = app.services.form("github");
     let host = form.site.text.trim().to_lowercase();
@@ -33,17 +33,17 @@ fn token(app: &App, look: &Look) -> El {
     let about = linked(look, texts.github_token_detail, t.muted_foreground, texts.create_token, page);
     let label =
         |said: &str| text(said.to_owned()).font(font::UI_MEDIUM.lh(16.0)).color(t.foreground).a11y_hidden();
-    let submit = slot.clone();
     let place = field(app, &slot, look, ("host", texts.host_name, GITHUB, Some(192.0)), |it| &mut it.site);
     let hint = if kept { texts.secret_kept } else { texts.not_set };
-    let secret = field(app, &slot, look, ("token", texts.token, hint, None), |it| &mut it.token);
-    let secret = secret.with(|it| it.secure().on_submit(move |app: &mut App, _| app.sign_in_to(&submit)));
+    let (picked, secret) = token(app, &slot, look, (texts.token, hint, None), layer);
+    let secret = col().w(0.0).grow(1.0).child(secret.build(look));
+    let secret = row().w_full().gap(6.0).center_y().children(picked).child(secret);
     let fields = row()
         .key("fields")
         .w_full()
         .gap(12.0)
         .child(col().gap(6.0).child(label(texts.host_name)).child(place.build(look)))
-        .child(col().w(0.0).grow(1.0).gap(6.0).child(label(texts.token)).child(secret.build(look)));
+        .child(col().w(0.0).grow(1.0).gap(6.0).child(label(texts.token)).child(secret));
     let said = match saved.is_empty() {
         true => texts.no_token_saved.to_owned(),
         false => texts.token_saved_for.replace("{}", &saved.join(", ")),
@@ -55,7 +55,7 @@ fn token(app: &App, look: &Look) -> El {
         let remove = remove.enabled(!app.services.is_busy());
         remove.build(look, move |app: &mut App, _: &mut Tx| app.sign_out_of(&gone)).key("remove")
     });
-    let ready = !host.is_empty() && !form.token.text.trim().is_empty() && !app.services.is_busy();
+    let ready = !host.is_empty() && form.from.is_ready(&form.token) && !app.services.is_busy();
     let save = Button::new(texts.save)
         .kind(Kind::Main)
         .size(Size::Xs)

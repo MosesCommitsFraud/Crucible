@@ -7,6 +7,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::TextInput;
 
 use super::super::lines::{List, card, headed, held};
+use super::super::secrets::source;
 use super::{Row, coded, faint, head, linked, mark, plain, quiet};
 use crate::app::App;
 use crate::services::{BITBUCKET_API, Form, Slot, Wrong, name};
@@ -66,13 +67,13 @@ fn one(app: &App, service: Service, signed: Option<&SignedIn>, look: &Look, laye
         said: coded(look, &said, faint(look)).key("said"),
         end: None,
         more: Some(Box::new(|| {
-            let mut rows = fields(app, &slot, signed, look);
+            let mut rows = fields(app, &slot, signed, look, layer);
             if signed.is_some() {
                 rows.extend(projects(app, &slot, look, layer));
             }
             // Another account is added from the line of the first.
             if slot.id.is_empty() && app.services.signed(service).next().is_some() {
-                rows.extend(another(app, service, look));
+                rows.extend(another(app, service, look, layer));
             }
             col().w_full().children(rows)
         })),
@@ -94,13 +95,21 @@ fn part(key: &str, look: &Look, name: &str, about: Vec<El>, control: Option<El>)
 
 /// Why the token of a form was not taken.
 pub(super) fn wrong(app: &App, form: &str, look: &Look) -> Option<El> {
-    let (_, wrong) = app.services.wrong.as_ref().filter(|it| it.0 == form)?;
+    let wrong = app.services.wrong.as_ref().filter(|it| it.0 == form).map(|it| &it.1);
     let said = match wrong {
-        Wrong::Missing(what) => look.texts.enter_first.replace("{}", what(look.texts)),
-        Wrong::Refused(failure) => crate::reason::said(failure, look.texts),
+        _ if app.services.form(form).from.misplaced() => look.texts.bad_secret_reference.to_owned(),
+        None => return None,
+        Some(wrong) => said(wrong, look),
     };
     let ink = look.theme.t.destructive;
     Some(text(said).key("wrong").font(super::DETAIL).color(ink).wrap().role("alert"))
+}
+
+fn said(wrong: &Wrong, look: &Look) -> String {
+    match wrong {
+        Wrong::Missing(what) => look.texts.enter_first.replace("{}", what(look.texts)),
+        Wrong::Refused(failure) => crate::reason::said(failure, look.texts),
+    }
 }
 
 /// A field of a form. `of` says which.
@@ -156,22 +165,57 @@ impl TextInputIn {
     }
 }
 
-/// The field for a token, which is sent once it is left.
-fn secret(app: &App, slot: &Slot, kept: bool, look: &Look, label: &str, wide: f32) -> El {
+/// The field for a token, or for where it lies in a password manager, with the choice between the two before it.
+pub(super) fn token(
+    app: &App,
+    slot: &Slot,
+    look: &Look,
+    (label, hint, wide): (&str, &str, Option<f32>),
+    layer: &mut Vec<El>,
+) -> (Option<El>, TextInputIn) {
+    let from = app.services.form(&slot.form).from;
+    let store = from.store.as_deref();
+    let picked = source::offered(app, store).then(|| {
+        let form = slot.form.clone();
+        let choose = move |app: &mut App, store: Option<String>, _: &mut Tx| {
+            app.services.form_mut(&form).from.store = store;
+        };
+        source::pick(app, look, format!("token-source-{}", slot.form), label, store, choose, layer)
+    });
+    let sent = slot.clone();
+    let field = if store.is_some() {
+        let label = look.texts.secret_reference_of.replacen("{}", label, 1);
+        let place = ("token-place", label.as_str(), "op://vault/item/field", wide);
+        field(app, slot, look, place, |it| &mut it.from.place)
+    } else {
+        field(app, slot, look, ("token", label, hint, wide), |it| &mut it.token).with(TextInput::secure)
+    };
+    (picked, field.with(|it| it.on_submit(move |app: &mut App, _| app.sign_in_to(&sent))))
+}
+
+/// The same, sent once it is left.
+fn secret(
+    app: &App,
+    slot: &Slot,
+    kept: bool,
+    look: &Look,
+    (label, wide): (&str, f32),
+    layer: &mut Vec<El>,
+) -> El {
     let hint = if kept { look.texts.secret_kept } else { look.texts.not_set };
-    let (sent, left) = (slot.clone(), slot.clone());
-    let field = field(app, slot, look, ("token", label, hint, Some(wide)), |it| &mut it.token);
-    let field = field.with(|it| it.secure().on_submit(move |app: &mut App, _| app.sign_in_to(&sent)));
-    row().key("secret").child(field.build(look)).on_focus_within_change(
+    let left = slot.clone();
+    let (picked, field) = token(app, slot, look, (label, hint, Some(wide)), layer);
+    let field = row().key("secret").child(field.build(look)).on_focus_within_change(
         move |app: &mut App, within, _: &mut Tx| {
             if !within {
                 app.leave_token(&left);
             }
         },
-    )
+    );
+    row().gap(6.0).center_y().children(picked).child(field)
 }
 
-fn fields(app: &App, slot: &Slot, signed: Option<&SignedIn>, look: &Look) -> Vec<El> {
+fn fields(app: &App, slot: &Slot, signed: Option<&SignedIn>, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let (token, page) = match slot.service {
         Service::Linear => (texts.personal_api_key, "https://linear.app/settings/account/security"),
@@ -193,7 +237,7 @@ fn fields(app: &App, slot: &Slot, signed: Option<&SignedIn>, look: &Look) -> Vec
             .build(look, move |app: &mut App, _: &mut Tx| app.sign_out_of(&gone))
             .key("disconnect")
     });
-    let field = secret(app, slot, signed.is_some(), look, token, wide);
+    let field = secret(app, slot, signed.is_some(), look, (token, wide), layer);
     let control = row().gap(8.0).center_y().child(field).children(away);
     rows.push(part("token", look, token, about, Some(control)));
     rows
@@ -276,7 +320,7 @@ fn projects(app: &App, slot: &Slot, look: &Look, layer: &mut Vec<El>) -> Vec<El>
 }
 
 /// A token for one more account, kept beside the first.
-fn another(app: &App, service: Service, look: &Look) -> Vec<El> {
+fn another(app: &App, service: Service, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let slot = app.services.next(service);
     let form: &'static str = if service == Service::Linear { "linear-new" } else { "jira-new" };
@@ -303,12 +347,12 @@ fn another(app: &App, service: Service, look: &Look) -> Vec<El> {
     let mut said = vec![about(texts.for_new_account)];
     said.extend(wrong(app, form, look));
     let mut rows: Vec<_> = beside(app, &slot, look);
-    rows.push(part("token", look, label, said, Some(secret(app, &slot, false, look, label, FIELD))));
+    rows.push(part("token", look, label, said, Some(secret(app, &slot, false, look, (label, FIELD), layer))));
     vec![col().key("another").w_full().children(rows)]
 }
 
 /// Bitbucket has no program of its own, so its tokens are written here.
-pub(super) fn bitbucket(app: &App, look: &Look) -> El {
+pub(super) fn bitbucket(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let signed = app.services.signed(Service::Bitbucket).next().is_some();
     let scoped = Slot::new(Service::Bitbucket, "");
@@ -320,8 +364,8 @@ pub(super) fn bitbucket(app: &App, look: &Look) -> El {
     };
     let user = ("field", texts.atlassian_email, "you@example.com", Some(FIELD));
     let user = field(app, &own, look, user, |it| &mut it.user).build(look);
-    let access = secret(app, &scoped, signed, look, texts.access_token, WIDE_FIELD);
-    let api = secret(app, &own, signed, look, texts.api_token, WIDE_FIELD);
+    let access = secret(app, &scoped, signed, look, (texts.access_token, WIDE_FIELD), layer);
+    let api = secret(app, &own, signed, look, (texts.api_token, WIDE_FIELD), layer);
     let email = vec![coded(look, texts.atlassian_email_detail, t.muted_foreground).key("detail")];
     let away = signed.then(|| {
         let gone = scoped.clone();

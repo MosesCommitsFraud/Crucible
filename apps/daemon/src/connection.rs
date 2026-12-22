@@ -397,9 +397,9 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.quotas(read).await });
                 continue;
             }
-            Call::AddQuota { label, url, token } => {
+            Call::AddQuota { label, url, token, token_from } => {
                 let engine = engine.clone();
-                let add = async move { engine.add_quota(&label, &url, &token).await };
+                let add = async move { engine.add_quota(&label, &url, &token, token_from).await };
                 later(message.id, &outgoing, add);
                 continue;
             }

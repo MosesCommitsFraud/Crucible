@@ -1293,6 +1293,8 @@ const OWN: &[Scene] = &[
             id: id.into(),
             site: site.into(),
             name: name.into(),
+            user: String::new(),
+            token_from: None,
         };
         use crucible_proto::Service;
         app.hear(News::Services(Ok(vec![
@@ -1315,6 +1317,26 @@ const OWN: &[Scene] = &[
         ];
         let project = app.state.projects.values_mut().find(|it| it.name == "crucible").expect("it is there");
         project.issues = Some(engine);
+        app.page = Some(Page::SourceControl);
+    }),
+    ("servers-secrets", |app| {
+        overview(app);
+        servers(app, true);
+        app.secrets.stores = Some(providers::two_stores());
+        let signed = |service, site: &str, path: Option<&str>| crucible_proto::SignedIn {
+            service,
+            id: if service == crucible_proto::Service::Github { site.into() } else { String::new() },
+            site: site.into(),
+            name: "Anna Berg".into(),
+            user: String::new(),
+            token_from: path
+                .map(|it| crucible_proto::SecretReference { store: "work".into(), path: it.into() }),
+        };
+        app.hear(News::Services(Ok(vec![
+            signed(crucible_proto::Service::Linear, "", Some("op://Private/Linear/credential")),
+            signed(crucible_proto::Service::Github, "github.com", Some("op://Private/GitHub/token")),
+        ])));
+        app.forges.open.extend(["github", "linear", "bitbucket"].map(str::to_owned));
         app.page = Some(Page::SourceControl);
     }),
     ("servers-overrides", |app| ruled_servers(app)),

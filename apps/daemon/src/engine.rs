@@ -856,8 +856,14 @@ impl Engine {
         Ok(Reply::Quotas { sources: self.quotas.all() })
     }
 
-    pub async fn add_quota(&self, label: &str, url: &str, token: &str) -> Answered {
-        self.quotas.add(label, url, token)?;
+    pub async fn add_quota(
+        &self,
+        label: &str,
+        url: &str,
+        token: &str,
+        from: Option<SecretReference>,
+    ) -> Answered {
+        self.quotas.add(label, url, token, from).await?;
         self.quotas(true).await
     }
 
@@ -2403,7 +2409,7 @@ impl Engine {
 
     /// Keeps the token unless the service refuses it.
     pub async fn sign_in_to(&self, key: crucible_proto::ServiceKey) -> Answered {
-        let key = crate::services::checked(key)?;
+        let key = crate::services::opened(key, &self.secrets).await?;
         let name = match key.service {
             crucible_proto::Service::Github => crate::hosts::owner(&key).await?,
             _ => crucible_forge::owner(&key).await?,
@@ -2625,7 +2631,7 @@ pub fn start(
     let found = Found::default();
     let ways = underway::Ways::default();
     let guides = Arc::new(guides::Guides::open(profile));
-    let quotas = Arc::new(crate::quotas::Quotas::open(profile));
+    let quotas = Arc::new(crate::quotas::Quotas::open(profile, &secrets));
     let mut worker = Worker {
         found: found.clone(),
         guides: guides.clone(),
@@ -2676,7 +2682,7 @@ pub fn start(
         signing: signing.clone(),
         registry: registry.clone(),
         setups: crate::setups::Setups::open(profile),
-        services: crate::services::Services::open(profile),
+        services: crate::services::Services::open(profile, &secrets),
         templates: crate::templates::Templates::open(profile),
         tidied: None,
         pulls: HashMap::new(),
@@ -2811,7 +2817,9 @@ impl Worker {
                 let _ = reply.send(self.set_up_account(&account, setup));
             }
             Message::WantedSecrets { reply } => {
-                let _ = reply.send(Ok(self.tuning.wanted()));
+                let mut wanted = self.tuning.wanted();
+                wanted.extend(self.services.wanted().cloned());
+                let _ = reply.send(Ok(wanted));
             }
             Message::SecretsRead { reply } => {
                 let _ = reply.send(Ok(self.secrets_read()));

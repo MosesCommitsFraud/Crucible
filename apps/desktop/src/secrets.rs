@@ -139,7 +139,12 @@ impl App {
         let generators = self.writing.iter().flat_map(|it| &it.generators);
         let keys = generators.filter(|it| reads(&it.key_from));
         let keys = keys.map(|it| format!("{} · {}", it.called(), texts.generator_key));
-        variables.chain(keys).collect()
+        let token = |name: &str| format!("{name} · {}", texts.token);
+        let services = self.services.list.iter().flatten().filter(|it| reads(&it.token_from));
+        let services = services.map(|it| token(crate::services::name(it.service)));
+        let quotas = self.spending.here.quotas.iter().filter(|it| reads(&it.token_from));
+        let quotas = quotas.map(|it| token(crate::usage::quota_name(it)));
+        variables.chain(keys).chain(services).chain(quotas).collect()
     }
 
     /// Whether it can be read now.
@@ -158,5 +163,35 @@ impl App {
         if let Some(link) = &self.link {
             link.accounts(Call::Accounts);
         }
+    }
+}
+
+/// Where a secret comes from: the field beside it, or an account of a password manager.
+#[derive(Clone, Default)]
+pub struct Source {
+    /// The id of the account, if it is not typed here.
+    pub store: Option<String>,
+    /// Where it lies there.
+    pub place: TextEdit,
+}
+
+impl Source {
+    pub fn of(from: Option<&SecretReference>) -> Self {
+        let place = TextEdit::new(from.map(|it| it.path.clone()).unwrap_or_default());
+        Self { store: from.map(|it| it.store.clone()), place }
+    }
+
+    pub fn reference(&self) -> Option<SecretReference> {
+        let path = self.place.text.trim().to_owned();
+        self.store.clone().map(|store| SecretReference { store, path })
+    }
+
+    pub fn misplaced(&self) -> bool {
+        self.reference().is_some_and(|it| !it.path.is_empty() && !it.is_fine())
+    }
+
+    /// Whether there is something to use, be it `typed` or a place to read it from.
+    pub fn is_ready(&self, typed: &TextEdit) -> bool {
+        self.reference().map_or_else(|| !typed.text.trim().is_empty(), |it| it.is_fine())
     }
 }

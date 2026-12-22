@@ -8,10 +8,12 @@ use crucible_agent::history::time;
 use crucible_client::Profile;
 use crucible_forge::web::{self, Asked};
 use crucible_proto::{
-    Failure, FailureKind, QuotaAccount, QuotaReading, QuotaSource, QuotaWindow, Reason, Time,
+    Failure, FailureKind, QuotaAccount, QuotaReading, QuotaSource, QuotaWindow, Reason, SecretReference, Time,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::secrets::Secrets;
 
 const FILE: &str = "quotas.json";
 /// An answer that is longer is none.
@@ -31,13 +33,14 @@ struct Kept {
 pub struct Quotas {
     path: PathBuf,
     all: Mutex<Vec<Kept>>,
+    secrets: Secrets,
 }
 
 impl Quotas {
-    pub fn open(profile: &Profile) -> Self {
+    pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
         let read = crate::private::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok());
-        Self { path, all: Mutex::new(read.unwrap_or_default()) }
+        Self { path, all: Mutex::new(read.unwrap_or_default()), secrets: secrets.clone() }
     }
 
     pub fn all(&self) -> Vec<QuotaSource> {
@@ -66,25 +69,48 @@ impl Quotas {
     }
 
     /// Takes the place of the one with the same address.
-    pub fn add(&self, label: &str, url: &str, token: &str) -> Result<(), Failure> {
-        let (label, url, token) = (label.trim(), url.trim(), token.trim());
+    pub async fn add(
+        &self,
+        label: &str,
+        url: &str,
+        token: &str,
+        from: Option<SecretReference>,
+    ) -> Result<(), Failure> {
+        let (label, url) = (label.trim(), url.trim());
         if !address(url) {
             return Err(Reason::BadEndpoint.into());
         }
+        let read = match &from {
+            Some(from) => self.secrets.check(from).await?,
+            None => token.to_owned(),
+        };
+        let token = read.trim();
         // A line of its own would become another header.
         if !token.bytes().all(|it| it.is_ascii_graphic()) {
             return Err(Reason::BadToken.into());
         }
+        // What is read from somewhere is not written down here.
+        let token = if from.is_some() { "" } else { token };
         self.change(|all| {
             let known = all.iter().find(|it| it.source.url == url).map(|it| it.source.id.clone());
             let id = known.unwrap_or_else(|| new_id(url, all));
-            let source = QuotaSource { id: id.clone(), label: label.into(), url: url.into(), read: None };
+            let (label, url) = (label.into(), url.into());
+            let source = QuotaSource { id: id.clone(), label, url, token_from: from, read: None };
             let kept = Kept { source, token: token.into() };
             match all.iter_mut().find(|it| it.source.id == id) {
                 Some(it) => *it = kept,
                 None => all.push(kept),
             }
         })
+    }
+
+    /// Those whose token was read from there are asked without one, as if it was never set.
+    pub fn forget_secrets(&self, store: &str) -> Result<(), Failure> {
+        let reads = |it: &Kept| it.source.token_from.as_ref().is_some_and(|it| it.store == store);
+        if !self.kept().iter().any(reads) {
+            return Ok(());
+        }
+        self.change(|all| all.iter_mut().filter(|it| reads(it)).for_each(|it| it.source.token_from = None))
     }
 
     pub fn remove(&self, id: &str) -> Result<(), Failure> {
@@ -95,8 +121,15 @@ impl Quotas {
     pub async fn read(&self, now: Time) {
         let mut asking = tokio::task::JoinSet::new();
         for kept in self.kept() {
+            let secrets = self.secrets.clone();
             asking.spawn(async move {
-                let accounts = ask(&kept).await;
+                let accounts = match &kept.source.token_from {
+                    None => ask(&kept.source.url, &kept.token).await,
+                    Some(from) => match secrets.get(from).await {
+                        Ok(token) => ask(&kept.source.url, token.trim()).await,
+                        Err(_) => None,
+                    },
+                };
                 let failed = accounts.is_none();
                 (kept, QuotaReading { at: now, accounts: accounts.unwrap_or_default(), failed })
             });
@@ -108,6 +141,7 @@ impl Quotas {
                 it.source.id == asked.source.id
                     && it.source.url == asked.source.url
                     && it.token == asked.token
+                    && it.source.token_from == asked.source.token_from
             };
             if let Some(it) = all.iter_mut().find(same) {
                 it.source.read = Some(read);
@@ -132,12 +166,12 @@ fn new_id(url: &str, all: &[Kept]) -> String {
     std::iter::once(host.clone()).chain(more).find(|it| !taken(it)).unwrap_or(host)
 }
 
-async fn ask(kept: &Kept) -> Option<Vec<QuotaAccount>> {
+async fn ask(url: &str, token: &str) -> Option<Vec<QuotaAccount>> {
     let mut headers = vec![ACCEPT.to_owned()];
-    if !kept.token.is_empty() {
-        headers.push(format!("Authorization: Bearer {}", kept.token));
+    if !token.is_empty() {
+        headers.push(format!("Authorization: Bearer {token}"));
     }
-    let asked = Asked { method: "GET", url: &kept.source.url, headers: &headers, body: None };
+    let asked = Asked { method: "GET", url, headers: &headers, body: None };
     let answer = web::send(asked).await.ok()?;
     let fine = (200..300).contains(&answer.status) && answer.text.len() <= MOST;
     fine.then(|| accounts(&serde_json::from_str(&answer.text).ok()?)).flatten()
@@ -202,7 +236,7 @@ mod tests {
         let url = format!("http://{}/quota", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
             let mut asked = Vec::new();
-            for status in ["200 OK", "500 Oh"] {
+            for status in ["200 OK", "500 Oh", "200 OK"] {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut said = vec![0; 4096];
                 let length = stream.read(&mut said).await.unwrap();
@@ -217,32 +251,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let profile = Profile::new(dir.path().to_path_buf());
         std::fs::create_dir_all(profile.data()).unwrap();
-        let quotas = Quotas::open(&profile);
-        quotas.add("", &url, " abc ").unwrap();
-        assert_eq!(quotas.add("", "nowhere", "").unwrap_err().reason, Some(Reason::BadEndpoint));
-        assert_eq!(quotas.add("", &url, "a\nb").unwrap_err().reason, Some(Reason::BadToken));
+        let (secrets, _) = crate::secrets::tests::stand_in(dir.path());
+        let quotas = Quotas::open(&profile, &secrets);
+        quotas.add("", &url, " abc ", None).await.unwrap();
+        assert_eq!(quotas.add("", "nowhere", "", None).await.unwrap_err().reason, Some(Reason::BadEndpoint));
+        assert_eq!(quotas.add("", &url, "a\nb", None).await.unwrap_err().reason, Some(Reason::BadToken));
         quotas.read(5).await;
         let read = quotas.all()[0].read.clone().unwrap();
         assert_eq!((read.at, read.failed, read.accounts.len()), (5, false, 1));
 
         // It is there after a start, and asked again.
-        let quotas = Quotas::open(&profile);
+        let quotas = Quotas::open(&profile, &secrets);
         assert_eq!(quotas.all()[0].read, None);
         assert!(!serde_json::to_string(&quotas.all()).unwrap().contains("abc"));
         quotas.read(6).await;
         let read = quotas.all()[0].read.clone().unwrap();
         assert!(read.failed && read.accounts.is_empty());
-        for it in server.await.unwrap() {
-            assert!(it.starts_with("GET /quota ") && it.contains("Authorization: Bearer abc\r\n"), "{it}");
+
+        // The token can be read from a password manager, and is written down nowhere then.
+        let from = |path: &str| Some(crate::secrets::tests::at(path));
+        assert_eq!(quotas.add("", &url, "", from("gone")).await.unwrap_err().reason, Some(Reason::NoSecret));
+        quotas.add("", &url, "", from("key")).await.unwrap();
+        quotas.read(7).await;
+        assert!(!quotas.all()[0].read.as_ref().unwrap().failed);
+        assert!(!std::fs::read_to_string(profile.data().join(FILE)).unwrap().contains("s3cret"));
+        quotas.forget_secrets("work").unwrap();
+        assert_eq!(quotas.all()[0].token_from, None);
+        for (it, token) in server.await.unwrap().into_iter().zip(["abc", "abc", "s3cret"]) {
+            let sent = format!("Authorization: Bearer {token}\r\n");
+            assert!(it.starts_with("GET /quota ") && it.contains(&sent), "{it}");
         }
 
         // The same address is the same source, another one of the same server is not.
-        quotas.add("Mine", &url, "").unwrap();
-        quotas.add("", &format!("{url}/2"), "").unwrap();
+        quotas.add("Mine", &url, "", None).await.unwrap();
+        quotas.add("", &format!("{url}/2"), "", None).await.unwrap();
         let known: Vec<_> = quotas.all().into_iter().map(|it| it.id).collect();
         assert_eq!(known.len(), 2);
         assert_eq!(known[1], format!("{}-2", known[0]));
         quotas.remove(&known[0]).unwrap();
-        assert_eq!(Quotas::open(&profile).all()[0].id, known[1]);
+        assert_eq!(Quotas::open(&profile, &secrets).all()[0].id, known[1]);
     }
 }

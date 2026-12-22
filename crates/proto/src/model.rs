@@ -1408,6 +1408,9 @@ pub struct QuotaSource {
     #[serde(default)]
     pub label: String,
     pub url: String,
+    /// Where its token is read from, if that is not kept here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_from: Option<crate::SecretReference>,
     /// What it said last, if it was asked since the daemon started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<QuotaReading>,
@@ -3989,7 +3992,12 @@ pub struct ServiceKey {
     /// The address of the account, where the token belongs to a person.
     #[serde(default)]
     pub user: String,
+    /// Empty where it is read from somewhere else.
+    #[serde(default)]
     pub token: String,
+    /// Where the token is read from, so that it is not kept here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_from: Option<crate::SecretReference>,
 }
 
 /// A service the daemon has a token for, which it keeps to itself.
@@ -4005,6 +4013,12 @@ pub struct SignedIn {
     /// What the service calls whoever the token belongs to. Empty if it does not say.
     #[serde(default)]
     pub name: String,
+    /// The address the token goes with, where a service wants one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
+    /// Where the token is read from, if that is not kept here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_from: Option<crate::SecretReference>,
 }
 
 /// Where the issues of a project are, if not at the server of its repository.

@@ -393,7 +393,7 @@ fn host(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
         .help(texts.offer_host);
     let more: Option<Box<dyn FnOnce() -> El + '_>> = match kind {
         HostKind::Github => Some(Box::new(|| github::details(app, seen, look, layer))),
-        HostKind::Bitbucket => Some(Box::new(|| trackers::bitbucket(app, look))),
+        HostKind::Bitbucket => Some(Box::new(|| trackers::bitbucket(app, look, layer))),
         _ => None,
     };
     let line = Row {

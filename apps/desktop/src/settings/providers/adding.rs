@@ -58,6 +58,7 @@ impl App {
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     update::dialog(app, look, layer);
+    super::quotas::dialogs(app, look, layer);
     let Some(draft) = &app.agents.draft else { return };
     let texts = look.texts;
     let body = match draft.step {

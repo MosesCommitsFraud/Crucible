@@ -6,6 +6,7 @@ mod coloring;
 mod custom;
 mod detail;
 mod models;
+mod quotas;
 mod setup;
 mod update;
 mod variables;
@@ -17,6 +18,7 @@ use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, tex
 use rune_kit::{ControlSize, Switch};
 
 pub use adding::dialogs;
+pub use quotas::Asked as AskedQuotas;
 
 use super::lines::{held, line_with, put_back};
 use super::seconds::Seconds;
@@ -45,7 +47,7 @@ pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -
     let providers = col().key("providers").w_full().pb(32.0).gap(10.0).child(head(app, look)).child(card);
     let generators = super::generators::group(app, look, layer);
     let first = [scope::sentence(app, free, layer), providers];
-    first.into_iter().chain(generators).chain(upkeep).collect()
+    first.into_iter().chain(generators).chain(upkeep).chain([quotas::group(app, look)]).collect()
 }
 
 fn head(app: &App, look: &Look) -> El {

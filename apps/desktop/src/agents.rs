@@ -53,6 +53,8 @@ pub fn guide(provider: &str) -> Option<&'static str> {
 #[derive(Default)]
 pub struct Agents {
     pub checking: bool,
+    /// The servers that say what is left of quotas, while one is added or removed.
+    pub quotas: crate::settings::AskedQuotas,
     /// The agent that gets another account. Signing in starts as soon as that is there.
     pub adding: Option<String>,
     /// The account that is written down in the dialog for another one.

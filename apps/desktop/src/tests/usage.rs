@@ -493,3 +493,51 @@ fn what_a_model_costs_is_said_by_the_user() {
         assert!(window.shows(texts().prices_saved));
     });
 }
+
+#[test]
+fn a_server_that_tells_quotas_is_added_read_and_removed() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/quota", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let _ = stream.read(&mut [0; 4096]);
+            let body = r#"{"version":1,"accounts":[{"id":"a","label":"Harbor team","windows":
+                [{"id":"d","kind":"other","label":"Daily","usedPercent":25}]}]}"#;
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close", body.len());
+            let _ = write!(stream, "{head}\r\n\r\n{body}");
+        }
+    });
+    with_daemon(|profile| {
+        let texts = texts();
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.settle();
+        assert!(window.shows(texts.no_quotas));
+        window.click("/add-quota");
+        window.settle();
+        window.press(Key::Text("nowhere".into()));
+        window.settle();
+        window.click("/buttons/act");
+        window.until_shown(texts.because_bad_endpoint);
+        window.click("/quota-url");
+        window.command('a');
+        window.press(Key::Text(url.clone()));
+        window.settle();
+        window.click("/buttons/act");
+        window.until(|app| app.spending.here.quotas.len() == 1 && app.agents.quotas.adding.is_none());
+        window.rt.update(|app, _| {
+            app.show_usage(Topic::Limits);
+            app.show_page(Page::Usage);
+        });
+        window.until_shown("Harbor team");
+        assert!(window.shows("Daily"));
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.settle();
+        window.press_on("remove", |it| it.path.contains("/quota-") && it.path.ends_with("/remove"));
+        window.settle();
+        window.click("/buttons/act");
+        window.until(|app| app.spending.here.quotas.is_empty());
+    });
+}

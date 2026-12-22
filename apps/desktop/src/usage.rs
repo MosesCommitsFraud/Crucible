@@ -11,6 +11,7 @@ pub mod limits;
 mod model;
 mod overview;
 mod prices;
+mod quotas;
 pub mod reported;
 mod sums;
 
@@ -18,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crucible_kit::{Look, Texts, skeleton};
-use crucible_proto::{Account, Elsewhere, Failure, Records, Spent, SpentTurn, Time};
+use crucible_proto::{Account, Call, Elsewhere, Failure, QuotaSource, Records, Spent, SpentTurn, Time};
 use crucible_theme::font;
 use rune::{El, col, row, text};
 use rune_kit::MenuState;
@@ -31,6 +32,7 @@ pub use figures::{count, grouped, span, whole_percent as percent};
 pub use header::header;
 pub use limits::{from_now, left, named};
 pub use overview::{known_name, provider_name};
+pub use quotas::named as quota_name;
 use sums::Used;
 
 use crate::app::App;
@@ -140,6 +142,8 @@ pub struct Counted {
     pub known: Option<(Time, Vec<SpentTurn>)>,
     /// What ran without Crucible, and whose records the person allowed to read.
     pub elsewhere: Option<Elsewhere>,
+    /// The servers that say what is left of quotas.
+    pub quotas: Vec<QuotaSource>,
     asking: bool,
     /// The first time, this takes a while.
     reading: bool,
@@ -236,6 +240,17 @@ impl App {
         if !std::mem::replace(&mut counted.reading, true) {
             link.elsewhere(home, since, None);
         }
+        link.quotas(home, Call::Quotas { read: true });
+    }
+
+    pub fn quotas_known(&mut self, home: Option<Arc<str>>, result: Result<Vec<QuotaSource>, Failure>) {
+        if home.is_none() {
+            self.quota_answered(&result);
+        }
+        // One from before has none.
+        if let Ok(sources) = result {
+            self.spending.of(home.as_deref()).quotas = sources;
+        }
     }
 
     /// Adds up again because the person asked for it, or asks for the limits.
@@ -243,7 +258,7 @@ impl App {
         if self.spending.shown.topic == Topic::Limits
             && let Some(link) = &self.link
         {
-            link.accounts(crucible_proto::Call::CheckLimits);
+            link.accounts(Call::CheckLimits);
         }
         self.ask_spent();
         self.spending.refreshing = self.spending.busy();

@@ -166,7 +166,9 @@ pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
             .collect();
         Some(col().key(format!("limits-{provider}")).w_full().gap(12.0).child(name).children(cards))
     });
-    let sections: Vec<_> = sections.collect();
+    let mut sections: Vec<_> = sections.collect();
+    sections.extend(super::quotas::cards(app, look));
+    sections.extend(super::quotas::notes(app, look));
     let empty = sections.is_empty().then(|| {
         text(texts.limits_unknown).key("note").font(font::UI).color(t.muted_foreground).wrap().w_full()
     });

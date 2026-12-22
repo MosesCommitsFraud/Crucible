@@ -1,7 +1,7 @@
 //! A few choices side by side, each as wide as its words.
 
 use crucible_theme::font;
-use rune::{Color, Cursor, El, Key, KeyEvent, Shadow, Tx, row, text};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, icon, row, text};
 
 use crate::Look;
 
@@ -13,16 +13,24 @@ pub struct Segments<'a> {
     names: &'a [&'a str],
     chosen: Option<usize>,
     help: Vec<String>,
+    signs: &'a [&'static Icon],
 }
 
 impl<'a> Segments<'a> {
     pub fn new(key: &'a str, label: &'a str, names: &'a [&'a str], chosen: Option<usize>) -> Self {
-        Self { key, label, names, chosen, help: Vec::new() }
+        Self { key, label, names, chosen, help: Vec::new(), signs: &[] }
     }
 
     /// What each says while the pointer rests on it.
     pub fn help(mut self, help: Vec<String>) -> Self {
         self.help = help;
+        self
+    }
+
+    /// A picture for each in place of its name, which is said while the pointer rests on it.
+    pub fn signs(mut self, signs: &'a [&'static Icon]) -> Self {
+        self.signs = signs;
+        self.help = self.names.iter().map(|it| (*it).to_owned()).collect();
         self
     }
 
@@ -40,11 +48,14 @@ impl<'a> Segments<'a> {
             // The arrows choose at once, as among the choices of a form.
             let (step, key) = (pick.clone(), self.key.to_owned());
             let ink = if chosen { paint.active_ink } else { paint.inactive_ink };
-            let words = text((*name).to_owned()).font(font::UI_MEDIUM).color(ink).group_color(t.foreground);
+            let face = match self.signs.get(at) {
+                Some(sign) => icon(sign, 14.0).color(ink.alpha(0.8 * ink.a)).a11y_hidden(),
+                None => text((*name).to_owned()).font(font::UI_MEDIUM).color(ink),
+            };
             let it = row()
                 .key(of(at))
                 .h(HEIGHT - 4.0)
-                .px(11.0)
+                .px(if self.signs.is_empty() { 11.0 } else { 9.0 })
                 .center()
                 .radius(6.0)
                 .cursor(Cursor::Pointer)
@@ -54,7 +65,7 @@ impl<'a> Segments<'a> {
                 .focusable(true)
                 .focus_ring(2.0, -2.0, look.focus)
                 .hover_group()
-                .child(words)
+                .child(face.group_color(t.foreground))
                 .on_key(move |app: &mut S, key_: &KeyEvent, tx: &mut Tx| {
                     let to = match key_.key {
                         Key::Left | Key::Up => (at + count - 1) % count,

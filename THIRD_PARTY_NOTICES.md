@@ -212,6 +212,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Pierre diffs
+
+The signs for what happened to a file and for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.0-beta.4, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). How the colours of changes are mixed in `ui/theme/src/shades.rs` and how their rows are laid out in `ui/features/diff` follow its stylesheet, with the changes T3 Code and DevBench made to it.
+
 ## Pierre trees
 
 The signs for kinds of files in `ui/theme/src/filetypes.rs`, and which file gets which, come from [`@pierre/trees`](https://github.com/pierrecomputer/pierre) 1.0.0, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt), with the additions of T3 Code in `packages/shared/src/fileTreeIcons.ts` at commit `21ade2d3701`. Among those are icons of Lucide (see above), of Pierre VS Code Icons 0.0.10 under the MIT License and of [Simple Icons](https://github.com/simple-icons/simple-icons) under CC0. The shapes are unchanged, only their colours are set by Crucible. Logos of languages and tools are trademarks of their owners and only say which kind of file is meant.

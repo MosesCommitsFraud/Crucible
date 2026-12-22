@@ -9,6 +9,8 @@ use rune_kit::diff::DiffLook;
 use rune_kit::syntax::{Syntax, SyntaxTheme};
 use serde::{Deserialize, Serialize};
 
+use crate::shades::Shades;
+
 /// The dark and the light version of something.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Both<T> {
@@ -35,14 +37,11 @@ pub(crate) struct Code {
     variable: Rgb,
     comment: Rgb,
     punctuation: Rgb,
+    operator: Rgb,
     pub added_number: Rgb,
     pub removed_number: Rgb,
     added: Rgb,
     removed: Rgb,
-    /// How much of `added` and `removed` tints a changed line.
-    tint: (f32, f32),
-    /// The same for the words that changed in it.
-    word: (f32, f32),
 }
 
 /// An opaque colour as it is written down, such as `#1f1f1f`. [`Color`] holds linear light instead.
@@ -192,12 +191,11 @@ pub(crate) const CODE: Both<Code> = Both {
         variable: rgb(0xffa359),
         comment: rgb(0x8a8a8a),
         punctuation: rgb(0x8a8a8a),
-        added_number: rgb(0x0dbe4e),
+        operator: rgb(0x08c0ef),
+        added_number: rgb(0x07c480),
         removed_number: rgb(0xff2e3f),
-        added: rgb(0x0dbe4e),
+        added: rgb(0x07c480),
         removed: rgb(0xff2e3f),
-        tint: (0.13, 0.16),
-        word: (0.32, 0.38),
     },
     light: Code {
         keyword: rgb(0xb12251),
@@ -208,12 +206,11 @@ pub(crate) const CODE: Both<Code> = Both {
         variable: rgb(0x8f4e17),
         comment: rgb(0x5c5c5c),
         punctuation: rgb(0x4b4b4b),
+        operator: rgb(0x006781),
         added_number: rgb(0x0f7a4e),
         removed_number: rgb(0xd52c36),
         added: rgb(0x18a46c),
         removed: rgb(0xd52c36),
-        tint: (0.10, 0.08),
-        word: (0.24, 0.15),
     },
 };
 
@@ -232,6 +229,7 @@ impl Code {
             .with(Syntax::Parameter, ink(self.variable))
             .with(Syntax::Comment, ink(self.comment))
             .with(Syntax::Punctuation, ink(self.punctuation))
+            .with(Syntax::Operator, ink(self.operator))
             .with(Syntax::Inserted, ink(self.added_number))
             .with(Syntax::Deleted, ink(self.removed_number))
     }
@@ -259,22 +257,26 @@ impl Code {
         }
     }
 
-    pub(crate) fn diff(&self, kit: &Kit, card: Rgb, line: Color, header: Color) -> DiffLook {
-        let added = card.under(self.added, self.tint.0).color();
-        let removed = card.under(self.removed, self.tint.1).color();
-        let word = |ink: Rgb, share: f32| card.under(ink, share).color();
+    /// `tints` are the colours of what is new and what is gone as spots.
+    pub(crate) fn shades(&self, ground: Rgb, text: Rgb, tints: (Color, Color), dark: bool) -> Shades {
+        let (added, removed) = ([self.added, Rgb::of(tints.0)], [self.removed, Rgb::of(tints.1)]);
+        Shades::new(ground, text, added, removed, dark)
+    }
+
+    pub(crate) fn diff(&self, kit: &Kit, shades: &Shades, line: Color) -> DiffLook {
+        let (added, removed, ground) = (shades.added, shades.removed, shades.ground);
         DiffLook::from_kit(kit)
             .border(line)
-            .header(header)
-            .gap(header)
-            .separator(header)
-            .added(added, added, word(self.added, self.word.0))
-            .added_bar(self.added.color())
-            .added_number(self.added_number.color())
+            .header(ground)
+            .gap(shades.gap)
+            .separator(shades.gap)
+            .added(added.line, added.side, added.word)
+            .added_bar(added.bar)
+            .added_number(added.number)
             .added_count(self.added_number.color())
-            .removed(removed, removed, word(self.removed, self.word.1))
-            .removed_bar(self.removed.color())
-            .removed_number(self.removed_number.color())
+            .removed(removed.line, removed.side, removed.word)
+            .removed_bar(removed.bar)
+            .removed_number(removed.number)
             .removed_count(self.removed_number.color())
     }
 }
@@ -304,6 +306,7 @@ mod tests {
                 code.variable,
                 code.comment,
                 code.punctuation,
+                code.operator,
             ];
             for ink in code {
                 assert_eq!(ink.legible(&[card], text), ink);

@@ -4,6 +4,7 @@
 use rune::Icon;
 
 pub use crate::lucide::*;
+pub use crate::pierre::*;
 #[rustfmt::skip]
 pub use crate::lucide::{
     CIRCLE_ALERT as ALERT_CIRCLE,

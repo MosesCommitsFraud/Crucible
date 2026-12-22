@@ -729,6 +729,8 @@ impl App {
         let now = (self.clock)();
         let problem = self.problem.is_some();
         let forgot = self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx);
+        let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
+        let forgot = reviews.into_iter().fold(forgot, |forgot, it| it.poll(tx.clock()) | forgot);
         match self.memory.as_mut().map(|it| it.pause(now)) {
             Some(Some(pause)) => tx.wake_after(Duration::from_millis(pause)),
             Some(None) => self.save(),

@@ -81,6 +81,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     read: |app| &app.pulls.files,
     write: |app| &mut app.pulls.files,
     choose: |_, _| {},
+    refresh: |_| {},
     ignore_space: |app, ignore| app.pulls.files.ignore_space(ignore),
     shared: |_| false,
     can_discard: |_| false,

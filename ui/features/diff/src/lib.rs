@@ -1,7 +1,12 @@
 //! What a thread changed, file by file.
 
+mod bar;
 mod comments;
 mod find;
+mod head;
+mod passing;
+mod pick;
+mod rows;
 mod view;
 mod viewed;
 
@@ -9,13 +14,15 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crucible_proto::{Changes, Commit, Section};
-use rune::{TextEdit, Tx};
+use rune::{Live, PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
 
 use comments::Writing;
 pub use comments::{Comment, message};
 use find::Finding;
+use passing::Passing;
+use pick::{Offered, Pull};
 pub use view::{Access, review, still};
 
 /// Unchanged lines around each change. The others are folded away.
@@ -85,6 +92,15 @@ fn sections(files: &[FileDiff]) -> HashMap<(usize, Side, u32), Place> {
     sections
 }
 
+/// Moves what it is given to without building it again.
+struct Along(Live<[f32; 2]>);
+
+impl Default for Along {
+    fn default() -> Self {
+        Self(Live::new([0.0; 2]))
+    }
+}
+
 /// The changes of the open thread and how the user looks at them.
 #[derive(Default)]
 pub struct Review {
@@ -109,6 +125,16 @@ pub struct Review {
     viewed: Vec<u64>,
     prints: Vec<u64>,
     nothing: TextEdit,
+    /// How wide the list is.
+    wide: f32,
+    /// How far the code of both halves is shifted while lines do not go on in the next one.
+    along: Along,
+    /// The side that lines are copied from.
+    copied: Side,
+    pull: Option<Pull>,
+    /// Whose menu is open, and where.
+    offered: Option<(Offered, PointerPress)>,
+    passing: Option<Passing>,
 }
 
 impl Review {
@@ -160,13 +186,41 @@ impl Review {
         self.search();
     }
 
-    /// The section that begins in this row. Without the spaces, some lines of it may be missing.
-    fn section(&self, row: DiffRowMeta) -> Option<&Place> {
-        if self.ignore_space {
-            return None;
+    /// The section this row belongs to, if any. Without the spaces, some lines of it may be missing.
+    fn section_of(&self, row: DiffRowMeta) -> Option<(String, Section)> {
+        let file = self.diff.files().get(row.file).filter(|_| !self.ignore_space)?;
+        let holds = |(hunk, place): &Place| {
+            let lines = &file.hunks[*hunk].lines[place.clone()];
+            let has =
+                |side, line: Option<u32>| line.is_some() && lines.iter().any(|it| it.number(side) == line);
+            has(Side::Old, row.old_line) || has(Side::New, row.new_line)
+        };
+        let own = self.sections.iter().filter(|it| it.0.0 == row.file).map(|it| it.1);
+        own.into_iter().find(|it| holds(it)).and_then(|it| self.describe(row.file, it))
+    }
+
+    /// How many digits the longest line number of a file has. Two are always left room for.
+    fn digits(&self, file: usize) -> usize {
+        let Some(it) = self.diff.files().get(file) else { return 2 };
+        let end =
+            it.hunks.last().map_or(0, |it| (it.old_start + it.old_count).max(it.new_start + it.new_count));
+        let below = self.diff.hidden(file, it.hunks.len()).unwrap_or(0);
+        ((end + below).max(1).ilog10() as usize + 1).max(2)
+    }
+
+    /// Whether every file is closed.
+    fn all_folded(&self) -> bool {
+        (0..self.diff.files().len()).all(|it| self.diff.collapsed(it))
+    }
+
+    fn fold_all(&mut self, closed: bool) {
+        for file in 0..self.diff.files().len() {
+            self.diff.set_collapsed(file, closed);
         }
-        let at = |side, line: Option<u32>| self.sections.get(&(row.file, side, line?));
-        at(Side::Old, row.old_line).or_else(|| at(Side::New, row.new_line))
+    }
+
+    fn fold(&mut self, file: usize) {
+        self.diff.set_collapsed(file, !self.diff.collapsed(file));
     }
 
     /// What the daemon has to know about a section, with the path of its file.
@@ -334,7 +388,11 @@ mod tests {
         for split in [false, true] {
             review.set_split(split);
             let rows = (0..review.diff.row_count()).filter_map(|it| review.diff.row_meta(it));
-            assert_eq!(rows.filter(|it| review.section(*it).is_some()).count(), 3, "{split}");
+            assert_eq!(
+                rows.filter(|it| review.section_of(*it).is_some()).count(),
+                if split { 4 } else { 5 },
+                "{split}"
+            );
         }
         review.set_source(Source::LastTurn);
         assert!(review.sections.is_empty());

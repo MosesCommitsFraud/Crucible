@@ -11,7 +11,9 @@ pub mod icons;
 mod lucide;
 mod oklch;
 mod palette;
+mod pierre;
 mod roles;
+mod shades;
 mod tokens;
 mod vscode;
 
@@ -29,6 +31,7 @@ pub use filetypes::{FileIcon, file_icon, language_icon};
 pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
 use palette::{CODE, TERMINAL};
 pub use roles::{Colors, Role};
+pub use shades::{Shade, Shades};
 pub use tokens::Tokens;
 pub use vscode::vscode_tone;
 
@@ -296,6 +299,8 @@ pub struct Theme {
     pub hues: Hues,
     pub syntax: SyntaxTheme,
     pub diff: DiffLook,
+    /// The same colours for the rows drawn here.
+    pub shades: Shades,
     pub terminal: Terminal,
     pub fonts: Fonts,
 }
@@ -450,7 +455,9 @@ impl Theme {
         }
         shape(&mut kit, &t, dark, wishes.glass, floor);
         let syntax = code.syntax(&kit, &[window, over(t.code)], text);
-        let diff = code.diff(&kit, window, t.border, t.code).code_font(wishes.fonts.code);
+        let diff_dots = if wishes.blue_orange { code.dots() } else { (t.success, t.destructive) };
+        let shades = |ground| code.shades(ground, Rgb::of(t.code_foreground), diff_dots, dark);
+        let diff = code.diff(&kit, &shades(over(t.code)), t.border).code_font(wishes.fonts.code);
         let (accent, error, attention) =
             (readable(t.primary), readable(t.destructive_foreground), readable(t.warning_foreground));
         Self {
@@ -503,10 +510,12 @@ impl Theme {
             frame_attention: attention,
             added: if wishes.blue_orange { readable(code.dots().0) } else { readable(t.success_foreground) },
             removed: if wishes.blue_orange { readable(code.dots().1) } else { error },
-            diff_dots: if wishes.blue_orange { code.dots() } else { (t.success, t.destructive) },
+            diff_dots,
             hues: code.hues(),
             syntax,
             diff,
+            // Where a whole panel shows changes, they lie on the ground of the window.
+            shades: shades(window),
             fonts: wishes.fonts,
             kit,
             t,

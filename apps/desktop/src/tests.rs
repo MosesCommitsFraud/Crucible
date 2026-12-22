@@ -1071,26 +1071,18 @@ fn the_tabs_of_a_project_say_how_many_there_are() {
 
 #[test]
 fn the_list_of_files_says_what_happened_to_each() {
+    let texts = texts();
     let mut window = Window::new(|app| *app = scene("changes-files"));
     window.settle();
-    let letters: Vec<String> = window
-        .rt
-        .elements()
-        .into_iter()
-        .filter(|it| it.path.contains("/file-") && it.path.contains("/status"))
-        .filter_map(|it| it.text)
-        .collect();
-    // writer.rs and main.rs were changed, log.rs is new.
-    assert_eq!(letters, ["M", "M", "A"]);
-    // Each under its folder, with what changed in all of the folder.
-    let heads: Vec<String> = window
-        .rt
-        .elements()
-        .into_iter()
-        .filter(|it| it.path.contains("/folder-") && it.text.is_some())
-        .filter_map(|it| it.text)
-        .collect();
-    assert_eq!(heads, ["src/log", "+1", "−1", "src", "+3", "−2", "tests", "+7"]);
+    let found = window.rt.elements().into_iter().filter(|it| it.role == "menuitem");
+    let said: Vec<_> = found.filter_map(|it| Some((it.label?, it.description?))).collect();
+    let said_of = |name: &str, what: &str, folder: &str| (name.to_owned(), format!("{what}, {folder}"));
+    let expected = [
+        said_of("writer.rs", texts.file_modified, "src/log"),
+        said_of("main.rs", texts.file_modified, "src"),
+        said_of("log.rs", texts.file_added, "tests"),
+    ];
+    assert_eq!(said, expected);
 }
 
 #[test]
@@ -1180,11 +1172,11 @@ fn the_history_is_limited_to_one_file_and_back() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("history-commit"));
     window.settle();
-    let buttons: Vec<_> =
-        window.rt.elements().into_iter().filter(|it| it.path.ends_with("/file-history")).collect();
-    assert_eq!(buttons.len(), 3, "one for each file of the commit");
-    let [x, y, width, height] = buttons[2].rect;
-    window.press_at(x + width / 2.0, y + height / 2.0);
+    let titles: Vec<_> =
+        window.rt.elements().into_iter().filter(|it| it.path.ends_with("/file-title")).collect();
+    assert_eq!(titles.len(), 3, "one for each file of the commit");
+    window.click_secondary(&titles[2].path);
+    window.click("/file-history");
     window.settle();
     assert_eq!(window.rt.state.history.file.as_deref(), Some("tests/log.rs"));
     assert_eq!(window.rt.state.history.viewing, None);
@@ -3253,7 +3245,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.review.totals() == Some((1, 0)) || app.review.totals() == Some((2, 0)));
         window.rt.state.look_at_changes();
         window.until(|app| app.review.totals() == Some((2, 0)));
-        window.click("/discard");
+        for _ in 0..2 {
+            window.settle();
+            window.click("/discard");
+        }
         window.until(|app| matches!(app.list.notice, Some(Notice::Discarded(..))));
         assert!(!tree.join("idea").exists() && tree.join("other").exists());
         window.until(|app| app.review.totals() == Some((1, 0)));
@@ -3301,7 +3296,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/panels/right-panel");
-        assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
+        window.rect("the scope", |it| it.path.ends_with("/bar/sources-trigger"));
         // Files begin closed until the user wants it otherwise.
         assert!(window.shows("notes") && !window.shows("three"));
         window.rt.state.review.fold_new(false);
@@ -3323,16 +3318,15 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         assert!(!window.shows("2 / 2") && window.rt.state.reviewing);
 
         // The menu leads to a file.
-        window.rt.state.review.open_files();
-        window.click("/bar/split");
+        window.rt.update(|app, _| app.review.open_files());
         window.settle();
         assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/file-0")));
         window.press(Key::Escape);
         window.settle();
-        window.rt.state.review.set_split(false);
 
         // A single section goes back, and comes back like a file.
         let notes = || std::fs::read_to_string(folder.path().join("notes")).unwrap();
+        window.click_secondary("/df0.n2");
         window.click("/discard-section");
         window.until(|app| matches!(app.list.notice, Some(Notice::Discarded(..))));
         assert_eq!(notes(), "one\n");
@@ -3342,17 +3336,28 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         assert_eq!(notes(), "one\ntwo\nthree\n");
         // What was changed meanwhile is not touched, but shown.
         std::fs::write(folder.path().join("notes"), "one\ntwo\nfour\nthree\n").unwrap();
+        window.click_secondary("/df0.n2");
         window.click("/discard-section");
         window.until(|app| app.review.totals() == Some((3, 0)));
         assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::Moved));
         std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
+
+        // A whole file goes back only after a second press.
+        window.click("/discard");
+        window.settle();
+        assert!(window.shows(texts().discard_sure) && notes() == "one\ntwo\nthree\n");
+        window.click("/discard");
+        window.until(|app| app.review.totals() == Some((0, 0)));
+        assert_eq!(notes(), "one\n");
+        window.click("/notice/undo");
+        window.until(|app| app.review.totals() == Some((2, 0)));
 
         // What changes while nobody works is seen the next time the changes are opened.
         std::fs::write(folder.path().join("new"), "file\n").unwrap();
         window.click("/tabs/panels/right-panel");
         window.command('d');
         window.until(|app| app.review.totals() == Some((3, 0)));
-        window.click("/bar/split");
+        window.click("/layout-1");
         assert!(window.rt.state.review.is_split());
 
         // A line that only moved to the right does not count if the user does not want to see that.
@@ -3644,6 +3649,8 @@ fn the_composer_stays_in_place_when_the_repository_is_known() {
 #[test]
 fn viewed_files_stay_so_while_another_thread_is_open() {
     let mut window = Window::new(|app| *app = scene("changes"));
+    window.settle();
+    window.click_secondary("/file-title");
     window.click("/viewed");
     window.settle();
     let app = &mut window.rt.state;
@@ -4208,7 +4215,7 @@ fn without_changes_beside_the_chat_is_searched() {
         app.review.show(Some(Changes::default()));
     });
     window.settle();
-    assert!(window.shows(texts().no_changes));
+    assert!(window.shows(texts().diff_nothing));
     window.command('f');
     window.settle();
     window.press(Key::Text("flush".into()));
@@ -4475,7 +4482,8 @@ fn the_chat_and_the_changes_lead_to_a_file() {
     assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Files);
 
     let mut window = Window::new(|app| *app = scene("changes"));
-    window.click("/open-file");
+    window.settle();
+    window.click("/file-title");
     assert!(window.rt.state.files.opened().is_some() && window.rt.state.tab == Tab::Files);
 }
 
@@ -5999,6 +6007,51 @@ fn the_choice_of_agents_says_how_close_each_is_to_its_limit() {
 }
 
 #[test]
+fn lines_are_chosen_along_their_numbers_and_commented_together() {
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.settle();
+    // "fn main() {" as it was, up to the brace that closes it.
+    let number = |window: &Window, row: &str| {
+        let end = format!("/{row}/number");
+        let [x, y, wide, high] = window.rect(&end, |it| it.path.ends_with(&end));
+        (x + wide / 2.0, y + high / 2.0)
+    };
+    let (x, from) = number(&window, "df1.o3");
+    let (_, to) = number(&window, "df1.c6");
+    window.rt.pointer_move(x, from);
+    window.rt.pointer_down(x, from);
+    for y in [from + 30.0, to] {
+        window.rt.pointer_move(x, y);
+        window.frame();
+    }
+    window.rt.pointer_up(x, to);
+    window.settle();
+    window.click("/df1.o5/comment");
+    window.settle();
+    window.press(Key::Text("Why?".into()));
+    window.press(Key::Enter);
+    window.press(Key::Text("Tell me.".into()));
+    window.rt.key(KeyEvent { key: Key::Enter, mods: Mods { cmd: true, ..Mods::default() } });
+    window.settle();
+    let comments = window.rt.state.review.comments();
+    let [comment] = comments.as_slice() else { panic!("{comments:?}") };
+    assert_eq!((comment.from, comment.to, comment.removed), (3, 6, true));
+    assert_eq!(comment.text, "Why?\nTell me.");
+    assert!(comment.code.starts_with("fn main() {") && comment.code.ends_with('}'));
+}
+
+#[test]
+fn the_lines_left_out_come_in_steps_or_at_once() {
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.settle();
+    let words = (texts().unchanged_lines)(13);
+    assert!(window.shows(&words) && !window.shows("use std::fs::File;"));
+    window.click("/ways/way-0");
+    window.settle();
+    assert!(!window.shows(&words) && window.shows("use std::fs::File;"));
+}
+
+#[test]
 fn a_comment_says_when_its_lines_have_changed_since() {
     let texts = texts();
     for (scene_name, changed) in [("comments", false), ("comments-changed", true)] {
@@ -6034,10 +6087,11 @@ fn the_palette_watches_a_pull_request_for_the_agent() {
 fn everything_to_press_is_big_enough_to_hit() {
     use rune::A11yAuditRule::SmallTarget;
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
+    // What opens the lines left out between two changes is half as high as their row, and the row does it, too.
     // The one that puts a setting back has as much room around it. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
     // from the kit at a fixed height. The parts of a time stand in one field, and only some languages have the last.
     let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
-    let spared = [&["plus", "discard-section", "hue", "reset"][..], &time].concat();
+    let spared = [&["comment", "way-0", "way-1", "hue", "reset"][..], &time].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {
@@ -6443,7 +6497,6 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
 
 #[test]
 fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
-    let texts = texts();
     let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pulls-detail"));
     window.settle();
     window.click("/pull-42/detail/actions/page");
@@ -6470,7 +6523,7 @@ fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
     window.settle();
     assert!(window.rt.state.pulls.files.totals().is_some());
     // Only the changes of a thread can be chosen from.
-    assert!(!window.shows(texts.changes_all));
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/sources-trigger")));
     window.click("/pull-page/head/back");
     window.settle();
     assert_eq!(window.rt.state.pulls.viewing, None);

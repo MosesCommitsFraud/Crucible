@@ -160,6 +160,7 @@ texts! {
     now: "jetzt", "now";
     more: "Weitere Aktionen", "More actions";
     copy_path: "Pfad kopieren", "Copy path";
+    path_copied: "Kopiert", "Copied";
     pin: "Anheften", "Pin";
     unpin: "Loslösen", "Unpin";
     pin_thread: "Thread anheften", "Pin thread";
@@ -777,9 +778,8 @@ texts! {
     reject_plan: "Weiter planen", "Keep planning";
 
     changes: "Änderungen", "Changes";
-    changes_all: "Alle Änderungen", "All changes";
-    changes_turn: "Letzter Turn", "Last turn";
-    changes_uncommitted: "Nicht committet", "Not committed";
+    changes_turn: "Letzter Turn", "Latest turn";
+    changes_uncommitted: "Nicht committet", "Uncommitted";
     commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
     file_rendered: "Als Vorschau zeigen", "Show as preview";
     names: "Branches & Tags", "Branches & tags";
@@ -859,7 +859,7 @@ texts! {
     release_is_pre: "Vorabversion", "Pre-release";
     release_is_latest: "Neuestes", "Latest";
     release_delete_sure: "Wirklich löschen", "Really delete";
-    hide_space: "Leerraum ausblenden", "Hide whitespace";
+    hide_space: "Geänderte Leerzeichen ausblenden", "Hide whitespace changes";
     go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";
     previous_hit: "Vorheriger Treffer", "Previous match";
@@ -910,12 +910,31 @@ texts! {
     save: "Speichern", "Save";
     take_theirs: "Neu laden", "Reload";
     keep_mine: "Meine behalten", "Keep mine";
-    changes_loading: "Änderungen werden gelesen", "Reading the changes";
+    changes_loading: "Änderungen werden geladen …", "Loading changes...";
+    turn_loading: "Änderungen der Runde werden geladen …", "Loading checkpoint diff...";
+    uncommitted_loading: "Nicht übernommene Änderungen werden geladen …", "Loading uncommitted changes...";
+    commit_loading: "Commit wird geladen …", "Loading commit...";
+    diff_nothing: "In dieser Auswahl gibt es unterm Strich keine Änderungen.", "No net changes in this selection.";
+    refresh_diff: "Änderungen neu laden", "Refresh diff";
+    expand_files: "Alle Dateien aufklappen", "Expand all files";
+    collapse_files: "Alle Dateien zuklappen", "Collapse all files";
+    expand_file: "Datei aufklappen", "Expand file";
+    collapse_file: "Datei zuklappen", "Collapse file";
+    view_stacked: "Untereinander", "Stacked diff view";
+    view_split: "Nebeneinander", "Split diff view";
+    wrap_diff: "Zeilen umbrechen", "Enable diff line wrapping";
+    no_wrap_diff: "Zeilen nicht umbrechen", "Disable diff line wrapping";
+    show_space: "Geänderte Leerzeichen zeigen", "Show whitespace changes";
+    discard_changes: "Änderungen verwerfen", "Discard changes";
+    discard_sure: "Verwerfen?", "Discard?";
+    discard_confirm: "Zum Verwerfen noch einmal drücken", "Press again to discard";
+    lines_all: "Alle Zeilen zeigen", "Expand all lines";
+    line_added: "Neue Zeile", "Added line";
+    line_removed: "Entfernte Zeile", "Removed line";
     no_changes: "Keine Änderungen", "No changes";
     no_repository: "Dieser Ordner liegt in keinem Git-Repository.", "This folder is in no Git repository.";
     changes_shared: "Währenddessen hat noch ein Agent in diesem Ordner gearbeitet. Seine Änderungen sind hier mit dabei.", "Another agent worked in this folder meanwhile. Its changes are in here too.";
     changes_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
-    side_by_side: "Nebeneinander", "Side by side";
     resize: "Breite ändern", "Change the width";
     close: "Schließen", "Close";
     minimize: "Minimieren", "Minimize";
@@ -926,8 +945,9 @@ texts! {
     only_moved: "Nur verschoben", "Only moved";
     mode_changed: "Nur die Dateirechte sind anders", "Only the file mode changed";
     empty_file: "Leere Datei", "Empty file";
-    file_added: "Neu", "New";
+    file_added: "Neu", "Added";
     file_deleted: "Gelöscht", "Deleted";
+    file_modified: "Geändert", "Modified";
     file_renamed: "Umbenannt", "Renamed";
 
     back: "Zurück", "Back";
@@ -1140,7 +1160,9 @@ texts! {
 
     comment: "Kommentieren", "Comment";
     comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";
-    comment_hint: "Was soll der Agent dazu wissen?", "What should the agent know about this?";
+    comment_hint: "Kommentar hinzufügen …", "Add a comment…";
+    comment_keys: "{} + Eingabe zum Kommentieren", "{} + Enter to send";
+    delete_comment: "Kommentar löschen", "Delete comment";
     send_comments: "Abschicken", "Send";
     comments_lead: "Anmerkungen zu den Änderungen:", "Notes on the changes:";
     line: "Zeile", "line";
@@ -1794,7 +1816,11 @@ texts! {
     kept_states: ("1 davon bleibt", "{n} davon bleiben"), ("1 of them stays", "{n} of them stay");
     states: ("1 Stand gesichert", "{n} Stände gesichert"), ("1 state saved", "{n} states saved");
     files: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");
-    unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unchanged line", "{n} unchanged lines");
+    unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unmodified line", "{n} unmodified lines");
+    lines_above: ("1 Zeile darüber zeigen", "{n} Zeilen darüber zeigen"), ("Expand 1 line up", "Expand {n} lines up");
+    lines_below: ("1 Zeile darunter zeigen", "{n} Zeilen darunter zeigen"), ("Expand 1 line down", "Expand {n} lines down");
+    additions: ("1 neue Zeile", "{n} neue Zeilen"), ("1 addition", "{n} additions");
+    deletions: ("1 entfernte Zeile", "{n} entfernte Zeilen"), ("1 deletion", "{n} deletions");
     files_edited: ("1 Datei geändert", "{n} Dateien geändert"), ("Changed 1 file", "Changed {n} files");
     commands: ("1 Befehl ausgeführt", "{n} Befehle ausgeführt"), ("Ran 1 command", "Ran {n} commands");
     files_read: ("1 Datei gelesen", "{n} Dateien gelesen"), ("Read 1 file", "Read {n} files");

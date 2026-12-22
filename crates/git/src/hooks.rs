@@ -61,6 +61,8 @@ pub(crate) async fn heard(mut command: Command, input: Option<&str>, ear: Ear<'_
             () = tokio::time::sleep(LOOK) => trace.iter_mut().for_each(|it| it.look(ear)),
         }
     };
+    // Git may end sooner after its last hook than the next look comes.
+    trace.iter_mut().for_each(|it| it.look(ear));
     Ok(Output { status: status.context("could not run git")?, stdout, stderr })
 }
 

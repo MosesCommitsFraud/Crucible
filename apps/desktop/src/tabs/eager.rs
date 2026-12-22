@@ -54,7 +54,7 @@ impl App {
     /// Shows who works for the thread once there is someone new.
     fn offer_helpers(&mut self, helpers: Vec<(String, bool)>, busy: bool) {
         // Of those who are done already, a pull request says more. It may not be known yet.
-        let settled = self.shown_pull().is_none() && self.no_pull == self.open;
+        let settled = self.side(None).pull.is_none() && self.side(None).no_pull;
         if !(busy || settled) {
             return;
         }
@@ -107,7 +107,7 @@ impl App {
     /// Opens the pull request of the thread once it is known. If its branch got another one, that takes the place
     /// of the one in sight.
     fn offer_pull(&mut self, busy: bool) {
-        let number = self.shown_pull().map(|it| it.number);
+        let number = self.side(None).pull.map(|it| it.number);
         let (Some(project), Some(number)) = (self.project(), number) else { return };
         let (before, tab) = (self.eager.pull, Tab::Pull(project, number));
         let follows = before.is_some_and(|it| self.panel.open && self.panel.shown == Tab::Pull(project, it));
@@ -138,7 +138,7 @@ impl App {
         self.panel.offered = Some(turn);
         let there = self.panel.open && matches!(self.panel.shown, Tab::Changes | Tab::Pull(..) | Tab::Pulls);
         // A pull request shows them, too, and opens by itself.
-        let there = there || self.shown_pull().is_some();
+        let there = there || self.side(None).pull.is_some();
         let covers = self.wide.get() <= place::NARROW;
         if self.eager.acted || there || covers || !changes.is_some_and(is_worth_it) {
             return;

@@ -688,3 +688,52 @@ fn a_provider_that_does_not_answer_is_asked_again_visibly() {
     let answered = of(run.read(json!({ "type": "stream_event", "event": start })));
     assert_eq!((answered.0, answered.1.state), (id, ToolState::Done));
 }
+
+#[test]
+fn after_a_long_rest_it_asks_whether_to_sum_up() {
+    let ask = |run: &mut Run| {
+        let payload = json!({ "sessionAgeMinutes": 65.4, "estimatedTokens": 412_345 });
+        let request =
+            json!({ "subtype": "request_user_dialog", "dialog_kind": "resume_return", "payload": payload });
+        let step = run.read(json!({ "type": "control_request", "request_id": "d1", "request": request }));
+        let Some(ProviderEvent::RequestOpened { kind: RequestKind::Question { questions }, .. }) =
+            step.events.into_iter().next()
+        else {
+            panic!("it asks")
+        };
+        questions
+    };
+    let boundary = |run: &mut Run| {
+        let events = run.read(json!({ "type": "system", "subtype": "compact_boundary" })).events;
+        let Some(ProviderEvent::Item { kind: ItemKind::Notice { text }, .. }) = events.into_iter().next()
+        else {
+            panic!("it says so")
+        };
+        text
+    };
+    let mut run = Run::new();
+    let question = &ask(&mut run)[0];
+    assert_eq!(
+        question.text,
+        "This session is 1h 5m old and uses 412,345 tokens. Compact it before continuing?"
+    );
+    let choices = vec![vec![question.options[0].label.clone()]];
+    let line = run.0.answer("d1", &Answer::Choices { choices }).unwrap();
+    assert!(line.contains(r#""result":"compact""#) && line.contains(r#""behavior":"completed""#), "{line}");
+    assert_eq!(crucible_proto::compacted_in(&boundary(&mut run)), Some(Some("1h 5m")));
+    assert_eq!(crucible_proto::compacted_in(&boundary(&mut run)), Some(None));
+
+    let question = &ask(&mut run)[0];
+    let choices = vec![vec![question.options[1].label.clone()]];
+    let line = run.0.answer("d1", &Answer::Choices { choices }).unwrap();
+    assert!(line.contains(r#""result":"continue""#), "{line}");
+    ask(&mut run);
+    let line = run.0.answer("d1", &Answer::Deny { reason: String::new() }).unwrap();
+    assert!(line.contains(r#""behavior":"cancelled""#), "{line}");
+}
+
+#[test]
+fn only_who_wants_to_be_asked_is() {
+    assert!(protocol::begin("a", true).contains("resume_return"));
+    assert!(!protocol::begin("a", false).contains("supportedDialogKinds"));
+}

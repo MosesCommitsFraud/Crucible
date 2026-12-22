@@ -3,7 +3,7 @@
 //! is estimated from its items and fitted into what is left.
 
 use crucible_proto::{
-    COMPACTED, Context, FRESH, Item, ItemId, ItemKind, Share, ShareKind, Tool, ToolClass, TurnId,
+    Context, FRESH, Item, ItemId, ItemKind, Share, ShareKind, Tool, ToolClass, TurnId, compacted_in,
 };
 use serde_json::Value;
 
@@ -176,8 +176,7 @@ pub(crate) fn fill<'a>(
     setup: &'a [Share],
     items: &'a [Item],
 ) -> Option<Filling<'a>> {
-    let summed_up =
-        |it: &Item| matches!(&it.kind, ItemKind::Notice { text } if text == COMPACTED || text == FRESH);
+    let summed_up = |it: &Item| matches!(&it.kind, ItemKind::Notice { text } if compacted_in(text).is_some() || text == FRESH);
     let start = items.iter().rposition(summed_up).map_or(0, |it| it + 1);
     let mut said: Vec<_> = items[start..].iter().flat_map(of_item).filter(|it| it.1.tokens > 0).collect();
     let brought: u64 = setup.iter().map(|it| it.tokens).sum();
@@ -332,7 +331,7 @@ mod tests {
 
     #[test]
     fn only_what_came_after_a_summary_counts() {
-        let notice = item(ItemKind::Notice { text: COMPACTED.into() });
+        let notice = item(ItemKind::Notice { text: crucible_proto::COMPACTED.into() });
         let items = [said(8_000), notice, said(40)];
         let filling = fill(None, &[], &items).unwrap();
         assert!(!filling.measured);

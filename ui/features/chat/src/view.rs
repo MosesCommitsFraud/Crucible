@@ -1,7 +1,7 @@
 //! The conversation as a column of rows that follows its end.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{COMPACTED, FRESH, ItemId, ItemKind, Retry, SecretEnd, Time, ToolState};
+use crucible_proto::{FRESH, ItemId, ItemKind, Retry, SecretEnd, Time, ToolState, compacted_in};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
@@ -203,8 +203,10 @@ impl<S: 'static> Rows<'_, S> {
             Some(ItemKind::Retry(retry)) => return self.retry(retry),
             _ => return col(),
         };
-        if text == COMPACTED {
-            return self.compacted(self.look.texts.compacted, None);
+        if let Some(rest) = compacted_in(text) {
+            let texts = self.look.texts;
+            let says = rest.map(|it| texts.compacted_after.replacen("{}", it, 1));
+            return self.compacted(says.as_deref().unwrap_or(texts.compacted), None);
         }
         if text == crucible_proto::UNTOLD {
             return self.line(Some(&icons::INFO), self.look.texts.session_untold);

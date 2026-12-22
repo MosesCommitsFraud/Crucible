@@ -114,6 +114,7 @@ mod tests {
             off: off.iter().map(|it| it.to_string()).collect(),
             crucible: None,
             servers: Vec::new(),
+            asks_to_compact: false,
             goal: None,
         })
     }

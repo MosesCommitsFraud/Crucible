@@ -25,6 +25,7 @@ pub fn spec(mode: Mode) -> SessionSpec {
         off: Vec::new(),
         crucible: None,
         servers: Vec::new(),
+        asks_to_compact: false,
         goal: None,
     }
 }

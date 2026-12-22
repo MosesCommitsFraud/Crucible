@@ -285,6 +285,7 @@ mod tests {
             off: vec!["docs".into()],
             crucible: None,
             servers: Vec::new(),
+            asks_to_compact: false,
             goal: None,
         };
         let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();

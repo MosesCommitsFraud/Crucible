@@ -4845,6 +4845,8 @@ impl Worker {
             off: self.off.of(&thread.account),
             crucible,
             servers: self.signing.fill(self.setups.ready(thread.project)),
+            asks_to_compact: self.tuning.idle(&thread.account).unwrap_or(self.state.terms.idle)
+                != crucible_proto::Idle::Never,
             goal: thread.goal.clone(),
         };
         // A token was made new meanwhile. That is no reason to stop what runs.

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::aside::Aside;
 use crate::goal::{self, Pursuit};
 use crate::todos::Todos;
-use crate::{limits, models, protocol, tools};
+use crate::{limits, models, protocol, returning, tools};
 
 /// The id of the request every session starts with.
 pub const INITIALIZE: &str = "initialize";
@@ -27,6 +27,9 @@ const CONTEXT: &str = "context";
 
 /// What a request in the name of an MCP server is called.
 const ELICITATION: &str = "elicitation";
+
+/// And one in which Claude Code itself wants to know something.
+const DIALOG: &str = "request_user_dialog";
 
 /// A part of the answer that is still being written.
 enum Block {
@@ -51,11 +54,17 @@ struct Ask {
     rules: Value,
     /// Set if an MCP server asks.
     elicited: Option<Elicited>,
+    /// Set if Claude Code asks whether to sum up first: for how many minutes nothing happened.
+    rested: Option<u64>,
 }
 
 #[derive(Default)]
 pub struct Translator {
     workdir: PathBuf,
+    /// Whether the user wants to be asked after a long rest if the conversation is to be summed up.
+    pub(crate) asks_to_compact: bool,
+    /// Set while Claude does that because the user chose it: for how many minutes nothing had happened.
+    rested: Option<u64>,
     native: Option<String>,
     blocks: HashMap<u64, Block>,
     calls: HashMap<String, (ItemId, Tool)>,
@@ -123,6 +132,10 @@ impl Translator {
         Self { workdir, scope: limits::scope(known), goal, ..Self::default() }
     }
 
+    pub fn asking_to_compact(self, asks: bool) -> Self {
+        Self { asks_to_compact: asks, ..self }
+    }
+
     pub fn send(&mut self, uuid: &str, message: &Prompt) -> String {
         self.ends_before |= self.own.take().is_some();
         self.turn = true;
@@ -155,7 +168,13 @@ impl Translator {
         if let Some(asked) = ask.as_ref().and_then(|it| it.elicited.as_ref()) {
             // A stop is not a no.
             let reply = if self.interrupted { elicit::unseen() } else { asked.reply(answer) };
-            return Some(protocol::elicited(native, &reply));
+            return Some(protocol::reply(native, &reply));
+        }
+        if let Some(minutes) = ask.as_ref().and_then(|it| it.rested) {
+            let (reply, compacts) =
+                if self.interrupted { (returning::unseen(), false) } else { returning::reply(answer) };
+            self.rested = compacts.then_some(minutes);
+            return Some(protocol::reply(native, &reply));
         }
         Some(match (answer, ask) {
             // Also when the request is unknown: the daemon refuses what comes after a stop.
@@ -319,7 +338,10 @@ impl Translator {
             "compact_boundary" => {
                 // What was said before is no longer a place to go on from.
                 self.said = None;
-                step.events.push(notice(crucible_proto::COMPACTED));
+                step.events.push(match self.rested.take() {
+                    Some(minutes) => notice(&crucible_proto::compacted_after(minutes)),
+                    None => notice(crucible_proto::COMPACTED),
+                });
             }
             _ => {}
         }
@@ -547,6 +569,7 @@ impl Translator {
         // The daemon closes one that is still open.
         self.retry = None;
         self.asks.clear();
+        self.rested = None;
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();
         self.aside.clear();
@@ -593,6 +616,9 @@ impl Translator {
         if request["subtype"] == ELICITATION {
             return self.elicit(native, request, step);
         }
+        if request["subtype"] == DIALOG && request["dialog_kind"] == returning::KIND {
+            return self.returns(native, &request["payload"], step);
+        }
         if request["subtype"] != "can_use_tool" {
             step.replies.push(protocol::unsupported(&native, text(&request["subtype"])));
             return;
@@ -614,7 +640,19 @@ impl Translator {
         let id = RequestId::new();
         let rules = tools::rules(name, &request["permission_suggestions"]);
         let questions = name == "AskUserQuestion";
-        self.asks.insert(native.clone(), Ask { id, input, questions, rules, elicited: None });
+        self.asks.insert(native.clone(), Ask { id, input, questions, rules, elicited: None, rested: None });
+        step.events.push(ProviderEvent::RequestOpened { id, native, kind });
+    }
+
+    /// Claude Code asks whether to sum up before it goes on.
+    fn returns(&mut self, native: String, payload: &Value, step: &mut Step) {
+        if !self.turn {
+            return step.replies.push(protocol::reply(&native, &returning::unseen()));
+        }
+        let (minutes, kind) = returning::asked(payload);
+        let id = RequestId::new();
+        let (input, rules, rested) = (Value::Null, Value::Null, Some(minutes));
+        self.asks.insert(native.clone(), Ask { id, input, questions: false, rules, elicited: None, rested });
         step.events.push(ProviderEvent::RequestOpened { id, native, kind });
     }
 
@@ -625,10 +663,11 @@ impl Translator {
             "mode": request["mode"], "message": request["message"], "requestedSchema": request["requested_schema"],
         });
         let Some((kind, asked)) = elicit::request(server, &params).filter(|_| self.turn) else {
-            return step.replies.push(protocol::elicited(&native, &elicit::unseen()));
+            return step.replies.push(protocol::reply(&native, &elicit::unseen()));
         };
         let id = RequestId::new();
-        let ask = Ask { id, input: Value::Null, questions: false, rules: Value::Null, elicited: Some(asked) };
+        let (input, rules, elicited) = (Value::Null, Value::Null, Some(asked));
+        let ask = Ask { id, input, questions: false, rules, elicited, rested: None };
         self.asks.insert(native.clone(), ask);
         step.events.push(ProviderEvent::RequestOpened { id, native, kind });
     }

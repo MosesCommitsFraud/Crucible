@@ -1428,6 +1428,7 @@ texts! {
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
     compacted: "Kontext komprimiert", "Context compacted";
+    compacted_after: "Kontext nach {} Inaktivität komprimiert", "Context compacted after {} idle";
     compacted_first: "Kontext vor dem Senden komprimiert", "Context compacted before sending";
     compacted_idle: "Vor Ablauf des Caches automatisch komprimiert", "Auto-compacted before cache expiry";
     compacting: "Kontext wird komprimiert", "Compacting context";

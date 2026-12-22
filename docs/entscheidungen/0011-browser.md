@@ -52,7 +52,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
 - Hat 15 Minuten lang weder ein Fenster einen Tab gezeigt noch ein Agent den Browser benutzt, hält er an. Beim nächsten Mal startet er wieder, mit dem Profil und also den Anmeldungen.
-- Bildschirmfotos der Agenten bleiben einen Tag.
+- Bildschirmfotos und Aufnahmen der Agenten bleiben einen Tag.
 
 ## Agenten
 
@@ -70,6 +70,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
 - `browser_console` gibt Warnungen, Fehler, nicht gefangene Ausnahmen und fehlgeschlagene Anfragen seit dem Laden. Chromium hebt sie auf, bis jemand fragt. Einfache Logs von vorher hebt es nicht immer auf.
 - Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
+- `browser_record_start` und `browser_record_stop` machen ein Video von einem Tab, mit dem Zeiger des Agenten. Das Video entsteht in einer zweiten, unsichtbaren Seite desselben Chromium, also ohne weiteres Programm. Es liegt bei den Bildschirmfotos, verschwindet mit ihnen und wird höchstens 50 MiB groß. Auf Wunsch zeigt es auch gedrückte Tasten und Mausklicks, die des Nutzers ebenso. Was in ein Passwortfeld, einen Rahmen oder ein Element der Seite mit eigenem Namen geht, zeigt es nie, denn dort ist die Art des Feldes nicht sicher zu erkennen. Bildrate (30 oder 60) und Anzeigen gelten für den Rechner, auf dem der Browser läuft.
 - „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
 - Selbstständig sind hier Threads, die ein anderer Agent gestartet hat: Subagenten und Arbeiter eines Teams. Sie bekommen einen eigenen Browser mit leerem, temporärem Profil. Es verschwindet, wenn der Browser anhält. Das Fenster zeigt ihnen diesen Browser und sagt, dass deine Anmeldungen fehlen.
 - Der Schalter „Anmeldungen im Browser teilen“ auf derselben Seite gibt auch ihnen den Browser des Projekts. Er ist aus, bis du ihn einschaltest. Das ist die ausdrückliche Freigabe aus Plan 7.7.

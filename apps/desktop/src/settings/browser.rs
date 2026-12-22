@@ -44,6 +44,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         sentence(app, look, layer),
         group(look, "access", Some(texts.browser_access), access),
         group(look, "browsing", Some(texts.browsing), browsing),
+        group(look, "recordings", Some(texts.browser_videos), videos(app, fixed, layer)),
     ]
 }
 
@@ -148,6 +149,41 @@ fn floats(app: &App, look: &Look) -> El {
         (Some(app.settings.browsing.floats.into()), Some(1)),
         |app, at, _| app.settings.browsing.floats = at == 1,
     )
+}
+
+fn videos(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let (texts, now) = (look.texts, app.state.defaults.videos);
+    let rate = Pick {
+        key: "video-rate",
+        name: texts.browser_video_rate,
+        detail: Some(texts.browser_video_rate_detail),
+        choices: &["30 fps", "60 fps"],
+        chosen: Some(now.smooth.into()),
+        usual: 0,
+        wide: FIELD,
+        picture: None,
+    };
+    let rate = rate.build(app, look, layer, |app, at, _| app.set_defaults(|it| it.videos.smooth = at == 1));
+    let shown = [texts.off, texts.on];
+    let keys = setting(
+        look,
+        "video-keys",
+        texts.browser_video_keys,
+        Some(texts.browser_video_keys_detail),
+        &shown,
+        (Some(now.keys.into()), Some(0)),
+        |app, at, _| app.set_defaults(|it| it.videos.keys = at == 1),
+    );
+    let presses = setting(
+        look,
+        "video-presses",
+        texts.browser_video_presses,
+        Some(texts.browser_video_presses_detail),
+        &shown,
+        (Some(now.presses.into()), Some(0)),
+        |app, at, _| app.set_defaults(|it| it.videos.presses = at == 1),
+    );
+    vec![rate, keys, presses]
 }
 
 fn engine(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

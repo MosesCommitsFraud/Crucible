@@ -2760,6 +2760,13 @@ texts! {
     work_of_others_detail: "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die Crucible verwendet.", "Notices for dependencies, assets, and optional tools used by Crucible.";
     licenses_show: "Lizenzen anzeigen", "View licenses";
     licenses_hide: "Lizenzen ausblenden", "Hide licenses";
+    browser_videos: "Aufnahmen", "Recordings";
+    browser_video_rate: "Bildrate für Browser-Aufnahmen", "Browser recording frame rate";
+    browser_video_rate_detail: "Maximale Aufnahmerate. 30 fps spart CPU und Speicher, 60 fps ist flüssiger.", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.";
+    browser_video_keys: "Tastendrücke in Aufnahmen anzeigen", "Show key presses in recordings";
+    browser_video_keys_detail: "Zeigt gedrückte Tasten und Tastenkürzel in neuen Aufnahmen. Passwortfelder sind ausgenommen.", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.";
+    browser_video_presses: "Mausklicks in Aufnahmen anzeigen", "Show mouse presses in recordings";
+    browser_video_presses_detail: "Hebt Mausklicks und gehaltene Maustasten in neuen Aufnahmen hervor.", "Highlight mouse presses and held buttons in new recordings.";
     browser_float: "Vorschau über dem Chat schweben lassen", "Float preview over chat";
     browser_floats: "Schwebende Vorschau automatisch anzeigen", "Auto-show floating preview";
     browser_floats_detail: "Zeigt die schwebende Vorschau, wenn ein Agent einen Browser öffnet, sofern er nichts anderes sagt, und wenn du das rechte Panel schließt.", "Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.";

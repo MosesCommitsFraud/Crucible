@@ -2234,6 +2234,7 @@ pub fn start(
     );
     crate::hosts::choose(&state.repos.hosts);
     browsers.keep_shots(state.trees.shots);
+    browsers.film_as(state.defaults.videos);
     browsers.keep_tidy();
     let machines = crate::machines::Machines::open(profile);
     let found = Found::default();
@@ -2961,7 +2962,11 @@ impl Worker {
             _ => None,
         };
         let sets_trees = matches!(command, Command::SetTrees { .. });
+        let sets_defaults = matches!(command, Command::SetDefaults { .. });
         let seq = self.step(Some((id, command)), input)?;
+        if sets_defaults {
+            self.browsers.film_as(self.state.defaults.videos);
+        }
         if let Some((thread, worktree, keep)) = going {
             let engine = self.engine();
             tokio::spawn(async move { engine.drop_worktree(thread, worktree, keep).await });

@@ -1,6 +1,6 @@
 //! How the palette looks. Its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps, spinner};
 use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
@@ -183,7 +183,8 @@ fn submit(app: &App, palette: &Palette, look: &Look) -> El {
     let texts = look.texts;
     let words = match (palette.view(), makes_folder(palette)) {
         (Some(View::Name), _) => texts.create,
-        (Some(View::Address(_)), _) => texts.go_on,
+        (Some(View::Address(Some(_))), _) => texts.look_up,
+        (Some(View::Address(None)), _) => texts.go_on,
         (Some(View::Rehome(_)), _) => texts.use_folder,
         (Some(View::Target), false) => texts.clone,
         (Some(View::Target), true) => texts.create_and_clone,
@@ -195,6 +196,8 @@ fn submit(app: &App, palette: &Palette, look: &Look) -> El {
     let key = if palette.line.is_some() { &both } else { texts.key_enter };
     let help = format!("{words} ({key})");
     let button = Button::new(words).size(Size::Xs).cap(key).enabled(app.can_submit()).help(&help);
+    let asks = palette.adding.reaching.is_some();
+    let button = if asks { button.before(spinner(look, 14.0, look.theme.t.foreground)) } else { button };
     button.build(look, |app: &mut App, tx: &mut Tx| app.submit_palette(tx)).key("submit")
 }
 
@@ -580,7 +583,8 @@ fn footer(app: &App, palette: &Palette, look: &Look) -> El {
         Some(View::Files) => Some(texts.take_file),
         Some(View::Pictures(_)) => Some(texts.choose_icon),
         Some(View::Name) if palette.line.is_none() => Some(texts.create),
-        Some(View::Address(_)) => Some(texts.go_on),
+        Some(View::Address(Some(_))) => Some(texts.look_up),
+        Some(View::Address(None)) => Some(texts.go_on),
         // The button beside the path says what comes of it.
         _ if palette.browses() && palette.line.is_none() && app.can_submit() => None,
         _ => Some(texts.select),

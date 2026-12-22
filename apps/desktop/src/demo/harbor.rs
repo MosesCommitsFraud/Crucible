@@ -222,6 +222,14 @@ pub const SCENES: &[Scene] = &[
             palette.search = TextEdit::new("lighthouse");
         }
     }),
+    ("harbor-add-lookup", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.open_palette(Some(View::Address(Some(HostKind::Github))), &mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.search = TextEdit::new("harbor/docs");
+            palette.adding.reaching = Some("https://github.com/harbor/docs.git".into());
+        }
+    }),
     ("harbor-add-copy", |app| {
         show(app, "Sync offline edits on reconnect");
         super::copying(app, "https://github.com/harbor/docs.git", ["fieldnotes", "harbor", "harbor-api"]);

@@ -31,7 +31,7 @@ use tempfile::TempDir;
 use tokio::process::Command;
 
 pub use blame::{Chunk, blame};
-pub use clone::{clone, create, init};
+pub use clone::{clone, create, init, reach};
 pub use comparing::{Base, Beyond, base, beyond_base};
 pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};

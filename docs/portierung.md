@@ -185,7 +185,7 @@ Bewusst weggelassen:
 | Eigene Oberfläche laden | gehört zur Web-Oberfläche der Vorlage |
 | T3 Code in einer anderen App benutzen (MCP) | braucht eine Adresse, unter der der Daemon zu erreichen ist, und er öffnet keinen Port. DevBench hat den Befehl nicht |
 | Ein Problem von einem Agenten untersuchen und melden lassen | gilt nur Fehlern von T3 Code selbst: Der Befehl holt dessen Quelltext und dessen Anleitung. DevBench hat ihn nicht |
-| Repositories bei GitHub und anderen suchen | noch nicht gebaut. Klonen geht über die Adresse oder die Kurzform. Bei Forgejo gehört der Server dazu, weil es keinen allgemeinen gibt. |
+| Repositories bei GitHub und anderen auflisten | auch die Vorlage listet keine, sie schlägt nur den geschriebenen Namen nach. Crucible fragt dafür mit Git den Server, bevor es nach dem Ordner fragt. Bei Forgejo gehört der Server zur Kurzform dazu, weil es keinen allgemeinen gibt. |
 | Erster Start: Karte zum Einrichten von Codex | sie wählt zwischen einem Codex, das die Vorlage selbst mitbringt und verwaltet, und dem installierten. Crucible nimmt immer das installierte |
 | Erster Start: Zeile für den Befehl im Terminal, Telefon koppeln, Hinweis auf eine abgebrochene Suche | der Befehl liegt den Paketen bei, ein Telefon gehört nicht dazu, und die Suche nach Projekten bricht hier nicht ab |
 | Erster Start: Anmeldung beim Hersteller der Vorlage, Schritte zum Einrichten je Agent mit eigener Anmeldeseite | ein Konto bei uns gibt es nicht. Installieren und anmelden öffnen dieselben Dialoge wie die Seite „Anbieter“. |

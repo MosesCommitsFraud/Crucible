@@ -1280,6 +1280,7 @@ impl App {
             News::Renewed(address, result) => self.renewed(&address, result),
             News::Forwarded(address, port, result) => self.forwarded(address, port, result),
             News::Keys(host, keys) => self.keys_known(&host, keys),
+            News::Reached(address, result) => self.repository_reached(&address, result),
             News::Folder(address, path, folder) => {
                 self.tracked_folder_known(&path, &folder);
                 self.folder_known(address.as_deref(), &path, folder);

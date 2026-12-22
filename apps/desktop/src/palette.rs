@@ -103,7 +103,7 @@ impl Palette {
         (!self.writes()).then_some(0)
     }
 
-    fn view(&self) -> Option<View> {
+    pub fn view(&self) -> Option<View> {
         self.way.last().map(|it| it.0)
     }
 
@@ -187,6 +187,12 @@ impl App {
 
     /// Another list takes the place of the one that is shown.
     fn palette_forth(&mut self, view: View, tx: &mut Tx) {
+        self.palette_enter(view);
+        tx.focus(SEARCH, false);
+    }
+
+    /// The same while the field already has the keys.
+    fn palette_enter(&mut self, view: View) {
         let begins = TextEdit::new(self.palette_begins(view));
         let Some(palette) = &mut self.palette else { return };
         palette.way.push((view, std::mem::replace(&mut palette.search, begins)));
@@ -198,7 +204,6 @@ impl App {
         }
         self.look_in_folder();
         self.look_at_hosts();
-        tx.focus(SEARCH, false);
     }
 
     /// The files of the thread or the project, wherever that is.
@@ -329,7 +334,7 @@ impl App {
     fn palette_typed(&mut self) {
         if let Some(palette) = &mut self.palette {
             palette.line = palette.first_line();
-            palette.adding.taken = false;
+            (palette.adding.taken, palette.adding.reaching) = (false, None);
         }
         self.load_pictures();
         self.look_in_folder();
@@ -358,7 +363,7 @@ impl App {
     /// The answer will not come any more.
     pub fn palette_lost(&mut self) {
         if let Some(palette) = &mut self.palette {
-            palette.asked = false;
+            (palette.asked, palette.adding.reaching) = (false, None);
             self.look_through_messages();
         }
     }

@@ -586,6 +586,10 @@ pub enum Call {
     BringThreads {
         project: ProjectId,
     },
+    /// Whether the repository at this address could be cloned. Its server is asked, with the user's own login.
+    ReachRepository {
+        address: String,
+    },
     /// The folders in this one, or in the home folder if it is empty. For whoever sits at another computer.
     Folder {
         path: String,
@@ -2184,6 +2188,7 @@ mod tests {
                 server: Some("docs".into()),
             },
             Call::Programs,
+            Call::ReachRepository { address: "https://example.com/a/b.git".into() },
             Call::Folder { path: "~/code".into() },
             Call::Hosts,
             Call::CloneProject {

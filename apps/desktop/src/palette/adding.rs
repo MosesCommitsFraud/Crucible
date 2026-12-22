@@ -14,7 +14,8 @@ use crate::app::App;
 use crate::defaults::from_home;
 use crate::making::{Kind, folder_of, name_of};
 use crate::others::{Reach, below};
-use crate::reason::own;
+use crate::reason::{self, own};
+use crate::toasts::Tone;
 
 /// What is known on the way.
 #[derive(Default)]
@@ -23,6 +24,8 @@ pub struct Adding {
     pub machine: Option<Arc<str>>,
     /// What is cloned.
     pub address: String,
+    /// The address whose server is asked whether it has the repository.
+    pub reaching: Option<String>,
     /// The folder that is listed.
     asked: Option<String>,
     pub found: Option<Result<Folder, Failure>>,
@@ -51,7 +54,7 @@ pub fn is_path(typed: &str) -> bool {
 
 fn whole_address(said: &str, host: Option<HostKind>) -> String {
     let said = said.trim();
-    host.map_or_else(|| said.to_owned(), |it| hosts::address(it, said))
+    hosts::of_page(&host.map_or_else(|| hosts::address_of_two(said), |it| hosts::address(it, said)))
 }
 
 impl Palette {
@@ -306,7 +309,8 @@ impl App {
         match palette.view() {
             Some(View::Name) => name_of(Kind::Empty, &palette.search.text).is_some(),
             Some(View::Address(host)) => {
-                name_of(Kind::Clone, &whole_address(&palette.search.text, host)).is_some()
+                let address = whole_address(&palette.search.text, host);
+                palette.adding.reaching.is_none() && name_of(Kind::Clone, &address).is_some()
             }
             Some(View::Rehome(_)) => palette.place().is_some_and(|it| it.1),
             _ if palette.browses() => {
@@ -327,11 +331,47 @@ impl App {
                 self.make(None, folder, hosted);
             }
             Some(View::Address(host)) if ready => {
-                palette.adding.address = whole_address(&palette.search.text, host);
-                self.palette_forth(View::Target, tx);
+                let address = whole_address(&palette.search.text, host);
+                match (host, &self.link) {
+                    (Some(host), _) if hosts::lacks_parts(host, &address) => {
+                        let texts = self.spoken();
+                        let about = texts.whole_name_first.replacen("{}", hosts::hint(host), 1);
+                        self.say(texts.name_incomplete.to_owned(), Some(about), Tone::Warning);
+                    }
+                    (Some(_), Some(link)) => {
+                        link.reach(address.clone());
+                        palette.adding.reaching = Some(address);
+                    }
+                    _ => {
+                        palette.adding.address = address;
+                        self.palette_forth(View::Target, tx);
+                    }
+                }
             }
             _ if palette.is_reading() => palette.adding.taken = true,
             _ if palette.browses() => self.take_place(),
+            _ => {}
+        }
+    }
+
+    /// The server said whether it has the repository that is to be cloned.
+    pub fn repository_reached(&mut self, address: &str, result: Result<(), Failure>) {
+        let Some(palette) = &mut self.palette else { return };
+        // Whoever typed on or went back does not wait for it any more.
+        if palette.adding.reaching.as_deref() != Some(address) {
+            return;
+        }
+        palette.adding.reaching = None;
+        match (result, palette.view()) {
+            (Ok(()), Some(View::Address(_))) => {
+                palette.adding.address = address.to_owned();
+                self.palette_enter(View::Target);
+            }
+            (Err(problem), _) => {
+                let texts = self.spoken();
+                let why = reason::said(&problem, texts);
+                self.say(texts.not_reached.to_owned(), Some(why), Tone::Warning);
+            }
             _ => {}
         }
     }

@@ -42,9 +42,20 @@ fn a_part_goes_where_it_is_dragged() {
     window.click("/buttons/reset");
     window.settle();
     assert!(window.rt.state.list.layout.is_usual());
+    window.rt.update(|app, _| app.list.layout.put((Part::Branch, 0), Line::Top, 0));
+    window.settle();
     window.click("/buttons/done");
     window.settle();
     assert!(!has(&window, "/lanes") && window.rt.state.page == Some(Page::Appearance));
+
+    // All settings going back to the usual takes the rows along.
+    window.rt.update(|app, _| app.show_page(Page::General));
+    window.settle();
+    window.click("/bar/restore");
+    window.settle();
+    window.click("/buttons/act");
+    window.settle();
+    assert!(window.rt.state.list.layout.is_usual());
 }
 
 #[test]

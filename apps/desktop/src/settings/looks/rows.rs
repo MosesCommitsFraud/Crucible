@@ -119,7 +119,7 @@ impl App {
         self.arranging = Arranging { open: true, ..Arranging::default() };
     }
 
-    fn reset_rows(&mut self) {
+    pub fn reset_rows(&mut self) {
         self.list.layout = Layout::default();
     }
 
@@ -131,7 +131,7 @@ impl App {
         let last = layout.on(line).len() - 1;
         let to = match pressed.key {
             Pressed::Left => at.checked_sub(1).map(|at| (line, at)),
-            Pressed::Right => Some((line, at + 1)).filter(|_| at < last),
+            Pressed::Right => (at < last).then_some((line, at + 1)),
             Pressed::Up => beside(-1).map(|it| (it, at)),
             Pressed::Down => beside(1).map(|it| (it, at)),
             _ => return false,

@@ -265,6 +265,8 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
 
 fn field(app: &App, searching: bool, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
+    let mut kit = look.theme.kit.clone();
+    kit.c.text_faint = t.sidebar_muted;
     let field = TextInput::new(&app.page_search)
         .plain()
         .label(texts.search_settings)
@@ -278,7 +280,7 @@ fn field(app: &App, searching: bool, look: &Look) -> El {
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             app.settings_search_key(key, texts, tx)
         })
-        .build(&look.theme.kit)
+        .build(&kit)
         .key(SEARCH);
     let end = if searching {
         Button::sign(&icons::X, texts.clear_search)

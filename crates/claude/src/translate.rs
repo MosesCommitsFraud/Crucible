@@ -9,8 +9,8 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Piece, Plugin, Question, RequestId,
-    RequestKind, Server, ServerState, Share, ShareKind, Skill, SkillSource, Time, Tool, ToolClass, ToolState,
-    TurnId, Usage,
+    RequestKind, Retry, Server, ServerState, Share, ShareKind, Skill, SkillSource, Time, Tool, ToolClass,
+    ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -75,6 +75,8 @@ pub struct Translator {
     steers: HashSet<String>,
     /// The calls such a message may wait for.
     pub aside: Aside,
+    /// The provider did not answer, and Claude Code asks it again.
+    retry: Option<(ItemId, Retry)>,
     /// The message that is being streamed.
     message: String,
     /// The last message of this turn, by the name Claude Code goes on from it with.
@@ -88,6 +90,8 @@ pub struct Translator {
     kept: Option<Time>,
     /// How much fits into which model, as the last result said.
     size: Option<(String, u64)>,
+    /// At how many tokens it compacts the conversation by itself.
+    compacts: Option<u64>,
     todos: Todos,
     /// Everything that a slash can start. Which of them are skills is said with the first turn.
     commands: Vec<Skill>,
@@ -190,6 +194,10 @@ impl Translator {
             "system" => self.system(&line, &mut step),
             "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
             "assistant" => {
+                // Claude Code writes messages of its own too, such as that it has given up.
+                if text(&line["message"]["model"]) != crate::history::NOBODY {
+                    self.answered(&mut step);
+                }
                 if parent.is_none() {
                     self.said = line["uuid"].as_str().map(str::to_owned);
                 }
@@ -214,7 +222,11 @@ impl Translator {
                 self.commands = commands(&line["response"]["response"]);
             }
             "control_response" if line["response"]["request_id"] == CONTEXT => {
-                let setup = setup(&line["response"]["response"], &self.workdir);
+                let said = &line["response"]["response"];
+                self.compacts = said["autoCompactThreshold"]
+                    .as_u64()
+                    .filter(|it| said["isAutoCompactEnabled"] == true && *it > 0);
+                let setup = setup(said, &self.workdir);
                 step.events.extend((!setup.is_empty()).then_some(ProviderEvent::Setup(setup)));
             }
             "control_response" => self.aside.hears(&line["response"]),
@@ -272,12 +284,35 @@ impl Translator {
                 self.background = !tasks.is_empty();
                 step.events.push(ProviderEvent::Background(tasks));
             }
+            "api_retry" if self.turn => {
+                let read = |key: &str| line[key].as_u64();
+                let count = |key: &str| read(key).map(|it| u32::try_from(it).unwrap_or(u32::MAX).max(1));
+                let retry = Retry {
+                    attempt: count("attempt").unwrap_or(1),
+                    most: count("max_retries"),
+                    wait: read("retry_delay_ms"),
+                    why: format!("Claude API {}.", text(&line["error"]).replace('_', " ")),
+                    limited: read("error_status") == Some(429),
+                    state: ToolState::Running,
+                };
+                let id = self.retry.take().map_or_else(ItemId::new, |it| it.0);
+                step.events.push(ProviderEvent::Item { id, kind: ItemKind::Retry(retry.clone()) });
+                self.retry = Some((id, retry));
+            }
             "compact_boundary" => {
                 // What was said before is no longer a place to go on from.
                 self.said = None;
                 step.events.push(notice(crucible_proto::COMPACTED));
             }
             _ => {}
+        }
+    }
+
+    /// The provider answers again.
+    fn answered(&mut self, step: &mut Step) {
+        if let Some((id, retry)) = self.retry.take() {
+            let kind = ItemKind::Retry(Retry { state: ToolState::Done, ..retry });
+            step.events.push(ProviderEvent::Item { id, kind });
         }
     }
 
@@ -291,6 +326,7 @@ impl Translator {
                     (self.interrupted, self.usage) = (false, Usage::default());
                     step.events.push(ProviderEvent::OwnTurn { turn });
                 }
+                self.answered(step);
                 self.blocks.clear();
                 let message = &event["message"];
                 text(&message["id"]).clone_into(&mut self.message);
@@ -488,6 +524,8 @@ impl Translator {
             step.events.push(ProviderEvent::Goal(self.goal.goal.clone()));
         }
         self.turn = false;
+        // The daemon closes one that is still open.
+        self.retry = None;
         self.asks.clear();
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();
@@ -502,7 +540,7 @@ impl Translator {
 
     fn full(&self) -> Option<Context> {
         let size = self.size.as_ref().filter(|it| it.0 == self.model).map(|it| it.1);
-        (self.context > 0).then_some(Context { used: self.context, size })
+        (self.context > 0).then_some(Context { used: self.context, size, compacts: self.compacts })
     }
 
     fn count(&mut self, line: &Value) {

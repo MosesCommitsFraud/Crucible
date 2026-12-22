@@ -226,7 +226,7 @@ fn a_turn_has_text_and_thoughts_and_says_what_it_used() {
     assert_eq!(tell(&mut talk, "session.text.ended", part("Yes, I do")).events, []);
     let tokens = json!({ "input": 10, "output": 5, "reasoning": 2, "cache": { "read": 100, "write": 3 } });
     let step = tell(&mut talk, "session.step.ended", json!({ "cost": 0.5, "tokens": tokens }));
-    assert_eq!(step.events, [ProviderEvent::Context(Context { used: 120, size: Some(500) })]);
+    assert_eq!(step.events, [ProviderEvent::Context(Context { used: 120, size: Some(500), compacts: None })]);
     let step = tell(&mut talk, "session.execution.succeeded", json!({}));
     assert_eq!(step.events[0], ProviderEvent::Reached { at: "msg_a".into() });
     let ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage) } = &step.events[1] else {

@@ -6477,8 +6477,8 @@ fn everything_to_press_is_big_enough_to_hit() {
     ];
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
     let models = ["model-up", "model-down", "model-edit", "model-remove"];
-    // Alone beside the name of a large image.
-    let captions = ["draw-on-it", "add-it"];
+    // Alone beside the name of a large image, and the lower edge of an output, which the keyboard moves as well.
+    let captions = ["draw-on-it", "add-it", "height"];
     let spared =
         [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time, &models, &captions]
             .concat();

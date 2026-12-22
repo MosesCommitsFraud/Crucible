@@ -764,6 +764,11 @@ impl App {
     }
 
     fn type_in_page(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        // The page takes Tab as well, so there has to be another way out of it.
+        if key.key == Key::Escape && key.mods.shift {
+            tx.focus(ADDRESS, true);
+            return true;
+        }
         let Some(input) = input_of(key) else { return false };
         // The clipboard where the browser runs is not the user's.
         if matches!(&input, BrowserInput::Key { key, modifiers: 2 | 4, .. } if key.eq_ignore_ascii_case("v"))

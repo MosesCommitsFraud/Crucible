@@ -623,7 +623,8 @@ impl Translator {
 
     fn spent(&mut self, update: &Value, step: &mut Step) {
         if let Some(used) = update["used"].as_u64() {
-            let context = Context { used, size: update["size"].as_u64().filter(|it| *it > 0) };
+            let context =
+                Context { used, size: update["size"].as_u64().filter(|it| *it > 0), compacts: None };
             self.context = Some(context);
             step.events.push(ProviderEvent::Context(context));
         }

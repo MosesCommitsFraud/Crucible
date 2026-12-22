@@ -322,7 +322,7 @@ impl Talk {
                 let used = self.spend(data);
                 if used > 0 {
                     let size = self.windows.get(&self.model).copied();
-                    let context = Context { used, size };
+                    let context = Context { used, size, compacts: None };
                     self.context = Some(context);
                     step.events.push(ProviderEvent::Context(context));
                 }

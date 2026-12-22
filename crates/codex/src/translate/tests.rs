@@ -307,7 +307,7 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
     note(&mut codex, "thread/tokenUsage/updated", usage(100, 80, 5, 105));
     note(&mut codex, "thread/tokenUsage/updated", usage(100, 80, 5, 105));
     note(&mut codex, "thread/tokenUsage/updated", usage(50, 0, 1, 156));
-    let context = Some(Context { used: 51, size: Some(1000) });
+    let context = Some(Context { used: 51, size: Some(1000), compacts: None });
     let usage = Usage { input: 70, output: 6, cache_read: 80, context, ..Usage::default() };
     let ended = ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage) };
     assert_eq!(complete(&mut codex, "u1", "completed").events, [ended]);
@@ -662,4 +662,28 @@ fn a_turn_that_codex_begins_by_itself_is_one_of_its_own() {
     let Some(ProviderEvent::OwnTurn { turn }) = begun.first() else { panic!("{begun:?}") };
     let ended = complete(&mut codex, "u1", "completed").events;
     assert!(matches!(&ended[..], [ProviderEvent::OwnTurnEnded { turn: it, .. }] if it == turn));
+}
+
+#[test]
+fn a_provider_that_does_not_answer_is_asked_again_visibly() {
+    let mut codex = working();
+    let of = |events: Vec<ProviderEvent>| match &events[..] {
+        [ProviderEvent::Item { id, kind: ItemKind::Retry(retry) }, ..] => (*id, retry.clone()),
+        other => panic!("{other:?}"),
+    };
+    let error = |message: &str, info: Value| {
+        let error =
+            json!({ "message": message, "codexErrorInfo": info, "additionalDetails": "stream closed" });
+        json!({ "turnId": "u1", "willRetry": true, "error": error })
+    };
+    let lost = json!({ "responseStreamDisconnected": { "httpStatusCode": 502 } });
+    let (id, first) = of(note(&mut codex, "error", error("Reconnecting... 2/5", lost)));
+    assert_eq!((first.attempt, first.most, first.limited), (2, Some(5), false));
+    assert_eq!(first.why, "stream closed");
+    let limited = json!({ "responseTooManyFailedAttempts": { "httpStatusCode": 429 } });
+    let second = of(note(&mut codex, "error", error("Waiting for the network", limited)));
+    assert_eq!((second.0, second.1.attempt, second.1.most, second.1.limited), (id, 3, None, true));
+    let thinks = json!({ "itemId": "r", "delta": "so" });
+    let answered = of(note(&mut codex, "item/reasoning/textDelta", thinks));
+    assert_eq!((answered.0, answered.1.state), (id, ToolState::Done));
 }

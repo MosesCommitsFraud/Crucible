@@ -101,7 +101,7 @@ pub fn usage(app: &App, look: &Look) -> Option<El> {
 /// How full the model's memory of the conversation is.
 pub fn context(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
-    let Context { used, size, .. } = app.chat.context()?;
+    let Context { used, size, compacts } = app.chat.context()?;
     let size = size.filter(|it| *it > 0);
     let words = super::tokens(used, texts);
     let full = size.map(|size| (used as f32 / size as f32 * 100.0).clamp(0.0, 100.0));
@@ -109,6 +109,11 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
         Some(full) => texts.percent_used.replacen("{}", &full.round().to_string(), 1),
         None => texts.tokens_used.replacen("{}", &words, 1),
     };
+    let mut said = vec![format!("{}: {about}", texts.context)];
+    said.extend(size.map(|it| {
+        texts.tokens_of.replacen("{}", &texts.grouped(used), 1).replacen("{}", &texts.grouped(it), 1)
+    }));
+    said.extend(compacts.map(|it| texts.compacts_at.replacen("{}", &texts.grouped(it), 1)));
     let full = full.map(f32::round);
     let meter = Meter {
         key: "context".into(),
@@ -122,7 +127,7 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
             look.theme.t.muted_foreground,
         ),
         value: size.map_or(words.clone(), |it| format!("{words} / {}", super::tokens(it, texts))),
-        said: format!("{}: {about}", texts.context),
+        said: said.join("\n"),
         press: Some(|app, _| {
             app.info = false;
             app.toggle_context();

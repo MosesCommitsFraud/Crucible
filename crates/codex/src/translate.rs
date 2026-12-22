@@ -8,7 +8,7 @@ use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
     Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
-    NO_GOAL, Question, RequestId, RequestKind, Server, Time, ToolClass, TurnId, Usage,
+    NO_GOAL, Question, RequestId, RequestKind, Retry, Server, Time, ToolClass, ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -68,6 +68,8 @@ pub struct Translator {
     late: Vec<Prompt>,
     /// The turn is over, but not all steering messages are settled.
     ended: Option<Ended>,
+    /// The provider did not answer, and Codex asks it again.
+    retry: Option<(ItemId, Retry)>,
     items: HashMap<String, ItemId>,
     /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
     commands: HashSet<String>,
@@ -111,6 +113,7 @@ impl Translator {
             steers: HashMap::new(),
             late: Vec::new(),
             ended: None,
+            retry: None,
             items: HashMap::new(),
             commands: HashSet::new(),
             agents: HashSet::new(),
@@ -277,6 +280,10 @@ impl Translator {
             }
             return;
         }
+        let user = params["item"]["type"] == "userMessage";
+        if method.ends_with("elta") || (method.starts_with("item/") && !user) {
+            self.heard_again(step);
+        }
         match method {
             "turn/started" => self.started(text(&params["turn"]["id"]), false, step),
             "thread/goal/updated" => self.know(goal::read(&params["goal"]), step),
@@ -312,12 +319,50 @@ impl Translator {
                     step.events.push(ProviderEvent::RequestClosed { id: ask.id });
                 }
             }
+            "error" if params["willRetry"] == true && self.turn.is_some() => {
+                self.asks_again(&params["error"], step);
+            }
             // The last one comes again with the end of the turn.
             "error" | "warning" | "configWarning" => {
                 let said = [&params["error"]["message"], &params["message"], &params["summary"]];
                 log::warn!("Codex: {}", said.map(text).concat());
             }
             _ => {}
+        }
+    }
+
+    fn asks_again(&mut self, error: &Value, step: &mut Step) {
+        let before = self.retry.take();
+        let said = text(&error["message"]);
+        // Such as "Reconnecting... 2/5". Once it waits for the network, it goes on without an end.
+        let counted = said.split(|it: char| !it.is_ascii_digit() && it != '/').find_map(|it| {
+            let (attempt, most) = it.split_once('/')?;
+            Some((attempt.parse::<u32>().ok()?, most.parse::<u32>().ok()?))
+        });
+        let counted = counted.filter(|(attempt, most)| *attempt > 0 && *most > 0);
+        let next = before.as_ref().map_or(1, |it| it.1.attempt.saturating_add(1));
+        let more = text(&error["additionalDetails"]).trim();
+        let info = &error["codexErrorInfo"];
+        let limits = ["usageLimitExceeded", "rateLimitExceeded"];
+        let status = info.as_object().and_then(|it| it.values().next()?["httpStatusCode"].as_u64());
+        let retry = Retry {
+            attempt: counted.map_or(next, |it| it.0),
+            most: counted.map(|it| it.1),
+            wait: None,
+            why: if more.is_empty() { said } else { more }.to_owned(),
+            limited: limits.contains(&text(info)) || status == Some(429),
+            state: ToolState::Running,
+        };
+        let id = before.map_or_else(ItemId::new, |it| it.0);
+        step.events.push(ProviderEvent::Item { id, kind: ItemKind::Retry(retry.clone()) });
+        self.retry = Some((id, retry));
+    }
+
+    /// The provider answers again.
+    fn heard_again(&mut self, step: &mut Step) {
+        if let Some((id, retry)) = self.retry.take() {
+            let kind = ItemKind::Retry(Retry { state: ToolState::Done, ..retry });
+            step.events.push(ProviderEvent::Item { id, kind });
         }
     }
 
@@ -397,6 +442,8 @@ impl Translator {
         (self.starts, self.holds) = (false, false);
         self.tell(step);
         self.late.clear();
+        // The daemon closes one that is still open.
+        self.retry = None;
         self.items.clear();
         self.changes.clear();
         self.asks.clear();
@@ -602,7 +649,7 @@ impl Translator {
         self.usage.cache_read += read;
         self.usage.cache_write += written;
         let size = report["modelContextWindow"].as_u64().filter(|it| *it > 0);
-        let context = Context { used: used("totalTokens"), size };
+        let context = Context { used: used("totalTokens"), size, compacts: None };
         self.usage.context = Some(context);
         step.events.push(ProviderEvent::Context(context));
     }

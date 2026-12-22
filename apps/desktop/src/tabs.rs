@@ -22,6 +22,7 @@ pub use place::{Place, body, place, sheet, width};
 pub use surface::Surface;
 
 use crate::app::App;
+use crate::sure::Doubt;
 use crate::terminals::{Group, Spot};
 
 /// What the row of the tabs keeps only while it is shown.
@@ -259,8 +260,17 @@ impl App {
         }
     }
 
-    /// Terminals end with their tab, so the user may be asked first.
+    /// Asks first where it would stop what an agent does in the browser.
     pub fn close_tabs(&mut self, tabs: Vec<Tab>) {
+        if tabs.iter().any(|it| self.agent_browses(*it)) {
+            self.doubt = Some(Doubt::Pages(tabs));
+        } else {
+            self.end_tabs(tabs);
+        }
+    }
+
+    /// Terminals end with their tab, so the user may be asked first.
+    pub fn end_tabs(&mut self, tabs: Vec<Tab>) {
         self.act_beside();
         let ids = tabs.iter().filter_map(|it| self.group_of(*it)).flat_map(|it| &it.ids).copied().collect();
         self.end_terminals(ids, tabs);

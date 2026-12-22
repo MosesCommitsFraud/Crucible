@@ -357,6 +357,7 @@ pub(crate) fn is_open(kind: &ItemKind) -> bool {
     match kind {
         ItemKind::Tool(tool) => tool.state == ToolState::Running,
         ItemKind::Thinking { done, .. } => !done,
+        ItemKind::Retry(retry) => retry.state == ToolState::Running,
         _ => false,
     }
 }
@@ -366,7 +367,11 @@ pub fn append(kind: &mut ItemKind, more: &str) {
     match kind {
         ItemKind::Text { text } | ItemKind::Thinking { text, .. } => text.push_str(more),
         ItemKind::Tool(tool) => tool.output.push_str(more),
-        ItemKind::User { .. } | ItemKind::Notice { .. } | ItemKind::Page(_) | ItemKind::Unknown => {}
+        ItemKind::User { .. }
+        | ItemKind::Notice { .. }
+        | ItemKind::Page(_)
+        | ItemKind::Retry(_)
+        | ItemKind::Unknown => {}
     }
 }
 
@@ -377,6 +382,13 @@ pub(crate) fn closed(mut item: Item, state: TurnState, now: Time) -> Item {
         ItemKind::Tool(tool) if state == TurnState::Finished => tool.state = ToolState::Done,
         ItemKind::Tool(tool) => tool.state = ToolState::Cancelled,
         ItemKind::Thinking { done, .. } => *done = true,
+        ItemKind::Retry(retry) => {
+            retry.state = match state {
+                TurnState::Finished => ToolState::Done,
+                TurnState::Failed => ToolState::Failed,
+                _ => ToolState::Cancelled,
+            }
+        }
         _ => {}
     }
     item

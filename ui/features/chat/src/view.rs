@@ -1,7 +1,7 @@
 //! The conversation as a column of rows that follows its end.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{COMPACTED, FRESH, Item, ItemId, ItemKind, Time};
+use crucible_proto::{COMPACTED, FRESH, ItemId, ItemKind, Retry, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
@@ -168,8 +168,41 @@ impl<S: 'static> Rows<'_, S> {
         }
     }
 
+    /// That the provider did not answer, how often it was asked again, and why.
+    fn retry(&self, retry: &Retry) -> El {
+        let texts = self.look.texts;
+        let tries = match retry.most {
+            Some(most) => format!("{}/{most}", retry.attempt),
+            None => retry.attempt.to_string(),
+        };
+        let said = match retry.state {
+            ToolState::Running => texts.provider_retrying,
+            ToolState::Done => texts.provider_recovered,
+            ToolState::Failed if retry.limited => texts.provider_limited,
+            ToolState::Failed => texts.provider_failed_after,
+            ToolState::Cancelled => texts.provider_retry_stopped,
+        };
+        let mut said = format!("{} · {}", said.replacen("{}", &tries, 1), retry.why);
+        if let Some(wait) = retry.wait.filter(|it| *it > 0 && retry.state == ToolState::Running) {
+            // Tenths of a second say enough.
+            let tenths = wait.div_ceil(100);
+            let wait = if tenths.is_multiple_of(10) {
+                (tenths / 10).to_string()
+            } else {
+                format!("{}{}{}", tenths / 10, texts.decimal_point, tenths % 10)
+            };
+            said.push(' ');
+            said.push_str(&texts.provider_retry_in.replacen("{}", &wait, 1));
+        }
+        self.line(Some(&icons::REFRESH), &said)
+    }
+
     fn notice(&self, state: &S, id: ItemId) -> El {
-        let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
+        let text = match self.chat.item(id).map(|it| &it.kind) {
+            Some(ItemKind::Notice { text }) => text,
+            Some(ItemKind::Retry(retry)) => return self.retry(retry),
+            _ => return col(),
+        };
         if text == COMPACTED {
             return self.compacted(self.look.texts.compacted, None);
         }

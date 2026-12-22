@@ -118,6 +118,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Hinweiskästen, Bilder
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
+- [x] Unter der Maus nennt die Zeile „Kontext“ die genauen Zahlen und, bei Claude Code, ab wann er von selbst komprimiert. Lange Ausgaben von Befehlen lassen sich in der Höhe ziehen. Fragt Claude Code oder Codex einen Anbieter erneut, der nicht antwortet, steht das im Verlauf, mit Zahl, Grund und Wartezeit
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 - [x] Ziele mit `/goal` bei Codex und Claude Code: Der Thread arbeitet weiter, bis das Ziel erreicht ist, und zeigt am Ende des Verlaufs, wie weit es ist. Ein Stopp hält das Ziel von Codex an, „Fortsetzen“ nimmt es wieder auf. Alle Turns für ein Ziel stehen als einer im Verlauf.
 - [ ] Noch offen:
@@ -130,6 +131,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 Bewusst weggelassen:
 
+- HEIC-Bilder anhängen: Keiner der Anbieter nimmt sie an, und Rune liest sie nur mit einer Bibliothek (`libheif`), die unter Windows und macOS niemand hat.
 - „Stopp erzwingen“: Der Daemon beendet einen Agenten selbst, wenn er zehn Sekunden nach Stopp noch läuft.
 - Spracheingabe und Vorlesen, `/feedback` von Codex.
 - „Copy request for admin“ bei einem Limit des ChatGPT-Workspace: Diese Limits meldet OpenAI nur Apps, die dort als Partner angemeldet sind. Crucible nutzt die Anmeldung von Codex.

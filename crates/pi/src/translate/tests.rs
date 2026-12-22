@@ -211,7 +211,7 @@ fn a_recorded_session_is_compacted_and_goes_on() {
     assert!(ends.iter().enumerate().all(|(at, it)| at == 1 || *it.0 == Ended::Finished));
     assert_eq!((ends[0].1.input, ends[0].1.output), (1803, 36));
     assert!(ends[0].1.cost.is_some_and(|it| it > 0.0));
-    assert_eq!(ends[0].1.context, Some(Context { used: 1839, size: Some(1_048_576) }));
+    assert_eq!(ends[0].1.context, Some(Context { used: 1839, size: Some(1_048_576), compacts: None }));
     assert_eq!(ends[4].1.context.unwrap().used, 1890);
     assert_eq!(notices(&events), [COMPACTED]);
     assert_eq!(events.iter().filter(|it| matches!(it, ProviderEvent::Reached { .. })).count(), 6);

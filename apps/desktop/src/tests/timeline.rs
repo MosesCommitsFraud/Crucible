@@ -160,3 +160,35 @@ fn a_goal_stands_at_the_end_and_can_go_on_or_be_dropped() {
     assert!(window.shows(texts().goal_reached));
     assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/actions/resume")));
 }
+
+#[test]
+fn a_long_output_is_made_as_high_as_needed() {
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("harbor-output"));
+    window.settle();
+    // Another command said something short.
+    let handle = window.rt.elements().into_iter().find(|it| it.path.ends_with("/height")).unwrap().path;
+    let said = handle.replace("/height", "/said");
+    let high = |window: &Window| window.rect("the output", |it| it.path == said)[3];
+    let first = high(&window);
+    let [x, y, wide, tall] = window.rect("the handle", |it| it.path.ends_with("/height"));
+    let (x, y) = (x + wide / 2.0, y + tall / 2.0);
+    window.rt.pointer_move(x, y);
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_move(x, y + 60.0);
+    window.frame();
+    window.rt.pointer_move(x, y + 120.0);
+    window.frame();
+    window.rt.pointer_up(x, y + 120.0);
+    window.settle();
+    assert_eq!(high(&window), first + 120.0);
+    // The same with the keys, and back to how it was.
+    window.press(Key::Up);
+    window.settle();
+    assert_eq!(high(&window), first + 104.0);
+    window.press(Key::Home);
+    window.settle();
+    assert!(high(&window) < first);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(high(&window), first);
+}

@@ -473,7 +473,7 @@ impl Translator {
             }
             "session/contextUsage" => {
                 let Some(used) = params["usedTokens"].as_u64() else { return };
-                let context = Context { used, size: params["windowTokens"].as_u64() };
+                let context = Context { used, size: params["windowTokens"].as_u64(), compacts: None };
                 self.context = Some(context);
                 step.events.push(ProviderEvent::Context(context));
             }

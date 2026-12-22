@@ -433,7 +433,7 @@ fn a_turn_says_how_full_the_context_is() {
     run.stream(json!({ "type": "message_delta", "usage": { "output_tokens": 5 } }));
     let models = json!({ "haiku": { "contextWindow": 9 }, "opus[1m]": { "contextWindow": 1000 } });
     let events = run.result(json!({ "modelUsage": models }));
-    assert_eq!(ended(&events).1.context, Some(Context { used: 245, size: Some(1000) }));
+    assert_eq!(ended(&events).1.context, Some(Context { used: 245, size: Some(1000), compacts: None }));
 
     // From then on also while it runs, and with the size as long as the model is the same.
     for (model, size) in [("opus", Some(1000)), ("haiku", None)] {
@@ -441,7 +441,7 @@ fn a_turn_says_how_full_the_context_is() {
         let message = json!({ "id": model, "model": model, "usage": { "input_tokens": 300 } });
         run.stream(json!({ "type": "message_start", "message": message }));
         let events = run.stream(json!({ "type": "message_delta", "usage": { "output_tokens": 7 } }));
-        assert_eq!(events, [ProviderEvent::Context(Context { used: 307, size })]);
+        assert_eq!(events, [ProviderEvent::Context(Context { used: 307, size, compacts: None })]);
     }
 }
 
@@ -509,6 +509,8 @@ fn what_claude_brings_along_is_asked_once_and_told_apart() {
             category("free_space", "free", 900000),
         ],
         "toolSearch": { "enabled": true },
+        "isAutoCompactEnabled": true,
+        "autoCompactThreshold": 967_000,
         "mcpTools": [
             { "name": "mcp__files__read", "serverName": "files", "tokens": 500, "isLoaded": true },
             { "name": "mcp__files__later", "serverName": "files", "tokens": 800, "isLoaded": false },
@@ -530,6 +532,8 @@ fn what_claude_brings_along_is_asked_once_and_told_apart() {
         (ShareKind::Skills, 900, vec!["large", "small"]),
     ];
     assert_eq!(told, expected);
+
+    assert_eq!(run.0.compacts, Some(967_000));
 
     let refused = json!({ "subtype": "error", "request_id": "context", "error": "unknown" });
     assert!(run.read(json!({ "type": "control_response", "response": refused })).events.is_empty());
@@ -653,4 +657,30 @@ fn a_turn_ends_at_the_last_message_of_the_agent_itself() {
     assert!(matches!(ended.last(), Some(ProviderEvent::TurnEnded { .. })));
     // Nothing was said since.
     assert_eq!(reached(&run.result(json!({}))), None);
+}
+
+#[test]
+fn a_provider_that_does_not_answer_is_asked_again_visibly() {
+    let mut run = Run::new();
+    let line = |attempt: u32| {
+        json!({
+            "type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10,
+            "retry_delay_ms": 1200, "error_status": 529, "error": "server_error",
+        })
+    };
+    let of = |step: Step| match &step.events[..] {
+        [ProviderEvent::Item { id, kind: ItemKind::Retry(retry) }, ..] => (*id, retry.clone()),
+        other => panic!("{other:?}"),
+    };
+    let (id, first) = of(run.read(line(1)));
+    assert_eq!((first.attempt, first.most, first.wait), (1, Some(10), Some(1200)));
+    assert_eq!((first.why.as_str(), first.state), ("Claude API server error.", ToolState::Running));
+    let second = of(run.read(line(2)));
+    assert_eq!((second.0, second.1.attempt), (id, 2), "it stays one line");
+    // What Claude Code writes itself is no answer.
+    let own = json!({ "id": "own", "model": "<synthetic>", "content": [] });
+    assert!(run.read(json!({ "type": "assistant", "message": own })).events.is_empty());
+    let start = json!({ "type": "message_start", "message": { "id": "m", "model": "claude", "usage": {} } });
+    let answered = of(run.read(json!({ "type": "stream_event", "event": start })));
+    assert_eq!((answered.0, answered.1.state), (id, ToolState::Done));
 }

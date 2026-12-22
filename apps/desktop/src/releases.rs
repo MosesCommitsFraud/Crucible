@@ -5,7 +5,7 @@ use crucible_kit::{KeepsFocus, Look, button, placeholder};
 use crucible_proto::{Failure, ProjectId, Release, ReleaseDetail, ReleaseDraft};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{Markdown, Switch, TextArea};
+use rune_kit::{Switch, TextArea};
 
 use crate::app::App;
 use crate::overview;
@@ -419,12 +419,7 @@ fn shown_release(app: &App, look: &Look) -> Option<El> {
         None => placeholder(look, texts.releases_loading),
         Some(Err(failure)) => placeholder(look, &said(failure, texts)),
         Some(Ok(detail)) if detail.body.trim().is_empty() => placeholder(look, texts.release_no_notes),
-        Some(Ok(detail)) => Markdown::new(detail.body.as_str())
-            .key("notes")
-            .selectable(true)
-            .scroll_wide(true)
-            .style(theme.markdown().body_font(font::UI))
-            .build(&theme.kit),
+        Some(Ok(detail)) => look.markdown(&detail.body).key("notes").build(&theme.kit),
     };
     Some(col().key("release").w_full().gap(12.0).child(title).child(actions).child(body))
 }

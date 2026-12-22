@@ -5,7 +5,7 @@ use rune::El;
 
 use super::amount::Amount;
 use crate::app::App;
-use crate::settings::lines::Pick;
+use crate::settings::lines::{Pick, setting};
 use crate::settings::{CONTRAST, ChatWidth, GLASS, SIZES, Settings, pick};
 
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
@@ -69,5 +69,14 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (&[texts.calm, texts.lively], Some(now.lively.into()), usual.lively.into()),
         |app, at, _| app.settings.lively = at == 1,
     );
-    vec![contrast.row(look, None), glass.row(look, None), width, size, motion]
+    let formulas = setting(
+        look,
+        "math",
+        texts.math,
+        Some(texts.math_detail),
+        &[texts.off, texts.on],
+        (Some(now.math.into()), Some(usual.math.into())),
+        |app, at, _| app.settings.math = at == 1,
+    );
+    vec![contrast.row(look, None), glass.row(look, None), width, size, motion, formulas]
 }

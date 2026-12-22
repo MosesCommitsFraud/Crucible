@@ -33,7 +33,7 @@ impl Chat {
         let words = FoldSearcher::new(Fold::default(), &finding.field.text);
         let mut scratch = FoldScratch::default();
         let query = &finding.field.text;
-        let shown = named::transform(Writer::Agent, false);
+        let shown = named::transform(Writer::Agent, false, true);
         // An answer counts where its shown text has the words, so every hit is marked.
         let mut has = |kind: &ItemKind| match kind {
             ItemKind::User { text, .. } => !words.find(text, &mut scratch).is_empty(),

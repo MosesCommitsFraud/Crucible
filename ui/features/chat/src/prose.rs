@@ -59,7 +59,7 @@ impl<S: 'static> Rows<'_, S> {
         let (wrap, turned) = (self.look.wrap, self.chat.turned(&turned_of(id)));
         let sources = self.chat.turned(&sources_of(id));
         let found = found.map(|it| (it.0.to_owned(), it.1));
-        let key = (self.look.theme.dark, id.to_owned(), found.clone());
+        let key = (self.look.theme.dark, self.look.math, id.to_owned(), found.clone());
         let written =
             Written { look: self.look.clone(), access: self.access, style, skills, found, wide: self.wide };
         let diagram_key = (key.clone(), self.wide.to_bits(), wrap, turned.clone(), sources.clone());
@@ -99,7 +99,7 @@ impl<S: 'static> Written<S> {
             .skills
             .as_ref()
             .map_or(Writer::Agent, |skills| Writer::User(skills.iter().map(|it| it.0.clone()).collect()));
-        let transform = named::transform(writer, tables);
+        let transform = named::transform(writer, tables, self.look.math);
         let marks = self.found.as_ref().map(|(words, current)| {
             let found =
                 markdown::find_with_transform(said, words, Case::Insensitive, Dialect::new(), &transform);

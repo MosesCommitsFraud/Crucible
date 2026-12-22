@@ -90,6 +90,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         texts: app.texts(cx.locale()),
         chat: app.settings.chat(),
         wrap: app.settings.wrap,
+        math: app.settings.math,
         focus: asked.map_or(cx.focus_color(), |it| it.highlight),
         bar,
         fixed: None,

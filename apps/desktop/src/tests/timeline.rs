@@ -96,3 +96,27 @@ fn a_diagram_is_drawn_and_shows_its_code_when_asked() {
     window.press(Key::Escape);
     assert!(window.rt.state.enlarged_diagram.is_none());
 }
+
+#[test]
+fn formulas_are_drawn_where_the_user_wants_it() {
+    let high = |window: &Window| {
+        let answer = format!("/md-{}", window.rt.state.chat.items().last().unwrap().id);
+        window.rect("the answer", |it| it.path.ends_with(&answer))[3]
+    };
+    let mut plain = Window::new(|app| {
+        *app = scene("harbor-math");
+        app.settings.math = false;
+    });
+    plain.settle();
+    // The marks say which way a part reads.
+    let bare = |it: &str| it.replace(['\u{2066}', '\u{2069}'], "");
+    let reads = |said: &str| {
+        plain.rt.elements().iter().filter_map(|it| it.text.as_deref()).any(|it| bare(it).contains(said))
+    };
+    assert!(reads("time: $t_n = t_0 \\cdot 2^n$, up to (t_{max}) and never for more than $5 of"));
+    let before = high(&plain);
+
+    // They are drawn elsewhere, and their source stands there until then.
+    let mut drawn = Window::new(|app| *app = scene("harbor-math"));
+    drawn.wait("a formula", |window| (high(window) - before).abs() > 4.0);
+}

@@ -34,6 +34,7 @@ pub const SCENES: &[Scene] = &[
         diagram(app);
         app.enlarged_diagram = Some(SYNC_DRAWN.into());
     }),
+    ("harbor-math", formulas),
     ("harbor-side", |app| side_chat(app, false)),
     ("harbor-side-asked", |app| side_chat(app, true)),
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
@@ -985,6 +986,15 @@ fn show(app: &mut App, title: &str) {
     *app.draft_mut() = TextEdit::new("");
 }
 
+/// An answer with formulas, which are drawn.
+fn formulas(app: &mut App) {
+    const ANSWER: &str = "The retries wait longer each time: $t_n = t_0 \\cdot 2^n$, up to \\(t_{max}\\) and never \
+        for more than $5 of traffic.\n\nWith jitter $j \\in [0, 1)$ the whole wait is\n\n$$\nT = \\sum_{n=0}^{k} \
+        \\min\\left(t_{max}, \\frac{t_0 \\, 2^n}{1 + j}\\right)\n$$\n\nThe script takes it from `$BACKOFF`.";
+    app.settings.math = true;
+    answered(app, ANSWER.into());
+}
+
 /// A side chat in its tab, new or with a question in it.
 fn side_chat(app: &mut App, asked: bool) {
     show(app, "Sync offline edits on reconnect");
@@ -1047,14 +1057,22 @@ fn background(app: &mut App, count: usize) {
 
 /// An answer with a diagram and a command to run.
 fn diagram(app: &mut App) {
+    answered(
+        app,
+        format!(
+            "The queue works like this:\n\n```mermaid\n{SYNC_DRAWN}```\n\nTry it:\n\n```sh\npnpm test\n```"
+        ),
+    );
+}
+
+/// A thread whose agent ended with this.
+fn answered(app: &mut App, answer: String) {
     let held = fill(app);
     let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
     let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
     let mut conversation = conversation.expect("it was said");
     if let Some(ItemKind::Text { text }) = conversation.items.iter_mut().map(|it| &mut it.kind).next_back() {
-        *text = format!(
-            "The queue works like this:\n\n```mermaid\n{SYNC_DRAWN}```\n\nTry it:\n\n```sh\npnpm test\n```"
-        );
+        *text = answer;
     }
     app.open(id);
     app.hear(News::Conversation(id, conversation));

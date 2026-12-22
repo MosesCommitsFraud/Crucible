@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crucible_kit::tex::{self, Fence, Passed, closes, fenced, lines};
 use crucible_kit::{Place, split_path};
 use rune_kit::markdown::{InputEdit, InputTransform};
 
@@ -19,10 +20,28 @@ pub(crate) enum Writer {
     User(Vec<String>),
 }
 
-/// `tables` says whether they are set apart.
-pub(crate) fn transform(writer: Writer, tables: bool) -> InputTransform {
-    let key = (writer.clone(), tables);
-    InputTransform::new(move |text| edits(text, &writer, tables)).key(key)
+/// `tables` says whether they are set apart, and `math` whether formulas are drawn.
+pub(crate) fn transform(writer: Writer, tables: bool, math: bool) -> InputTransform {
+    let key = (writer.clone(), tables, math);
+    let all = move |text: &str| {
+        let own = edits(text, &writer, tables);
+        if math { own } else { without_formulas(text, own) }
+    };
+    InputTransform::new(all).key(key)
+}
+
+/// With those that keep formulas as they were written, where nothing else changes the text. A table that is set
+/// apart is gone through once more on its own.
+fn without_formulas(text: &str, own: Vec<InputEdit>) -> Vec<InputEdit> {
+    let mut all = tex::as_source(text);
+    let mut taken: Vec<Range<usize>> = own.iter().map(|it| it.range.clone()).collect();
+    let tables = own.windows(2).filter(|it| it[0].replacement.ends_with(&format!("{TABLE}\n")));
+    taken.extend(tables.map(|it| it[0].range.start..it[1].range.end));
+    all.retain(|it| !taken.iter().any(|taken| taken.contains(&it.range.start)));
+    all.extend(own);
+    // What is put in at the same place as another keeps its order.
+    all.sort_by_key(|it| it.range.start);
+    all
 }
 
 /// Whether the user names any file or skill in it.
@@ -34,24 +53,11 @@ pub(crate) fn names_any(text: &str, skills: &[(String, String)]) -> bool {
 fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
     let mut found = Vec::new();
     let mut lines = lines(text).peekable();
-    // What the code block began with that the line is in.
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     while let Some(line) = lines.next() {
         let written = &text[line.clone()];
-        let mark = fenced(written);
-        match (fence, mark) {
-            (Some(open), Some(mark)) => {
-                if mark.0 == open.0 && mark.1 >= open.1 && written.trim_matches([' ', mark.0]).is_empty() {
-                    fence = None;
-                }
-                continue;
-            }
-            (None, Some(mark)) => {
-                fence = Some(mark);
-                continue;
-            }
-            (Some(_), None) => continue,
-            (None, None) => {}
+        if !matches!(fence.pass(written), Passed::Text) {
+            continue;
         }
         if tables && lines.peek().is_some_and(|next| begins_table(written, &text[next.clone()])) {
             let mut end = line.end;
@@ -66,24 +72,6 @@ fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
         in_line(text, line, writer, &mut found);
     }
     found
-}
-
-/// The lines without what ends them.
-fn lines(text: &str) -> impl Iterator<Item = Range<usize>> {
-    let mut at = 0;
-    text.split_inclusive('\n').map(move |line| {
-        let start = at;
-        at += line.len();
-        start..start + line.trim_end_matches(['\n', '\r']).len()
-    })
-}
-
-/// The sign of a code block at the beginning of a line, even in a list or a quotation.
-fn fenced(line: &str) -> Option<(char, usize)> {
-    let line = line.trim_start_matches([' ', '\t', '>']);
-    let sign = line.chars().next().filter(|it| matches!(it, '`' | '~'))?;
-    let count = line.chars().take_while(|it| *it == sign).count();
-    (count >= 3 && !(sign == '`' && line[count..].contains('`'))).then_some((sign, count))
 }
 
 /// Only a table that is in nothing else.
@@ -167,19 +155,6 @@ fn in_line(text: &str, line: Range<usize>, writer: &Writer, found: &mut Vec<Inpu
             _ => {}
         }
     }
-}
-
-/// Where code ends that began with so many ticks.
-fn closes(rest: &str, ticks: usize) -> Option<usize> {
-    let mut at = 0;
-    while let Some(next) = rest[at..].find('`') {
-        let run = rest[at + next..].chars().take_while(|it| *it == '`').count();
-        if run == ticks {
-            return Some(at + next);
-        }
-        at += next + run;
-    }
-    None
 }
 
 fn is_path(name: &str) -> bool {
